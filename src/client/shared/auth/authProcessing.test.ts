@@ -42,12 +42,17 @@ describe('authProcessing', () => {
   });
 
   it('keeps OAuth state isolated by provider', () => {
-    saveOAuthAttempt('feishu', { state: 'feishu-state', remember: true });
+    saveOAuthAttempt('feishu', {
+      state: 'feishu-state',
+      remember: true,
+      returnTo: '/market?manage=store'
+    });
 
     expect(readOAuthAttempt('dingtalk', 'feishu-state')).toBeNull();
     expect(readOAuthAttempt('feishu', 'feishu-state')).toMatchObject({
       state: 'feishu-state',
-      remember: true
+      remember: true,
+      returnTo: '/market?manage=store'
     });
   });
 

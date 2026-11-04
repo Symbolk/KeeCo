@@ -9,15 +9,12 @@ import {
   type ButtonProps,
   type ModalProps as AntModalProps
 } from 'antd';
-import {
-  claimNativeBack,
-  useNativeOverlayBackClaim
-} from '../../shared/hooks/useNativeBackIntent';
+import { claimNativeBack, useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
 export type OverlaySize =
-  | 'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
+  'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
 const widths: Record<OverlaySize, string> = {
   square: '52rem',
   screen: '100%',
@@ -45,7 +42,7 @@ export function overlayButtonProps(props?: ButtonProps, primary = false): Button
     autoInsertSpace: false,
     type: 'text',
     color: props?.danger ? 'danger' : (props?.color ?? (primary ? 'primary' : 'default')),
-    variant: props?.variant ?? 'text'
+    variant: props?.variant ?? (primary ? 'solid' : 'text')
   };
 }
 
@@ -134,10 +131,7 @@ function ResponsiveModal({
   // (native carrier only; web/desktop never dispatches, so nothing changes).
   // The press drives the SAME onCancel its cancel affordances use — or is
   // consumed without closing while confirmLoading/nondismissible.
-  useNativeOverlayBackClaim(
-    open === true,
-    modalBackClosePath(onCancel, confirmLoading, keyboard)
-  );
+  useNativeOverlayBackClaim(open === true, modalBackClosePath(onCancel, confirmLoading, keyboard));
   return (
     <AntModal
       {...props}
@@ -145,13 +139,20 @@ function ResponsiveModal({
       keyboard={keyboard}
       confirmLoading={confirmLoading}
       onCancel={onCancel}
-      modalRender={node => <div style={{ display: 'contents' }} onKeyDown={event => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        // A nested overlay consumes its own key; it must never dismiss a parent too.
-        event.stopPropagation();
-        event.preventDefault();
-        if (keyboard !== false && !confirmLoading) onCancel?.(event);
-      }}>{modalRender ? modalRender(node) : node}</div>}
+      modalRender={(node) => (
+        <div
+          style={{ display: 'contents' }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            // A nested overlay consumes its own key; it must never dismiss a parent too.
+            event.stopPropagation();
+            event.preventDefault();
+            if (keyboard !== false && !confirmLoading) onCancel?.(event);
+          }}
+        >
+          {modalRender ? modalRender(node) : node}
+        </div>
+      )}
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}
@@ -256,10 +257,7 @@ function escapeMarker(marker: string): string {
  * for a disconnected button, one already in leave motion, a disabled cancel,
  * or a caller-declared `keyboard: false` refusal.
  */
-function clickRealCancelAffordance(
-  marker: string,
-  keyboard: () => boolean | undefined
-): boolean {
+function clickRealCancelAffordance(marker: string, keyboard: () => boolean | undefined): boolean {
   // A caller-declared refusal of keyboard-class dismissal binds the hardware
   // BACK too — consume without driving any affordance.
   if (keyboard() === false) return true;
@@ -300,12 +298,10 @@ function modalAction<T extends (props: AntModalFuncProps) => unknown>(action: T)
       releaseClaim?.();
       releaseClaim = undefined;
     };
-    const wrapAfterClose =
-      (userAfterClose?: () => void) =>
-      (): void => {
-        releaseOnce();
-        userAfterClose?.();
-      };
+    const wrapAfterClose = (userAfterClose?: () => void) => (): void => {
+      releaseOnce();
+      userAfterClose?.();
+    };
     // The INITIAL config always carries a wrapped afterClose (even when the
     // caller provided none) so the claim can never leak.
     const decorateInitial = (config: ImperativeBackConfig): ModalFuncProps =>
@@ -357,8 +353,7 @@ function modalAction<T extends (props: AntModalFuncProps) => unknown>(action: T)
     // claim hardware BACK imperatively at CALL time (open order) and release
     // through antd's own afterClose chain.
     const handle = action(modalOptions(decorateInitial(props))) as
-      | { destroy?: () => void; update?: (config: unknown) => void }
-      | undefined;
+      { destroy?: () => void; update?: (config: unknown) => void } | undefined;
     releaseClaim = claimNativeBack(() => clickRealCancelAffordance(marker, keyboard));
 
     // Return the ORIGINAL antd handle — the wrapper only SHADOWS `update` (to
@@ -439,6 +434,7 @@ export function Drawer({
   destroyOnHidden,
   open,
   onClose,
+  onKeyDown,
   ...props
 }: DrawerProps) {
   const vertical = placement === 'top' || placement === 'bottom';
@@ -453,6 +449,16 @@ export function Drawer({
       open={open}
       keyboard={keyboard}
       onClose={onClose}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        // Handle keys within this drawer before the global portal stack. A nested
+        // overlay consumes its own Escape so it cannot also dismiss its parent.
+        event.stopPropagation();
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        if (keyboard !== false) onClose?.(event);
+      }}
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       placement={placement}
       size={vertical ? 'min(40rem, 90dvh)' : overlayWidth(overlaySize, 'drawer')}

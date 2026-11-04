@@ -39,7 +39,9 @@ export interface HostControlServerOptions {
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
   systemCalendar?: SystemCalendarPort;
   companionNotificationsAvailable?: () => boolean;
-  syncCompanionNotifications?: (batch: CompanionNotificationBatch) => Promise<CompanionNotificationReceipt>;
+  syncCompanionNotifications?: (
+    batch: CompanionNotificationBatch
+  ) => Promise<CompanionNotificationReceipt>;
   syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   platform: string;
@@ -152,14 +154,22 @@ export class HostControlServer {
         nonce,
         vault: this.options.vault,
         files: this.options.files,
-        ...(this.options.resolveSystemProxy ? { resolveSystemProxy: this.options.resolveSystemProxy } : {}),
+        ...(this.options.resolveSystemProxy
+          ? { resolveSystemProxy: this.options.resolveSystemProxy }
+          : {}),
         ...(this.options.onBatteryPower ? { onBatteryPower: this.options.onBatteryPower } : {}),
         ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
         ...(this.options.openMeeting ? { openMeeting: this.options.openMeeting } : {}),
         ...(this.options.systemCalendar ? { systemCalendar: this.options.systemCalendar } : {}),
-        ...(this.options.companionNotificationsAvailable ? { companionNotificationsAvailable: this.options.companionNotificationsAvailable } : {}),
-        ...(this.options.syncCompanionNotifications ? { syncCompanionNotifications: this.options.syncCompanionNotifications } : {}),
-        ...(this.options.syncAgendaReminders ? { syncAgendaReminders: this.options.syncAgendaReminders } : {}),
+        ...(this.options.companionNotificationsAvailable
+          ? { companionNotificationsAvailable: this.options.companionNotificationsAvailable }
+          : {}),
+        ...(this.options.syncCompanionNotifications
+          ? { syncCompanionNotifications: this.options.syncCompanionNotifications }
+          : {}),
+        ...(this.options.syncAgendaReminders
+          ? { syncAgendaReminders: this.options.syncAgendaReminders }
+          : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log
       });

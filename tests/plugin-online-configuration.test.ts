@@ -1,16 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import Fastify from 'fastify';
-import { stringify } from 'yaml';
 import {
   configSchema,
   loadConfig,
   platformPluginConfiguration,
   PlatformPluginConfiguration
 } from '@keeco/config';
+import Fastify from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stringify } from 'yaml';
 import { registerPluginOnlineConfiguration } from '../apps/api/src/plugin-online-configuration.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -140,7 +140,7 @@ describe('encrypted online Cordis platform configuration', () => {
         request.headers.authorization ? { tenantId: 'enterprise-a', userId: 'user-a' } : null,
       authorize: async (_actor, permission) => permission === 'plugin.manage'
     });
-    const url = '/api/v1/plugin-market/online-configuration/foundation';
+    const url = '/api/v1/plugin-configuration/online/foundation';
     expect((await app.inject({ url })).statusCode).toBe(401);
     expect((await app.inject({ url, headers: { authorization: 'test' } })).statusCode).toBe(403);
     expect(
@@ -163,7 +163,7 @@ describe('encrypted online Cordis platform configuration', () => {
       resolveActor: () => ({ tenantId: 'enterprise-a', userId: 'user-a' }),
       authorize: async () => true
     });
-    const url = '/api/v1/plugin-market/online-configuration/monitor';
+    const url = '/api/v1/plugin-configuration/online/monitor';
     expect((await app.inject({ url })).json().schema.properties.capacity.title).toBe(
       '平台事件保留数量'
     );

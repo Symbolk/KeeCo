@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,10 +27,8 @@ async function world(meeting?: AgendaMeetingPort) {
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
   cleanup.push(() => db.close());
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  const accounts = [newEntityId(), newEntityId()];
-  for (const id of accounts) await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [id]);
-  const owner = accounts[0]!;
+  const owner = (await ensureTestLocalOwner(db)).ownerId;
+  const accounts = [owner, newEntityId()];
   let time = '2026-10-22T04:00:00.000Z';
   const ctx = new Context();
   const fiber = ctx.plugin(
@@ -88,12 +87,13 @@ const observation = (change: object = {}) => ({
 });
 
 it('returns an empty agenda link for ordinary sessions without hiding account or linked-session denial', async () => {
+  let denied = false;
   const w = await world({
     ensureProject: async () => newEntityId(),
     assertProject: async () => {},
     ensureSession: async () => {},
     assertSession: async () => {
-      throw Object.assign(new Error('session denied'), { statusCode: 403 });
+      if (denied) throw Object.assign(new Error('session denied'), { statusCode: 403 });
     }
   });
   const absent = await w.app.inject({ url: `/api/v1/meeting-agenda/sessions/${newEntityId()}` });
@@ -101,6 +101,7 @@ it('returns an empty agenda link for ordinary sessions without hiding account or
   expect(absent.json()).toEqual({ event: null, nativeLaunch: false });
   const event = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
   const linked = await w.service.prepareMeeting(w.owner, event.id);
+  denied = true;
   await expect(w.service.sessionMeeting(w.owner, linked.sessionId)).rejects.toMatchObject({
     statusCode: 403
   });
@@ -460,9 +461,10 @@ it('reserves the session before native creation and resumes without replacing it
     statusCode: 404
   });
   vi.mocked(meeting.openExternal!).mockRejectedValueOnce(new Error('host unavailable'));
-  await expect(w.service.launchMeeting(w.owner, event.id, result.sessionId)).rejects.toThrow(
-    'host unavailable'
-  );
+  await expect(w.service.launchMeeting(w.owner, event.id, result.sessionId)).rejects.toMatchObject({
+    statusCode: 503,
+    code: 'agenda_meeting_launch_unconfirmed'
+  });
   expect((await w.service.snapshot(w.owner)).events[0]!.launchRequestedAt).toBeUndefined();
   await w.service.launchMeeting(w.owner, event.id, result.sessionId);
   await w.service.setEnabled(w.owner, w.source.id, false);

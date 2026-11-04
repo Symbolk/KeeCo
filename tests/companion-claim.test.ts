@@ -29,7 +29,17 @@ it('refuses conflicting claims before writes, retains active source evidence, pa
       sessionId,
       tenantId
     ]);
-    const settings = await PersistentCompanionSettings.sqlite(db);
+    // The retired claim driver replays pre-owner records under their original account keys.
+    await db.query(`CREATE TABLE companion_settings (
+      account_id TEXT PRIMARY KEY REFERENCES identity_accounts(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL, settings TEXT NOT NULL, updated_at TEXT NOT NULL,
+      execution_revision INTEGER NOT NULL DEFAULT 1)`);
+    const settings = new PersistentCompanionSettings(
+      async (sql, values) =>
+        (await db.query(sql.replace(/\bsubject_id\b/g, 'account_id'), values)).rows,
+      'account',
+      "json_remove(settings,'$.notifications') IS NOT json_remove(?,'$.notifications')"
+    );
     const active = { ...defaultCompanionSettings(), enabled: true };
     await settings.save(from, { expectedRevision: 0, settings: active });
     const claim = new CompanionClaim(db);

@@ -121,6 +121,7 @@
       "orgApply": "Run sync",
       "orgReplaceConfirmTitle": "Use this source as authoritative?",
       "orgReplaceConfirmDesc": "Only records missing from this same source are disabled. Local data and other sources are preserved.",
+      "orgOnlineReplaceConfirmDesc": "Remove team memberships absent from this source unless another source retains them. Keep teams, members, and manually added memberships.",
       "orgExcelFormat": "The workbook needs Departments and People sheets; Roles is optional. Internal IDs are generated automatically.",
       "orgExcelFileRequired": "Select an .xlsx file first",
       "orgSyncSummary": "Processed {{departments}} departments, {{users}} people, {{memberships}} memberships, {{roles}} roles, and {{assignments}} role assignments",
@@ -179,6 +180,7 @@
       "orgTargetHint": "Choose which team the synchronized structure lands under; defaults to tenant top level.",
       "orgStrategyLabel": "Sync strategy",
       "orgStrategyHint": "Merge: keeps existing teams and members, adding and updating only. Replace: departments and members absent from the source are deactivated.",
+      "orgOnlineStrategyHint": "Merge keeps existing memberships. Replace removes team memberships absent from this source.",
       "orgPreviewReady": "Preview generated. Review it, then click \"Run sync\".",
       "orgStatDepartmentsCreated": "New departments",
       "orgStatDepartmentsUpdated": "Updated departments",
@@ -433,7 +435,6 @@
       "agentCenter": "Agent management",
       "agentStudio": "Agent studio",
       "workflows": "Workflow management",
-      "pluginMarket": "Plugin Market",
       "agentRuntimeObservability": "Runtime monitoring",
       "plugins": "Plugin management",
       "skills": "Skill management",
@@ -454,42 +455,6 @@
       "quotas": "Budget & quotas",
       "audit": "Operation audit",
       "speechRecognition": "Speech Recognition"
-    }
-  },
-  "pluginMarket": {
-    "page": {
-      "kicker": "Agents & apps / Plugin governance",
-      "title": "Plugin governance",
-      "description": "See which plugins tenant members can discover, whether they are available, and when they take part in a run.",
-      "hero": "Help members find plugins they can use.",
-      "bindingNotice": "Catalog changes never silently replace a published plugin composition",
-      "bindingNoticeDetail": "Unavailable plugins remain inspectable, but every new composition must pass server checks.",
-      "loadFailed": "Plugin catalog could not be loaded",
-      "empty": "No plugins match these filters"
-    },
-    "filters": {
-      "search": "Search names, Offer IDs, or plugin summaries",
-      "kind": "Plugin kind",
-      "source": "Source",
-      "availability": "Availability"
-    },
-    "intent": {
-      "inherit": "Use recommendation",
-      "explicit": "Choose a replacement",
-      "disabled": "Leave unplugged"
-    },
-    "selector": {
-      "title": "Assemble plugins",
-      "description": "Each plugin type is a slot. Keep the recommendation, choose a replacement, or leave an optional slot unplugged. Conflicts, dependencies, and availability are checked before saving.",
-      "loadFailed": "Plugin composition policy could not be loaded",
-      "publishSuccess": "Plugin assembly saved",
-      "runtimeAttachable": "Adjustable during a run",
-      "versionConflict": "Another editor updated this composition",
-      "versionConflictHint": "Compare or reload the current composition. It will not be overwritten automatically.",
-      "reload": "Reload",
-      "issueSummary": "{{count}} composition issues found",
-      "disabledHint": "New tasks will not preload this plugin. Tasks already running keep their existing plugin configuration.",
-      "publish": "Check and save assembly"
     }
   },
   "observability": {
@@ -1147,6 +1112,9 @@
       },
       "bluegray": {
         "name": "Blue gray"
+      },
+      "black": {
+        "name": "Black"
       }
     }
   },
@@ -1165,7 +1133,7 @@
     "logoutHint": "End the current session"
   },
   "errors": {
-    "network_unavailable": "Network request failed. Check your connection and backend service.",
+    "network_unavailable": "Network request failed. Check your connection and try again.",
     "authentication_required": "Please sign in first.",
     "terminal_unavailable": "Local terminals are unavailable in this environment.",
     "terminal_control_lost": "This window does not control terminal input. Take control again.",

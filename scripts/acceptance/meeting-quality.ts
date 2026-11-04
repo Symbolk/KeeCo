@@ -1,3 +1,4 @@
+import { findNativeMeetingApplication } from '@keeco/plugins/composition';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -101,14 +102,14 @@ export async function runMeetingQuality(
         close: async () => {}
       }
     });
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'meeting-quality-acceptance'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     async function call<T>(
       method: 'GET' | 'POST',
@@ -173,26 +174,25 @@ export async function runMeetingQuality(
     let skills: PublishedSkill[] = [];
     {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+      const meeting = await findNativeMeetingApplication(host.runtime.context.appStore.catalog, {
+        kind: 'local-owner',
+        id: boot.owner.ownerId
+      });
+      assert.ok(meeting);
+      const path = `/api/v1/app-store/items/${meeting.item.id}/permissions`;
       const { capabilities } = await call<{
         capabilities: Array<{ id: string; settingsRevision: number; definitionDigest: string }>;
-      }>('GET', '/api/v1/account/capability-authorizations');
-      const grants = capabilities.filter((item) =>
-        [
-          'agent.capabilities',
-          'session.meeting.read',
-          'session.meeting.next',
-          'session.meeting.update'
-        ].includes(item.id)
-      );
-      assert.equal(grants.length, 4);
-      await call('POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: grants.map((item) => ({
-          capability: item.id,
+      }>('GET', path);
+      const items = ['meeting.read', 'meeting.organize'].map((capability) => {
+        const item = capabilities.find((entry) => entry.id === capability);
+        assert.ok(item);
+        return {
+          capability,
           revision: item.settingsRevision,
           definitionDigest: item.definitionDigest
-        }))
+        };
       });
+      await call('POST', path + '/batch', { enabled: true, items });
       if (options.includeSkills)
         skills = (await call<{ data: PublishedSkill[] }>('GET', '/api/v1/skill')).data;
     }

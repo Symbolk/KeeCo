@@ -104,6 +104,20 @@ const TRUSTED_CONTEXT_KEYS: readonly string[] = [
   'publicationId'
 ];
 
+async function generationWithGrantedTools(publicationId: string, toolNames: readonly string[]) {
+  const fixture = await preparedGeneration(publicationId);
+  fixture.generation.internalContext().provide('approval', {
+    check: async (execution) =>
+      toolNames.includes(execution.name)
+        ? { kind: 'allow' as const }
+        : { kind: 'deny' as const, reason: 'tool outside fixture grant' },
+    request: async () => {
+      throw new Error('Unexpected approval request');
+    }
+  });
+  return fixture;
+}
+
 // Shared run-path fixtures (ledger, scripted client, memory session
 // persistence, generation helpers) live in tests/fixtures/dsh-run-path.
 // P06: ONE physical stored log — the V57 describe's ledger and this plugin
@@ -123,7 +137,7 @@ const memoryPersistencePlugin = createMemoryPersistencePlugin(
 
 describe('V35 — 模型参数伪造 tenant/actor/installation', () => {
   it('executing forged requests through the real ToolRuntime refuses every trusted key with the handler and context provider never run (I-04)', async () => {
-    const { host, generation, tools } = await preparedGeneration('pub-v35');
+    const { host, generation, tools } = await generationWithGrantedTools('pub-v35', ['secure.act']);
     try {
       const handler = vi.fn(async () => ({ ok: true }));
       // A REAL trusted invocation for the control case: the refusal loop must
@@ -181,7 +195,7 @@ describe('V35 — 模型参数伪造 tenant/actor/installation', () => {
         expect(result.isError, `${key} must be refused`).toBe(true);
         if (result.isError) {
           expect(result.error.info?.code, `${key} refusal code`).toBe('INVALID_ARGS');
-          expect(result.error.message, `${key} refusal message`).toMatch(/trusted-context fact/);
+          expect(result.error.message, `${key} refusal message`).toContain(key);
         }
       }
       expect(handler).not.toHaveBeenCalled();
@@ -246,7 +260,7 @@ describe('V36 — binding 允许的 operation 被撤回', () => {
 
 describe('V37 — 通用 schema 违反在执行前拒绝', () => {
   it('invalid arguments never reach the body; valid ones do (upstream compiled gate)', async () => {
-    const { host, tools } = await preparedGeneration('pub-v37');
+    const { host, tools } = await generationWithGrantedTools('pub-v37', ['v37_typed']);
     try {
       const body = vi.fn(async (args: { value: string }) => ({ echoed: args.value }));
       const definition = defineTool({
@@ -300,7 +314,10 @@ describe('V37 — 通用 schema 违反在执行前拒绝', () => {
 
 describe('V38 — 工具输出违反 schema', () => {
   it('a real handler returning a schema-violating value settles as INVALID_TOOL_OUTPUT; the receipt keeps the failure (§17.2)', async () => {
-    const { host, tools } = await preparedGeneration('pub-v38');
+    const { host, tools } = await generationWithGrantedTools('pub-v38', [
+      'v38_strict_bad',
+      'v38_strict_good'
+    ]);
     try {
       const strictOutput: JsonSchemaNode = {
         type: 'object' as const,
@@ -441,7 +458,10 @@ describe('V41 — 只读工具并发与副作用工具顺序', () => {
   });
 
   it('parallel-classified tools genuinely overlap in flight (not a non-negative count)', async () => {
-    const { host, tools } = await preparedGeneration('pub-v41-overlap');
+    const { host, tools } = await generationWithGrantedTools('pub-v41-overlap', [
+      'v41_overlap_a',
+      'v41_overlap_b'
+    ]);
     try {
       let active = 0;
       let maxActive = 0;

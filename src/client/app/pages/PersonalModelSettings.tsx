@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Server } from 'lucide-react';
 import { Alert, App, Button, Form, Input, Modal, Select, Spin } from '@keeco/components/basic';
@@ -35,8 +36,8 @@ const addressLabel = (value: string) => {
 export function PersonalModelSettings() {
   const { user } = useAuth();
   const available = useSelfExecutionModels({
-    scopeKey: user?.accountId,
-    enabled: !!user?.accountId
+    scopeKey: authSubjectId(user),
+    enabled: !!authSubjectId(user)
   });
   const providers = useSelfMaasProviders();
   const models = useSelfMaasModels();
@@ -245,7 +246,7 @@ export function PersonalModelSettings() {
                 allowClear
               />
             )}
-            <Button type="text" icon={<Plus size={16} />} onClick={() => setAdding({})}>
+            <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
               {interfaceCopy('连接服务')}
             </Button>
           </div>

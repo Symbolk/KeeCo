@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, webcrypto } from 'node:crypto';
+import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { newEntityId } from '@keeco/ids';
@@ -23,6 +23,7 @@ import type {
   TrustedSecretsFacility,
   TrustedTimerFacility
 } from '../apps/mobile/src/trusted-abi.js';
+import { mobileTestSecrets } from './helpers/mobile-secrets.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
 /**
@@ -60,15 +61,9 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  *    lose the model contract, and saving the dead connected identifier is the
  *    registrar's typed refusal (403 model_not_authorized) — never a stale
  *    default the next dispatch cannot honor;
- *  - PERSONAL-ONLY FALLBACK: on a host WITHOUT the AAD secrets face the
- *    composition is personal-local only; a personal provider/model/default
- *    still saves, reloads and answers available, and a `connected/`
- *    identifier is the personal service's own 404 modelhub_not_found
- *    refusal, honestly crossing with the desktop status and code.
- *
- * WRITTEN, NOT RUN during development (repository freeze rule); the
- * supervisor's unified verification executes it against the freshly built
- * `dist-trusted/trusted-identity.js`.
+ *  - PERSONAL DEFAULT: a host with a working device key and no remote
+ *    connection saves and reloads its personal provider/model/default.
+ *    A host without AAD-capable key storage cannot initialize identity.
  */
 
 const BUNDLE_FILE = join(process.cwd(), 'apps/mobile/dist-trusted/trusted-identity.js');
@@ -254,69 +249,6 @@ class RoutedHttp implements TrustedHttpFacility {
   }
 }
 
-/**
- * Keystore stand-in with the FULL phase-5d face: the base GCM seal/open for
- * provider keys plus the AAD-bound face the identity credential owners
- * require. The AAD map BINDS every ref to its row's aad — opening under a
- * different aad fails — which is exactly what makes the enterprise credential
- * path real here rather than stubbed around.
- */
-class AadGcmSecrets implements TrustedSecretsFacility {
-  private readonly key: Buffer;
-  private readonly aadRows = new Map<string, { aad: string; plaintext: string }>();
-  private aadSequence = 0;
-
-  constructor(path: string) {
-    this.key = createHash('sha256').update(`secrets:${path}`).digest();
-  }
-
-  seal(plaintext: string): string {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key, nonce);
-    const sealed = Buffer.concat([
-      cipher.update(plaintext, 'utf8'),
-      cipher.final(),
-      cipher.getAuthTag()
-    ]);
-    return `test1.${Buffer.concat([nonce, sealed]).toString('base64')}`;
-  }
-
-  open(ref: string): string | null {
-    // null ONLY for a ref this facility never sealed ("nonexistent").
-    if (!ref.startsWith('test1.')) return null;
-    const raw = Buffer.from(ref.slice('test1.'.length), 'base64');
-    const nonce = raw.subarray(0, 12);
-    const tag = raw.subarray(raw.length - 16);
-    const data = raw.subarray(12, raw.length - 16);
-    const decipher = createDecipheriv('aes-256-gcm', this.key, nonce);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
-  }
-
-  sealAad(plaintext: string, aad: string): string {
-    this.aadSequence += 1;
-    const ref = `aad-ref:${this.aadSequence}`;
-    this.aadRows.set(ref, { aad, plaintext });
-    return ref;
-  }
-
-  openAad(ref: string, aad: string): string {
-    const row = this.aadRows.get(ref);
-    if (row === undefined) throw new Error('secret envelope corrupt');
-    if (row.aad !== aad) throw new Error('secret envelope tag mismatch');
-    return row.plaintext;
-  }
-
-  activeKeyId(): string {
-    return 'aaaa1111bbbb2222';
-  }
-
-  sealedByActiveKey(ref: string, aad: string): boolean {
-    const row = this.aadRows.get(ref);
-    return row !== undefined && row.aad === aad;
-  }
-}
-
 // -- host harness ---------------------------------------------------------------
 
 const cryptoFacility = {
@@ -380,12 +312,6 @@ interface EngineHost {
   close: () => Promise<void>;
 }
 
-/**
- * A fresh engine over the given file with the FULL phase-5d facility set. With
- * `aad: true` the secrets facility carries the AAD face, so the enterprise
- * connection lane + connected-models registrar compose; without it the
- * composition is honestly personal-local only (the lane stays absent).
- */
 async function freshHost(
   path: string,
   clockMs: number,
@@ -409,10 +335,7 @@ async function freshHost(
   const events = new FakeAsyncEvents();
   const timers = new FakeTimers(events);
   const http = new RoutedHttp(events, options.route);
-  const gcm = new AadGcmSecrets(path);
-  // Without the AAD face the structural gate (hasAadSecretsFace) honestly
-  // reports the enterprise lane unavailable — the wrapper keeps ONLY the
-  // base provider-credential sealing the personal lane owns.
+  const gcm = mobileTestSecrets(path);
   const secrets: TrustedSecretsFacility = options.aad
     ? gcm
     : {
@@ -421,18 +344,25 @@ async function freshHost(
       };
   const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
   let closed = false;
-  await host.engine.initialize({
-    facilities: {
-      crypto: cryptoFacility,
-      sqlite: binding,
-      clock: { now: () => clockMs },
-      secrets,
-      http,
-      timers,
-      async: events
-    },
-    settings: SETTINGS
-  });
+  try {
+    await host.engine.initialize({
+      facilities: {
+        crypto: cryptoFacility,
+        sqlite: binding,
+        clock: { now: () => clockMs },
+        secrets,
+        http,
+        timers,
+        async: events
+      },
+      settings: SETTINGS
+    });
+  } catch (error) {
+    timers.dispose();
+    http.dispose();
+    binding.close();
+    throw error;
+  }
   return {
     host,
     http,
@@ -569,7 +499,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
       };
       const engine = await freshHost(path, Date.now(), { aad: true, route });
       try {
-        await ok(engine.host, 'account.bootstrap', { userAgent: 'phase5d-enterprise' });
+        await ok(engine.host, 'owner.bootstrap', { userAgent: 'phase5d-enterprise' });
 
         // The device-authorization flow itself, over the realm fetch: one
         // start, then an approved status completes the connection.
@@ -718,20 +648,27 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
     });
   }, 120_000);
 
-  it('personal-only fallback: a host without the AAD face keeps the personal default path honest', async () => {
+  it('refuses initialization when the device key cannot be bound to its AAD', async () => {
+    await withFile(async (path) => {
+      await expect(
+        freshHost(path, Date.now(), {
+          aad: false,
+          route: () => ({ status: 404 })
+        })
+      ).rejects.toMatchObject({ code: 'trusted_facility_invalid' });
+    });
+  });
+
+  it('saves and reloads a personal default without any remote connection', async () => {
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now(), {
-        aad: false,
+        aad: true,
         route: () => ({ status: 404 })
       });
       try {
-        await ok(engine.host, 'account.bootstrap', { userAgent: 'phase5d-personal' });
-        // No connection lane exists: the entries answer their typed
-        // unavailability, and the composition is personal-local only.
-        const absent = (await raw(engine.host, 'account.connection.authorization.start', {
-          origin: ORIGIN
-        })) as Settlement;
-        expect(absent.ok).toBe(false);
+        await ok(engine.host, 'owner.bootstrap', { userAgent: 'phase5d-personal' });
+        const links = await ok(engine.host, 'account.connection.list', null);
+        expect(links['connections']).toEqual([]);
 
         // Personal provider + model + preference through the REAL service.
         const provider = await ok(engine.host, 'model.provider.save', {
@@ -766,16 +703,15 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         expect(rows).toHaveLength(1);
         expect(rows[0]!['modelSource']).not.toBe('enterprise');
 
-        // A connected/ identifier is the personal service's own refusal —
-        // the desktop status and code, never a second mobile authority.
+        // The connection authority rejects an identifier without a live link.
         const refused = (await raw(engine.host, 'model.default.save', {
           defaultModelId: 'connected/conn-1/dev-1/tenant-1/res-1'
         })) as Settlement;
         expect(refused.ok).toBe(true);
         expect(refused.result).toMatchObject({
           ok: false,
-          code: 'modelhub_not_found',
-          status: 404
+          code: 'model_not_authorized',
+          status: 403
         });
       } finally {
         await engine.close();

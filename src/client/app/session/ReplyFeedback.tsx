@@ -24,7 +24,7 @@ export default function ReplyFeedback({
   itemId: string;
   completedRunId?: string;
 }) {
- const { getReplyFeedback, saveReplyFeedback } = useSessionApi();
+  const { getReplyFeedback, saveReplyFeedback } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -181,7 +181,7 @@ export default function ReplyFeedback({
         ) : null}
         <Button
           aria-label={interfaceCopy('提交')}
-          type="primary"
+          color="primary"
           block
           loading={busy}
           disabled={loading || error.startsWith('反馈读取') || (!reasons.length && !details.trim())}

@@ -173,7 +173,9 @@ describe('W5-N2 session delegation remote routing', () => {
     expect(await h.store.getDelegation(scope, sessionId, 'd-remote')).toBeNull();
     const local = await delegate(h, sessionId, parentRunId);
     expect(local.outcome).toBe('created');
-    expect((await h.store.getDelegation(scope, sessionId, 'd-remote'))?.authorityCeiling).toMatchObject({
+    expect(
+      (await h.store.getDelegation(scope, sessionId, 'd-remote'))?.authorityCeiling
+    ).toMatchObject({
       companionPolicy: h.ledger.companionPolicy
     });
   });

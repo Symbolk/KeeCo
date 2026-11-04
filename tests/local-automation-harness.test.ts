@@ -70,21 +70,20 @@ it.each(['loop', 'graph'])(
     };
     try {
       host = await startPersonalLocal(config, options);
-      const boot = await host.accounts.localDefault({
+      const boot = await host.owners.bootstrap({
         ip: '127.0.0.1',
         userAgent: 'isolated-automation'
       });
       const headers = {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `${config.identity.cookieName}=${boot.login.token}`
+        cookie: `${config.identity.cookieName}=${boot.token}`
       };
       const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
         const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
         expect(r.statusCode, r.body).toBe(status);
         return r.json();
       };
-      const me = await call('GET', '/api/v1/me');
       const provider = await call(
         'POST',
         '/api/v1/model-providers?scope=own',
@@ -257,7 +256,7 @@ it.each(['loop', 'graph'])(
       }
       expect(directRun?.status, JSON.stringify(directRun?.failure)).toBe('succeeded');
       expect(directRun?.binding?.agent?.agentId).toBe(agent.id);
-      const actor = { tenantId: me.tenantId, userId: me.id };
+      const actor = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
       const scheduler = host.runtime.context.automation;
       // Freeze polling while staging an overdue task with the same storage API.
       await scheduler.close();

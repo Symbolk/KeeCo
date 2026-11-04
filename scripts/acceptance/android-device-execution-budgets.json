@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "status": "unmeasured",
+  "targets": [],
+  "requiredMetrics": [
+    "sourcePixels",
+    "totalPssBytes",
+    "startupP95Ms",
+    "coreCallP95Ms",
+    "cpuDelta",
+    "powerDelta"
+  ],
+  "requiredGroups": ["A-current", "B-disabled", "C-idle", "D-active"],
+  "note": "No dedicated-device baseline exists. Empty targets block performance acceptance; protocol tests are not performance samples."
+}

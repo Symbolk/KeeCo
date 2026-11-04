@@ -48,7 +48,9 @@ export async function createDesktopUpdates(options: {
   openDownload: (url: string) => Promise<void>;
 }): Promise<DesktopUpdateController> {
   let updater: AppUpdater | null = null;
-  let reason: string | null = options.appleStore ? 'update_managed_by_apple' : 'update_development_build';
+  let reason: string | null = options.appleStore
+    ? 'update_managed_by_apple'
+    : 'update_development_build';
   if (options.packaged && !options.acceptance && !options.appleStore) {
     try {
       const config = parseUpdateConfig(

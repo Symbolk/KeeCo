@@ -1,0 +1,129 @@
+{
+  "sourceCommit": "d5e2d345c13cf797ef265e2df72a93da42841358",
+  "sourcePath": "packages/plugins/src/builtin/agents/platform/src/plugin-resolution.ts",
+  "definition": {
+    "id": "01a18757-951f-74ee-b2c7-07ae80fed379",
+    "key": "file-digest",
+    "interfaceSchemaDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "operations": ["file_digest"],
+    "revisionDigest": "sha256:dbcd3fa71016aeb92d0124ec522bb5c3bb7d52d082ab35551364df81c9d82bf1",
+    "createdBy": "01a18757-951f-74ee-b2c6-fed8fa9e0b53",
+    "createdAt": "2026-10-29T00:00:00.000Z"
+  },
+  "provider": {
+    "wire": {
+      "schemaVersion": "plugin-provider.tlaic.io/v2",
+      "pluginDefinitionId": "01a18757-951f-74ee-b2c7-07ae80fed379",
+      "pluginKey": "file-digest",
+      "definitionRevisionDigest": "sha256:dbcd3fa71016aeb92d0124ec522bb5c3bb7d52d082ab35551364df81c9d82bf1",
+      "kind": "package",
+      "protocol": "mcp",
+      "sourceId": "01a18757-951f-74ee-b2c7-0c83f4e96353",
+      "sourceRevisionId": "mcp:files",
+      "sourceRevisionDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "interfaceSchemaDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "operations": ["file_digest"],
+      "policyDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "mcp": {
+        "serverIdentity": "digest-service",
+        "transport": "streamable-http",
+        "endpoint": "https://mcp.example.test/files",
+        "authorizationPolicyRef": "policy/files",
+        "discoverySchemaDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "allowedMethods": ["file_digest"]
+      }
+    },
+    "persisted": {
+      "id": "01a18757-951f-74ee-b2c7-0a55753762c9",
+      "tenantId": "01a18757-951f-74ee-b2c7-0381dfb49762",
+      "pluginDefinitionId": "01a18757-951f-74ee-b2c7-07ae80fed379",
+      "pluginKey": "file-digest",
+      "definitionRevisionDigest": "sha256:dbcd3fa71016aeb92d0124ec522bb5c3bb7d52d082ab35551364df81c9d82bf1",
+      "kind": "package",
+      "protocol": "mcp",
+      "sourceId": "01a18757-951f-74ee-b2c7-0c83f4e96353",
+      "sourceRevisionId": "mcp:files",
+      "sourceRevisionDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "interfaceSchemaDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "operations": ["file_digest"],
+      "policyDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "mcp": {
+        "serverIdentity": "digest-service",
+        "transport": "streamable-http",
+        "endpoint": "https://mcp.example.test/files",
+        "authorizationPolicyRef": "policy/files",
+        "discoverySchemaDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "allowedMethods": ["file_digest"]
+      },
+      "revisionDigest": "sha256:628eb5cbcfff8c1c48be2c68a2e481bf80ac86d90de387f2fc04c9b54a14d2be",
+      "revoked": false,
+      "createdBy": "01a18757-951f-74ee-b2c6-fed8fa9e0b53",
+      "createdAt": "2026-10-29T00:00:00.000Z"
+    }
+  },
+  "workflow": {
+    "wire": {
+      "schemaVersion": "workflow-plugin-resolution.tlaic.io/v1",
+      "tenantId": "01a18757-951f-74ee-b2c7-0381dfb49762",
+      "workflowId": "01a18757-951f-74ee-b2c7-1b49d6c386e5",
+      "candidateId": "01a18757-951f-74ee-b2c7-14f313e1fb89",
+      "candidateDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "dependencyId": "file-digest",
+      "bindingId": "files",
+      "pluginDefinitionId": "01a18757-951f-74ee-b2c7-07ae80fed379",
+      "pluginKey": "file-digest",
+      "definitionRevisionDigest": "sha256:dbcd3fa71016aeb92d0124ec522bb5c3bb7d52d082ab35551364df81c9d82bf1",
+      "providerRevisionId": "01a18757-951f-74ee-b2c7-0a55753762c9",
+      "providerRevisionDigest": "sha256:628eb5cbcfff8c1c48be2c68a2e481bf80ac86d90de387f2fc04c9b54a14d2be",
+      "providerKind": "package",
+      "providerProtocol": "mcp",
+      "sourceId": "01a18757-951f-74ee-b2c7-0c83f4e96353",
+      "sourceRevisionId": "mcp:files",
+      "sourceRevisionDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "interfaceSchemaDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "policyDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "allowedOperations": ["file_digest"],
+      "mcp": {
+        "serverIdentity": "digest-service",
+        "transport": "streamable-http",
+        "endpoint": "https://mcp.example.test/files",
+        "authorizationPolicyRef": "policy/files",
+        "discoverySchemaDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "allowedMethods": ["file_digest"]
+      }
+    },
+    "persisted": {
+      "tenantId": "01a18757-951f-74ee-b2c7-0381dfb49762",
+      "dependencyId": "file-digest",
+      "bindingId": "files",
+      "pluginDefinitionId": "01a18757-951f-74ee-b2c7-07ae80fed379",
+      "pluginKey": "file-digest",
+      "definitionRevisionDigest": "sha256:dbcd3fa71016aeb92d0124ec522bb5c3bb7d52d082ab35551364df81c9d82bf1",
+      "providerRevisionId": "01a18757-951f-74ee-b2c7-0a55753762c9",
+      "providerRevisionDigest": "sha256:628eb5cbcfff8c1c48be2c68a2e481bf80ac86d90de387f2fc04c9b54a14d2be",
+      "providerKind": "package",
+      "providerProtocol": "mcp",
+      "sourceId": "01a18757-951f-74ee-b2c7-0c83f4e96353",
+      "sourceRevisionId": "mcp:files",
+      "sourceRevisionDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "interfaceSchemaDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "policyDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "allowedOperations": ["file_digest"],
+      "mcp": {
+        "serverIdentity": "digest-service",
+        "transport": "streamable-http",
+        "endpoint": "https://mcp.example.test/files",
+        "authorizationPolicyRef": "policy/files",
+        "discoverySchemaDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "allowedMethods": ["file_digest"]
+      },
+      "workflowId": "01a18757-951f-74ee-b2c7-1b49d6c386e5",
+      "candidateId": "01a18757-951f-74ee-b2c7-14f313e1fb89",
+      "candidateDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "id": "01a18757-951f-74ee-b2c7-13ea5c95ee5e",
+      "resolutionDigest": "sha256:8a72c17706675eff8910b511a2ad7baa2cbae9c51f90117a1aee5868b962a83e",
+      "createdBy": "01a18757-951f-74ee-b2c6-fed8fa9e0b53",
+      "createdAt": "2026-10-29T00:00:00.000Z"
+    }
+  }
+}

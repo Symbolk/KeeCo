@@ -55,10 +55,15 @@ export class SqliteHighlights implements HighlightsRepository {
   }
 
   static async open(db: SessionSqliteDatabase, projects: SqliteProjects, sessions: SessionStore) {
-    await db.migrate('highlights', 1, [
-      {
-        script: true,
-        sql: `
+    const version = Number(
+      (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='highlights'"))
+        .rows[0]?.version ?? 0
+    );
+    if (version <= 1)
+      await db.migrate('highlights', 1, [
+        {
+          script: true,
+          sql: `
       CREATE TABLE highlights(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,actor_id TEXT NOT NULL,
         event_key TEXT NOT NULL,facts TEXT NOT NULL,UNIQUE(tenant_id,actor_id,event_key));
       CREATE TABLE highlight_preferences(highlight_id TEXT NOT NULL REFERENCES highlights(id),
@@ -67,14 +72,51 @@ export class SqliteHighlights implements HighlightsRepository {
       CREATE TABLE highlight_ops(id TEXT PRIMARY KEY,highlight_id TEXT NOT NULL REFERENCES highlights(id),
         actor_id TEXT NOT NULL,op TEXT NOT NULL,created_at INTEGER NOT NULL);
     `
-      }
+        }
+      ]);
+    await db.migrate('highlights', 2, [
+      { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 },
+      { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+      {
+        sql: `SELECT 1 FROM highlight_preferences p WHERE p.account_id NOT IN
+        (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts)`,
+        expectRows: 0
+      },
+      {
+        sql: `SELECT 1 FROM highlights h WHERE
+        (json_extract(facts,'$.scope.kind')='personal' AND json_extract(facts,'$.scope.id') NOT IN
+          (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts)) OR
+        (json_extract(facts,'$.source.memoryScope.kind')='personal' AND json_extract(facts,'$.source.memoryScope.id') NOT IN
+          (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts))`,
+        expectRows: 0
+      },
+      {
+        sql: 'CREATE TABLE host_highlight_preferences_backup AS SELECT * FROM highlight_preferences'
+      },
+      { sql: 'CREATE TABLE host_highlight_facts_backup AS SELECT id,facts FROM highlights' },
+      {
+        sql: `UPDATE highlight_preferences SET account_id=COALESCE(
+        (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=highlight_preferences.account_id),account_id)`
+      },
+      { sql: 'ALTER TABLE highlight_preferences RENAME COLUMN account_id TO owner_id' },
+      {
+        sql: `UPDATE highlights SET facts=json_set(facts,'$.scope.id',COALESCE(
+        (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=json_extract(highlights.facts,'$.scope.id')),
+        json_extract(facts,'$.scope.id'))) WHERE json_extract(facts,'$.scope.kind')='personal'`
+      },
+      {
+        sql: `UPDATE highlights SET facts=json_set(facts,'$.source.memoryScope.id',COALESCE(
+        (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=json_extract(highlights.facts,'$.source.memoryScope.id')),
+        json_extract(facts,'$.source.memoryScope.id'))) WHERE json_extract(facts,'$.source.memoryScope.kind')='personal'`
+      },
+      { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 }
     ]);
     return new SqliteHighlights(db, projects, sessions);
   }
 
-  private async account(actor: HighlightActor) {
+  private async ownerId(actor: HighlightActor) {
     try {
-      return await this.projects.accountId(actor);
+      return await this.projects.ownerId(actor);
     } catch (error) {
       if (error instanceof ProjectError) throw new HighlightsError('highlight_denied');
       throw error;
@@ -154,7 +196,7 @@ export class SqliteHighlights implements HighlightsRepository {
     return row ? (JSON.parse(String(row.facts)) as Stored) : null;
   }
   private async view(actor: HighlightActor, stored: Stored): Promise<HighlightView | null> {
-    const account = await this.account(actor);
+    const account = await this.ownerId(actor);
     const { eventKey: _eventKey, ...view } = structuredClone(stored);
     let available: boolean;
     try {
@@ -208,7 +250,7 @@ export class SqliteHighlights implements HighlightsRepository {
     view.actor.name = view.actor.isMe ? '我' : '成员';
     const pref = (
       await this.db.query(
-        'SELECT hidden,pinned FROM highlight_preferences WHERE highlight_id=? AND account_id=?',
+        'SELECT hidden,pinned FROM highlight_preferences WHERE highlight_id=? AND owner_id=?',
         [view.id, account]
       )
     ).rows[0];
@@ -230,7 +272,7 @@ export class SqliteHighlights implements HighlightsRepository {
   async create(actor: HighlightActor, raw: CreateHighlight): Promise<HighlightView> {
     const input = createHighlightSchema.parse(raw);
     return this.db.coordinate('highlights', async () => {
-      const account = await this.account(actor);
+      const account = await this.ownerId(actor);
       let scope: HighlightView['scope'], source: HighlightView['source'];
       let title: string,
         excerpt: string | null,
@@ -418,11 +460,11 @@ export class SqliteHighlights implements HighlightsRepository {
     value: boolean
   ) {
     await this.db.coordinate('highlights', async () => {
-      const account = await this.account(actor);
+      const account = await this.ownerId(actor);
       if (!(await this.read(actor, id))) throw new HighlightsError('highlight_not_found');
       await this.db.transaction([
         {
-          sql: `INSERT INTO highlight_preferences(highlight_id,account_id,${key}) VALUES(?,?,?) ON CONFLICT(highlight_id,account_id) DO UPDATE SET ${key}=excluded.${key}`,
+          sql: `INSERT INTO highlight_preferences(highlight_id,owner_id,${key}) VALUES(?,?,?) ON CONFLICT(highlight_id,owner_id) DO UPDATE SET ${key}=excluded.${key}`,
           params: [id, account, value ? 1 : 0]
         },
         this.op(actor, id, `${key}:${value}`)
@@ -430,7 +472,7 @@ export class SqliteHighlights implements HighlightsRepository {
     });
   }
   async listSession(actor: HighlightActor, id: string, query: Partial<HighlightListQuery> = {}) {
-    await this.account(actor);
+    await this.ownerId(actor);
     await this.session(actor, id);
     return this.list(actor, query, (view) => view.scope.kind === 'session' && view.scope.id === id);
   }
@@ -439,7 +481,7 @@ export class SqliteHighlights implements HighlightsRepository {
     return this.list(actor, query, (view) => view.source.projectId === id);
   }
   async listPersonal(actor: HighlightActor, query: Partial<HighlightListQuery> = {}) {
-    await this.account(actor);
+    await this.ownerId(actor);
     return this.list(actor, query, () => true);
   }
   async sessionCount(actor: HighlightActor, id: string) {

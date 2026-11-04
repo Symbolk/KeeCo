@@ -59,6 +59,62 @@ const history = () => [
 ];
 
 describe('session automatic compaction', () => {
+  it('does not treat serialized bytes as tokens when planning automatic pressure', () => {
+    for (const text of ['x'.repeat(40_000), '汉🙂\\"'.repeat(4_000)]) {
+      const sections = [section(1, 'input', text), section(2, 'input', '继续')];
+      expect(sessionCompactionPlan(sections, 32_768, '继续')).toBeNull();
+    }
+    expect(
+      sessionCompactionPlan(
+        [section(1, 'input', '汉🙂\\"'.repeat(12_000)), section(2, 'input', '继续')],
+        32_768,
+        '继续'
+      )
+    ).not.toBeNull();
+  });
+  it('uses one safe request for history that fits after reserving summary and output', async () => {
+    const request = input([section(1, 'input', 'x'.repeat(70_000))]);
+    request.trigger = 'manual';
+    const calls: Parameters<Parameters<typeof createSessionAutoCompaction>[0]>[0][] = [];
+    await createSessionAutoCompaction(
+      async (args) => {
+        calls.push(args);
+        return { content: '历史事实', modelFingerprint: 'sealed' };
+      },
+      async () => ({ ...(await capacity()), contextWindowTokens: 128_000 })
+    )(request);
+    expect(calls).toHaveLength(1);
+    expect(
+      Buffer.byteLength(
+        JSON.stringify({
+          instructions: calls[0]!.generate.instructions,
+          transcript: calls[0]!.generate.transcript,
+          tools: calls[0]!.generate.tools
+        })
+      )
+    ).toBeLessThan(128_000 - 8_192);
+  });
+  it('bounds escaped multilingual history and prior summaries without losing source text', async () => {
+    const source = section(1, 'input', '汉🙂\n\t\\"\u0000'.repeat(6_000));
+    const request = input([source]);
+    request.trigger = 'manual';
+    const original = structuredClone(request.snapshot);
+    const fragments: string[] = [];
+    await createSessionAutoCompaction(async ({ generate }) => {
+      const payload = {
+        instructions: generate.instructions,
+        transcript: generate.transcript,
+        tools: generate.tools
+      };
+      expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(32_768 - 8_192);
+      fragments.push(String((generate.transcript[2] as { content: string }).content));
+      return { content: '汉🙂\\"'.repeat(500), modelFingerprint: 'sealed' };
+    }, capacity)(request);
+    expect(fragments.length).toBeGreaterThan(1);
+    expect(fragments.join('')).toBe(JSON.stringify(source) + '\n');
+    expect(request.snapshot).toEqual(original);
+    expect(request.persist).toHaveBeenCalledOnce();
+  });
   it('defers a competing process without another inference call', async () => {
     const call = vi.fn();
     const release = vi.fn();
@@ -124,7 +180,7 @@ describe('session automatic compaction', () => {
     const call = vi.fn();
     const huge = [
       section(1, 'input', '创建智能体'),
-      section(2, 'notice', 'x'.repeat(600_000)),
+      section(2, 'notice', 'x'.repeat(2_000_000)),
       section(3, 'input', '继续当前任务')
     ];
     expect(await createSessionAutoCompaction(call, capacity)(input(huge))).toBeNull();
@@ -176,9 +232,16 @@ describe('session automatic compaction', () => {
         expect(args.userId).toBe('user');
         expect(args.generate.tools).toEqual([]);
         expect(args.generate.auditRequestId).toMatch(/^[0-9a-f-]{36}$/);
-        const content = (args.generate.transcript[0] as { content: string }).content;
-        expect(Buffer.byteLength(content)).toBeLessThan(16_384);
-        return JSON.parse(content).history as string;
+        expect(
+          Buffer.byteLength(
+            JSON.stringify({
+              instructions: args.generate.instructions,
+              transcript: args.generate.transcript,
+              tools: args.generate.tools
+            })
+          )
+        ).toBeLessThan(32_768 - 8_192);
+        return (args.generate.transcript[2] as { content: string }).content;
       })
       .join('');
     expect(assembled).toBe(
@@ -274,6 +337,7 @@ it('serializes control checks and cleans the watcher after successful persistenc
     let completeCheck!: () => void;
     let checks = 0;
     const request = input([section(1, 'input', 'x'.repeat(20_000)), section(2, 'input', 'keep')]);
+    request.trigger = 'manual';
     request.validateControl = vi.fn(async () => {
       if (++checks === 2)
         await new Promise<void>((resolve) => {
@@ -387,7 +451,10 @@ describe('requested session compaction', () => {
   it('allows a user-requested summary without inventing a verified model capacity', async () => {
     const request = input([section(1, 'agent', '历史事实'.repeat(100))]);
     request.trigger = 'manual';
-    const call = vi.fn<Parameters<typeof createSessionAutoCompaction>[0]>(async () => ({ content: '历史摘要', modelFingerprint: 'sealed' }));
+    const call = vi.fn<Parameters<typeof createSessionAutoCompaction>[0]>(async () => ({
+      content: '历史摘要',
+      modelFingerprint: 'sealed'
+    }));
     await createSessionAutoCompaction(call, async () => null)(request);
     expect(call.mock.calls[0]?.[0].generate.callBudget).toBeUndefined();
     expect(request.persist).toHaveBeenCalledOnce();

@@ -11,6 +11,7 @@ import {
   loginCandidateKey,
   preferredLoginCandidate,
   loginLandingPath,
+  safeLoginReturnPath,
   loginSurfaceFromPath,
   loginIntentPath,
   loginSurfacePath,
@@ -84,6 +85,31 @@ describe('loginActivationCandidates', () => {
 });
 
 describe('login landing contract', () => {
+  it('restores the original application route, query and anchor after login', () => {
+    expect(loginLandingPath([], '/market?manage=store#permissions')).toBe(
+      '/market?manage=store#permissions'
+    );
+    expect(loginLandingPath(['system_admin'], '/projects')).toBe('/projects');
+    expect(safeLoginReturnPath('/market?manage=store&login=1')).toBe('/market?manage=store');
+  });
+
+  it.each([
+    'https://outside.test',
+    '//outside.test',
+    '/\\outside.test',
+    '/%2foutside.test',
+    '/%5coutside.test',
+    '/\n/evil.test',
+    '/auth/callback?code=secret',
+    '/login/continue',
+    '/api/v1/auth/logout',
+    '/%61uth/processing',
+    '/market/../login',
+    '/%xx'
+  ])('rejects an unsafe or authentication destination %s', (destination) => {
+    expect(loginLandingPath([], destination)).toBe('/');
+  });
+
   it.each([
     ['platform', '/center'],
     ['admin', '/tenant'],

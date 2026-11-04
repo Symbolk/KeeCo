@@ -1,4 +1,3 @@
-import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,10 +25,10 @@ interface View {
   }[];
 }
 export function ModelRoutingSettings({
-  accountId,
+  subjectId,
   models
 }: {
-  accountId?: string;
+  subjectId?: string;
   models: {
     value: string;
     label: string;
@@ -39,11 +38,11 @@ export function ModelRoutingSettings({
   }[];
 }) {
   const signal = useSurfaceSignal();
-  const key = ['model-routing', accountId];
+  const key = ['model-routing', subjectId];
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key,
-    enabled: Boolean(accountId),
+    enabled: Boolean(subjectId),
     queryFn: () => apiQuery<View>('/api/self/v1/models/routing', { signal })
   });
   const [draft, setDraft] = useState<Settings>();
@@ -131,7 +130,8 @@ export function ModelRoutingSettings({
             <p role="alert">{interfaceCopy('保存失败，设置或授权可能已变化。草稿已保留。')}</p>
           ) : null}
           <Button
-            type="text"
+            type="primary"
+            loading={save.isPending}
             disabled={
               !draft || save.isPending || (current.mode !== 'off' && !current.candidates.length)
             }

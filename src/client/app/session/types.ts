@@ -59,7 +59,13 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
-  remoteAccess?: { deviceId: string; label?: string; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[] };
+  remoteAccess?: {
+    deviceId: string;
+    label?: string;
+    actions: (
+      'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'
+    )[];
+  };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
@@ -277,7 +283,9 @@ export type SurfaceComponent =
         required?: boolean;
         placeholder?: string;
         help?: string;
-        options?: (string | { value: string; label: string; i18n?: import('@keeco/contracts').AssetI18n })[];
+        options?: (
+          string | { value: string; label: string; i18n?: import('@keeco/contracts').AssetI18n }
+        )[];
         initialValue?: unknown;
       }[];
     }

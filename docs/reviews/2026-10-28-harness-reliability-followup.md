@@ -34,11 +34,11 @@ SQLite / PostgreSQL 的 `settleBridgedRun` 原先仅按 `writer_fence` 查租约
 
 本轮共 **19 个文件、298 项测试通过**，包含新增的 10 项回归；各组互不重复。最终微任务等待断言的单项重跑亦通过，不重复计入总数。
 
-| 验证范围 | 文件数 | 通过数 | 日志 |
-| --- | ---: | ---: | --- |
-| 状态一致性、两类数据库账本、fence、租约/清理、交付/结算、模型/工具重放及取消 | 10 | 101 | `core.log` |
-| portable 共享核心、工具审批、人工/统一决策、输入处理确认 | 5 | 69 | `contracts.log` |
-| 输入续跑、流结果重放、PG 真实进程恢复、PG 领取互斥 | 4 | 128 | `recovery.log` |
+| 验证范围                                                                     | 文件数 | 通过数 | 日志            |
+| ---------------------------------------------------------------------------- | -----: | -----: | --------------- |
+| 状态一致性、两类数据库账本、fence、租约/清理、交付/结算、模型/工具重放及取消 |     10 |    101 | `core.log`      |
+| portable 共享核心、工具审批、人工/统一决策、输入处理确认                     |      5 |     69 | `contracts.log` |
+| 输入续跑、流结果重放、PG 真实进程恢复、PG 领取互斥                           |      4 |    128 | `recovery.log`  |
 
 `npm run build:server`、相关测试与夹具的独立 TypeScript 检查、改动文件 ESLint、`git diff --check` 均通过。静态检查日志为 `build-server.log`、`types.log`、`lint.log`、`test-lint-final.log`。全仓 `tsconfig.tools.json` 仍报告此前的 8 条测试类型错误，分布于 `desktop-companion-window.test.ts`、`meeting-task.test.ts`、`native-tool-visibility.test.ts`、`session-default-plugins.test.ts`；详见 `full-tools-types.log`，不将全仓类型检查标为通过。
 

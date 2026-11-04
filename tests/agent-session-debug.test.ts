@@ -355,6 +355,7 @@ describe('debug plugin capability sealing (T2)', () => {
     if (!resolved.configuration) throw new Error('Expected resolved configuration');
     expect(resolved.configuration.plugins).toEqual([
       {
+        bindingId: 'pbd_debug0001',
         dependencyId: DEBUG_PLUGIN_KEY,
         pluginKey: DEBUG_PLUGIN_KEY,
         resolutionDigest: seal!.sealDigest,

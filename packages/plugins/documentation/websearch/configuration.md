@@ -22,17 +22,17 @@
 
 管理台“联网检索”按当前权限提供下列字段：
 
-| 字段 | 作用与逻辑 |
-| --- | --- |
-| providerKind | 选择当前提供方；可用选项以表单与后端支持为准 |
-| providerEnabled | 是否允许使用该提供方；关闭后不会因为会话已选插件而绕过 |
-| providerApiKey | 为需要密钥的提供方设置秘密；已有密钥不直接回显 |
-| clearProviderApiKey | 显式清除已保存密钥，区别于没有填写新值 |
-| internetBlacklist | 公网禁止访问目标，每行一项 |
-| internalWhitelist | 允许的内网目标，每行一项；不表示全部内网开放 |
-| userRateLimitPerMinute | 用户每分钟请求上限 |
-| tenantRateLimitPerMinute | 所属资源范围每分钟请求上限 |
-| siemWebhookUrl | 安全事件接收地址；按策略权限配置 |
+| 字段                     | 作用与逻辑                                             |
+| ------------------------ | ------------------------------------------------------ |
+| providerKind             | 选择当前提供方；可用选项以表单与后端支持为准           |
+| providerEnabled          | 是否允许使用该提供方；关闭后不会因为会话已选插件而绕过 |
+| providerApiKey           | 为需要密钥的提供方设置秘密；已有密钥不直接回显         |
+| clearProviderApiKey      | 显式清除已保存密钥，区别于没有填写新值                 |
+| internetBlacklist        | 公网禁止访问目标，每行一项                             |
+| internalWhitelist        | 允许的内网目标，每行一项；不表示全部内网开放           |
+| userRateLimitPerMinute   | 用户每分钟请求上限                                     |
+| tenantRateLimitPerMinute | 所属资源范围每分钟请求上限                             |
+| siemWebhookUrl           | 安全事件接收地址；按策略权限配置                       |
 
 ## 网络连接配置
 

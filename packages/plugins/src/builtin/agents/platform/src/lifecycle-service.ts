@@ -1,5 +1,6 @@
 import { migratePresentation } from '@keeco/contracts';
 
+import { candidateWithSource } from './candidate-source.js';
 import {
   admissionStatusOf,
   authorityDigest,
@@ -83,25 +84,28 @@ export class AgentLifecycleService {
       );
     }
     const candidateDigest = authorityDigest(canonical.digest);
+    const candidate: AgentCandidateRecord = candidateWithSource(
+      {
+        id: newCandidateId(),
+        tenantId: input.tenantId,
+        agentId: input.agentId,
+        canonicalSpec: structuredClone(draft.spec),
+        behaviorDigest: canonical.digest,
+        candidateDigest,
+        compilerVersion: canonical.compilerVersion,
+        requiredSuites: suites,
+        createdBy: input.actor.trim(),
+        createdAt: this.now()
+      },
+      draft
+    );
     const existing = await this.store.findCandidateByDigest(
       input.tenantId,
       input.agentId,
-      candidateDigest
+      candidate.candidateDigest
     );
     if (existing) return { candidate: existing, replayed: true };
-    const candidate: AgentCandidateRecord = {
-      id: newCandidateId(),
-      tenantId: input.tenantId,
-      agentId: input.agentId,
-      canonicalSpec: structuredClone(draft.spec),
-      behaviorDigest: canonical.digest,
-      candidateDigest,
-      compilerVersion: canonical.compilerVersion,
-      requiredSuites: suites,
-      createdBy: input.actor.trim(),
-      createdAt: this.now()
-    };
-    await this.store.insertCandidate(candidate);
+    await this.store.insertCandidate(candidate, draft.version);
     return { candidate, replayed: false };
   }
 
@@ -544,11 +548,36 @@ export class AgentLifecycleService {
         'agent_installation_uninstalled',
         'the agent installation is uninstalled; execution is refused'
       );
-    const release = await this.store.getRelease(tenantId, installation.releaseId);
+    return {
+      installation,
+      ...(await this.resolveReleaseConfig({
+        ...input,
+        releaseId: installation.releaseId
+      }))
+    };
+  }
+
+  /** Exact publication proof for trusted installation consumers. This grants
+   * neither installation admission nor execution permission. Consumers must
+   * separately retain their original installation and resource authority. */
+  async resolveReleaseConfig(input: {
+    tenantId: string;
+    agentId: string;
+    releaseId: string;
+    allowGraph?: boolean;
+  }): Promise<{
+    release: AgentReleaseRecord;
+    revision: AgentRevisionRecord;
+    candidate: AgentCandidateRecord;
+    decision: AdmissionDecisionRecord;
+    canonicalSpec: AgentSpec;
+  }> {
+    const { tenantId, agentId } = input;
+    const release = await this.store.getRelease(tenantId, input.releaseId);
     if (!release || release.agentId !== agentId)
       throw new AgentPlatformError(
         'agent_binding_drift',
-        'the installed release pin no longer resolves to this agent'
+        'the exact release pin no longer resolves to this agent'
       );
     if (await this.store.getRevocationForRelease(tenantId, release.id))
       throw new AgentPlatformError('agent_release_revoked', 'the installed release was revoked');
@@ -602,7 +631,6 @@ export class AgentLifecycleService {
         'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'
       );
     return {
-      installation,
       release,
       revision,
       candidate,

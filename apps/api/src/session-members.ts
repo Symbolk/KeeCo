@@ -69,7 +69,7 @@ export function registerSessionMemberRoutes(
   app: FastifyInstance,
   options: SessionMemberRouteOptions
 ): void {
-  const { participants, fork, delegation, resolveActor, workspaceId } = options;
+  const { participants, fork, delegation } = options;
 
   const { requireActor, sendError, tenantOf } = sessionRouteContext(options);
 

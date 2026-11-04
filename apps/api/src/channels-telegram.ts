@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
@@ -23,10 +24,9 @@ import {
  * Go `plugins/builtin/channel/telegram` (handleDecode / handleSend). The
  * Telegram callback contract:
  *
- *  - NO authenticity check on decode: the legacy plugin verifies nothing
- *    (real deployments rely on the bot-token secret path segment, which the
- *    host webhook does not expose) — this port keeps that behavior verbatim
- *    and documents it, rather than inventing a check legacy never had;
+ *  - the adapter requires the independently configured setWebhook secret_token
+ *    through X-Telegram-Bot-Api-Secret-Token, mapped to headers.signature by
+ *    the original route. Authentication precedes JSON and binding admission;
  *  - the harness framed the update JSON base64; the host seam hands over the
  *    raw callback bytes, so the base64 layer is transport framing and drops
  *    out (the decoded bytes are identical);
@@ -41,21 +41,22 @@ import {
  *    surface reports it bounded (P01 gap), never acknowledged as bound;
  *  - non-private chats without a binding code answer ignored
  *    "group_requires_mention"; empty text answers ignored "empty_message";
- *  - messages: AccountID = providerTenantId = the bot token, providerEventId
- *    = update_id as a decimal string, conversation/user ids as decimal
- *    strings;
+ *  - messages retain the historical bot-token AccountID, providerTenantId
+ *    "telegram", and exact integer update/chat/user references;
  *  - send: POST {apiBase}/bot{token}/sendMessage with JSON {chat_id, text};
  *    any transport error or status >= 300 is delivery_failed; empty
  *    text/conversation is invalid_request and never delivered.
  *
  * Credentials come from the database plane: app_id = BotToken (the legacy
- * AccountID is the bot token itself). apiBase is injectable for tests;
+ * AccountID is the bot token itself), verification_token = setWebhook's
+ * independent secret_token. Sending requires only BotToken. apiBase is injectable for tests;
  * production defaults to https://api.telegram.org exactly as legacy. No new
  * migration: the existing channel_credentials columns cover the full legacy
  * credential material.
  */
 
 const DEFAULT_API_BASE = 'https://api.telegram.org';
+const WEBHOOK_SECRET = /^[A-Za-z0-9_-]{1,256}$/;
 
 /** Legacy startPattern: `^/start(?:@\S+)?\s+([0-9a-fA-F]{4,16})$`. */
 const BINDING_PATTERN = /^\/start(?:@\S+)?\s+([0-9a-fA-F]{4,16})$/;
@@ -72,13 +73,12 @@ export interface TelegramUpdate {
 }
 
 function int64(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
 }
 
 /**
- * Legacy json.Unmarshal of the update document: a type mismatch on a typed
- * field is an unmarshal error (→ invalid request), while absent fields take
- * their zero value. `null` unmarshals to the zero struct, not an error.
+ * Parse exact protocol integers without rounding external references. Empty
+ * updates remain ignored; an actual message requires its original update_id.
  */
 export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
   let document: unknown;
@@ -93,10 +93,12 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
   const record = document as Record<string, unknown>;
   const updateId = int64(record['update_id']);
   if (updateId === null && record['update_id'] !== undefined)
-    throw new ChannelError('channel_invalid', 'Telegram update_id is not an integer.');
+    throw new ChannelError('channel_invalid', 'Telegram update_id is not a safe integer.');
   const rawMessage = record['message'];
   if (rawMessage === undefined || rawMessage === null)
     return { updateId: updateId ?? 0, message: null };
+  if (updateId === null)
+    throw new ChannelError('channel_invalid', 'Telegram message update_id is missing.');
   if (typeof rawMessage !== 'object' || Array.isArray(rawMessage))
     throw new ChannelError('channel_invalid', 'Telegram message is not an object.');
   const messageRecord = rawMessage as Record<string, unknown>;
@@ -108,7 +110,7 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
     const fromRecord = rawFrom as Record<string, unknown>;
     const id = int64(fromRecord['id']);
     if (id === null)
-      throw new ChannelError('channel_invalid', 'Telegram message from id is not an integer.');
+      throw new ChannelError('channel_invalid', 'Telegram message from id is not a safe integer.');
     from = { id, isBot: fromRecord['is_bot'] === true };
   }
   const rawChat = messageRecord['chat'];
@@ -120,14 +122,16 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
     const chatRecord = rawChat as Record<string, unknown>;
     const id = int64(chatRecord['id']);
     if (id === null)
-      throw new ChannelError('channel_invalid', 'Telegram message chat id is not an integer.');
+      throw new ChannelError('channel_invalid', 'Telegram message chat id is not a safe integer.');
     chat = { id, type: typeof chatRecord['type'] === 'string' ? chatRecord['type'] : '' };
   }
   const text = typeof messageRecord['text'] === 'string' ? messageRecord['text'] : '';
-  return { updateId: updateId ?? 0, message: { from, chat, text } };
+  return { updateId, message: { from, chat, text } };
 }
 
-/** Legacy handleDecode: update → ignored / binding / message. */
+/** Normalize an already authenticated update into ignored / binding / message.
+ * Network ingress must use the adapter's authenticated decoder below.
+ */
 export function decodeTelegramEvent(
   botToken: string,
   body: Buffer,
@@ -251,12 +255,30 @@ export function createTelegramChannelAdapter(
       body: Buffer
     ): Promise<ChannelDecodeOutcome>;
   } = {
-    async decode(_hostname: string, _headers: ChannelEventHeaders, body: Buffer) {
+    async decode(_hostname: string, headers: ChannelEventHeaders, body: Buffer) {
       const view = await credentials.resolve('telegram');
       if (!view || !view.appId.trim())
         throw new ChannelError(
           'channel_event_credentials',
           'Telegram channel credentials are incomplete.'
+        );
+      // Read the current secret on every callback so rotation immediately
+      // invalidates the previous value. No bot-token/query/body fallback.
+      const secret = view.verificationToken;
+      if (typeof secret !== 'string' || !WEBHOOK_SECRET.test(secret))
+        throw new ChannelError(
+          'channel_event_credentials',
+          'Telegram webhook secret is missing or invalid.'
+        );
+      const expected = Buffer.from(secret, 'utf8');
+      const supplied =
+        typeof headers.signature === 'string'
+          ? Buffer.from(headers.signature, 'utf8')
+          : Buffer.alloc(0);
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
+        throw new ChannelError(
+          'channel_event_unauthorized',
+          'Telegram webhook secret verification failed.'
         );
       return decodeTelegramEvent(view.appId, body, {
         groupMentions: view.groupMentions,

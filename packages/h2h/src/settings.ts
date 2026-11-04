@@ -1,3 +1,4 @@
+import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/portable';
 import {
   companionSettingsUpdateSchema,
   type CompanionSettings,
@@ -18,20 +19,20 @@ export class CompanionSettingsError extends Error {
 
 /** H2H owns configuration, not identity, resource grants, models or task execution. */
 export interface CompanionSettingsStore {
-  read(accountId: string): Promise<CompanionSettingsRecord>;
-  save(accountId: string, input: CompanionSettingsUpdate): Promise<CompanionSettingsRecord>;
+  read(subjectId: string): Promise<CompanionSettingsRecord>;
+  save(subjectId: string, input: CompanionSettingsUpdate): Promise<CompanionSettingsRecord>;
 }
 
 /** Trusted composition ports. A configured reference is never an authorization decision. */
 export interface CompanionRuntimePorts {
-  available(accountId: string): Promise<boolean>;
-  model(accountId: string, selection: CompanionSettings['model']): Promise<string | null>;
-  information(accountId: string, source: CompanionInformation): Promise<boolean>;
-  observation(accountId: string): Promise<boolean>;
-  notificationFailure?(accountId: string): Promise<boolean>;
-  notifications(accountId: string): Promise<CompanionSettings['notifications']['channels']>;
+  available(subjectId: string): Promise<boolean>;
+  model(subjectId: string, selection: CompanionSettings['model']): Promise<string | null>;
+  information(subjectId: string, source: CompanionInformation): Promise<boolean>;
+  observation(subjectId: string): Promise<boolean>;
+  notificationFailure?(subjectId: string): Promise<boolean>;
+  notifications(subjectId: string): Promise<CompanionSettings['notifications']['channels']>;
   skill(
-    accountId: string,
+    subjectId: string,
     binding: NonNullable<CompanionSettings['home']['skill']>
   ): Promise<{
     installationId: string;
@@ -39,15 +40,14 @@ export interface CompanionRuntimePorts {
   } | null>;
 }
 
-export interface CompanionExecutionPolicy {
-  accountId: string;
+export type CompanionExecutionPolicy = PersonalDataOwner & {
   settingsRevision: number;
   modelId: string;
   information: CompanionInformation[];
   observation: CompanionSettings['observation'];
   notifications: CompanionSettings['notifications'];
   homeSkill: { installationId: string; version: string } | null;
-}
+};
 
 export class CompanionSettingsService {
   constructor(
@@ -55,51 +55,51 @@ export class CompanionSettingsService {
     private readonly ports: CompanionRuntimePorts | null
   ) {}
 
-  async read(accountId: string): Promise<CompanionSettingsView> {
-    const record = await this.store.read(accountId);
+  async read(subjectId: string): Promise<CompanionSettingsView> {
+    const record = await this.store.read(subjectId);
     // No runtime port is mounted in P1 production. Never imply a worker is running.
-    const available = this.ports ? await this.ports.available(accountId) : false;
+    const available = this.ports ? await this.ports.available(subjectId) : false;
     return {
       record,
       systemNotificationFailed:
-        (await this.ports?.notificationFailure?.(accountId).catch(() => false)) ?? false,
-      notificationChannels: (await this.ports?.notifications(accountId).catch(() => [])) ?? [],
+        (await this.ports?.notificationFailure?.(subjectId).catch(() => false)) ?? false,
+      notificationChannels: (await this.ports?.notifications(subjectId).catch(() => [])) ?? [],
       runtime: !available
         ? { state: 'unavailable', reason: 'companion_runtime_not_connected' }
         : { state: record.settings.enabled ? 'configured' : 'disabled', reason: null }
     };
   }
 
-  async save(accountId: string, body: unknown): Promise<CompanionSettingsView> {
+  async save(subjectId: string, body: unknown): Promise<CompanionSettingsView> {
     const input = companionSettingsUpdateSchema.parse(body);
-    const current = await this.store.read(accountId);
+    const current = await this.store.read(subjectId);
     const { notifications: beforeNotifications, ...beforeExecution } = current.settings;
     const { notifications, ...execution } = input.settings;
     // Turning off remains possible after a resource is revoked or a provider disappears.
     // Disabled values are configuration drafts, not a resource grant or activation.
     if (input.settings.enabled) {
       if (JSON.stringify(beforeExecution) !== JSON.stringify(execution))
-        await this.resolve(accountId, input.settings);
+        await this.resolve(subjectId, input.settings);
       else {
         // Pausing reminders must remain possible when the execution model is unavailable.
         const added = notifications.channels.filter(
           (channel) => !beforeNotifications.channels.includes(channel)
         );
         if (added.length) {
-          const available = (await this.ports?.notifications(accountId)) ?? [];
+          const available = (await this.ports?.notifications(subjectId)) ?? [];
           if (added.some((channel) => !available.includes(channel)))
             throw new CompanionSettingsError('companion_notification_unavailable', 503);
         }
       }
     }
-    const record = await this.store.save(accountId, input);
+    const record = await this.store.save(subjectId, input);
     // Return the write receipt even if runtime availability changes after commit.
-    const available = (await this.ports?.available(accountId).catch(() => false)) ?? false;
+    const available = (await this.ports?.available(subjectId).catch(() => false)) ?? false;
     return {
       record,
       systemNotificationFailed:
-        (await this.ports?.notificationFailure?.(accountId).catch(() => false)) ?? false,
-      notificationChannels: (await this.ports?.notifications(accountId).catch(() => [])) ?? [],
+        (await this.ports?.notificationFailure?.(subjectId).catch(() => false)) ?? false,
+      notificationChannels: (await this.ports?.notifications(subjectId).catch(() => [])) ?? [],
       runtime: available
         ? { state: record.settings.enabled ? 'configured' : 'disabled', reason: null }
         : { state: 'unavailable', reason: 'companion_runtime_not_connected' }
@@ -109,47 +109,47 @@ export class CompanionSettingsService {
   /** Resolve immediately before native admission; callers must still use owner enforcement
    * at each read/effect. This is a checked configuration snapshot, never a bearer grant. */
   async prepare(
-    accountId: string,
+    subjectId: string,
     expectedRevision: number
   ): Promise<CompanionExecutionPolicy | null> {
-    const record = await this.store.read(accountId);
+    const record = await this.store.read(subjectId);
     if (record.revision !== expectedRevision)
       throw new CompanionSettingsError('companion_settings_conflict', 409);
     if (!record.settings.enabled) return null;
-    const resolved = await this.resolve(accountId, record.settings);
+    const resolved = await this.resolve(subjectId, record.settings);
     // A concurrent pause/configuration write invalidates preparation, rather than being
     // quietly ignored. Native admission/effect owners must also enforce this revision.
-    if ((await this.store.read(accountId)).revision !== record.revision)
+    if ((await this.store.read(subjectId)).revision !== record.revision)
       throw new CompanionSettingsError('companion_settings_conflict', 409);
-    return { accountId, settingsRevision: record.revision, ...resolved };
+    return { ...personalDataOwnerRef(record), settingsRevision: record.revision, ...resolved };
   }
 
-  private async resolve(accountId: string, settings: CompanionSettings) {
+  private async resolve(subjectId: string, settings: CompanionSettings) {
     const ports = this.ports;
-    if (!ports || !(await ports.available(accountId)))
+    if (!ports || !(await ports.available(subjectId)))
       throw new CompanionSettingsError('companion_runtime_not_connected', 503);
-    const modelId = await ports.model(accountId, settings.model);
+    const modelId = await ports.model(subjectId, settings.model);
     if (!modelId || (settings.model.mode === 'fixed' && modelId !== settings.model.modelId))
       throw new CompanionSettingsError('companion_model_unavailable', 409);
     for (const source of settings.information) {
-      if (!(await ports.information(accountId, source)))
+      if (!(await ports.information(subjectId, source)))
         throw new CompanionSettingsError('companion_information_denied', 403);
     }
     if (settings.observation.mode === 'changes') {
       if (!settings.information.length)
         throw new CompanionSettingsError('companion_information_required', 400);
-      if (!(await ports.observation(accountId)))
+      if (!(await ports.observation(subjectId)))
         throw new CompanionSettingsError('companion_observation_unavailable', 503);
     }
     if (settings.notifications.channels.length) {
-      const channels = await ports.notifications(accountId);
+      const channels = await ports.notifications(subjectId);
       if (settings.notifications.channels.some((channel) => !channels.includes(channel)))
         throw new CompanionSettingsError('companion_notification_unavailable', 503);
     }
     let homeSkill: CompanionExecutionPolicy['homeSkill'] = null;
     if (settings.home.enabled) {
       const binding = settings.home.skill!;
-      homeSkill = await ports.skill(accountId, binding);
+      homeSkill = await ports.skill(subjectId, binding);
       if (
         !homeSkill ||
         homeSkill.installationId !== binding.installationId ||
@@ -195,7 +195,7 @@ export function companionNotificationAllowed(
   );
 }
 
-/** One account policy for in-app, push, native presentation and the desktop indicator. */
+/** One owner policy for in-app, push, native presentation and the desktop indicator. */
 export function companionNotificationsQuiet(
   policy: Pick<CompanionExecutionPolicy, 'notifications'>,
   now: Date

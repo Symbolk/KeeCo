@@ -21,6 +21,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     const cleanup: (() => Promise<void>)[] = [() => rm(root, { recursive: true, force: true })];
     let app: FastifyInstance;
     let headers: Record<string, string>;
+    let actor: { tenantId: string; userId: string };
     let projects: Pick<PgProjects, 'sessionPages'>;
     let otherUserId = newEntityId();
     let query: (sql: string, values: (string | number)[]) => Promise<unknown>;
@@ -51,15 +52,16 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         );
         cleanup.push(() => host.close());
         app = host.app;
-        const login = await host.accounts.localDefault({
+        const login = await host.owners.bootstrap({
           ip: '127.0.0.1',
           userAgent: 'project-pages'
         });
         headers = {
           host: '127.0.0.1',
           origin: 'http://127.0.0.1',
-          cookie: `isolated_project_pages=${login.login.token}`
+          cookie: `isolated_project_pages=${login.token}`
         };
+        actor = { tenantId: login.owner.tenantId, userId: login.owner.userId };
         const db = host.runtime.context.sqliteDatabase;
         projects = await SqliteProjects.open(db);
         query = (sql, values) => db.query(sql.replace(/\$\d+/g, '?'), values);
@@ -115,9 +117,10 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         ).rows[0]!.id;
         projects = new PgProjects(pool);
         query = (sql, values) => pool.query(sql, values);
+        const me = await app.inject({ url: '/api/v1/me', headers });
+        expect(me.statusCode, me.body).toBe(200);
+        actor = { tenantId: me.json().tenantId, userId: me.json().id };
       }
-      const me = (await app.inject({ url: '/api/v1/me', headers })).json();
-      const actor = { tenantId: me.tenantId as string, userId: me.id as string };
       const post = (url: string, payload: object) =>
         app.inject({ method: 'POST', url, headers, payload });
       const ids: string[] = [];

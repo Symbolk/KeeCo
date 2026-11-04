@@ -1,0 +1,12 @@
+{
+  "origin": "http://127.0.0.1:49644",
+  "root": "/private/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-app-store-agenda-rg0co3",
+  "pid": 84939,
+  "isolated": true,
+  "modelCalls": 0,
+  "serviceStarts": 1,
+  "running": false,
+  "cleaned": true,
+  "temporaryRootAbsent": true,
+  "exitCode": 0
+}

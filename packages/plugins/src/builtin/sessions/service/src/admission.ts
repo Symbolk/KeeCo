@@ -19,15 +19,22 @@ export interface SessionActorRef {
 
 /** Service quotas follow the represented person, or the tenant for system work. */
 export function inputQuotaOwner(actor: SessionActorRef, tenantId: string): string {
-  const userId = (actor.authorityCeiling as { onBehalfOf?: { userId?: unknown } } | null)?.onBehalfOf?.userId;
-  return actor.type === 'service' ? (typeof userId === 'string' && userId ? userId : tenantId) : actor.id;
+  const userId = (actor.authorityCeiling as { onBehalfOf?: { userId?: unknown } } | null)
+    ?.onBehalfOf?.userId;
+  return actor.type === 'service'
+    ? typeof userId === 'string' && userId
+      ? userId
+      : tenantId
+    : actor.id;
 }
 
 /** Durable retry evidence survives queue claims and process restarts. */
 export function deliveryFailureEvidence(previous: string | null, reason: string) {
   const attempts = Number(/^delivery_attempt_(\d+):/.exec(previous ?? '')?.[1] ?? 0) + 1;
-  return { status: attempts >= 5 ? 'rejected' as const : 'queued' as const,
-    blockedReason: `delivery_attempt_${attempts}:${reason}` };
+  return {
+    status: attempts >= 5 ? ('rejected' as const) : ('queued' as const),
+    blockedReason: `delivery_attempt_${attempts}:${reason}`
+  };
 }
 
 /** Internal continuation lane: automatic wakes wait for idle admission;
@@ -389,15 +396,25 @@ export function planningCeiling(ceiling: unknown, projectId: string | null): unk
   const value = ceiling as { executionOptions?: { taskMode?: string } } | null;
   return value?.executionOptions?.taskMode === 'plan'
     ? { ...value, planningProjectId: projectId }
-    : ceiling ?? null;
+    : (ceiling ?? null);
 }
 export function planReviewMatches(
   plan: import('@keeco/contracts').SessionPlanReference | undefined,
-  current: { nextInputSeq: number; revision: number; controlRevision: number; policyRevision: number },
+  current: {
+    nextInputSeq: number;
+    revision: number;
+    controlRevision: number;
+    policyRevision: number;
+  },
   projectId: string | null,
   disposition: SubmissionDisposition
 ): boolean {
-  return !plan || (disposition === 'scheduled' && plan.nextInputSeq === current.nextInputSeq &&
-    plan.controlRevision === current.controlRevision &&
-    plan.policyRevision === current.policyRevision && plan.projectId === projectId);
+  return (
+    !plan ||
+    (disposition === 'scheduled' &&
+      plan.nextInputSeq === current.nextInputSeq &&
+      plan.controlRevision === current.controlRevision &&
+      plan.policyRevision === current.policyRevision &&
+      plan.projectId === projectId)
+  );
 }

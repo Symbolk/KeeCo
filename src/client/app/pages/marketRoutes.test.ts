@@ -8,10 +8,8 @@ import {
   marketAgentsPath,
   marketModelsPath,
   marketPathForTab,
-  marketPluginHref,
   marketPluginsPath,
   marketRootPath,
-  marketSkillHref,
   marketSkillsPath,
   marketWorkflowEditorHref,
   marketWorkflowCreateHref,
@@ -38,14 +36,6 @@ describe('marketRoutes', () => {
     expect(marketplaceTabFromPath('/market/workflow')).toBe('workflows');
     expect(marketplaceTabFromPath('/market/skill')).toBe('skills');
     expect(marketplaceTabFromPath('/market/plugin')).toBe('plugins');
-    expect(marketSkillHref('skill-1')).toBe('/market/skill?id=skill-1');
-    expect(marketPluginHref('plugin/1')).toBe('/market/plugin?id=plugin%2F1');
-    expect(marketPluginHref('same-key', 'partner')).toBe(
-      '/market/plugin?id=same-key&sourceId=partner'
-    );
-    expect(marketPluginHref('standard-skill', 'agent-plugins', 'pkg-v1')).toBe(
-      '/market/plugin?id=standard-skill&sourceId=agent-plugins&packageId=pkg-v1'
-    );
     expect(marketAgentEditorHref('agent/1')).toBe('/market/agent?id=agent%2F1');
     expect(marketAgentEditorHref()).toBe('/market/agent');
     expect(marketWorkflowEditorHref('wf/01')).toBe('/market/workflow?id=wf%2F01');

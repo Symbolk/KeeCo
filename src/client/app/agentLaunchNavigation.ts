@@ -1,6 +1,10 @@
+import { appStoreSessionSelectionSchema } from '@keeco/contracts';
+
 export interface AgentLaunchSummary {
   id: string;
   name: string;
+  installationId?: string;
+  installationRevisionId?: string;
   subtitle?: string;
   avatarUrl?: string;
 }
@@ -20,9 +24,23 @@ export function readAgentMentionNavigationState(state: unknown): AgentLaunchSumm
   const id = stringValue(state.mentionAgent.id);
   const name = stringValue(state.mentionAgent.name);
   if (!id || !name) return undefined;
+  const installationId = state.mentionAgent.installationId;
+  const installationRevisionId = state.mentionAgent.installationRevisionId;
+  if (
+    ('installationId' in state.mentionAgent || 'installationRevisionId' in state.mentionAgent) &&
+    !appStoreSessionSelectionSchema.safeParse({
+      agentId: id,
+      agentInstallationId: installationId,
+      agentInstallationRevisionId: installationRevisionId,
+      skills: []
+    }).success
+  )
+    return undefined;
   return {
     id,
     name,
+    ...(typeof installationId === 'string' ? { installationId } : {}),
+    ...(typeof installationRevisionId === 'string' ? { installationRevisionId } : {}),
     subtitle: stringValue(state.mentionAgent.subtitle),
     avatarUrl: stringValue(state.mentionAgent.avatarUrl)
   };

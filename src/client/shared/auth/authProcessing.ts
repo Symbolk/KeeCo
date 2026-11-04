@@ -8,6 +8,7 @@ export interface OAuthAttempt {
   state: string;
   remember: boolean;
   createdAt: number;
+  returnTo?: string;
 }
 
 export function createOAuthState(): string {

@@ -10,11 +10,11 @@ export class PersonalSkillOwner<Request> {
     private readonly resolve: (
       request: Request,
       write: boolean
-    ) => Promise<{ accountId: string; tenantId: string } | null>
+    ) => Promise<{ subjectId: string; tenantId: string } | null>
   ) {}
   private async actor(request: Request, write: boolean) {
     const actor = await this.resolve(request, write);
-    if (!actor || !isEntityId(actor.accountId))
+    if (!actor || !isEntityId(actor.subjectId))
       throw new SkillError('skill_not_found', 'Personal method is not accessible');
     return actor;
   }
@@ -23,12 +23,12 @@ export class PersonalSkillOwner<Request> {
     const query = input.query.toLocaleLowerCase();
     const skills = (await this.service.listSkills(actor.tenantId)).filter(
       (skill) =>
-        skill.createdBy === actor.accountId &&
+        skill.createdBy === actor.subjectId &&
         skill.status === 'active' &&
         JSON.stringify([skill.name, skill.description]).toLocaleLowerCase().includes(query)
     );
     const current = await this.actor(request, false);
-    if (current.accountId !== actor.accountId || current.tenantId !== actor.tenantId)
+    if (current.subjectId !== actor.subjectId || current.tenantId !== actor.tenantId)
       throw new SkillError('skill_not_found', 'Personal method is not accessible');
     return {
       items: skills.slice(input.offset, input.offset + input.limit).map((skill) => ({
@@ -46,13 +46,13 @@ export class PersonalSkillOwner<Request> {
     return this.service.createFromInstruction({
       ...input,
       tenantId: actor.tenantId,
-      actor: actor.accountId
+      actor: actor.subjectId
     });
   }
   private async owned(request: Request, id: string, write: boolean) {
     const actor = await this.actor(request, write);
     const skill = await this.service.getSkill(actor.tenantId, { id });
-    if (skill.createdBy !== actor.accountId)
+    if (skill.createdBy !== actor.subjectId)
       throw new SkillError('skill_not_found', 'Personal method is not accessible');
     return { actor, skill };
   }
@@ -63,7 +63,7 @@ export class PersonalSkillOwner<Request> {
     const { actor } = await this.owned(request, input.id, true);
     return this.service.publishRevision({
       tenantId: actor.tenantId,
-      actor: actor.accountId,
+      actor: actor.subjectId,
       skillId: input.id,
       expectedLatestRevisionId: input.expectedRevisionId,
       manifest: {
@@ -80,7 +80,7 @@ export class PersonalSkillOwner<Request> {
       throw new SkillError('revision_not_found', 'Method has no published version');
     const result = await this.service.readInstruction(actor.tenantId, skill.latestRevisionId);
     const current = await this.actor(request, false);
-    if (current.accountId !== actor.accountId || current.tenantId !== actor.tenantId)
+    if (current.subjectId !== actor.subjectId || current.tenantId !== actor.tenantId)
       throw new SkillError('skill_not_found', 'Personal method is not accessible');
     return { skill, instruction: result };
   }

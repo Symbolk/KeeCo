@@ -107,7 +107,8 @@ export interface SessionRuntimeHost {
       run: RunRecord,
       input: import('../meeting/service.js').MeetingUpdate,
       signal: AbortSignal,
-      callId: string
+      callId: string,
+      native?: import('@keeco/contracts').NativeToolDispatchReference
     ): Promise<Record<string, unknown>>;
   };
   meetingEvidence?(
@@ -142,13 +143,15 @@ export interface SessionRuntimeHost {
   media?(
     run: RunRecord,
     request: SessionMediaRequest,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    dispatch?: Parameters<BuiltinToolContribution['run']>[3]
   ): Promise<Record<string, unknown>>;
   embeddings?(run: RunRecord, model: string, request: EmbeddingRequest): Promise<EmbeddingResponse>;
   attachments?(
     run: RunRecord,
     input: SessionAttachmentRequest,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    dispatch?: Parameters<BuiltinToolContribution['run']>[3]
   ): Promise<Record<string, unknown>>;
   evidence?: {
     read(
@@ -306,7 +309,7 @@ export function sessionRuntimeTools(options: {
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
         if (!owners.media) throw new Error('media_gateway_unavailable');
-        return owners.media(run, input as unknown as SessionMediaRequest, signal);
+        return owners.media(run, input as unknown as SessionMediaRequest, signal, dispatch);
       }
     },
     {
@@ -350,7 +353,12 @@ export function sessionRuntimeTools(options: {
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
         if (!owners.attachments) throw new Error('attachment_reader_unavailable');
-        return owners.attachments(run, input as unknown as SessionAttachmentRequest, signal);
+        return owners.attachments(
+          run,
+          input as unknown as SessionAttachmentRequest,
+          signal,
+          dispatch
+        );
       }
     },
     {
@@ -784,6 +792,12 @@ export function agentRuntimeTools(options: {
   officeRunEvidence?: () => {
     authorize(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal): Promise<void>;
   } | null;
+  /** Session owner rechecks sealed history, membership and the original resource authority. */
+  historicalResult?: (
+    run: RunRecord,
+    input: Record<string, unknown>,
+    signal?: AbortSignal
+  ) => Promise<Record<string, unknown> | null>;
   memoryEvidence?: (
     run: RunRecord,
     evidence: RunToolEvidence,
@@ -971,7 +985,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.result',
       description:
-        'Read a successful tool result, its recorded arguments, or an original native failure in this run. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
+        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z.string().min(1).optional(),
@@ -1118,6 +1132,11 @@ export function agentRuntimeTools(options: {
                 );
                 return call ? legacyToolEvidence(call) : null;
               })();
+        if (!evidence && !failure && options.historicalResult) {
+          const historical = await options.historicalResult(run, input, signal);
+          signal?.throwIfAborted();
+          if (historical) return historical;
+        }
         signal?.throwIfAborted();
         if (!evidence) throw new Error('tool_result_not_found');
         if (failure && !toolFailureReadbackSupported(evidence.tool))

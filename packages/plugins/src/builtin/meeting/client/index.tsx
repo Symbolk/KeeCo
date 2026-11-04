@@ -98,12 +98,13 @@ export function meetingWorkspacePane(host: PluginWorkspaceHost) {
 }
 
 export function meetingWorkspaceContribution(
-  meeting: UnifiedMeeting
+  meeting: UnifiedMeeting,
+  controls?: ReactNode
 ): SessionWorkspaceContribution {
   return {
     pluginKey: meetingWorkspaceTab.pluginKey,
     view: meetingWorkspaceTab.view,
-    render: () => <MeetingRecordPane meeting={meeting} embedded />
+    render: () => <MeetingRecordPane meeting={meeting} embedded controls={controls} />
   };
 }
 
@@ -146,13 +147,23 @@ export function useMeetingComposerContribution(
 /** The resident host owns capture; this hook only owns session presentation and its settings dialog. */
 export function useMeetingSessionContribution(
   meeting: UnifiedMeeting,
-  options: { scope: string; beforeControls?: ReactNode; renderSpeechSettings: () => ReactNode }
+  options: {
+    scope: string;
+    compact?: boolean;
+    beforeControls?: ReactNode;
+    renderSpeechSettings: () => ReactNode;
+  }
 ): SessionUIContribution {
   const [settingsScope, setSettingsScope] = useState<string>();
   useEffect(() => {
     setSettingsScope(undefined);
     return () => setSettingsScope(undefined);
   }, [options.scope]);
+  const composer = useMeetingComposerContribution(meeting, {
+    beforeControls: options.beforeControls,
+    onConfigureSpeech: () => setSettingsScope(options.scope)
+  });
+  const workspaceControls = options.compact && meeting.open;
   return {
     key: 'keeco.meeting',
     actions:
@@ -177,11 +188,10 @@ export function useMeetingSessionContribution(
         ]
       : [],
     backgroundRunIds: meeting.record?.task?.runId ? [meeting.record.task.runId] : [],
-    composer: useMeetingComposerContribution(meeting, {
-      beforeControls: options.beforeControls,
-      onConfigureSpeech: () => setSettingsScope(options.scope)
-    }),
-    workspace: [meetingWorkspaceContribution(meeting)],
+    composer: workspaceControls ? { ...composer, controls: undefined } : composer,
+    workspace: [
+      meetingWorkspaceContribution(meeting, workspaceControls ? composer.controls : undefined)
+    ],
     overlay:
       settingsScope === options.scope ? (
         <Modal

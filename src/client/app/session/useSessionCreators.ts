@@ -36,10 +36,14 @@ export function useSessionCreators(input: {
       Boolean(commands.data?.commands.length),
     retry: false,
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => query.state.error ? false :
-      query.state.data?.creations.some((job) =>
-        ['drafting', 'testing', 'publishing', 'cancelling'].includes(job.state)
-      ) ? 5000 : 30_000
+    refetchInterval: (query) =>
+      query.state.error
+        ? false
+        : query.state.data?.creations.some((job) =>
+              ['drafting', 'testing', 'publishing', 'cancelling'].includes(job.state)
+            )
+          ? 5000
+          : 30_000
   });
   const { refetch } = jobs;
   useEffect(() => {
@@ -47,7 +51,12 @@ export function useSessionCreators(input: {
     setBusyId(undefined);
     setCancelBusyId(undefined);
   }, [scope]);
-  useSessionEventRefresh(Boolean(input.enabled && input.identity && input.sessionId && commands.data?.commands.length), scope, input.eventHead, () => refetch({ cancelRefetch: false }));
+  useSessionEventRefresh(
+    Boolean(input.enabled && input.identity && input.sessionId && commands.data?.commands.length),
+    scope,
+    input.eventHead,
+    () => refetch({ cancelRefetch: false })
+  );
   const decide = useCallback(
     async (
       creation: SessionCreationView,
@@ -211,9 +220,21 @@ export function useSessionCreators(input: {
       inFlight.current = true;
       setBusyId(creation.id);
       setError(undefined);
-      void apiCommand(`${base}/${encodeURIComponent(creation.id)}/execution`, { expectedVersion: creation.version, sandbox })
-        .catch(cause => { if (currentScope.current === scope) setError(cause instanceof Error ? cause.message : '运行方式未保存，请重试。'); })
-        .finally(async () => { inFlight.current = false; if (currentScope.current === scope) { setBusyId(undefined); await refetch(); } });
+      void apiCommand(`${base}/${encodeURIComponent(creation.id)}/execution`, {
+        expectedVersion: creation.version,
+        sandbox
+      })
+        .catch((cause) => {
+          if (currentScope.current === scope)
+            setError(cause instanceof Error ? cause.message : '运行方式未保存，请重试。');
+        })
+        .finally(async () => {
+          inFlight.current = false;
+          if (currentScope.current === scope) {
+            setBusyId(undefined);
+            await refetch();
+          }
+        });
     },
     onPrepare: (creation: SessionCreationView, artifactKeys?: string[]) => {
       void prepare(creation, artifactKeys);

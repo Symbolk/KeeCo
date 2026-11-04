@@ -491,7 +491,9 @@ export interface ForgotPasswordResponse {
   status: 'accepted';
 }
 
-export interface MeResponse {
+export interface AccountMeResponse {
+  kind?: 'account';
+  principal?: import('@keeco/contracts').PrincipalView;
   productSurface?: 'application' | 'web';
   unavailableFeatures?: string[];
   accountId?: string;
@@ -502,6 +504,23 @@ export interface MeResponse {
   status: string;
   roles: RoleCode[];
   passwordChangeRequired?: boolean;
+}
+
+export interface LocalOwnerMeResponse {
+  kind: 'local-owner';
+  ownerId: string;
+  deviceId: string;
+  deviceName: string;
+  scope: { tenantId: string; userId: string };
+  accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
+  productSurface: 'application';
+  unavailableFeatures: string[];
+}
+
+export type MeResponse = AccountMeResponse | LocalOwnerMeResponse;
+
+export function isAccountMeResponse(me: MeResponse | null | undefined): me is AccountMeResponse {
+  return !!me && me.kind !== 'local-owner';
 }
 
 /** Account-owned identities; authority is resolved separately by the backend. */
@@ -978,6 +997,10 @@ export interface AppNotificationsResponse {
   data: AppNotificationView[];
   unreadCount: number;
 }
+/** Minimal state receipt; notification content requires the list/read permission. */
+export type AppNotificationReadReceipt = Pick<AppNotificationView, 'id' | 'updatedAt'> & {
+  readAt: string | null;
+};
 
 // ---- Identity: tenants ----
 
@@ -3719,13 +3742,23 @@ export type WorkflowExecutionStatus =
   | 'cancelled'
   | 'dead_letter';
 
-export interface TriggerWorkflowExecutionRequest {
-  runtimeRevisionId: string;
+export type TriggerWorkflowExecutionRequest = (
+  | {
+      runtimeRevisionId: string;
+      installationId?: never;
+      installationVersion?: never;
+    }
+  | {
+      runtimeRevisionId?: never;
+      installationId: string;
+      installationVersion: number;
+    }
+) & {
   triggerId: string;
   kind: 'manual' | 'http' | 'schedule' | 'event' | 'queue' | 'webhook' | 'agent_call';
   deliveryKey: string;
   payload: PlatformJsonValue;
-}
+};
 
 export interface SignalWorkflowExecutionRequest {
   /** Optional inline signal value; digest must match its canonical JSON. */
@@ -3751,6 +3784,8 @@ export interface DecideWorkflowHumanTaskRequest {
 
 export interface WorkflowExecutionView {
   id: string;
+  /** Current unexpired human interactions, scoped to this execution's submitting account. */
+  attention?: { approvals: number; questions: number; actionable: number };
   workflowId?: string;
   runtimeAuthority?: 'debug' | 'production';
   /** The actual runtime Session, when readable by the current actor. */
@@ -4570,7 +4605,7 @@ export interface ExecutionPluginCatalogItemView extends Omit<
   };
   enterpriseProvided?: boolean;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
-  cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;
+  cordisDocument?: import('../pluginPresentation/display').PluginDisplayDocument;
   composition?: {
     entryId: string;
     name: string;

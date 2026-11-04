@@ -15,6 +15,29 @@ type PageDraft = Pick<
 > & {
   originalIndex?: number;
 };
+const SHIPPED_SLIDE_LAYOUTS = [
+  'cover',
+  'agenda',
+  'section',
+  'bullets',
+  'columns',
+  'comparison',
+  'picture',
+  'data',
+  'quote',
+  'end'
+];
+
+export function outlineLayouts(
+  available: readonly string[],
+  current: string | undefined
+): string[] {
+  const shipped = SHIPPED_SLIDE_LAYOUTS.filter((name) => available.includes(name));
+  const choices = shipped.length > 0 ? shipped : [...SHIPPED_SLIDE_LAYOUTS];
+  if (current && !choices.includes(current)) return [current, ...choices];
+  return choices;
+}
+
 const pageDraft = (page: OfficeGenerationPage, originalIndex: number): PageDraft => ({
   originalIndex,
   title: page.title,
@@ -132,9 +155,6 @@ export function OfficeOutlineEditor({
       keyboard={!saving}
       mask={{ closable: !saving }}
     >
-      <p>
-        {interfaceCopy('大纲决定每页的内容，模板与版式决定呈现方式。调整用于后续生成和单页重做。')}
-      </p>
       {generation.templateName ? (
         <p>
           {interfaceCopy('当前模板：')}
@@ -259,7 +279,7 @@ export function OfficeOutlineEditor({
                     value={page.layout}
                     placeholder={interfaceCopy('沿用生成方案')}
                     disabled={saving}
-                    options={layouts.map((value) => ({
+                    options={outlineLayouts(layouts, page.layout).map((value) => ({
                       value,
                       label: officeSlideLayoutLabels[value] ?? value
                     }))}

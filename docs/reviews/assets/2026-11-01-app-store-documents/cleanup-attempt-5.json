@@ -1,0 +1,10 @@
+{
+  "cleanup": {
+    "cleaned": true,
+    "isolated": true,
+    "modelCalls": 0,
+    "serviceStarts": 1
+  },
+  "verifiedRootAbsent": true,
+  "verifiedProcessAbsent": true
+}

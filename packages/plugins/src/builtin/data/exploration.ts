@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DataInvocation, VersionRef } from './contracts.js';
+import { withDataRead } from './ports.js';
 import { sourceTextDigest, textDigest, type Representation, UnifiedDataStore } from './store.js';
 
 const id = z
@@ -84,6 +85,10 @@ export async function readDataRepresentations(
   inv: DataInvocation,
   ids: string[]
 ) {
+  return withDataRead(store.authority, inv, () => readRepresentationsInScope(store, inv, ids));
+}
+
+async function readRepresentationsInScope(store: DataReadView, inv: DataInvocation, ids: string[]) {
   if (new Set(ids).size !== ids.length) throw new Error('data_duplicate_source');
   const catalog = await store.list(inv, ids);
   const selected: Representation[] = [];
@@ -205,6 +210,15 @@ export async function exploreData(
   tool: DataExplorationTool,
   raw: unknown
 ): Promise<unknown> {
+  return withDataRead(store.authority, inv, () => exploreInScope(store, inv, tool, raw));
+}
+
+async function exploreInScope(
+  store: DataReadView,
+  inv: DataInvocation,
+  tool: DataExplorationTool,
+  raw: unknown
+): Promise<unknown> {
   let used: Representation[] = [];
   const pagedSources: VersionRef[] = [];
   let result: unknown;
@@ -231,7 +245,7 @@ export async function exploreData(
     };
   } else if (tool === 'data.read') {
     const args = dataExplorationSchemas[tool].parse(raw);
-    used = await readDataRepresentations(store, inv, [args.generationId]);
+    used = await readRepresentationsInScope(store, inv, [args.generationId]);
     const r = used[0]!,
       end = Math.min(args.offset + args.length, r.text.length);
     if (args.offset > r.text.length) throw new Error('data_offset_out_of_range');
@@ -246,7 +260,7 @@ export async function exploreData(
     };
   } else if (tool === 'data.search') {
     const args = dataExplorationSchemas[tool].parse(raw);
-    used = await readDataRepresentations(store, inv, args.generationIds);
+    used = await readRepresentationsInScope(store, inv, args.generationIds);
     const tokens = [...new Set(args.query.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
     // Han bigrams make ordinary Chinese phrases usable without pretending to do semantic retrieval.
     for (const word of [...tokens])
@@ -301,7 +315,7 @@ export async function exploreData(
         items: page.items
       };
     } else {
-      used = await readDataRepresentations(store, inv, [args.generationId]);
+      used = await readRepresentationsInScope(store, inv, [args.generationId]);
       const r = used[0]!;
       if (r.kind === 'document') throw new Error('data_table_required');
       result = {
@@ -328,7 +342,7 @@ export async function exploreData(
     }
   } else {
     const args = dataExplorationSchemas[tool].parse(raw);
-    used = await readDataRepresentations(store, inv, args.generationIds);
+    used = await readRepresentationsInScope(store, inv, args.generationIds);
     const edges = edgesOf(used);
     if (tool === 'data.graph.schema')
       result = {

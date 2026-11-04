@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
 import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
@@ -314,7 +315,7 @@ describe('Word format computation', () => {
     ).toEqual(['p11', 't1']);
   });
 
-  test('inserts a bounded Word table with editable stable cell paragraphs', () => {
+  test('inserts Word tables across pages with editable stable cell paragraphs', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [
       { type: 'insertTable', afterBlockId: 'p10', rows: 2, columns: 3 }
@@ -328,9 +329,14 @@ describe('Word format computation', () => {
     expect(
       blocks.filter((block) => block['table'] === 't1').every((block) => block['editable'])
     ).toBe(true);
-    expect(() =>
-      engine.apply(documentFixture(), [{ type: 'insertTable', rows: 21, columns: 1 }])
-    ).toThrow();
+    const longTable = engine.apply(documentFixture(), [
+      { type: 'insertTable', rows: 21, columns: 1 }
+    ]);
+    expect(
+      (longTable.metadata['blocks'] as Array<Record<string, unknown>>).filter(
+        (block) => block['table'] === 't2'
+      )
+    ).toHaveLength(21);
   });
 
   test('updates page size and margins without dropping other section attributes', () => {
@@ -656,5 +662,67 @@ describe('Word format computation', () => {
         blocks: [{ type: 'table', rows: [['A', 'B'], ['C']] }]
       })
     ).toThrow();
+  });
+
+  test('reports an empty section and a ragged table', () => {
+    const engine = new DocxFormatEngine();
+    const document = `<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="${WORD}"><w:body>
+  <w:p><w:r><w:t>封面</w:t></w:r></w:p>
+  <w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr></w:p>
+  <w:p><w:r><w:t></w:t></w:r></w:p>
+  <w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr></w:p>
+  <w:tbl>
+    <w:tr><w:tc><w:p><w:r><w:t>甲</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>乙</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tc><w:p><w:r><w:t>丙</w:t></w:r></w:p></w:tc></w:tr>
+  </w:tbl>
+  <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+</w:body></w:document>`;
+    const inspected = engine.inspect(
+      zipFromParts({
+        '[Content_Types].xml': contentTypes(),
+        'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+        'word/document.xml': bytes(document)
+      })
+    );
+    expect(inspected.metadata['issues']).toEqual([
+      { code: 'emptySection', index: 2 },
+      { code: 'raggedTable', index: 1 }
+    ]);
+  });
+
+  test('refuses a style that is not in a template style mapping', () => {
+    const engine = new DocxFormatEngine();
+    const notice = readFileSync(
+      new URL(
+        '../../packages/plugins/src/builtin/office/kernel/templates/notice.docx',
+        import.meta.url
+      )
+    );
+    expect(() =>
+      engine.compose(notice, {
+        kind: 'docx',
+        title: '通知',
+        replaceExisting: true,
+        blocks: [{ type: 'paragraph', style: 'Heading4', text: '通知' }]
+      })
+    ).toThrow(/样式 Heading4 不在这份文档的样式映射里/);
+    const written = engine.compose(notice, {
+      kind: 'docx',
+      title: '通知',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', style: 'Heading1', text: '通知' },
+        { type: 'paragraph', style: 'List1', text: '事项' }
+      ]
+    });
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(written.document).part('word/styles.xml')
+    );
+    expect(styles).toContain('styleId="List1"');
+    expect(styles).not.toContain('styleId="Heading4"');
+    const before = engine.inspect(notice).metadata['styleParts'] as Record<string, string>;
+    expect(before['word/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
+    expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
   });
 });

@@ -15,9 +15,33 @@ export function sessionLaunchContext(search: string, raw: unknown): Record<strin
   const agentId = query.get('id')?.trim();
   return {
     ...state,
-    ...(agentId ? { mentionAgent: { id: agentId, name: '所选智能体' } } : {}),
+    ...(agentId && !('mentionAgent' in state)
+      ? { mentionAgent: { id: agentId, name: '所选智能体' } }
+      : {}),
     ...(text || fallback ? { launchPrompt: text ?? fallback } : {})
   };
+}
+
+function consumedLaunchKeys(userId: string, scope: string): string[] {
+  const saved: unknown = JSON.parse(
+    sessionStorage.getItem(`keeco.session.launch.${userId}.${scope}`) ?? '[]'
+  );
+  return Array.isArray(saved)
+    ? saved.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+export function hasConsumedSessionLaunch(
+  userId: string | undefined,
+  scope: string,
+  key: string | number
+): boolean {
+  if (!userId) return false;
+  try {
+    return consumedLaunchKeys(userId, scope).includes(String(key));
+  } catch {
+    return false;
+  }
 }
 
 /** Navigation keys are UI correlation markers, not entity IDs. Keep consumed
@@ -30,8 +54,7 @@ export function consumeSessionLaunch(
   if (!userId) return true;
   try {
     const address = `keeco.session.launch.${userId}.${scope}`;
-    const saved: unknown = JSON.parse(sessionStorage.getItem(address) ?? '[]');
-    const keys = Array.isArray(saved) ? saved.filter((item) => typeof item === 'string') : [];
+    const keys = consumedLaunchKeys(userId, scope);
     const token = String(key);
     if (keys.includes(token)) return false;
     sessionStorage.setItem(address, JSON.stringify([...keys.slice(-63), token]));

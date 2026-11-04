@@ -1,3 +1,4 @@
+import { executeAdmittedNativeTool } from './cordis-native-services.js';
 import { randomUUID } from 'node:crypto';
 import type { HarnessBootstrap, InstallationLifecycleSurface } from '@keeco/execution-plane';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -88,12 +89,20 @@ export function createHarnessTextToolInvoker(options: {
         // The acquired immutable generation and its live scoped registry own execution.
         const tools = generation.internalContext().get('tools') as ToolRuntime;
         if (!tools.get(TEXT_TOOL_NAME)) throw new PluginToolFailure(404, 'plugin_tool_not_found');
-        const result = await tools.execute({
-          callId: ToolCallId(`human-read:${randomUUID()}`),
-          name: TEXT_TOOL_NAME,
-          arguments: invocation.input,
-          signal: lease.cancellation.signal
-        });
+        const result = await executeAdmittedNativeTool(
+          tools,
+          {
+            tenantId: invocation.tenantId,
+            installationId: installation.id,
+            publicationId: generation.publicationId
+          },
+          {
+            callId: ToolCallId(`human-read:${randomUUID()}`),
+            name: TEXT_TOOL_NAME,
+            arguments: invocation.input,
+            signal: lease.cancellation.signal
+          }
+        );
         if (result.isError) throw new PluginToolFailure(422, 'plugin_tool_execution_failed');
         return {
           result: result.value,

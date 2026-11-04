@@ -241,6 +241,15 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       to: path('workflows')
     },
     {
+      key: 'session-monitor',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Activity,
+      i18nKey: 'nav.tenant.sessionMonitor',
+      fallbackLabel: '会话监控',
+      to: path('session-monitor')
+    },
+    {
       key: 'agent-runtime-observability',
       view: 'tenant',
       group: 'agent-apps',

@@ -83,21 +83,6 @@ export function marketAgentEditorHref(agentId?: string): string {
     : marketAgentEditorPath;
 }
 
-export function marketSkillHref(skillId: string): string {
-  return `${marketSkillDetailPath}?id=${encodeURIComponent(skillId)}`;
-}
-
-export function marketPluginHref(
-  pluginId: string,
-  sourceNamespace?: string,
-  packageId?: string
-): string {
-  const params = new URLSearchParams({ id: pluginId });
-  if (sourceNamespace) params.set('sourceId', sourceNamespace);
-  if (packageId) params.set('packageId', packageId);
-  return `${marketPluginDetailPath}?${params.toString()}`;
-}
-
 export function marketWorkflowEditorHref(workflowId?: string): string {
   return workflowId
     ? `${marketWorkflowEditorPath}?id=${encodeURIComponent(workflowId)}`

@@ -197,7 +197,10 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     });
     // Enabling without any approval fails closed and leaves no executable half-state.
     const enabled = h.service.enable(actor, row.id, row.controlVersion);
-    await expect(enabled).rejects.toMatchObject({ code: 'connection_not_approved' });
+    await expect(enabled).rejects.toMatchObject({
+      code: 'activation_failed',
+      reason: 'connection_approval_required'
+    });
     const snapshot = await h.service.inspect(actor, row.id);
     expect(snapshot.installation.observedState).toBe('failed');
     expect(snapshot.control.phase).toBe('activation_failed');
@@ -538,7 +541,8 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     ).toBe('owner_unconfirmed');
     // Without a trusted receipt about B, disable cannot claim the IO is gone.
     await expect(c.service.disable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
-      code: 'owner_cleanup_unconfirmed'
+      code: 'release_failed',
+      reason: 'cleanup_unconfirmed'
     });
     const failed = await c.service.inspect(actor, row.id);
     expect(failed.control.phase).toBe('release_failed');
@@ -665,7 +669,8 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     expect(h.owner.readyComponents()).toEqual([]);
     // Old approval is bound to the old digest: enabling the new revision fails closed.
     await expect(h.service.enable(actor, row.id, upgraded.controlVersion)).rejects.toMatchObject({
-      code: 'connection_not_approved'
+      code: 'activation_failed',
+      reason: 'connection_approval_required'
     });
     const failed = await h.service.inspect(actor, row.id);
     expect(failed.installation.observedState).toBe('failed');

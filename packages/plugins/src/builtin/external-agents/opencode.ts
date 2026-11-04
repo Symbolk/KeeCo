@@ -25,6 +25,8 @@ export interface OpenCodeConnectionConfig {
   executable: string;
   home: string;
   workspaceRoot: string;
+  /** Validated historical directory locator; never an identity or credential. */
+  profileDirectoryKey?: string;
   model?: string | undefined;
   apiCredentials?: { apiKey: string; baseUrl: string };
   writable: boolean;
@@ -33,7 +35,7 @@ export interface OpenCodeConnectionConfig {
 }
 export interface OpenCodeInvocation {
   present?(activity: import('./store.js').StoredExternalActivity): Promise<void>;
-  accountId: string;
+  ownerId: string;
   sessionId: string;
   runId: string;
   callId: string;
@@ -94,6 +96,13 @@ export class OpenCodeConnection {
     store: ExternalAgentStore,
     private readonly factory: OpenCodeHostFactory = createOpenCodeHost
   ) {
+    if (
+      config.profileDirectoryKey &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        config.profileDirectoryKey
+      )
+    )
+      throw new Error('external_agent_profile_reference_invalid');
     if (![config.executable, config.home, config.workspaceRoot].every(isAbsolute))
       throw new Error('external_agent_absolute_paths_required');
     if (
@@ -128,11 +137,11 @@ export class OpenCodeConnection {
     this.store = store.forProvider('opencode');
   }
 
-  async status(accountId?: string): Promise<Record<string, unknown>> {
+  async status(ownerId?: string): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('external_agent_plugin_closed');
     if (
-      accountId &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(accountId)
+      ownerId &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ownerId)
     )
       throw new Error('external_agent_identity_required');
     const installed = await access(this.config.executable, constants.X_OK).then(
@@ -148,7 +157,9 @@ export class OpenCodeConnection {
       authenticated: 'not_checked',
       modelConfigured: !!this.config.model,
       egressHosts: this.config.egressHosts,
-      profileDirectory: accountId ? join(this.config.home, accountId) : null,
+      profileDirectory: ownerId
+        ? join(this.config.home, this.config.profileDirectoryKey ?? ownerId)
+        : null,
       profileRoot: this.config.home,
       executable: this.config.executable,
       writable: this.config.writable,
@@ -167,11 +178,11 @@ export class OpenCodeConnection {
   }
   reconcile(input: Omit<OpenCodeInvocation, 'prompt'>): Promise<Record<string, unknown>> {
     return this.track(
-      this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+      this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
         if (this.closed) throw new Error('external_agent_plugin_closed');
         input.signal.throwIfAborted();
         await input.authorize();
-        const pending = await this.store.uncertain(input.accountId, input.sessionId);
+        const pending = await this.store.uncertain(input.ownerId, input.sessionId);
         await input.authorize();
         return {
           provider: 'opencode',
@@ -188,7 +199,7 @@ export class OpenCodeConnection {
     if (this.closed) throw new Error('external_agent_plugin_closed');
     const entity = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     if (
-      ![input.accountId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
+      ![input.ownerId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
       !input.callId ||
       !input.executionScope?.tenantId ||
       !input.executionScope.workspaceId
@@ -205,7 +216,7 @@ export class OpenCodeConnection {
     signal.throwIfAborted();
     await input.authorize();
     const scope = { ...input.executionScope };
-    return this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+    return this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
       signal.throwIfAborted();
       await input.authorize();
       await mkdir(this.config.home, { recursive: true, mode: 0o700 });
@@ -225,7 +236,7 @@ export class OpenCodeConnection {
       }
       if (contains(homeRoot, root) || contains(root, homeRoot))
         throw new Error('external_agent_dedicated_home_required');
-      const home = join(homeRoot, input.accountId);
+      const home = join(homeRoot, this.config.profileDirectoryKey ?? input.ownerId);
       await mkdir(home, { recursive: true, mode: 0o700 });
       if ((await realpath(home)) !== home)
         throw new Error('external_agent_profile_symlink_refused');
@@ -246,7 +257,7 @@ export class OpenCodeConnection {
       const prior = await this.store.find(input.runId, input.callId);
       if (prior) {
         if (
-          prior.accountId !== input.accountId ||
+          prior.ownerId !== input.ownerId ||
           prior.sessionId !== input.sessionId ||
           prior.digest !== digest
         )
@@ -256,15 +267,15 @@ export class OpenCodeConnection {
         signal.throwIfAborted();
         return this.result(prior, true);
       }
-      if ((await this.store.uncertain(input.accountId, input.sessionId)).length)
+      if ((await this.store.uncertain(input.ownerId, input.sessionId)).length)
         throw unknownOutcome();
-      const cwd = join(root, input.accountId, input.sessionId);
+      const cwd = join(root, this.config.profileDirectoryKey ?? input.ownerId, input.sessionId);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       if ((await realpath(cwd)) !== cwd)
         throw new Error('external_agent_workspace_symlink_refused');
       const call: ExternalCall = {
         id: newEntityId(),
-        accountId: input.accountId,
+        ownerId: input.ownerId,
         sessionId: input.sessionId,
         runId: input.runId,
         callId: input.callId,
@@ -323,7 +334,7 @@ export class OpenCodeConnection {
         });
         active.throwIfAborted();
         const facts = new InMemoryAcpProtocolStore();
-        const principal = { kind: 'user' as const, id: input.accountId, ...scope };
+        const principal = { kind: 'user' as const, id: input.ownerId, ...scope };
         role = new AcpClientRole({
           registry: {
             get: async (peerId) =>
@@ -366,14 +377,14 @@ export class OpenCodeConnection {
         active.throwIfAborted();
         connection = await role.connect({ peerId: 'opencode', principal });
         await managed.verify();
-        const thread = await this.store.thread(input.accountId, input.sessionId, binding);
+        const thread = await this.store.thread(input.ownerId, input.sessionId, binding);
         const session = thread
           ? await connection.loadSession(cwd, thread)
           : await connection.newSession(cwd);
         call.threadId = session.sessionId;
         presentation = new AgentPresentation(call.threadId, call.id);
         await this.store.update(call.id, { threadId: call.threadId });
-        await this.store.bindThread(input.accountId, input.sessionId, binding, call.threadId);
+        await this.store.bindThread(input.ownerId, input.sessionId, binding, call.threadId);
         await input.authorize();
         active.throwIfAborted();
         await this.store.update(call.id, { state: 'dispatched' });
@@ -390,7 +401,9 @@ export class OpenCodeConnection {
             const next = await turn.updates();
             if (next.done) break;
             if (next.value.sessionId === call.threadId)
-              publisher.push(presentation!.acp(next.value.update as unknown as Record<string, unknown>));
+              publisher.push(
+                presentation!.acp(next.value.update as unknown as Record<string, unknown>)
+              );
           }
         })();
         void drain.catch(() => {});
@@ -441,7 +454,11 @@ export class OpenCodeConnection {
       state: call.state,
       output: call.output ?? '',
       duplicate,
-      workspaceDirectory: join(this.config.workspaceRoot, call.accountId, call.sessionId),
+      workspaceDirectory: join(
+        this.config.workspaceRoot,
+        this.config.profileDirectoryKey ?? call.ownerId,
+        call.sessionId
+      ),
       provenance: 'external-agent-reported',
       memoryWrite: 'not-performed'
     };

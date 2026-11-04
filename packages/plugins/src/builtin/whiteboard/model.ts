@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { getStroke } from 'perfect-freehand';
 
+export interface WhiteboardListRow {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
 export const entityId = z.uuidv7().regex(/^[0-9a-f-]+$/);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 const color = z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/);
@@ -82,6 +88,8 @@ export interface BoardOperation {
   revertedBy?: string;
 }
 export interface BoardScope {
+  /** Immutable original scope creation snapshot; absent on historical scopes. */
+  createdAtBoardVersion?: number;
   id: string;
   sessionId: string;
   ids: string[];
@@ -101,7 +109,7 @@ export interface BoardNote {
 }
 export interface Whiteboard {
   id: string;
-  accountId: string;
+  ownerId: string;
   title: string;
   version: number;
   objects: BoardObject[];

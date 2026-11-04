@@ -1,14 +1,15 @@
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
-import { registerLoginDeviceTransport } from './login-devices.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import { existsSync, createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { newEntityId } from '@keeco/ids';
+import { SecretsError } from '@keeco/secrets';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readSessionToken } from './session-auth.js';
-import { registerLocalDefaultAuth, type LocalDefaultAccountFacade } from './local-default-auth.js';
+import { registerLocalHostAuth } from './local-host-auth.js';
+import type { SqliteLocalOwnerStore } from '@keeco/identity';
 import { registerSessionRoutes, type SessionAuthorityCeilingProvider } from './sessions.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import {
@@ -33,28 +34,15 @@ import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 declare module 'fastify' {
   interface FastifyRequest {
     /** Local-default actor resolved from the live session cookie by app-core. */
-    localActor: { tenantId: string; userId: string; accountId?: string } | null;
+    localActor: LocalActor | null;
   }
 }
 
-/**
- * The account authority the local entry supplies: the full
- * AccountIdentityService satisfies this structurally; the local entry passes a
- * facade over A02's AccountIdentityStorePort. Re-exported for callers.
- */
-export type LocalDefaultAccountAuthority = LocalDefaultAccountFacade;
-
-/** The singleton default actor of a personal-local host. */
+/** Installation scope authenticated by the host session. Never a cloud account. */
 export interface LocalActor {
   readonly tenantId: string;
   readonly userId: string;
-  /**
-   * E-CEIL: the default account this actor's user owns — the authority
-   * subject for the identity domain's typed ceiling facts. Optional because
-   * pre-account facades and tests may resolve the actor shape alone; the
-   * ceiling wiring fail-closes when it is missing.
-   */
-  readonly accountId?: string;
+  readonly ownerId: string;
 }
 
 export interface LocalHttpAppOptions {
@@ -67,7 +55,7 @@ export interface LocalHttpAppOptions {
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
   readonly status: () => LocalRuntimeStatus;
-  readonly accounts: LocalDefaultAccountAuthority;
+  readonly owners: SqliteLocalOwnerStore;
   /**
    * Lazy singleton actor: resolves the host's default {tenantId, userId} once
    * the default account exists (after first bootstrap); null before that.
@@ -107,14 +95,12 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   // on the local app they stay null (no account authentication tier).
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
-  registerLoginDeviceTransport(app, options.cookie);
-  registerLocalDefaultAuth(app, {
-    mode: 'local-default',
+  registerLocalHostAuth(app, {
     host: options.host,
     origin: options.origin,
     ...(options.callbackOrigins ? { callbackOrigins: options.callbackOrigins } : {}),
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
-    accounts: options.accounts,
+    owners: options.owners,
     cookie: options.cookie
   });
   app.addHook('onRequest', async (request, reply) => {
@@ -122,9 +108,26 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     const pathname = request.url.split('?')[0]!;
     const token = readSessionToken(request.headers.cookie, options.cookie.name);
-    const principal = token ? await options.accounts.resolve(token) : null;
-    request.accountPrincipal = principal;
-    request.localActor = principal ? await options.resolveActor() : null;
+    const session = token
+      ? await options.owners.resolve(token).catch((error: unknown) => {
+          if (
+            error instanceof SecretsError &&
+            [
+              'secret_key_locked',
+              'secret_key_missing',
+              'secret_key_unsupported',
+              'secret_key_unavailable'
+            ].includes(error.code)
+          ) {
+            throw Object.assign(new Error('local_host_key_unavailable'), {
+              statusCode: 503,
+              applicationPublicMessage: '本机密钥库暂不可用，请解锁或恢复后重试'
+            });
+          }
+          throw error;
+        })
+      : null;
+    request.localActor = session?.owner ?? null;
     // Business surfaces require a live local session. The bootstrap route
     // protects itself (origin + header + stale-cookie checks inside
     // registerLocalDefaultAuth); auth-mode and the capability status stay
@@ -133,6 +136,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
       pathname === '/api/public/v1/branding' ||
       pathname === '/api/public/v1/telemetry/rum' ||
       pathname === '/api/public/v1/auth-mode' ||
+      pathname === '/api/v1/auth/local-host' ||
       pathname === '/api/v1/auth/local-default' ||
       pathname === '/api/v1/system/local-runtime';
     // Connection-transport surfaces (interfaces.md §9.3) authenticate through
@@ -169,6 +173,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     )
       return reply
         .header('x-keeco-local-session', 'required')
+        .header('x-keeco-local-auth', 'local-host')
         .code(401)
         .send({
           error: {
@@ -184,18 +189,55 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     return payload;
   });
   app.setErrorHandler((error, request, reply) => {
+    // The owner authority rejects suspended backing identities both during
+    // cookie resolution and bootstrap. Preserve that denial without replacing
+    // the owner or suggesting that a fresh access session would authorize it.
+    if (error instanceof Error && error.message === 'local_owner_inactive')
+      return reply.code(403).send({
+        error: {
+          code: 'local_owner_inactive',
+          message: '本机所有者当前不可用。',
+          requestId: request.id
+        }
+      });
     const candidate =
       error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
+    const declaredMessage =
+      error instanceof Error && 'applicationPublicMessage' in error
+        ? error.applicationPublicMessage
+        : undefined;
+    // Only the application's explicit denial, stale-state and unavailable
+    // failures carry public text. A marker never makes internal errors public.
+    const publicMessage =
+      (candidate === 403 || candidate === 409 || candidate === 503) &&
+      typeof declaredMessage === 'string' &&
+      declaredMessage.trim().length > 0
+        ? declaredMessage
+        : null;
     const statusCode =
-      typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500;
+      publicMessage !== null && candidate === 503
+        ? 503
+        : typeof candidate === 'number' &&
+            Number.isInteger(candidate) &&
+            candidate >= 400 &&
+            candidate < 500
+          ? candidate
+          : 500;
     app.log.error(
       { requestId: request.id, statusCode, url: request.url.split('?')[0] },
       'Request failed'
     );
     reply.code(statusCode).send({
       error: {
-        code: statusCode === 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST',
-        message: statusCode === 500 ? 'Request could not be completed' : 'Invalid request',
+        code:
+          statusCode === 500
+            ? 'INTERNAL_ERROR'
+            : statusCode === 503
+              ? 'SERVICE_UNAVAILABLE'
+              : 'INVALID_REQUEST',
+        message:
+          publicMessage ??
+          (statusCode === 500 ? 'Request could not be completed' : 'Invalid request'),
         requestId: request.id
       }
     });
@@ -373,6 +415,13 @@ export interface LocalSessionRouteOptions {
   readonly kick?: () => void;
   readonly titles?: SessionTitles;
   readonly onInputAccepted?: SessionServiceOptions['onInputAccepted'];
+  /**
+   * Task8 §4: current Sessions application authorization. Absent keeps the
+   * original Session authority only (a composition that has not integrated
+   * the App Store policy); the desktop local entry passes the guard built
+   * from the live application policy.
+   */
+  readonly application?: import('./sessions.js').SessionRouteOptions['application'];
 }
 
 /**
@@ -390,11 +439,12 @@ export function mountLocalSessionRoutes(
     store: options.store,
     admission: options.admission,
     execution,
+    ...(options.application ? { application: options.application } : {}),
     ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
     ...(options.kick === undefined ? {} : { kick: options.kick })
   });
   const routeOptions: import('./sessions.js').SessionRouteOptions = {
-    ...(options.personalCompanion ? {personalCompanion:options.personalCompanion} : {}),
+    ...(options.personalCompanion ? { personalCompanion: options.personalCompanion } : {}),
     service,
     store: options.store,
     admission: options.admission,
@@ -406,7 +456,8 @@ export function mountLocalSessionRoutes(
     ...(options.titles ? { titles: options.titles } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
-    ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {})
+    ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {}),
+    ...(options.application ? { application: options.application } : {})
   };
   registerSessionRoutes(app, routeOptions);
   options.onRoutesReady?.(routeOptions);
@@ -415,6 +466,7 @@ export function mountLocalSessionRoutes(
 
 export interface LocalArtifactRouteOptions {
   readonly service: import('@keeco/artifacts').ArtifactService;
+  readonly forRequest?: import('./artifacts.js').ArtifactRouteOptions['forRequest'];
 }
 
 export function mountLocalArtifactRoutes(
@@ -423,6 +475,7 @@ export function mountLocalArtifactRoutes(
 ): void {
   registerArtifactRoutes(app, {
     service: options.service,
+    ...(options.forRequest ? { forRequest: options.forRequest } : {}),
     resolveActor: (request) => {
       const actor = request.localActor;
       if (!actor) throw new Error('Artifact route reached without a local session');

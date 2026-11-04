@@ -173,6 +173,15 @@ describe('native overflow dispatch and restart', () => {
         )
       });
       const tools = generation.internalContext().get('tools') as ToolRuntime;
+      generation.internalContext().provide('approval', {
+        check: async (execution) =>
+          ['read_source', 'agent.plan', 'agent.result'].includes(execution.name)
+            ? { kind: 'allow' as const }
+            : { kind: 'deny' as const, reason: 'outside overflow fixture grant' },
+        request: async () => {
+          throw new Error('No approval interaction expected');
+        }
+      });
       tools.register({
         name: 'read_source',
         executionPin: { capability: 'read_source' },

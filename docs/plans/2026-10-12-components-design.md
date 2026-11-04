@@ -2,7 +2,7 @@
 
 ## 决策与验收目标
 
-遵循用户指定的 `@keeco/components/basic` 与 `@keeco/components/advanced` 分层。普通操作使用文字或图标按钮，强调操作使用主题色文字和图标，背景透明、无边框。危险操作和退出登录必须先确认。
+遵循用户指定的 `@keeco/components/basic` 与 `@keeco/components/advanced` 分层。按钮按视图中的角色分层（见 `2026-10-30-design-tokens-and-page-skeletons.md` 第 2.10 节）：每个区域唯一的主要动作用实心主按钮，并列命令用描边，轻操作用文字或图标。危险操作和退出登录必须先确认。
 
 组件实现保留在 `src/client/components`，由当前工作区的 Vite/TypeScript 构建，避免引入第二份 React、Ant Design 或独立构建产物。`@keeco/shared` 继续承载 API、身份、业务 hooks 与领域逻辑；不再使用 `@tlaic/shared`。
 

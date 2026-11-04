@@ -9,6 +9,7 @@ import '../../shared/connections/ConnectionScanDialog.css';
 
 type Issued = {
   authorizationCode: string;
+  qrCode?: string;
   invitationId: string;
   expiresAt: string;
   accountId: string;
@@ -138,7 +139,7 @@ export function AccountConnectionCode() {
               ) : expired ? (
                 <p role="status">{interfaceCopy('连接码已过期')}</p>
               ) : (
-                <ConnectionQRCode value={issued.authorizationCode} />
+                <ConnectionQRCode value={issued.qrCode ?? issued.authorizationCode} />
               )}
               {statusError && (
                 <p role="status">{interfaceCopy('暂时无法核验连接码状态，正在重试。')}</p>
@@ -151,7 +152,7 @@ export function AccountConnectionCode() {
                 disabled={!!expired || retired || busy}
                 onClick={() =>
                   void run(async () => {
-                    if (!(await copyTextToClipboard(issued.authorizationCode)))
+                    if (!(await copyTextToClipboard(issued.qrCode ?? issued.authorizationCode)))
                       throw new Error('复制失败，请重试。');
                   })
                 }
@@ -166,7 +167,7 @@ export function AccountConnectionCode() {
             <p role="status">{interfaceCopy('正在生成二维码…')}</p>
           ) : null}
           {(!issued || expired || retired) && !busy && (
-            <Button type="text" loading={busy} onClick={() => void generate()}>
+            <Button type="primary" loading={busy} onClick={() => void generate()}>
               {interfaceCopy('生成连接二维码')}
             </Button>
           )}

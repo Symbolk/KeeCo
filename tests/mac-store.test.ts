@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { MacTargetHelper } from 'app-builder-lib/out/mac/MacTargetHelper.js';
 import { validateConfiguration } from 'app-builder-lib/out/util/config/config.js';
+import { Arch } from 'builder-util';
 import {
   configureMacStore,
   validateMacStoreProfile,
@@ -63,7 +64,7 @@ it('refuses iOS, expired, wildcard and wrong-channel profiles before building', 
   );
 });
 
-it.each(['mas', 'mas-dev'])(
+it.each(['mas', 'mas-dev'] as const)(
   'keeps desktop runtime resources and requires Apple signing for %s',
   async (channel) => {
     const resources = [
@@ -77,7 +78,7 @@ it.each(['mas', 'mas-dev'])(
         files: ['dist/**/*'],
         extraResources: resources,
         mac: { target: [{ target: 'dmg', arch: ['arm64'] }], notarize: true },
-        publish: { provider: 'generic' }
+        publish: { provider: 'generic', url: 'https://downloads.example.test' }
       },
       {
         channel,
@@ -109,11 +110,12 @@ it.each(['mas', 'mas-dev'])(
     } as never);
     const signOptions = await helper.buildSignOptions(
       '/package/KeeCo.app',
-      null,
+      { name: 'Example (TEAM123456)', hash: 'test-certificate' },
       config.mas.type,
       true,
       config.mas,
-      undefined
+      undefined,
+      Arch.arm64
     );
     expect(signOptions.binaries).toContain('/package/KeeCo.app/Contents/Resources/node/bin/node');
     expect(signOptions.binaries).toContain(

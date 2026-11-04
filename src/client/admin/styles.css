@@ -1,5 +1,5 @@
 @import './shells/AdminConsole.css';
-@import './shells/AdminProLayout.css';
+@import './shells/AdminConsoleLayout.css';
 @import './styles/ui-primitives.css';
 @import './pages/tenant/EndpointsPage.css';
 @import './pages/tenant/OverviewPage.css';

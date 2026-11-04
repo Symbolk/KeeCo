@@ -108,7 +108,11 @@ export async function openLocalAutomation(options: {
     outcome: async (work) => (await engine()).outcome(work),
     cancel: async (run) => (await engine()).cancel(run)
   };
-  const access = createAutomationAccess({ lifecycle: options.agents.lifecycle, resolver, workspaceId: options.workspaceId });
+  const access = createAutomationAccess({
+    lifecycle: options.agents.lifecycle,
+    resolver,
+    workspaceId: options.workspaceId
+  });
   const plugin = createAutomationPlugin({
     authorize: access.checkExecution,
     store,

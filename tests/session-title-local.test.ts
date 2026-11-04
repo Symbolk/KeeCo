@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
+import { SessionTitleGeneration } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -16,6 +17,27 @@ afterEach(async () => {
 
 async function fixture(reply: () => Promise<string>) {
   const titleCalls: unknown[] = [];
+  // Test-only transparent observation of the EXISTING public generate
+  // (root 2026-11-01 correction A): the wrap invokes the exact original
+  // implementation with the original this/args and only captures the actual
+  // returned Promise. generate settles only after the original publication,
+  // so awaiting it proves the job completed — including a refused publication
+  // — without replacing any model result, authorization decision, or private
+  // job state. Restored in cleanup; tests never overlap.
+  type TitleGenerate = typeof SessionTitleGeneration.prototype.generate;
+  const originalGenerate: TitleGenerate = SessionTitleGeneration.prototype.generate;
+  const titleJobs: { sessionId: string; promise: Promise<unknown> }[] = [];
+  SessionTitleGeneration.prototype.generate = function (
+    this: SessionTitleGeneration,
+    ...args: Parameters<TitleGenerate>
+  ) {
+    const promise = originalGenerate.apply(this, args);
+    titleJobs.push({ sessionId: args[1]!, promise });
+    return promise;
+  } as TitleGenerate;
+  cleanup.push(async () => {
+    SessionTitleGeneration.prototype.generate = originalGenerate;
+  });
   const wire = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -99,19 +121,25 @@ async function fixture(reply: () => Promise<string>) {
   cleanup.push(async () => {
     await host.close();
   });
-  const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-title' });
+  const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-title' });
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `${config.identity.cookieName}=${boot.login.token}`
+    cookie: `${config.identity.cookieName}=${boot.token}`
   };
+  // /api/v1/me is the local-owner view: no root account id, the trusted
+  // identity facts come from scope (and the bootstrap owner). Assert the real
+  // shape instead of assuming a cloud-account `id` that no longer exists.
   const me = (await host.app.inject({ method: 'GET', url: '/api/v1/me', headers })).json();
+  expect(me.kind).toBe('local-owner');
+  expect(me.scope).toEqual({ tenantId: boot.owner.tenantId, userId: boot.owner.userId });
+  const setupUserId = me.scope.userId;
   const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
   const providerId = newEntityId(),
     modelId = newEntityId();
   await catalog.createProvider({
     id: providerId,
-    tenantId: boot.tenantId,
+    tenantId: boot.owner.tenantId,
     providerKey: 'isolated-title',
     name: 'Title protocol stand-in',
     baseUrl: `http://127.0.0.1:${address.port}`,
@@ -126,7 +154,7 @@ async function fixture(reply: () => Promise<string>) {
   });
   await catalog.createModel({
     id: modelId,
-    tenantId: boot.tenantId,
+    tenantId: boot.owner.tenantId,
     providerId,
     ownerUserId: null,
     modelId: 'isolated-title-model',
@@ -147,7 +175,7 @@ async function fixture(reply: () => Promise<string>) {
     status: 'enabled'
   });
   await catalog.createManualRoute({
-    tenantId: boot.tenantId,
+    tenantId: boot.owner.tenantId,
     modelCatalogId: modelId,
     providerId,
     upstreamModelId: 'isolated-title-model',
@@ -158,7 +186,7 @@ async function fixture(reply: () => Promise<string>) {
     protocol: 'openai.chat',
     status: 'enabled'
   });
-  await catalog.setCatalogDefault(boot.tenantId, modelId, me.id);
+  await catalog.setCatalogDefault(boot.owner.tenantId, modelId, setupUserId);
   const read = async (sessionId: string) => {
     const response = await host.app.inject({
       method: 'GET',
@@ -209,8 +237,67 @@ async function fixture(reply: () => Promise<string>) {
     setPolicy: async (policy: object) => {
       await host.runtime.context.sqliteDatabase.query(
         'INSERT INTO gateway_security_policies(tenant_id,policy) VALUES(?,?) ON CONFLICT(tenant_id) DO UPDATE SET policy=excluded.policy',
-        [boot.tenantId, JSON.stringify(policy)]
+        [boot.owner.tenantId, JSON.stringify(policy)]
       );
+    },
+    // Original application-permission mode API (task8 §4): the same route the
+    // settings UI uses, over the live saved policy.
+    setSessionsMode: async (capability: string, mode: string) => {
+      const rows = (
+        await host.app.inject({
+          method: 'GET',
+          url: '/api/v1/app-store/items?category=builtin-app',
+          headers
+        })
+      ).json();
+      const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
+      const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+      const capabilities = (
+        (await host.app.inject({ method: 'GET', url: permissionPath, headers })).json() as {
+          capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
+        }
+      ).capabilities;
+      const row = capabilities.find((c) => c.id === capability)!;
+      const result = await host.app.inject({
+        method: 'POST',
+        url: `${permissionPath}/mode`,
+        headers,
+        payload: {
+          capability,
+          mode,
+          revision: row.settingsRevision,
+          definitionDigest: row.definitionDigest
+        }
+      });
+      expect(result.statusCode, result.body).toBe(200);
+    },
+    // Trusted test-side observation under the ORIGINAL owner scope (root
+    // 2026-11-01): /api/v1/me is the local-owner view with no root tenantId
+    // field — reading `.json().tenantId` bound undefined into SQLite params.
+    // Use the verified boot.owner scope instead.
+    ownerTenantId: boot.owner.tenantId,
+    trustedRead: async (sessionId: string) =>
+      host.runtime.context.personalLocalSessions.store.getSession(
+        { tenantId: boot.owner.tenantId },
+        sessionId
+      ),
+    // Await the ACTUAL generation job(s) for one session. A missing capture is
+    // a failure, never success: the observer must have seen the original job.
+    awaitTitleJob: async (sessionId: string) => {
+      const jobs = titleJobs.filter((job) => job.sessionId === sessionId);
+      expect(jobs.length).toBeGreaterThan(0);
+      await Promise.all(jobs.map((job) => job.promise));
+      return jobs.length;
+    },
+    renamedEvents: async (sessionId: string) => {
+      const events = await host.runtime.context.personalLocalSessions.store.listEvents(
+        { tenantId: boot.owner.tenantId },
+        sessionId,
+        { afterSeq: -1 }
+      );
+      return events.events
+        .filter((event) => event.type === 'session.renamed')
+        .map((event) => event.payload as { title: string; source: string });
     },
     host: () => host,
     restart: async () => {
@@ -237,15 +324,19 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     expect(h.titleCalls).toHaveLength(0);
     expect((await h.read(id)).title).toBe('新的会话');
     await h.restart();
+    // Assert the real local-owner scope after restart and read the policy
+    // under it — the old root `.json().tenantId` field no longer exists and
+    // bound undefined as the catalog's first parameter (root 2026-11-01).
+    const meAfterRestart = (
+      await h.host().app.inject({ method: 'GET', url: '/api/v1/me', headers: h.headers })
+    ).json();
+    expect(meAfterRestart.kind).toBe('local-owner');
+    expect(meAfterRestart.scope.tenantId).toBe(h.ownerTenantId);
     expect(
       (
         await h
           .host()
-          .runtime.context.personalLocalModelCatalog.catalog.getSecurityPolicy(
-            (
-              await h.host().app.inject({ method: 'GET', url: '/api/v1/me', headers: h.headers })
-            ).json().tenantId
-          )
+          .runtime.context.personalLocalModelCatalog.catalog.getSecurityPolicy(h.ownerTenantId)
       ).dlpEnabled
     ).toBe(true);
     await h.setPolicy({});
@@ -299,19 +390,85 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     finish('模型标题');
     await h.restart();
     expect((await h.read(id)).title).toBe('人工确定的标题');
-    const events = await h.host().runtime.context.personalLocalSessions.store.listEvents(
-      {
-        tenantId: (
-          await h.host().app.inject({ method: 'GET', url: '/api/v1/me', headers: h.headers })
-        ).json().tenantId
-      },
-      id,
-      { afterSeq: -1 }
-    );
-    expect(
-      events.events
-        .filter((event) => event.type === 'session.renamed')
-        .map((event) => event.payload)
-    ).toEqual([expect.objectContaining({ title: '人工确定的标题', source: 'manual' })]);
+    expect(await h.renamedEvents(id)).toEqual([
+      expect.objectContaining({ title: '人工确定的标题', source: 'manual' })
+    ]);
+  }, 25_000);
+
+  // ---- Task8 §4 final boundary over the real wire -------------------------------
+
+  it('never calls the model and keeps the default title while sessions.read is denied', async () => {
+    const h = await fixture(async () => '季度复盘计划');
+    await h.setSessionsMode('sessions.read', 'deny');
+    const id = await h.send();
+    // The route enforces the denial itself: reading the session over HTTP is
+    // the product 403, and settlement is observed through the test-only
+    // trusted store under the original owner scope — never a read bypass.
+    const denied = await h.host().app.inject({
+      method: 'GET',
+      url: `/api/v1/sessions/${id}`,
+      headers: h.headers
+    });
+    expect(denied.statusCode).toBe(403);
+    // The denied submission can have no associated Run. Observe the actual title
+    // job, including its refusal, rather than waiting for a Run to be created.
+    await expect.poll(() => h.awaitTitleJob(id)).toBeGreaterThan(0);
+    expect(h.titleCalls).toHaveLength(0);
+    expect((await h.trustedRead(id))!.title).toBe('新的会话');
+    expect(await h.renamedEvents(id)).toEqual([]);
+  }, 25_000);
+
+  it('publishes an authorized automatic title observed through the settled job', async () => {
+    let finish!: (title: string) => void;
+    const gate = new Promise<string>((done) => {
+      finish = done;
+    });
+    const h = await fixture(() => gate);
+    const id = await h.send();
+    await expect.poll(() => h.titleCalls.length).toBe(1);
+    finish('季度复盘计划');
+    // Same observation as the refusal cases: the authorized positive proves
+    // the observer sees real publication, so a refusal test cannot pass
+    // merely because publication was suppressed.
+    await h.awaitTitleJob(id);
+    expect((await h.trustedRead(id))!.title).toBe('季度复盘计划');
+    expect(await h.renamedEvents(id)).toEqual([
+      expect.objectContaining({ title: '季度复盘计划', source: 'auto' })
+    ]);
+    expect(h.titleCalls).toHaveLength(1);
+  }, 25_000);
+
+  it('refuses the automatic title when sessions.manage is revoked while the model answers', async () => {
+    let finish!: (title: string) => void;
+    const gate = new Promise<string>((done) => {
+      finish = done;
+    });
+    const h = await fixture(() => gate);
+    const id = await h.send();
+    await expect.poll(() => h.titleCalls.length).toBe(1);
+    await h.setSessionsMode('sessions.manage', 'deny');
+    finish('模型标题');
+    // The ACTUAL job settles only after its publication attempt, so the
+    // refusal below is settled — the publication cannot still complete later.
+    await h.awaitTitleJob(id);
+    expect((await h.trustedRead(id))!.title).toBe('新的会话');
+    expect(await h.renamedEvents(id)).toEqual([]);
+    expect(h.titleCalls).toHaveLength(1);
+  }, 25_000);
+
+  it('refuses the automatic title when sessions.read is revoked while the model answers', async () => {
+    let finish!: (title: string) => void;
+    const gate = new Promise<string>((done) => {
+      finish = done;
+    });
+    const h = await fixture(() => gate);
+    const id = await h.send();
+    await expect.poll(() => h.titleCalls.length).toBe(1);
+    await h.setSessionsMode('sessions.read', 'deny');
+    finish('模型标题');
+    await h.awaitTitleJob(id);
+    expect((await h.trustedRead(id))!.title).toBe('新的会话');
+    expect(await h.renamedEvents(id)).toEqual([]);
+    expect(h.titleCalls).toHaveLength(1);
   }, 25_000);
 });

@@ -75,11 +75,11 @@ try {
     return response.json();
   };
   const ui = async () => (await api('/api/v1/ui-plugins')).bindings;
-  const controls = async () => (await api('/api/v1/plugin-market/runtime-controls')).entries;
+  const controls = async () => (await api('/api/v1/runtime-plugins/controls')).entries;
   const change = async (key, enabled) => {
     const row = (await controls()).find((row) => row.key === key);
     assert.ok(row, key);
-    return api('/api/v1/plugin-market/runtime-controls', {
+    return api('/api/v1/runtime-plugins/controls', {
       key,
       enabled,
       expectedRevision: row.revision,
@@ -178,7 +178,7 @@ try {
     'restart_preserves_disabled_intent_memory_content_and_saved_routing_preferences_then_restores_new_owners'
   );
   const anonymous = await browser.newContext();
-  for (const path of ['/api/v1/ui-plugins', '/api/v1/plugin-market/runtime-controls'])
+  for (const path of ['/api/v1/ui-plugins', '/api/v1/runtime-plugins/controls'])
     assert.equal((await anonymous.request.get(origin + path)).status(), 401);
   await anonymous.close();
   assert.deepEqual(report.pageErrors, []);

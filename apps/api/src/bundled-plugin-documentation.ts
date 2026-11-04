@@ -1,3 +1,4 @@
+import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { PluginDocumentationFile } from '@keeco/contracts';
@@ -30,12 +31,17 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     : packageKey;
   const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
   const skills = Object.hasOwn(builtinSkills, key) ? builtinSkills[key] : undefined;
-  if (!name && !skills && !documentationKeys.includes(key)) return [];
-  const base = key === 'automation' ? '../../../packages/automation/' : name
-    ? `../../../packages/plugins/src/builtin/authoring/${name}/`
-    : skills
-      ? `../../../packages/plugins/src/builtin/${key}/`
-      : `../../../packages/plugins/documentation/${key}/`;
+  const sharedGuide = !name && !skills && !documentationKeys.includes(key);
+  const metadata = bundledPluginMetadata.get(key);
+  if (sharedGuide && !metadata) return [];
+  const base =
+    key === 'automation'
+      ? '../../../packages/automation/'
+      : name
+        ? `../../../packages/plugins/src/builtin/authoring/${name}/`
+        : skills
+          ? `../../../packages/plugins/src/builtin/${key}/`
+          : `../../../packages/plugins/documentation/${sharedGuide ? 'bundled' : key}/`;
   const files = skills
     ? [
         { path: 'README.md', title: '插件说明' },
@@ -56,9 +62,11 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
           { path: 'README.md', title: '插件说明' },
           { path: 'configuration.md', title: '配置逻辑与表单' }
         ];
+  const englishBase =
+    key === 'automation' ? '../../../packages/plugins/documentation/automation/' : base;
   const entries = files.flatMap((file) => {
     const englishPath = 'en/' + file.path;
-    const englishUrl = new URL(base + englishPath, import.meta.url);
+    const englishUrl = new URL(englishBase + englishPath, import.meta.url);
     return [
       { ...file, documentPath: file.path, language: 'zh' as const },
       ...(existsSync(englishUrl)
@@ -67,7 +75,19 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     ];
   });
   return entries.map(({ path, title, language, documentPath }) => {
-    const bytes = readFileSync(new URL(base + path, import.meta.url));
+    const source = readFileSync(
+      new URL((language === 'en' ? englishBase : base) + path, import.meta.url)
+    );
+    const bytes =
+      sharedGuide && metadata
+        ? Buffer.from(
+            source
+              .toString('utf8')
+              .replace('{{name}}', metadata.name)
+              .replace('{{summary}}', metadata.summary)
+              .replace('{{key}}', key)
+          )
+        : source;
     if (bytes.byteLength > 128 * 1024) throw new Error('bundled_plugin_documentation_too_large');
     return {
       path,

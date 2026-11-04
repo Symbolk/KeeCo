@@ -86,7 +86,9 @@ const pause = async (boundary: CrashBoundary, callId?: string): Promise<never> =
   });
 };
 
-const loaded = await loadConfig(resolve('.local/test-database.yaml'));
+const loaded = await loadConfig(
+  resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+);
 if (!loaded.database) throw new Error('Integration database is not configured');
 const pool = createPool(
   { ...loaded.database, schema: scenario.schema, maxConnections: 3 },
@@ -231,6 +233,15 @@ try {
     publicationId: 'native-process-publication',
     entries: [],
     moduleResolver: new ModuleResolver({ mode: 'release' })
+  });
+  generation.internalContext().provide('approval', {
+    check: async (execution) =>
+      ['durable_probe', 'agent.plan', 'read_source', 'agent.result'].includes(execution.name)
+        ? { kind: 'allow' as const }
+        : { kind: 'deny' as const, reason: 'outside process recovery fixture grant' },
+    request: async () => {
+      throw new Error('No approval interaction expected');
+    }
   });
   (generation.internalContext().get('tools') as ToolRuntime).register({
     name: 'durable_probe',
@@ -624,7 +635,9 @@ try {
     },
     agentOptions: { provider: 'governed', model: 'fixture' },
     resume: scenario.resume,
-    leaseMs: 1200
+    // The parent kills the writer at an observed barrier and waits for the
+    // real PG lease. Leave enough time to renew under concurrent CI load.
+    leaseMs: 4000
   });
   if (selection.path !== 'bridge')
     throw new Error(`Unexpected legacy selection: ${selection.reason}`);

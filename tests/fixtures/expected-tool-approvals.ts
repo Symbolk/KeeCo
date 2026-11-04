@@ -19,7 +19,11 @@ export function expectedToolApprovals(capabilities: readonly string[]) {
       const capability = call && names.get(call.name);
       if (!call || !capability) return;
       const args = JSON.parse(call.arguments) as Record<string, unknown>;
-      expected.push({ capability, operation: permissionDigest(args.operation ?? null), digest: permissionDigest(args) });
+      expected.push({
+        capability,
+        operation: permissionDigest(args.operation ?? null),
+        digest: permissionDigest(args)
+      });
     },
     async answer(call: Call, runId: string) {
       if (!runId) return;

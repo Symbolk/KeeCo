@@ -28,7 +28,14 @@ export function withCapabilityApprovalPolicy(
           return confirmation === 'confirmation-required' ? confirmation : 'authorization-required';
         // An account grant permits use of a capability. The session policy still
         // decides whether this concrete operation needs confirmation.
-        return offer.requiresConfirmation ? 'confirmation-required' : confirmation;
+        if (offer.requiresConfirmation) return 'confirmation-required';
+        if (
+          confirmation !== 'confirmation-required' &&
+          input.mode === 'on_demand' &&
+          (await permissions.officeTaskAllows(run, definition.id, input.arguments))
+        )
+          return 'session-owned';
+        return confirmation;
       }
       return confirmation;
     }

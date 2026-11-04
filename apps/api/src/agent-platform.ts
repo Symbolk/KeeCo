@@ -1,5 +1,6 @@
 import {} from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
+import type { Principal } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -27,9 +28,15 @@ export interface AgentPlatformActor {
 export interface AgentPlatformRouteOptions {
   service: AgentAuthoringService;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
+  /** Host-resolved identity; never read a principal or ownership claim from the body. */
+  creationPrincipalOf?: (request: FastifyRequest) => Principal | null | Promise<Principal | null>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
+  agent_creation_identity_invalid: 403,
+  agent_creation_evidence_invalid: 409,
+  agent_source_evidence_invalid: 409,
+  agent_derivation_forbidden: 403,
   agent_not_found: 404,
   agent_draft_not_found: 404,
   agent_editor_document_not_found: 404,
@@ -135,6 +142,15 @@ export function registerAgentPlatformRoutes(
 
   app.post('/api/v1/agents', async (request, reply) => {
     const who = await resolveActor(request);
+    const principal = await options.creationPrincipalOf?.(request);
+    if (options.creationPrincipalOf && !principal)
+      return fail(
+        reply,
+        request,
+        503,
+        'agent_creation_identity_unavailable',
+        'Creation identity is unavailable'
+      );
     const body = (request.body ?? {}) as {
       name?: import('@keeco/contracts').AssetText;
       i18n?: import('@keeco/contracts').AssetI18n;
@@ -142,18 +158,23 @@ export function registerAgentPlatformRoutes(
       idempotencyKey?: string;
       boundWorkflowId?: string | null;
       avatarRef?: string | null;
+      sourceCandidate?: { id: string; digest: string };
     };
     try {
-      const { agent, replayed } = await service.createAgent({
-        tenantId: who.tenantId,
-        name: body.name ?? '',
-        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
-        actor: who.userId,
-        ...(body.spec !== undefined ? { spec: body.spec } : {}),
-        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
-        ...(body.boundWorkflowId !== undefined ? { boundWorkflowId: body.boundWorkflowId } : {}),
-        ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {})
-      });
+      const { agent, replayed } = await service.createAgent(
+        {
+          tenantId: who.tenantId,
+          name: body.name ?? '',
+          ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
+          actor: who.userId,
+          ...(body.spec !== undefined ? { spec: body.spec } : {}),
+          ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
+          ...(body.boundWorkflowId !== undefined ? { boundWorkflowId: body.boundWorkflowId } : {}),
+          ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {}),
+          ...(body.sourceCandidate !== undefined ? { sourceCandidate: body.sourceCandidate } : {})
+        },
+        principal ?? undefined
+      );
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
       return reply.code(replayed ? 200 : 201).send(toAgentView(agent, draft));
     } catch (error) {

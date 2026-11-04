@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useSpeechModelPreferenceKey } from '../../shared/hooks/useSpeechModelPreferenceKey';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StreamingSpeechCapture,
@@ -15,6 +16,7 @@ export function useStreamingSpeechInput({
   onTranscriptChange: (committed: string, interim: string) => void;
 }) {
   useInterfaceLanguage();
+  const modelKey = useSpeechModelPreferenceKey();
   const supported = useMemo(streamingSpeechCaptureSupported, []);
   const [status, setStatus] = useState<SpeechInputStatus>(supported ? 'idle' : 'unsupported');
   const [error, setError] = useState<string>();
@@ -68,22 +70,32 @@ export function useStreamingSpeechInput({
     interimRef.current = '';
     setError(undefined);
     setStatus('listening');
-    const capture = new StreamingSpeechCapture({
-      onFinal: (text) => {
-        committedRef.current += text;
-        interimRef.current = '';
-        emitTranscript();
+    let asrModelId: string | undefined;
+    try {
+      asrModelId = (modelKey && localStorage.getItem(modelKey)) || undefined;
+    } catch {
+      fail(interfaceCopy('无法读取转写模型，请打开语音设置重试。'));
+      return;
+    }
+    const capture = new StreamingSpeechCapture(
+      {
+        onFinal: (text) => {
+          committedRef.current += text;
+          interimRef.current = '';
+          emitTranscript();
+        },
+        onPartial: (text) => {
+          interimRef.current = text;
+          emitTranscript();
+        },
+        onError: fail,
+        onEnded: () => {
+          interimRef.current = '';
+          emitTranscript();
+        }
       },
-      onPartial: (text) => {
-        interimRef.current = text;
-        emitTranscript();
-      },
-      onError: fail,
-      onEnded: () => {
-        interimRef.current = '';
-        emitTranscript();
-      }
-    });
+      { asrModelId }
+    );
     captureRef.current = capture;
     try {
       await capture.start();
@@ -93,7 +105,7 @@ export function useStreamingSpeechInput({
       if (!desiredListeningRef.current) return;
       fail(cause instanceof Error ? cause.message : interfaceCopy('无法启动流式语音识别'));
     }
-  }, [emitTranscript, fail, supported]);
+  }, [emitTranscript, fail, supported, modelKey]);
 
   const toggleListening = useCallback(() => {
     if (desiredListeningRef.current) stopListening();

@@ -60,9 +60,9 @@ it('returns to central discovery after a new authorization without requiring ind
       assertActive={() => {}}
     />
   );
-  await screen.findByRole('button', { name: '连接飞书' });
+  await screen.findByRole('button', { name: '授权飞书' });
   expect(close).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '连接飞书' }));
+  fireEvent.click(screen.getByRole('button', { name: '授权飞书' }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(state.get.mock.calls.some(([path]) => String(path).endsWith('/calendars'))).toBe(false);
 });
@@ -129,7 +129,7 @@ it('saves the test application only through the connector and retains input on f
   await within(dialog).findByText('保存失败');
   expect(secret.value).toBe('isolated-secret');
   fireEvent.click(within(dialog).getByRole('button', { name: '保存应用配置' }));
-  await within(dialog).findByRole('button', { name: '连接飞书' });
+  await within(dialog).findByRole('button', { name: '授权飞书' });
   expect(state.command).toHaveBeenLastCalledWith('/api/v1/connectors/feishu', {
     action: 'configure',
     clientId: 'cli_isolatedtest',
@@ -147,7 +147,7 @@ it('offers external consent with no app configuration form', async () => {
       assertActive={() => {}}
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  fireEvent.click(await screen.findByRole('button', { name: '授权飞书' }));
   const link = await screen.findByRole('link', { name: '前往飞书授权' });
   expect(link.getAttribute('href')).toMatch(/^https:\/\/accounts.feishu.cn\//);
   expect(link.getAttribute('rel')).toContain('noreferrer');
@@ -237,7 +237,7 @@ it('starts with webpage authorization for an unconfigured application and cancel
       assertActive={() => {}}
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  fireEvent.click(await screen.findByRole('button', { name: '授权飞书' }));
   expect(screen.queryByLabelText('App ID')).toBeNull();
   expect(screen.queryByLabelText('App Secret')).toBeNull();
   const link = await screen.findByRole('link', { name: '前往飞书授权' });
@@ -266,7 +266,7 @@ it('rejects external authorization URLs and lets a failed initial status load re
     />
   );
   fireEvent.click(await screen.findByRole('button', { name: '重试' }));
-  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  fireEvent.click(await screen.findByRole('button', { name: '授权飞书' }));
   await screen.findByText('飞书授权地址无效');
   expect(screen.queryByRole('link', { name: '前往飞书授权' })).toBeNull();
   expect(window.open).not.toHaveBeenCalledWith(

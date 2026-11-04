@@ -15,17 +15,14 @@ export function registerBusinessWorkflowRoutes(
   ) => Promise<void>
 ) {
   const handle =
-    (fn: (request: FastifyRequest, accountId: string) => Promise<unknown>) =>
+    (fn: (request: FastifyRequest, ownerId: string) => Promise<unknown>) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
       reply.header('cache-control', 'no-store');
       try {
         const actor = request.localActor;
-        if (
-          !actor?.accountId ||
-          request.accountPrincipal?.authentication.accountId !== actor.accountId
-        )
+        if (!actor?.ownerId)
           return reply.code(401).send({ error: { code: 'authentication_required' } });
-        return await fn(request, actor.accountId);
+        return await fn(request, actor.ownerId);
       } catch (error) {
         return reply.code(error instanceof z.ZodError ? 400 : 404).send({
           error: {
@@ -37,29 +34,29 @@ export function registerBusinessWorkflowRoutes(
     };
   app.get(
     '/api/v1/sessions/:sessionId/business-workflows',
-    handle(async (request, accountId) => {
+    handle(async (request, ownerId) => {
       const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
       await authorizeSession(request.localActor!, sessionId);
-      return { workflows: await store.list({ accountId, sessionId }) };
+      return { workflows: await store.list({ ownerId, sessionId }) };
     })
   );
   app.get(
     '/api/v1/business-workflows/:id',
-    handle(async (request, accountId) => {
+    handle(async (request, ownerId) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const value = await store.find(accountId, id);
+      const value = await store.find(ownerId, id);
       await authorizeSession(request.localActor!, value.sessionId);
       return { workflow: businessWorkflowView(value) };
     })
   );
   app.get(
     '/api/v1/business-workflows/:id/export',
-    handle(async (request, accountId) => {
+    handle(async (request, ownerId) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
       const { revision } = z
         .object({ revision: z.coerce.number().int().positive() })
         .parse(request.query);
-      const value = await store.find(accountId, id);
+      const value = await store.find(ownerId, id);
       await authorizeSession(request.localActor!, value.sessionId);
       return exportBusinessWorkflow(value, revision);
     })

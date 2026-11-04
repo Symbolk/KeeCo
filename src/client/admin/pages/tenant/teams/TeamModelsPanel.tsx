@@ -274,7 +274,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
                   >
                     <Button
                       size="small"
-                      type="primary"
+                      color="danger"
                       danger
                       icon={<Trash2 size={14} />}
                       loading={deleteGrant.isPending}
@@ -313,7 +313,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
               columns={modelColumns((record) => (
                 <Button
                   size="small"
-                  type="primary"
+                  color="primary"
                   icon={<Plus size={14} />}
                   loading={createGrant.isPending}
                   onClick={() => handleAdd(record)}

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { OfficePreviewSurface } from '../../shared/agent/OfficePreview';
+import { OfficeReadOnlyPreview } from '../../shared/agent/OfficeReadOnlyPreview';
 import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import { FileVisualPreview, filePreviewKind } from './FileVisualPreview';
 import type { FileEntry } from './FileEntries';
@@ -23,8 +24,10 @@ export function FilePreviewContent({
   onFailure,
   registerCloseGuard,
   actionsContainer,
-  readBlob
+  readBlob,
+  purpose = 'file'
 }: {
+  purpose?: 'input' | 'file';
   readBlob?: (signal: AbortSignal) => Promise<Blob>;
   entry: FileEntry;
   onClose: () => void;
@@ -42,6 +45,16 @@ export function FilePreviewContent({
           : readAgentAttachmentBlob(entry.id, signal, 100 * 1024 * 1024),
     [entry.id, entry.mediaType, entry.preview, inlineSource, readBlob]
   );
+  if (office && !readBlob && purpose === 'input') {
+    return (
+      <OfficeReadOnlyPreview
+        documentId={entry.kind === 'document' ? entry.id : undefined}
+        attachmentId={entry.kind === 'attachment' ? entry.id : undefined}
+        name={entry.name}
+        onLoadFailure={onFailure}
+      />
+    );
+  }
   return office && !readBlob ? (
     <OfficePreviewSurface
       documentId={entry.kind === 'document' ? entry.id : undefined}

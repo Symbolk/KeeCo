@@ -7,6 +7,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { connectionsListSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { SecretsError } from '@keeco/secrets';
 import { readResourceIdentity, readResourceAuthenticatedAccount } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -119,7 +120,8 @@ async function local(
     restart: () => Promise<void>;
     loseConsume: () => void;
     credential: () => string;
-    loseKeyAfter: (reads: number) => void;
+    loseKeyAfterAssociation: () => void;
+    restoreKey: () => void;
   }) => Promise<void>
 ) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-device-link-'));
@@ -127,7 +129,8 @@ async function local(
   let down = false,
     lose = false,
     presentedKey = '';
-  let keyReadsUntilFailure: number | null = null;
+  let failAfterAssociation = false;
+  let host: PersonalLocalRuntime;
   const config = configSchema.parse({
     logging: { level: 'silent' },
     personal: { dataRoot: join(root, 'data') },
@@ -145,8 +148,17 @@ async function local(
         id: 'isolated-link',
         state: async () => 'available',
         current: async () => {
-          if (keyReadsUntilFailure === 0) throw new Error('isolated keyring unavailable');
-          if (keyReadsUntilFailure !== null) keyReadsUntilFailure -= 1;
+          // Fail at the actual durable association, independently of how many
+          // owner/authentication reads precede cancellation-proof encryption.
+          if (
+            failAfterAssociation &&
+            (
+              await host.runtime.context.sqliteDatabase.query(
+                "SELECT 1 FROM identity_account_connections WHERE state='connecting' LIMIT 1"
+              )
+            ).rows.length
+          )
+            throw new SecretsError('secret_key_unavailable', 'isolated keyring unavailable');
           return { keyId: 'isolated', key };
         },
         historical: async () => null,
@@ -166,9 +178,9 @@ async function local(
         }
       }
     });
-  let host = await boot();
-  let login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
-  const original = login.login.principal.authentication.accountId;
+  host = await boot();
+  let login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
+  const original = login.owner.ownerId;
   const db = host.runtime.context.sqliteDatabase;
   const preference = newEntityId();
   await db.query(
@@ -184,7 +196,7 @@ async function local(
       headers: {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `isolated_device_link=${login.login.token}`
+        cookie: `isolated_device_link=${login.token}`
       }
     });
   try {
@@ -192,8 +204,11 @@ async function local(
       send,
       host,
       credential: () => presentedKey,
-      loseKeyAfter: (reads) => {
-        keyReadsUntilFailure = reads;
+      loseKeyAfterAssociation: () => {
+        failAfterAssociation = true;
+      },
+      restoreKey: () => {
+        failAfterAssociation = false;
       },
       offline: (value) => {
         down = value;
@@ -204,7 +219,7 @@ async function local(
       restart: async () => {
         await host.close();
         host = await boot();
-        login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
+        login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
       }
     });
     expect(
@@ -222,7 +237,7 @@ async function local(
         )
       ).rows[0]?.default_model_id
     ).toBe(preference);
-    expect(login.login.principal.authentication.accountId).toBe(original);
+    expect(login.owner.ownerId).toBe(original);
     expect(await snapshot()).toEqual(historical);
   } finally {
     await host.close();
@@ -471,10 +486,10 @@ it(
   60_000
 );
 
-it('can cancel a local association when the keyring fails before remote consumption', async () =>
-  local(async ({ send, credential, loseKeyAfter }) => {
+it('can cancel a local association after keyring recovery without remote consumption', async () =>
+  local(async ({ send, credential, loseKeyAfterAssociation, restoreKey }) => {
     const issued = await issue();
-    loseKeyAfter(1);
+    loseKeyAfterAssociation();
     expect(
       (
         await send('/api/v1/account/connection/connect', {
@@ -483,7 +498,14 @@ it('can cancel a local association when the keyring fails before remote consumpt
         })
       ).statusCode
     ).toBe(409);
-    const link = (await send('/api/v1/account/connection')).json().connections[0];
+    const unavailable = await send('/api/v1/account/connection');
+    expect(unavailable.statusCode, unavailable.body).toBe(503);
+    expect(unavailable.json()).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
+    expect(credential()).toBe('');
+    restoreKey();
+    const recovered = await send('/api/v1/account/connection');
+    expect(recovered.statusCode, recovered.body).toBe(200);
+    const link = recovered.json().connections[0];
     expect(link).toMatchObject({ state: 'connecting', deviceId: null });
     expect(credential()).toBe('');
     expect((await send(`/api/v1/account/connection/${link.id}/revoke`, {})).json().state).toBe(

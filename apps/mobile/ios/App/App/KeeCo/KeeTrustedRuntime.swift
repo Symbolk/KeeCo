@@ -64,7 +64,7 @@ public struct KeeCoContainer {
  *   shutdown; a startup that opens resources while a shutdown lands tears
  *   them down itself before reporting.
  * - Startup adopts the carrier, awaits the shared `initialize`, then the
- *   shared `account.bootstrap`, re-checking terminal intent at every async
+ *   shared `owner.bootstrap`, re-checking terminal intent at every async
  *   hop. Identity is published READY only from a REAL successful sanitized
  *   account view; a missing bundle, an adoption refusal, or an
  *   initialize/bootstrap failure leaves an explicit not-ready reason —
@@ -112,7 +112,7 @@ public struct KeeCoContainer {
  *   deadline; `.expired` is an honest non-result and a shared failure
  *   reports `.failed(code)`.
  * - Foreground reopens admission only after the ACTUAL shared resume
- *   succeeds AND the identity revalidation (`account.current`) returns a
+ *   succeeds AND the identity revalidation (`owner.current`) returns a
  *   valid sanitized account view: the shared `onResume` clears the cached
  *   session token when its authority resolves null and still returns
  *   success, so readiness is re-derived, never assumed. A null/invalid view
@@ -229,7 +229,7 @@ public final class KeeTrustedRuntime {
    * transitions on `queue`; drives which shared lifecycle calls are VALID
    * to issue. `.suspended` is a POST-CONDITION, never a midpoint (phase
    * 4C1R2 finding 1): it is entered only after the ACTUAL shared drain
-   * settled, and `.resuming` is held through the account.current
+   * settled, and `.resuming` is held through the owner.current
    * revalidation — while any shared Promise of the chain is unresolved the
    * machine stays busy so no reconciler can act on stale state.
    */
@@ -643,7 +643,7 @@ public final class KeeTrustedRuntime {
   }
 
   /**
-   * On-queue continuation: run the shared `account.bootstrap` entry and
+   * On-queue continuation: run the shared `owner.bootstrap` entry and
    * publish identity readiness ONLY from a real successful sanitized view.
    */
   private func bootstrapIdentity() {
@@ -656,7 +656,7 @@ public final class KeeTrustedRuntime {
       return
     }
     engine.invoke(
-      "account.bootstrap",
+      "owner.bootstrap",
       payloadJSON: nil,
       deadlineMs: Self.invokeDeadlineMs * 4 // first-run schema work budget
     ) { settlement in
@@ -674,7 +674,7 @@ public final class KeeTrustedRuntime {
    * Readiness check of the sanitized account view (TRUSTED-ABI.md §4),
    * shared by startup bootstrap and post-resume revalidation. A JSON `null`
    * view is the DOCUMENTED honest absence (dangling owner binding / cleared
-   * session); a missing/null/damaged `ownerUser` projection is likewise NOT
+   * session); a missing/null/damaged `scope` projection is likewise NOT
    * ready (phase 4C1R1 finding 6): honest absence can never make the
    * account usable, and no business identity is invented here. Extra fields
    * are tolerated (the ABI extends additively); no secret, token, path or
@@ -703,11 +703,15 @@ public final class KeeTrustedRuntime {
     guard let object = value as? [String: Any] else {
       return (false, "identity_view_invalid")
     }
-    guard let accountId = object["accountId"] as? String, !accountId.isEmpty else {
+    guard object["kind"] as? String == "local-owner",
+      let deviceId = object["deviceId"] as? String, !deviceId.isEmpty,
+      let ownerId = object["ownerId"] as? String, !ownerId.isEmpty else {
       return (false, "identity_view_invalid")
     }
     guard
-      let owner = object["ownerUser"] as? [String: Any],
+      let owner = object["scope"] as? [String: Any],
+      owner["status"] as? String == "active",
+      let tenantId = owner["tenantId"] as? String, !tenantId.isEmpty,
       let userId = owner["userId"] as? String,
       !userId.isEmpty
     else { return (false, "owner_projection_unavailable") }
@@ -1665,7 +1669,7 @@ public final class KeeTrustedRuntime {
   }
 
   /** On-queue: start the ACTUAL shared resume. `.resuming` is held through
-   *  the account.current revalidation (phase 4C1R2 finding 1): until that
+   *  the owner.current revalidation (phase 4C1R2 finding 1): until that
    *  settlement publishes FRESH readiness, no reconciler can reopen
    *  admission on a stale identityReady snapshot. */
   private func beginSharedResume(generation: Int) {
@@ -1695,7 +1699,7 @@ public final class KeeTrustedRuntime {
     }
   }
 
-  /** On-queue: re-derive readiness from the ACTUAL `account.current` view
+  /** On-queue: re-derive readiness from the ACTUAL `owner.current` view
    *  after a successful shared resume. Null/invalid view or a query
    *  failure keeps identity unavailable with an honest reason and
    *  admission closed — never an automatic rebootstrap. The machine only
@@ -1708,7 +1712,7 @@ public final class KeeTrustedRuntime {
       return
     }
     engine.invoke(
-      "account.current",
+      "owner.current",
       payloadJSON: nil,
       deadlineMs: Self.invokeDeadlineMs
     ) { settlement in

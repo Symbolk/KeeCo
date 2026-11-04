@@ -4,10 +4,7 @@
 
 @import './shells/AppFoundation.css';
 @import './components/ModelApiName.css';
-@import './pages/MaasPage.css';
 @import './pages/CodingAgentPage.css';
-@import './pages/CoreModulePage.css';
-@import './pages/SkillsHubPage.css';
 @import './shells/AppWorkspace.css';
 @import './pages/UsagePage.css';
 @import './pages/AgentPage.css';

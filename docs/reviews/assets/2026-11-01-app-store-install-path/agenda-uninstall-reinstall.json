@@ -1,0 +1,16 @@
+{
+  "uninstalled": "会话\n资料\n能力\n自动化\n授权\n搜索\n返回\n日程\n未安装\n类别\n内置应用\n发布者\nKeeCo\n版本\n2026.11.01.1\n支持平台\n桌面\n安装\n本版本能力\n权限声明\n谁可使用\n安装信息\n应用能力\n用于\n提供方式\n日程\n\n读取日程、新建个人日程、关闭日程提醒\n\n日程\n原生",
+  "oldApi": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "agenda_installation_required",
+        "message": "请先在应用商店安装并启用日程。",
+        "requestId": "01a1931d-103e-71ce-846a-11109759485e"
+      }
+    }
+  },
+  "restoredProject": "http://127.0.0.1:49642/session?project=01a19316-b49b-744f-8d57-97620598853b",
+  "sameProject": true,
+  "count": 1
+}

@@ -58,7 +58,7 @@ describe('stageDownload pending refusal (unit, stubbed driver download)', () => 
     } as unknown as Download;
     const outcome = await stageDownload({
       download: stub,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       runId: newEntityId(),
       attachments: new MemoryAttachments(),
       settleTimeoutMs: 150
@@ -77,7 +77,7 @@ describe('stageDownload pending refusal (unit, stubbed driver download)', () => 
     } as unknown as Download;
     const outcome = await stageDownload({
       download: stub,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       runId: newEntityId(),
       attachments: new MemoryAttachments()
     });
@@ -114,10 +114,10 @@ describe.skipIf(!chromiumReady)('WP05 file transfer (real browser)', () => {
     await site.close();
   });
 
-  function runContext(accountId = OWNER): RunContext {
+  function runContext(subjectId = OWNER): RunContext {
     return {
       runId: newEntityId(),
-      accountId,
+      subjectId,
       policyRevision: 'policy-wp05',
       grantRef: 'grant-wp05'
     };
@@ -183,7 +183,7 @@ describe.skipIf(!chromiumReady)('WP05 file transfer (real browser)', () => {
     // The attachment port really holds the bytes under the owner.
     const opened = await attachments.open({
       attachmentId: delivery.attachmentId,
-      asAccountId: OWNER
+      asSubjectId: OWNER
     });
     if ('refused' in opened) throw new Error(`attachment refused: ${opened.refused}`);
     expect(createHash('sha256').update(opened.bytes).digest('hex')).toBe(WP05_DOWNLOAD_SHA256);
@@ -210,7 +210,7 @@ describe.skipIf(!chromiumReady)('WP05 file transfer (real browser)', () => {
   it('upload: owner account succeeds, foreign account refused (A13)', async () => {
     const { resourceId, observation } = await openAt('/upload');
     const written = await attachments.write({
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       runId: newEntityId(),
       mimeType: 'text/plain',
       byteSize: 12,

@@ -118,33 +118,50 @@ it.each(['/ask', '/plan', '/execute', '/goal', '/compact'])(
   }
 );
 
-it.each(['/ask', '/plan'])('blocks unsupported %s in both menus and on Enter while keeping execute available', (value) => {
-  const mode = vi.fn(), submit = vi.fn();
-  const renderComposer = (draft: string) => (
-    <ComposerCommandCatalog commands={commands}>
-      <AgentInputComposer value={draft} onValueChange={vi.fn()} onSubmit={submit}
-        features={{ files: false, agents: false, quickCommands: false, runtimeModes: false }}
-        taskMode={{ value: 'execute', onChange: mode, unavailableModes: {
-          ask: '不支持问答模式', plan: '不支持计划模式'
-        } }} />
-    </ComposerCommandCatalog>
-  );
-  const view = render(renderComposer(''));
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  for (const name of [/^问答/, /^计划/]) {
-    const option = screen.getByRole('option', { name }) as HTMLButtonElement;
+it.each(['/ask', '/plan'])(
+  'blocks unsupported %s in both menus and on Enter while keeping execute available',
+  (value) => {
+    const mode = vi.fn(),
+      submit = vi.fn();
+    const renderComposer = (draft: string) => (
+      <ComposerCommandCatalog commands={commands}>
+        <AgentInputComposer
+          value={draft}
+          onValueChange={vi.fn()}
+          onSubmit={submit}
+          features={{ files: false, agents: false, quickCommands: false, runtimeModes: false }}
+          taskMode={{
+            value: 'execute',
+            onChange: mode,
+            unavailableModes: {
+              ask: '不支持问答模式',
+              plan: '不支持计划模式'
+            }
+          }}
+        />
+      </ComposerCommandCatalog>
+    );
+    const view = render(renderComposer(''));
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    for (const name of [/^问答/, /^计划/]) {
+      const option = screen.getByRole('option', { name }) as HTMLButtonElement;
+      expect(option.disabled).toBe(true);
+      fireEvent.click(option);
+    }
+    expect((screen.getByRole('option', { name: /^执行/ }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    view.rerender(renderComposer(value));
+    const option = screen.getByRole('option', {
+      name: value === '/ask' ? /^问答/ : /^计划/
+    }) as HTMLButtonElement;
     expect(option.disabled).toBe(true);
-    fireEvent.click(option);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(mode).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   }
-  expect((screen.getByRole('option', { name: /^执行/ }) as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  view.rerender(renderComposer(value));
-  const option = screen.getByRole('option', { name: value === '/ask' ? /^问答/ : /^计划/ }) as HTMLButtonElement;
-  expect(option.disabled).toBe(true);
-  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
-  expect(mode).not.toHaveBeenCalled();
-  expect(submit).not.toHaveBeenCalled();
-});
+);
 
 it('removes and restores live contributions in both menus and blocks a retired typed command', () => {
   const submit = vi.fn(),

@@ -71,6 +71,8 @@ export interface TraceListQuery {
   readonly status?: string | undefined;
   readonly callerType?: string | undefined;
   readonly agentId?: string | undefined;
+  readonly gatewayRevision?: string;
+  readonly gatewayInstance?: string;
   readonly from?: Date | undefined;
   readonly to?: Date | undefined;
   readonly userId?: string | undefined;
@@ -91,6 +93,11 @@ const LIST_COLUMNS = `
   s.client_label, s.client_app, s.client_version, s.client_detection, s.created_at,
   s.updated_at, s.completed_at, s.archived`;
 
+// Older native traces stored the run ID in agent_id. Resolve it only against
+// the sealed binding in the same tenant; an unresolved run is not an agent.
+const nativeAgent = `CASE WHEN t.caller_type='platform' AND NOT (t.request_snapshot ? 'runId')
+  THEN (SELECT r.binding#>>'{agent,agentId}' FROM agent_runs r WHERE r.tenant_id=t.tenant_id AND r.id=t.agent_id)
+  ELSE t.agent_id END`;
 const UNION_SOURCE = `
   SELECT t.request_id, t.tenant_id, t.user_id, t.team_id, t.instance_id, t.model_catalog_id,
          t.provider_id, t.application_id, t.app_kind, t.operation, t.streaming, t.provider,
@@ -100,7 +107,7 @@ const UNION_SOURCE = `
          t.cached_tokens, t.implicit_cache_hit_tokens, t.explicit_cache_read_tokens,
          t.explicit_cache_create_5m_tokens, t.explicit_cache_create_1h_tokens, t.cost_cents,
          t.cost_currency, t.latency_ms, t.first_chunk_latency_ms, t.trace_id, t.caller_type,
-         t.agent_id, t.agent_name, t.caller_name, t.caller_runtime, t.client_id, t.client_kind,
+         ${nativeAgent} AS agent_id, t.agent_name, t.caller_name, t.caller_runtime, t.client_id, t.client_kind,
          t.client_label, t.client_app, t.client_version, t.client_detection, t.created_at,
          t.updated_at, t.completed_at, false AS archived
     FROM request_traces t
@@ -141,13 +148,17 @@ function listConditions(
   if (query.status) push(query.status, 's.status = ?');
   if (query.callerType) push(query.callerType, 's.caller_type = ?');
   if (query.agentId) push(query.agentId, 's.agent_id = ?');
+  if (query.gatewayRevision)
+    push(query.gatewayRevision, "s.request_snapshot#>>'{routeDecision,gatewayRevision}' = ?");
+  if (query.gatewayInstance)
+    push(query.gatewayInstance, "s.request_snapshot#>>'{routeDecision,gatewayInstance}' = ?");
   if (query.userId) push(query.userId, 's.user_id = ?');
   if (query.from) push(query.from.toISOString(), 's.created_at >= ?');
   if (query.to) push(query.to.toISOString(), 's.created_at < ?');
   if (query.search)
     push(
       `%${query.search}%`,
-      '(s.request_id ILIKE ? OR s.agent_name ILIKE ? OR s.model_name ILIKE ?)'
+      '(s.trace_id ILIKE ? OR s.request_id ILIKE ? OR s.agent_name ILIKE ? OR s.agent_id ILIKE ? OR s.model_name ILIKE ? OR s.platform_model ILIKE ? OR s.upstream_model ILIKE ?)'
     );
   void tenantId;
   return { where: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
@@ -212,6 +223,9 @@ function toView(
       (payload?.request_snapshot as object | undefined) ??
       (payloadRow.request_snapshot as object | undefined) ??
       (row.archived ? {} : undefined),
+    routeDecision:
+      row.route_decision ??
+      (payloadRow.request_snapshot as { routeDecision?: unknown } | null)?.routeDecision,
     responseSnapshot:
       (payload?.response_snapshot as object | undefined) ??
       (payloadRow.response_snapshot as object | undefined) ??
@@ -370,7 +384,7 @@ export class PgTraceStore {
     const hot = await this.pool.query<
       TraceRow & { user_display_name: string | null; email: string | null }
     >(
-      `SELECT t.*, u.display_name AS user_display_name, u.email
+      `SELECT t.*, ${nativeAgent} AS agent_id, u.display_name AS user_display_name, u.email
          FROM request_traces t LEFT JOIN identity_users u ON u.id = t.user_id
         WHERE t.tenant_id = $1 AND t.request_id = $2${userId ? ' AND t.user_id = $3' : ''}`,
       userId ? [tenantId, requestId, userId] : [tenantId, requestId]
@@ -421,13 +435,15 @@ export class PgTraceStore {
   async statistics(
     tenantId: string,
     range: { from: Date; to: Date },
-    interval: 'hour' | 'day'
+    interval: 'hour' | 'day',
+    filters: Partial<TraceListQuery> = {}
   ): Promise<Record<string, unknown>> {
     const bucket =
       interval === 'hour'
         ? `to_char(date_trunc('hour', s.created_at), 'YYYY-MM-DD"-HH24"')`
         : `to_char(date_trunc('day', s.created_at), 'YYYY-MM-DD')`;
-    const params = [tenantId, range.from.toISOString(), range.to.toISOString()];
+    const conditions = listConditions(tenantId, { page: 1, pageSize: 1, ...filters, ...range }, 1);
+    const params = [tenantId, ...conditions.params];
     const totals = await this.pool.query<{
       request_count: number;
       succeeded_count: number;
@@ -447,7 +463,7 @@ export class PgTraceStore {
               coalesce(sum(s.cost_cents), 0)::text AS cost_cents,
               max(s.cost_currency) AS cost_currency
          FROM (${UNION_SOURCE}) s
-        WHERE s.created_at >= $2 AND s.created_at < $3`,
+        ${conditions.where}`,
       params
     );
     const trend = await this.pool.query<{
@@ -461,14 +477,14 @@ export class PgTraceStore {
               count(*) FILTER (WHERE s.status = 'succeeded')::int AS succeeded_count,
               count(*) FILTER (WHERE s.status = 'failed')::int AS failed_count
          FROM (${UNION_SOURCE}) s
-        WHERE s.created_at >= $2 AND s.created_at < $3
+        ${conditions.where}
         GROUP BY 1 ORDER BY 1`,
       params
     );
     const byStatus = await this.pool.query<{ status: string; count: number }>(
       `SELECT s.status, count(*)::int AS count
          FROM (${UNION_SOURCE}) s
-        WHERE s.created_at >= $2 AND s.created_at < $3
+        ${conditions.where}
         GROUP BY s.status ORDER BY count DESC`,
       params
     );

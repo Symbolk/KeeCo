@@ -66,7 +66,7 @@ export class PgHumanDecisions extends HumanDecisions {
         });
       }
     };
-    super(database, runs, now);
+    super(database, runs, now, 'account');
   }
 
   override async initialize(): Promise<void> {

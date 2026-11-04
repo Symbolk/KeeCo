@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, realpath, rm, mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -42,6 +43,7 @@ async function world(scenario = '', writable = false) {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
+  const owner = await ensureTestLocalOwner(db);
   const all = await openExternalAgentStore(db);
   const store = all.forProvider('claude-code');
   const launches: Parameters<ClaudeProcessRunner>[0][] = [];
@@ -74,7 +76,7 @@ async function world(scenario = '', writable = false) {
   cleanup.push(() => connection.close());
   const controller = new AbortController();
   const input = {
-    accountId: newEntityId(),
+    ownerId: owner.ownerId,
     sessionId: newEntityId(),
     runId: newEntityId(),
     callId: 'call-1',
@@ -134,7 +136,7 @@ it('resumes only the owned session and adds file editing only under host configu
   await w.connection.run({ ...w.input, runId: newEntityId(), callId: 'call-2' });
   expect(w.launches[5]!.args).toContain('--resume');
   expect(w.launches[5]!.args).toContain('Read,Glob,Grep,TodoWrite,Write,Edit');
-  await w.connection.run({ ...w.input, accountId: newEntityId(), runId: newEntityId() });
+  await w.connection.run({ ...w.input, ownerId: newEntityId(), runId: newEntityId() });
   expect(w.launches[8]!.args).not.toContain('--resume');
 });
 
@@ -185,15 +187,20 @@ it.each(['cancel', 'revoke', 'dispose'])(
   'stops owned execution on %s without claiming completed side effects',
   async (mode) => {
     const w = await world('hang');
-    const job = w.connection.run(w.input);
-    const rejection = expect(job).rejects.toMatchObject({ code: 'EXTERNAL_UNKNOWN' });
-    await vi.waitFor(async () => {
-      expect((await w.store.find(w.input.runId, w.input.callId))?.threadId).toBeTruthy();
-    });
-    if (mode === 'cancel') w.controller.abort();
-    if (mode === 'revoke') w.input.authorize.mockRejectedValue(new Error('revoked'));
-    if (mode === 'dispose') await w.connection.close();
-    await rejection;
+    const stopAfterDispatch = async () => {
+      await vi.waitFor(
+        async () =>
+          expect((await w.store.find(w.input.runId, w.input.callId))?.threadId).toBeTruthy(),
+        { timeout: w.config.timeoutMs }
+      );
+      if (mode === 'cancel') w.controller.abort();
+      if (mode === 'revoke') w.input.authorize.mockRejectedValue(new Error('revoked'));
+      if (mode === 'dispose') await w.connection.close();
+    };
+    await Promise.all([
+      expect(w.connection.run(w.input)).rejects.toMatchObject({ code: 'EXTERNAL_UNKNOWN' }),
+      stopAfterDispatch()
+    ]);
     expect((await w.store.find(w.input.runId, w.input.callId))?.state).toBe('unknown');
   }
 );
@@ -212,9 +219,9 @@ it('keeps Codex uncertainty and thread mappings separate without rerunning start
     output: null
   });
   const scoped = w.all.forProvider('claude-code');
-  expect(await scoped.uncertain(w.input.accountId, w.input.sessionId)).toEqual([]);
-  await w.all.bindThread(w.input.accountId, w.input.sessionId, 'binding', 'codex-thread');
-  expect(await scoped.thread(w.input.accountId, w.input.sessionId, 'binding')).toBeNull();
+  expect(await scoped.uncertain(w.input.ownerId, w.input.sessionId)).toEqual([]);
+  await w.all.bindThread(w.input.ownerId, w.input.sessionId, 'binding', 'codex-thread');
+  expect(await scoped.thread(w.input.ownerId, w.input.sessionId, 'binding')).toBeNull();
   await scoped.update(id, { state: 'completed' });
   expect((await w.all.find(w.input.runId, w.input.callId))?.state).toBe('dispatched');
   expect(await w.connection.run({ ...w.input, callId: 'claude-call' })).toMatchObject({
@@ -229,8 +236,8 @@ it('keeps Codex uncertainty and thread mappings separate without rerunning start
 
 it('refuses a workspace symlink before starting the runtime', async () => {
   const w = await world();
-  await mkdir(join(w.config.workspaceRoot, w.input.accountId), { recursive: true });
-  await symlink(w.root, join(w.config.workspaceRoot, w.input.accountId, w.input.sessionId));
+  await mkdir(join(w.config.workspaceRoot, w.input.ownerId), { recursive: true });
+  await symlink(w.root, join(w.config.workspaceRoot, w.input.ownerId, w.input.sessionId));
   await expect(w.connection.run(w.input)).rejects.toThrow('symlink_refused');
   expect(w.launches).toHaveLength(0);
 });
@@ -248,12 +255,7 @@ it('upgrades the previous Codex schema without changing IDs or thread ownership'
     turnId: 'previous-turn',
     output: 'previous-result'
   });
-  await w.all.bindThread(
-    w.input.accountId,
-    w.input.sessionId,
-    'previous-binding',
-    'previous-thread'
-  );
+  await w.all.bindThread(w.input.ownerId, w.input.sessionId, 'previous-binding', 'previous-thread');
   // Restore the actual pre-provider schema in this isolated fixture only.
   await w.db.query('DROP TABLE external_agent_activities', []);
   await w.db.query('ALTER TABLE external_agent_calls DROP COLUMN provider', []);
@@ -271,7 +273,7 @@ it('upgrades the previous Codex schema without changing IDs or thread ownership'
     state: 'completed',
     output: 'previous-result'
   });
-  expect(await upgraded.thread(w.input.accountId, w.input.sessionId, 'previous-binding')).toBe(
+  expect(await upgraded.thread(w.input.ownerId, w.input.sessionId, 'previous-binding')).toBe(
     'previous-thread'
   );
   expect(await upgraded.forProvider('claude-code').find(w.input.runId, w.input.callId)).toBeNull();
@@ -300,7 +302,7 @@ it('enforces the host deadline while the runtime is unresponsive', async () => {
 it('contributes strict tools through the same Cordis authorization and lifecycle gate', async () => {
   const w = await world();
   const ctx = new Context();
-  const authority = { authorize: vi.fn(async () => w.input.accountId) };
+  const authority = { authorize: vi.fn(async () => w.input.ownerId) };
   const fiber = ctx.plugin(
     createClaudeCordisPlugin({
       config: w.config,
@@ -321,7 +323,7 @@ it('contributes strict tools through the same Cordis authorization and lifecycle
     id: w.input.runId,
     workspaceId: newEntityId(),
     input: {
-      principal: { tenantId: newEntityId(), subject: { kind: 'user', id: w.input.accountId } },
+      principal: { tenantId: newEntityId(), subject: { kind: 'user', id: w.input.ownerId } },
       sessionContext: { sessionId: w.input.sessionId }
     }
   } as unknown as import('@keeco/agent-runtime').RunRecord;

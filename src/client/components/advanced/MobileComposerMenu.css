@@ -1,0 +1,89 @@
+/* The touch menu is anchored by composerOverlayPosition to the visible input. */
+html .agent-home-composer-palette.is-mobile-add {
+  position: fixed;
+  width: min(75vw, var(--keeco-width-side));
+  margin: 0;
+  padding: var(--keeco-space-3);
+  gap: 0;
+  color: var(--tlaic-color-text-body);
+  background: var(--tlaic-color-bg-container);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-composer-menu-radius);
+  box-shadow: var(--keeco-shadow-popup);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+
+.keeco-composer-add-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+.is-mobile-add .keeco-composer-add-actions > button {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+  width: 100%;
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-3));
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 0;
+  border-radius: var(--keeco-radius-xl);
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-regular);
+  cursor: pointer;
+}
+
+.keeco-composer-add-actions > button:focus-visible {
+  background: var(--tlaic-color-bg-fill);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .keeco-composer-add-actions > button:hover:not(:disabled) {
+    background: var(--tlaic-color-bg-fill);
+  }
+}
+
+.keeco-composer-add-actions > button:focus-visible {
+  outline: 2px solid var(--tlaic-color-primary);
+  outline-offset: -2px;
+}
+
+.keeco-composer-add-actions > button:disabled {
+  color: var(--tlaic-color-text-tertiary);
+  cursor: not-allowed;
+}
+
+.keeco-composer-add-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  border-radius: var(--keeco-radius-round);
+  background: var(--tlaic-color-bg-fill);
+}
+
+.keeco-composer-add-icon svg,
+.keeco-composer-add-check {
+  width: var(--keeco-space-5);
+  height: var(--keeco-space-5);
+  flex-shrink: 0;
+}
+
+.keeco-composer-add-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.keeco-composer-add-label small {
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}

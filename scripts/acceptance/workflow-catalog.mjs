@@ -21,6 +21,7 @@ import {
   ref
 } from '../../tests/helpers/graph-driver-fixtures.ts';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { checkWorkflowPluginUi } from './workflow-plugin-ui-check.mjs';
 const evidence = resolve(process.argv[2] ?? '.local/workflow-catalog');
 await mkdir(evidence, { recursive: true });
 // Keep shutdown supervision outside the host event loop: a synchronous disposer
@@ -50,6 +51,7 @@ if (!process.env.KEECO_WORKFLOW_CATALOG_UI_CHILD) {
 }
 const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-catalog-'));
 let host, browser, page;
+const pluginCleanup = [];
 const report = { passed: false, cleaned: false, modelCalls: false, checks: [], pageErrors: [] };
 try {
   const socket = createServer();
@@ -180,142 +182,6 @@ try {
   report.checks.push(
     'authenticated shared authoring HTTP create, validate, admit and publish; actual local owner approver; foreign resource denied; unsupported legacy graph refuses without accepting a task'
   );
-  page = await context.newPage();
-  page.setDefaultTimeout(45000);
-  page.on('pageerror', (error) => report.pageErrors.push(error.message));
-  await page.goto(origin + '/market/workflows/detail?id=' + workflowId);
-  await page.getByRole('heading', { name: '目录核对流程', exact: true }).waitFor();
-  await page.getByText('已发布', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '打开编排', exact: true }).count(), 1);
-  await page.screenshot({ path: join(evidence, 'published-desktop.png'), animations: 'disabled' });
-  await api(
-    '/api/v1/workflows/releases/revocations' + target + '&releaseId=' + publication.release.id,
-    { reasonCode: 'withdrawn' }
-  );
-  await page.reload();
-  await page.getByText('已撤销', { exact: true }).waitFor();
-  assert.equal(await page.getByText('未发布', { exact: true }).count(), 0);
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    );
-    await page.screenshot({
-      path: join(evidence, 'revoked-' + width + '.png'),
-      animations: 'disabled'
-    });
-  }
-  report.checks.push(
-    'actual local account HTTP catalog, own records only, real publication and revocation, direct shared detail reload and 390/320px; local workflow authoring entry follows the assembled host'
-  );
-  const route = (url) => url.pathname === '/api/self/v1/workflows';
-  await context.route(route, (request) =>
-    request.fulfill({
-      status: 503,
-      json: { error: { code: 'UNAVAILABLE', message: 'isolated workflow catalog read failure' } }
-    })
-  );
-  await page.reload();
-  await page.getByText('服务暂不可用，请稍后重试。', { exact: true }).waitFor();
-  assert.equal(await page.getByText('没有找到该工作流', { exact: true }).count(), 0);
-  await context.unroute(route);
-  await page.getByRole('button', { name: '重试', exact: true }).click();
-  await page.getByText('已撤销', { exact: true }).waitFor();
-  report.checks.push(
-    'failed catalog read remains an error; retry restores actual revoked state; no workflow execution or model calls'
-  );
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  const approvalWorkflow = await service.createWorkflow({
-    tenantId: actor.tenantId,
-    actor: actor.id,
-    name: '审批记录流程',
-    spec: definition(
-      [
-        start(),
-        {
-          ...baseNode('approval'),
-          kind: 'HumanApproval',
-          config: {
-            humanApproval: {
-              policyRef: 'named',
-              approverUserIds: [actor.id],
-              approvalMode: 'all',
-              timeoutSeconds: 300
-            }
-          }
-        },
-        end(ref('start.value')),
-        { ...end(), id: 'timeout-end' }
-      ],
-      [
-        edge('start', 'approval'),
-        edge('approval', 'end'),
-        edge('approval', 'timeout-end', 'timeout')
-      ]
-    )
-  });
-  await page.goto(
-    origin + '/market/workflows?keyword=' + encodeURIComponent('审批记录') + '&sort=name'
-  );
-  await page.getByText('审批记录流程', { exact: true }).first().click();
-  await page.getByRole('button', { name: '打开编排', exact: true }).click();
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
-  const debugInput = page.getByRole('textbox', { name: '调试消息', exact: true });
-  await debugInput.fill('核对审批后的输出');
-  await debugInput.press('Enter');
-  await page.waitForURL((url) => url.searchParams.has('execution'));
-  const executionId = new URL(page.url()).searchParams.get('execution');
-  assert(executionId);
-  await page.getByRole('button', { name: '通过', exact: true }).waitFor();
-  await page.screenshot({
-    path: join(evidence, 'approval-before-reload.png'),
-    animations: 'disabled'
-  });
-  await page.getByRole('button', { name: '草稿已保存', exact: true }).waitFor();
-  await page.reload();
-  await page.getByRole('button', { name: '通过', exact: true }).click();
-  await page.getByRole('button', { name: '确认通过', exact: true }).click();
-  await page.getByRole('log').getByText('核对审批后的输出', { exact: true }).waitFor();
-  assert.equal(new URL(page.url()).searchParams.get('execution'), executionId);
-  const detail = await api('/api/runtime/v1/executions/detail?executionID=' + executionId);
-  assert.equal(detail.workflowId, approvalWorkflow.workflow.id);
-  assert.equal(detail.status, 'succeeded');
-  await page.getByRole('link', { name: '查看会话', exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'approval-result.png'), animations: 'disabled' });
-  await page.getByRole('button', { name: '返回工作流管理', exact: true }).click();
-  await page.waitForURL((url) => url.pathname === '/market/workflows');
-  assert.equal(new URL(page.url()).searchParams.get('keyword'), '审批记录');
-  assert.equal(new URL(page.url()).searchParams.get('sort'), 'name');
-  report.checks.push(
-    'actual catalog/detail/editor/debug submission; reload retains the same execution and pending approval; decision resumes the actual graph, output and session link remain available; return preserves search and sort'
-  );
-  // Stored queue history fixtures only; no model/runner responses are fabricated.
-  const historyIds = Array.from({ length: 125 }, () => newEntityId());
-  const historyTime = new Date().toISOString();
-  await host.runtime.context.sqliteDatabase.transaction(
-    historyIds.map((id) => ({
-      sql: `INSERT INTO workflow_executions (id,tenant_id,workflow_id,runtime_authority,runtime_revision_id,runtime_revision_digest,workflow_plan_digest,trigger_id,trigger_kind,created_by,input,status,failure_code,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      params: [
-        id,
-        actor.tenantId,
-        approvalWorkflow.workflow.id,
-        'debug',
-        detail.runtimeRevisionId,
-        detail.runtimeRevisionDigest,
-        detail.workflowPlanDigest,
-        'manual',
-        'manual',
-        actor.id,
-        'null',
-        'failed',
-        'workflow_input_invalid',
-        historyTime,
-        historyTime
-      ]
-    }))
-  );
   // personal-local does not expose the management shell; verify the actual component
   // against the authenticated local API without changing that product capability gate.
   const historyEntry = join(evidence, 'history-entry.tsx');
@@ -335,49 +201,233 @@ try {
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><App><main className="admin-console-shell" style={{padding:16}}><Page /></main></App></MemoryRouter></QueryClientProvider>);
   `
   );
-  await page.route('**/__workflow-history', (route) =>
+  await context.route('**/__workflow-history', (route) =>
     route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script><script type="module" src="/@fs/${historyEntry}"></script></body></html>`
     })
   );
-  await page.goto(origin + '/__workflow-history');
-  await page.getByRole('button', { name: '加载更多', exact: true }).waitFor();
-  await page.getByText(historyIds.at(-1), { exact: true }).waitFor();
-  const failLaterPage = async (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.has('cursor'))
-      await route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          error: { code: 'history_unavailable', message: 'Temporary history read failure' }
-        })
+  page = await context.newPage();
+  page.setDefaultTimeout(45000);
+  page.on('pageerror', (error) => report.pageErrors.push(error.message));
+  if (!process.argv.includes('--plugin-only')) {
+    await page.goto(origin + '/market/workflows/detail?id=' + workflowId);
+    await page.getByRole('heading', { name: '目录核对流程', exact: true }).waitFor();
+    await page.getByText('已发布', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '打开编排', exact: true }).count(), 1);
+    await page.screenshot({
+      path: join(evidence, 'published-desktop.png'),
+      animations: 'disabled'
+    });
+    await api(
+      '/api/v1/workflows/releases/revocations' + target + '&releaseId=' + publication.release.id,
+      { reasonCode: 'withdrawn' }
+    );
+    await page.reload();
+    await page.getByText('已撤销', { exact: true }).waitFor();
+    assert.equal(await page.getByText('未发布', { exact: true }).count(), 0);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true
+      );
+      await page.screenshot({
+        path: join(evidence, 'revoked-' + width + '.png'),
+        animations: 'disabled'
       });
-    else await route.continue();
-  };
-  await page.route('**/api/runtime/v1/executions?*', failLaterPage);
-  await page.getByRole('button', { name: '加载更多', exact: true }).click();
-  await page.getByText('运行概览加载失败', { exact: true }).waitFor({ timeout: 45000 });
-  await page.getByText(historyIds.at(-1), { exact: true }).waitFor();
-  await page.unroute('**/api/runtime/v1/executions?*', failLaterPage);
-  await page.getByRole('button', { name: '重试', exact: true }).click();
-  await page.getByRole('button', { name: '加载更多', exact: true }).waitFor({ state: 'hidden' });
-  await page.getByTitle('13', { exact: true }).click();
-  await page.getByText(historyIds[0], { exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'execution-history.png'), animations: 'disabled' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert(
-    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-    'history page must not overflow the narrow viewport'
-  );
-  await page.screenshot({
-    path: join(evidence, 'execution-history-narrow.png'),
-    animations: 'disabled'
+    }
+    report.checks.push(
+      'actual local account HTTP catalog, own records only, real publication and revocation, direct shared detail reload and 390/320px; local workflow authoring entry follows the assembled host'
+    );
+    const route = (url) => url.pathname === '/api/self/v1/workflows';
+    await context.route(route, (request) =>
+      request.fulfill({
+        status: 503,
+        json: { error: { code: 'UNAVAILABLE', message: 'isolated workflow catalog read failure' } }
+      })
+    );
+    await page.reload();
+    await page.getByText('服务暂不可用，请稍后重试。', { exact: true }).waitFor();
+    assert.equal(await page.getByText('没有找到该工作流', { exact: true }).count(), 0);
+    await context.unroute(route);
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await page.getByText('已撤销', { exact: true }).waitFor();
+    report.checks.push(
+      'failed catalog read remains an error; retry restores actual revoked state; no workflow execution or model calls'
+    );
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    const approvalWorkflow = await service.createWorkflow({
+      tenantId: actor.tenantId,
+      actor: actor.id,
+      name: '审批记录流程',
+      spec: definition(
+        [
+          start(),
+          {
+            ...baseNode('approval'),
+            kind: 'HumanApproval',
+            config: {
+              humanApproval: {
+                policyRef: 'named',
+                approverUserIds: [actor.id],
+                approvalMode: 'all',
+                timeoutSeconds: 300
+              }
+            }
+          },
+          end(ref('start.value')),
+          { ...end(), id: 'timeout-end' }
+        ],
+        [
+          edge('start', 'approval'),
+          edge('approval', 'end'),
+          edge('approval', 'timeout-end', 'timeout')
+        ]
+      )
+    });
+    await page.goto(
+      origin +
+        '/market/workflows?view=catalog&keyword=' +
+        encodeURIComponent('审批记录') +
+        '&sort=name'
+    );
+    await page.getByText('审批记录流程', { exact: true }).first().click();
+    await page.getByRole('button', { name: '打开编排', exact: true }).click();
+    await page.getByRole('button', { name: '试运行', exact: true }).click();
+    const debugInput = page.getByRole('textbox', { name: '调试消息', exact: true });
+    await debugInput.fill('核对审批后的输出');
+    await debugInput.press('Enter');
+    await page.waitForURL((url) => url.searchParams.has('execution'));
+    const executionId = new URL(page.url()).searchParams.get('execution');
+    assert(executionId);
+    await page.getByRole('button', { name: '通过', exact: true }).waitFor();
+    await page.screenshot({
+      path: join(evidence, 'approval-before-reload.png'),
+      animations: 'disabled'
+    });
+    await page.getByRole('button', { name: '草稿已保存', exact: true }).waitFor();
+    const waitingDetail = await api('/api/runtime/v1/executions/detail?executionID=' + executionId);
+    assert.deepEqual(waitingDetail.attention, { approvals: 1, questions: 0, actionable: 1 });
+    const waitingList = await api('/api/runtime/v1/executions');
+    assert.deepEqual(
+      waitingList.items.find((item) => item.id === executionId).attention,
+      waitingDetail.attention
+    );
+    const attentionPage = await context.newPage();
+    attentionPage.on('pageerror', (error) => report.pageErrors.push(String(error)));
+    await attentionPage.goto(origin + '/__workflow-history');
+    await attentionPage.getByText('等待我处理', { exact: true }).last().waitFor();
+    const continueHref = await attentionPage
+      .getByRole('link', { name: '继续调试', exact: true })
+      .getAttribute('href');
+    assert.equal(new URL(continueHref, origin).searchParams.get('execution'), executionId);
+    await attentionPage.screenshot({
+      path: join(evidence, 'waiting-for-my-approval.png'),
+      animations: 'disabled'
+    });
+    // Follow the actual link target in the full application; the fixture router mounts only the overview.
+    await attentionPage.goto(new URL(continueHref, origin).href);
+    await attentionPage.getByRole('button', { name: '通过', exact: true }).waitFor();
+    assert.equal(new URL(attentionPage.url()).searchParams.get('execution'), executionId);
+    await attentionPage.close();
+
+    await page.reload();
+    await page.getByRole('button', { name: '通过', exact: true }).click();
+    await page.getByRole('button', { name: '确认通过', exact: true }).click();
+    await page.getByRole('log').getByText('核对审批后的输出', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('execution'), executionId);
+    const detail = await api('/api/runtime/v1/executions/detail?executionID=' + executionId);
+    assert.equal(detail.workflowId, approvalWorkflow.workflow.id);
+    assert.equal(detail.status, 'succeeded');
+    assert.deepEqual(detail.attention, { approvals: 0, questions: 0, actionable: 0 });
+    await page.getByRole('link', { name: '查看会话', exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, 'approval-result.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: '返回工作流管理', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === '/market/workflows');
+    assert.equal(new URL(page.url()).searchParams.get('keyword'), '审批记录');
+    assert.equal(new URL(page.url()).searchParams.get('sort'), 'name');
+    report.checks.push(
+      'actual approval attention in list/detail and overview, same execution link restores the full application and terminal clears attention; actual catalog/detail/editor/debug submission; reload retains the same execution and pending approval; decision resumes the actual graph, output and session link remain available; return preserves search and sort'
+    );
+    // Stored queue history fixtures only; no model/runner responses are fabricated.
+    const historyIds = Array.from({ length: 125 }, () => newEntityId());
+    const historyTime = new Date().toISOString();
+    await host.runtime.context.sqliteDatabase.transaction(
+      historyIds.map((id) => ({
+        sql: `INSERT INTO workflow_executions (id,tenant_id,workflow_id,runtime_authority,runtime_revision_id,runtime_revision_digest,workflow_plan_digest,trigger_id,trigger_kind,created_by,input,status,failure_code,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        params: [
+          id,
+          actor.tenantId,
+          approvalWorkflow.workflow.id,
+          'debug',
+          detail.runtimeRevisionId,
+          detail.runtimeRevisionDigest,
+          detail.workflowPlanDigest,
+          'manual',
+          'manual',
+          actor.id,
+          'null',
+          'failed',
+          'workflow_input_invalid',
+          historyTime,
+          historyTime
+        ]
+      }))
+    );
+    await page.goto(origin + '/__workflow-history');
+    await page.getByRole('button', { name: '加载更多', exact: true }).waitFor();
+    await page.getByText(historyIds.at(-1), { exact: true }).waitFor();
+    const failLaterPage = async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.has('cursor'))
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: { code: 'history_unavailable', message: 'Temporary history read failure' }
+          })
+        });
+      else await route.continue();
+    };
+    await page.route('**/api/runtime/v1/executions?*', failLaterPage);
+    await page.getByRole('button', { name: '加载更多', exact: true }).click();
+    await page.getByText('运行概览加载失败', { exact: true }).waitFor({ timeout: 45000 });
+    await page.getByText(historyIds.at(-1), { exact: true }).waitFor();
+    await page.unroute('**/api/runtime/v1/executions?*', failLaterPage);
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await page.getByRole('button', { name: '加载更多', exact: true }).waitFor({ state: 'hidden' });
+    await page.getByTitle('13', { exact: true }).click();
+    await page.getByText(historyIds[0], { exact: true }).waitFor();
+    await page.screenshot({
+      path: join(evidence, 'execution-history.png'),
+      animations: 'disabled'
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      'history page must not overflow the narrow viewport'
+    );
+    await page.screenshot({
+      path: join(evidence, 'execution-history-narrow.png'),
+      animations: 'disabled'
+    });
+    report.checks.push(
+      '125 isolated stored history fixtures through the actual shared execution API and management page component (local management shell remains unavailable): load beyond first 100, later-page failure keeps existing rows, retry finishes pagination; no model or execution-success claim'
+    );
+  }
+  await checkWorkflowPluginUi({
+    root,
+    evidence,
+    host,
+    page,
+    api,
+    origin,
+    report,
+    cleanup: pluginCleanup,
+    transport: process.argv.includes('--stdio') ? 'stdio' : 'streamable-http'
   });
-  report.checks.push(
-    '125 isolated stored history fixtures through the actual shared execution API and management page component (local management shell remains unavailable): load beyond first 100, later-page failure keeps existing rows, retry finishes pagination; no model or execution-success claim'
-  );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 } catch (error) {
@@ -391,4 +441,5 @@ try {
   process.send?.({ root, report });
   host?.app.server.closeAllConnections();
   await host?.close();
+  for (const close of pluginCleanup.reverse()) await close();
 }

@@ -138,8 +138,7 @@ export function registerCollaborationRoutes(
     reply.code(410).send({
       error: {
         code: 'COLLABORATION_RETIRED',
-        message:
-          '该记录已归档为历史数据，不再支持修改。新内容请使用会话接口（/api/v1/sessions）。',
+        message: '该记录已归档为历史数据，不再支持修改。新内容请使用会话接口（/api/v1/sessions）。',
         requestId: reply.request.id
       }
     });

@@ -38,6 +38,22 @@ function legacy(appId: string): ChannelCredentialsReader {
 }
 
 describe('ctx.credentials records', () => {
+  it('guards deletion under the writer lock without erasing a queued replacement', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('connection', 'guarded');
+    await store.modifyRecord('tenant-a', key, () => ({ token: 'old' }));
+    expect(await store.deleteRecordIf('tenant-a', key, () => false)).toBe(false);
+    expect(await store.readRecord('tenant-a', key)).toEqual({ token: 'old' });
+    let replacement!: Promise<unknown>;
+    expect(
+      await store.deleteRecordIf('tenant-a', key, () => {
+        replacement = store.modifyRecord('tenant-a', key, () => ({ token: 'new' }));
+        return true;
+      })
+    ).toBe(true);
+    await replacement;
+    expect(await store.readRecord('tenant-a', key)).toEqual({ token: 'new' });
+  });
   it('replaces one installation under a single writer and describes without the payload', async () => {
     const store = new InMemoryCredentialStore();
     const key = credentialKey('feishu', 'default');

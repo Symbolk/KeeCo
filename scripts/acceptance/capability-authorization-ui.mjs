@@ -52,13 +52,15 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
     return (await response.json()).capabilities;
   };
   const control = (name) => page.getByRole('combobox', { name: `${name}的授权方式`, exact: true });
-  const selectMode = async (name, label) => {
-    await control(name).click();
+  const selectOption = async (combobox, label) => {
+    await combobox.click();
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
       .getByText(label, { exact: true })
       .click();
   };
+  const selectMode = (name, label) => selectOption(control(name), label);
+  const recordScope = page.getByRole('combobox', { name: '授权记录范围', exact: true });
   const saved = async (action, path = '/capability-settings/mode') => {
     const response = page.waitForResponse(
       (r) => r.url().endsWith(path) && r.request().method() === 'POST'
@@ -78,11 +80,8 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
     const loggedIn = await loginResponse;
     assert.equal(loggedIn.status(), 200);
     console.log(JSON.stringify({ loginRequestStart: loggedIn.request().timing().startTime }));
-    await page.waitForURL(`${baseUrl}/`);
-    const later = page.getByRole('button', { name: /先看看工作台/ });
-    await later.click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    // Authentication must restore the originally requested authorization page.
+    await page.waitForURL(url);
     await control('查找知识库').waitFor();
     const initial = await catalog();
     assert.ok(initial.length >= 146);
@@ -116,17 +115,17 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
         el.closest('.ant-select').textContent.includes('持续允许')
       )
     );
-    await page.getByRole('tab', { name: /我的授权/ }).click();
+    await selectOption(recordScope, '我的授权');
     await page.getByRole('button', { name: '查看查找知识库详情', exact: true }).click();
     const detail = page.getByRole('dialog');
     await detail.waitFor();
     assert.ok((await detail.innerText()).includes('knowledge.bases.search'));
-    assert.ok((await detail.innerText()).includes('KeeCo 能力说明'));
-    assert.ok((await detail.innerText()).includes('可能产生的影响'));
+    await detail.getByRole('heading', { name: '权限范围', exact: true }).waitFor();
+    await detail.getByRole('heading', { name: '操作影响', exact: true }).waitFor();
     assert.equal(await detail.getByRole('switch').count(), 0);
     await page.keyboard.press('Escape');
     await detail.waitFor({ state: 'hidden' });
-    await page.getByRole('tab', { name: /系统能力/ }).click();
+    await selectOption(recordScope, '全部能力');
     await page
       .getByRole('navigation', { name: '能力分类' })
       .getByRole('button', { name: /^知识/ })
@@ -140,7 +139,7 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
       () =>
         page
           .getByRole('dialog')
-          .getByRole('button', { name: /我已了解/ })
+          .getByRole('button', { name: '允许这 2 项操作', exact: true })
           .click(),
       '/capability-settings/batch'
     );

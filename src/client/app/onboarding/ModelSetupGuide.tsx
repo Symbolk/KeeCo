@@ -13,6 +13,7 @@ export { ModelSetupWizard } from './ModelConnectionForm';
 
 export default function ModelSetupGuide() {
   const { user, status } = useAuth();
+  const subjectKey = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
   const matches = useMatches();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -31,23 +32,23 @@ export default function ModelSetupGuide() {
   )
     return null;
   const explicit = modelSettings && params.get('setup') === 'model';
-  // Model repair lives beside the shared composer. Opening the app must not
-  // replace its draft and navigation with a first-run modal.
+  // The shared composer owns first-setup prompting and recovery without replacing
+  // its draft or navigation. This global entry only handles explicit setup links.
   if (!explicit) return null;
   const appSurface = matches.some(
     (match) => (match.handle as { surface?: string } | undefined)?.surface === 'app'
   );
   if (
     status !== 'authenticated' ||
-    !user?.accountId ||
+    !subjectKey ||
     (!appSurface && !explicit) ||
-    user.passwordChangeRequired
+    user?.passwordChangeRequired
   )
     return null;
   return (
     <SetupGate
-      key={user.accountId}
-      storageKey={user.accountId}
+      key={subjectKey}
+      storageKey={subjectKey}
       explicit={explicit}
       onCloseExplicit={() => {
         const next = new URLSearchParams(params);

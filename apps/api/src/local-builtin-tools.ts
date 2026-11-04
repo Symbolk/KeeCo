@@ -1,3 +1,5 @@
+import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
+import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
@@ -48,7 +50,7 @@ import {
   browserNativeToolSpecs,
   ledgerAuthorityFacts,
   createSessionResourceRehydrator,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from './interaction-compose.js';
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
@@ -58,6 +60,9 @@ export async function mountLocalBuiltinTools(input: {
   context: Context;
   runs: RunStore;
   permissions: CapabilityPermissions;
+  documentAccess: import('@keeco/document').DocumentConsumerGuard;
+  projectApplication?: ProjectApplicationGuard;
+  sessionApplication?: SessionApplicationGuard;
   artifacts: ArtifactService;
   config: Config;
   root: string;
@@ -179,10 +184,13 @@ export async function mountLocalBuiltinTools(input: {
     edit: async (actor, id, input) => (await source(actor, id)).edit(actor, id, input),
     remove: async (actor, id, input) => (await source(actor, id)).remove(actor, id, input)
   };
-  const projectFiles = createProjectFileToolsAccess({
-    files: routedFiles,
-    target: (actor, id) => files.target(actor, id)
-  });
+  const projectFiles = createProjectFileToolsAccess(
+    {
+      files: routedFiles,
+      target: (actor, id) => files.target(actor, id)
+    },
+    input.projectApplication
+  );
   const codeProcessTools = localCoding
     ? projectProcessNativeTools(() => ({
         projectProcess: {
@@ -348,30 +356,33 @@ export async function mountLocalBuiltinTools(input: {
       searchSessions: (actor, sessionId, query, limit) =>
         materials.searchSessions(actor, sessionId, query, limit)
     },
-    documents
+    documents,
+    input.documentAccess,
+    {
+      ...(input.projectApplication ? { projectApplication: input.projectApplication } : {}),
+      ...(input.sessionApplication ? { sessionApplication: input.sessionApplication } : {})
+    }
   );
   const identity = await SqliteCapabilityPermissionStorage.open(db, runs);
   const accountOf = async (source: Parameters<typeof identity.identity>[0]) => {
     try {
-      return (await identity.identity(source)).accountId;
+      return (await identity.identity(source)).ownerId;
     } catch {
       return null;
     }
   };
-  const directory: InteractionAccountDirectory = {
-    accountOfAuthentication: accountOf,
-    accountOfUser: accountOf,
-    async ownerContextOfAccount(accountId) {
+  const directory: InteractionIdentityDirectory = {
+    kind: 'local-owner',
+    subjectOfAuthentication: async () => null,
+    subjectOfUser: accountOf,
+    async ownerContextOfSubject(ownerId) {
       const row = (
-        await db.query(
-          "SELECT owner_user_id FROM identity_accounts WHERE id=? AND status='active'",
-          [accountId]
-        )
+        await db.query('SELECT owner_user_id FROM host_owners WHERE owner_id=?', [ownerId])
       ).rows[0];
       if (!row) return null;
       try {
         const who = await identity.identity(String(row.owner_user_id));
-        return who.accountId === accountId
+        return who.ownerId === ownerId
           ? { userId: who.contexts[0]!.id, tenantId: who.contexts[0]!.tenantId }
           : null;
       } catch {
@@ -509,7 +520,7 @@ export async function mountLocalBuiltinTools(input: {
             deliveryId: newEntityId(),
             callId: i.callId,
             resourceId: i.resourceId,
-            ownerAccountId: i.ownerAccountId,
+            ownerSubjectId: i.ownerSubjectId,
             ...f,
             now: new Date()
           });
@@ -545,7 +556,7 @@ export async function mountLocalBuiltinTools(input: {
     const facts = await ledgerAuthorityFacts(current, directory);
     const sessionId = current.input.sessionContext?.sessionId;
     if (!facts || !sessionId) throw new Error('business_session_required');
-    return { accountId: facts.accountId, sessionId };
+    return { ownerId: facts.subjectId, sessionId };
   };
   const businessWebFiber = context.plugin(
     createBusinessWebPlugin(
@@ -554,7 +565,7 @@ export async function mountLocalBuiltinTools(input: {
         await permissions.assertCall(step.run, 'browser.observe', {}, step.callId);
         const facts = await ledgerAuthorityFacts(step.run, directory);
         const resource = await interactionStore.getResource(step.resourceId);
-        if (!facts || resource?.ownerAccountId !== facts.accountId)
+        if (!facts || resource?.ownerSubjectId !== facts.subjectId)
           throw new Error('business_resource_unavailable');
         await interactionStore.appendResourceEvent(
           step.resourceId,

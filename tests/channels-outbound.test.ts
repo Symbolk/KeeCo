@@ -199,14 +199,30 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
 
     it('does not replay a transport error or a timed-out send with an unknown outcome', async () => {
       const { outbound } = await make();
-      let calls=0;
-      for (const failure of ['transport','timeout']) {
-        const request=enqueueRequest({runId:`unknown-${failure}-${RUN}-${testSeq}`});
-        await new OutboundService(outbound,stubCipher).enqueue(request);
-        const sender:OutboundSender={send:()=>{calls++;return failure==='transport'?Promise.reject(new Error('lost_ack')):new Promise(()=>{});}};
-        const dispatcher=new OutboundDispatcher(outbound,stubCipher,new Map([['feishu',sender]]),{leaseMs:20});
+      let calls = 0;
+      for (const failure of ['transport', 'timeout']) {
+        const request = enqueueRequest({ runId: `unknown-${failure}-${RUN}-${testSeq}` });
+        await new OutboundService(outbound, stubCipher).enqueue(request);
+        const sender: OutboundSender = {
+          send: () => {
+            calls++;
+            return failure === 'transport'
+              ? Promise.reject(new Error('lost_ack'))
+              : new Promise(() => {});
+          }
+        };
+        const dispatcher = new OutboundDispatcher(
+          outbound,
+          stubCipher,
+          new Map([['feishu', sender]]),
+          { leaseMs: 20 }
+        );
         await dispatcher.dispatchDue();
-        expect((await outbound.claimDue(new Date(Date.now()+3600000),50,new Date())).filter(r=>r.runId===request.runId)).toEqual([]);
+        expect(
+          (await outbound.claimDue(new Date(Date.now() + 3600000), 50, new Date())).filter(
+            (r) => r.runId === request.runId
+          )
+        ).toEqual([]);
       }
       expect(calls).toBe(2);
     });

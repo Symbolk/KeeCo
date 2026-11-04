@@ -1,34 +1,51 @@
 import { existsSync } from 'node:fs';
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { migrate } from '@keeco/storage';
-import { fixture, scope } from './helpers/session-question-fixture.js';
+import { loadConfig } from '@keeco/config';
+import { PgSessionStore } from '@keeco/session';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { feedbackTable } from '../apps/api/src/feedback-store.js';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { registerSessionFeedbackRoutes } from '../apps/api/src/session-feedback.js';
 
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 suite('feedback naming cutover (isolated PostgreSQL)', () => {
   it('preserves relation identity and every stored field, then reads and updates the same reply feedback', async () => {
-    const h = await fixture(true, 'owner', 'root', '0216');
-    const pool = h.pool!;
+    const { database } = await loadConfig('.local/test-database.yaml');
+    const pool = await openMigratedTestPool(database!, cleanup, '0216');
+    const store = new PgSessionStore(pool);
+    const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
+    const sessionId = newEntityId();
+    await store.createSession({
+      ...scope,
+      sessionId,
+      ownerType: 'human',
+      ownerId: 'owner',
+      title: '',
+      now: new Date()
+    });
     const app = Fastify();
     const resolveActor = () => ({ tenantId: scope.tenantId, userId: 'owner' });
     registerResidualRoutes(app, { pool, resolveActor, authorize: async () => true });
-    registerSessionFeedbackRoutes(app, { pool, store: h.store, resolveActor });
+    registerSessionFeedbackRoutes(app, { pool, store, resolveActor });
     try {
       const itemId = newEntityId();
-      await h.store.foldItemEvent(scope, h.sessionId, {
+      await store.foldItemEvent(scope, sessionId, {
         itemId,
         kind: 'agent_message',
         parentItemId: null,
         audience: 'members',
         throughSeq: 2,
         payload: { text: '回答', sourceInputSeq: 1 },
-        now: h.now()
+        now: new Date()
       });
-      const replyUrl = `/api/v1/sessions/${h.sessionId}/items/${itemId}/feedback`;
+      const replyUrl = `/api/v1/sessions/${sessionId}/items/${itemId}/feedback`;
       const feedback = { rating: 'up', reasons: ['解决了我的问题'], details: '保留原始详情' };
       const saved = await app.inject({ method: 'POST', url: replyUrl, payload: feedback });
       expect(saved.statusCode).toBe(200);
@@ -53,7 +70,9 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
         .oid;
       expect(await feedbackTable(pool)).toBe('aaas_agent_requests');
       const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
-      expect(await migrate(pool, 'migrations', schema)).toEqual(['0217_feedback_records.sql']);
+      expect(await migrate(pool, 'migrations', schema, { throughVersion: '0217' })).toEqual([
+        '0217_feedback_records.sql'
+      ]);
       expect(await feedbackTable(pool)).toBe('feedback_records');
       expect(
         (await pool.query("SELECT 'feedback_records'::regclass::oid AS oid")).rows[0].oid

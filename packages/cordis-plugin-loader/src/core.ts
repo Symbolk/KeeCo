@@ -18,7 +18,6 @@ export * from './config/tree.js';
 /** Re-export loader config expression helpers. */
 export * from './config/utils.js';
 
-
 declare module '@keeco/cordis' {
   interface Events {
     exit(signal: NodeJS.Signals): Promise<void>;
@@ -76,6 +75,18 @@ export namespace Loader {
 export class Loader extends EntryTree {
   declare [Service.config]: Loader.Intercept;
 
+  /** Runtime ownership token, preserved by context tracing; not a persisted entity ID. */
+  readonly ownership = Symbol('loader.owner');
+
+  owns(entry: Entry | undefined): entry is Entry {
+    return entry?.loader.ownership === this.ownership;
+  }
+
+  /** Host policy seam: literal-only compositions override this, including later updates. */
+  protected resolveEntryConfig(ctx: Context, config: unknown): unknown {
+    return interpolate(ctx, config);
+  }
+
   public envData = loaderPlatform().environment();
 
   public name = 'loader';
@@ -105,14 +116,14 @@ export class Loader extends EntryTree {
       'internal/config',
       function (this: Fiber, _config, next) {
         const config = next();
-        if (!this.entry || this.parent.fiber?.entry === this.entry) return config;
+        if (!self.owns(this.entry) || this.parent.fiber?.entry === this.entry) return config;
         // Tree carriers (Group, Include) keep their configs literal: their
         // entry and patch lists hold other rows' configs, whose `!!js`
         // expressions belong to those rows' own fibers.
         const plugin = this.runtime?.callback as unknown as
           Record<PropertyKey, unknown> | undefined;
         if (plugin?.[EntryGroup.key]) return config;
-        return interpolate(this.ctx, config);
+        return self.resolveEntryConfig(this.ctx, config);
       },
       { global: true }
     );
@@ -120,7 +131,8 @@ export class Loader extends EntryTree {
     ctx.on(
       'internal/update',
       function (config, noSave, next) {
-        if (!this.entry || noSave || this.parent.fiber?.entry === this.entry) return next();
+        if (!self.owns(this.entry) || noSave || this.parent.fiber?.entry === this.entry)
+          return next();
         const unparse = this.runtime?.Config?.['simplify'];
         this.entry.options.config = unparse ? unparse.call(this.runtime!.Config, config) : config;
         this.entry.parent.tree.write();
@@ -132,7 +144,7 @@ export class Loader extends EntryTree {
     ctx.on(
       'internal/update',
       function (config, _, next) {
-        if (!this.entry || this.parent.fiber?.entry === this.entry) return next();
+        if (!self.owns(this.entry) || this.parent.fiber?.entry === this.entry) return next();
         self.showLog(this.entry, 'reload');
         return next();
       },
@@ -140,6 +152,8 @@ export class Loader extends EntryTree {
     );
 
     ctx.on('internal/plugin', (fiber) => {
+      const entry = fiber.entry ?? fiber.parent[Entry.key];
+      if (!self.owns(entry)) return;
       // 1. set `fiber.entry`
       if (fiber.parent[Entry.key] && !fiber.entry) {
         fiber.entry = fiber.parent[Entry.key];
@@ -178,7 +192,7 @@ export class Loader extends EntryTree {
       fiber.entry.parent.tree.write();
     });
 
-    ctx.plugin(isolate);
+    ctx.plugin({ name: 'loader-isolation', inject: ['loader'], apply: isolate });
   }
 
   write() {

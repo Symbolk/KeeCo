@@ -14,9 +14,9 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
  *  - `SqliteSessionStore` + `SqliteRunBindingPort` (`@keeco/session/portable`)
  *    — sessions/memberships/inputs/events/items/goals owner
  *    (constructor `(database, runs)`, `initialize()` applies its migrations);
- *  - `SqliteModelCatalogStore` + `SqliteClaimPreferencePort`
+ *  - `SqliteModelCatalogStore`
  *    (`@keeco/model-gateway/portable`) — providers/models/routes and the
- *    account-keyed default-model preference owner — and, OVER that store,
+ *    owner-keyed default-model preference owner — and, OVER that store,
  *    the SAME `ModelCatalogService` the desktop gateway runs: every provider/
  *    model/preference write below goes through the service's own
  *    create/update/preference methods (actor scoping, field rules, conflict
@@ -40,8 +40,8 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
  *
  * Authorization is by construction: every entry first revalidates the live
  * session token through the identity authority and derives the actor
- * (tenantId / owner userId / accountId) from that resolution — the entries
- * accept NO caller-supplied tenant/user/account. A session not owned by the
+ * (tenantId / owner userId / ownerId) from that resolution — the entries
+ * accept NO caller-supplied tenant/user/owner. A session not owned by the
  * resolved principal is `not_found`, never leaked. Provider/model rows are
  * created with `ownerUserId = actor.userId` (the personal/MaaS scope) and
  * every update/delete passes that owner to the store so foreign rows read as
@@ -84,12 +84,11 @@ import {
 } from '@keeco/session/portable';
 import {
   SqliteModelCatalogStore,
-  SqliteClaimPreferencePort,
   ModelCatalogService,
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
   ProviderProbe,
-  type CatalogAccountResolver,
+  type CatalogOwnerResolver,
   type SealedCredentialBox,
   type CatalogActor,
   type ProviderInput,
@@ -100,7 +99,7 @@ import {
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 
 /** Facilities the entries need beyond identity's. Sealing is optional-honest. */
 export interface TrustedSessionFacilities {
@@ -130,7 +129,6 @@ export interface TrustedSessionStores {
   readonly runs: SqliteRunStore;
   readonly sessions: SqliteSessionStore;
   readonly catalog: SqliteModelCatalogStore;
-  readonly preferences: SqliteClaimPreferencePort;
   /**
    * The credential resolver over the keystore-backed sealed box — the SAME
    * resolver the catalog service uses. The phase 5d execution composition
@@ -157,7 +155,7 @@ export interface TrustedSessionStores {
 export async function openTrustedSessionStores(
   driver: MobileSqliteDriver,
   facilities: TrustedSessionFacilities,
-  resolveAccountId: (tenantId: string, userId: string) => Promise<string | null>
+  resolveOwnerId: (tenantId: string, userId: string) => Promise<string | null>
 ): Promise<TrustedSessionStores> {
   setDefaultAgentRuntimeHash({ sha256Hex: (text) => facilities.sha256Hex(text) });
   setDefaultAgentRuntimeDeepEqual({ deepStrictEqual: jsonDomainDeepEqual });
@@ -197,12 +195,11 @@ export async function openTrustedSessionStores(
         );
       }
     });
-  const accountResolver: CatalogAccountResolver = {
-    resolveAccountId: (tenantId, userId) => resolveAccountId(tenantId, userId)
+  const accountResolver: CatalogOwnerResolver = {
+    resolveOwnerId: (tenantId, userId) => resolveOwnerId(tenantId, userId)
   };
   const catalog = new SqliteModelCatalogStore(driver, accountResolver);
   await catalog.initialize();
-  const preferences = new SqliteClaimPreferencePort(driver);
   // The credential box adapts the native secrets facility to the structural
   // `SealedCredentialBox` port (same seal/open semantics; SecretsBox on Node).
   // Without the facilities the box REFUSES — no plaintext fallback, ever.
@@ -273,7 +270,6 @@ export async function openTrustedSessionStores(
     admission,
     hydrateItems,
     catalog,
-    preferences,
     credentials,
     catalogService
   };
@@ -362,32 +358,32 @@ function requireField(
  * Builds the session/Run/model-setting entry handlers. `stores` is a GETTER:
  * the engine may suspend/close between calls, so each entry re-resolves the
  * live stores (and the engine core refuses calls while not initialized).
- * `resolveAccount` revalidates the live session on EVERY call — the same
- * authority `account.current` uses; no entry trusts a cached principal.
+ * `resolveOwner` revalidates the live session on EVERY call — the same
+ * authority `owner.current` uses; no entry trusts a cached principal.
  */
 export function buildTrustedSessionEntries(
   stores: () => TrustedSessionStores,
-  resolveAccount: () => Promise<TrustedAccountView | null>,
+  resolveOwner: () => Promise<TrustedLocalOwnerView | null>,
   facilities: TrustedSessionFacilities
 ): Map<string, TrustedEntryHandler> {
-  const requireAccount = async () => {
-    const account = await resolveAccount();
-    if (account === null) {
+  const requireOwner = async () => {
+    const localOwner = await resolveOwner();
+    if (localOwner === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'no live local account session; bootstrap first'
+        'no live local owner session; bootstrap first'
       );
     }
-    if (account.ownerUser === null) {
+    if (localOwner.scope === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'the local account has no owner user projection; the conversation slice requires one'
+        'the local owner has no user scope; the conversation slice requires one'
       );
     }
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId
+      ownerId: localOwner.ownerId,
+      tenantId: localOwner.scope.tenantId,
+      userId: localOwner.scope.userId
     };
   };
 
@@ -395,10 +391,10 @@ export function buildTrustedSessionEntries(
   // the live session's tenant/user, never admin (the mobile slice is the
   // personal/MaaS 'own' scope only).
   const requireCatalogActor = async (): Promise<{
-    base: { accountId: string; tenantId: string; userId: string };
+    base: { ownerId: string; tenantId: string; userId: string };
     actor: CatalogActor;
   }> => {
-    const base = await requireAccount();
+    const base = await requireOwner();
     return { base, actor: { tenantId: base.tenantId, userId: base.userId, admin: false } };
   };
 
@@ -432,7 +428,7 @@ export function buildTrustedSessionEntries(
         limit = rawLimit as number;
       }
     }
-    const actor = await requireAccount();
+    const actor = await requireOwner();
     const page = await stores().sessions.listSessions(
       { tenantId: actor.tenantId, workspaceId: 'personal' },
       actor.userId,
@@ -459,7 +455,7 @@ export function buildTrustedSessionEntries(
     const parsed = mobileSessionCreateSchema.safeParse(payload ?? {});
     if (!parsed.success) failInvalid('Invalid session.create request');
     const input = parsed.data;
-    const actor = await requireAccount();
+    const actor = await requireOwner();
     let record;
     try {
       record = await stores().sessions.createSession({
@@ -529,14 +525,14 @@ export function buildTrustedSessionEntries(
       rawLimit === null || rawLimit === undefined
         ? 50
         : Math.min(Math.max(rawLimit as number, 1), 200);
-    const actor = await requireAccount();
+    const actor = await requireOwner();
     const record = await stores().sessions.getSession(
       { tenantId: actor.tenantId },
       String(payload['sessionId'])
     );
     if (record === null || record.ownerId !== actor.userId) {
       // Foreign or missing session: one honest verdict, no existence leak.
-      failEntry('session not found for this account');
+      failEntry('session not found for this local owner');
     }
     // Durable transcript CONTENT: the items the projection folded, with their
     // payloads — the actual persisted material the shared UI renders. The

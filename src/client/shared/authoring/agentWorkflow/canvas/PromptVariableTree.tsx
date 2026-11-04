@@ -7,7 +7,10 @@ import {
   useEditor
 } from '@flowgram.ai/coze-editor/react';
 import type { EditorAPI } from '@flowgram.ai/coze-editor/preset-prompt';
-import { VariableTreePopover, type VariableTreeNode as TreeNodeData } from '@keeco/components/advanced/VariableTreePopover';
+import {
+  VariableTreePopover,
+  type VariableTreeNode as TreeNodeData
+} from '@keeco/components/advanced/VariableTreePopover';
 import { useVariableTree } from '@flowgram.ai/form-materials';
 import {
   promptMentionTrigger,

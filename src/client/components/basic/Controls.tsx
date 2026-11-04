@@ -8,7 +8,7 @@ import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
 import './TabControls.css';
 
-/** Emphasis colors text and icons; filled surfaces require an explicit variant. */
+/** Text by default; `type="primary"` is the single solid action of its view region. */
 export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
   function Button(
     { type, color, variant, className, loading, autoInsertSpace = false, ...props },
@@ -36,14 +36,25 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonPr
         className={['keeco-button', className].filter(Boolean).join(' ')}
         autoInsertSpace={autoInsertSpace}
         type={type === 'link' ? 'link' : 'text'}
-        color={color ?? (type === 'primary' ? (props.danger ? 'danger' : 'primary') : undefined)}
-        variant={variant ?? 'text'}
+        color={
+          color ??
+          (type === 'primary'
+            ? props.danger
+              ? 'danger'
+              : 'primary'
+            : variant
+              ? props.danger
+                ? 'danger'
+                : 'default'
+              : undefined)
+        }
+        variant={variant ?? (type === 'primary' ? 'solid' : 'text')}
       />
     );
   }
 );
 
-/** Explicit workflow submission; secondary actions and saves keep their text default. */
+/** The main submission for a page, form, dialog or empty state. */
 export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'>;
 export const PrimaryActionButton = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
@@ -144,11 +155,16 @@ export function CopyButton({
   );
 }
 
+/** Inline saves stay text; a form's only submission passes `variant="solid"`. */
 export type SaveButtonProps = Omit<
   ButtonProps,
-  'type' | 'variant' | 'color' | 'className' | 'style' | 'styles'
+  'type' | 'color' | 'className' | 'style' | 'styles'
 >;
-export function SaveButton({ children = interfaceCopy('保存'), ...props }: SaveButtonProps) {
+export function SaveButton({
+  children = interfaceCopy('保存'),
+  variant = 'text',
+  ...props
+}: SaveButtonProps) {
   useInterfaceLanguage();
   return (
     <Button
@@ -156,7 +172,7 @@ export function SaveButton({ children = interfaceCopy('保存'), ...props }: Sav
       {...props}
       type="text"
       color={props.danger ? 'danger' : 'primary'}
-      variant="text"
+      variant={variant}
     >
       {children}
     </Button>

@@ -393,6 +393,7 @@ describe('SessionService admission (US03, in-memory twin)', () => {
       action: 'stop'
     });
     expect(denied).toMatchObject({ ok: false, code: 'permission_denied' });
+    expect(denied).not.toHaveProperty('controlRevision');
     const listed = await h.store.listSessions(
       { tenantId: TENANT, workspaceId: WORKSPACE },
       'u-outsider'

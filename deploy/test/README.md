@@ -2,7 +2,7 @@
 
 Public origin: `https://testplatform.tlaic.ac.cn`.
 
-The test deployment runs one KeeCo API container and a Caddy edge container.
+The test deployment runs the KeeCo API and independent worker behind a Caddy edge, with OpenSandbox for sandboxed execution.
 The API serves the built frontend, HTTP APIs, and WebSockets on port 4310.
 It uses the existing `tongminglaic` Docker network and the existing PostgreSQL,
 Redis, RustFS, and Caddy certificate volumes. Database state remains in the
@@ -15,12 +15,14 @@ The edge serves `/downloads/` directly from the read-only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
 Versioned releases live under `desktop/v<version>/`. Desktop releases use one
-canonical SemVer everywhere (major/minor/patch each 0–999). As of 2026-10-29,
-Apple silicon Mac uses the Developer ID signed and notarized `0.0.18-beta` DMG
-at `desktop/v0.0.18-beta/KeeCo-0.0.18-beta-mac-arm64.dmg`. Actual DMG installation,
-isolated launch/restart, Gatekeeper, full HTTPS checksum and Range acceptance
-passed. Intel Mac remains at `0.0.17-beta`, and Windows at `0.0.16-beta`; retain
-their version directories while the catalog still references them. Channel plans,
+canonical SemVer everywhere (major/minor/patch each 0–999). As of 2026-11-04,
+both macOS DMGs and the Windows x64 EXE are available in `desktop/v0.0.20-beta/`.
+Both Mac apps passed Developer ID, notarization, Gatekeeper, isolated installation
+and restart checks. The Intel package ran via Rosetta on Apple silicon.
+Windows installer and payload integrity passed. Native Windows installation,
+DPAPI, restart and uninstall remain pending. Android uses the `0.0.20-beta` APK
+at `mobile/android/` following an isolated emulator upgrade from `0.0.16-beta`.
+Retain previous releases while native acceptance is pending. Channel plans,
 download catalogs and signed update metadata use the artifact's exact version. Historical `0.1.0-beta.N` versions are
 higher under SemVer, so moving them to this reset series requires a complete
 installer and separate upgrade acceptance, without automatic downgrades.
@@ -80,9 +82,12 @@ missing blockmap causes a verified full download. See the
 ## Operator configuration
 
 Keep a private Compose environment file outside Git with `KEECO_IMAGE` (an
-immutable commit tag), `KEECO_SHARED` (an absolute private directory), and
+immutable commit tag), `KEECO_SHARED` (an absolute private directory),
+`KEECO_EDGE_IPV4` (the reserved Caddy IPv4 address on `tongminglaic`), and
 optionally `KEECO_EDGE_IMAGE` (the pinned Caddy image ID). The shared directory
 contains `config.yaml` and `artifacts/`; neither belongs in the image or Git.
+
+Set the API’s `server.trustedProxyAddresses` to include that exact edge address. Verify that a cookie-free POST from the public HTTPS origin to `/api/v1/auth/management-session` returns 401 and a foreign origin returns 403 after each cutover.
 
 The configuration must bind the API to `0.0.0.0:4310`, use
 `runtime.deploymentMode: standard` and `maxConcurrentAttempts: 1`,
@@ -90,18 +95,19 @@ set `identity.cookieSecure: true`, and point artifacts at `/app/.local/artifacts
 Remove the local Vite upstream (`dev.ui: null`). Use Docker-reachable database,
 Redis, and object-storage addresses while retaining existing encryption keys.
 Set a distinct `runtime.authority` for each independent service (for example
-`keeco-api-test` and `keeco-api-local`). This is a persistent logical service
+`keeco-api-test` and `keeco-worker-test`). This is a persistent logical service
 name, not an IP address, machine identifier or secret. A restarted/moved
 service retains its authority; two live processes cannot own the same one.
-`runtime.workerId` identifies diagnostic receipts only. Development and test
-share business data in the same database/schema, existing encryption keys,
-and rate-limit infrastructure; they do not share execution ownership.
-Keep both APIs enabled: test deployment does not replace local development.
+`runtime.workerId` identifies diagnostic receipts only. The test API and worker use the test server's private PostgreSQL and resource configuration.
+Daily desktop development uses its own SQLite data and OS keychain. Building, migrating
+and starting the Web test environment require no desktop account connection. Exercise
+an actual Web model call through the Web gateway with a separately authorized test
+principal when verifying model execution; record that outcome separately from startup.
 Standard mode takes a shared schema admission lock plus an exclusive lock
 for its logical execution authority. Do not bypass either lock.
 
 New attachment bytes use the same test RustFS S3 bucket `keeco-artifacts`,
-prefix `artifacts`, configured under `artifacts.s3` on both instances. With S3
+prefix `artifacts`, configured under `artifacts.s3` for the test API and worker. With S3
 configured, `artifacts.directory` retains local harness package files; local
 working directories need not match. Migrating old local attachments is not
 required. Live session previews remain in the accepting API. Other APIs can
@@ -166,6 +172,22 @@ destroyed on cancellation, completion and shutdown, with a finite server TTL
 for crashes. A restarted API refuses to replace a previously used workspace
 with an empty one; start a new debug run in that case.
 
+### Isolated Web image check
+
+From the source checkout used to build the image, run
+`bash deploy/test/smoke.sh "$KEECO_IMAGE" 0332`. Set the last argument to the
+four-digit migration version currently deployed. The script requires Node 24,
+Docker, PostgreSQL 17 (`postgres:17-alpine`), and the Caddy edge image (`KEECO_EDGE_IMAGE`, default `caddy:2.10.2`). It creates its own
+internal network, database, shared attachments, keys and cookies, publishes no
+ports and removes these resources on exit.
+
+The check upgrades a seeded schema to the packaged head, verifies the release
+identity and packaged file hashes, starts the API and independent worker, and
+exercises registration, login state, project creation, session input replay,
+notifications and search. It serves the checked-in Caddyfile with a temporary private CA and verifies HTTPS, a bundled asset, and issuing, reading and revoking an isolated administrator credential through the edge. A cross-origin issue request must be denied. It checks that the worker survives API shutdown and
+can drain separately. Actual provider execution uses the Web gateway and is
+verified separately with an authorized test principal.
+
 ### Deployment steps
 
 1. Build `deploy/Dockerfile` from a recorded, immutable source snapshot. Check the
@@ -184,16 +206,15 @@ with an empty one; start a new debug run in that case.
    tag; never replace the contents of an older named release.
 2. Record the old application containers and restart policies. Back up the
    old Caddy configuration and current deployment metadata.
-3. For database migrations, temporarily stop all KeeCo API/worker writers,
-   including the local `com.keeco.api` LaunchAgent: migrations require the
-   exclusive schema admission lock. Do not disable local development.
+3. For database migrations, stop every writer of the target test schema and acquire
+   its exclusive admission lock. The daily SQLite desktop host runs independently.
    Back up the `keeco` schema using a custom-format `pg_dump`,
    validate its archive list, and copy the artifact directory. Archive-list
    validation is not a full restore drill.
 4. Run the image's CLI `db migrate --config /app/config/test.yaml` using the
    private configuration. An identity-rename cutover additionally requires
    its explicit migration flag after writers have stopped and backup exists.
-5. Start the new test API and restore the local development API. Verify
+5. Start the test API and its configured worker. Verify
    `/health/live`, `/health/ready`, the SPA,
    and unauthenticated API behavior. A published composition requires its
    exact publication ID; do not discard existing publication state.
@@ -295,14 +316,44 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
-2026-10-29 已切换至提交 `49845cca4`，发布标识
-`independent-execution-e875d58769e3`，镜像 `keeco:test-20261029-49845cca`。
-当前源码目录为 `/mnt/user/zhoupeng/keeco-test/releases/test-20261029-49845cca`，
-环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261029-49845cca/compose.env`。
-Compose 项目仍是 `keeco-companion-test`，继续同时使用三个 Compose 文件及既有
-`companion-cloud-20261025` 配置。9 项迁移、空库与旧库副本升级／恢复、产物哈希和公网检查通过；
-详细验收及边界见 [本轮部署记录](../../docs/releases/test-2026-10-29.md)。
-以下 2026-10-27 的路径作为上一版本恢复记录保留，不能当作当前部署目录。
+2026-11-04 09:10（北京时间），公共测试 Web/API/Worker 已部署提交 `4000af3ab`，发布标识 `independent-execution-c8d0095f9772`，镜像 `keeco:test-4000af3ab`。
+当前 Compose 位于 `/mnt/user/zhoupeng/keeco-test/releases/test-20261104-4000af3ab/deploy/test`，
+环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-4000af3ab/compose.env`。
+沿用私有 API/Worker 配置及 Caddy，无数据库迁移。前版 `test-20261104-5b86f5234bef` 的镜像与配置保留供回滚。
+隔离冒烟和公网发布核验通过；全量测试未全部通过，具体失败及真实模型未验收范围见[本次部署记录](../../docs/reviews/2026-11-04-current-test-deployment.md)。
+
+### 2026-11-04 先前部署
+
+2026-11-04 08:45（北京时间），公共测试 Web 已切换至 `independent-execution-5b86f5234bef`。API 与 Worker 使用 `keeco:web-qual-5b86f5234bef`。
+当前 Compose 位于 `/mnt/user/zhoupeng/keeco-test/releases/test-20261104-5b86f5234bef/deploy/test`，
+环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-5b86f5234bef/compose.env`。
+API 配置仍挂载自 `test-20261104-27d04c7a1728-proxy` 的私有部署目录，Caddy 沿用固定地址。本次无数据库迁移。
+上一版 `test-20261104-8b6ff92a3b12`（04:19 的管理台版本）及其环境文件保留供回滚。本次仅发布企业会话查询与工具授权明细相关的 5 个文件。
+[管理后台验收](../../docs/reviews/2026-11-04-web-admin.md)记录会话监控、模型请求关联及真实推理的验收范围。
+[应用商店验收](../../docs/reviews/2026-11-04-web-store-demo.md)记录目录可见内容与 Web 启动能力的边界。
+
+2026-11-04 02:59（北京时间）更新了上一版的入口代理配置。当时的 Compose 路径为
+`/mnt/user/zhoupeng/keeco-test/releases/test-20261104-27d04c7a1728-proxy/deploy/test`，
+使用 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-27d04c7a1728-proxy/compose.env`。
+Caddy 固定为 `172.18.0.6`，API 配置挂载自该环境文件同目录的 `api.yaml`。
+
+2026-11-04 02:53（北京时间）管理后台 Web 更新已部署至 `independent-execution-27d04c7a1728`。
+API 和 Worker 使用 `keeco:web-qual-27d04c7a1728`。清单、Compose 和隔离冒烟记录位于
+`/mnt/user/zhoupeng/keeco-test/releases/test-20261104-27d04c7a1728`，环境文件和切换前配置位于
+`/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-27d04c7a1728`。
+沿用既有 Caddy 和 0382 数据库。上一版本及其 Compose 配置保留。
+
+### 历史测试部署
+
+2026-11-04 01:49（北京时间）已切换至 `independent-execution-f8ceb48254f1`。
+API 和 Worker 使用测试服务器已验证的 `keeco:web-qual-f8ceb48254f1` 镜像。
+发布清单及 Compose 文件位于 `/mnt/user/zhoupeng/keeco-test/releases/test-20261104-f8ceb48254f1`；
+环境文件和停写备份位于 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-f8ceb48254f1`。
+Compose 项目为 `keeco-companion-test`，沿用既有 Caddy 与私有运行配置。
+测试库由 0332 升至 0382；恢复旧版前须处理数据库版本和切换后产生的数据。
+
+上一版本为 `keeco:test-20261029-49845cca`，详见[历史部署记录](../../docs/releases/test-2026-10-29.md)。
+以下 2026-10-27 的路径仅用于历史恢复。
 
 2026-10-27 的 `0.0.16-beta` 部署使用 Compose 项目 `keeco-companion-test`，运行源码提交为 `8d1f53ed`，不可变源码位于服务器
 `/mnt/user/zhoupeng/keeco-test/releases/test-0-0-16-beta-8d1f53ed`，镜像为 `keeco:test-0-0-16-beta-8d1f53ed`。

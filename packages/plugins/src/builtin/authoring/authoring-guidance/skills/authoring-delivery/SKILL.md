@@ -3,7 +3,8 @@ name: authoring-delivery
 description: 整理草稿、测试证据和限制，提交发布、采用或继续修改的选择。
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建成果交付","description":"整理草稿、测试证据和限制，提交发布、采用或继续修改的选择。","tags.0":"能力创建"},"en":{"name":"Authoring
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建成果交付","description":"整理草稿、测试证据和限制，提交发布、采用或继续修改的选择。","tags.0":"能力创建"},"en":{"name":"Authoring
     delivery","description":"Present drafts, test evidence and limitations for a
     decision to publish, adopt or continue editing.","tags.0":"Capability
     authoring"}}}'

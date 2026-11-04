@@ -1,7 +1,8 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
-import type { AgendaStore } from './store.js';
+import { agendaWriteConflict, assertAgendaWriteIdentity, type AgendaStore } from './store.js';
 
 export async function createSqliteAgendaStore(db: SqliteDatabase): Promise<AgendaStore> {
   await applyDomainMigrations(db, 'meeting-agenda', [
@@ -33,50 +34,109 @@ export async function createSqliteAgendaStore(db: SqliteDatabase): Promise<Agend
       ]
     }
   ]);
+  await migrateLocalOwnerTables(db, 'meeting_agenda', [
+    { table: 'meeting_agenda_sources', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+    { table: 'meeting_agenda_events', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+    { table: 'meeting_agenda_projects', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+  ]);
   return {
-    coordinate: (accountId, action) => db.coordinate(`meeting-agenda:${accountId}`, action),
-    async projectId(accountId) {
+    async health() {
+      for (const table of [
+        'meeting_agenda_sources',
+        'meeting_agenda_events',
+        'meeting_agenda_projects'
+      ])
+        await db.query(`SELECT 1 FROM ${table} LIMIT 0`);
+    },
+    coordinate: (ownerId, action) => db.coordinate(`meeting-agenda:${ownerId}`, action),
+    async projectId(ownerId) {
       const row = (
-        await db.query('SELECT project_id FROM meeting_agenda_projects WHERE account_id=?', [
-          accountId
-        ])
+        await db.query('SELECT project_id FROM meeting_agenda_projects WHERE owner_id=?', [ownerId])
       ).rows[0];
       return row ? String(row['project_id']) : null;
     },
-    async saveProjectId(accountId, projectId) {
+    async saveProjectId(ownerId, projectId) {
       await db.query(
-        'INSERT INTO meeting_agenda_projects(account_id,project_id) VALUES(?,?) ON CONFLICT(account_id) DO NOTHING',
-        [accountId, projectId]
+        'INSERT INTO meeting_agenda_projects(owner_id,project_id) VALUES(?,?) ON CONFLICT(owner_id) DO NOTHING',
+        [ownerId, projectId]
       );
     },
-    async sources(accountId) {
+    async sources(ownerId) {
       return (
-        await db.query('SELECT body FROM meeting_agenda_sources WHERE account_id=? ORDER BY id', [
-          accountId
+        await db.query('SELECT body FROM meeting_agenda_sources WHERE owner_id=? ORDER BY id', [
+          ownerId
         ])
       ).rows.map((row) => JSON.parse(String(row['body'])) as AgendaSource);
     },
-    async saveSource(accountId, source) {
-      await db.query(
-        `INSERT INTO meeting_agenda_sources(id,account_id,body) VALUES(?,?,?)
-        ON CONFLICT(id) DO UPDATE SET body=excluded.body WHERE account_id=excluded.account_id`,
-        [source.id, accountId, JSON.stringify(source)]
+    async saveSource(ownerId, source) {
+      const saved = await db.query(
+        `INSERT INTO meeting_agenda_sources(id,owner_id,body) VALUES(?,?,?)
+        ON CONFLICT(id) DO UPDATE SET body=excluded.body WHERE owner_id=excluded.owner_id RETURNING id`,
+        [source.id, ownerId, JSON.stringify(source)]
       );
+      if (saved.rows.length !== 1) throw agendaWriteConflict();
     },
-    async events(accountId) {
+    async events(ownerId) {
       return (
-        await db.query('SELECT body FROM meeting_agenda_events WHERE account_id=? ORDER BY id', [
-          accountId
+        await db.query('SELECT body FROM meeting_agenda_events WHERE owner_id=? ORDER BY id', [
+          ownerId
         ])
       ).rows.map((row) => JSON.parse(String(row['body'])) as AgendaEvent);
     },
-    async saveEvent(accountId, event) {
-      await db.query(
-        `INSERT INTO meeting_agenda_events(id,account_id,source_id,external_id,body) VALUES(?,?,?,?,?)
+    async saveEvent(ownerId, event, observed) {
+      if (observed) {
+        assertAgendaWriteIdentity(event, observed);
+        try {
+          await db.transaction([
+            {
+              sql: 'SELECT id FROM meeting_agenda_sources WHERE owner_id=? AND id=? AND body=?',
+              params: [ownerId, event.sourceId, JSON.stringify(observed.source)],
+              expectRows: 1
+            },
+            observed.event
+              ? {
+                  sql: 'UPDATE meeting_agenda_events SET body=? WHERE owner_id=? AND id=? AND source_id=? AND external_id=? AND body=? RETURNING id',
+                  params: [
+                    JSON.stringify(event),
+                    ownerId,
+                    event.id,
+                    event.sourceId,
+                    event.externalId,
+                    JSON.stringify(observed.event)
+                  ],
+                  expectRows: 1
+                }
+              : {
+                  sql: 'INSERT INTO meeting_agenda_events(id,owner_id,source_id,external_id,body) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id',
+                  params: [
+                    event.id,
+                    ownerId,
+                    event.sourceId,
+                    event.externalId,
+                    JSON.stringify(event)
+                  ],
+                  expectRows: 1
+                }
+          ]);
+        } catch (error) {
+          if (
+            error &&
+            typeof error === 'object' &&
+            'code' in error &&
+            error.code === 'sqlite_compare_and_swap_failed'
+          )
+            throw agendaWriteConflict();
+          throw error;
+        }
+        return;
+      }
+      const saved = await db.query(
+        `INSERT INTO meeting_agenda_events(id,owner_id,source_id,external_id,body) VALUES(?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET body=excluded.body
-        WHERE account_id=excluded.account_id AND source_id=excluded.source_id AND external_id=excluded.external_id`,
-        [event.id, accountId, event.sourceId, event.externalId, JSON.stringify(event)]
+        WHERE owner_id=excluded.owner_id AND source_id=excluded.source_id AND external_id=excluded.external_id RETURNING id`,
+        [event.id, ownerId, event.sourceId, event.externalId, JSON.stringify(event)]
       );
+      if (saved.rows.length !== 1) throw agendaWriteConflict();
     }
   };
 }

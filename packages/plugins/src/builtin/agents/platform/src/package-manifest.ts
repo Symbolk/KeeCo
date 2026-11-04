@@ -1122,7 +1122,9 @@ function decodeManifest(root: NormValue): PackageManifest {
     kind: top.has('kind') ? asString(top.get('kind')!, 'kind') : '',
     metadata: {
       ...historicalAssetLocalization(Object.fromEntries(metadata)),
-      ...(typeof metadata.get('name') === 'string' ? {name:asString(metadata.get('name')!, 'metadata.name')} : {}),
+      ...(typeof metadata.get('name') === 'string'
+        ? { name: asString(metadata.get('name')!, 'metadata.name') }
+        : {}),
       key: metadata.has('key') ? asString(metadata.get('key')!, 'metadata.key') : '',
       version: metadata.has('version')
         ? asString(metadata.get('version')!, 'metadata.version')

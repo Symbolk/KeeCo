@@ -1,13 +1,13 @@
 import { mobileNavigationPayloads } from '@keeco/contracts/mobile-native-bridge';
 import { ProjectError } from '@keeco/session/portable';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 
 /** Reuses the desktop SQLite owners, with a live principal on every request. */
 export function buildTrustedNavigationEntries(
   stores: () => TrustedSessionStores,
-  resolveAccount: () => Promise<TrustedAccountView | null>
+  resolveOwner: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
   const entries = new Map<string, TrustedEntryHandler>();
   for (const operation of Object.keys(
@@ -17,10 +17,10 @@ export function buildTrustedNavigationEntries(
       const parsed = mobileNavigationPayloads[operation].safeParse(raw ?? null);
       if (!parsed.success)
         throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid navigation request');
-      const account = await resolveAccount();
-      if (!account?.ownerUser)
+      const localOwner = await resolveOwner();
+      if (!localOwner?.scope)
         return { ok: false, status: 401, code: 'unauthenticated', message: '请重新打开 KeeCo。' };
-      const actor = { tenantId: account.ownerUser.tenantId, userId: account.ownerUser.userId };
+      const actor = { tenantId: localOwner.scope.tenantId, userId: localOwner.scope.userId };
       const { projects, sessions } = stores();
       try {
         if (operation === 'project.list')

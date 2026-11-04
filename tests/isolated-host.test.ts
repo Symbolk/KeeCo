@@ -379,7 +379,8 @@ describe('isolated plugin host', () => {
     const submitted = await service.submit({
       idempotencyKey: 'sandbox-e2e-0001',
       prompt: 'use the sandbox tool',
-      tools: ['sbx.echo']
+      tools: ['sbx.echo'],
+      approvalMode: 'full_access'
     });
     expect(submitted.outcome).toBe('created');
     if (submitted.outcome !== 'created') throw new Error('expected the sandbox run to be created');

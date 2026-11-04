@@ -1,10 +1,15 @@
+import { ConnectorToolPreparation } from './connector-preparation.js';
+import { PgAuthorizationAuditStore } from '@keeco/identity';
+import { PgEgressAuditStore } from '@keeco/connections';
+import { createDocumentContentStore } from '@keeco/document';
 import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from './goal-model-budget.js';
 import { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 import { automaticCodingContextStrategy } from './coding-current-run-context.js';
 import {
   createBusinessToolContributions,
-  mountBusinessCapabilities
+  mountBusinessCapabilities,
+  pluginKeyEnabled
 } from '@keeco/plugins/composition';
 import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -14,10 +19,21 @@ import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
-import { readResourceIdentity, enterpriseModelAccessAllowed } from '@keeco/identity';
-import { createMeetingEvidenceReader, createMeetingService, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import {
+  readResourceIdentity,
+  readResourceUserAccount,
+  enterpriseModelAccessAllowed
+} from '@keeco/identity';
+import {
+  createMeetingEvidenceReader,
+  createMeetingService,
+  createPgMeetingStore
+} from '@keeco/plugins/builtin/meeting';
 import { createMeetingTaskPort } from './meeting-task.js';
-import { createSessionMeetingEvidenceReader, createSessionMeetingTaskTools } from './session-meeting-evidence.js';
+import {
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools
+} from './session-meeting-evidence.js';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -74,11 +90,10 @@ import {
   type NativeSessionHistoryContext
 } from './harness/context.js';
 import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
-import {
-  createAutomationCreatorPlugin,
-  createSessionAutomationTools
-} from '@keeco/automation';
+import { createAutomationCreatorPlugin, createSessionAutomationTools } from '@keeco/automation';
 import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
+import { officeHistoryInputGuard } from './office-history-input.js';
+import { withOfficeHistoryEvidence } from './office-history-evidence.js';
 import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
 import { taskWorkingStateContributor } from './task-working-context.js';
 import { PgWorkingCheckpointStore } from '@keeco/agent-runtime';
@@ -240,14 +255,30 @@ import {
   skillAuthorityOf
 } from './adapters.js';
 import { assembleExecutionTargets } from './harness/bootstrap.js';
-import { ConnectorToolTarget, resolveSessionConnectors } from './connector-target.js';
+import {
+  createConnectorRunAuthorityPlugin,
+  createRunPrincipalReader
+} from './connector-run-authority.js';
+import { createAgentCreationProvenanceReader } from './agent-creation-provenance.js';
+import { createCreatorNativeProvenanceReader } from './creator-native-provenance.js';
+import {
+  ConnectorToolTarget,
+  connectionToolPins,
+  resolveSessionConnectors
+} from './connector-target.js';
 import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
 import {
   createConnectionsPlugin,
-  createHttpRequestConnectorPlugin
+  createConnectionsToolsPlugin,
+  createEgressPlugin,
+  createHostFactsPlugin,
+  PgConnectionCoreStore
 } from '@keeco/plugins/builtin/connections';
-import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
-import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/builtin/connectors/http-request';
+import { createGithubProviderPlugin } from '@keeco/plugins/builtin/connectors/github';
+import { createGiteeProviderPlugin } from '@keeco/plugins/builtin/connectors/gitee';
+import { createAuthorizationPortPlugin } from '@keeco/identity';
+import type { HostFacts } from '@keeco/contracts';
 import { startMcpDshToolSync } from './harness/mcp-sync.js';
 import { websearchTenantAuthorization } from './harness/websearch-authorization.js';
 import {
@@ -452,6 +483,7 @@ export interface ExecutionWorkerOptions {
     run: { readonly id: string },
     authority: {
       instructions: ExecutionInstructionProvider | null;
+      toolPreparation: import('./harness/runs.js').BridgeToolPreparation;
       historyContext?: NativeSessionHistoryContext;
     }
   ) => Promise<'bridge' | 'legacy' | 'unrouted'>;
@@ -465,6 +497,7 @@ export interface ExecutionWorkerOptions {
    */
   adoptRecoverableRuns?: (authority: {
     instructions: ExecutionInstructionProvider | null;
+    toolPreparation: import('./harness/runs.js').BridgeToolPreparation;
     historyContext?: NativeSessionHistoryContext;
   }) => Promise<void>;
   /** B08: run ids the bridge loop holds; the ledger loop excludes them. */
@@ -760,7 +793,7 @@ async function composeExecutionWorkerWithPool(
   }
   const quotaGuard = budgetHost.quota;
   const usageMeter = budgetHost.meter;
-  const documentStore = new PgDocumentStore(pool);
+  const documentStore = new PgDocumentStore(pool, createDocumentContentStore(config.artifacts));
   const consumeDocument = options.providedCapabilities?.document;
   let documentHost: DocumentService;
   if (consumeDocument) {
@@ -784,7 +817,9 @@ async function composeExecutionWorkerWithPool(
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
           goalBudget: createGoalModelBudgetResolver({
-            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+            runs: runStore,
+            admission: new PgSessionAdmission(pool),
+            goals: new PgSessionStore(pool)
           }),
           readMedia: (principal, source, signal) => {
             if (!artifacts || !artifactMeta) throw new Error('model_attachment_reader_unavailable');
@@ -834,7 +869,9 @@ async function composeExecutionWorkerWithPool(
                 },
                 contextBudget,
                 goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+                  runs: runStore,
+                  admission: new PgSessionAdmission(pool),
+                  goals: new PgSessionStore(pool)
                 }),
                 quotaGuard,
                 usageMeter,
@@ -989,60 +1026,131 @@ async function composeExecutionWorkerWithPool(
     wake: () => kickDispatch()
   });
   const connectionFibers: Fiber[] = [];
-  const projectRepositories = secretsBox && options.config.projects
-    ? new ProjectRepositories(
-        pool,
-        new ProjectWorkspaceManager(pool, {
-          directory: options.config.projects.workspacesDirectory,
-          commandTimeoutMs: options.config.projects.commandTimeoutMs,
-          sandboxImage: options.config.projects.sandboxImage,
-          commandOutputBytes: options.config.projects.commandOutputBytes
-        }),
-        { directory: options.config.projects.workspacesDirectory, image: options.config.projects.sandboxImage }
-      )
-    : null;
+  const projectRepositories =
+    secretsBox && options.config.projects
+      ? new ProjectRepositories(
+          pool,
+          new ProjectWorkspaceManager(pool, {
+            directory: options.config.projects.workspacesDirectory,
+            commandTimeoutMs: options.config.projects.commandTimeoutMs,
+            sandboxImage: options.config.projects.sandboxImage,
+            commandOutputBytes: options.config.projects.commandOutputBytes
+          }),
+          {
+            directory: options.config.projects.workspacesDirectory,
+            image: options.config.projects.sandboxImage
+          }
+        )
+      : null;
   if (projectRepositories)
-    preparationReleases.push({ name: 'project-repositories', close: () => projectRepositories.dispose() });
+    preparationReleases.push({
+      name: 'project-repositories',
+      close: () => projectRepositories.dispose()
+    });
   const connectionCredentials = secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
-  const projectRepositoryClones = connectionCredentials && options.config.projects
-    ? new ProjectRepositoryClones(pool, {
-        directory: options.config.projects.workspacesDirectory,
-        image: options.config.projects.sandboxImage,
-        ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {}),
-        authorityReader: (db) => ({
-          resolveAccountId: async (tenantId, userId) =>
-            (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ?? null,
-          readRecord: (tenantId, key) => connectionCredentials.readRecordUsing(db, tenantId, key)
+  const projectRepositoryClones =
+    connectionCredentials && options.config.projects
+      ? new ProjectRepositoryClones(pool, {
+          directory: options.config.projects.workspacesDirectory,
+          image: options.config.projects.sandboxImage,
+          ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {}),
+          authorityReader: (db) => ({
+            database: { query: (sql, params) => db.query(sql, [...params]) },
+            resolveAccountId: async (tenantId, userId) =>
+              (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ??
+              null,
+            readRecord: (tenantId, key) => connectionCredentials.readRecordUsing(db, tenantId, key)
+          })
         })
-      })
-    : null;
+      : null;
   if (projectRepositoryClones)
-    preparationReleases.push({ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() });
-  const cloneOptions: Pick<RepositoryHostingOptions, 'cloneProject' | 'cloneJobs'> = projectRepositoryClones
-    ? { cloneJobs: projectRepositoryClones, cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) }
-    : {};
+    preparationReleases.push({
+      name: 'project-repository-clones',
+      close: () => projectRepositoryClones.dispose()
+    });
+  const cloneOptions: Pick<RepositoryHostingOptions, 'cloneProject' | 'cloneJobs'> =
+    projectRepositoryClones
+      ? {
+          cloneJobs: projectRepositoryClones,
+          cloneProject: ({ request, ...input }) =>
+            projectRepositoryClones.start({ ...input, ...request })
+        }
+      : {};
   const connectionScope = budgetScope.isolate('credentials').isolate('connections');
+  // worker 宿主事实（§4.5）：服务器进程，无回环回调、无公网入口，无 CLI。
+  const WORKER_HOST_FACTS: HostFacts = {
+    profile: 'worker',
+    platform: 'linux',
+    arch: 'arm64',
+    publicIngress: false,
+    loopbackCallback: false,
+    keystore: 'server-kms',
+    clis: {}
+  };
+  const mountConnectionRegistration = async (registration: {
+    name: string;
+    plugin: import('@keeco/cordis').Plugin.Object;
+  }): Promise<void> => {
+    const fiber = options.mountCapability
+      ? await options.mountCapability(connectionScope, registration)
+      : connectionScope.plugin(registration.plugin);
+    connectionFibers.push(fiber);
+    preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+    await fiber;
+  };
   if (connectionCredentials) {
+    // 2026-10-30 身份、设备与连接器的插件设计：worker 只调用已有连接，
+    // 不装认证方式；统一授权端口（§3.1 worker 装 enterprise 评估器）。
+    await mountConnectionRegistration({
+      name: '@keeco/plugins/builtin/credentials',
+      plugin: createCredentialsPlugin(connectionCredentials)
+    });
+    await mountConnectionRegistration({
+      name: '@keeco/identity/authorization',
+      plugin: createAuthorizationPortPlugin({
+        hostAuthority: 'account',
+        auditRequired: true,
+        auditSink: (entry) => {
+          if (!pool) throw new Error('authorization_audit_unavailable');
+          return new PgAuthorizationAuditStore(pool).append(entry);
+        }
+      })
+    });
+    await mountConnectionRegistration({
+      name: '@keeco/connections/host-facts',
+      plugin: createHostFactsPlugin(WORKER_HOST_FACTS)
+    });
+    await mountConnectionRegistration({
+      name: '@keeco/connections/egress',
+      plugin: createEgressPlugin({
+        auditRequired: true,
+        auditSink: (entry) => {
+          if (!pool) throw new Error('egress_audit_unavailable');
+          return new PgEgressAuditStore(pool).append(entry);
+        }
+      })
+    });
     const registrations = [
-      {
-        name: '@keeco/plugins/builtin/credentials',
-        plugin: createCredentialsPlugin(connectionCredentials)
-      },
       {
         name: '@keeco/plugins/builtin/connections',
         plugin: createConnectionsPlugin({
-          resolveAccountId: async (tenantId, userId) =>
-            (await readResourceIdentity(pool, { user: { id: userId, tenantId } }))?.accountId ??
+          coreStore: new PgConnectionCoreStore(pool, databaseConfig.schema),
+          egress: connectionScope.egress,
+          hostFacts: WORKER_HOST_FACTS,
+          authorization: connectionScope.authorization,
+          evaluatorPort: connectionScope.authorization,
+          resolveAccountId: async (tenantId, userId, reader) =>
+            (await readResourceUserAccount(reader ?? pool, { id: userId, tenantId }))?.accountId ??
             null
         })
       },
       {
-        name: '@keeco/plugins/builtin/connections/http-request',
-        plugin: createHttpRequestConnectorPlugin()
+        name: '@keeco/plugins/builtin/connectors/http-request/connector',
+        plugin: createHttpRequestProviderPlugin()
       },
       {
-        name: '@keeco/plugins/builtin/connections/github',
-        plugin: createGitHubConnectorPlugin({
+        name: '@keeco/plugins/builtin/connectors/github/provider',
+        plugin: createGithubProviderPlugin({
           ...options.repositoryHosting?.github,
           ...cloneOptions,
           submissions: new RepositorySubmissions(pool, 'postgres'),
@@ -1050,28 +1158,54 @@ async function composeExecutionWorkerWithPool(
         })
       },
       {
-        name: '@keeco/plugins/builtin/connections/gitee',
-        plugin: createGiteeConnectorPlugin({
+        name: '@keeco/plugins/builtin/connectors/gitee/provider',
+        plugin: createGiteeProviderPlugin({
           ...options.repositoryHosting?.gitee,
           ...cloneOptions,
           submissions: new RepositorySubmissions(pool, 'postgres'),
           ...(projectRepositories ? { push: projectRepositories } : {})
         })
+      },
+      {
+        // §7.1.6 生成作用域的工具目录：worker 侧同一份清单。
+        name: '@keeco/connections/tools',
+        plugin: createConnectionsToolsPlugin({
+          registry: () => connectionScope.connections?.registry ?? null,
+          host: () => WORKER_HOST_FACTS
+        })
       }
     ];
-    for (const registration of registrations) {
-      const fiber = options.mountCapability
-        ? await options.mountCapability(connectionScope, registration)
-        : connectionScope.plugin(registration.plugin);
-      connectionFibers.push(fiber);
-      preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
-      await fiber;
-    }
+    for (const registration of registrations) await mountConnectionRegistration(registration);
   }
   const connectionService = secretsBox ? connectionScope.connections.service : null;
+  const runActorActive = async (principal: import('@keeco/agent-runtime').ExecutionPrincipal) =>
+    Boolean(
+      principal.accountAuthentication &&
+      (await readResourceIdentity(pool, {
+        account: principal.accountAuthentication,
+        user: { id: principal.subject.id, tenantId: principal.tenantId }
+      }))
+    );
+  const connectorRunAuthority = createConnectorRunAuthorityPlugin({
+    store: runStore,
+    hostAuthority: 'account',
+    proofActive: runActorActive
+  });
+  if (connectionCredentials)
+    await mountConnectionRegistration({
+      name: '@keeco/execution-plane/connector-run-authority',
+      plugin: connectorRunAuthority.plugin
+    });
+  const connectorPreparation = new ConnectorToolPreparation({
+    store: runStore,
+    invocation: connectorRunAuthority.invocationOf,
+    principalOf: connectorRunAuthority.principalOf
+  });
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
-    connections: () => connectionService
+    connections: () => connectionService,
+    connectionInvocation: connectorRunAuthority.invocationOf,
+    connectionPrincipalOf: (facts) => connectorRunAuthority.principalOf(facts.runId)
   });
   const targets = assembleExecutionTargets({
     ...(quotaGuard.scheduler ? { scheduler: quotaGuard.scheduler } : {}),
@@ -1351,6 +1485,12 @@ async function composeExecutionWorkerWithPool(
           ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
           : null,
       skills: skillAuthorityOf(skills),
+      pluginEnabled: (pluginKey: string) =>
+        pluginKeyEnabled(
+          async (sql, values) => (await pool.query(sql, [...values])).rows,
+          scope.workspaceId,
+          pluginKey
+        ),
       skillUses: {
         record: async (fact: SkillUseFact) => {
           // Hub-owned skills only; locally authored skills record nothing.
@@ -1389,6 +1529,11 @@ async function composeExecutionWorkerWithPool(
             ) => resolveSessionConnectors(() => connectionService, principal, selections)
           }
         : {}),
+      // §7.4.1：注册表里的连接器操作以未绑定引脚进入自由运行代次。
+      connectionTools: () =>
+        Promise.resolve(
+          connectionToolPins(connectionScope.connections?.registry ?? null, WORKER_HOST_FACTS)
+        ),
       scope
     };
     resolver = new ExecutionBindingAuthority({ ...bindingDeps, agents: loopAgentPins });
@@ -1463,10 +1608,11 @@ async function composeExecutionWorkerWithPool(
     await contextFiber;
     agentContextService = contextScope.agentContext;
   }
-  if (!consumeAgentContext) contextScope.effect(
-    () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
-    'worker-automatic-history'
-  );
+  if (!consumeAgentContext)
+    contextScope.effect(
+      () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
+      'worker-automatic-history'
+    );
   const memory = options.trustedLocal ? null : new PgCoreMemoryProvider(pool);
   // Register only once the shared Composer is available to native dispatch.
   if (options.registerModelRoutes && catalogStore) {
@@ -1535,10 +1681,14 @@ async function composeExecutionWorkerWithPool(
     // context instead — the owner releases the service, the worker releases
     // only what it layered on top (B01 ownership boundary).
     const effectOwner = contextFiber ? contextFiber.ctx : options.context;
-    await effectOwner.plugin(createMemoryContextPlugin({
-      memory, composer: agentContextService, contexts: legacyCollaborations.memoryContexts,
-      queryFor: async (request) => (await runStore.getRun(request.runId))?.input.prompt ?? ''
-    }));
+    await effectOwner.plugin(
+      createMemoryContextPlugin({
+        memory,
+        composer: agentContextService,
+        contexts: legacyCollaborations.memoryContexts,
+        queryFor: async (request) => (await runStore.getRun(request.runId))?.input.prompt ?? ''
+      })
+    );
     effectOwner.effect(
       () => agentContextService.addContributor(memoryWriteContributor(memory)),
       'worker-memory-write-context'
@@ -1641,6 +1791,7 @@ async function composeExecutionWorkerWithPool(
     }
     creatorServices = createPersonalCreatorServices({
       pool,
+      creationProofActive: runActorActive,
       registry: creatorRegistry,
       optimizers: optimizationRegistry,
       evaluation: skillEvaluation.service,
@@ -1724,7 +1875,18 @@ async function composeExecutionWorkerWithPool(
   preparationReleases.push({ name: 'business-modules', close: businessModules.close });
   const businessContributions = createBusinessToolContributions({
     services: businessModules.tools,
-    authoring: { pool, permissions: businessPermissions },
+    authoring: {
+      pool,
+      permissions: businessPermissions,
+      creation: createAgentCreationProvenanceReader({
+        store: runStore,
+        principalOf: createRunPrincipalReader({
+          store: runStore,
+          hostAuthority: 'account',
+          proofActive: runActorActive
+        })
+      })
+    },
     research: {
       service: researchTools,
       pins: () => workflowAgentPins,
@@ -1735,6 +1897,14 @@ async function composeExecutionWorkerWithPool(
     ...(creatorServices
       ? {
           creator: {
+            creation: createCreatorNativeProvenanceReader({
+              store: runStore,
+              principalOf: createRunPrincipalReader({
+                store: runStore,
+                hostAuthority: 'account',
+                proofActive: runActorActive
+              })
+            }),
             registry: creatorRegistry,
             service: () => creatorServices!.service,
             catalog: (actor) => creatorServices!.catalog(actor)
@@ -1878,6 +2048,16 @@ async function composeExecutionWorkerWithPool(
   // Same Session/Run owners as the API, independent of who holds the lease.
   const nativeSessionStore = new PgSessionStore(pool);
   const nativeSessionAdmission = new PgSessionAdmission(pool);
+  const officeAttachmentOwner =
+    artifacts && artifactMeta ? new DocumentHostAttachments(artifacts, artifactMeta) : undefined;
+  const officeSource = officeEvidenceAuthorizer(
+    pool,
+    documentHost.store,
+    undefined,
+    undefined,
+    runStore,
+    officeAttachmentOwner?.metadata.bind(officeAttachmentOwner)
+  );
   const sessionEvidence: SessionEvidenceReader = new SessionEvidenceReader({
     store: nativeSessionStore,
     messages: new PgSessionModelMessages(
@@ -1885,9 +2065,11 @@ async function composeExecutionWorkerWithPool(
       new PgRunLedgerPort(pool, { leaseMs: 30_000 }),
       nativeSessionStore
     ),
-    authorizeSources: withCoreMemoryEvidence(
-      officeEvidenceAuthorizer(pool, documentHost.store),
-      () => memory ?? null,
+    authorizeSources: withOfficeHistoryEvidence(
+      withCoreMemoryEvidence(officeSource, () => memory ?? null, {
+        runs: runStore,
+        reader: () => sessionEvidence
+      }),
       { runs: runStore, reader: () => sessionEvidence }
     )
   });
@@ -1903,6 +2085,17 @@ async function composeExecutionWorkerWithPool(
           )
         ),
       'worker-core-memory-input'
+    );
+  if (!consumeAgentContext)
+    (contextFiber ? contextFiber.ctx : options.context).effect(
+      () =>
+        agentContextService.addInputGuard(
+          officeHistoryInputGuard(runStore, () => sessionEvidence, {
+            runs: runStore,
+            reader: () => sessionEvidence
+          })
+        ),
+      'worker-office-history-input'
     );
   if (!consumeAgentContext)
     (contextFiber ? contextFiber.ctx : options.context).effect(() => {
@@ -1970,7 +2163,11 @@ async function composeExecutionWorkerWithPool(
   const nativeSessionResources = new SessionResources({
     store: nativeSessionStore,
     resources: new PgSessionResourceStore(pool),
-    authority: new PgSessionResourceAuthority(pool, artifacts)
+    authority: new PgSessionResourceAuthority(
+      pool,
+      artifacts,
+      createDocumentContentStore(config.artifacts)
+    )
   });
   const nativeSessionExecution = createAgentRunSessionExecutionPort({
     ...(sessionModelCall && catalogStore && modelPolicy
@@ -2032,8 +2229,9 @@ async function composeExecutionWorkerWithPool(
   });
   const meetingLedger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
   const nativeMeeting = await createMeetingService({
-    store: createPgMeetingStore(pool), sessions: nativeSessionStore,
-    validateActor: async actor => {
+    store: createPgMeetingStore(pool),
+    sessions: nativeSessionStore,
+    validateActor: async (actor) => {
       const identity = await readResourceIdentity(pool, {
         ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
         user: { id: actor.userId, tenantId: actor.tenantId }
@@ -2041,11 +2239,16 @@ async function composeExecutionWorkerWithPool(
       if (identity?.accountId !== actor.accountId)
         throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
     },
-    verifyAudio: async () => { throw new Error('Worker does not accept audio uploads'); },
+    verifyAudio: async () => {
+      throw new Error('Worker does not accept audio uploads');
+    },
     tasks: createMeetingTaskPort({
-      service: () => nativeSessions, admission: nativeSessionAdmission,
-      runs: () => runStore, ledger: () => meetingLedger, workspaceId: scope.workspaceId,
-      ceiling: async actor => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
+      service: () => nativeSessions,
+      admission: nativeSessionAdmission,
+      runs: () => runStore,
+      ledger: () => meetingLedger,
+      workspaceId: scope.workspaceId,
+      ceiling: async (actor) => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
     })
   });
   preparationReleases.push({ name: 'native-meeting', close: () => nativeMeeting.dispose() });
@@ -2083,10 +2286,16 @@ async function composeExecutionWorkerWithPool(
       admission: nativeSessionAdmission,
       goals: nativeSessionStore
     }),
-    meetingTask: createSessionMeetingTaskTools(new CapabilityPermissions(pool, options.capabilityCatalog), () => nativeMeeting),
+    meetingTask: createSessionMeetingTaskTools(
+      new CapabilityPermissions(pool, options.capabilityCatalog),
+      () => nativeMeeting
+    ),
     meetingEvidence: createSessionMeetingEvidenceReader(
       new CapabilityPermissions(pool, options.capabilityCatalog),
-      createMeetingEvidenceReader({ store: createPgMeetingStore(pool), sessions: nativeSessionStore })
+      createMeetingEvidenceReader({
+        store: createPgMeetingStore(pool),
+        sessions: nativeSessionStore
+      })
     ),
     automations: createSessionAutomationTools({
       service: () => automation,
@@ -2125,7 +2334,12 @@ async function composeExecutionWorkerWithPool(
         }
       : {}),
     evidence: sessionEvidence,
-    officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
+    officeRunEvidence: officeRunEvidenceAuthorizer(
+      pool,
+      documentHost.store,
+      runStore,
+      officeSource
+    ),
     // Phase 2 material tools share the API's document authority, so a
     // worker-dispatched run reads the same pinned versions.
     projects: createProjectToolsAccess(pool, documentHost.store),
@@ -2321,6 +2535,7 @@ async function composeExecutionWorkerWithPool(
                   // for verified skill-instruction reads at routing time.
                   routeRun: (routedRun: { readonly id: string }) =>
                     options.routeAutomationRun!(routedRun, {
+                      toolPreparation: connectorPreparation,
                       instructions: resolver,
                       historyContext
                     })
@@ -2337,7 +2552,11 @@ async function composeExecutionWorkerWithPool(
   // fatal: unadopted runs stay pending and the steady passes still see them.
   if (options.adoptRecoverableRuns) {
     try {
-      await options.adoptRecoverableRuns({ instructions: resolver, historyContext });
+      await options.adoptRecoverableRuns({
+        instructions: resolver,
+        historyContext,
+        toolPreparation: connectorPreparation
+      });
     } catch (error) {
       log(
         `startup run adoption did not complete: ${
@@ -2540,8 +2759,17 @@ async function composeExecutionWorkerWithPool(
             [
               { name: 'native-meeting', close: () => nativeMeeting.dispose() },
               { name: 'capability-tools', close: retractTools },
-              ...(projectRepositories ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }] : []),
-              ...(projectRepositoryClones ? [{ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() }] : []),
+              ...(projectRepositories
+                ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }]
+                : []),
+              ...(projectRepositoryClones
+                ? [
+                    {
+                      name: 'project-repository-clones',
+                      close: () => projectRepositoryClones.dispose()
+                    }
+                  ]
+                : []),
               ...[...connectionFibers].reverse().map((fiber, index) => ({
                 name: `connections-${index}`,
                 close: () => fiber.dispose()

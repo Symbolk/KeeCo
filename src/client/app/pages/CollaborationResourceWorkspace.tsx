@@ -376,17 +376,25 @@ function ResourceEditor({
       footer={
         <Space>
           {onCollect && (
-            <Button loading={collecting} onClick={() => void onCollect()}>
+            <Button variant="outlined" loading={collecting} onClick={() => void onCollect()}>
               {interfaceCopy('收录已有文件')}
             </Button>
           )}
           {resource?.kind === 'artifact' && (
-            <Button disabled={save.isPending} onClick={() => void submit('material')}>
+            <Button
+              variant="outlined"
+              disabled={save.isPending}
+              onClick={() => void submit('material')}
+            >
               {interfaceCopy('复用为资料')}
             </Button>
           )}
           <Button onClick={onClose}>{interfaceCopy('取消')}</Button>
-          <SaveButton loading={save.isPending || uploading} onClick={() => void submit()}>
+          <SaveButton
+            variant="solid"
+            loading={save.isPending || uploading}
+            onClick={() => void submit()}
+          >
             {interfaceCopy('保存')}
           </SaveButton>
         </Space>

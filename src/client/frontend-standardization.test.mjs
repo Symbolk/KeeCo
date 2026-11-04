@@ -77,27 +77,6 @@ test('standardized pages avoid decorative hero treatments and fixed business lay
       patterns: [/linear-gradient/, /box-shadow\s*:(?!\s*none\b)/]
     },
     {
-      file: 'app/pages/MaasPage.tsx',
-      patterns: [
-        /className="maas-hero/,
-        /\bMetricCard\b/,
-        /style=\{\{[^}]*\b(?:width|minWidth|maxWidth):\s*[1-9]\d*/
-      ]
-    },
-    {
-      file: 'app/pages/MaasPage.css',
-      patterns: [
-        [/\.maas-hero\b/, 'custom MaaS hero'],
-        [/backdrop-filter/, 'glass effect'],
-        [/box-shadow\s*:(?!\s*none\b)/, 'decorative shadow'],
-        [/minmax\((?:224|380)px/, 'fixed business column'],
-        [
-          /(?:min-width|max-width|width):\s*(?:min\([^;]*px|(?:100|120|170|260|320|420|680|760|900)px)/,
-          'fixed business width'
-        ]
-      ]
-    },
-    {
       file: 'admin/pages/tenant/UserManagementPage.css',
       patterns: [/(?:min-width|max-width|width):\s*(?:124|320)px/]
     },

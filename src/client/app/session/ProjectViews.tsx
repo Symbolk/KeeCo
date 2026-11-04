@@ -366,9 +366,7 @@ export function ProjectOverview({
                   <h3>{interfaceCopy('项目说明')}</h3>
                   <p>{project.description}</p>
                   <p className="sess-muted">
-                    {interfaceCopy(
-                      '说明用于本项目的新输入；不会自动读取其他会话的全部历史。可通过上方「编辑」修改。'
-                    )}
+                    {interfaceCopy('项目说明用于后续输入，不包含其他会话的完整历史。')}
                   </p>
                 </div>
               )
@@ -809,9 +807,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
           <GitBranch size={14} /> {interfaceCopy(' 执行工作区')}
         </h3>
         <p className="sess-muted">
-          {interfaceCopy(
-            '未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。'
-          )}
+          {interfaceCopy('项目执行目录未配置，暂不能运行程序或使用 Git。')}
         </p>
       </section>
     );
@@ -861,7 +857,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
             <pre className="sess-project-diff">{diff.patch.slice(0, 64_000)}</pre>
             {diff.patch.length > 64_000 || diff.truncated ? (
               <p className="sess-muted">
-                {interfaceCopy('差异内容较长，仅显示开头部分；完整差异请通过会话助手或 API 读取。')}
+                {interfaceCopy('差异内容较长，仅显示开头部分；可在会话中请求读取完整差异。')}
               </p>
             ) : null}
           </>

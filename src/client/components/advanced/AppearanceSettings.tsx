@@ -24,6 +24,7 @@ import {
   type ThemeMode,
   type ThemeSelectionId
 } from '../../shared/theme';
+import { SettingsRow, SettingsSection } from './PageSkeletons';
 import './AppearanceSettings.css';
 
 export type AppearanceSettingsSection =
@@ -124,7 +125,7 @@ export function AppearanceSettings({
   };
 
   return (
-    <div className={`tlaic-appearance ${className}`.trim()}>
+    <SettingsSection className={`tlaic-appearance ${className}`.trim()}>
       {show('language') ? (
         <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
           <Select
@@ -313,7 +314,7 @@ export function AppearanceSettings({
         </>
       ) : null}
       {children}
-    </div>
+    </SettingsSection>
   );
 }
 
@@ -346,13 +347,12 @@ export function AppearanceRow({
       aria-label={title}
       aria-describedby={description ? descriptionId : undefined}
     >
-      <div className="tlaic-appearance-row">
-        <div className="tlaic-appearance-row-heading">
-          <strong>{title}</strong>
-          {description ? <small id={descriptionId}>{description}</small> : null}
-        </div>
-        <div className="tlaic-appearance-row-control">{children}</div>
-      </div>
+      <SettingsRow
+        label={title}
+        description={description ? <span id={descriptionId}>{description}</span> : undefined}
+      >
+        {children}
+      </SettingsRow>
     </section>
   );
 }

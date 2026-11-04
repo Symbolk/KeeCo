@@ -61,12 +61,14 @@ export async function openLocalAuthoring(options: {
   >[0]['resolvePluginExecution'];
   sandboxImage?: string;
   computerDriver?: AuthoringComputerDriver;
-  accountId?: (actor: { tenantId: string; userId: string }) => Promise<string>;
+  ownerId?: (actor: { tenantId: string; userId: string }) => Promise<string>;
   catalog: ModelCatalogStore;
   sessions: SessionStore;
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
   agents: Awaited<ReturnType<typeof openLocalAgents>>;
   actor(): Promise<{ tenantId: string; userId: string } | null>;
+  creationProofActive?: Parameters<typeof createPersonalCreatorServices>[0]['creationProofActive'];
+  creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
   additionalTestModels?: Parameters<
     typeof createPersonalCreatorServices
@@ -184,15 +186,15 @@ export async function openLocalAuthoring(options: {
     combineAuthoringExecutions([
       coding,
       ...(options.plugins ? [options.plugins] : []),
-      ...(options.accountId
+      ...(options.ownerId
         ? [
             createLocalAuthoringBrowser({
               authorize: authorizeExecution,
-              accountId: options.accountId
+              subjectId: options.ownerId
             }),
             createLocalAuthoringComputer({
               authorize: authorizeExecution,
-              accountId: options.accountId,
+              subjectId: options.ownerId,
               ...(options.computerDriver ? { driver: options.computerDriver } : {})
             })
           ]
@@ -230,6 +232,7 @@ export async function openLocalAuthoring(options: {
     };
   });
   const host = createPersonalCreatorServices({
+    ...(options.creationProofActive ? { creationProofActive: options.creationProofActive } : {}),
     execution,
     ...(options.sandbox
       ? {
@@ -425,7 +428,12 @@ export async function openLocalAuthoring(options: {
     tools: [
       ...workflowTools,
       ...createCreatorNativeTools(
-        { registry, service: () => host.service, catalog: (actor) => host.catalog(actor) },
+        {
+          registry,
+          service: () => host.service,
+          catalog: (actor) => host.catalog(actor),
+          ...(options.creation ? { creation: options.creation } : {})
+        },
         ['skill-creator', 'agent-creator', 'business-system']
       ),
       ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize'])

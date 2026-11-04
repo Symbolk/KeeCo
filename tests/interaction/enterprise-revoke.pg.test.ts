@@ -171,7 +171,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     const manager = new ResourceManager({ store, provider: new DeterministicProvider() });
     const provisioned = await manager.provision({
       scope: { tenantId: endpoint.tenantId, workspaceId: newEntityId() },
-      ownerAccountId: memberAccount,
+      ownerSubjectId: memberAccount,
       spec: {
         resourceId: newEntityId(),
         kind: 'browser',
@@ -205,13 +205,13 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     const row = registered.record;
 
     expect(
-      await resolver.recheck({ accountId: memberAccount, endpointId: row.id, tenantId: ORG })
+      await resolver.recheck({ subjectId: memberAccount, endpointId: row.id, tenantId: ORG })
     ).toBe(true);
 
     // Same-ref re-registration only after revocation: old seal dead, new alive.
     await registry.revoke({ tenantId: ORG, id: row.id });
     expect(
-      await resolver.recheck({ accountId: memberAccount, endpointId: row.id, tenantId: ORG })
+      await resolver.recheck({ subjectId: memberAccount, endpointId: row.id, tenantId: ORG })
     ).toBe(false);
     const reRegistered = await registry.register({
       tenantId: ORG,
@@ -222,11 +222,11 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     if (!reRegistered.registered) throw new Error('re-register failed');
     expect(reRegistered.record.id).not.toBe(row.id);
     expect(
-      await resolver.recheck({ accountId: memberAccount, endpointId: row.id, tenantId: ORG })
+      await resolver.recheck({ subjectId: memberAccount, endpointId: row.id, tenantId: ORG })
     ).toBe(false);
     expect(
       await resolver.recheck({
-        accountId: memberAccount,
+        subjectId: memberAccount,
         endpointId: reRegistered.record.id,
         tenantId: ORG
       })
@@ -240,7 +240,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     );
     expect(
       await resolver.recheck({
-        accountId: memberAccount,
+        subjectId: memberAccount,
         endpointId: reRegistered.record.id,
         tenantId: ORG
       })
@@ -270,7 +270,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
       provider: new DeterministicProvider()
     }).provision({
       scope: { tenantId: HOME, workspaceId: newEntityId() },
-      ownerAccountId: memberAccount,
+      ownerSubjectId: memberAccount,
       spec: {
         resourceId: newEntityId(),
         kind: 'browser',

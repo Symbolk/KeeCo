@@ -1,6 +1,13 @@
+import {
+  DocumentError,
+  documentDigest,
+  type DocumentContentReference,
+  type DocumentContentStore
+} from '@keeco/document';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
+import { pgExecutor } from '@keeco/storage';
 
 const requestSchema = z.object({
   language: z.enum(['zh', 'en']).default('zh'),
@@ -43,6 +50,19 @@ type SearchSource = {
 
 // Each source applies the same actor restriction as its owning product surface.
 // These bounded live queries avoid a stale search index exposing removed content.
+// Standard catalog fields are scalar JSON strings; translations are stored separately.
+const localized = (field: 'name' | 'description') =>
+  `COALESCE(NULLIF(i18n->'translations'->(CASE WHEN $6::text='zh' THEN 'zh-CN' ELSE $6 END)->>'${field}',''), ${field} #>> '{}', '')`;
+const capabilityName = localized('name');
+const capabilityDescription = localized('description');
+const automationSearch = `SELECT id, 'automation'::text AS kind, definition->>'name' AS title,
+          left(COALESCE(definition->>'prompt', ''), 180) AS excerpt,
+          '自动任务'::text AS location, updated_at,
+          CASE WHEN strpos(lower(COALESCE(definition->>'name','')), $3)>0
+            THEN 'title' ELSE 'content' END AS matched_field
+        FROM automation_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
+          AND ($3='' OR strpos(lower(COALESCE(definition->>'name','') || ' ' ||
+            COALESCE(definition->>'prompt','')), $3)>0)`;
 const sources: SearchSource[] = [
   {
     category: 'files',
@@ -185,23 +205,23 @@ const sources: SearchSource[] = [
     category: 'capabilities',
     sql: `
       WITH entries AS (
-        SELECT id, 'agent'::text AS kind, COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en','') AS title, ''::text AS excerpt,
+        SELECT id, 'agent'::text AS kind, ${capabilityName} AS title, ''::text AS excerpt,
           '智能体中心'::text AS location, updated_at,
           'title'::text AS matched_field, NULL::text AS scope
         FROM agents a WHERE tenant_id=$1
           AND (created_by=$2 OR EXISTS (SELECT 1 FROM agent_installations ai
             WHERE ai.tenant_id=a.tenant_id AND ai.agent_id=a.id AND ai.status='installed'))
-          AND ($3='' OR strpos(lower(name::text), $3)>0)
+          AND ($3='' OR strpos(lower(${capabilityName}), $3)>0)
         UNION ALL
-        SELECT id, 'skill', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(NULLIF(description->>$6,''),NULLIF(description->>'zh',''),description->>'en',''), '技能', updated_at,
-          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        SELECT id, 'skill', ${capabilityName}, ${capabilityDescription}, '技能', updated_at,
+          CASE WHEN strpos(lower(${capabilityName}), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM skills WHERE tenant_id=$1 AND status='active'
-          AND ($3='' OR strpos(lower(name::text || ' ' || description::text), $3)>0)
+          AND ($3='' OR strpos(lower(${capabilityName} || ' ' || ${capabilityDescription}), $3)>0)
         UNION ALL
-        SELECT id, 'workflow', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(NULLIF(description->>$6,''),NULLIF(description->>'zh',''),description->>'en',''), '工作流', updated_at,
-          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        SELECT id, 'workflow', ${capabilityName}, ${capabilityDescription}, '工作流', updated_at,
+          CASE WHEN strpos(lower(${capabilityName}), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM workflows WHERE tenant_id=$1 AND created_by=$2
-          AND ($3='' OR strpos(lower(name::text || ' ' || description::text), $3)>0)
+          AND ($3='' OR strpos(lower(${capabilityName} || ' ' || ${capabilityDescription}), $3)>0)
         UNION ALL
         SELECT package_key, 'plugin', COALESCE(NULLIF(display->'name'->>$6,''),NULLIF(display->'name'->>'zh',''),display->'name'->>'en',NULLIF(display->>'name',''),package_key),
           COALESCE(display->'description'->>$6,display->'description'->>'zh',display->'description'->>'en',display->>'description',''), '插件', updated_at,
@@ -211,16 +231,16 @@ const sources: SearchSource[] = [
           AND ($3='' OR strpos(lower(COALESCE(display->>'name','') || ' ' ||
             COALESCE(display->>'description','') || ' ' || package_key), $3)>0)
         UNION ALL
-        SELECT id, 'model', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(upstream_model_name, ''),
+        SELECT id, 'model', ${capabilityName}, COALESCE(upstream_model_name, ''),
           '模型', updated_at,
-          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
+          CASE WHEN strpos(lower(${capabilityName}), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM models m WHERE tenant_id=$1 AND NOT deleted AND status='enabled'
           AND (owner_user_id=$2 OR EXISTS (SELECT 1 FROM model_grants g
             WHERE g.tenant_id=m.tenant_id AND g.model_catalog_id=m.id
               AND g.status='active' AND NOT g.deleted
               AND ((g.scope='tenant' AND g.subject_id=$1)
                 OR (g.scope='user' AND g.subject_id=$2))))
-          AND ($3='' OR strpos(lower(name::text || ' ' ||
+          AND ($3='' OR strpos(lower(${capabilityName} || ' ' ||
             COALESCE(upstream_model_name,'')), $3)>0)
       )
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
@@ -229,14 +249,7 @@ const sources: SearchSource[] = [
     category: 'other',
     sql: `
       WITH entries AS (
-        SELECT id, 'automation'::text AS kind, definition->>'name' AS title,
-          left(COALESCE(definition->>'prompt', ''), 180) AS excerpt,
-          '自动任务'::text AS location, updated_at,
-          CASE WHEN strpos(lower(COALESCE(definition->>'name','')), $3)>0
-            THEN 'title' ELSE 'content' END AS matched_field
-        FROM automation_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
-          AND ($3='' OR strpos(lower(COALESCE(definition->>'name','') || ' ' ||
-            COALESCE(definition->>'prompt','')), $3)>0)
+        ${automationSearch}
         UNION ALL
         SELECT id, 'notification', title, left(body, 180), '通知中心', updated_at,
           CASE WHEN strpos(lower(title), $3)>0 THEN 'title' ELSE 'content' END
@@ -313,9 +326,70 @@ function href(row: SearchRow): string {
   }
 }
 
+/** Scan bounded windows in result order. File bytes stay in their owner store;
+ * each small text document is read at its selected revision, never all at once. */
+async function searchFileObjects(
+  pool: Pool,
+  contentStore: DocumentContentStore | undefined,
+  sql: string,
+  actor: Actor,
+  query: string,
+  needed: number
+): Promise<{ rows: SearchRow[] }> {
+  const matches: SearchRow[] = [];
+  for (let offset = 0; matches.length < needed; offset += 100) {
+    const page = await pool.query<SearchRow>(sql, [actor.tenantId, actor.userId, '', 100, offset]);
+    for (const row of page.rows) {
+      const titleMatch = !query || row.title.toLocaleLowerCase().includes(query);
+      let text = '';
+      if (row.kind === 'document') {
+        const rowFile = (
+          await pool.query<{
+            content: Buffer | null;
+            content_ref: DocumentContentReference | null;
+            content_digest: string;
+          }>(
+            `SELECT content,content_ref,content_digest FROM (
+             SELECT content,content_ref,content_digest,format FROM document_revisions
+             WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1
+           ) latest WHERE format IN ('md','txt','markdown','text','code')
+             AND coalesce((content_ref->>'bytes')::bigint,octet_length(content)) <= 1048576`,
+            [actor.tenantId, actor.userId, row.id]
+          )
+        ).rows[0];
+        if (rowFile) {
+          if (rowFile.content_ref && !contentStore)
+            throw new DocumentError('document_invalid', 'document: file storage is not configured');
+          const bytes = rowFile.content_ref
+            ? await contentStore!.get(actor, row.id, rowFile.content_ref)
+            : rowFile.content;
+          if (!bytes || documentDigest(bytes) !== rowFile.content_digest)
+            throw new DocumentError('document_invalid', 'document: file integrity check failed');
+          text = bytes.toString('utf8');
+        }
+      }
+      if (titleMatch || text.toLocaleLowerCase().includes(query)) {
+        matches.push({
+          ...row,
+          excerpt: text.slice(0, 180),
+          matched_field: titleMatch ? 'title' : 'content'
+        });
+        if (matches.length >= needed) break;
+      }
+    }
+    if (page.rows.length < 100) break;
+  }
+  return { rows: matches };
+}
+
 export function registerWorkspaceSearchRoutes(
   app: FastifyInstance,
-  options: { pool: Pool | null; resolveActor: (request: FastifyRequest) => Actor | null }
+  options: {
+    pool: Pool | null;
+    contentStore?: DocumentContentStore | undefined;
+    resolveActor: (request: FastifyRequest) => Actor | null;
+    withNotificationRead?<T>(request: FastifyRequest, action: () => Promise<T>): Promise<T>;
+  }
 ): void {
   app.post('/api/v1/search/query', async (request, reply) => {
     const parsed = requestSchema.safeParse(request.body);
@@ -368,16 +442,42 @@ export function registerWorkspaceSearchRoutes(
     const settled = await Promise.allSettled(
       selected.map(async (source) => {
         const pages = await Promise.all(
-          subjects.map((subject) =>
-            options.pool!.query<SearchRow>(source.sql, [
-              subject.tenantId,
-              subject.userId,
-              query,
-              limit + offset + 1,
-              0,
-              ...(source.category === 'capabilities' ? [parsed.data.language] : [])
-            ])
-          )
+          subjects.map(async (subject) => {
+            const pool = options.pool!;
+            const take = limit + offset + 1;
+            if (source.category === 'files')
+              return searchFileObjects(
+                pool,
+                options.contentStore,
+                source.sql,
+                subject,
+                query,
+                take
+              );
+            const params = [subject.tenantId, subject.userId, query, take, 0];
+            if (source.category === 'other') {
+              if (options.withNotificationRead) {
+                try {
+                  return await options.withNotificationRead(request, () =>
+                    pgExecutor(pool).query<SearchRow>(source.sql, params)
+                  );
+                } catch (error) {
+                  if (!(
+                    error instanceof Error &&
+                    'statusCode' in error &&
+                    error.statusCode === 403
+                  ))
+                    throw error;
+                }
+              }
+              return pool.query<SearchRow>(
+                automationSearch + ' ORDER BY updated_at DESC LIMIT $4 OFFSET $5',
+                params
+              );
+            }
+            if (source.category === 'capabilities') params.push(parsed.data.language);
+            return pool.query<SearchRow>(source.sql, params);
+          })
         );
         const unique = new Map(
           pages.flatMap((page) => page.rows).map((row) => [`${row.kind}:${row.id}`, row])

@@ -1,14 +1,14 @@
-import { App as AntdApp } from 'antd';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App as AntdApp } from 'antd';
+import { useEffect, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsPage from '../pages/SettingsPage';
 import { userTaskDefaultsStorageKey } from '../pages/userTaskDefaults';
-import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 import { useAppFrame } from './AppFrame';
-import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
+import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -18,7 +18,6 @@ const sharedMock = vi.hoisted(() => ({
   useAgentCatalog: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfPluginCatalog: vi.fn(),
-  usePluginMarketOffers: vi.fn(),
   useSelfExecutionModels: vi.fn(),
   useUserTaskDefaultsQuery: vi.fn(),
   useUpdateUserTaskDefaults: vi.fn(),
@@ -35,7 +34,6 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useAgentCatalog: sharedMock.useAgentCatalog,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
-    usePluginMarketOffers: sharedMock.usePluginMarketOffers,
     useSelfExecutionModels: sharedMock.useSelfExecutionModels,
     useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
     useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
@@ -168,7 +166,6 @@ describe('AppLayout', () => {
     sharedMock.useAgentCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfSkills.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
-    sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
     sharedMock.useSelfExecutionModels.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useUserTaskDefaultsQuery.mockReturnValue({ data: undefined, isLoading: false });
     sharedMock.useCollaborationPluginCatalog.mockReturnValue({
@@ -1010,7 +1007,7 @@ describe('AppLayout', () => {
 
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     const drawer = await screen.findByRole('dialog', { name: '平台菜单' });
-    fireEvent.click(within(drawer).getByRole('link', { name: '应用商店' }));
+    fireEvent.click(within(drawer).getByRole('link', { name: '能力' }));
 
     expect(await screen.findByText('智能体 child')).toBeTruthy();
     await waitFor(() => expect(container.querySelector('.app-sandbox-control-group')).toBeNull());
@@ -1024,7 +1021,7 @@ describe('AppLayout', () => {
 
     const sidebar = await screen.findByRole('dialog', { name: '平台菜单' });
     const navigation = within(sidebar).getByRole('navigation', { name: '平台菜单' });
-    expect(within(navigation).getByRole('link', { name: '应用商店' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: '能力' })).toBeTruthy();
     expect(within(navigation).queryByRole('link', { name: '模型' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'KeeCo' })).toBeNull();
     expect(within(sidebar).queryByPlaceholderText('搜索智能体、能力或场景...')).toBeNull();

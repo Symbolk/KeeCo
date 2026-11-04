@@ -52,7 +52,9 @@ function show(node: React.ReactNode) {
   return render(
     <MemoryRouter>
       <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+        }
       >
         {node}
       </QueryClientProvider>

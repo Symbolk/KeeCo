@@ -3,22 +3,137 @@ import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
+    '@keeco/contracts/interaction-provider': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction-provider.ts'
+    ),
+    '@keeco/contracts/interaction': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/index.ts'
+    ),
+    '@keeco/contracts/interaction/identity': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/identity.ts'
+    ),
+    '@keeco/contracts/interaction/node': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/node.ts'
+    ),
+    '@keeco/contracts/interaction/errors': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/errors.ts'
+    ),
+    '@keeco/contracts/interaction/capabilities': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/capabilities.ts'
+    ),
+    '@keeco/contracts/interaction/actions': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/actions.ts'
+    ),
+    '@keeco/contracts/interaction/protocol': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/protocol.ts'
+    ),
+    '@keeco/contracts/interaction/observations': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/observations.ts'
+    ),
+    '@keeco/contracts/interaction/version': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/version.ts'
+    ),
+    '@keeco/contracts/interaction/receipts': resolve(
+      repoRoot,
+      'packages/contracts/src/interaction/receipts.ts'
+    ),
+    '@keeco/contracts/mobile-device-execution': resolve(
+      repoRoot,
+      'packages/contracts/src/mobile-device-execution.ts'
+    ),
+    '@keeco/interaction-view/control': resolve(
+      repoRoot,
+      'packages/interaction-view/src/control-core.ts'
+    ),
+    '@keeco/plugins/composition/device-application': resolve(
+      repoRoot,
+      'packages/plugins/src/composition/device-application.ts'
+    ),
+    '@keeco/interaction-runtime/portable': resolve(
+      repoRoot,
+      'packages/interaction-runtime/src/portable.ts'
+    ),
+    '@keeco/app-store/portable': resolve(repoRoot, 'packages/app-store/src/portable.ts'),
+    '@keeco/app-store': resolve(repoRoot, 'packages/app-store/src/portable.ts'),
+    '@keeco/interaction-runtime/provider': resolve(
+      repoRoot,
+      'packages/interaction-runtime/src/provider.ts'
+    ),
+    '@keeco/interaction-contracts': resolve(
+      repoRoot,
+      'packages/interaction-contracts/src/index.ts'
+    ),
+    '@keeco/plugins/builtin/office/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/office/portable.ts'
+    ),
+    '@keeco/office/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/office/service/src/portable.ts'
+    ),
+    '@keeco/office-kernel': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/office/kernel/src/index.ts'
+    ),
     '@keeco/contracts/mobile-device': resolve(repoRoot, 'packages/contracts/src/mobile-device.ts'),
-    '@keeco/contracts/mobile-transfer': resolve(repoRoot, 'packages/contracts/src/mobile-transfer.ts'),
-    '@keeco/contracts/plain-transport-json': resolve(repoRoot, 'packages/contracts/src/plain-transport-json.ts'),
-    '@keeco/plugins/composition/portable': resolve(repoRoot, 'packages/plugins/src/composition/portable.ts'),
-    '@keeco/plugins/composition/ui-state': resolve(repoRoot, 'packages/plugins/src/composition/ui-state.ts'),
-    '@keeco/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/engine/src/portable.ts'),
-    '@keeco/plugins/builtin/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/portable.ts'),
-    '@keeco/execution-plane/memory-portable': resolve(repoRoot, 'packages/execution-plane/src/memory-portable.ts'),
+    '@keeco/contracts/mobile-transfer': resolve(
+      repoRoot,
+      'packages/contracts/src/mobile-transfer.ts'
+    ),
+    '@keeco/contracts/plain-transport-json': resolve(
+      repoRoot,
+      'packages/contracts/src/plain-transport-json.ts'
+    ),
+    '@keeco/plugins/composition/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/composition/portable.ts'
+    ),
+    '@keeco/plugins/composition/ui-state': resolve(
+      repoRoot,
+      'packages/plugins/src/composition/ui-state.ts'
+    ),
+    '@keeco/memory/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/memory/engine/src/portable.ts'
+    ),
+    '@keeco/plugins/builtin/memory/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/memory/portable.ts'
+    ),
+    '@keeco/execution-plane/memory-portable': resolve(
+      repoRoot,
+      'packages/execution-plane/src/memory-portable.ts'
+    ),
     '@keeco/contracts/mobile-memory': resolve(repoRoot, 'packages/contracts/src/mobile-memory.ts'),
     '@keeco/asr/portable': resolve(repoRoot, 'packages/asr/src/portable.ts'),
     '@keeco/artifacts/portable': resolve(repoRoot, 'packages/artifacts/src/portable.ts'),
-    '@keeco/plugins/builtin/memory/materials': resolve(repoRoot, 'packages/plugins/src/builtin/memory/materials/index.ts'),
-    '@keeco/memory/materials': resolve(repoRoot, 'packages/plugins/src/builtin/memory/engine/src/materials.ts'),
-    '@keeco/plugins/builtin/meeting/portable': resolve(repoRoot, 'packages/plugins/src/builtin/meeting/portable.ts'),
+    '@keeco/plugins/builtin/memory/materials': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/memory/materials/index.ts'
+    ),
+    '@keeco/memory/materials': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/memory/engine/src/materials.ts'
+    ),
+    '@keeco/plugins/builtin/meeting/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/meeting/portable.ts'
+    ),
     '@keeco/contracts/mobile-peer': resolve(repoRoot, 'packages/contracts/src/mobile-peer.ts'),
-    '@keeco/connections/portable': resolve(repoRoot, 'packages/plugins/src/builtin/connections/service/src/portable.ts'),
+    '@keeco/connections/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/connections/service/src/portable.ts'
+    ),
     '@keeco/identity/portable': resolve(repoRoot, 'packages/identity/src/portable.ts'),
     '@keeco/storage/driver': resolve(repoRoot, 'packages/storage/src/driver.ts'),
     '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts'),
@@ -121,7 +236,7 @@ export function trustedAliases(repoRoot) {
     // + store/attachment TYPES); the full barrel adds the pg store and the
     // Node-crypto host-token module.
     '@keeco/document/portable': resolve(repoRoot, 'packages/document/src/portable.ts'),
-    '@keeco/document': resolve(repoRoot, 'packages/document/src/types.ts'),
+    '@keeco/document': resolve(repoRoot, 'packages/document/src/portable.ts'),
     '@keeco/contracts/base64': resolve(repoRoot, 'packages/contracts/src/base64.ts'),
     // The device-authorization core's pairing-consume schema (zod-only module).
     '@keeco/contracts/connection-transport': resolve(
@@ -166,6 +281,6 @@ export function trustedAliases(repoRoot) {
       'packages/contracts/src/session-inputs.ts'
     ),
     '@keeco/secrets/portable': resolve(repoRoot, 'packages/secrets/src/portable.ts'),
-    ...harnessAliases(repoRoot),
+    ...harnessAliases(repoRoot)
   };
 }

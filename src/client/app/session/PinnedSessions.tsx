@@ -1,3 +1,4 @@
+import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -98,7 +99,7 @@ export function PinnedSessions({
             >
               <Pin size={14} />
               <NativeAgentBadge iconOnly source={session.externalAgent} />
-              <span>{session.title || interfaceCopy('未命名会话')}</span>
+              <span>{sessionTitle(session)}</span>
               {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
             </SidebarLink>
           </SessionProjectMenu>

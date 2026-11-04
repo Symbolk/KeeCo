@@ -208,10 +208,22 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           grant.history_grant ||
           Number(row?.input_seq ?? 0) >=
             Number(grant.history_from_input_seq ?? Number.MAX_SAFE_INTEGER);
-        const unclaimed = row && input.action === 'cancel_queued' && ['accepted','attached'].includes(row.status) && !(await client.query(
-          "SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1",
-          [input.sessionId, input.tenantId, 'session-input:' + input.inputId])).rowCount;
-        receipt.outcome = !row || !readable ? 'not_found' : row.status !== 'queued' && !unclaimed ? 'not_queued' : 'withdrawn';
+        const unclaimed =
+          row &&
+          input.action === 'cancel_queued' &&
+          ['accepted', 'attached'].includes(row.status) &&
+          !(
+            await client.query(
+              'SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1',
+              [input.sessionId, input.tenantId, 'session-input:' + input.inputId]
+            )
+          ).rowCount;
+        receipt.outcome =
+          !row || !readable
+            ? 'not_found'
+            : row.status !== 'queued' && !unclaimed
+              ? 'not_queued'
+              : 'withdrawn';
         if (receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
           if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
             receipt.outcome = 'permission_denied';
@@ -394,7 +406,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
-    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
+    if (isGoalContinuationActor(input.actor) && !input.sessionId)
+      return { outcome: 'goal_state_changed' };
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -504,8 +517,15 @@ export class PgSessionAdmission implements SessionAdmissionStore {
            WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3
              AND consumed_at IS NULL AND expires_at > $4
              AND COALESCE(to_jsonb(session_drafts)->'peer_binding','null'::jsonb)=$5::jsonb`,
-          [input.tenantId, input.actor.id, input.submissionToken, input.now,
-            JSON.stringify((input.actor.authorityCeiling as { peerAccess?: unknown } | null)?.peerAccess ?? null)]
+          [
+            input.tenantId,
+            input.actor.id,
+            input.submissionToken,
+            input.now,
+            JSON.stringify(
+              (input.actor.authorityCeiling as { peerAccess?: unknown } | null)?.peerAccess ?? null
+            )
+          ]
         );
         if ((consumed.rowCount ?? 0) !== 1) {
           await client.query('ROLLBACK');
@@ -522,8 +542,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       let nextInputSeq = 1;
       let nextEventSeq = 0;
       let dispatchPaused = false;
-    let resumeOnInput = false;
-      let revision = 0, policyRevision = 0;
+      let resumeOnInput = false;
+      let revision = 0,
+        policyRevision = 0;
       if (input.sessionId) {
         const locked = (
           await client.query<QueryResultRow>(
@@ -682,10 +703,11 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         return { outcome: 'permission_denied' };
       }
       // 4. Steer validation against the exact target run.
-      resumeOnInput = dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
-    if (resumeOnInput) dispatchPaused = false;
+      resumeOnInput =
+        dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+      if (resumeOnInput) dispatchPaused = false;
 
-    if (input.kind === 'steer' && dispatchPaused) {
+      if (input.kind === 'steer' && dispatchPaused) {
         await client.query('ROLLBACK');
         return { outcome: 'target_settled' };
       }
@@ -811,7 +833,14 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         return { outcome: 'session_not_writable' } as const;
       }
 
-      if (!planReviewMatches(input.reviewedPlan, { nextInputSeq, revision, controlRevision, policyRevision }, project.projectId ?? null, disposition)) {
+      if (
+        !planReviewMatches(
+          input.reviewedPlan,
+          { nextInputSeq, revision, controlRevision, policyRevision },
+          project.projectId ?? null,
+          disposition
+        )
+      ) {
         await client.query('ROLLBACK');
         return { outcome: 'plan_review_stale' };
       }
@@ -820,11 +849,29 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       const inputId = newEntityId();
       if (resumeOnInput) {
         controlRevision += 1;
-        await client.query('UPDATE sessions SET dispatch_paused=false,stop_epoch=stop_epoch+1,control_revision=$3 WHERE id=$1 AND tenant_id=$2', [sessionId, input.tenantId, controlRevision]);
-        await client.query(`INSERT INTO session_events (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+        await client.query(
+          'UPDATE sessions SET dispatch_paused=false,stop_epoch=stop_epoch+1,control_revision=$3 WHERE id=$1 AND tenant_id=$2',
+          [sessionId, input.tenantId, controlRevision]
+        );
+        await client.query(
+          `INSERT INTO session_events (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
           VALUES ($1,$2,$3,'session',$1,$3,$4,$5,'control.acknowledged',$6::jsonb,$7)`,
-          [sessionId, nextEventSeq++, 'resume:' + inputId, input.actor.type, input.actor.id,
-            JSON.stringify({ action: 'continue', outcome: 'continued', controlRevision, dispatchPaused: false, sourceInputId: inputId }), input.now]);
+          [
+            sessionId,
+            nextEventSeq++,
+            'resume:' + inputId,
+            input.actor.type,
+            input.actor.id,
+            JSON.stringify({
+              action: 'continue',
+              outcome: 'continued',
+              controlRevision,
+              dispatchPaused: false,
+              sourceInputId: inputId
+            }),
+            input.now
+          ]
+        );
       }
       const inputSeq = nextInputSeq;
       const eventSeq = nextEventSeq;
@@ -1157,7 +1204,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     failureReason?: string
   ): Promise<boolean> {
     const previous = await this.getInput(scope, sessionId, inputId);
-    const failure = failureReason ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason) : undefined;
+    const failure = failureReason
+      ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason)
+      : undefined;
     const result = await this.pool.query(
       `UPDATE session_inputs SET status = $5, blocked_reason = COALESCE($6,blocked_reason), claim = NULL, updated_at = $4
        WHERE id = $1 AND session_id = $2 AND tenant_id = $3
@@ -1166,7 +1215,15 @@ export class PgSessionAdmission implements SessionAdmissionStore {
          AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=$3
            AND r.session_id=$2 AND r.idempotency_key='session-input:' || $1)
        RETURNING id`,
-      [inputId, sessionId, scope.tenantId, now, failure?.status ?? 'queued', failure?.blockedReason ?? null, previous?.blockedReason ?? null]
+      [
+        inputId,
+        sessionId,
+        scope.tenantId,
+        now,
+        failure?.status ?? 'queued',
+        failure?.blockedReason ?? null,
+        previous?.blockedReason ?? null
+      ]
     );
     return (result.rowCount ?? 0) === 1;
   }

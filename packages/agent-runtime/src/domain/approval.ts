@@ -220,7 +220,12 @@ export function createCallApproval(
     requestDigest: approvalDigest(run, call),
     status: 'pending',
     ...(required ? { requiresAuthorization: true } : {}),
-    reason: waiver === 'confirmation-required' ? 'mandatory-confirmation' : waiver === 'authorization-required' ? 'delegation-required' : 'operation-confirmation',
+    reason:
+      waiver === 'confirmation-required'
+        ? 'mandatory-confirmation'
+        : waiver === 'authorization-required'
+          ? 'delegation-required'
+          : 'operation-confirmation',
     requestedAt,
     decidedAt: null,
     decidedBy: null,
@@ -229,13 +234,32 @@ export function createCallApproval(
 }
 
 /** Recheck the live host policy; a mode change alone is never a delegation proof. */
-export function reconcilePendingCallApproval(run: RunRecord, call: CallRecord, waiver: ApprovalWaiver | null, now: Date): boolean {
-  if (call.approval?.status !== 'pending' || call.kind !== 'tool' || call.status !== 'intended' ||
-    call.generation !== run.leaseGeneration || run.status !== 'running' || run.barrier.active || runDeadlineExceeded(run,now)) return false;
-  const next = createCallApproval(run,{...call,approval: null},waiver);
+export function reconcilePendingCallApproval(
+  run: RunRecord,
+  call: CallRecord,
+  waiver: ApprovalWaiver | null,
+  now: Date
+): boolean {
+  if (
+    call.approval?.status !== 'pending' ||
+    call.kind !== 'tool' ||
+    call.status !== 'intended' ||
+    call.generation !== run.leaseGeneration ||
+    run.status !== 'running' ||
+    run.barrier.active ||
+    runDeadlineExceeded(run, now)
+  )
+    return false;
+  const next = createCallApproval(run, { ...call, approval: null }, waiver);
   if (next?.status === 'pending') return false;
-  call.approval = { ...call.approval,status: next?.status ?? 'approved',mode: effectiveApprovalMode(run) ?? 'on_demand',
-    decidedAt: now.toISOString(),decidedBy: next?.decidedBy ?? `${APPROVAL_POLICY_PREFIX}recheck:${run.approvalPolicy?.revision ?? 0}` };
+  call.approval = {
+    ...call.approval,
+    status: next?.status ?? 'approved',
+    mode: effectiveApprovalMode(run) ?? 'on_demand',
+    decidedAt: now.toISOString(),
+    decidedBy:
+      next?.decidedBy ?? `${APPROVAL_POLICY_PREFIX}recheck:${run.approvalPolicy?.revision ?? 0}`
+  };
   return true;
 }
 

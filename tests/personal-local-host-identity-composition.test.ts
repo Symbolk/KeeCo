@@ -15,8 +15,7 @@ import {
 /**
  * Trusted host identity at the composition root (A02 slice 14's frozen port,
  * wired 2026-10-18 — the three-chain audit's real gap: the port existed with
- * zero composition consumers). WRITTEN, NOT RUN; A05 executes it in the
- * unified isolated verification phase.
+ * zero composition consumers).
  *
  * The port's own semantics (deterministic derivation KAT, witness AAD domain
  * separation, three-valued verdicts, fail-closed boot) are pinned by A02's
@@ -25,7 +24,7 @@ import {
  *   - the real entry exposes hostIdentity over the SAME key channel secrets
  *     reads, and its hostId is exactly deriveHostId(active key material) —
  *     identity and encryption agree on the active key by construction;
- *   - absence is honest: no hostKey channel ⇒ no identity field at all;
+ *   - absence is honest: no hostKey channel refuses host startup;
  *   - rotation lands on the NEXT call (cache keyed by the provider's active
  *     keyId): new key ⇒ new hostId, historical() keeps the retired identity;
  *   - reads fail closed with the typed SecretsError codes, never a
@@ -83,8 +82,11 @@ describe('composition: trusted host identity over the host key channel', () => {
         'identity:',
         '  mode: local-default',
         '  localOrigin: http://127.0.0.1',
+        '  cookieName: isolated_personal_local_host_identity_composition',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         ''
       ].join('\n'),
       'utf8'
@@ -123,11 +125,8 @@ describe('composition: trusted host identity over the host key channel', () => {
     await expect(runtime.hostIdentity!.hostId()).resolves.toBe(info.hostId);
   });
 
-  it('honestly omits hostIdentity when no host key channel exists', async () => {
-    const runtime = await start();
-    expect(runtime.hostKey).toBeUndefined();
-    expect(runtime.secrets).toBeUndefined();
-    expect(runtime.hostIdentity).toBeUndefined();
+  it('refuses host startup when no host key channel exists', async () => {
+    await expect(start()).rejects.toThrow('local_owner_host_key_required');
   });
 
   it('rebuilds on rotation: new key ⇒ new hostId, historical keeps the retired identity', async () => {

@@ -348,7 +348,7 @@ for (const pg of [false, true]) {
       });
     });
 
-    it('stop and continue do not resurrect an unanswered question from an old epoch', async () => {
+    it('stop, the next human input and continue do not resurrect an unanswered question from an old epoch', async () => {
       const h = await fixture(pg);
       await h.setStatus(h.sourceRunId, 'succeeded');
       expect(
@@ -357,11 +357,19 @@ for (const pg of [false, true]) {
           controlToken: 'stop'
         })
       ).toMatchObject({ ok: true });
-      expect(await h.send('等我继续')).toMatchObject({ ok: true, disposition: 'queued' });
+      const stopped = await h.store.getSession(scope, h.sessionId);
+      expect(stopped?.dispatchPaused).toBe(true);
+      expect(await h.send('继续新的任务')).toMatchObject({ ok: true, disposition: 'scheduled' });
+      const resumed = await h.store.getSession(scope, h.sessionId);
+      expect(resumed?.dispatchPaused).toBe(false);
+      expect(resumed?.stopEpoch).toBe(stopped!.stopEpoch + 1);
+      expect(h.submitted).toHaveLength(1);
       await h.sessions.control(scope, owner, h.sessionId, {
         action: 'continue',
         controlToken: 'continue'
       });
+      expect(h.submitted).toHaveLength(1);
+      await h.questions().recoverQuestionAnswers(10);
       expect(h.submitted).toHaveLength(1);
       expect(await h.store.getQuestion(scope, h.sessionId, 'q')).toMatchObject({
         status: 'asked',

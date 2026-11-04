@@ -68,8 +68,17 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
   const skill = p.lastEventType === 'skill.applied' || receipt.adoption === 'prompt_context';
   const plugin = p.lastEventType === 'plugin.applied' || receipt.adoption === 'execution_binding';
   const externalKind = p.externalActivity ? identity.split('.').at(-1) : undefined;
-  const externalActions: Record<string, SessionActivity['action']> = { commandExecution: 'command', fileChange: 'fileWrite', fileRead: 'fileRead', webSearch: 'search' };
-  const action = skill ? 'skillLoad' : plugin ? 'pluginLoad' : (actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
+  const externalActions: Record<string, SessionActivity['action']> = {
+    commandExecution: 'command',
+    fileChange: 'fileWrite',
+    fileRead: 'fileRead',
+    webSearch: 'search'
+  };
+  const action = skill
+    ? 'skillLoad'
+    : plugin
+      ? 'pluginLoad'
+      : (actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
   const name = skill
     ? text(receipt.name ?? receipt.skillName, 200)
     : plugin

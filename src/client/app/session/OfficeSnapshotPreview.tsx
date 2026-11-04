@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { wordFontFamily, wordTextStyle } from '@keeco/components/advanced/OfficeWordText';
+import { wordParagraphStyle } from '@keeco/components/advanced/OfficeWordStyle';
 import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
 import { OfficeWordContent, type WordImage } from '@keeco/components/advanced/OfficeWordContent';
 import { OfficeWordImage } from '../../shared/agent/OfficeWordImage';
@@ -36,11 +37,7 @@ function WordParagraph({
     <p
       style={{
         ...wordTextStyle(format),
-        textAlign: format.align,
-        lineHeight: format.lineSpacingPercent ? format.lineSpacingPercent / 100 : undefined,
-        textIndent: format.firstLineChars ? `${format.firstLineChars}em` : undefined,
-        marginTop: format.spaceBeforePt ? `${format.spaceBeforePt}pt` : undefined,
-        marginBottom: format.spaceAfterPt ? `${format.spaceAfterPt}pt` : undefined
+        ...wordParagraphStyle(format)
       }}
     >
       {block.list?.label ? (
@@ -358,7 +355,7 @@ export function OfficeSnapshotPreview({
   description: SessionResourceDescription;
   pdf?: ReactNode;
 }) {
- const { readSessionOfficeSnapshot } = useSessionApi();
+  const { readSessionOfficeSnapshot } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

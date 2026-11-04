@@ -1,4 +1,5 @@
-// Two real personal-local hosts, SQLite owners, HTTP, browser and model protocol.
+import './reject-simulated-model-acceptance.mjs';
+// Historical checks only: the scripted model protocol below is disabled.
 // Every business record, attachment and credential lives under a disposable root.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

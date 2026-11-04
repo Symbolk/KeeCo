@@ -838,7 +838,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
    */
   async claimQueuedRun(
     record: SessionClaimInput,
-    options: { readonly leaseMs?: number } = {}
+    options: {
+      readonly leaseMs?: number;
+      readonly expectedExecution?: { readonly generation: number; readonly bindingDigest: string };
+    } = {}
   ): Promise<QueuedRunClaim> {
     const client = await this.pool.connect();
     try {
@@ -848,14 +851,27 @@ export class PgRunLedgerPort implements RunLedgerPort {
       );
       // Serialize against claimDispatch/loadRunForUpdate/settlement — all
       // take this row lock, so "check then act" windows collapse (F02.2).
-      const run = await client.query<{ status: string; composition_publication_id: string | null }>(
-        'SELECT status, composition_publication_id FROM agent_runs WHERE id = $1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
+      const run = await client.query<{
+        status: string;
+        composition_publication_id: string | null;
+        lease_generation: number | string;
+        binding_digest: string | null;
+      }>(
+        "SELECT status, composition_publication_id, lease_generation, binding->>'closureDigest' AS binding_digest FROM agent_runs WHERE id = $1 AND keeco_owns_execution(execution_scope) FOR UPDATE",
         [record.runId]
       );
       const row = run.rows[0];
       if (!row) {
         await client.query('COMMIT');
         return { claimed: false, reason: 'not-found' };
+      }
+      if (
+        options.expectedExecution &&
+        (Number(row.lease_generation) !== options.expectedExecution.generation ||
+          row.binding_digest !== options.expectedExecution.bindingDigest)
+      ) {
+        await client.query('ROLLBACK');
+        return { claimed: false, reason: 'binding-changed' };
       }
       if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'canceled') {
         await client.query('COMMIT');
@@ -909,9 +925,14 @@ export class PgRunLedgerPort implements RunLedgerPort {
       );
       // The native claim is an execution attempt too. Its generation comes
       // from this ledger transaction, never a fabricated adapter constant.
-      await client.query('UPDATE agent_runs SET lease_generation=lease_generation+1 WHERE id=$1', [
-        record.runId
-      ]);
+      const advanced = await client.query<{
+        lease_generation: string | number;
+        binding_digest: string | null;
+      }>(
+        "UPDATE agent_runs SET lease_generation=lease_generation+1 WHERE id=$1 RETURNING lease_generation,binding->>'closureDigest' AS binding_digest",
+        [record.runId]
+      );
+      const sealed = advanced.rows[0]!;
       let transitioned = false;
       if (row.status === 'pending') {
         const transition = await client.query(
@@ -947,6 +968,14 @@ export class PgRunLedgerPort implements RunLedgerPort {
         claimed: true,
         fence: claimRow.fence!,
         leaseExpiresAt: (claimRow.lease_expires_at ?? new Date()).toISOString(),
+        ...(sealed.binding_digest
+          ? {
+              executionSeal: {
+                generation: Number(sealed.lease_generation),
+                bindingDigest: sealed.binding_digest
+              }
+            }
+          : {}),
         transitioned
       };
     } catch (error) {
@@ -1551,7 +1580,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
       abandonUnresolved: true,
       writerFence: ownership.writerFence
     });
-    return result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost';
+    return (
+      result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost'
+    );
   }
 
   async settleBridgedRun(
@@ -1616,7 +1647,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
       );
       const blocking = unsettled.rows[0]?.dispatch_state as
         'in-flight' | 'external-unknown' | undefined;
-      const abandoning = fallback.forceFailure === true && fallback.abandonUnresolved === true && fallback.writerFence !== undefined;
+      const abandoning =
+        fallback.forceFailure === true &&
+        fallback.abandonUnresolved === true &&
+        fallback.writerFence !== undefined;
       if (blocking && (!abandoning || blocking === 'in-flight')) {
         await client.query('COMMIT');
         return { settled: false, outcome: 'failed', blocked: blocking };

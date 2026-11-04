@@ -305,7 +305,7 @@ function ResourceConnection({
                 ? interfaceCopy('等待你确认本次操作')
                 : busy || running
                   ? interfaceCopy('正在执行，请勿重复提交')
-                  : interfaceCopy('企业授权在提交和执行时核验')}
+                  : null}
             </span>
             {running && (
               <Button
@@ -325,7 +325,7 @@ function ResourceConnection({
               </Button>
             )}
             <Button
-              type="text"
+              type="primary"
               icon={<Send size={16} />}
               loading={busy || running}
               disabled={!available || !prompt.trim()}
@@ -349,7 +349,7 @@ function ResourceConnection({
               {(['rejected', 'approved'] as const).map((decision) => (
                 <Button
                   key={decision}
-                  type="text"
+                  type={decision === 'approved' ? 'primary' : 'text'}
                   disabled={!available || busy}
                   onClick={() => {
                     setBusy(true);
@@ -420,7 +420,15 @@ function ResourceConnection({
     </section>
   );
 }
-export function ConnectedResources({ kind, keyword, active = true }: { kind: 'models' | 'agents'; keyword?: string; active?: boolean }) {
+export function ConnectedResources({
+  kind,
+  keyword,
+  active = true
+}: {
+  kind: 'models' | 'agents';
+  keyword?: string;
+  active?: boolean;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const query = useAccountConnection();
@@ -428,7 +436,13 @@ export function ConnectedResources({ kind, keyword, active = true }: { kind: 'mo
   return (
     <>
       {query.data.connections.map((connection) => (
-        <ResourceConnection key={`${connection.id}:${kind}`} connection={connection} kind={kind} keyword={keyword} active={active} />
+        <ResourceConnection
+          key={`${connection.id}:${kind}`}
+          connection={connection}
+          kind={kind}
+          keyword={keyword}
+          active={active}
+        />
       ))}
     </>
   );

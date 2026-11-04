@@ -38,7 +38,8 @@ it('folds ACP chunks, partial tool updates and plan snapshots without private th
       expect.objectContaining({ kind: 'message', phase: 'final_answer', text: '已完成' })
     ])
   );
-  expect(p.items.size).toBe(4);
+  expect(p.items.get('turn-state')).toMatchObject({ kind: 'turn', status: 'succeeded' });
+  expect(p.items.size).toBe(5);
   expect(JSON.stringify([...p.items.values()])).not.toMatch(/private|echo/);
   expect(
     p.acp({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late' } })
@@ -134,7 +135,8 @@ it('merges ZCode deltas across tools, deduplicates events and excludes reasoning
     output: 'contents',
     title: 'Read'
   });
-  expect(p.items.size).toBe(2);
+  expect(p.items.get('turn-state')).toMatchObject({ kind: 'turn', status: 'succeeded' });
+  expect(p.items.size).toBe(3);
 });
 
 it('replaces A2A snapshots on repeated polls and preserves observed resource evidence', () => {

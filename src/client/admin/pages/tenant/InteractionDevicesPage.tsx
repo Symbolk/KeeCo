@@ -77,7 +77,7 @@ export default function TenantInteractionDevicesPage() {
             : { label: values.label.trim() })
         });
         form.resetFields();
-        setNotice({ type: 'success', text: '设备已注册：全体 LIVE 成员即可使用该节点。' });
+        setNotice({ type: 'success', text: '设备已注册，企业有效成员可使用该节点。' });
         await refresh();
       } catch (cause) {
         setNotice({
@@ -99,7 +99,7 @@ export default function TenantInteractionDevicesPage() {
         await enterpriseDevicesApi.revoke(device.nodeId);
         setNotice({
           type: 'success',
-          text: `设备 ${device.label ?? device.nodeId} 已撤销：下一次资格解析不再命中该行。`
+          text: `设备 ${device.label ?? device.nodeId} 已撤销企业授权。`
         });
         await refresh();
       } catch (cause) {
@@ -121,18 +121,10 @@ export default function TenantInteractionDevicesPage() {
           <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
             刷新
           </Button>
-          <Text type="secondary">
-            列表为成员发现面（本账号所有企业的生效行）；成员资格即授权且是活的。
-          </Text>
         </Space>
 
         {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message="无法加载企业设备"
-            description={`${error}——此时不展示任何设备状态。`}
-          />
+          <Alert type="error" showIcon message="无法加载企业设备" description={error} />
         ) : null}
         {notice ? <Alert type={notice.type} showIcon message={notice.text} /> : null}
 
@@ -144,6 +136,7 @@ export default function TenantInteractionDevicesPage() {
         >
           <Form.Item
             name="nodeId"
+            label="节点 ID"
             normalize={trimmed}
             rules={[
               { required: true, message: '请输入节点 id（来自节点配对页）' },
@@ -153,10 +146,14 @@ export default function TenantInteractionDevicesPage() {
               }
             ]}
           >
-            <Input placeholder="节点 id（UUID v7）" style={{ width: 340 }} />
+            <Input aria-label="节点 ID" placeholder="从节点配对页复制" style={{ width: 340 }} />
           </Form.Item>
-          <Form.Item name="label" normalize={trimmed}>
-            <Input placeholder="标注（可选，如「前台 MacBook」）" style={{ width: 220 }} />
+          <Form.Item name="label" label="标注" normalize={trimmed}>
+            <Input
+              aria-label="标注"
+              placeholder="例如：前台 MacBook（可选）"
+              style={{ width: 220 }}
+            />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={submitting}>
@@ -165,7 +162,7 @@ export default function TenantInteractionDevicesPage() {
           </Form.Item>
         </Form>
         <Text type="secondary">
-          注册与撤销是企业管理员操作（服务端校验 tenant_admin）；节点须先由属主完成配对。
+          仅企业管理员可注册和撤销设备。注册前须由节点所有者完成配对，注册后企业有效成员可使用。
         </Text>
 
         <Table
@@ -174,7 +171,7 @@ export default function TenantInteractionDevicesPage() {
           loading={loading}
           dataSource={devices}
           pagination={false}
-          locale={{ emptyText: '你的企业尚无生效的共享设备' }}
+          locale={{ emptyText: error ? '设备列表加载失败' : '你的企业尚无生效的共享设备' }}
           columns={[
             {
               title: '标注',
@@ -188,7 +185,7 @@ export default function TenantInteractionDevicesPage() {
               render: (nodeId: string) => <CopyableText value={nodeId} code ellipsis />
             },
             {
-              title: '归属空间',
+              title: '所属企业',
               dataIndex: 'tenantName',
               render: (name: string, row) => (
                 <Space size={4}>
@@ -212,7 +209,7 @@ export default function TenantInteractionDevicesPage() {
                   size="small"
                   loading={revokingId === row.nodeId}
                   confirmTitle={`撤销设备 ${row.label ?? shortId(row.nodeId)}？`}
-                  confirmContent="撤销立即生效：下一次资格解析不再命中该行。"
+                  confirmContent="撤销后，成员不能再通过这项企业授权使用节点。节点配对及个人资源保留；其他企业授权不受影响。"
                   onConfirm={() => revoke(row)}
                 >
                   撤销
@@ -220,23 +217,6 @@ export default function TenantInteractionDevicesPage() {
               )
             }
           ]}
-        />
-
-        <Alert
-          type="info"
-          showIcon
-          message="语义说明"
-          description={
-            <Space direction="vertical" size={4}>
-              <span>
-                并集语义：同一节点被你的多个企业注册是双重授权（发现面多行并列），没有歧义要拒绝。
-              </span>
-              <span>
-                撤销只影响企业授权：节点的凭据与它的配对属主不受影响（A23：个人资源保留，企业资源
-                即时按策略失效）。
-              </span>
-            </Space>
-          }
         />
       </Space>
     </ProPageContainer>

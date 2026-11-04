@@ -1,3 +1,5 @@
+import { mobileTestSecrets } from './helpers/mobile-secrets.js';
+import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,31 +19,8 @@ import {
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 import type { MobileSqliteBinding } from '../apps/mobile/host/sqlite-binding.js';
 
-/**
- * Phase 5a account-vertical verification (2026-10-23): the trusted bundle's
- * account entries now derive the shared UI's `/me` view from the REAL
- * identity record. These assertions pin the honest derivation:
- *
- *  - `account.bootstrap` / `account.current` return the owner-user view
- *    (userId/tenantId/email/status/roles) as PERSISTED by the identity
- *    bootstrap — including the `tenant_admin` role the role projection
- *    actually wrote, never a UI-side guess or a fabricated grant;
- *  - every id in the view is a real UUID v7 entity id minted by the trusted
- *    owner (@keeco/ids), not a client-side id;
- *  - the session token and every digest stay inside the trusted closure —
- *    the settlement JSON never contains an `acs_` token or a hash;
- *  - a restart over the same file answers the SAME account and the SAME
- *    owner view (one authoritative default, no second account);
- *  - a corrupt roles projection reads as an EMPTY roles list in the view,
- *    never as an invented role;
- *  - a deleted/dangling owner binding reads as `ownerUser: null` — honest
- *    absence, not a fabricated user.
- *
- * WRITTEN, NOT RUN during development (repository freeze rule); the
- * supervisor's unified verification executes it against the freshly built
- * `dist-trusted/trusted-identity.js`.
- */
-
+/** Runs the actual portable bundle in a bare VM over an isolated SQLite file.
+ * This verifies the bridge and persistence, not a native OS installation. */
 const BUNDLE_FILE = join(process.cwd(), 'apps/mobile/dist-trusted/trusted-identity.js');
 const SETTINGS = { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000 };
 
@@ -62,59 +41,11 @@ const nodeTimer: TrustedHostTimer = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)
 };
 
-interface OwnerUserView {
-  userId: string;
-  tenantId: string;
-  email: string;
-  displayName: string;
-  status: string;
-  roles: string[];
-}
-
-interface AccountView {
-  accountId: string;
-  displayName: string;
-  email: string;
-  ownerUser: OwnerUserView | null;
-}
-
-function readView(value: unknown): AccountView | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record['accountId'] !== 'string') return null;
-  if (typeof record['displayName'] !== 'string') return null;
-  const owner = record['ownerUser'];
-  if (owner === null) {
-    return {
-      accountId: record['accountId'],
-      displayName: record['displayName'],
-      email: String(record['email'] ?? ''),
-      ownerUser: null
-    };
-  }
-  if (typeof owner !== 'object' || owner === null) return null;
-  const ownerRecord = owner as Record<string, unknown>;
-  if (
-    typeof ownerRecord['userId'] !== 'string' ||
-    typeof ownerRecord['tenantId'] !== 'string' ||
-    !Array.isArray(ownerRecord['roles']) ||
-    !ownerRecord['roles'].every((role) => typeof role === 'string')
-  ) {
+type OwnerView = TrustedLocalOwnerView;
+function readView(raw: unknown): OwnerView | null {
+  if (!raw || typeof raw !== 'object' || !('kind' in raw) || raw.kind !== 'local-owner')
     return null;
-  }
-  return {
-    accountId: record['accountId'],
-    displayName: record['displayName'],
-    email: String(record['email'] ?? ''),
-    ownerUser: {
-      userId: ownerRecord['userId'],
-      tenantId: ownerRecord['tenantId'],
-      email: String(ownerRecord['email'] ?? ''),
-      displayName: String(ownerRecord['displayName'] ?? ''),
-      status: String(ownerRecord['status'] ?? ''),
-      roles: ownerRecord['roles'] as string[]
-    }
-  };
+  return raw as OwnerView;
 }
 
 /**
@@ -152,7 +83,8 @@ async function freshHost(
     facilities: {
       crypto: cryptoFacility,
       sqlite: binding,
-      clock: { now: () => clockMs }
+      clock: { now: () => clockMs },
+      secrets: mobileTestSecrets(path)
     },
     settings: SETTINGS
   });
@@ -170,9 +102,7 @@ async function freshHost(
   };
 }
 
-async function withFile(
-  work: (path: string) => Promise<void>
-): Promise<void> {
+async function withFile(work: (path: string) => Promise<void>): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-trusted-account-'));
   const path = join(directory, 'keeco.sqlite3');
   try {
@@ -182,107 +112,106 @@ async function withFile(
   }
 }
 
-describe('trusted account entries derive the shared /me view (phase 5a)', () => {
-  it('bootstrap returns the REAL owner-user projection with tenant_admin, all ids UUID v7, no token', async () => {
+describe('trusted owner entries derive the shared /me view', () => {
+  it('bootstrap returns host owner and UUID v7 device identity without accounts or tokens', async () => {
     await withFile(async (path) => {
       const first = await freshHost(path, Date.now());
       try {
-        const raw = await invokeSettlement(first.host, 'account.bootstrap', {
+        const raw = await invokeSettlement(first.host, 'owner.bootstrap', {
           userAgent: 'phase5a-test'
         });
         const view = readView(raw);
         expect(view).not.toBeNull();
-        const account = view as AccountView;
-        expect(isEntityId(account.accountId)).toBe(true);
-        expect(account.displayName).toBe('default');
-        expect(account.email).toBe(`default.${account.accountId}@accounts.invalid`);
+        const account = view as OwnerView;
+        expect(isEntityId(account.ownerId)).toBe(true);
+        expect(account.kind).toBe('local-owner');
+        expect(isEntityId(account.deviceId)).toBe(true);
+        for (const key of ['accountId', 'email', 'displayName', 'roles', 'token'])
+          expect(account).not.toHaveProperty(key);
         // The owner view is the persisted projection, not a UI guess.
-        const owner = account.ownerUser as OwnerUserView;
+        const owner = account.scope as OwnerView['scope'];
         expect(isEntityId(owner.userId)).toBe(true);
         expect(isEntityId(owner.tenantId)).toBe(true);
         expect(owner.status).toBe('active');
-        expect(owner.roles).toEqual(['tenant_admin']);
+        expect(owner).not.toHaveProperty('roles');
         // The settlement is plain JSON and never carries the session token
         // or any digest — those live only in the trusted closure.
         expect(JSON.stringify(raw)).not.toContain('acs_');
         // account.current answers the SAME derived view.
-        const current = readView(await invokeSettlement(first.host, 'account.current', null));
-        expect(current?.accountId).toBe(account.accountId);
-        expect(current?.ownerUser?.userId).toBe(owner.userId);
+        const current = readView(await invokeSettlement(first.host, 'owner.current', null));
+        expect(current?.ownerId).toBe(account.ownerId);
+        expect(current?.scope?.userId).toBe(owner.userId);
       } finally {
         await first.close();
       }
     });
   });
 
-  it('restart over the same file re-logins to the SAME account and owner view', async () => {
+  it('restart keeps the same owner, device and local scope', async () => {
     await withFile(async (path) => {
       const clockMs = Date.now();
       const first = await freshHost(path, clockMs);
-      const firstView = readView(await invokeSettlement(first.host, 'account.bootstrap', null));
+      const firstView = readView(await invokeSettlement(first.host, 'owner.bootstrap', null));
       await first.close();
       const second = await freshHost(path, clockMs);
       try {
         // A fresh engine has NO session: bootstrap is the real re-login over
         // the persisted identity, exactly what the app does on restart.
-        const relogged = readView(await invokeSettlement(second.host, 'account.bootstrap', null));
-        expect(relogged?.accountId).toBe(firstView?.accountId);
-        expect(relogged?.ownerUser?.userId).toBe(firstView?.ownerUser?.userId);
-        expect(relogged?.ownerUser?.roles).toEqual(['tenant_admin']);
-        const current = readView(await invokeSettlement(second.host, 'account.current', null));
-        expect(current?.accountId).toBe(firstView?.accountId);
-        expect(current?.ownerUser?.userId).toBe(firstView?.ownerUser?.userId);
+        const relogged = readView(await invokeSettlement(second.host, 'owner.bootstrap', null));
+        expect(relogged?.ownerId).toBe(firstView?.ownerId);
+        expect(relogged?.scope?.userId).toBe(firstView?.scope?.userId);
+        expect(relogged?.deviceId).toBe(firstView?.deviceId);
+        const current = readView(await invokeSettlement(second.host, 'owner.current', null));
+        expect(current?.ownerId).toBe(firstView?.ownerId);
+        expect(current?.scope?.userId).toBe(firstView?.scope?.userId);
       } finally {
         await second.close();
       }
     });
   });
 
-  it('a corrupt roles projection reads as NO roles, never an invented role', async () => {
+  it('legacy user role metadata cannot create account roles in the owner view', async () => {
     await withFile(async (path) => {
       const clockMs = Date.now();
       const first = await freshHost(path, clockMs);
-      const view = readView(await invokeSettlement(first.host, 'account.bootstrap', null));
+      const view = readView(await invokeSettlement(first.host, 'owner.bootstrap', null));
       await first.close();
       // Corrupt only the roles projection, through the same SQLite file the
       // identity authority owns (this test's isolated copy).
       const probe = new DatabaseSync(path);
       probe.exec(
-        `UPDATE identity_users SET roles='not-json' WHERE id='${(view as AccountView).ownerUser?.userId}'`
+        `UPDATE identity_users SET roles='not-json' WHERE id='${(view as OwnerView).scope?.userId}'`
       );
       probe.close();
       const second = await freshHost(path, clockMs);
       try {
         // Re-login first (fresh engine = no session), THEN read the view.
-        const relogged = readView(await invokeSettlement(second.host, 'account.bootstrap', null));
-        expect(relogged?.accountId).toBe((view as AccountView).accountId);
-        const after = readView(await invokeSettlement(second.host, 'account.current', null));
-        expect(after?.ownerUser?.roles).toEqual([]);
+        const relogged = readView(await invokeSettlement(second.host, 'owner.bootstrap', null));
+        expect(relogged?.ownerId).toBe((view as OwnerView).ownerId);
+        const after = readView(await invokeSettlement(second.host, 'owner.current', null));
+        expect(after?.scope).not.toHaveProperty('roles');
       } finally {
         await second.close();
       }
     });
   });
 
-  it('a dangling owner binding reads as ownerUser null, not a fabricated user', async () => {
+  it('a disabled owner scope ends the session and cannot silently rebootstrap', async () => {
     await withFile(async (path) => {
       const clockMs = Date.now();
       const first = await freshHost(path, clockMs);
-      const view = readView(await invokeSettlement(first.host, 'account.bootstrap', null));
-      // Within ONE authenticated engine (the authority's session stays
-      // valid): detach the owner binding, then re-read. loginExisting is NOT
-      // weakened — the session resolution and the honest null are the real
-      // authority contract.
+      const view = readView(await invokeSettlement(first.host, 'owner.bootstrap', null));
+      // Revocation must fail closed within the already authenticated engine.
       const probe = new DatabaseSync(path);
       probe.exec(
-        `UPDATE identity_accounts SET owner_user_id=NULL WHERE id='${(view as AccountView).accountId}'`
+        `UPDATE identity_users SET status='disabled' WHERE id='${(view as OwnerView).scope.userId}'`
       );
       probe.close();
       try {
-        const after = readView(await invokeSettlement(first.host, 'account.current', null));
-        expect(after).not.toBeNull();
-        expect(after?.accountId).toBe((view as AccountView).accountId);
-        expect(after?.ownerUser).toBeNull();
+        const after = await first.host.invoke('owner.current', null);
+        expect(after.ok).toBe(false);
+        const retry = await first.host.invoke('owner.bootstrap', null);
+        expect(retry.ok).toBe(false);
       } finally {
         await first.close();
       }
@@ -294,7 +223,7 @@ describe('trusted account entries derive the shared /me view (phase 5a)', () => 
       const clockMs = Date.now();
       // Fault injection at the binding boundary: after bootstrap, every read
       // touching the owner join fails. The entry must degrade to a typed
-      // redacted settlement — ownerUser: null would be a fabricated view.
+      // redacted settlement — scope: null would be a fabricated view.
       let armed = false;
       const inner = new NodeSqliteBinding(path, new DatabaseSync(path));
       const binding: MobileSqliteBinding = {
@@ -311,10 +240,10 @@ describe('trusted account entries derive the shared /me view (phase 5a)', () => 
       };
       const engine = await freshHost(path, clockMs, binding);
       try {
-        const view = readView(await invokeSettlement(engine.host, 'account.bootstrap', null));
+        const view = readView(await invokeSettlement(engine.host, 'owner.bootstrap', null));
         expect(view).not.toBeNull();
         armed = true;
-        const settlement = await engine.host.invoke('account.current', null);
+        const settlement = await engine.host.invoke('owner.current', null);
         expect(settlement.ok).toBe(false);
         if (!settlement.ok) {
           expect(settlement.failure.code).toBe('trusted_entry_failed');
@@ -337,9 +266,9 @@ describe('trusted account entries derive the shared /me view (phase 5a)', () => 
     await withFile(async (path) => {
       const first = await freshHost(path, Date.now());
       try {
-        const view = readView(await invokeSettlement(first.host, 'account.bootstrap', {}));
+        const view = readView(await invokeSettlement(first.host, 'owner.bootstrap', {}));
         expect(view).not.toBeNull();
-        expect((view as AccountView).ownerUser?.roles).toEqual(['tenant_admin']);
+        expect((view as OwnerView).kind).toBe('local-owner');
       } finally {
         await first.close();
       }

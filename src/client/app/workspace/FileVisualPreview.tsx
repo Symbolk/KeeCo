@@ -23,7 +23,7 @@ export function FileVisualPreview({
 }: {
   name: string;
   mediaType: string;
-  sizeBytes: number;
+  sizeBytes?: number | undefined;
   loadBlob: (signal: AbortSignal) => Promise<Blob>;
   onFailure: (message: string) => void;
 }) {
@@ -40,7 +40,7 @@ export function FileVisualPreview({
       onFailure(interfaceCopy('此文件格式目前无法渲染。'));
       return;
     }
-    if (sizeBytes > max) {
+    if (typeof sizeBytes === 'number' && sizeBytes > max) {
       onFailure(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
       return;
     }

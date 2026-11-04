@@ -1,8 +1,17 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectView, ProjectRepositoryLink } from '@keeco/contracts';
-import { projectAppearanceSchema, projectSessionBatchSchema, type ProjectSessionQuery } from '@keeco/contracts';
-import { projectSessionPages, projectSessionPageSize, type ProjectSessionBatchRow } from './project-session-pages.js';
+import {
+  projectAppearanceSchema,
+  projectSessionBatchSchema,
+  type ProjectSessionQuery
+} from '@keeco/contracts';
+import {
+  projectSessionPages,
+  projectSessionPageSize,
+  type ProjectSessionBatchRow
+} from './project-session-pages.js';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
 // ProjectError comes from its own Node-free module: importing it from
 // projects-pg.js would pull node:crypto and pg into every SQLite-only
@@ -14,7 +23,15 @@ import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from
 
 export type ProjectRepository = Pick<
   PgProjects,
-  'list' | 'get' | 'create' | 'update' | 'sessionProjects' | 'sessions' | 'sessionPages' | 'assign' | 'setRepository'
+  | 'list'
+  | 'get'
+  | 'create'
+  | 'update'
+  | 'sessionProjects'
+  | 'sessions'
+  | 'sessionPages'
+  | 'assign'
+  | 'setRepository'
 >;
 type Row = Record<string, SessionSqlValue>;
 const view = (r: Row): ProjectView => ({
@@ -95,22 +112,64 @@ export class SqliteProjects implements ProjectRepository {
     ]);
     return new SqliteProjects(database);
   }
-  private async account(actor: ProjectActor) {
+  private async ownership(actor: ProjectActor) {
+    const owners = (
+      await this.database.query(
+        `SELECT h.owner_id AS id FROM host_owners h
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE h.tenant_id=? AND h.owner_user_id=?`,
+        [actor.tenantId, actor.userId]
+      )
+    ).rows;
+    if (owners.length === 1) {
+      await migrateLocalOwnerTables(this.database, 'projects', [
+        { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }
+      ]);
+      return {
+        kind: 'local-owner' as const,
+        id: String(owners[0]!.id),
+        column: 'owner_id',
+        aliases: 'SELECT ?',
+        authority: `SELECT h.owner_id AS id FROM host_owners h
+          JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+          JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+          WHERE h.tenant_id=? AND h.owner_user_id=?`
+      };
+    }
+    if ((await this.database.query('SELECT 1 FROM host_owners LIMIT 1')).rows.length)
+      throw new ProjectError('project_denied', '当前主体不可访问项目。');
     const rows = (await this.database.query(owner, [actor.tenantId, actor.userId])).rows;
     if (rows.length !== 1) throw new ProjectError('project_denied', '当前账号不可访问项目。');
-    return String(rows[0]!.id);
+    return {
+      kind: 'account' as const,
+      id: String(rows[0]!.id),
+      column: 'owner_account_id',
+      aliases: claimedOwners,
+      authority: owner
+    };
   }
-  /** Trusted resource owners reuse the same authoritative account resolution. */
-  accountId(actor: ProjectActor): Promise<string> {
-    return this.account(actor);
+  /** Legacy account consumer: never return an owner ID as an account ID. */
+  async accountId(actor: ProjectActor): Promise<string> {
+    const subject = await this.ownership(actor);
+    if (subject.kind !== 'account')
+      throw new ProjectError('project_denied', '此设备使用本机所有者。');
+    return subject.id;
+  }
+  async ownerId(actor: ProjectActor): Promise<string> {
+    const subject = await this.ownership(actor);
+    if (subject.kind !== 'local-owner')
+      throw new ProjectError('project_denied', '本机所有者迁移尚未完成。');
+    return subject.id;
   }
   private async rows(actor: ProjectActor, id?: string) {
-    const account = await this.account(actor);
+    const ownership = await this.ownership(actor);
+    const account = ownership.id;
     return (
       await this.database.query(
         `SELECT p.*,(SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
       WHERE ps.project_id=p.id AND s.lifecycle<>'tombstoned' AND s.owner_type='human' AND s.owner_id=p.owner_user_id) AS session_count
-      FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.owner_account_id IN (${claimedOwners}) ${id ? 'AND p.id=?' : ''} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
+      FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${ownership.column} IN (${ownership.aliases}) ${id ? 'AND p.id=?' : ''} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
         [actor.tenantId, actor.userId, account, ...(id ? [id] : [])]
       )
     ).rows;
@@ -121,10 +180,11 @@ export class SqliteProjects implements ProjectRepository {
     revision: number,
     writable: boolean
   ): Promise<SessionSqlStatement> {
-    const account = await this.account(actor);
+    const ownership = await this.ownership(actor);
+    const account = ownership.id;
     return {
       sql: `SELECT p.id FROM projects p WHERE p.id=? AND p.tenant_id=? AND p.owner_user_id=? AND p.revision=?
-        AND p.owner_account_id IN (${claimedOwners}) AND ? IN (${owner})
+        AND p.${ownership.column} IN (${ownership.aliases}) AND ? IN (${ownership.authority})
         ${writable ? "AND p.lifecycle='active'" : ''}`,
       params: [
         id,
@@ -162,7 +222,8 @@ export class SqliteProjects implements ProjectRepository {
     return this.database.coordinate(
       `project-create:${actor.tenantId}:${actor.userId}`,
       async () => {
-        const account = await this.account(actor);
+        const ownership = await this.ownership(actor);
+        const account = ownership.id;
         const digest = requireDefaultSessionsHash().sha256Hex(
           JSON.stringify([
             input.name,
@@ -215,12 +276,12 @@ export class SqliteProjects implements ProjectRepository {
         await publication?.validate();
         await this.database.transaction([
           {
-            sql: `SELECT id FROM (${owner}) WHERE id=?`,
+            sql: `SELECT id FROM (${ownership.authority}) WHERE id=?`,
             params: [actor.tenantId, actor.userId, account],
             expectRows: 1
           },
           {
-            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)',
+            sql: `INSERT INTO projects(id,tenant_id,${ownership.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
             params: [
               id,
               actor.tenantId,
@@ -420,11 +481,12 @@ export class SqliteProjects implements ProjectRepository {
   }
   async sessionProjects(actor: ProjectActor, ids: readonly string[]) {
     if (!ids.length) return {};
-    const account = await this.account(actor);
+    const ownership = await this.ownership(actor);
+    const account = ownership.id;
     const rows = (
       await this.database.query(
         `SELECT ps.session_id,ps.project_id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
-      WHERE p.tenant_id=? AND p.owner_user_id=? AND p.owner_account_id IN (${claimedOwners}) AND ps.session_id IN (${ids.map(() => '?').join(',')})`,
+      WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${ownership.column} IN (${ownership.aliases}) AND ps.session_id IN (${ids.map(() => '?').join(',')})`,
         [actor.tenantId, actor.userId, account, ...ids]
       )
     ).rows;
@@ -432,14 +494,17 @@ export class SqliteProjects implements ProjectRepository {
   }
   async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {
     const request = projectSessionBatchSchema.parse({ queries });
-    const account = await this.account(actor);
-    const rows = (await this.database.query(`
+    const ownership = await this.ownership(actor);
+    const account = ownership.id;
+    const rows = (
+      await this.database.query(
+        `
       WITH requested AS (
         SELECT CAST(j.key AS INTEGER) AS group_index,j.value AS request,e.value AS project_id
         FROM json_each(?) j JOIN json_each(j.value,'$.projectIds') e
       ), owned AS (
         SELECT r.* FROM requested r JOIN projects p ON p.id=r.project_id
-        WHERE p.tenant_id=? AND p.owner_user_id=? AND p.owner_account_id IN (${claimedOwners})
+        WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${ownership.column} IN (${ownership.aliases})
       ), allowed AS (
         SELECT r.group_index FROM requested r LEFT JOIN owned o ON o.group_index=r.group_index AND o.project_id=r.project_id
         GROUP BY r.group_index HAVING COUNT(r.project_id)=COUNT(o.project_id)
@@ -458,9 +523,22 @@ export class SqliteProjects implements ProjectRepository {
         FROM (SELECT DISTINCT group_index FROM requested) q LEFT JOIN allowed a ON a.group_index=q.group_index
         LEFT JOIN ranked r ON r.group_index=q.group_index AND r.position<=?
         ORDER BY q.group_index,r.position`,
-      [JSON.stringify(request.queries.map(query => ({ ...query, ...(query.before ? { beforeMillis: Date.parse(query.before.updatedAt) } : {}) }))),
-        actor.tenantId, actor.userId, account, actor.tenantId, actor.userId, projectSessionPageSize + 1]
-    )).rows;
+        [
+          JSON.stringify(
+            request.queries.map((query) => ({
+              ...query,
+              ...(query.before ? { beforeMillis: Date.parse(query.before.updatedAt) } : {})
+            }))
+          ),
+          actor.tenantId,
+          actor.userId,
+          account,
+          actor.tenantId,
+          actor.userId,
+          projectSessionPageSize + 1
+        ]
+      )
+    ).rows;
     return projectSessionPages(rows as unknown as ProjectSessionBatchRow[], request.queries.length);
   }
   async sessions(actor: ProjectActor, id: string) {
@@ -524,7 +602,7 @@ export class SqliteProjects implements ProjectRepository {
     projectId: string | null,
     expectedRevision: number
   ) {
-    await this.account(actor);
+    await this.ownership(actor);
     if (projectId && (await this.get(actor, projectId)).lifecycle !== 'active')
       throw new ProjectError('project_denied', '项目不可用，请先恢复项目。');
     // The session lock is shared with input admission. SQL guards are repeated

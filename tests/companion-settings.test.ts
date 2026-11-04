@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -31,14 +32,11 @@ async function fixture() {
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   let database = await SqliteDatabase.open(join(directory, 'test.sqlite'));
   cleanups.push(() => database.close());
-  // Identity-owned fixture, not a production bootstrap or a second account authority.
-  await database.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  const accountId = newEntityId(),
-    other = newEntityId();
-  await database.query('INSERT INTO identity_accounts(id) VALUES(?),(?)', [accountId, other]);
+  const { ownerId } = await ensureTestLocalOwner(database);
+  const other = newEntityId();
   const store = await PersistentCompanionSettings.sqlite(database);
   return {
-    accountId,
+    ownerId,
     other,
     store,
     database: () => database,
@@ -66,9 +64,9 @@ function runtime(): CompanionRuntimePorts {
   };
 }
 
-it('persists account configuration across restart; never allocates identity on read', async () => {
+it('persists local owner configuration across restart; never allocates identity on read', async () => {
   const f = await fixture();
-  const original = await f.store.read(f.accountId);
+  const original = await f.store.read(f.ownerId);
   expect(original).toMatchObject({
     revision: 0,
     updatedAt: null,
@@ -79,17 +77,19 @@ it('persists account configuration across restart; never allocates identity on r
   settings.continuous = true;
   settings.model = { mode: 'fixed', modelId: 'personal/model-a' };
   settings.observation.pollIntervalSeconds = 3600;
-  const saved = await f.store.save(f.accountId, { expectedRevision: 0, settings });
-  expect(saved).toMatchObject({ accountId: f.accountId, revision: 1, settings });
+  const saved = await f.store.save(f.ownerId, { expectedRevision: 0, settings });
+  expect(saved).toMatchObject({ ownerId: f.ownerId, revision: 1, settings });
   expect((await f.store.read(f.other)).revision).toBe(0);
-  expect(await (await f.reopen()).read(f.accountId)).toEqual(saved);
+  await expect(f.store.save(f.other, { expectedRevision: 0, settings })).rejects.toThrow();
+  expect((await f.database().query('SELECT id FROM identity_accounts')).rows).toEqual([]);
+  expect(await (await f.reopen()).read(f.ownerId)).toEqual(saved);
 });
 it('keeps execution authorization across notification edits and fences a changed or restored execution policy', async () => {
   const f = await fixture();
   const settings = defaultCompanionSettings();
   settings.enabled = true;
-  const first = await f.store.save(f.accountId, { expectedRevision: 0, settings });
-  const notification = await f.store.save(f.accountId, {
+  const first = await f.store.save(f.ownerId, { expectedRevision: 0, settings });
+  const notification = await f.store.save(f.ownerId, {
     expectedRevision: first.revision,
     settings: {
       ...settings,
@@ -101,46 +101,46 @@ it('keeps execution authorization across notification edits and fences a changed
   });
   expect(notification.revision).toBe(first.revision + 1);
   expect(notification.executionRevision).toBe(first.executionRevision);
-  const paused = await f.store.save(f.accountId, {
+  const paused = await f.store.save(f.ownerId, {
     expectedRevision: notification.revision,
     settings: { ...notification.settings, enabled: false }
   });
   expect(paused.executionRevision).toBe(first.executionRevision! + 1);
-  const restored = await f.store.save(f.accountId, { expectedRevision: paused.revision, settings });
+  const restored = await f.store.save(f.ownerId, { expectedRevision: paused.revision, settings });
   expect(restored.executionRevision).toBe(first.executionRevision! + 2);
-  expect(await (await f.reopen()).read(f.accountId)).toEqual(restored);
+  expect(await (await f.reopen()).read(f.ownerId)).toEqual(restored);
 });
 
 it('accepts only one concurrent initial write and refuses stale overwrites', async () => {
   const f = await fixture();
   const settings = defaultCompanionSettings();
   const outcomes = await Promise.allSettled([
-    f.store.save(f.accountId, { expectedRevision: 0, settings }),
-    f.store.save(f.accountId, {
+    f.store.save(f.ownerId, { expectedRevision: 0, settings }),
+    f.store.save(f.ownerId, {
       expectedRevision: 0,
       settings: { ...settings, model: { mode: 'fixed', modelId: 'second' } }
     })
   ]);
   expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
   expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1);
-  const before = await f.store.read(f.accountId);
-  await expect(f.store.save(f.accountId, { expectedRevision: 0, settings })).rejects.toMatchObject({
+  const before = await f.store.read(f.ownerId);
+  await expect(f.store.save(f.ownerId, { expectedRevision: 0, settings })).rejects.toMatchObject({
     code: 'companion_settings_conflict'
   });
-  expect(await f.store.read(f.accountId)).toEqual(before);
+  expect(await f.store.read(f.ownerId)).toEqual(before);
 });
 
 it('does not replace corrupt persisted settings with defaults or overwrite the evidence', async () => {
   const f = await fixture();
-  await f.store.save(f.accountId, { expectedRevision: 0, settings: defaultCompanionSettings() });
+  await f.store.save(f.ownerId, { expectedRevision: 0, settings: defaultCompanionSettings() });
   await f
     .database()
-    .query('UPDATE companion_settings SET settings=? WHERE account_id=?', ['{broken', f.accountId]);
-  await expect(f.store.read(f.accountId)).rejects.toMatchObject({
+    .query('UPDATE companion_settings SET settings=? WHERE owner_id=?', ['{broken', f.ownerId]);
+  await expect(f.store.read(f.ownerId)).rejects.toMatchObject({
     code: 'companion_settings_corrupt'
   });
   await expect(
-    f.store.save(f.accountId, { expectedRevision: 1, settings: defaultCompanionSettings() })
+    f.store.save(f.ownerId, { expectedRevision: 1, settings: defaultCompanionSettings() })
   ).rejects.toMatchObject({ code: 'companion_settings_corrupt' });
   expect(
     (await f.database().query('SELECT settings FROM companion_settings')).rows[0]?.settings
@@ -149,12 +149,12 @@ it('does not replace corrupt persisted settings with defaults or overwrite the e
 
 it('authenticates the API, rejects owner injection, and never reports activation without consumers', async () => {
   const f = await fixture();
-  let account: string | undefined = f.accountId;
+  let account: string | undefined = f.ownerId;
   const app = Fastify();
   cleanups.push(() => app.close());
   registerCompanionSettingsRoutes(app, {
     service: new CompanionSettingsService(f.store, null),
-    accountId: () => account
+    subjectId: () => account
   });
   const path = '/api/v1/personal-companion/settings';
   const post = (body: object) => app.inject({ method: 'POST', url: path, payload: body });
@@ -165,11 +165,11 @@ it('authenticates the API, rejects owner injection, and never reports activation
     state: 'unavailable',
     reason: 'companion_runtime_not_connected'
   });
-  expect((await post({ ...body, accountId: f.other })).statusCode).toBe(400);
+  expect((await post({ ...body, ownerId: f.other })).statusCode).toBe(400);
   expect((await post({ ...body, settings: { ...body.settings, enabled: true } })).statusCode).toBe(
     503
   );
-  expect((await f.store.read(f.accountId)).revision).toBe(0);
+  expect((await f.store.read(f.ownerId)).revision).toBe(0);
   expect((await post(body)).json().record.revision).toBe(1);
   expect((await post(body)).statusCode).toBe(409);
   account = f.other;
@@ -214,24 +214,24 @@ it('rechecks model and source access on preparation and permits pause after revo
   settings.enabled = true;
   settings.model = { mode: 'fixed', modelId: 'chosen-model' };
   settings.information = [{ kind: 'memory', resourceId: newEntityId(), grantId: newEntityId() }];
-  await service.save(f.accountId, { expectedRevision: 0, settings });
-  expect(await service.prepare(f.accountId, 1)).toMatchObject({
+  await service.save(f.ownerId, { expectedRevision: 0, settings });
+  expect(await service.prepare(f.ownerId, 1)).toMatchObject({
     modelId: 'chosen-model',
     settingsRevision: 1,
     information: settings.information
   });
   vi.mocked(ports.information).mockResolvedValue(false);
-  await expect(service.prepare(f.accountId, 1)).rejects.toMatchObject({
+  await expect(service.prepare(f.ownerId, 1)).rejects.toMatchObject({
     code: 'companion_information_denied'
   });
   vi.mocked(ports.available).mockResolvedValue(false);
-  const paused = await service.save(f.accountId, {
+  const paused = await service.save(f.ownerId, {
     expectedRevision: 1,
     settings: { ...settings, enabled: false }
   });
   expect(paused.record.settings.enabled).toBe(false);
   vi.clearAllMocks();
-  expect(await service.prepare(f.accountId, 2)).toBeNull();
+  expect(await service.prepare(f.ownerId, 2)).toBeNull();
   expect(ports.available).not.toHaveBeenCalled();
   expect(ports.model).not.toHaveBeenCalled();
 });
@@ -241,15 +241,15 @@ it('refuses a concurrent pause while checking an execution policy', async () => 
     ports = runtime();
   const service = new CompanionSettingsService(f.store, ports);
   const settings = { ...defaultCompanionSettings(), enabled: true };
-  await service.save(f.accountId, { expectedRevision: 0, settings });
+  await service.save(f.ownerId, { expectedRevision: 0, settings });
   vi.mocked(ports.model).mockImplementationOnce(async () => {
-    await service.save(f.accountId, {
+    await service.save(f.ownerId, {
       expectedRevision: 1,
       settings: { ...settings, enabled: false }
     });
     return 'available-model';
   });
-  await expect(service.prepare(f.accountId, 1)).rejects.toMatchObject({
+  await expect(service.prepare(f.ownerId, 1)).rejects.toMatchObject({
     code: 'companion_settings_conflict'
   });
 });
@@ -260,32 +260,32 @@ it('fails closed for unavailable models, unsupported notification channels and s
   const service = new CompanionSettingsService(f.store, ports);
   const settings = { ...defaultCompanionSettings(), enabled: true };
   vi.mocked(ports.model).mockResolvedValue(null);
-  await expect(service.save(f.accountId, { expectedRevision: 0, settings })).rejects.toMatchObject({
+  await expect(service.save(f.ownerId, { expectedRevision: 0, settings })).rejects.toMatchObject({
     code: 'companion_model_unavailable'
   });
   vi.mocked(ports.model).mockResolvedValue('different-model');
   await expect(
-    service.save(f.accountId, {
+    service.save(f.ownerId, {
       expectedRevision: 0,
       settings: { ...settings, model: { mode: 'fixed', modelId: 'requested' } }
     })
   ).rejects.toMatchObject({ code: 'companion_model_unavailable' });
   settings.notifications.channels = ['system'];
   vi.mocked(ports.notifications).mockResolvedValue(['in-app']);
-  await expect(service.save(f.accountId, { expectedRevision: 0, settings })).rejects.toMatchObject({
+  await expect(service.save(f.ownerId, { expectedRevision: 0, settings })).rejects.toMatchObject({
     code: 'companion_notification_unavailable'
   });
   settings.notifications.channels = [];
   settings.observation.mode = 'changes';
-  await expect(service.save(f.accountId, { expectedRevision: 0, settings })).rejects.toMatchObject({
+  await expect(service.save(f.ownerId, { expectedRevision: 0, settings })).rejects.toMatchObject({
     code: 'companion_information_required'
   });
   settings.information = [{ kind: 'calendar', resourceId: newEntityId(), grantId: null }];
   vi.mocked(ports.observation).mockResolvedValue(false);
-  await expect(service.save(f.accountId, { expectedRevision: 0, settings })).rejects.toMatchObject({
+  await expect(service.save(f.ownerId, { expectedRevision: 0, settings })).rejects.toMatchObject({
     code: 'companion_observation_unavailable'
   });
-  expect((await f.store.read(f.accountId)).revision).toBe(0);
+  expect((await f.store.read(f.ownerId)).revision).toBe(0);
 });
 
 it('binds a Skill version for each preparation and rejects a fixed-version substitution', async () => {
@@ -295,16 +295,16 @@ it('binds a Skill version for each preparation and rejects a fixed-version subst
   const settings = { ...defaultCompanionSettings(), enabled: true };
   const installationId = newEntityId();
   settings.home = { enabled: true, skill: { strategy: 'follow-installed', installationId } };
-  await service.save(f.accountId, { expectedRevision: 0, settings });
-  expect((await service.prepare(f.accountId, 1))?.homeSkill?.version).toBe('1.2.0');
+  await service.save(f.ownerId, { expectedRevision: 0, settings });
+  expect((await service.prepare(f.ownerId, 1))?.homeSkill?.version).toBe('1.2.0');
   vi.mocked(ports.skill).mockResolvedValue({ installationId, version: '1.3.0' });
-  expect((await service.prepare(f.accountId, 1))?.homeSkill?.version).toBe('1.3.0');
+  expect((await service.prepare(f.ownerId, 1))?.homeSkill?.version).toBe('1.3.0');
   settings.home.skill = { strategy: 'fixed', installationId, version: '1.2.0' };
-  await expect(service.save(f.accountId, { expectedRevision: 1, settings })).rejects.toMatchObject({
+  await expect(service.save(f.ownerId, { expectedRevision: 1, settings })).rejects.toMatchObject({
     code: 'companion_skill_unavailable'
   });
   vi.mocked(ports.skill).mockResolvedValue(null);
-  await expect(service.prepare(f.accountId, 1)).rejects.toMatchObject({
+  await expect(service.prepare(f.ownerId, 1)).rejects.toMatchObject({
     code: 'companion_skill_unavailable'
   });
 });
@@ -320,8 +320,8 @@ it('consumes detection cadence and notification time zone without creating polli
     channels: ['in-app'],
     quietHours: { start: '22:00', end: '07:00', timeZone: 'Asia/Shanghai' }
   };
-  await service.save(f.accountId, { expectedRevision: 0, settings });
-  const policy = (await service.prepare(f.accountId, 1))!;
+  await service.save(f.ownerId, { expectedRevision: 0, settings });
+  const policy = (await service.prepare(f.ownerId, 1))!;
   expect(companionBackfillDue(policy, 0, 299999)).toBe(false);
   expect(companionBackfillDue(policy, 0, 300000)).toBe(true);
   expect(companionBackfillDue(policy, 500000, 0)).toBe(false);
@@ -347,17 +347,17 @@ it('can pause reminders with an unavailable model without changing the execution
   const settings = defaultCompanionSettings();
   settings.enabled = true;
   settings.notifications.channels = ['in-app', 'system'];
-  await f.store.save(f.accountId, { expectedRevision: 0, settings });
+  await f.store.save(f.ownerId, { expectedRevision: 0, settings });
   const service = new CompanionSettingsService(f.store, null);
   settings.notifications.paused = true;
-  const paused = await service.save(f.accountId, { expectedRevision: 1, settings });
+  const paused = await service.save(f.ownerId, { expectedRevision: 1, settings });
   expect(paused.record.executionRevision).toBe(1);
   for (const channel of ['in-app', 'system'] as const)
     expect(companionNotificationAllowed(settings, channel, new Date())).toBe(false);
   const reopened = await f.reopen();
-  expect((await reopened.read(f.accountId)).settings.notifications.paused).toBe(true);
+  expect((await reopened.read(f.ownerId)).settings.notifications.paused).toBe(true);
   await expect(
-    new CompanionSettingsService(reopened, null).save(f.accountId, {
+    new CompanionSettingsService(reopened, null).save(f.ownerId, {
       expectedRevision: 2,
       settings: { ...settings, continuous: true }
     })

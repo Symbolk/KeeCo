@@ -67,6 +67,11 @@ export function isKnownRoleCode(code: string): boolean {
  * touched `permissions`). Names are the legacy display names.
  */
 export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
+  {
+    id: '01a1914b-b7b6-742e-8efe-adf60048a6f9',
+    code: 'app-store.manage',
+    name: 'Manage enterprise App Store catalog and installations'
+  },
   { code: 'tenant.manage', name: 'Manage workspaces' },
   { code: 'license.manage', name: 'Manage workspace licenses' },
   { code: 'workspace.access', name: 'Access workspace console' },
@@ -172,6 +177,7 @@ const L1_TEAM_OWNER = ['team.manage', 'usage.view_all'] as const;
  * infra codes stay tenant-side until the sandbox/agent admin surfaces land.)
  */
 const A0_TENANT_ADMINISTRATION = [
+  'app-store.manage',
   'capability.policy.manage',
   'user.create',
   'user.suspend',
@@ -283,7 +289,7 @@ export type PermissionDomain = 'collaboration' | 'administration' | 'resource' |
  * surfaces have not landed; the judgment authority is unchanged.
  */
 const INFRASTRUCTURE_PREFIXES = ['sandbox.', 'agent.runtime.', 'platform.'] as const;
-const RESOURCE_PREFIXES = ['plugin.', 'mcp.'] as const;
+const RESOURCE_PREFIXES = ['plugin.', 'mcp.', 'app-store.'] as const;
 
 /** Domain classification of a catalog code. Unknown codes classify as collaboration. */
 export function permissionDomain(code: string): PermissionDomain {
@@ -406,7 +412,10 @@ export interface IdentityAuditEntry {
  * outside the mutation's transaction is not an atomicity-preserving audit.
  */
 export interface IdentityAuditWriter {
-  record(entry: IdentityAuditEntry, tx: DirectoryTx): Promise<void>;
+  record(
+    entry: IdentityAuditEntry,
+    tx: DirectoryTx
+  ): Promise<void | import('./governance-evidence.js').IdentityGovernanceReceipt>;
 }
 
 export type TenantStatusView = 'active' | 'suspended' | null;
@@ -440,6 +449,13 @@ export interface RoleDirectoryStore {
   getPermissionByCode(code: string): Promise<PermissionDirectoryEntry | null>;
   /** Effective access anchored at `tenantId` ('' = the platform anchor). */
   effectiveAccess(tenantId: string, userId: string, tx?: DirectoryTx): Promise<EffectiveAccess>;
+  /** Exact original binding receipts and role/permission rows, never a new grant.
+   * Absent legacy adapters cannot supply complete governance provenance. */
+  governanceAuthority?(
+    tenantId: string,
+    userId: string,
+    tx?: DirectoryTx
+  ): Promise<import('./governance-evidence.js').IdentityGovernanceAuthority>;
   /**
    * Effective permission codes only — a single consistent read (one SQL
    * statement on PG) for the authorize() decision path.

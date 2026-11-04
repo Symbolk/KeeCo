@@ -1,3 +1,4 @@
+/* global document, requestAnimationFrame */
 // Current-workspace desktop UI with disposable SQLite, attachments, cookie and keychain.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

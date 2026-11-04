@@ -135,6 +135,7 @@ export async function purgePersonalBusinessData(
       accountId
     ]
   );
+  await client.query("SELECT set_config('keeco.purge_receipt', $1, true)", [deletion.id]);
   const predicate = (table: string, alias: string, path: string[] = []): string => {
     if (table === 'mcp_intents') return `${alias}.facts->'scope'->>0 = $1`;
     if (table === 'usage_outbox') return `${alias}.event->>'tenantId' = $1`;

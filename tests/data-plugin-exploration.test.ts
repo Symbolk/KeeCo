@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 // Pure data tools on actual isolated SQLite and filesystem resources; no model substitute.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -10,6 +11,8 @@ import {
   textDigest,
   exploreData,
   dataTextChunks,
+  readDataRepresentations,
+  DataSemanticIndex,
   mutateDataGraph,
   type DataInvocation,
   type VersionRef
@@ -18,7 +21,7 @@ import { queryDataSql, dataSqlTableName } from '../packages/plugins/dist/builtin
 
 let root: string, db: SqliteDatabase, store: UnifiedDataStore, allowed: boolean;
 const inv: DataInvocation = {
-  accountId: newEntityId(),
+  subjectId: newEntityId(),
   operationId: newEntityId(),
   installationId: newEntityId(),
   releaseDigest: 'sha256:' + 'a'.repeat(64),
@@ -27,6 +30,7 @@ const inv: DataInvocation = {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-exploration-'));
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  await ensureTestLocalOwner(db);
   allowed = true;
   store = await UnifiedDataStore.open(
     db,
@@ -59,6 +63,107 @@ async function add(text: string, kind: 'document' | 'table' | 'graph', name = '�
   };
   return { ...(await store.store(inv, source, kind, null, name)), entityId };
 }
+it.each([
+  'representation',
+  'sources',
+  'read',
+  'table',
+  'search',
+  'sql',
+  'graph.replace',
+  'graph.forget',
+  'index.status',
+  'index.remove'
+] as const)(
+  'consumes live %s sources in the original authority interval and writes after it closes',
+  async (operation) => {
+    const document = await add('Alpha knows Beta', 'document');
+    const table = await add('name,amount\nAlpha,0.10\nBeta,0.20', 'table');
+    const index = await DataSemanticIndex.open(db);
+    const graph =
+      operation === 'graph.forget'
+        ? await mutateDataGraph(store, inv, 'data.graph.replace', {
+            generationId: document.generationId,
+            truncated: false,
+            triples: [
+              {
+                subject: 'Alpha',
+                relation: 'knows',
+                object: 'Beta',
+                quote: 'Alpha knows Beta',
+                offset: 0
+              }
+            ]
+          })
+        : null;
+    let active = 0,
+      intervals = 0;
+    store.authority.withRead = async (_inv, task) => {
+      active++;
+      intervals++;
+      try {
+        return await task();
+      } finally {
+        active--;
+      }
+    };
+    const read = store.resources.read.bind(store.resources);
+    store.resources.read = async (...args) => {
+      if (!active) throw new Error('original_live_read_scope_missing');
+      return read(...args);
+    };
+    const transaction = db.transaction.bind(db);
+    const writes = vi.spyOn(db, 'transaction').mockImplementation((statements) => {
+      if (statements.some((statement) => /\b(?:INSERT|UPDATE|DELETE)\b/i.test(statement.sql)))
+        expect(active).toBe(0);
+      return transaction(statements);
+    });
+    try {
+      if (operation === 'representation')
+        await readDataRepresentations(store, inv, [document.generationId]);
+      else if (operation === 'sources') await exploreData(store, inv, 'data.sources', {});
+      else if (operation === 'read')
+        await exploreData(store, inv, 'data.read', { generationId: document.generationId });
+      else if (operation === 'table')
+        await exploreData(store, inv, 'data.table.rows', { generationId: table.generationId });
+      else if (operation === 'search')
+        await exploreData(store, inv, 'data.search', {
+          generationIds: [document.generationId],
+          query: 'Alpha'
+        });
+      else if (operation === 'sql')
+        await queryDataSql(store, inv, {
+          generationIds: [table.generationId],
+          sql: `SELECT * FROM "${dataSqlTableName(table.generationId)}"`
+        });
+      else if (operation === 'graph.replace')
+        await mutateDataGraph(store, inv, 'data.graph.replace', {
+          generationId: document.generationId,
+          truncated: false,
+          triples: []
+        });
+      else if (operation === 'graph.forget')
+        await mutateDataGraph(store, inv, 'data.graph.forget', {
+          generationId: (graph as { generationId: string }).generationId
+        });
+      else
+        await index.call(
+          store,
+          {},
+          inv,
+          operation === 'index.status' ? 'data.index.status' : 'data.index.remove',
+          {
+            generationId: document.generationId,
+            ...(operation === 'index.remove' ? { profile: 'original-index-profile' } : {})
+          }
+        );
+      expect(active).toBe(0);
+      expect(intervals).toBeGreaterThan(0);
+    } finally {
+      writes.mockRestore();
+    }
+  }
+);
 it('finds late evidence and reads exact pages without a model configuration', async () => {
   const text = '其他资料。'.repeat(4000) + '验收必须由林工签字。' + '附件内容。'.repeat(1000);
   const file = await add(text, 'document', '验收规则.txt');
@@ -125,7 +230,7 @@ it('reads only the requested stored rows without loading text and still checks c
       false
     );
     await expect(
-      exploreData(store, { ...inv, accountId: newEntityId() }, 'data.table.rows', {
+      exploreData(store, { ...inv, subjectId: newEntityId() }, 'data.table.rows', {
         generationId: table.generationId
       })
     ).rejects.toThrow('data_source_unavailable');
@@ -188,7 +293,7 @@ it('preserves parallel source edges, filters every hop and avoids cycles', async
 it('refuses changed sources, revoked authority, another account and cancellation', async () => {
   const file = await add('原文', 'document');
   await expect(
-    exploreData(store, { ...inv, accountId: newEntityId() }, 'data.read', {
+    exploreData(store, { ...inv, subjectId: newEntityId() }, 'data.read', {
       generationId: file.generationId
     })
   ).rejects.toThrow('data_source_unavailable');
@@ -277,7 +382,7 @@ it('replaces and retracts one source’s extracted relationships while retaining
     })
   ).toMatchObject({ paths: [{ nodes: ['甲公司', '乙项目'] }] });
   await expect(
-    store.forgetSource({ ...inv, accountId: newEntityId() }, second.generationId)
+    store.forgetSource({ ...inv, subjectId: newEntityId() }, second.generationId)
   ).rejects.toThrow('data_source_unavailable');
   expect(await store.forgetSource(inv, second.generationId)).toMatchObject({
     removedGenerations: [second.generationId, b.generationId],

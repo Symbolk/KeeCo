@@ -1,3 +1,8 @@
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { SqliteAccountIdentityStore } from '@keeco/identity';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -29,16 +34,16 @@ it('the real local composition exposes pre-dispatch authorization in session ite
         },
         logging: { level: 'silent' }
       }),
-      { admissionRuns: true }
+      { admissionRuns: true, hostKey: isolatedHostKey() }
     );
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-approval'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_approval_projection=${boot.login.token}`
+      cookie: `isolated_approval_projection=${boot.token}`
     };
     const identity = await host.app.inject({ url: '/api/v1/me', headers });
     expect(identity.statusCode, identity.body).toBe(200);
@@ -57,7 +62,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
           enabled: false
         }),
         expect.objectContaining({
-          id: 'files.read',
+          id: 'session.resource.read',
           configured: false,
           defaultAllowed: false,
           enabled: false
@@ -65,18 +70,23 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       ])
     );
 
+    expect(
+      capabilityResponse
+        .json()
+        .capabilities.some((entry: { id: string }) => entry.id === 'files.read')
+    ).toBe(false);
     const db = host.runtime.context.sqliteDatabase;
-    const fileCapability = capabilityResponse
+    const resourceCapability = capabilityResponse
       .json()
-      .capabilities.find((entry: { id: string }) => entry.id === 'files.read');
+      .capabilities.find((entry: { id: string }) => entry.id === 'session.resource.read');
     const setMode = (mode: string, revision: number) =>
       host!.app.inject({
         method: 'POST',
         url: '/api/v1/account/capability-settings/mode',
         headers,
         payload: {
-          capability: fileCapability.id,
-          definitionDigest: fileCapability.definitionDigest,
+          capability: resourceCapability.id,
+          definitionDigest: resourceCapability.definitionDigest,
           mode,
           revision
         }
@@ -93,7 +103,9 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       headers
     });
     expect(
-      updated.json().capabilities.find((entry: { id: string }) => entry.id === 'files.read')
+      updated
+        .json()
+        .capabilities.find((entry: { id: string }) => entry.id === 'session.resource.read')
     ).toMatchObject({
       configured: true,
       mode: 'unset',
@@ -104,7 +116,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     expect(
       (
         await db.query(
-          "SELECT mode,revision FROM account_capability_setting_events WHERE capability='files.read' ORDER BY revision"
+          "SELECT mode,revision FROM account_capability_setting_events WHERE capability='session.resource.read' ORDER BY revision"
         )
       ).rows
     ).toEqual([
@@ -118,29 +130,29 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       callId = 'approval-test-call';
     await sessions.createSession({
       sessionId,
-      tenantId: me.tenantId,
+      tenantId: me.scope.tenantId,
       workspaceId: 'default',
       ownerType: 'human',
-      ownerId: me.id,
+      ownerId: me.scope.userId,
       title: 'Temporary approval',
       now: new Date()
     });
     await host.runs!.store.submitRun({
       runId,
       taskId: newEntityId(),
-      tenantId: me.tenantId,
+      tenantId: me.scope.tenantId,
       workspaceId: 'default',
       authority: 'isolated-test',
       idempotencyKey: runId,
       idempotencyDigest: runId,
-      prompt: 'Read selected file',
+      prompt: 'Read selected session resource',
       tools: [],
       budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
       binding: null,
       principal: {
-        tenantId: me.tenantId,
+        tenantId: me.scope.tenantId,
         workspaceId: 'default',
-        subject: { kind: 'user', id: me.id },
+        subject: { kind: 'user', id: me.scope.userId },
         source: 'http-session',
         delegatedBy: null
       },
@@ -151,21 +163,21 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       "UPDATE agent_runs SET status='running', execution_kind='harness', run_role='root' WHERE id=?",
       [runId]
     );
-    await sessions.setMainRun({ tenantId: me.tenantId }, sessionId, runId);
+    await sessions.setMainRun({ tenantId: me.scope.tenantId }, sessionId, runId);
     await new SqliteRunToolApprovalPort(db).recordPendingApproval({
       runId,
       runtimeSessionId: sessionId,
       callId,
-      toolName: 'files.read',
+      toolName: 'session.resource.read',
       argumentsDigest: 'a'.repeat(64),
-      argumentsJson: '{"id":"selected-file"}',
+      argumentsJson: '{"resourceId":"selected-resource","versionRef":"v1"}',
       reason: 'delegation-required',
       writerFence: 'isolated-projection',
       expiresAt: new Date(Date.now() + 60000)
     });
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, host.runs!.store),
-      () => [fileCapability]
+      () => [resourceCapability]
     );
     const policy = createRunToolApprovalPolicy(
       host.runs!.store,
@@ -174,10 +186,10 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     );
     const input = {
       runId,
-      tenantId: me.tenantId,
-      capabilityId: 'files.read',
-      toolName: 'files.read',
-      arguments: { id: 'selected-file' },
+      tenantId: me.scope.tenantId,
+      capabilityId: 'session.resource.read',
+      toolName: 'session.resource.read',
+      arguments: { resourceId: 'selected-resource', versionRef: 'v1' },
       sideEffect: 'none' as const,
       signal: new AbortController().signal
     };
@@ -189,7 +201,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       JSON.stringify({
         mode: 'full_access',
         revision: 1,
-        updatedBy: me.id,
+        updatedBy: me.scope.userId,
         updatedAt: new Date().toISOString()
       }),
       runId
@@ -202,7 +214,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       JSON.stringify({
         mode: 'on_demand',
         revision: 2,
-        updatedBy: me.id,
+        updatedBy: me.scope.userId,
         updatedAt: new Date().toISOString()
       }),
       runId
@@ -212,7 +224,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       approvalReason: 'delegation-required'
     });
     const liveRun = (await host.runs!.store.getRun(runId))!;
-    const offer = (await permissions.offer(liveRun, 'files.read', input.arguments))!;
+    const offer = (await permissions.offer(liveRun, 'session.resource.read', input.arguments))!;
     expect(offer.canRemember).toBe(true);
     await expect(
       permissions.remember(
@@ -253,7 +265,9 @@ it('the real local composition exposes pre-dispatch authorization in session ite
         false
       )
     ).rejects.toThrow();
-    expect(await policy({ ...input, arguments: { id: 'another-file' } })).toMatchObject({
+    expect(
+      await policy({ ...input, arguments: { resourceId: 'another-resource', versionRef: 'v1' } })
+    ).toMatchObject({
       kind: 'allow'
     });
     // Mode revision invalidates task consent; the next call must ask again.
@@ -261,7 +275,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       JSON.stringify({
         mode: 'always_ask',
         revision: 3,
-        updatedBy: me.id,
+        updatedBy: me.scope.userId,
         updatedAt: new Date().toISOString()
       }),
       runId
@@ -281,7 +295,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       expect.arrayContaining([
         expect.objectContaining({
           payload: expect.objectContaining({
-            tool: 'files.read',
+            tool: 'session.resource.read',
             approval: expect.objectContaining({
               callId,
               status: 'pending',
@@ -297,7 +311,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       runId,
       runtimeSessionId: sessionId,
       callId: 'long-permission',
-      toolName: 'files.read',
+      toolName: 'session.resource.read',
       argumentsDigest: 'b'.repeat(64),
       argumentsJson: '{}',
       reason: 'delegation',
@@ -305,7 +319,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       expiresAt: new Date(Date.now() + 60000)
     });
     const current = (await host.runs!.store.getRun(runId))!;
-    const longOffer = (await permissions.offer(current, 'files.read', {}))!;
+    const longOffer = (await permissions.offer(current, 'session.resource.read', {}))!;
     await db.query(
       "CREATE TRIGGER reject_permission_event BEFORE INSERT ON account_capability_setting_events BEGIN SELECT RAISE(ABORT,'isolated event failure'); END"
     );
@@ -321,7 +335,9 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     expect(
       (await port.listApprovals(runId)).find((row) => row.callId === 'long-permission')?.status
     ).toBe('pending');
-    expect((await permissions.contexts(me.id, 'files.read')).mode).toBe('unset');
+    expect((await permissions.contexts(me.scope.userId, 'session.resource.read')).mode).toBe(
+      'unset'
+    );
     await db.query('DROP TRIGGER reject_permission_event');
     const saved = await permissions.remember(
       current,
@@ -341,12 +357,12 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     ).toEqual(saved);
     const reopened = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, host.runs!.store),
-      () => [fileCapability]
+      () => [resourceCapability]
     );
     expect(
       await reopened.allows(
-        me.id,
-        (await reopened.offer(current, 'files.read', {}))!,
+        me.scope.userId,
+        (await reopened.offer(current, 'session.resource.read', {}))!,
         { ...current, id: newEntityId() },
         {}
       )
@@ -356,7 +372,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       runId,
       runtimeSessionId: sessionId,
       callId: 'refused-call',
-      toolName: 'files.read',
+      toolName: 'session.resource.read',
       argumentsDigest: 'c'.repeat(64),
       argumentsJson: '{}',
       reason: 'delegation-required',
@@ -367,16 +383,16 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     expect(
       (await port.listApprovals(runId)).find((row) => row.callId === 'refused-call')?.status
     ).toBe('rejected');
-    expect(await reopened.offer(current, 'files.read', {})).toBeNull();
+    expect(await reopened.offer(current, 'session.resource.read', {})).toBeNull();
     expect((await setMode('unset', 7)).statusCode).toBe(200);
-    expect(await reopened.offer(current, 'files.read', {})).not.toBeNull();
+    expect(await reopened.offer(current, 'session.resource.read', {})).not.toBeNull();
     const child = {
       ...current,
       id: newEntityId(),
       parentRunId: runId,
       approvalPolicy: { ...current.approvalPolicy!, mode: 'full_access' as const, revision: 1 }
     };
-    const childOffer = (await reopened.offer(child, 'files.read', {}))!;
+    const childOffer = (await reopened.offer(child, 'session.resource.read', {}))!;
     expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(false);
     await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
       JSON.stringify({ ...current.approvalPolicy, mode: 'full_access', revision: 4 }),
@@ -402,37 +418,164 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       runId
     ]);
     expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(false);
-    // Replay an upgrade in this disposable database, including installation inventory.
-    const accountId = (
-      await db.query('SELECT id FROM identity_accounts WHERE owner_user_id=?', [me.id])
-    ).rows[0]!.id;
-    if (typeof accountId !== 'string') throw new Error('Fixture account was not persisted');
-    await db.query(
-      "DELETE FROM keeco_schema_versions WHERE domain='capability-native-executor-snapshot'"
+    // The historical snapshot gets its own database. A fresh host has no legacy account.
+    expect((await db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
+    const historical = await SqliteDatabase.open(join(root, 'pre-owner.sqlite'));
+    try {
+      const legacy = await SqliteAccountIdentityStore.open(historical, {
+        sessionTtlMs: 60000,
+        rememberMeTtlMs: 60000
+      });
+      const previous = await legacy.localDefault({ ip: null, userAgent: null });
+      const accountId = previous.login.principal.authentication.accountId;
+      const migratedOwner = await ensureTestLocalOwner(historical);
+      const historicalRuns = await SqliteRunStore.open(historical);
+      await SqliteCapabilityPermissionStorage.open(historical, historicalRuns);
+      await historical.query(
+        `INSERT INTO legacy_account_capability_settings(account_id,capability,enabled,revision,mode,updated_at)
+      VALUES(?,'session.resource.read',1,1,'allow',?)`,
+        [accountId, new Date().toISOString()]
+      );
+      const installed = [{ key: `agent:${newEntityId()}`, name: 'Existing installation' }];
+      const upgrade = await SqliteCapabilityPermissionStorage.open(
+        historical,
+        historicalRuns,
+        async () => installed
+      );
+      await upgrade.migrateNativeExecutors();
+      const authority = new CapabilityPermissions(upgrade, () => [resourceCapability]);
+      expect(
+        (await authority.contexts(migratedOwner.userId, 'session.resource.read', installed[0]!.key))
+          .mode
+      ).toBe('allow');
+      expect(
+        (await authority.snapshot(migratedOwner.userId, installed[0]!.key)).capabilities.find(
+          (c) => c.id === 'session.resource.read'
+        )?.migratedFrom
+      ).toBe('account:agents');
+      installed.push({ key: `agent:${newEntityId()}`, name: 'New installation' });
+      await upgrade.migrateNativeExecutors();
+      expect(
+        (await authority.contexts(migratedOwner.userId, 'session.resource.read', installed[1]!.key))
+          .mode
+      ).toBe('unset');
+      expect(
+        (await authority.contexts(migratedOwner.userId, 'session.resource.read', 'external:codex'))
+          .mode
+      ).toBe('unset');
+    } finally {
+      await historical.close();
+    }
+    // The same native approval transaction stores a bounded PPT bundle, never a permanent switch.
+    const pptPermissions = new CapabilityPermissions(
+      await SqliteCapabilityPermissionStorage.open(db, host.runs!.store),
+      () => host!.runtime.harness.capabilityCatalog.list()
     );
-    await db.query(
-      `INSERT INTO legacy_account_capability_settings(account_id,capability,enabled,revision,mode,updated_at)
-      VALUES(?,'files.read',1,1,'allow',?)`,
-      [accountId, new Date().toISOString()]
-    );
-    const installed = [{ key: `agent:${newEntityId()}`, name: 'Existing installation' }];
-    const upgrade = await SqliteCapabilityPermissionStorage.open(
-      db,
-      host.runs!.store,
-      async () => installed
-    );
-    await upgrade.migrateNativeExecutors();
-    const authority = new CapabilityPermissions(upgrade, () => [fileCapability]);
-    expect((await authority.contexts(me.id, 'files.read', installed[0]!.key)).mode).toBe('allow');
+    await db.query("UPDATE agent_runs SET status='running',approval_policy=? WHERE id=?", [
+      JSON.stringify({
+        mode: 'on_demand',
+        revision: 7,
+        updatedBy: me.scope.userId,
+        updatedAt: new Date().toISOString()
+      }),
+      runId
+    ]);
+    const pptRun = (await host.runs!.store.getRun(runId))!;
+    pptRun.input.sessionContext = {
+      sessionId,
+      sourceInputSeq: 1,
+      answeringInputSeq: 1
+    } as NonNullable<typeof pptRun.input.sessionContext>;
+    await db.query('UPDATE agent_runs SET input=? WHERE id=?', [
+      JSON.stringify(pptRun.input),
+      runId
+    ]);
+    const pptArgs = { arguments: { format: 'pptx', title: 'Isolated scope' } };
+    const pptOffer = (await pptPermissions.offer(pptRun, 'office.create', pptArgs))!;
+    expect(pptOffer.taskScope).toBeDefined();
+    const approvalPort = new SqliteRunToolApprovalPort(db);
+    await approvalPort.recordPendingApproval({
+      runId,
+      runtimeSessionId: sessionId,
+      callId: 'ppt-create',
+      toolName: 'office.create',
+      argumentsDigest: 'd'.repeat(64),
+      argumentsJson: JSON.stringify(pptArgs),
+      reason: 'delegation-required',
+      writerFence: 'isolated',
+      expiresAt: new Date(Date.now() + 60000)
+    });
+    await expect(
+      pptPermissions.remember(
+        pptRun,
+        'ppt-create',
+        'd'.repeat(64),
+        pptRun.input.principal!,
+        'e'.repeat(64),
+        true
+      )
+    ).rejects.toThrow();
     expect(
-      (await authority.snapshot(me.id, installed[0]!.key)).capabilities.find(
-        (c) => c.id === 'files.read'
-      )?.migratedFrom
-    ).toBe('account:agents');
-    installed.push({ key: `agent:${newEntityId()}`, name: 'New installation' });
-    await upgrade.migrateNativeExecutors();
-    expect((await authority.contexts(me.id, 'files.read', installed[1]!.key)).mode).toBe('unset');
-    expect((await authority.contexts(me.id, 'files.read', 'external:codex')).mode).toBe('unset');
+      (
+        await db.query(
+          "SELECT id FROM capability_task_delegations WHERE capability='office.create'"
+        )
+      ).rows
+    ).toHaveLength(0);
+    expect(
+      (await approvalPort.listApprovals(runId)).find((a) => a.callId === 'ppt-create')!.status
+    ).toBe('pending');
+    const concurrent = await Promise.all(
+      [1, 2, 3].map(() =>
+        pptPermissions.remember(
+          pptRun,
+          'ppt-create',
+          'd'.repeat(64),
+          pptRun.input.principal!,
+          permissionDigest(pptOffer),
+          true
+        )
+      )
+    );
+    const taskSaved = concurrent[0]!;
+    expect(concurrent.every((value) => value.id === taskSaved.id)).toBe(true);
+    expect(
+      await pptPermissions.remember(
+        pptRun,
+        'ppt-create',
+        'd'.repeat(64),
+        pptRun.input.principal!,
+        permissionDigest(pptOffer),
+        true
+      )
+    ).toEqual(taskSaved);
+    const revocation = await host.app.inject({
+      method: 'POST',
+      url: `/api/v1/account/office-task-authorizations/${taskSaved.id}/revoke`,
+      headers
+    });
+    expect(revocation.statusCode, revocation.body).toBe(200);
+    await pptPermissions.remember(
+      pptRun,
+      'ppt-create',
+      'd'.repeat(64),
+      pptRun.input.principal!,
+      permissionDigest(pptOffer),
+      true
+    );
+    const savedScope = JSON.parse(
+      String(
+        (await db.query('SELECT scope FROM capability_task_delegations WHERE id=?', [taskSaved.id]))
+          .rows[0]!.scope
+      )
+    );
+    expect(savedScope.officeTask.revokedAt).toBeTruthy();
+    expect(
+      (await approvalPort.listApprovals(runId)).find((a) => a.callId === 'ppt-create')!.status
+    ).toBe('approved');
+    await expect(
+      pptPermissions.assertCall(pptRun, 'office.create', pptArgs, 'ppt-create')
+    ).rejects.toThrow('capability_permission_denied');
   } finally {
     await host?.close();
     await rm(root, { recursive: true, force: true });

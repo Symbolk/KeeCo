@@ -416,7 +416,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   registerWorkflowCatalogRoutes(app, {
     ...options.workflowCatalog,
     resolveActor,
-    canManage: (actor) => options.authorize(actor, 'agent.manage')
+    resolveActors: async (request) => {
+      const current = resolveActor(request);
+      return request.resourceActors ?? (current ? [current] : []);
+    },
+    canManage: (actor) => options.authorize(actor, 'agent.manage'),
+    canUse: (actor) => options.authorize(actor, 'workspace.access')
   });
 
   app.get('/api/self/v1/workspace/sandbox', async (request, reply) => {

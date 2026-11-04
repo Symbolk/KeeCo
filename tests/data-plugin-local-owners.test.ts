@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,13 +17,17 @@ import {
 } from '../packages/plugins/src/builtin/data/index.js';
 import { SqliteArtifactMetaStore } from '@keeco/artifacts';
 let root: string, db: SqliteDatabase;
-const accountId = newEntityId(),
-  tenantId = newEntityId();
-const actor = { tenantId, userId: accountId },
-  request = { ...actor, sessionId: null };
+let subjectId: string, tenantId: string;
+let actor: { tenantId: string; userId: string };
+let request: { tenantId: string; userId: string; sessionId: null };
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-owners-'));
   db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  const owner = await ensureTestLocalOwner(db);
+  subjectId = owner.ownerId;
+  tenantId = owner.tenantId;
+  actor = { tenantId, userId: owner.userId };
+  request = { ...actor, sessionId: null };
 });
 afterEach(async () => {
   await db?.close();
@@ -37,7 +42,9 @@ it('personal memory persists original bytes, versions and command receipts; deni
   const open = () =>
     SqlitePersonalMemory.open(db, {
       resolve: async (r) =>
-        allowed && r.userId === accountId && r.tenantId === tenantId ? { accountId } : null
+        allowed && r.userId === actor.userId && r.tenantId === tenantId
+          ? { ownerId: subjectId }
+          : null
     });
   let memory = await open();
   const input = {
@@ -77,25 +84,25 @@ it('original skills owner publishes and reads after restart with CAS and private
   const owner = async () =>
     new PersonalSkillOwner(
       new SkillService(await SqliteSkillStore.open(db)),
-      async (id: string) => ({ accountId: id, tenantId })
+      async (id: string) => ({ subjectId: id, tenantId })
     );
   let skills = await owner();
-  const first = await skills.create(accountId, {
+  const first = await skills.create(subjectId, {
     name: '金额统计',
     instruction: '先关联合同，再按币种汇总。'
   });
   await reopen();
   skills = await owner();
-  const read = await skills.read(accountId, first.id);
+  const read = await skills.read(subjectId, first.id);
   expect(JSON.stringify(read.instruction)).toContain('先关联合同');
-  const next = await skills.update(accountId, {
+  const next = await skills.update(subjectId, {
     id: first.id,
     expectedRevisionId: read.skill.latestRevisionId!,
     instruction: '先检查重复合同，再按币种汇总。'
   });
   expect(next.revision.revisionNumber).toBe(2);
   await expect(
-    skills.update(accountId, {
+    skills.update(subjectId, {
       id: first.id,
       expectedRevisionId: read.skill.latestRevisionId!,
       instruction: 'stale'
@@ -184,18 +191,18 @@ it('routes the unified store intent to real personal memory and skill owners, no
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
   const invocation: DataInvocation = {
-    accountId,
+    subjectId,
     operationId: newEntityId(),
     installationId: newEntityId(),
     releaseDigest: 'sha256:' + 'a'.repeat(64),
     signal: new AbortController().signal
   };
   const memory = await SqlitePersonalMemory.open(db, {
-    resolve: async (r) => (r.userId === accountId ? { accountId } : null)
+    resolve: async (r) => (r.userId === actor.userId ? { ownerId: subjectId } : null)
   });
   const skills = new PersonalSkillOwner<DataInvocation>(
     new SkillService(await SqliteSkillStore.open(db)),
-    async (i) => (i.accountId === accountId ? { accountId, tenantId } : null)
+    async (i) => (i.subjectId === subjectId ? { subjectId, tenantId } : null)
   );
   const data = await UnifiedDataStore.open(
     db,
@@ -210,7 +217,7 @@ it('routes the unified store intent to real personal memory and skill owners, no
     },
     {
       authorize: async (i) => {
-        if (i.accountId !== accountId) throw Error('denied');
+        if (i.subjectId !== subjectId) throw Error('denied');
       }
     }
   );

@@ -116,6 +116,15 @@ describe('native prepared model continuation', () => {
           ])
         )
       });
+      generation.internalContext().provide('approval', {
+        check: async (execution) =>
+          execution.name === 'recovery_probe'
+            ? { kind: 'allow' as const }
+            : { kind: 'deny' as const, reason: 'outside recovery fixture grant' },
+        request: async () => {
+          throw new Error('No approval interaction expected');
+        }
+      });
       (generation.internalContext().get('tools') as ToolRuntime).register({
         name: 'recovery_probe',
         description: 'Record a completed operation',
@@ -166,7 +175,12 @@ describe('native prepared model continuation', () => {
       await until(() => crashLog !== undefined);
       await first.run.whenIdle();
       expect(client.calls).toHaveLength(hasTool ? 1 : 0);
-      expect(ledger.inputState('run', 'input').processed).toBe(false);
+      expect(
+        ledger.inputState('run', 'input').processed,
+        JSON.stringify(
+          first.run.agent.session.snapshotEvents().filter((event) => event.type === 'turn/end')
+        )
+      ).toBe(false);
       expect(
         foldInputProcessing(first.run.agent.session.snapshotEvents()).unresolved.has('input')
       ).toBe(true);
@@ -232,7 +246,10 @@ describe('native prepared model continuation', () => {
         await second.run.whenIdle();
       }
       const calls = await ledger.loadCorrelations('run');
-      expect(calls).toHaveLength((hasTool ? 3 : 1) + (hasNewInput ? 1 : 0));
+      const endings = JSON.stringify(
+        second.run.agent.session.snapshotEvents().filter((event) => event.type === 'turn/end')
+      );
+      expect(calls, endings).toHaveLength((hasTool ? 3 : 1) + (hasNewInput ? 1 : 0));
       const originalCall = calls.find((call) => call.callId === savedCallId)!;
       const continued = hasNewInput
         ? calls.find((call) => call.callId === originalCall.modelInput!.entry!.supersededBy)!
@@ -249,7 +266,7 @@ describe('native prepared model continuation', () => {
         expect(ledger.inputState('run', 'input').processed).toBe(false);
         expect(continued.modelInput!.entry!.attempts).toBe(1);
       } else {
-        expect(client.calls).toHaveLength(hasTool ? 2 : 1);
+        expect(client.calls, endings).toHaveLength(hasTool ? 2 : 1);
         expect(executeTool).toHaveBeenCalledTimes(hasTool ? 1 : 0);
         expect(ledger.inputState('run', 'input').processed).toBe(true);
         if (hasNewInput) {
@@ -289,6 +306,24 @@ describe('native prepared model continuation', () => {
           });
         expect(continued.writerFence).toBe(second.run.ownership.writerFence);
         expect(continued.receipt!.outcome).toBe('succeeded');
+        const originalMessage = table
+          .peek('session')!
+          .find(
+            (event) =>
+              event.type === 'user/message' &&
+              event.data.source.kind === 'user' &&
+              event.data.source.inputId === 'input'
+          );
+        if (originalMessage?.type !== 'user/message') throw new Error('missing original input');
+        expect(
+          table
+            .peek('session')!
+            .filter(
+              (event) =>
+                event.type === 'surface/claimed' &&
+                event.data.messageIds.includes(originalMessage.data.id)
+            )
+        ).toHaveLength(1);
         if (
           mode === 'reference-update' ||
           mode === 'reference-race' ||

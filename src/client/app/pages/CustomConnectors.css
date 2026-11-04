@@ -1,0 +1,36 @@
+.custom-connector-form,
+.custom-connector-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+.custom-connector-form {
+  gap: var(--keeco-space-4);
+}
+.custom-connector-form p {
+  margin: 0;
+  color: var(--tlaic-color-text-secondary);
+}
+.custom-connector-actions,
+.profile-connections-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+}
+.custom-connector-actions {
+  justify-content: flex-end;
+}
+.profile-connections-heading {
+  margin-bottom: var(--keeco-space-4);
+}
+.profile-connections-heading.window-toolbar {
+  margin: 0;
+}
+.profile-connections-heading h2 {
+  margin: 0;
+}
+.profile-connections-list + .profile-connections-list {
+  margin-top: var(--keeco-space-3);
+}

@@ -6,10 +6,50 @@ import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import type { ExecutionPrincipal } from './invocation.js';
 import type { ModelToolSpec } from './model.js';
 
+/** Exact original Session summary item; this reference is not a resource grant. */
+export interface SessionSummarySource {
+  sessionId: string;
+  itemId: string;
+  fingerprint: string;
+}
+
+/** Shared producer/consumer bounds; count the root summary as a node. */
+export const SESSION_SUMMARY_PROVENANCE_LIMITS = Object.freeze({
+  nodes: 512,
+  depth: 16,
+  bytes: 2 * 1024 * 1024
+});
+
+export interface SessionSummaryProvenance {
+  version: 'keeco-session-summary-provenance-v1';
+  sourceDigest: string;
+  sources: readonly (
+    | {
+        kind: 'tool';
+        runId: string;
+        callId: string;
+        reference: string;
+        digest: string;
+        tool: string;
+      }
+    | { kind: 'summary'; source: SessionSummarySource }
+  )[];
+}
+
 /** Authorized, immutable Session history captured before Run admission. */
 export interface RunSessionContext {
   /** Explicit desktop provider selection, sealed by Session admission. */
-  externalAgent?: 'codex' | 'claude-code' | 'opencode' | 'cursor' | 'kimi-work' | 'zcode' | 'workbuddy' | 'deepseek-harness' | 'openclaw' | 'hermes-agent';
+  externalAgent?:
+    | 'codex'
+    | 'claude-code'
+    | 'opencode'
+    | 'cursor'
+    | 'kimi-work'
+    | 'zcode'
+    | 'workbuddy'
+    | 'deepseek-harness'
+    | 'openclaw'
+    | 'hermes-agent';
   externalProjectGrantId?: string;
   sessionId: string;
   policyRevision: number;
@@ -28,6 +68,8 @@ export interface RunSessionContext {
   sections: readonly {
     role: 'input' | 'agent' | 'summary' | 'notice';
     text: string;
+    summarySource?: SessionSummarySource;
+    meetingSource?: import('@keeco/contracts').MeetingContextSource;
     contentParts?: readonly import('./messages.js').ModelContentPart[];
     inputId: string | null;
   }[];
@@ -140,7 +182,7 @@ export interface RunContextReader {
 
 /** A verified skill instruction pinned by the run's execution binding. */
 export interface AgentSkillInstruction {
-  sourceTrust?: 'hub';
+  sourceTrust?: 'hub' | 'external';
   /** The pinned revision (SkillAuthority identity, matching the binding pin). */
   revisionId: string;
   /** Verified entry document bytes as UTF-8 text (verbatim, digest-proven). */
@@ -233,4 +275,9 @@ export interface AgentContextComposer extends AgentInputValidation {
     adoption: import('./context-history.js').AgentHistoryAdoption
   ): Promise<void>;
   validateReferences?: import('./context-references.js').AgentReferenceComposer['validateReferences'];
+}
+
+/** Keep trusted dependency metadata out of the model presentation; old sections retain their bytes. */
+export function sessionContextDisplaySections(sections: RunSessionContext['sections']) {
+  return sections.map(({ meetingSource: _source, summarySource: _summary, ...section }) => section);
 }

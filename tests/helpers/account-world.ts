@@ -24,7 +24,9 @@ export async function accountWorld(
   settings: Record<string, unknown> = {},
   options: NonNullable<Parameters<typeof buildApp>[1]> = {}
 ) {
-  const source = await loadConfig('.local/test-database.yaml');
+  const source = await loadConfig(
+    process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+  );
   if (!source.database) throw new Error('Independent TEST database required');
   if (!/^[a-z][a-z0-9_]{0,40}$/.test(prefix)) throw new Error('Invalid test schema prefix');
   const schema = `${prefix}_${randomBytes(8).toString('hex')}`;
@@ -49,7 +51,6 @@ export async function accountWorld(
   });
   cleanup.push(async () => accounts.close());
   const store = new PgIdentityStore(pool);
-  const identity = new IdentityService({ store, tenantId: 'local' });
   const config = configSchema.parse({
     ...settings,
     database,
@@ -57,6 +58,7 @@ export async function accountWorld(
     identity: { cookieName: `keeco_${schema}` },
     logging: { level: 'silent' }
   });
+  const identity = new IdentityService({ store, tenantId: config.runtime.tenantId });
   const built = await buildApp(config, options);
   const { app } = built;
   cleanup.push(() => app.close());

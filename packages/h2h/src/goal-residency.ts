@@ -1,3 +1,4 @@
+import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/portable';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -41,6 +42,7 @@ export class CompanionResidencyError extends Error {
 /** Run only over a source owner snapshot whose execution and budget reservations have settled. */
 export function prepareCompanionGoalMigration(input: {
   accountId: string;
+  sourceOwner?: PersonalDataOwner;
   goal: SessionGoalRecord;
   settings: CompanionSettings;
   wakes: number;
@@ -51,7 +53,9 @@ export function prepareCompanionGoalMigration(input: {
   const { goal, settings, budget } = input;
   if (
     !['active', 'paused'].includes(goal.status) ||
-    goal.authorization?.companionPolicy?.accountId !== input.accountId
+    !goal.authorization?.companionPolicy ||
+    JSON.stringify(personalDataOwnerRef(goal.authorization.companionPolicy)) !==
+      JSON.stringify(personalDataOwnerRef(input.sourceOwner ?? { accountId: input.accountId }))
   )
     throw new CompanionResidencyError('companion_goal_not_migratable');
   if (!settings.enabled || !settings.continuous)

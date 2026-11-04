@@ -103,7 +103,7 @@ const TARGET_MODEL_COLUMNS = `id, tenant_id, provider_id, owner_user_id, model_i
   max_output_tokens, model_source, pricing, status, deleted, created_at, updated_at`;
 
 const TARGET_MODEL_SELECT = `id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
-  upstream_model_id, upstream_model_name, base_model_name, COALESCE(name->>'zh',name->>'en','') AS display_name, model_vendor,
+  upstream_model_id, upstream_model_name, base_model_name, name #>> '{}' AS display_name, model_vendor,
   model_types, model_features, ${jsonbText('protocol_capabilities')}, web_search_enabled,
   ${numericText('context_length')}, ${numericText('max_output_tokens')}, model_source,
   ${jsonbText('pricing')}, status, deleted, ${tsUtc('created_at')}, ${tsUtc('updated_at')}`;
@@ -494,7 +494,7 @@ export class PgLegacyImportStore implements LegacyImportStore {
           row.upstream_model_id,
           row.upstream_model_name,
           row.base_model_name,
-          JSON.stringify({ zh: row.display_name }),
+          JSON.stringify(row.display_name),
           row.model_vendor,
           row.model_types,
           row.model_features,

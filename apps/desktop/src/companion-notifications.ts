@@ -7,7 +7,7 @@ import type { NativeAgendaNotification } from './agenda-notifications.js';
 
 /** OS presentation only. Eligibility and durable delivery receipts belong to the backend. */
 export class CompanionSystemNotifications {
-  private accountId: string | null = null;
+  private ownerId: string | null = null;
   private heartbeat = 0;
   private disposed = false;
   private readonly entries = new Map<
@@ -41,7 +41,7 @@ export class CompanionSystemNotifications {
       }
     }
     this.entries.clear();
-    this.accountId = null;
+    this.ownerId = null;
   }
   expire() {
     if (this.now() - this.heartbeat > 60_000) this.clear();
@@ -61,7 +61,7 @@ export class CompanionSystemNotifications {
     if (this.options.legacyQuiet?.()) {
       this.clear();
       this.options.policyChanged?.(true);
-      if (batch.accountId && batch.policy?.paused && this.options.consumeLegacyQuiet) {
+      if (batch.ownerId && batch.policy?.paused && this.options.consumeLegacyQuiet) {
         // Account persistence is acknowledged before removing the old host preference.
         await this.options.consumeLegacyQuiet();
       } else {
@@ -69,14 +69,14 @@ export class CompanionSystemNotifications {
       }
     }
     // Missing account policy cannot resume notifications after backend disconnect/upgrade.
-    const quiet = !batch.accountId || batch.policy?.quiet !== false;
+    const quiet = !batch.ownerId || batch.policy?.quiet !== false;
     this.options.policyChanged?.(quiet);
     if (quiet || !this.options.supported()) {
       this.clear();
       return { supported: this.options.supported(), shown: [], failed: [] };
     }
-    if (batch.accountId !== this.accountId) this.clear();
-    this.accountId = batch.accountId;
+    if (batch.ownerId !== this.ownerId) this.clear();
+    this.ownerId = batch.ownerId;
     const desired = new Set(batch.notifications.map((item) => item.id));
     for (const [id, entry] of this.entries)
       if (!desired.has(id)) {
@@ -106,11 +106,9 @@ export class CompanionSystemNotifications {
       };
       this.entries.set(item.id, current);
       const valid = () =>
-        !this.disposed &&
-        this.accountId === batch.accountId &&
-        this.entries.get(item.id) === current;
+        !this.disposed && this.ownerId === batch.ownerId && this.entries.get(item.id) === current;
       try {
-        const native = this.options.create({ title: '考拉', body: '有新的结果或待处理事项' });
+        const native = this.options.create({ title: 'KeeCo', body: '有新的结果或待处理事项' });
         current.native = native;
         native.on('show', () => {
           if (valid()) current.state = 'shown';

@@ -19,17 +19,8 @@ export interface SetupProgress {
   modelId?: string;
 }
 
-export async function saveModelSetup(
-  values: ModelSetupValues,
-  progress: SetupProgress,
-  onStage: (stage: string) => void,
-  isCurrent: () => boolean = () => true
-) {
-  const checkCurrent = () => {
-    if (!isCurrent()) throw new Error('setup_context_changed');
-  };
-  checkCurrent();
-  onStage('保存连接…');
+/** Discovery uses the same persisted, encrypted connection contract as submission. */
+export async function saveModelSetupConnection(values: ModelSetupValues, progress: SetupProgress) {
   const baseUrl = values.baseUrl.trim().replace(/\/+$/, '');
   const provider = {
     name: values.name?.trim() || new URL(baseUrl).hostname,
@@ -45,16 +36,28 @@ export async function saveModelSetup(
         apiKey: values.apiKey.trim()
       })
     ).id;
+  return progress.providerId;
+}
+
+export async function saveModelSetup(
+  values: ModelSetupValues,
+  progress: SetupProgress,
+  onStage: (stage: string) => void,
+  isCurrent: () => boolean = () => true
+) {
+  const checkCurrent = () => {
+    if (!isCurrent()) throw new Error('setup_context_changed');
+  };
+  checkCurrent();
+  onStage('保存连接…');
+  const providerId = await saveModelSetupConnection(values, progress);
   checkCurrent();
   let candidates = [values.upstreamModelId?.trim()].filter(Boolean);
   let discoveredModels: DiscoveredProviderModel[] = [];
   if (!candidates.length) {
     onStage('读取可用模型…');
     try {
-      const discovered = await selfMaasProvidersApi.discoverModels(
-        progress.providerId,
-        values.protocol
-      );
+      const discovered = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       discoveredModels = discovered.data;
       // Discovery is advisory. Only real language inference can mark a candidate usable.
       candidates = [...new Set(discovered.data.map((model) => model.id))]
@@ -70,7 +73,7 @@ export async function saveModelSetup(
     checkCurrent();
     const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
     const model = {
-      providerId: progress.providerId,
+      providerId,
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,

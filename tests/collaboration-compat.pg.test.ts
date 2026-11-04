@@ -14,8 +14,11 @@
  * observations port for readonly ones), and subscribe (the poll-based event
  * tail with clean detach).
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14); the
- * PG describes skip silently without .local/test-database.yaml.
+ * Historical compatibility fixture only: these writers ceased to exist at
+ * migration 0203. Exercise their pre-retirement schema; the adjacent
+ * collaboration-retirement.pg.test.ts verifies the full forward migration,
+ * preservation and refusal of new legacy writes on the current schema.
+ * PG describes skip without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,6 +32,7 @@ import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js'
 import { PgCollaborationResources } from './helpers/retired-execution/index.js';
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -41,20 +45,20 @@ const TENANT = 'tenant-collab-compat';
 const WORKSPACE = 'default';
 const OWNER = 'usr-compat-owner';
 
-async function freshSchema(): Promise<Pool> {
+async function freshSchema(throughVersion = '0202'): Promise<Pool> {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `collab_compat_${randomBytes(8).toString('hex')}`;
-  const database = { ...config.database, schema };
+  const database = boundedTestDatabase(config.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrate(pool, resolve('migrations'), schema, { throughVersion });
   return pool;
 }
 
@@ -64,8 +68,8 @@ interface Harness {
   compat: CollaborationCompat;
 }
 
-async function harness(): Promise<Harness> {
-  const pool = await freshSchema();
+async function harness(throughVersion?: string): Promise<Harness> {
+  const pool = await freshSchema(throughVersion);
   const store = new PgSessionStore(pool);
   return { pool, store, compat: new CollaborationCompat({ store, pool }) };
 }
@@ -760,8 +764,8 @@ describePg('C retirement authorization and preservation', () => {
     ).toMatchObject({ outcome: 'refused', code: 'session_not_writable' });
   });
 
-  it('creates and reuses a Matter Session without writing retired collaborations', async () => {
-    const h = await harness();
+  it('before Matter retirement, creates and reuses a Session after Collaboration retirement', async () => {
+    const h = await harness('0254');
     let seq = 0;
     const service = new MatterService({
       store: PgMatterStore.forPool(h.pool),
@@ -783,13 +787,16 @@ describePg('C retirement authorization and preservation', () => {
     expect(await h.store.getSession({ tenantId: TENANT }, entry.collaborationId)).toMatchObject({
       ownerId: OWNER
     });
-    expect((await h.pool.query('SELECT id FROM collaborations')).rows).toEqual([]);
+    expect(
+      (await h.pool.query("SELECT to_regclass(current_schema() || '.collaborations') AS retired"))
+        .rows
+    ).toEqual([{ retired: null }]);
     expect((await service.openCollaboration(actor, matter.id)).collaborationId).toBe(
       entry.collaborationId
     );
-    expect(
-      (await h.pool.query('SELECT collaboration_id FROM session_matter_bindings')).rows
-    ).toEqual([{ collaboration_id: entry.collaborationId }]);
+    expect((await h.pool.query('SELECT session_id FROM session_matter_bindings')).rows).toEqual([
+      { session_id: entry.collaborationId }
+    ]);
   });
 
   it('denies legacy resource reads after Session revocation even when legacy membership remains active', async () => {

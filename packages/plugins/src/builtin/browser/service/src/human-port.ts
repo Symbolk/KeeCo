@@ -6,7 +6,7 @@
  *
  * Envelope identity for human input (the composition owns these fields; a
  * client never supplies them): invocationId/operationId are minted per action,
- * accountId/leaseId/fence come from the CAS-validated controller token, and
+ * subjectId/leaseId/fence come from the CAS-validated controller token, and
  * runId is a per-controller-lease session id minted on first use — it
  * identifies the human control stream, not an agent-runtime run. policyRevision
  * and grantRef name the actual authority for human input: the controller lease
@@ -52,7 +52,7 @@ export interface BrowserHumanPortDeps {
    * below runs it.
    */
   readonly useGuard?: (input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }) => Promise<
     { allowed: true } | { refused: { code: string; message: string; recovery: string } }
@@ -75,7 +75,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     controllerToken: ControllerToken;
   }): Promise<{ receipt: ActionReceipt } | { refused: { code: string; message: string } }> {
     const guard = await this.guardFor(input.controllerToken.resourceId, {
-      accountId: input.controllerToken.accountId
+      subjectId: input.controllerToken.subjectId
     });
     if (guard) return { refused: guard };
     const binding = await this.bindingFor(input.controllerToken.resourceId);
@@ -84,7 +84,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     const envelope: TrustedExecutionEnvelope = {
       invocationId: newEntityId(),
       operationId: newEntityId(),
-      accountId: input.controllerToken.accountId,
+      subjectId: input.controllerToken.subjectId,
       runId: this.sessionId(input.controllerToken.leaseId),
       binding: binding.binding,
       leaseId: input.controllerToken.leaseId,
@@ -98,7 +98,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     try {
       const action = (await this.deps.prepareAction?.(input.action, envelope)) ?? input.action;
       const currentGuard = await this.guardFor(input.controllerToken.resourceId, {
-        accountId: input.controllerToken.accountId
+        subjectId: input.controllerToken.subjectId
       });
       if (currentGuard) return { refused: currentGuard };
       // Grounding a native frame may wait for macOS. Control may have moved
@@ -112,7 +112,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
         lease.deadlineAt <= new Date().toISOString() ||
         lease.mode !== 'human' ||
         lease.holder.kind !== 'controller' ||
-        lease.holder.accountId !== input.controllerToken.accountId ||
+        lease.holder.subjectId !== input.controllerToken.subjectId ||
         lease.resourceId !== resource.id ||
         Number(lease.fence) !== input.controllerToken.fence ||
         Number(resource.fence) !== input.controllerToken.fence ||
@@ -151,13 +151,13 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     if ('refused' in binding) throw new Error(binding.refused.message);
     const resource = await this.deps.store.getResource(resourceId);
     const guard = await this.guardFor(resourceId, {
-      accountId: resource?.ownerAccountId ?? ''
+      subjectId: resource?.ownerSubjectId ?? ''
     });
     if (guard) throw new Error(guard.message);
     const envelope: TrustedExecutionEnvelope = {
       invocationId: newEntityId(),
       operationId: newEntityId(),
-      accountId: resource?.ownerAccountId ?? newEntityId(),
+      subjectId: resource?.ownerSubjectId ?? newEntityId(),
       runId: this.sessionId(`handback:${resourceId}`),
       binding: binding.binding,
       leaseId: newEntityId(),
@@ -181,10 +181,10 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
    * then refuses honestly, so watch tickets and screencast lanes die at the
    * next negotiation instead of streaming a revoked resource's pixels.
    */
-  async viewFacts(_resourceId: string, _accountId: string): Promise<ViewFacts> {
+  async viewFacts(_resourceId: string, _subjectId: string): Promise<ViewFacts> {
     const resource = await this.deps.store.getResource(_resourceId);
     const capabilities = await this.deps.provider.describe();
-    const guard = await this.guardFor(_resourceId, { accountId: _accountId });
+    const guard = await this.guardFor(_resourceId, { subjectId: _subjectId });
     const live =
       capabilities.available && this.deps.provider.surfaceRevision(_resourceId) !== null && !guard;
     return {
@@ -203,11 +203,11 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
   /** Enterprise use-boundary: null = allowed; a refusal = the guard verdict. */
   private async guardFor(
     resourceId: string,
-    identity: { accountId: string }
+    identity: { subjectId: string }
   ): Promise<{ code: string; message: string } | null> {
     const guard = this.deps.useGuard;
     if (!guard) return null;
-    const verdict = await guard({ accountId: identity.accountId, resourceId });
+    const verdict = await guard({ subjectId: identity.subjectId, resourceId });
     if ('allowed' in verdict) return null;
     return { code: ENTERPRISE_REVOKED, message: verdict.refused.message };
   }

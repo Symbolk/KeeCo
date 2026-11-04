@@ -2,14 +2,16 @@ import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import { versionRefSchema, type DataInvocation, type VersionRef } from './contracts.js';
-import type { DataAuthority, DataModels, DataResourceOwner } from './ports.js';
+import {
+  withDataRead,
+  type DataAuthority,
+  type DataModels,
+  type DataResourceOwner
+} from './ports.js';
 import { parseDataTables } from './tables.js';
 import { parseTable } from './csv.js';
-import {
-  dataGenerationPartsMigration,
-  dataGenerationInsert,
-  readDataGeneration
-} from './generations.js';
+import type { DataRepository } from './repository.js';
+import { SqliteDataRepository } from './repository-sqlite.js';
 export const textDigest = (text: string) =>
   `sha256:${createHash('sha256').update(text).digest('hex')}`;
 export const sourceTextDigest = (source: VersionRef) => source.extraction?.digest ?? source.digest;
@@ -32,8 +34,8 @@ export interface Representation {
   graphTruncated?: boolean;
 }
 export class UnifiedDataStore {
-  private constructor(
-    private readonly db: SqliteDatabase,
+  constructor(
+    private readonly repository: DataRepository,
     readonly resources: DataResourceOwner,
     readonly models: DataModels,
     readonly authority: DataAuthority
@@ -44,37 +46,7 @@ export class UnifiedDataStore {
     models: DataModels,
     authority: DataAuthority
   ) {
-    const current = Number(
-      (await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', ['unified-data']))
-        .rows[0]?.version ?? 0
-    );
-    if (current < 2)
-      await db.migrate('unified-data', 1, [
-        {
-          sql: 'CREATE TABLE data_generations(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,source_key TEXT NOT NULL,representation TEXT NOT NULL)'
-        },
-        {
-          sql: 'CREATE TABLE data_heads(account_id TEXT NOT NULL,source_key TEXT NOT NULL,generation_id TEXT NOT NULL,PRIMARY KEY(account_id,source_key))'
-        }
-      ]);
-    await db.migrate('unified-data', 2, dataGenerationPartsMigration);
-    await db.migrate('data-session-sources', 1, [
-      {
-        sql: 'CREATE TABLE data_session_sources(account_id TEXT NOT NULL,session_id TEXT NOT NULL,source_key TEXT NOT NULL,PRIMARY KEY(account_id,session_id,source_key))'
-      }
-    ]);
-    return new UnifiedDataStore(db, resources, models, authority);
-  }
-
-  private sessionSource(inv: DataInvocation, source: VersionRef) {
-    return inv.sessionId
-      ? [
-          {
-            sql: 'INSERT OR IGNORE INTO data_session_sources VALUES(?,?,?)',
-            params: [inv.accountId, inv.sessionId, JSON.stringify(source.resource)]
-          }
-        ]
-      : [];
+    return new UnifiedDataStore(await SqliteDataRepository.open(db), resources, models, authority);
   }
   async store(
     inv: DataInvocation,
@@ -87,56 +59,52 @@ export class UnifiedDataStore {
     await this.authority.authorize(inv, 'store');
     source = versionRefSchema.parse(source);
     if (source.readMode === 'observed') throw new Error('data_snapshot_required');
-    const text = await this.resources.read(inv, source);
-    if (textDigest(text) !== sourceTextDigest(source)) throw new Error('data_source_changed');
-    if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('data_source_limit');
-    const table = kind === 'document' ? { columns: [], rows: [] } : parseTable(text);
-    if (
-      kind === 'graph' &&
-      ['subject', 'relation', 'object'].some((column) => !table.columns.includes(column))
-    )
-      throw new Error('data_graph_schema_invalid');
-    const vector =
-      kind === 'document' && this.models.embed ? await this.models.embed(inv, text) : [];
-    if (
-      kind === 'document' &&
-      this.models.embed &&
-      (!vector.length || vector.length > 4096 || vector.some((v) => !Number.isFinite(v)))
-    )
-      throw new Error('data_vector_invalid');
-    const representation: Representation = {
-      id: newEntityId(),
-      ...(name ? { name } : {}),
-      kind,
-      source,
-      text,
-      ...table,
-      vector
+    const embed = kind === 'document' ? this.models.embed?.bind(this.models) : undefined;
+    const read = () => this.resources.read(inv, source);
+    const prepare = async (read: () => Promise<string>) => {
+      const text = await read();
+      if (textDigest(text) !== sourceTextDigest(source)) throw new Error('data_source_changed');
+      if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('data_source_limit');
+      const table = kind === 'document' ? { columns: [], rows: [] } : parseTable(text);
+      if (
+        kind === 'graph' &&
+        ['subject', 'relation', 'object'].some((column) => !table.columns.includes(column))
+      )
+        throw new Error('data_graph_schema_invalid');
+      const vector = embed ? await embed(inv, text) : [];
+      if (
+        embed &&
+        (!vector.length || vector.length > 4096 || vector.some((v) => !Number.isFinite(v)))
+      )
+        throw new Error('data_vector_invalid');
+      const representation: Representation = {
+        id: newEntityId(),
+        ...(name ? { name } : {}),
+        kind,
+        source,
+        text,
+        ...table,
+        vector
+      };
+      await this.authority.authorize(inv, 'store');
+      inv.signal.throwIfAborted();
+      if (textDigest(await read()) !== sourceTextDigest(source))
+        throw new Error('data_source_changed');
+      return representation;
     };
-    await this.authority.authorize(inv, 'store');
-    inv.signal.throwIfAborted();
-    if (textDigest(await this.resources.read(inv, source)) !== sourceTextDigest(source))
-      throw new Error('data_source_changed');
+    // Pure parsing and source revalidation share one original read interval.
+    // Model IO/settlement still separates the two reads; publication stays outside.
+    const representation = embed
+      ? await prepare(() => withDataRead(this.authority, inv, read))
+      : await withDataRead(this.authority, inv, () => prepare(read));
     const key = JSON.stringify(source.resource);
     // A candidate never hides the previous complete generation. CAS and all surfaces publish together.
-    await this.db.transaction([
-      ...this.sessionSource(inv, source),
-      ...dataGenerationInsert(inv.accountId, key, representation),
-      expectedGeneration === null
-        ? {
-            sql: 'INSERT INTO data_heads VALUES(?,?,?)',
-            params: [inv.accountId, key, representation.id]
-          }
-        : {
-            sql: 'UPDATE data_heads SET generation_id=? WHERE account_id=? AND source_key=? AND generation_id=? RETURNING generation_id',
-            params: [representation.id, inv.accountId, key, expectedGeneration],
-            expectRows: 1
-          },
-      {
-        sql: "DELETE FROM data_heads WHERE account_id=? AND generation_id!=? AND generation_id IN (SELECT id FROM data_generations WHERE account_id=? AND json_extract(representation,'$.source.resource')=?)",
-        params: [inv.accountId, representation.id, inv.accountId, key]
-      }
-    ]);
+    await this.repository.publish({
+      scope: inv,
+      resourceKey: key,
+      expected: expectedGeneration,
+      records: [{ sourceKey: key, value: representation }]
+    });
     return { generationId: representation.id, source };
   }
   /** Import document and each structured table as one atomic source generation set. */
@@ -150,68 +118,56 @@ export class UnifiedDataStore {
     inv.signal.throwIfAborted();
     source = versionRefSchema.parse(source);
     if (source.readMode === 'observed') throw new Error('data_snapshot_required');
-    const text = await this.resources.read(inv, source);
-    if (textDigest(text) !== sourceTextDigest(source)) throw new Error('data_source_changed');
-    if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('data_source_limit');
-    const tables = parseDataTables(name, text);
-    const document: Representation = {
-      id: newEntityId(),
-      name,
-      kind: 'document',
-      source,
-      text,
-      columns: [],
-      rows: [],
-      vector: []
-    };
-    const records: Representation[] = [
-      document,
-      ...tables.map((t) => ({
+    const { document, records } = await withDataRead(this.authority, inv, async () => {
+      const text = await this.resources.read(inv, source);
+      if (textDigest(text) !== sourceTextDigest(source)) throw new Error('data_source_changed');
+      if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('data_source_limit');
+      const tables = parseDataTables(name, text);
+      const document: Representation = {
         id: newEntityId(),
-        name: `${name} / ${t.name}`,
-        kind: 'table' as const,
+        name,
+        kind: 'document',
         source,
         text,
-        columns: t.columns,
-        rows: t.rows,
-        vector: [],
-        table: { key: t.key, format: t.format, rowLocators: t.rowLocators, cellTypes: t.cellTypes }
-      }))
-    ];
-    await this.authority.authorize(inv, 'store');
-    inv.signal.throwIfAborted();
-    if (textDigest(await this.resources.read(inv, source)) !== sourceTextDigest(source))
-      throw new Error('data_source_changed');
+        columns: [],
+        rows: [],
+        vector: []
+      };
+      const records: Representation[] = [
+        document,
+        ...tables.map((t) => ({
+          id: newEntityId(),
+          name: `${name} / ${t.name}`,
+          kind: 'table' as const,
+          source,
+          text,
+          columns: t.columns,
+          rows: t.rows,
+          vector: [],
+          table: {
+            key: t.key,
+            format: t.format,
+            rowLocators: t.rowLocators,
+            cellTypes: t.cellTypes
+          }
+        }))
+      ];
+      await this.authority.authorize(inv, 'store');
+      inv.signal.throwIfAborted();
+      if (textDigest(await this.resources.read(inv, source)) !== sourceTextDigest(source))
+        throw new Error('data_source_changed');
+      return { document, records };
+    });
     const key = JSON.stringify(source.resource);
-    await this.db.transaction([
-      ...this.sessionSource(inv, source),
-      ...(expectedGeneration
-        ? [
-            {
-              sql: 'SELECT generation_id FROM data_heads WHERE account_id=? AND source_key=? AND generation_id=?',
-              params: [inv.accountId, key, expectedGeneration],
-              expectRows: 1
-            }
-          ]
-        : [
-            {
-              sql: 'SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM data_heads WHERE account_id=? AND source_key=?)',
-              params: [inv.accountId, key],
-              expectRows: 1
-            }
-          ]),
-      {
-        sql: "DELETE FROM data_heads WHERE account_id=? AND generation_id IN (SELECT id FROM data_generations WHERE account_id=? AND json_extract(representation,'$.source.resource')=?)",
-        params: [inv.accountId, inv.accountId, key]
-      },
-      ...records.flatMap((r) => {
-        const sourceKey = r.table ? JSON.stringify([source.resource, 'table', r.table.key]) : key;
-        return [
-          ...dataGenerationInsert(inv.accountId, sourceKey, r),
-          { sql: 'INSERT INTO data_heads VALUES(?,?,?)', params: [inv.accountId, sourceKey, r.id] }
-        ];
-      })
-    ]);
+    await this.repository.publish({
+      scope: inv,
+      resourceKey: key,
+      expected: expectedGeneration,
+      records: records.map((value) => ({
+        sourceKey: value.table ? JSON.stringify([source.resource, 'table', value.table.key]) : key,
+        value
+      }))
+    });
     return {
       generationId: document.id,
       source,
@@ -223,70 +179,98 @@ export class UnifiedDataStore {
   async catalog(
     inv: DataInvocation
   ): Promise<Pick<Representation, 'id' | 'name' | 'kind' | 'source'>[]> {
+    return this.catalogSelected(inv);
+  }
+  /** Exact resource metadata within the existing owner/session catalog. This
+   * neither binds resources to the session nor authorizes their content. */
+  async catalogForResources(inv: DataInvocation, sources: readonly VersionRef[]) {
+    const keys = new Set(
+      sources.map((source) => JSON.stringify(versionRefSchema.parse(source).resource))
+    );
+    return this.catalogSelected(inv, keys);
+  }
+  private async catalogSelected(
+    inv: DataInvocation,
+    resourceKeys?: ReadonlySet<string>
+  ): Promise<Pick<Representation, 'id' | 'name' | 'kind' | 'source'>[]> {
     await this.authority.authorize(inv, 'query');
     inv.signal.throwIfAborted();
-    const rows = (
-      await this.db.query(
-        "SELECT g.id,json_extract(g.representation,'$.name') AS name,json_extract(g.representation,'$.kind') AS kind,json_extract(g.representation,'$.source') AS source FROM data_heads h JOIN data_generations g ON g.id=h.generation_id AND g.account_id=h.account_id WHERE h.account_id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM data_session_sources s WHERE s.account_id=g.account_id AND s.session_id=? AND s.source_key=json_extract(g.representation,'$.source.resource'))) ORDER BY g.id",
-        [inv.accountId, inv.sessionId ?? null, inv.sessionId ?? null]
-      )
-    ).rows;
+    if (resourceKeys?.size === 0) return [];
+    const rows = await this.repository.catalog(inv);
     const visible: Pick<Representation, 'id' | 'name' | 'kind' | 'source'>[] = [];
-    for (const row of rows) {
+    for (const value of rows) {
       inv.signal.throwIfAborted();
-      const source = versionRefSchema.parse(JSON.parse(String(row.source)));
+      const source = versionRefSchema.parse(value.source);
+      // Explicit ingestion consumes only this original. Other catalog entries
+      // must not enter unrelated resource authorities before being discarded.
+      if (resourceKeys !== undefined && !resourceKeys.has(JSON.stringify(source.resource)))
+        continue;
       if (!this.resources.visible || (await this.resources.visible(inv, source)))
         visible.push({
-          id: String(row.id),
-          ...(row.name ? { name: String(row.name) } : {}),
-          kind: String(row.kind) as Representation['kind'],
+          id: value.id,
+          ...(value.name ? { name: value.name } : {}),
+          kind: value.kind,
           source
         });
     }
     return visible;
   }
   async forResource(inv: DataInvocation, source: VersionRef) {
+    const ids = await this.bindResource(inv, source);
+    return this.list(inv, ids);
+  }
+  /** Original generation identity for ingestion CAS/replay. Retained bodies and
+   * derived table/graph contents are not needed to identify their original. */
+  async originalForResource(
+    inv: DataInvocation,
+    source: VersionRef
+  ): Promise<Pick<Representation, 'id' | 'name' | 'kind' | 'source'> | undefined> {
+    source = versionRefSchema.parse(source);
+    const ids = await this.bindResource(inv, source);
+    await this.authority.authorize(inv, 'query');
+    inv.signal.throwIfAborted();
+    const headers = await this.repository.headers(inv, ids);
+    inv.signal.throwIfAborted();
+    for (const { value } of headers) {
+      inv.signal.throwIfAborted();
+      if (value.table || value.graphEvidence) continue;
+      const original = versionRefSchema.parse(value.source);
+      if (JSON.stringify(original.resource) !== JSON.stringify(source.resource)) continue;
+      if (this.resources.visible && !(await this.resources.visible(inv, original))) continue;
+      inv.signal.throwIfAborted();
+      return {
+        id: value.id,
+        ...(value.name ? { name: value.name } : {}),
+        kind: value.kind,
+        source: original
+      };
+    }
+    return undefined;
+  }
+  private async bindResource(inv: DataInvocation, source: VersionRef) {
     // Called by explicit ingestion only. Revalidate the original before making
     // a retained representation visible in this session; naming an ID alone
     // in a query never extends its scope.
     await this.authority.authorize(inv, 'store');
-    await this.resources.read(inv, source);
+    await withDataRead(this.authority, inv, () => this.resources.read(inv, source));
     inv.signal.throwIfAborted();
-    const scope = this.sessionSource(inv, source);
-    if (scope.length) await this.db.transaction(scope);
-    const ids = (await this.catalog(inv))
-      .filter((r) => JSON.stringify(r.source.resource) === JSON.stringify(source.resource))
-      .map((r) => r.id);
-    return this.list(inv, ids);
+    await this.repository.bindSession(inv, JSON.stringify(source.resource));
+    return (await this.catalogSelected(inv, new Set([JSON.stringify(source.resource)]))).map(
+      (r) => r.id
+    );
   }
   /** Account-owned ingestion receipts for management, never a query source selector.
    * Metadata remains removable after access to the original resource is revoked. */
   async ownedSources(inv: DataInvocation, after?: string, search = '') {
     await this.authority.authorize(inv, 'query');
     inv.signal.throwIfAborted();
-    const rows = (
-      await this.db.query(
-        `SELECT g.id, json_extract(g.representation,'$.name') AS name,
-        json_extract(g.representation,'$.source.resource.owner') AS owner,
-        json_extract(g.representation,'$.kind') AS kind,
-        g.vector_count AS vectors,
-        (SELECT json_group_array(s.session_id) FROM data_session_sources s
-         WHERE s.account_id=g.account_id AND s.source_key=g.source_key) AS sessions
-       FROM data_heads h JOIN data_generations g ON g.id=h.generation_id AND g.account_id=h.account_id
-       WHERE h.account_id=? AND (? IS NULL OR g.id>?)
-         AND instr(lower(COALESCE(json_extract(g.representation,'$.name'),'')), lower(?))>0
-         AND json_extract(g.representation,'$.graphEvidence') IS NULL
-         AND json_extract(g.representation,'$.table') IS NULL
-       ORDER BY g.id LIMIT 51`,
-        [inv.accountId, after ?? null, after ?? null, search]
-      )
-    ).rows;
+    const rows = await this.repository.ownedSources(inv.subjectId, after, search);
     return {
       items: rows.slice(0, 50).map((row) => ({
         id: String(row.id),
-        name: String(row.name ?? '未命名资料'),
-        source: String(row.owner ?? 'external'),
-        sessionIds: JSON.parse(String(row.sessions)) as string[],
+        name: row.name,
+        source: row.owner,
+        sessionIds: row.sessionIds,
         status:
           row.kind === 'document' && !Number(row.vectors)
             ? ('partial' as const)
@@ -301,25 +285,14 @@ export class UnifiedDataStore {
   async list(inv: DataInvocation, ids?: string[]): Promise<Representation[]> {
     await this.authority.authorize(inv, 'query');
     inv.signal.throwIfAborted();
-    const rows = (
-      await this.db.query(
-        "SELECT g.id,g.representation,g.payload_bytes FROM data_heads h JOIN data_generations g ON g.id=h.generation_id AND g.account_id=h.account_id WHERE h.account_id=? AND (? IS NULL OR g.id IN (SELECT value FROM json_each(?))) AND (? IS NULL OR EXISTS(SELECT 1 FROM data_session_sources s WHERE s.account_id=g.account_id AND s.session_id=? AND s.source_key=json_extract(g.representation,'$.source.resource'))) ORDER BY g.id",
-        [
-          inv.accountId,
-          ids ? JSON.stringify(ids) : null,
-          ids ? JSON.stringify(ids) : null,
-          inv.sessionId ?? null,
-          inv.sessionId ?? null
-        ]
-      )
-    ).rows;
-    if (rows.reduce((bytes, row) => bytes + Number(row.payload_bytes), 0) > 64 * 1024 * 1024)
+    const rows = await this.repository.headers(inv, ids);
+    if (rows.reduce((bytes, row) => bytes + row.bytes, 0) > 64 * 1024 * 1024)
       throw new Error('data_catalog_byte_budget');
     const visible: Representation[] = [];
-    for (const row of rows) {
-      const item = JSON.parse(String(row.representation)) as Representation;
-      if (!this.resources.visible || (await this.resources.visible(inv, item.source))) {
-        const full = await readDataGeneration(this.db, inv.accountId, String(row.id));
+    for (const { value } of rows) {
+      inv.signal.throwIfAborted();
+      if (!this.resources.visible || (await this.resources.visible(inv, value.source))) {
+        const full = await this.repository.readGeneration(inv.subjectId, value.id);
         if (!full) throw new Error('data_source_unavailable');
         visible.push(full);
       }
@@ -339,27 +312,18 @@ export class UnifiedDataStore {
       limit > 100
     )
       throw new Error('data_page_invalid');
-    const scope = `FROM data_generations g JOIN data_heads h ON h.generation_id=g.id AND h.account_id=g.account_id
-      WHERE g.account_id=? AND g.id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM data_session_sources s WHERE s.account_id=g.account_id AND s.session_id=? AND s.source_key=json_extract(g.representation,'$.source.resource')))`;
-    const params = [inv.accountId, id, inv.sessionId ?? null, inv.sessionId ?? null];
-    const [headers, parts] = await this.db.transaction([
-      { sql: `SELECT g.representation,g.row_count ${scope}`, params },
-      {
-        sql: `SELECT r.* FROM data_generation_rows r WHERE r.generation_id IN (SELECT g.id ${scope}) ORDER BY r.row_index LIMIT ? OFFSET ?`,
-        params: [...params, limit, offset]
-      }
-    ]);
-    const header = headers!.rows[0];
+    const page = await this.repository.tablePage(inv, id, offset, limit);
+    const { header, items } = page;
     if (!header) throw new Error('data_source_unavailable');
-    const r = JSON.parse(String(header.representation)) as Representation;
+    const r = header.value;
     if (this.resources.visible && !(await this.resources.visible(inv, r.source)))
       throw new Error('data_source_unavailable');
     if (r.kind === 'document') throw new Error('data_table_required');
     inv.signal.throwIfAborted();
-    const total = Number(header.row_count);
+    const total = header.rowCount;
     if (
-      parts!.rows.length !== Math.min(limit, Math.max(0, total - offset)) ||
-      parts!.rows.some((row, index) => Number(row.row_index) !== offset + index)
+      items.length !== Math.min(limit, Math.max(0, total - offset)) ||
+      items.some((row, index) => row.index !== offset + index)
     )
       throw new Error('data_generation_parts_missing');
     return {
@@ -374,27 +338,22 @@ export class UnifiedDataStore {
       nextOffset: offset + limit < total ? offset + limit : null,
       ...(r.table
         ? {
-            cellTypes: parts!.rows.map((row) => {
-              if (row.cell_types === null) throw new Error('data_generation_parts_missing');
-              return JSON.parse(String(row.cell_types)) as Record<string, string>;
+            cellTypes: items.map((row) => {
+              if (row.cellTypes === null) throw new Error('data_generation_parts_missing');
+              return row.cellTypes;
             })
           }
         : {}),
-      items: parts!.rows.map((row) => {
-        const evidence =
-          row.graph_evidence === null
-            ? null
-            : (JSON.parse(String(row.graph_evidence)) as NonNullable<
-                Representation['graphEvidence']
-              >[number]);
+      items: items.map((row) => {
+        const evidence = row.evidence;
         if ((r.graphEvidence && !evidence) || (r.table && row.locator === null))
           throw new Error('data_generation_parts_missing');
         return {
-          values: JSON.parse(String(row.row_values)) as Record<string, string>,
+          values: row.values,
           locator: evidence
             ? `text:${evidence.offset}`
             : row.locator === null
-              ? `csv:record:${Number(row.row_index) + 2}`
+              ? `csv:record:${row.index + 2}`
               : String(row.locator),
           ...(evidence ? { quote: evidence.quote, derived: true } : {})
         };
@@ -424,8 +383,9 @@ export class UnifiedDataStore {
     )
       throw new Error('data_graph_evidence_invalid');
     if (
-      textDigest(await this.resources.read(inv, original.source)) !==
-      sourceTextDigest(original.source)
+      textDigest(
+        await withDataRead(this.authority, inv, () => this.resources.read(inv, original.source))
+      ) !== sourceTextDigest(original.source)
     )
       throw new Error('data_source_changed');
     const representation: Representation = {
@@ -444,28 +404,18 @@ export class UnifiedDataStore {
     await this.authority.authorize(inv, 'store');
     inv.signal.throwIfAborted();
     if (
-      textDigest(await this.resources.read(inv, original.source)) !==
-      sourceTextDigest(original.source)
+      textDigest(
+        await withDataRead(this.authority, inv, () => this.resources.read(inv, original.source))
+      ) !== sourceTextDigest(original.source)
     )
       throw new Error('data_source_changed');
-    await this.db.transaction([
-      {
-        sql: 'SELECT generation_id FROM data_heads WHERE account_id=? AND source_key=? AND generation_id=?',
-        params: [inv.accountId, JSON.stringify(original.source.resource), original.id],
-        expectRows: 1
-      },
-      ...dataGenerationInsert(inv.accountId, key, representation),
-      expectedGeneration === null
-        ? {
-            sql: 'INSERT INTO data_heads VALUES(?,?,?)',
-            params: [inv.accountId, key, representation.id]
-          }
-        : {
-            sql: 'UPDATE data_heads SET generation_id=? WHERE account_id=? AND source_key=? AND generation_id=? RETURNING generation_id',
-            params: [representation.id, inv.accountId, key, expectedGeneration],
-            expectRows: 1
-          }
-    ]);
+    await this.repository.publish({
+      scope: inv,
+      resourceKey: JSON.stringify(original.source.resource),
+      expected: expectedGeneration,
+      original: original.id,
+      records: [{ sourceKey: key, value: representation }]
+    });
     return {
       generationId: representation.id,
       source: original.source,
@@ -479,17 +429,15 @@ export class UnifiedDataStore {
     inv.signal.throwIfAborted();
     if (graph.kind !== 'graph' || !graph.graphEvidence)
       throw new Error('data_managed_graph_required');
-    await this.resources.read(inv, graph.source);
+    await withDataRead(this.authority, inv, () => this.resources.read(inv, graph.source));
     await this.authority.authorize(inv, 'store');
-    const result = await this.db.transaction([
-      {
-        sql: 'DELETE FROM data_heads WHERE account_id=? AND source_key=? AND generation_id=? RETURNING generation_id',
-        params: [inv.accountId, JSON.stringify([graph.source.resource, 'derived-graph']), graph.id],
-        expectRows: 1
-      }
-    ]);
+    await this.repository.removeGraph(
+      inv.subjectId,
+      JSON.stringify(graph.source.resource),
+      graph.id
+    );
     return {
-      retracted: result[0]!.rows.length === 1,
+      retracted: true,
       generationId: graph.id,
       originalDeleted: false,
       publishedRevisionsChanged: false
@@ -499,37 +447,20 @@ export class UnifiedDataStore {
   async forgetSource(inv: DataInvocation, generationId: string) {
     await this.authority.authorize(inv, 'store');
     inv.signal.throwIfAborted();
-    const rows = (
-      await this.db.query(
-        "SELECT g.representation,g.source_key FROM data_heads h JOIN data_generations g ON g.id=h.generation_id AND g.account_id=h.account_id WHERE h.account_id=? AND g.id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM data_session_sources s WHERE s.account_id=g.account_id AND s.session_id=? AND s.source_key=json_extract(g.representation,'$.source.resource')))",
-        [inv.accountId, generationId, inv.sessionId ?? null, inv.sessionId ?? null]
-      )
-    ).rows;
+    const rows = await this.repository.headers(inv, [generationId]);
     if (!rows[0]) throw new Error('data_source_unavailable');
-    const source = JSON.parse(String(rows[0].representation)) as Representation;
+    const source = rows[0].value;
     if (source.graphEvidence || source.table)
       throw new Error('data_original_representation_required');
     await this.authority.authorize(inv, 'store');
     inv.signal.throwIfAborted();
-    const deleted = await this.db.transaction([
-      {
-        sql: 'DELETE FROM data_heads WHERE account_id=? AND source_key=? AND generation_id=? RETURNING generation_id',
-        params: [inv.accountId, String(rows[0].source_key), generationId],
-        expectRows: 1
-      },
-      {
-        sql: "DELETE FROM data_heads WHERE account_id=? AND generation_id IN (SELECT id FROM data_generations WHERE account_id=? AND json_extract(representation,'$.source.resource')=?) RETURNING generation_id",
-        params: [inv.accountId, inv.accountId, JSON.stringify(source.source.resource)]
-      },
-      {
-        sql: 'DELETE FROM data_session_sources WHERE account_id=? AND source_key=?',
-        params: [inv.accountId, JSON.stringify(source.source.resource)]
-      }
-    ]);
+    const removedGenerations = await this.repository.removeSource(
+      inv,
+      JSON.stringify(source.source.resource),
+      generationId
+    );
     return {
-      removedGenerations: deleted.flatMap((result) =>
-        result.rows.map((row) => String(row.generation_id))
-      ),
+      removedGenerations,
       originalDeleted: false,
       publishedRevisionsChanged: false
     };

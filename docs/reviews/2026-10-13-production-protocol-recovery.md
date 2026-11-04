@@ -6,15 +6,15 @@
 
 ## 本轮结论
 
-| 模型 | OpenAI Chat | Anthropic Messages | 处置 |
-| --- | --- | --- | --- |
-| Kimi-K2.7-Code | 通过 | 通过 | 默认及显式开启思考均通过 |
-| claude-fable-5 | 通过 | 通过 | Chat 已恢复；原 Messages 本轮回归通过 |
-| claude-opus-4-6 | 通过 | 通过 | Chat 已恢复；原 Messages 本轮回归通过 |
-| claude-opus-4-7 | 通过 | 通过 | Chat 已恢复；原 Messages 本轮回归通过 |
-| claude-opus-4-8 | 通过 | 通过 | Chat 已恢复；原 Messages 本轮回归通过 |
-| claude-sonnet-4-6 | 通过 | 通过 | Chat 已恢复；原 Messages 本轮回归通过 |
-| qwen3-coder-plus | 失败 | — | 上游无健康部署，未恢复、未计作修复 |
+| 模型              | OpenAI Chat | Anthropic Messages | 处置                                  |
+| ----------------- | ----------- | ------------------ | ------------------------------------- |
+| Kimi-K2.7-Code    | 通过        | 通过               | 默认及显式开启思考均通过              |
+| claude-fable-5    | 通过        | 通过               | Chat 已恢复；原 Messages 本轮回归通过 |
+| claude-opus-4-6   | 通过        | 通过               | Chat 已恢复；原 Messages 本轮回归通过 |
+| claude-opus-4-7   | 通过        | 通过               | Chat 已恢复；原 Messages 本轮回归通过 |
+| claude-opus-4-8   | 通过        | 通过               | Chat 已恢复；原 Messages 本轮回归通过 |
+| claude-sonnet-4-6 | 通过        | 通过               | Chat 已恢复；原 Messages 本轮回归通过 |
+| qwen3-coder-plus  | 失败        | —                  | 上游无健康部署，未恢复、未计作修复    |
 
 本轮覆盖 13 条不同路由。所有成功路由均完成“调用 step=1 → 回传结果 → 调用 step=2 → 回传随机码 → 最终可见答案消费随机码”，自动选择工具，未追加中间用户提示。5 条恢复的 Claude Chat 与 Kimi 两种协议还完成非流式三轮及重复流式验收。逐笔核验流式终止、权威输入/缓存/输出 token、价格、精确结算金额、settled 状态及用户/租户账本对账。
 
@@ -40,40 +40,40 @@ qwen3-coder-plus 仍出现在上游模型目录，但旧地址、标准地址的
 
 “本轮通过”来自此次恢复验收；“前轮通过”沿用首次全量验收证据，本轮未重跑。— 表示未启用该协议。全部模型前缀为 sophnet/。
 
-| 模型 | OpenAI Chat | OpenAI Responses | Anthropic Messages |
-| --- | --- | --- | --- |
-| DeepSeek-Flash | 前轮通过 | 前轮通过 | 前轮通过 |
-| DeepSeek-V4-Flash-0731 | 前轮通过 | 前轮通过 | 前轮通过 |
-| DeepSeek-V4-Pro-0813 | 前轮通过 | 前轮通过 | 前轮通过 |
-| GLM-5.1 | 前轮通过 | — | 前轮通过 |
-| GLM-5.2 | 前轮通过 | 前轮通过 | 前轮通过 |
-| GLM-5.3 | 前轮通过 | 前轮通过 | 前轮通过 |
-| Kimi-K2.6 | 前轮通过 | — | 前轮通过 |
-| Kimi-K2.7-Code | 本轮通过 | — | 本轮通过 |
-| Kimi-K3 | 前轮通过 | 前轮通过 | 前轮通过 |
-| MiniMax-M2.5 | 前轮通过 | — | 前轮通过 |
-| MiniMax-M2.7 | 前轮通过 | — | 前轮通过 |
-| MiniMax-M3 | 前轮通过 | 前轮通过 | 前轮通过 |
-| claude-fable-5 | 本轮通过 | — | 本轮通过 |
-| claude-opus-4-6 | 本轮通过 | — | 本轮通过 |
-| claude-opus-4-7 | 本轮通过 | — | 本轮通过 |
-| claude-opus-4-8 | 本轮通过 | — | 本轮通过 |
-| claude-sonnet-4-6 | 本轮通过 | — | 本轮通过 |
-| doubao-seed-2-0-pro-260215 | 前轮通过 | 前轮通过 | 前轮通过 |
-| doubao-seed-2-1-pro-260628 | 前轮通过 | 前轮通过 | 前轮通过 |
-| gpt-5.3-codex | — | 前轮通过 | — |
-| gpt-5.4 | 前轮通过 | 前轮通过 | 前轮通过 |
-| gpt-5.4-pro | — | 前轮通过 | — |
-| gpt-5.5 | 前轮通过 | 前轮通过 | 前轮通过 |
-| mimo-v2.5-pro | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3-coder-plus | 未修复，停用 | — | — |
-| qwen3.5-flash | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.5-plus | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.6-flash | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.6-plus | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.7-max | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.7-plus | 前轮通过 | 前轮通过 | 前轮通过 |
-| qwen3.8-max | 前轮通过 | 前轮通过 | 前轮通过 |
+| 模型                       | OpenAI Chat  | OpenAI Responses | Anthropic Messages |
+| -------------------------- | ------------ | ---------------- | ------------------ |
+| DeepSeek-Flash             | 前轮通过     | 前轮通过         | 前轮通过           |
+| DeepSeek-V4-Flash-0731     | 前轮通过     | 前轮通过         | 前轮通过           |
+| DeepSeek-V4-Pro-0813       | 前轮通过     | 前轮通过         | 前轮通过           |
+| GLM-5.1                    | 前轮通过     | —                | 前轮通过           |
+| GLM-5.2                    | 前轮通过     | 前轮通过         | 前轮通过           |
+| GLM-5.3                    | 前轮通过     | 前轮通过         | 前轮通过           |
+| Kimi-K2.6                  | 前轮通过     | —                | 前轮通过           |
+| Kimi-K2.7-Code             | 本轮通过     | —                | 本轮通过           |
+| Kimi-K3                    | 前轮通过     | 前轮通过         | 前轮通过           |
+| MiniMax-M2.5               | 前轮通过     | —                | 前轮通过           |
+| MiniMax-M2.7               | 前轮通过     | —                | 前轮通过           |
+| MiniMax-M3                 | 前轮通过     | 前轮通过         | 前轮通过           |
+| claude-fable-5             | 本轮通过     | —                | 本轮通过           |
+| claude-opus-4-6            | 本轮通过     | —                | 本轮通过           |
+| claude-opus-4-7            | 本轮通过     | —                | 本轮通过           |
+| claude-opus-4-8            | 本轮通过     | —                | 本轮通过           |
+| claude-sonnet-4-6          | 本轮通过     | —                | 本轮通过           |
+| doubao-seed-2-0-pro-260215 | 前轮通过     | 前轮通过         | 前轮通过           |
+| doubao-seed-2-1-pro-260628 | 前轮通过     | 前轮通过         | 前轮通过           |
+| gpt-5.3-codex              | —            | 前轮通过         | —                  |
+| gpt-5.4                    | 前轮通过     | 前轮通过         | 前轮通过           |
+| gpt-5.4-pro                | —            | 前轮通过         | —                  |
+| gpt-5.5                    | 前轮通过     | 前轮通过         | 前轮通过           |
+| mimo-v2.5-pro              | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3-coder-plus           | 未修复，停用 | —                | —                  |
+| qwen3.5-flash              | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.5-plus               | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.6-flash              | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.6-plus               | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.7-max                | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.7-plus               | 前轮通过     | 前轮通过         | 前轮通过           |
+| qwen3.8-max                | 前轮通过     | 前轮通过         | 前轮通过           |
 
 ## 隔离与证据
 

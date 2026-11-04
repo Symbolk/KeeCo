@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
 import type { TenantSkillView } from '@keeco/shared/api';
+import { describe, expect, it } from 'vitest';
 import type { AgentPluginView } from '../../shared/api/agentLifecycle';
-import type { PluginDisplayDocument } from '../../shared/pluginMarket/display';
+import type { PluginDisplayDocument } from '../../shared/pluginPresentation/display';
 import { resolveAgentPlugin, resolveAgentSkill } from './agentResourceResolution';
 const skill = {
   id: '01a12655-0b9a-743c-8dc8-b9a4bd1befb5',

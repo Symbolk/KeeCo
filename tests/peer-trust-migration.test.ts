@@ -60,7 +60,12 @@ it('upgrades the applied peer v7 without changing its checksum and reopens curre
           "SELECT version FROM keeco_schema_versions WHERE domain='identity-peer-trust'"
         )
       ).rows[0]?.version
-    ).toBe(9);
+    ).toBe(10);
+    const columns = (await db.query('PRAGMA table_info(identity_peer_devices)')).rows.map(
+      (row) => row.name
+    );
+    expect(columns).toContain('owner_id');
+    expect(columns).not.toContain('account_id');
     expect(
       (await db.query('PRAGMA table_info(identity_peer_pairings)')).rows.filter(
         (row) => row.name === 'network_offer'

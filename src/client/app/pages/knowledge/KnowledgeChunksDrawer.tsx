@@ -117,7 +117,7 @@ export function KnowledgeChunksDrawer({
       destroyOnHidden
       extra={
         editable ? (
-          <Button type="primary" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
+          <Button color="primary" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
             {interfaceCopy('新增切片')}
           </Button>
         ) : null

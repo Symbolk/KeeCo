@@ -7,7 +7,7 @@ import { registerDeviceDiscoveryRoutes } from '../apps/api/src/device-discovery.
 describe('local device discovery API', () => {
   it('requires a local actor and matching origin before enumerating or scanning', async () => {
     const app = Fastify();
-    let actor: { accountId: string } | null = null;
+    let actor: { ownerId: string } | null = null;
     const discovery = { addresses: vi.fn(() => []), scan: vi.fn() };
     registerDeviceDiscoveryRoutes(app, { actor: () => actor, discovery: () => discovery });
     try {
@@ -16,7 +16,7 @@ describe('local device discovery API', () => {
         (await app.inject({ method: 'POST', url, headers: { origin: 'http://localhost:80' } }))
           .statusCode
       ).toBe(401);
-      actor = { accountId: newEntityId() };
+      actor = { ownerId: newEntityId() };
       expect(
         (await app.inject({ method: 'POST', url, headers: { origin: 'https://other.invalid' } }))
           .statusCode
@@ -45,7 +45,7 @@ describe('local device discovery API', () => {
     };
     const accountId = newEntityId();
     registerDeviceDiscoveryRoutes(app, {
-      actor: () => ({ accountId }),
+      actor: () => ({ ownerId: accountId }),
       discovery: () => (available ? discovery : undefined)
     });
     try {

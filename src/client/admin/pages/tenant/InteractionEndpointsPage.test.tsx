@@ -56,7 +56,7 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     });
     render(<InteractionEndpointsPage />);
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText('ref（如 team-browser）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '引用名称' }), {
       target: { value: ' team-browser ' }
     });
     fireEvent.change(screen.getByPlaceholderText('http(s)/ws(s) 端点 URL'), {
@@ -78,7 +78,7 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     api.register.mockRejectedValue(new Error('只有企业管理员可注册企业端点。'));
     render(<InteractionEndpointsPage />);
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText('ref（如 team-browser）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '引用名称' }), {
       target: { value: 'team-browser' }
     });
     fireEvent.change(screen.getByPlaceholderText('http(s)/ws(s) 端点 URL'), {
@@ -102,8 +102,8 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     await waitFor(() =>
       expect(api.revoke).toHaveBeenCalledWith('0192f6a1-eeee-7d4e-8a2c-4d5e6f7a8301')
     );
-    expect(await screen.findByText(/失效清扫失败/)).toBeDefined();
-    expect(screen.getByText(/fail-closed/)).toBeDefined();
+    expect(await screen.findByText(/已打开资源的清理失败/)).toBeDefined();
+    expect(screen.getByText(/后续访问将被拒绝/)).toBeDefined();
   });
 
   it('shows the load failure honestly — never a fake list', async () => {
@@ -112,5 +112,6 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     await waitFor(() => expect(screen.getByText('无法加载企业 attach 端点')).toBeDefined());
     expect(screen.getByText(/account_resolution_required/)).toBeDefined();
     expect(screen.queryByText('team-browser')).toBeNull();
+    expect(screen.queryByText('你的企业尚无生效的浏览器端点')).toBeNull();
   });
 });

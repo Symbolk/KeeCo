@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { decodeBase64Text } from './base64.js';
 import { decodeUtf8Bytes } from './utf8.js';
 import { PeerAnyInvitationSchema } from './peer-connections.js';
+import {
+  readPeerConnectionReference,
+  peerConnectionReference
+} from './peer-connection-reference.js';
 
 export const CONNECTION_CODE_LIMIT = 16000;
 export type ConnectionCode =
@@ -9,9 +13,9 @@ export type ConnectionCode =
   | {
       kind: 'device';
       code: string;
-      deviceId: string;
-      label: string;
-      expiresAt: string;
+      deviceId?: string;
+      label?: string;
+      expiresAt?: string;
       remote?: boolean;
       serviceOrigin?: string;
     }
@@ -51,6 +55,14 @@ const decode = (value: string): unknown => {
 export function readConnectionCode(input: string): ConnectionCode {
   const value = input.trim();
   if (!value || value.length > CONNECTION_CODE_LIMIT) throw new Error('连接码为空或过长。');
+  const reference = readPeerConnectionReference(value);
+  if (reference)
+    return {
+      kind: 'device',
+      code: value,
+      ...(reference.relay ? { remote: true } : {}),
+      ...(reference.serviceOrigin ? { serviceOrigin: reference.serviceOrigin } : {})
+    };
   if (value.startsWith('keeco-service:')) {
     return { kind: 'service', origin: serviceOrigin(value.slice('keeco-service:'.length)) };
   }
@@ -76,6 +88,18 @@ export function readConnectionCode(input: string): ConnectionCode {
   }
   if (value.startsWith('keeco-connect:')) {
     if (value.length > 4096) throw new Error('连接码过长。');
+    if (value.startsWith('keeco-connect:https://')) {
+      const url = new URL(value.slice('keeco-connect:'.length));
+      if (
+        url.username ||
+        url.password ||
+        url.search ||
+        url.pathname !== '/' ||
+        !/^[A-Za-z0-9_-]{1,512}$/.test(url.hash.slice(1))
+      )
+        throw new Error('连接码格式无效。');
+      return { kind: 'account', code: value, origin: serviceOrigin(url.origin) };
+    }
     const parsed = accountCode.parse(decode(value.slice('keeco-connect:'.length)));
     return { kind: 'account', code: value, origin: serviceOrigin(parsed.origin) };
   }
@@ -113,6 +137,12 @@ export function readConnectionCode(input: string): ConnectionCode {
 
 /** UI encoding only: entity identifiers and invitation secrets come from the trusted owner. */
 export function deviceConnectionCard(code: string, origin?: string): string {
+  const reference = readPeerConnectionReference(code);
+  if (reference)
+    return peerConnectionReference({
+      ...reference,
+      ...(origin ? { serviceOrigin: serviceOrigin(origin) } : {})
+    });
   PeerAnyInvitationSchema.parse(decode(code));
   const card = {
     version: 1,
@@ -127,6 +157,11 @@ export function deviceConnectionCard(code: string, origin?: string): string {
 
 export function serviceConnectionCard(origin: string): string {
   return `keeco-service:${serviceOrigin(origin)}`;
+}
+
+export function accountConnectionCard(origin: string, code: string): string {
+  if (!/^[A-Za-z0-9_-]{1,512}$/.test(code)) throw new Error('连接码格式无效。');
+  return `keeco-connect:${serviceOrigin(origin)}#${code}`;
 }
 
 export function enterpriseInvitationUrl(origin: string, code: string): string {

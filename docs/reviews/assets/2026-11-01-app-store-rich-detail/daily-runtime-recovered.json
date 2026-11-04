@@ -1,0 +1,38 @@
+{
+  "readOnly": true,
+  "apiPid": 50905,
+  "apiWorkspace": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "page8080": {
+    "status": 200,
+    "vite": true,
+    "currentWorkspace": true
+  },
+  "anonymousStoreApi": 401,
+  "records": [
+    {
+      "key": "agenda",
+      "revision": "2026.11.01.2",
+      "sha256": "412878a455fc42de53cb713aef6ec9b0b91fc8b8e75f5dea7bd852fec95355c5",
+      "priorPreserved": true
+    },
+    {
+      "key": "agenda",
+      "revision": "2026.11.01.3",
+      "sha256": "e87ccc417f4c58834477b2cf329cbde7ee8a0631dcf435d98243a43f14d078af",
+      "currentMatches": true
+    },
+    {
+      "key": "feishu",
+      "revision": "2026.11.01.2",
+      "sha256": "3785b0792d3bd37122e05a377800613f492f351fb42e6c7a929b174d12e6871a",
+      "priorPreserved": true
+    },
+    {
+      "key": "feishu",
+      "revision": "2026.11.01.3",
+      "sha256": "4987e301275e00613bd6ccf46b43099ffeca3bdda20f03c14097510d1e24cd21",
+      "currentMatches": true
+    }
+  ],
+  "browserExecuted": false
+}

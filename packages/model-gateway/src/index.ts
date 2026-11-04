@@ -118,7 +118,11 @@ export type {
 // E01 round-5: the dispatch-time model client (run principal, single verified
 // resolution, sealed-semantic re-check before the wire) lives in the core
 // package so an independent worker reuses the rule via core imports.
-export { createAdHocModelCall, createDispatchModelClient } from './dispatch.js';
+export {
+  createAdHocModelCall,
+  withModelInputValidation,
+  createDispatchModelClient
+} from './dispatch.js';
 export type { DispatchModelClientDeps } from './dispatch.js';
 export type {
   GatewayApiKeyRecord,
@@ -230,3 +234,5 @@ export { resolveDefaultModelIdentifier } from './default-model.js';
 export * from './catalog/sqlite.js';
 export * from './catalog/revisions-sqlite.js';
 export { createProviderUsageLookup } from './usage-reconciliation.js';
+export * from './catalog/source-types.js';
+export * from './catalog/descriptor.js';

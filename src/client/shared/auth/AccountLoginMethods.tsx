@@ -158,7 +158,7 @@ export function AccountLoginMethods() {
             </Form.Item>
           )}
           {error && <p role="alert">{error}</p>}
-          <SaveButton htmlType="submit" loading={busy}>
+          <SaveButton variant="solid" danger={!setup} htmlType="submit" loading={busy}>
             {setup ? interfaceCopy('保存密码') : interfaceCopy('确认解绑')}
           </SaveButton>
         </Form>

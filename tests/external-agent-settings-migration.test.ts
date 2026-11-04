@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
-import { newEntityId } from '@keeco/ids';
+import { ensureTestLocalOwner, seedLegacyLocalAccount } from './helpers/local-owner.js';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
   DesktopExternalAgentSetup,
@@ -47,16 +47,16 @@ it.each(['legacy', 'preserved', 'v2', 'v4', 'unknown'] as const)(
         }
       ]);
     if (kind === 'v4') await db.migrate('external-agent-settings', 4, [{ sql: preserve }]);
-    const account = newEntityId();
+    const account = await seedLegacyLocalAccount(db);
+    const owner = await ensureTestLocalOwner(db);
     await db.query(
       'INSERT INTO external_agent_settings(account_id,provider,model,auth_mode) VALUES(?,?,?,?)',
       [account, 'codex', 'my-selected-model', kind === 'v2' ? 'oauth' : 'local']
     );
-    const isolatedAccount = newEntityId();
     if (kind !== 'v2')
       await db.query(
         'INSERT INTO external_agent_settings(account_id,provider,model,auth_mode) VALUES(?,?,?,?)',
-        [isolatedAccount, 'codex', 'explicit-oauth-model', 'oauth']
+        [account, 'claude-code', 'explicit-oauth-model', 'oauth']
       );
     const before = (
       await db.query(
@@ -76,9 +76,10 @@ it.each(['legacy', 'preserved', 'v2', 'v4', 'unknown'] as const)(
     await make().initialize();
     expect(
       (
-        await db.query('SELECT model,auth_mode FROM external_agent_settings WHERE account_id=?', [
-          account
-        ])
+        await db.query(
+          'SELECT model,auth_mode FROM external_agent_settings WHERE owner_id=? AND provider=?',
+          [owner.ownerId, 'codex']
+        )
       ).rows[0]
     ).toEqual({ model: 'my-selected-model', auth_mode: 'local' });
     expect(
@@ -98,9 +99,10 @@ it.each(['legacy', 'preserved', 'v2', 'v4', 'unknown'] as const)(
     if (kind !== 'v2')
       expect(
         (
-          await db.query('SELECT model,auth_mode FROM external_agent_settings WHERE account_id=?', [
-            isolatedAccount
-          ])
+          await db.query(
+            'SELECT model,auth_mode FROM external_agent_settings WHERE owner_id=? AND provider=?',
+            [owner.ownerId, 'claude-code']
+          )
         ).rows[0]
       ).toEqual({ model: 'explicit-oauth-model', auth_mode: 'oauth' });
   }

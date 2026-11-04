@@ -30,6 +30,7 @@ interface PasswordProcessingState {
   email: string;
   remember: boolean;
   candidates: LoginCandidate[];
+  returnTo?: string;
 }
 
 type ProcessingState = PasswordProcessingState | null;
@@ -55,6 +56,7 @@ export function AuthProcessingPage() {
     new URLSearchParams(location.search).get('provider')
   );
   const started = useRef(false);
+  const returnTo = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [flowToken, setFlowToken] = useState<string | null>(null);
 
@@ -69,6 +71,7 @@ export function AuthProcessingPage() {
     };
 
     const completePassword = async (state: PasswordProcessingState) => {
+      returnTo.current = state.returnTo;
       const { candidates } = state;
       const candidate = preferredLoginCandidate(candidates);
       if (!candidate) throw new Error('login returned no activation candidate');
@@ -80,12 +83,13 @@ export function AuthProcessingPage() {
           mode: 'password',
           tenantId: result.tenantId ?? candidate.tenantId,
           email: state.email,
-          surface: result.activeSurface ?? candidate.surface
+          surface: result.activeSurface ?? candidate.surface,
+          returnTo: state.returnTo
         });
         navigate(LOGIN_CONTINUE_PATH, { replace: true });
         return;
       }
-      window.location.replace(loginLandingPath());
+      window.location.replace(loginLandingPath([], state.returnTo));
     };
 
     const completeOAuth = async (provider: OAuthProvider) => {
@@ -97,6 +101,7 @@ export function AuthProcessingPage() {
       if (!authCode || !attempt) {
         throw new Error('oauth_state_invalid');
       }
+      returnTo.current = attempt.returnTo;
       const result =
         provider === 'feishu'
           ? await authApi.feishuCallback({
@@ -118,12 +123,13 @@ export function AuthProcessingPage() {
           mode: 'password',
           tenantId: result.tenantId ?? '',
           email: '',
-          surface: result.activeSurface ?? 'app'
+          surface: result.activeSurface ?? 'app',
+          returnTo: attempt.returnTo
         });
         navigate(LOGIN_CONTINUE_PATH, { replace: true });
         return;
       }
-      window.location.replace(loginLandingPath());
+      window.location.replace(loginLandingPath([], attempt.returnTo));
     };
 
     const state = location.state as ProcessingState;
@@ -168,7 +174,7 @@ export function AuthProcessingPage() {
         flowToken={flowToken}
         onComplete={async (result) => {
           await completeExternalLogin(result);
-          window.location.replace(loginLandingPath());
+          window.location.replace(loginLandingPath([], returnTo.current));
         }}
         onBack={backToLogin}
       />

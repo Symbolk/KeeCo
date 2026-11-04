@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -552,11 +553,14 @@ function toolThenFinalModel(toolArguments: string): ModelClient {
 
 describe('tool capability metadata follows the admitted target (Codex round-3 defect 1)', () => {
   const submitReviewRun = async (service: AgentRunService, key: string) => {
-    const submitted = await service.submit({
-      idempotencyKey: key,
-      prompt: 'review this',
-      tools: ['tool.review']
-    });
+    const submitted = await service.submit(
+      {
+        idempotencyKey: key,
+        prompt: 'review this',
+        tools: ['tool.review']
+      },
+      { principal: PRINCIPAL, approvalMode: 'on_demand' }
+    );
     if (submitted.outcome !== 'created')
       throw new Error(`unexpected outcome: ${submitted.outcome}`);
     return submitted;
@@ -567,6 +571,21 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
     const toolCall = calls.find((call) => call.kind === 'tool');
     if (!toolCall) throw new Error('tool call intent missing');
     return { calls, toolCall };
+  };
+
+  const approveReview = async (store: InMemoryRunStore, runId: string) => {
+    const { toolCall } = await toolCallOf(store, runId);
+    expect(toolCall.approval?.status).toBe('pending');
+    expect(
+      await store.decideApproval({
+        runId,
+        callId: toolCall.id,
+        requestDigest: toolCall.approval!.requestDigest,
+        decision: 'approved',
+        principal: PRINCIPAL,
+        now: new Date()
+      })
+    ).toMatchObject({ outcome: 'decided' });
   };
 
   it('Codex repro: local-first decoy must not version/shape/authorize the sandbox call — {"unsafe":true} refused with zero executions', async () => {
@@ -584,6 +603,8 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
     // and the admission schema while the sandbox executed.
     const { service, store } = makeService([local, sandbox], sandboxResolver('sandbox-review'));
     const submitted = await submitReviewRun(service, 'meta-honest-0001');
+    await service.dispatchAll();
+    await approveReview(store, submitted.run.id);
     await service.dispatchAll();
     const { calls, toolCall } = await toolCallOf(store, submitted.run.id);
     // Intent-time honesty: version and side effect are the SANDBOX declaration.
@@ -621,6 +642,8 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
     const { service, store } = makeService([local, sandbox], sandboxResolver('sandbox-review'));
     const submitted = await submitReviewRun(service, 'meta-honest-0002');
     await service.dispatchAll();
+    await approveReview(store, submitted.run.id);
+    await service.dispatchAll();
     const { toolCall } = await toolCallOf(store, submitted.run.id);
     expect(toolCall.capabilityVersion).toBe('2.0.0'); // NOT the local 1.0.0
     expect(toolCall.sideEffect).toBe('external-unknown'); // NOT the local 'none'
@@ -642,6 +665,8 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
     ]);
     const { service, store } = makeService([sandbox, local], sandboxResolver('sandbox-review'));
     const submitted = await submitReviewRun(service, 'meta-honest-0003');
+    await service.dispatchAll();
+    await approveReview(store, submitted.run.id);
     await service.dispatchAll();
     const { toolCall } = await toolCallOf(store, submitted.run.id);
     expect(toolCall.capabilityVersion).toBe('2.0.0');
@@ -676,6 +701,7 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
         toolCalls: [{ id: 'tc_r3_settled', name: 'tool.review', arguments: toolArguments }]
       }
     });
+    await approveReview(store, claim.run.id);
   };
 
   it('unknown side effect on the ADMITTED target survives lease recovery — a local none declaration cannot downgrade it to a blind retry', async () => {
@@ -757,4 +783,70 @@ describe('tool capability metadata follows the admitted target (Codex round-3 de
     expect(sandbox.executionsOf('tool.review')).toHaveLength(0);
     expect(local.executionsOf('tool.review')).toHaveLength(0);
   });
+});
+
+describe('local owner execution evidence', () => {
+  const local = () => ({
+    kind: 'local-owner' as const,
+    ownerId: newEntityId(),
+    deviceId: newEntityId(),
+    proof: {
+      kind: 'loopback' as const,
+      channel: 'trusted-host' as const,
+      verifiedAt: new Date().toISOString()
+    }
+  });
+  it('seals a private copy of the owner and device proof', () => {
+    const proof = local();
+    const binding = buildExecutionBinding(
+      bindingInput({
+        principal: { ...PRINCIPAL, source: 'trusted-local', localOwnerAuthentication: proof }
+      })
+    );
+    proof.ownerId = newEntityId();
+    expect(binding.principal.localOwnerAuthentication?.ownerId).not.toBe(proof.ownerId);
+    expect(isBindingIntact(binding)).toBe(true);
+  });
+  it.each(['account', 'source', 'owner', 'device', 'channel', 'time'] as const)(
+    'rejects invalid %s evidence',
+    (invalid) => {
+      const proof = local();
+      const principal = {
+        ...PRINCIPAL,
+        source: 'trusted-local' as const,
+        localOwnerAuthentication: proof
+      };
+      const candidate =
+        invalid === 'account'
+          ? {
+              ...principal,
+              accountAuthentication: {
+                kind: 'account-session',
+                accountId: newEntityId(),
+                sessionId: newEntityId()
+              }
+            }
+          : invalid === 'source'
+            ? { ...principal, source: 'http-api-key' }
+            : invalid === 'owner'
+              ? { ...principal, localOwnerAuthentication: { ...proof, ownerId: 'unproved' } }
+              : invalid === 'device'
+                ? { ...principal, localOwnerAuthentication: { ...proof, deviceId: 'unproved' } }
+                : {
+                    ...principal,
+                    localOwnerAuthentication: {
+                      ...proof,
+                      proof: {
+                        ...proof.proof,
+                        ...(invalid === 'channel'
+                          ? { channel: 'request-header' }
+                          : { verifiedAt: 'invalid' })
+                      }
+                    }
+                  };
+      expect(() => buildExecutionBinding(bindingInput({ principal: candidate }))).toThrow(
+        'invalid local owner authentication provenance'
+      );
+    }
+  );
 });

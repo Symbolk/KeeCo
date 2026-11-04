@@ -97,10 +97,13 @@ export function acpAuthorizationPort(): AcpAuthorizationPort {
 }
 
 export function modelClientFromConfig(config: AppConfig): ModelClient {
-  return assembleModelClient({ governed: null, configuredProvider: config.models?.default ?? null }, {
-    anthropic: AnthropicMessagesModelAdapter,
-    openai: OpenAIChatModelAdapter
-  });
+  return assembleModelClient(
+    { governed: null, configuredProvider: config.models?.default ?? null },
+    {
+      anthropic: AnthropicMessagesModelAdapter,
+      openai: OpenAIChatModelAdapter
+    }
+  );
 }
 
 function yamlCredentialInjector(values: Readonly<Record<string, string>>): CredentialInjector {

@@ -5,7 +5,7 @@ import type { MenuProps } from '@keeco/components/basic';
 import { Bot, Boxes, Building2, WalletCards, Gauge, Activity } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type {
   AdminNavigationGroupKey,
   AdminNavigationItemDefinition,
@@ -16,6 +16,8 @@ interface AdminConsoleMenuProps {
   activeKey: string;
   ariaLabel: string;
   collapsed: boolean;
+  searching?: boolean;
+  onNavigate?: () => void;
   excludedGroups?: AdminNavigationGroupKey[];
   items: AdminNavigationItemDefinition[];
 }
@@ -90,6 +92,7 @@ const tenantMenuLayout: MenuNode[] = [
       { itemKey: 'agent-center' },
       { itemKey: 'workflows' },
       { itemKey: 'agent-runtime-observability' },
+      { itemKey: 'session-monitor', label: '会话监控' },
       { itemKey: 'plugins' },
       { itemKey: 'skills' },
       { itemKey: 'websearch' }
@@ -139,6 +142,8 @@ export function AdminConsoleMenu({
   ariaLabel,
   collapsed,
   excludedGroups = [],
+  searching = false,
+  onNavigate,
   items
 }: AdminConsoleMenuProps) {
   const { t } = useTranslation();
@@ -149,7 +154,8 @@ export function AdminConsoleMenu({
     () => items.filter((item) => !excludedGroups.includes(item.group)),
     [excludedGroups, items]
   );
-  const activeParentKey = findAdminMenuParent(layout, activeKey)?.key;
+  const activeParent = findAdminMenuParent(layout, activeKey);
+  const activeParentKey = activeParent ? `group:${activeParent.key}` : undefined;
   const [openKeys, setOpenKeys] = useState<string[]>(() =>
     activeParentKey ? [activeParentKey] : []
   );
@@ -164,9 +170,9 @@ export function AdminConsoleMenu({
   const menuItems = useMemo<MenuProps['items']>(
     () =>
       layout
-        .map((node) => buildMenuNode(node, visibleItems, t))
+        .map((node) => buildMenuNode(node, visibleItems, t, onNavigate))
         .filter((item): item is NonNullable<typeof item> => item !== null),
-    [layout, t, visibleItems]
+    [layout, t, visibleItems, onNavigate]
   );
 
   return (
@@ -177,13 +183,22 @@ export function AdminConsoleMenu({
       inlineIndent={18}
       items={menuItems}
       mode="inline"
-      openKeys={openKeys}
+      openKeys={
+        searching
+          ? layout.flatMap((node) => ('children' in node ? [`group:${node.key}`] : []))
+          : openKeys
+      }
       selectedKeys={activeKey ? [activeKey] : []}
       onClick={({ key }) => {
         const target = visibleItems.find((item) => item.key === key);
-        if (target) navigate(target.to);
+        if (target) {
+          navigate(target.to);
+          onNavigate?.();
+        }
       }}
-      onOpenChange={(keys) => setOpenKeys(keys)}
+      onOpenChange={(keys) => {
+        if (!searching) setOpenKeys(keys);
+      }}
     />
   );
 }
@@ -191,18 +206,19 @@ export function AdminConsoleMenu({
 function buildMenuNode(
   node: MenuNode,
   items: AdminNavigationItemDefinition[],
-  t: (key: string) => string
+  t: (key: string) => string,
+  onNavigate?: () => void
 ): NonNullable<MenuProps['items']>[number] | null {
-  if ('itemKey' in node) return buildDirectItem(node, items, t);
+  if ('itemKey' in node) return buildDirectItem(node, items, t, onNavigate);
 
   const children = node.children
-    .map((child) => buildDirectItem(child, items, t))
+    .map((child) => buildDirectItem(child, items, t, onNavigate))
     .filter((item): item is NonNullable<typeof item> => item !== null);
   if (children.length === 0) return null;
 
   const Icon = node.icon;
   return {
-    key: node.key,
+    key: `group:${node.key}`,
     icon: <ApplicationGlyph icon={Icon} size={18} />,
     label: node.label,
     popupClassName: 'admin-console-submenu-popup',
@@ -213,7 +229,8 @@ function buildMenuNode(
 function buildDirectItem(
   node: DirectMenuNode,
   items: AdminNavigationItemDefinition[],
-  t: (key: string) => string
+  t: (key: string) => string,
+  onNavigate?: () => void
 ): NonNullable<MenuProps['items']>[number] | null {
   const item = items.find((candidate) => candidate.key === node.itemKey);
   if (!item) return null;
@@ -222,7 +239,17 @@ function buildDirectItem(
   return {
     key: item.key,
     icon: <ApplicationGlyph icon={Icon} size={18} />,
-    label,
+    label: (
+      <Link
+        to={item.to}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate?.();
+        }}
+      >
+        {label}
+      </Link>
+    ),
     title: label
   };
 }

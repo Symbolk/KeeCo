@@ -11,6 +11,8 @@ import type { SessionSqliteDatabase } from '@keeco/session';
 import { SqliteSessionPeerAccess } from '@keeco/session';
 import type { DocumentActor, DocumentAttachments } from '@keeco/document';
 import { agentAttachmentView } from './agent-attachments.js';
+import type { SessionApplicationGuard } from './session-application-policy.js';
+import { SqliteOwnerError, type SqliteStatement } from '@keeco/storage';
 
 type Owner = DocumentActor;
 type Upload = {
@@ -39,7 +41,8 @@ export class PeerSessionAttachments {
   private readonly reads = new Map<string, { bytes: Buffer; touched: number; digest: string }>();
   constructor(
     private readonly db: SessionSqliteDatabase,
-    private readonly owner: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>
+    private readonly owner: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>,
+    private readonly application?: SessionApplicationGuard
   ) {}
   async initialize() {
     await this.db.migrate('session-peer-attachments', 1, [
@@ -68,20 +71,117 @@ export class PeerSessionAttachments {
         throw new PeerTrustError('peer_resource_denied');
     }
   }
-  private async permitsRead(actor: Owner, binding: PeerSessionBinding, id: string) {
-    const uploaded = (await this.db.query(`SELECT 1 FROM session_peer_attachments
+  private async readSourceGuard(
+    actor: Owner,
+    binding: PeerSessionBinding,
+    id: string
+  ): Promise<SqliteStatement> {
+    const uploaded: SqliteStatement = {
+      sql: `SELECT 1 FROM session_peer_attachments
       WHERE tenant_id=? AND actor_id=? AND artifact_id=? AND json_extract(binding,'$.sessionId')=?`,
-      [actor.tenantId, actor.userId, id, binding.sessionId])).rows[0];
-    if (uploaded) return;
-    const tables = new Set((await this.db.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_inputs','session_resource_links')")).rows.map((row) => row.name));
-    if (tables.has('session_inputs') && (await this.db.query(`SELECT 1 FROM session_inputs i, json_each(i.attachment_version_ids) a
-      WHERE i.tenant_id=? AND i.session_id=? AND a.value=? LIMIT 1`, [actor.tenantId, binding.sessionId, id])).rows.length) return;
-    if (tables.has('session_resource_links') && (await this.db.query(`SELECT 1 FROM session_resource_links
+      params: [actor.tenantId, actor.userId, id, binding.sessionId],
+      expectRows: 1,
+      repeatableRead: true
+    };
+    if ((await this.db.query(uploaded.sql, uploaded.params)).rows.length) return uploaded;
+    const tables = new Set(
+      (
+        await this.db.query(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_inputs','session_resource_links')"
+        )
+      ).rows.map((row) => row.name)
+    );
+    const input: SqliteStatement = {
+      sql: `SELECT 1 FROM session_inputs i, json_each(i.attachment_version_ids) a
+      WHERE i.tenant_id=? AND i.session_id=? AND a.value=? LIMIT 1`,
+      params: [actor.tenantId, binding.sessionId, id],
+      expectRows: 1,
+      repeatableRead: true
+    };
+    if (tables.has('session_inputs') && (await this.db.query(input.sql, input.params)).rows.length)
+      return input;
+    const link: SqliteStatement = {
+      sql: `SELECT 1 FROM session_resource_links
       WHERE tenant_id=? AND session_id=? AND unlinked_at IS NULL AND (resource_id=? OR version_ref=?) LIMIT 1`,
-      [actor.tenantId, binding.sessionId, id, id])).rows.length) return;
+      params: [actor.tenantId, binding.sessionId, id, id],
+      expectRows: 1,
+      repeatableRead: true
+    };
+    if (
+      tables.has('session_resource_links') &&
+      (await this.db.query(link.sql, link.params)).rows.length
+    )
+      return link;
     throw new PeerTrustError('peer_resource_denied');
   }
+  private async withSession<T>(
+    actor: Owner,
+    binding: PeerSessionBinding,
+    write: boolean,
+    action: () => Promise<T>,
+    sourceId?: string
+  ): Promise<T> {
+    if (!this.db.withCommitGuard) throw new Error('peer_commit_guard_unavailable');
+    const guards: SqliteStatement[] = [
+      {
+        sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND lifecycle ${write ? "='open'" : "!='tombstoned'"}`,
+        params: [binding.sessionId, actor.tenantId],
+        expectRows: 1,
+        repeatableRead: true
+      },
+      {
+        sql: `SELECT 1 FROM session_memberships WHERE session_id=? AND tenant_id=? AND principal_type='human' AND principal_id=? AND status='active' ${write ? "AND role IN ('owner','editor')" : ''}`,
+        params: [binding.sessionId, actor.tenantId, actor.userId],
+        expectRows: 1,
+        repeatableRead: true
+      }
+    ];
+    if (sourceId) guards.push(await this.readSourceGuard(actor, binding, sourceId));
+    try {
+      return await this.db.withCommitGuard(guards, async () => {
+        await this.db.query('SELECT 1');
+        const result = await action();
+        await this.db.query('SELECT 1');
+        return result;
+      });
+    } catch (error) {
+      if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed')
+        throw new PeerTrustError('peer_resource_denied');
+      throw error;
+    }
+  }
   async request(
+    actor: Owner,
+    binding: PeerSessionBinding,
+    operation: PeerSessionAttachmentOperation,
+    raw: unknown
+  ) {
+    // Cancellation keeps the original peer grant authority even when new work is denied.
+    const action = () => this.requestAuthorized(actor, binding, operation, raw);
+    if (operation === 'cancel') return action();
+    const reading = operation === 'read' || operation === 'detail';
+    const parsed = peerSessionAttachmentPayloads[operation].safeParse(raw);
+    if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
+    return this.withSession(
+      actor,
+      binding,
+      !reading && operation !== 'status',
+      () => this.withApplication(actor, reading ? 'sessions.read' : 'sessions.send', action),
+      reading ? (parsed.data as { attachmentId: string }).attachmentId : undefined
+    );
+  }
+  private async withApplication<T>(
+    actor: Owner,
+    permission: 'sessions.read' | 'sessions.send',
+    action: () => Promise<T>
+  ): Promise<T> {
+    if (!this.application) return action();
+    const result = await this.application.withPermissions(actor, [permission], action);
+    // Cached byte reads may have no final database write to exercise a commit predicate.
+    await this.application.withPermissions(actor, [permission], async () => undefined);
+    return result;
+  }
+  private async requestAuthorized(
     actor: Owner,
     binding: PeerSessionBinding,
     operation: PeerSessionAttachmentOperation,
@@ -95,7 +195,6 @@ export class PeerSessionAttachments {
     for (const [id, read] of this.reads) if (now - read.touched > 300000) this.reads.delete(id);
     if (operation === 'read') {
       const { attachmentId, offset } = peerSessionAttachmentPayloads.read.parse(raw);
-      await this.permitsRead(actor, binding, attachmentId);
       const metadata = await this.owner.metadata(actor, attachmentId);
       const key = `${actor.tenantId}:${actor.userId}:${attachmentId}`;
       let cached = this.reads.get(key);
@@ -122,7 +221,9 @@ export class PeerSessionAttachments {
       if ([...this.uploads.values()].filter((value) => !value.receipt && !value.error).length >= 4)
         throw new PeerTrustError('peer_attachment_busy', 429);
       while (this.uploads.size >= 16) {
-        const old = [...this.uploads].find(([, value]) => (value.receipt || value.error) && !value.busy);
+        const old = [...this.uploads].find(
+          ([, value]) => (value.receipt || value.error) && !value.busy
+        );
         if (!old) break;
         this.uploads.delete(old[0]);
       }
@@ -141,7 +242,6 @@ export class PeerSessionAttachments {
     }
     if (operation === 'detail') {
       const { attachmentId } = peerSessionAttachmentPayloads.detail.parse(raw);
-      await this.permitsRead(actor, binding, attachmentId);
       return agentAttachmentView(await this.owner.read(actor, attachmentId));
     }
     const { uploadId } = raw as { uploadId: string };
@@ -154,8 +254,15 @@ export class PeerSessionAttachments {
     )
       throw new PeerTrustError('peer_attachment_missing', 404);
     upload.touched = now;
-    if (operation === 'status' || (operation === 'commit' && (upload.busy || upload.receipt || upload.error)))
-      return upload.receipt ? { state: 'completed', attachment: upload.receipt } : upload.error ? { state: 'failed', code: upload.error } : { state: 'pending' };
+    if (
+      operation === 'status' ||
+      (operation === 'commit' && (upload.busy || upload.receipt || upload.error))
+    )
+      return upload.receipt
+        ? { state: 'completed', attachment: upload.receipt }
+        : upload.error
+          ? { state: 'failed', code: upload.error }
+          : { state: 'pending' };
     if (upload.busy) throw new PeerTrustError('peer_attachment_busy', 409);
     upload.touched = now;
     if (operation === 'cancel') {
@@ -190,13 +297,30 @@ export class PeerSessionAttachments {
       throw new PeerTrustError('peer_attachment_incomplete', 409);
     upload.busy = true;
     // Keep a separate commit authorization scope alive until publication ends.
-    const commit = new SqliteSessionPeerAccess(this.db).guard(binding, 'attachment.submit', () => this.publish(actor, binding, uploadId, upload, now))
-      .catch(() => { upload.error = 'peer_attachment_commit_failed'; })
-      .finally(() => { upload.busy = false; this.commits.delete(commit); });
+    const commit = this.withSession(actor, binding, true, () =>
+      this.withApplication(actor, 'sessions.send', () =>
+        new SqliteSessionPeerAccess(this.db).guard(binding, 'attachment.submit', () =>
+          this.publish(actor, binding, uploadId, upload, now)
+        )
+      )
+    )
+      .catch(() => {
+        upload.error = 'peer_attachment_commit_failed';
+      })
+      .finally(() => {
+        upload.busy = false;
+        this.commits.delete(commit);
+      });
     this.commits.add(commit);
     return { state: 'pending' };
   }
-  private async publish(actor: Owner, binding: PeerSessionBinding, uploadId: string, upload: Upload, now: number) {
+  private async publish(
+    actor: Owner,
+    binding: PeerSessionBinding,
+    uploadId: string,
+    upload: Upload,
+    now: number
+  ) {
     try {
       const published = await this.owner.publish(actor, {
         id: uploadId,

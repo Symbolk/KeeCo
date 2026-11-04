@@ -24,7 +24,13 @@ export default function ForkPane({
   /** Server enforces the adoption right regardless; this only shapes the UI. */
   role?: string | null;
 }) {
- const { adoptSessionBranch, createSessionDraft, forkSession, listSessionBranches, listSessionSnapshots } = useSessionApi();
+  const {
+    adoptSessionBranch,
+    createSessionDraft,
+    forkSession,
+    listSessionBranches,
+    listSessionSnapshots
+  } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -202,10 +208,9 @@ export default function ForkPane({
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
-        className="sess-chip-button"
         disabled={busy}
         onClick={() => void create()}
-        type="text"
+        type="primary"
       >
         {busy
           ? interfaceCopy('创建中…')
@@ -258,9 +263,7 @@ export default function ForkPane({
               </li>
             ))}
           </ul>
-          <p className="sess-muted">
-            {interfaceCopy('采纳只记录决策：内容仍通过资源与链接归属流转，分支本身保留原状。')}
-          </p>
+          <p className="sess-muted">{interfaceCopy('采纳不会合并分支内容；原分支保留。')}</p>
         </div>
       ) : null}
       {adoptError ? <p role="alert">{adoptError}</p> : null}

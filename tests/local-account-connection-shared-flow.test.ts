@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 import {
   openMobileLocalIdentity,
-  mobileLocalDefaultMetadata
+  mobileLocalOwnerMetadata
 } from '../apps/mobile/host/local-identity.js';
 import {
   buildTrustedAccountConnectionEntries,
@@ -19,7 +20,7 @@ import {
   type TrustedAadSecretsFacility,
   type TrustedAccountConnectionServices
 } from '../apps/mobile/host/trusted-account-connection-entries.js';
-import type { TrustedAccountView } from '../apps/mobile/host/trusted-entries.js';
+import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 import type { TrustedEntryHandler } from '../apps/mobile/host/trusted-engine-core.js';
 
 /**
@@ -67,8 +68,7 @@ const TENANT_ID = 'tenant_alpha1';
 // requires for Node-owned entity IDs — no hand-rolled UUID strategy.
 const DEVICE_ID = newEntityId();
 
-const sha256Hex = (text: string): string =>
-  createHash('sha256').update(text, 'utf8').digest('hex');
+const sha256Hex = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 /**
  * Keystore stand-in with REAL binding semantics: every ref names its row's
@@ -125,9 +125,10 @@ interface RemoteAnswer {
 }
 
 /** The scripted enterprise: every outbound call answered in-process, logged. */
-function scriptedRemote(
-  handler: (call: RemoteCall) => RemoteAnswer
-): { fetch: typeof fetch; calls: RemoteCall[] } {
+function scriptedRemote(handler: (call: RemoteCall) => RemoteAnswer): {
+  fetch: typeof fetch;
+  calls: RemoteCall[];
+} {
   const calls: RemoteCall[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -171,9 +172,8 @@ async function openWorld(
   const driver = MobileSqliteDriver.open(binding);
   // The REAL local identity authority on the same driver, first — the same
   // order the trusted host initializes (identity claims the owner, the
-  // connection stores open after it). localDefault bootstraps the account
-  // row the connection FK references; on reopen it logs the SAME singleton
-  // default back in, so the principal is stable across restarts.
+  // connection stores open after it). The local owner remains stable on reopen;
+  // remote connections retain their own account identifiers.
   const identityCrypto = {
     sha256Hex,
     randomUrlSafeToken: () => randomBytes(32).toString('base64url')
@@ -181,12 +181,13 @@ async function openWorld(
   const accounts = await openMobileLocalIdentity(driver, {
     sessionTtlMs: 3_600_000,
     rememberMeTtlMs: 3_600_000,
-    crypto: identityCrypto
+    crypto: identityCrypto,
+    ...mobileTestOwnerOptions(path)
   });
-  const login = await accounts.localDefault(
-    mobileLocalDefaultMetadata({ userAgent: 'keeco-shared-flow-test' })
+  const login = await accounts.bootstrap(
+    mobileLocalOwnerMetadata({ userAgent: 'keeco-shared-flow-test' })
   );
-  const token = login.login.token;
+  const token = login.token;
   const services = await openTrustedAccountConnections(driver, aad, {
     deviceName: 'KeeCo 测试',
     userAgent: 'keeco-shared-flow-test',
@@ -196,33 +197,17 @@ async function openWorld(
   });
   // resolveCurrent resolves the REAL session through the REAL authority and
   // sanitizes the principal from the REAL persisted owner-user projection —
-  // the same wiring the trusted host installs behind `account.current`.
-  const resolveCurrent = async (): Promise<TrustedAccountView | null> => {
+  // the same wiring the trusted host installs behind `owner.current`.
+  const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
     const principal = await accounts.resolve(token);
     if (principal === null) return null;
-    const accountId = principal.authentication.accountId;
-    const owner = await accounts.ownerUser(accountId);
+    const owner = principal.owner;
     return {
-      accountId,
-      displayName: principal.displayName,
-      email: principal.email,
-      ownerUser: owner === null
-        ? null
-        : {
-            userId: owner.userId,
-            tenantId: owner.tenantId,
-            email: owner.email,
-            displayName: owner.displayName,
-            status: owner.status,
-            roles: [...owner.roles]
-          }
+      ...(await accounts.view(owner)),
+      scope: { tenantId: owner.tenantId, userId: owner.userId, status: 'active' }
     };
   };
-  const entries = buildTrustedAccountConnectionEntries(
-    driver,
-    () => services,
-    resolveCurrent
-  );
+  const entries = buildTrustedAccountConnectionEntries(driver, () => services, resolveCurrent);
   return {
     driver,
     services,
@@ -302,7 +287,11 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
     const directory = await mkdtemp(join(tmpdir(), 'keeco-conn-flow-'));
     try {
       const aad = new BindingAadSecrets();
-      const state = { authorizationState: 'pending' as const, revokeStatus: 200, identityStatus: 200 };
+      const state = {
+        authorizationState: 'pending' as const,
+        revokeStatus: 200,
+        identityStatus: 200
+      };
       const world = await openWorld(join(directory, 'keeco.sqlite3'), aad, enterpriseScript(state));
       try {
         // Before any start: honestly idle, no remote call.
@@ -318,9 +307,9 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
         expect(started['userCode']).toBe('KEEC-OTES-TAAA-0001');
         expect(started['verificationUrl']).toBe(`${ORIGIN}/device/authorize`);
         expect(typeof started['expiresAt']).toBe('string');
-        expect(
-          await invoke(world, 'account.connection.authorization.status', null)
-        ).toEqual({ state: 'pending' });
+        expect(await invoke(world, 'account.connection.authorization.status', null)).toEqual({
+          state: 'pending'
+        });
 
         // A SECOND start cancels the previous handoff remotely first.
         const second = (await invoke(world, 'account.connection.authorization.start', {
@@ -337,9 +326,9 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
         expect(
           world.calls.filter((call) => call.pathname.endsWith('/authorization/cancel'))
         ).toHaveLength(2);
-        expect(
-          await invoke(world, 'account.connection.authorization.status', null)
-        ).toEqual({ state: 'idle' });
+        expect(await invoke(world, 'account.connection.authorization.status', null)).toEqual({
+          state: 'idle'
+        });
       } finally {
         await world.close();
       }
@@ -352,25 +341,32 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
     const directory = await mkdtemp(join(tmpdir(), 'keeco-conn-flow-'));
     try {
       const aad = new BindingAadSecrets();
-      const state = { authorizationState: 'approved' as const, revokeStatus: 200, identityStatus: 200 };
+      const state = {
+        authorizationState: 'approved' as const,
+        revokeStatus: 200,
+        identityStatus: 200
+      };
       const world = await openWorld(join(directory, 'keeco.sqlite3'), aad, enterpriseScript(state));
       try {
         await invoke(world, 'account.connection.authorization.start', { origin: ORIGIN });
-        expect(
-          await invoke(world, 'account.connection.authorization.status', null)
-        ).toEqual({ state: 'connected' });
+        expect(await invoke(world, 'account.connection.authorization.status', null)).toEqual({
+          state: 'connected'
+        });
 
         // The consume handshake ran EXACTLY once; the presented device key is
         // the injected 32-byte base64url material.
         const consume = world.calls.filter((call) => call.pathname.endsWith('/pairing/consume'));
         expect(consume).toHaveLength(1);
         expect(consume[0]!.body['deviceKey']).toMatch(/^[A-Za-z0-9_-]{43}$/u);
-        expect(consume[0]!.body['metadata']).toEqual({ ip: null, userAgent: 'keeco-shared-flow-test' });
+        expect(consume[0]!.body['metadata']).toEqual({
+          ip: null,
+          userAgent: 'keeco-shared-flow-test'
+        });
 
         // Re-polling answers connected WITHOUT a second consume.
-        expect(
-          await invoke(world, 'account.connection.authorization.status', null)
-        ).toEqual({ state: 'connected' });
+        expect(await invoke(world, 'account.connection.authorization.status', null)).toEqual({
+          state: 'connected'
+        });
         expect(
           world.calls.filter((call) => call.pathname.endsWith('/pairing/consume'))
         ).toHaveLength(1);
@@ -402,7 +398,11 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
     const directory = await mkdtemp(join(tmpdir(), 'keeco-conn-flow-'));
     try {
       const aad = new BindingAadSecrets();
-      const state = { authorizationState: 'pending' as const, revokeStatus: 200, identityStatus: 200 };
+      const state = {
+        authorizationState: 'pending' as const,
+        revokeStatus: 200,
+        identityStatus: 200
+      };
       const world = await openWorld(join(directory, 'keeco.sqlite3'), aad, enterpriseScript(state));
       try {
         const code = connectCode('pairing-secret-1');
@@ -495,7 +495,7 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
           string,
           unknown
         >;
-        connectionId = ((list['connections'] as Record<string, unknown>[])[0]!['id']) as string;
+        connectionId = (list['connections'] as Record<string, unknown>[])[0]!['id'] as string;
 
         // The remote refuses: the suspension proof is PERSISTED and the
         // verdict is the honest pending — never a fake revoked.
@@ -551,7 +551,11 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
     const directory = await mkdtemp(join(tmpdir(), 'keeco-conn-flow-'));
     try {
       const aad = new BindingAadSecrets();
-      const state = { authorizationState: 'pending' as const, revokeStatus: 200, identityStatus: 200 };
+      const state = {
+        authorizationState: 'pending' as const,
+        revokeStatus: 200,
+        identityStatus: 200
+      };
       const world = await openWorld(join(directory, 'keeco.sqlite3'), aad, enterpriseScript(state));
       try {
         // The keystore refuses the suspension seal: the row stays connecting
@@ -594,7 +598,11 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
     const directory = await mkdtemp(join(tmpdir(), 'keeco-conn-flow-'));
     try {
       const aad = new BindingAadSecrets();
-      const state = { authorizationState: 'pending' as const, revokeStatus: 200, identityStatus: 200 };
+      const state = {
+        authorizationState: 'pending' as const,
+        revokeStatus: 200,
+        identityStatus: 200
+      };
       const world = await openWorld(join(directory, 'keeco.sqlite3'), aad, enterpriseScript(state));
       try {
         // An unsafe origin is the flow's admission decision, surfaced as the

@@ -122,16 +122,16 @@ it('uses HTTPS CONNECT and reports tunnel refusal without a DNS/direct retry', a
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it('uses the execution process environment when no proxy URL is configured', async () => {
+it('keeps direct SSRF validation when only the process HTTP_PROXY is set', async () => {
   const { proxyUrl, seen, resolve } = await fixture();
   vi.stubEnv('HTTP_PROXY', proxyUrl);
   const transport = new SafeWebTransport({ resolver: { resolve } });
   cleanup.push(() => transport.close());
-  await expect(transport.request(request('http://public.example/env'))).resolves.toMatchObject({
-    statusCode: 200
-  });
-  expect(seen).toEqual(['http://public.example/env']);
-  expect(resolve).not.toHaveBeenCalled();
+  await expect(transport.request(request('http://public.example/env'))).rejects.toThrow(
+    'ssrf_blocked'
+  );
+  expect(seen).toEqual([]);
+  expect(resolve).toHaveBeenCalled();
 });
 
 it.each(['direct', 'config-bypass'] as const)(

@@ -1,3 +1,4 @@
+import { ApprovalResult } from '../genui/ApprovalResult';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
@@ -33,7 +34,16 @@ interface RunTreeProps {
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }
 
-export default function RunTree({
+export default function RunTree(props: RunTreeProps): JSX.Element {
+  return (
+    <>
+      <ApprovalResult item={props.item} items={props.descendants ?? []} />
+      <ToolCallTree {...props} />
+    </>
+  );
+}
+
+function ToolCallTree({
   item,
   children = [],
   descendants = [],
@@ -43,6 +53,7 @@ export default function RunTree({
   const [expanded, setExpanded] = useState(false);
   const { i18n } = useTranslation();
   const view = presentCall(item.payload, i18n.language);
+  const applicationDeclaration = record(record(view.technical)?.applicationDeclaration);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const file = callFile(item, descendants);
   const subject = file?.name ?? view.subject ?? officeTargetName(item, descendants);
@@ -138,15 +149,7 @@ export default function RunTree({
     );
   }
   const payload = record(item.payload) ?? {};
-  const approval = record(payload.approval);
   const pending = hasPendingApproval(item.payload);
-  const byPolicy = String(approval?.decidedBy ?? '').startsWith('policy:');
-  const approvalState =
-    approval?.status === 'approved' && !byPolicy
-      ? interfaceCopy('已批准')
-      : approval?.status === 'rejected'
-        ? interfaceCopy('已拒绝')
-        : null;
   const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
   const errorText =
     view.error === null || view.error === undefined ? undefined : formatCallValue(view.error);
@@ -178,15 +181,13 @@ export default function RunTree({
           ) : undefined
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
-        label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}${approvalState ? ` · ${approvalState}` : ''}`}
+        label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
         title={errorText ?? view.label}
         category={view.category}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={
-          exceptional || view.status === 'completed' ? statusLabel : (approvalState ?? undefined)
-        }
+        status={exceptional || view.status === 'completed' ? statusLabel : undefined}
         fileLink={file ? <ToolFileLink file={file} onOpenArtifact={onOpenArtifact} /> : undefined}
       >
         {operationLabel}
@@ -198,6 +199,9 @@ export default function RunTree({
           <span className="sess-tool-outcome"> · {view.resultSummary}</span>
         ) : null}
       </ToolSummaryRow>
+      {applicationDeclaration && typeof applicationDeclaration.destination === 'string' && (
+        <p className="sess-notice-item">已申报 · {applicationDeclaration.destination}</p>
+      )}
       {exceptional && errorText ? (
         <p className="sess-tool-error-summary" title={errorText}>
           {errorText.length > 180 ? `${errorText.slice(0, 180)}…` : errorText}

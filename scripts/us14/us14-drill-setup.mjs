@@ -130,11 +130,11 @@ async function importPlugin(packageKey, version, source, contributions) {
 }
 
 async function install(pkg) {
-  const installed = await call('POST', '/api/v1/plugin-market/installations', {
-    releaseHandle: `native:${pkg.id}`,
-    scope: { kind: 'tenant' }
+  const installed = await call('POST', '/api/v1/plugin-installations', {
+    packageId: pkg.id,
+    scopeKind: 'tenant'
   });
-  const handle = installed.body.installationHandle;
+  const handle = installed.body.data.id;
   const enabled = await call('POST', `/api/v1/plugin-installations/${handle}/runtime/enable`, {
     expectedControlVersion: 1
   });
@@ -156,12 +156,12 @@ let consultHandle;
 let consultControl;
 const conflict = await call(
   'POST',
-  '/api/v1/plugin-market/installations',
-  { releaseHandle: `native:${consultPkg.id}`, scope: { kind: 'tenant' } },
+  '/api/v1/plugin-installations',
+  { packageId: consultPkg.id, scopeKind: 'tenant' },
   { allow: [2, 4] }
 );
 if (conflict.status === 201) {
-  consultHandle = conflict.body.installationHandle;
+  consultHandle = conflict.body.data.id;
   consultControl = 1;
 } else {
   // Already installed (earlier run): upgrade the existing installation.
@@ -174,8 +174,7 @@ if (conflict.status === 201) {
     (p) => p.installationHandle === consultHandle
   );
   consultControl = row.installationControlVersion;
-  const upgraded = await call('POST', '/api/v1/plugin-market/native/version', {
-    installationHandle: consultHandle,
+  const upgraded = await call('POST', `/api/v1/plugin-installations/${consultHandle}/version`, {
     action: 'upgrade',
     targetPackageId: consultPkg.id,
     expectedControlVersion: consultControl

@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { newEntityId } from '@keeco/ids';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import type { SqliteHumanDecisions } from '@keeco/plugin-platform/portable';
 import { trustedAliases } from '../apps/mobile/scripts/trusted-aliases.mjs';
 
@@ -81,9 +81,10 @@ it('loads the same human decision and approval owners without Node or a runtime 
   const root = await mkdtemp(join(tmpdir(), 'keeco-portable-decisions-'));
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite3'));
   try {
+    const owner = await ensureTestLocalOwner(db);
     const decisions = new owners.SqliteHumanDecisions(db, { getRun: async () => null });
     await decisions.initialize();
-    expect(await decisions.accountPreferences(newEntityId())).toEqual({
+    expect(await decisions.readAccountPreferences(owner)).toEqual({
       completion: 'automatic',
       recovery: 'automatic',
       revision: 0

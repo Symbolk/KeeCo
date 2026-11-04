@@ -574,6 +574,7 @@ export function ConversationalConfigPanel({
               type="text"
               htmlType="button"
               icon={<Rocket size={15} />}
+              variant="outlined"
               loading={publishLoading}
               disabled={disabled || saveLoading || modelChanging || publishDisabled}
               onClick={() =>
@@ -586,6 +587,7 @@ export function ConversationalConfigPanel({
               {publishLabel}
             </Button>
             <SaveButton
+              variant="solid"
               htmlType="button"
               icon={<Save size={15} />}
               loading={saveLoading}

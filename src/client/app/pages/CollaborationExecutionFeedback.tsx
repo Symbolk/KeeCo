@@ -87,7 +87,7 @@ export function CollaborationExecutionFeedback({
         aria-label={interfaceCopy('执行进展')}
       >
         <LoaderCircle size={16} aria-hidden />
-        <span>{interfaceCopy('任务仍在继续，完成后会统一交付结果。')}</span>
+        <span>{interfaceCopy('任务仍在进行。')}</span>
       </aside>
     );
   }

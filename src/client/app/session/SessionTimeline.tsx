@@ -1,3 +1,4 @@
+import { callFamily } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/shared/pluginUI';
@@ -53,6 +54,10 @@ import {
   type TurnEntry
 } from './timelinePresentation';
 import SurfaceRenderer from '../genui/SurfaceRenderer';
+import { AskQuestionResult } from '../genui/AskQuestion';
+import { QuestionResultSequence } from './QuestionResultSequence';
+import { ApprovalResult } from '../genui/ApprovalResult';
+import { approvalResultStatus } from '../genui/approvalPresentation';
 import { decisionSummary } from '../genui/decisionPresentation';
 import HumanDecisionPanel from '../genui/HumanDecisionPanel';
 import SkillUpgradeItem from './SkillUpgradeItem';
@@ -695,6 +700,9 @@ function AgentMessageItem({
 }): JSX.Element {
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
+  const [reasoningOpen, setReasoningOpen] = useState(
+    preview !== undefined || payload.status === 'running'
+  );
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -711,7 +719,11 @@ function AgentMessageItem({
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
-        <Disclosure className="sess-reasoning" open={streaming && !text ? true : undefined}>
+        <Disclosure
+          className="sess-reasoning"
+          open={reasoningOpen}
+          onToggle={(event) => setReasoningOpen(event.currentTarget.open)}
+        >
           <Disclosure.Summary>
             <Lightbulb size={14} aria-hidden />
             <span>{interfaceCopy('思考过程')}</span>
@@ -837,7 +849,7 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       </div>
       {steps.length ? (
         <div className="sess-plan-bar" aria-hidden>
-          <span style={{ width: `${(done / steps.length) * 100}%` }} />
+          <span style={{ transform: `scaleX(${done / steps.length})` }} />
         </div>
       ) : null}
       {objective ? <p className="sess-plan-objective">{objective}</p> : null}
@@ -876,9 +888,7 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
   );
 }
 
-/** One author per turn; the process folds once the turn settles. */
-/** One author per turn; the process folds once the turn settles. While it
- * runs, its plan and a single live status line stay at the bottom. */
+/** One author and one ordered process per turn, followed by its final answer. */
 function AgentTurn({
   turn,
   renderEntry,
@@ -902,6 +912,12 @@ function AgentTurn({
 }): JSX.Element {
   useInterfaceLanguage();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
+  const renderStep = (entry: TimelineEntry) =>
+    entry.kind === 'item' && entry.item.kind === 'plan' ? (
+      <PlanItem key={entry.item.itemId} item={entry.item} live={entry === turn.plan} />
+    ) : (
+      renderEntry(entry)
+    );
   const lastToolCall = turn.process?.entries
     .filter(
       (entry) =>
@@ -930,28 +946,38 @@ function AgentTurn({
       data-latest={latest || undefined}
     >
       {!compact && <AgentHeading profile={profile} />}
-      {answer}
+      {compact && !turn.process?.attention ? (
+        <>
+          {turn.process?.outcome === 'failed' || needsRecovery ? (
+            <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
+          ) : null}
+          <QuestionResultSequence
+            entries={turn.process?.entries ?? turn.inline}
+            renderEntry={(entry) => {
+              if (entry.kind !== 'item') return [];
+              if (entry.item.kind === 'question') return renderEntry(entry);
+              return callFamily([entry.item], items)
+                .filter((item) => item.kind === 'call' && approvalResultStatus(item.payload))
+                .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
+            }}
+          />
+          {answer}
+        </>
+      ) : (
+        <ProcessDisclosure
+          process={turn.process}
+          inline={turn.inline}
+          answer={turn.answer}
+          items={items}
+          renderEntry={renderStep}
+          background={background}
+        />
+      )}
       {turn.surfaces.map(renderEntry)}
       {turn.files.length ? (
         <div className="sess-turn-files" aria-label={interfaceCopy('本轮文件')}>
           {turn.files.map(renderEntry)}
         </div>
-      ) : null}
-      {compact && !turn.process?.attention ? (
-        turn.process?.outcome === 'failed' || needsRecovery ? (
-          <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
-        ) : null
-      ) : turn.process ? (
-        <ProcessDisclosure process={turn.process} items={items} renderEntry={renderEntry}>
-          {background && turn.plan?.kind === 'item' ? (
-            <PlanItem item={turn.plan.item} live={turn.running} />
-          ) : null}
-        </ProcessDisclosure>
-      ) : (
-        turn.inline.map(renderEntry)
-      )}
-      {!compact && (!background || !turn.process) && turn.plan?.kind === 'item' ? (
-        <PlanItem item={turn.plan.item} live />
       ) : null}
       {turn.running && !(compact && needsRecovery) ? (
         <TurnLiveStatus
@@ -1504,16 +1530,12 @@ export default function SessionTimeline({
         // Open questions are answered in the card above the composer.
         if (!answered && !stopped) return null;
         return (
-          <section
+          <AskQuestionResult
             key={item.itemId}
-            className="sess-question-receipt"
-            data-status={answered ? 'completed' : 'waiting'}
-            aria-label={answered ? interfaceCopy('已回应') : interfaceCopy('等待回应')}
-          >
-            <small>{answered ? interfaceCopy('已回应') : interfaceCopy('已停止等待')}</small>
-            <strong>{payload.question ?? interfaceCopy('需要你的回应')}</strong>
-            {answered && typeof payload.answer === 'string' ? <p>{payload.answer}</p> : null}
-          </section>
+            question={payload.question ?? interfaceCopy('需要你的回应')}
+            answer={typeof payload.answer === 'string' ? payload.answer : undefined}
+            answered={answered}
+          />
         );
       }
       case 'surface': {
@@ -1866,7 +1888,7 @@ export default function SessionTimeline({
                       : undefined
                   }
                 >
-                  {round.entries.map(renderEntry)}
+                  <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
                   {awaitingReply && round.key === rounds.at(-1)?.key ? (
                     <AgentTurn
                       compact={presentation === 'assistant'}

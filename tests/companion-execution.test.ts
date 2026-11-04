@@ -1,3 +1,7 @@
+import {
+  approveLocalToolCall,
+  grantLocalApplicationPermissions
+} from './helpers/local-application-permissions.js';
 import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -118,11 +122,11 @@ it('executes the selected companion model through native Session/Run, preserves 
         }
       }
     );
-    const login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
+    const login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `companion_execution=${login.login.token}`
+      cookie: `companion_execution=${login.token}`
     };
     const send = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
@@ -130,7 +134,7 @@ it('executes the selected companion model through native Session/Run, preserves 
     const providerId = newEntityId();
     await catalog.createProvider({
       id: providerId,
-      tenantId: login.tenantId,
+      tenantId: login.owner.tenantId,
       providerKey: 'isolated-companion',
       name: 'Protocol fixture',
       baseUrl: `http://127.0.0.1:${address.port}`,
@@ -145,7 +149,7 @@ it('executes the selected companion model through native Session/Run, preserves 
     for (const [index, id] of modelIds.entries()) {
       await catalog.createModel({
         id,
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         providerId,
         ownerUserId: null,
         modelId: `fixture-${index}`,
@@ -166,7 +170,7 @@ it('executes the selected companion model through native Session/Run, preserves 
         status: 'enabled'
       });
       await catalog.createManualRoute({
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         modelCatalogId: id,
         providerId,
         upstreamModelId: `fixture-${index}`,
@@ -178,28 +182,6 @@ it('executes the selected companion model through native Session/Run, preserves 
         status: 'enabled'
       });
     }
-    const capabilities = (
-      await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const plan = capabilities.find((item: { id: string }) => item.id === 'agent.plan');
-    const discovery = capabilities.find((item: { id: string }) => item.id === 'agent.capabilities');
-    expect(plan).toBeDefined();
-    const granted = await send('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability: discovery.id,
-          revision: discovery.settingsRevision,
-          definitionDigest: discovery.definitionDigest
-        },
-        {
-          capability: plan.id,
-          revision: plan.settingsRevision,
-          definitionDigest: plan.definitionDigest
-        }
-      ]
-    });
-    expect(granted.statusCode, granted.body).toBe(200);
     const ensured = await send('/api/v1/personal-companion', {});
     expect(ensured.statusCode, ensured.body).toBe(200);
     const sessionId = ensured.json().companion.sessionId;
@@ -215,19 +197,9 @@ it('executes the selected companion model through native Session/Run, preserves 
     for (const [turn, explicit] of [undefined, modelIds[1], modelIds[1]].entries()) {
       const toolsBeforeTurn = toolNames.length;
       if (turn === 1) {
-        const create = capabilities.find((item: { id: string }) => item.id === 'project.create');
-        expect(create).toBeDefined();
-        const grant = await send('/api/v1/account/capability-settings/batch', {
-          enabled: true,
-          items: [
-            {
-              capability: create.id,
-              revision: create.settingsRevision,
-              definitionDigest: create.definitionDigest
-            }
-          ]
-        });
-        expect(grant.statusCode, grant.body).toBe(200);
+        await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'projects', [
+          'projects.create'
+        ]);
         settings.delegatedTools = ['project.create'];
         const delegated = await send('/api/v1/personal-companion/settings', {
           expectedRevision: revision,
@@ -237,22 +209,14 @@ it('executes the selected companion model through native Session/Run, preserves 
         revision++;
       }
       if (turn === 2) {
-        const current = (
-          await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-        )
-          .json()
-          .capabilities.find((item: { id: string }) => item.id === 'project.create');
-        const revokedGrant = await send('/api/v1/account/capability-settings/batch', {
-          enabled: false,
-          items: [
-            {
-              capability: current.id,
-              revision: current.settingsRevision,
-              definitionDigest: current.definitionDigest
-            }
-          ]
-        });
-        expect(revokedGrant.statusCode, revokedGrant.body).toBe(200);
+        await grantLocalApplicationPermissions(
+          host,
+          headers,
+          login.owner.ownerId,
+          'projects',
+          ['projects.create'],
+          false
+        );
         discovered.delete('fixture-1');
         created.delete('fixture-1');
         planned.delete('fixture-1');
@@ -276,7 +240,11 @@ it('executes the selected companion model through native Session/Run, preserves 
               headers
             });
             const id = detail.json().session.mainRunId;
-            if (id) run = await host!.runs!.store.getRun(id);
+            if (id) {
+              run = await host!.runs!.store.getRun(id);
+              if (turn === 1 && run?.idempotencyKey === `session-input:${accepted.json().inputId}`)
+                await approveLocalToolCall(host!, headers, id, 'project.create');
+            }
             return (
               run?.idempotencyKey === `session-input:${accepted.json().inputId}` &&
               ['succeeded', 'failed', 'canceled'].includes(run.status)
@@ -310,7 +278,9 @@ it('executes the selected companion model through native Session/Run, preserves 
       expect(run!.binding!.tools.some((tool) => tool.capability === 'project.update')).toBe(false);
       expect(seen).toContain(explicit ? 'fixture-1' : 'fixture-0');
       const policy = host.runtime.context.h2h.execution;
-      expect(run!.binding!.tools.some((tool) => tool.capability === 'session.delegate')).toBe(false);
+      expect(run!.binding!.tools.some((tool) => tool.capability === 'session.delegate')).toBe(
+        false
+      );
       await expect(policy.assertTool(run!, 'session.delegate')).rejects.toThrow(
         'companion_capability_denied'
       );

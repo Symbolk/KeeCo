@@ -117,15 +117,25 @@ export function notePrintHtml(title: string, svg: string, markdown = '') {
   } else pages.push(svg);
   return `<!doctype html><meta charset="utf-8"><title>${escapeXml(title)}</title><style>@page{size:A4;margin:16mm}body{font:14px/1.7 sans-serif;color:#172820;margin:24px}svg{max-width:100%;height:auto;max-height:240mm;break-inside:avoid}p{white-space:pre-wrap;overflow-wrap:anywhere}h1,h2,h3{break-after:avoid}figure{margin:12px 0;break-inside:avoid}figure+figure{break-before:page}@media print{button{display:none}}</style><h1>${escapeXml(title)}</h1>${paragraphs}${pages.map((page) => `<figure>${page}</figure>`).join('')}`;
 }
-export function printPdf(title: string, svg: string, markdown = '') {
+export async function printPdf(
+  title: string,
+  svg: string,
+  markdown = '',
+  beforePrint?: () => Promise<unknown>
+) {
   const html = notePrintHtml(title, svg, markdown);
   const win = window.open('', '_blank');
   if (!win) throw new Error('请允许打印窗口以保存 PDF。');
   win.opener = null;
   win.document.write(html);
   win.document.close();
-  void win.document.fonts.ready.then(() => {
+  try {
+    await win.document.fonts.ready;
+    await beforePrint?.();
     win.focus();
     win.print();
-  });
+  } catch (error) {
+    win.close();
+    throw error;
+  }
 }

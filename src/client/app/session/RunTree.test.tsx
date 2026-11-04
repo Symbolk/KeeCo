@@ -596,7 +596,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByText('批准')).toBeNull();
-    expect(screen.getByText('已批准')).toBeTruthy();
+    expect(screen.getByLabelText('授权结果').textContent).toContain('已允许');
   });
 
   it('shows no approval badge when a policy waived the approval', () => {
@@ -613,7 +613,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    expect(screen.queryByText('已批准')).toBeNull();
+    expect(screen.queryByLabelText('授权结果')).toBeNull();
     expect(screen.getByRole('button', { name: '询问用户 · 已完成' })).toBeTruthy();
   });
 
@@ -719,4 +719,24 @@ describe('compact execution cards and file links', () => {
     expect(output.tabIndex).toBe(0);
     expect(screen.queryByRole('button', { name: /调用详情|展开全文|复制|换行/ })).toBeNull();
   });
+});
+
+it('shows the actual application declaration destination in the existing tool call row', () => {
+  render(
+    <RunTree
+      item={callItem({
+        tool: 'agenda.events.read',
+        status: 'succeeded',
+        detail: JSON.stringify({
+          applicationDeclaration: {
+            id: 'declaration-reference',
+            capability: 'agenda.events.read',
+            destination: '本机个人日程'
+          }
+        })
+      })}
+    />
+  );
+  expect(screen.getByText('已申报 · 本机个人日程')).toBeTruthy();
+  expect(screen.queryByText('declaration-reference')).toBeNull();
 });

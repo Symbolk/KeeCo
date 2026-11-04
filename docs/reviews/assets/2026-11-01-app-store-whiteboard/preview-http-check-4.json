@@ -1,0 +1,22 @@
+{
+  "origin": "http://127.0.0.1:49657",
+  "pid": 45799,
+  "isolated": true,
+  "itemId": "01a19565-4ced-7643-94f0-688e61cf4d11",
+  "ready": true,
+  "capabilities": [
+    "whiteboard.read",
+    "whiteboard.create",
+    "whiteboard.edit",
+    "whiteboard.notes",
+    "whiteboard.share",
+    "whiteboard.export"
+  ],
+  "libraryEmpty": true,
+  "currentVite": true,
+  "checkpoint": "task-7-fix-1/root-preview-build-02",
+  "browserExecuted": false,
+  "realModel": false,
+  "noBusinessFixtures": true,
+  "reviewPending": true
+}

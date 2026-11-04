@@ -1,3 +1,4 @@
+import './node-platform.js';
 export {
   OfficeService,
   HANDLER_ID,
@@ -8,11 +9,27 @@ export {
   type InstallationAuthorizer,
   type InstallationAuthorizationRequest,
   type AttachmentsPort,
-  type Operation
+  type OfficeTemplatePort,
+  type OfficeTemplateSource,
+  type OfficeTemplateSummary,
+  type OfficeTemplateFormat,
+  type OfficeTemplateKind,
+  type OfficeBrandColors,
+  type OfficeBrandFonts,
+  type OfficeBrandKit,
+  type Operation,
+  draftTemplateManifest,
+  builtinTemplateManifest
 } from './service.js';
+export {
+  DOCUMENT_TASK_OPERATIONS,
+  documentTaskOperations,
+  type DocumentTaskOperation
+} from './task-operations.js';
 export {
   OfficeServiceError,
   OfficeArgumentError,
+  OfficeResourceError,
   invalidRequest,
   notFound,
   conflict,
@@ -83,3 +100,6 @@ export {
 } from './generation.js';
 
 export { hasPptxTextRange, selectedPptxMetadata, pptxTextBatchCoverage } from './pptx-selection.js';
+export { officeHttpEnvelope } from './view.js';
+
+export * from './application-permissions.js';

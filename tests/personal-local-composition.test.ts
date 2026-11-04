@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { InjectOptions } from 'fastify';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,29 +20,27 @@ import {
   type PersonalLocalRuntime
 } from '../apps/api/src/local-entry.js';
 
-/**
- * Personal-local composition shape (interfaces.md §6–§7) — sources only,
- * never executed during development (write-only until A05's unified isolated
- * verification). Pins the frozen profile rows, the bundle identity/peers, and
- * the mount order whose reverse disposal closes the single SQLite owner AFTER
- * its borrowers (owner mounts first ⇒ owner disposes last).
- *
- * The boot block below exercises the REAL entry over a temp data root: the
- * EC-05a MaterialTransfer composition (three real owners), and the EC-06a
- * target-side honesty rule — the delegation transport routes exist ONLY when
- * the host injected a real execution port (absent ⇒ 404, never a fake
- * accept-and-reject surface).
- */
+/** Current Cordis declarations, reverse disposal and real isolated local-owner boot.
+ * The injected delegation execution seam tests protocol/ledger composition only;
+ * no model or agent execution is simulated or claimed verified here. */
 
 describe('personal-local composition', () => {
-  it('declares the unified connector and local service profile', () => {
+  it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
+      'keeco-data-chat',
+      'keeco-personal-contacts',
+      'keeco-automation',
+      'keeco-automation-skills',
       'keeco-whiteboard',
       'keeco-coding',
       'KeeCoMem',
       'keeco-speech',
       'keeco-meeting',
+      'keeco-model-routing',
       'keeco-meeting-agenda',
+      'keeco-personal-todos',
+      'keeco-notifications',
+      'keeco-personal-files',
       'keeco-connector-feishu',
       'keeco-connector-tencent-meeting',
       'keeco-credentials',
@@ -53,8 +53,26 @@ describe('personal-local composition', () => {
       'keeco-connector-github',
       'keeco-connector-gitee',
       'personal-local-storage',
+      'keeco-app-store',
+      'keeco-app-store-external-containers',
       'personal-local-sessions',
-      'personal-local-model-catalog'
+      'personal-local-model-catalog',
+      'keeco-identity-local-owner-principal',
+      'keeco-identity-authorization',
+      'keeco-connector-run-authority',
+      'keeco-connections-egress',
+      'keeco-connections-host-facts',
+      'keeco-connections-tools',
+      'keeco-connections-auth-device-code',
+      'keeco-connections-auth-oauth-pkce',
+      'keeco-connections-auth-client-credentials',
+      'keeco-connections-auth-secret-input',
+      'keeco-connections-auth-mcp',
+      'keeco-connections-auth-cli',
+      'keeco-connectors-http-request',
+      'keeco-connectors-github',
+      'keeco-connectors-gitee',
+      'keeco-connectors-feishu'
     ]);
     expect(personalLocalBundle.id).toBe('@keeco/personal-local');
     expect(personalLocalBundle.version).toBe('0.1.0');
@@ -63,14 +81,16 @@ describe('personal-local composition', () => {
 
   it('mounts the owner first so reverse disposal closes the database last', () => {
     const registrations = personalLocalRegistrations('/tmp/keeco.sqlite3');
-    // A1 default: storage + sessions only — the model-catalog row is an A2 slice.
+    // The store and sessions borrow the same storage owner; both dispose before it.
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
+      '@keeco/app-store',
       '@keeco/personal-local-sessions'
     ]);
     const withCatalog = personalLocalRegistrations('/tmp/keeco.sqlite3', { modelCatalog: true });
     expect(withCatalog.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
+      '@keeco/app-store',
       '@keeco/personal-local-sessions',
       '@keeco/personal-local-model-catalog'
     ]);
@@ -80,6 +100,7 @@ describe('personal-local composition', () => {
 describe('personal-local boot composition (real entry)', () => {
   let directory: string;
   const runtimes: PersonalLocalRuntime[] = [];
+  const hostKeyMaterial = randomBytes(32);
 
   afterAll(async () => {
     for (const runtime of runtimes) await runtime.close().catch(() => undefined);
@@ -95,18 +116,27 @@ describe('personal-local boot composition (real entry)', () => {
   }> => {
     while (runtimes.length) await runtimes.pop()!.close();
     const config = await loadConfig(join(directory, 'local.yaml'));
-    const runtime = await startPersonalLocal(config, options);
+    const runtime = await startPersonalLocal(config, {
+      userTerminalHome: join(directory, 'terminal'),
+      hostKey: {
+        state: async () => 'available',
+        current: async () => ({ keyId: 'isolated-composition', key: hostKeyMaterial }),
+        historical: async () => null,
+        close: async () => {}
+      },
+      ...options
+    });
     runtimes.push(runtime);
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'composition-test'
     });
     return {
       runtime,
-      tenantId: bootstrap.tenantId,
+      tenantId: bootstrap.owner.tenantId,
       cookie: () => ({
         host: '127.0.0.1',
-        cookie: `${config.identity.cookieName}=${bootstrap.login.token}`
+        cookie: `${config.identity.cookieName}=${bootstrap.token}`
       })
     };
   };
@@ -122,6 +152,8 @@ describe('personal-local boot composition (real entry)', () => {
         '  mode: local-default',
         '  cookieName: keeco_composition_isolated',
         '  localOrigin: http://127.0.0.1',
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
         ''
@@ -172,20 +204,21 @@ describe('personal-local boot composition (real entry)', () => {
   });
 
   it('mounts the delegation target side only when the host injects a real execution port', async () => {
-    const scripted: RemoteDelegationExecutionPort = {
-      submit: async (order) => ({ outcome: 'submitted', runId: `run-${order.orderKey}` }),
+    const runId = newEntityId();
+    const protocolExecution: RemoteDelegationExecutionPort = {
+      submit: async () => ({ outcome: 'submitted', runId }),
       cancel: async () => ({ outcome: 'requested' }) as const,
       inspect: async () => null,
       loadResult: async () => null
     };
     const { runtime, tenantId, cookie } = await boot({
-      delegationTarget: { execution: scripted, retentionMs: 60_000 }
+      delegationTarget: { execution: protocolExecution, retentionMs: 60_000 }
     });
     expect(runtime.delegationTarget).toBeDefined();
 
     // Full path through the real inbox + facade: authenticated by the real
-    // local session, scoped to the real tenant, admitted by the scripted
-    // execution seam — the exact shape the A04 AgentRun binding will fill.
+    // local session and tenant. The execution seam is a protocol fixture only;
+    // this assertion does not verify a real agent or model run.
     const response = await runtime.app.inject({
       method: 'POST',
       url: '/api/v1/delegation-orders',
@@ -216,7 +249,7 @@ describe('personal-local boot composition (real entry)', () => {
     const body = response.json();
     expect(body.kind).toBe('created');
     expect(body.receipt.state).toBe('accepted');
-    expect(body.receipt.runId).toBe('run-composition-order-1');
+    expect(body.receipt.runId).toBe(runId);
 
     // A version the entry does not list fails visibly even on the mounted
     // face — with a fully valid order behind it (the gate runs after parse,
@@ -286,7 +319,7 @@ describe('personal-local boot composition (real entry)', () => {
   });
 });
 
-describe('personal-local host vault channel (A05 startup protocol wiring)', () => {
+describe('personal-local host vault channel', () => {
   let directory: string;
 
   beforeAll(async () => {
@@ -300,6 +333,8 @@ describe('personal-local host vault channel (A05 startup protocol wiring)', () =
         '  mode: local-default',
         '  cookieName: keeco_composition_isolated',
         '  localOrigin: http://127.0.0.1',
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
         ''
@@ -315,7 +350,7 @@ describe('personal-local host vault channel (A05 startup protocol wiring)', () =
   /** Structural fake of the desktop vault channel (class privates must not leak). */
   const fakeVault = (keyId: string): { channel: LocalHostKeyChannel; closed: () => boolean } => {
     let closed = false;
-    const key = new Uint8Array(32).fill(7);
+    const key = randomBytes(32);
     const channel: LocalHostKeyChannel = {
       state: async () => 'available',
       current: async () => ({ keyId, key }),
@@ -327,37 +362,18 @@ describe('personal-local host vault channel (A05 startup protocol wiring)', () =
     return { channel, closed: () => closed };
   };
 
-  it('reports secrets honestly unavailable with the launch-shape reason on a bare boot', async () => {
+  it('refuses a bare boot without the host key required for local-owner identity', async () => {
     const config = await loadConfig(join(directory, 'local.yaml'));
-    const runtime = await startPersonalLocal(config);
-    try {
-      expect(runtime.secrets).toBeUndefined();
-      expect(runtime.hostKey).toBeUndefined();
-      const status = await runtime.app.inject({
-        method: 'GET',
-        url: '/api/v1/system/local-runtime',
-        headers: { host: '127.0.0.1' }
-      });
-      const secrets = status
-        .json()
-        .capabilities.find((row: { domain: string }) => row.domain === 'secrets');
-      // The old 'host-key-provider-pending' reason is retired with the wiring:
-      // a launch without --host-control is a configuration fact, not a pending
-      // promise, and the reason code now names it.
-      expect(secrets).toEqual({
-        domain: 'secrets',
-        state: 'unavailable',
-        reason: 'host-control-not-configured'
-      });
-    } finally {
-      await runtime.close();
-    }
+    await expect(startPersonalLocal(config)).rejects.toThrow('local_owner_host_key_required');
   });
 
   it('resolves the key ring through SecretsAccess and reports the domain available', async () => {
     const vault = fakeVault('k-composition');
     const config = await loadConfig(join(directory, 'local.yaml'));
-    const runtime = await startPersonalLocal(config, { hostKey: vault.channel });
+    const runtime = await startPersonalLocal(config, {
+      hostKey: vault.channel,
+      userTerminalHome: join(directory, 'terminal')
+    });
     try {
       expect(runtime.hostKey).toBe(vault.channel);
       expect(runtime.secrets).toBeDefined();

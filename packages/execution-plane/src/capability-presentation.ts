@@ -25,8 +25,13 @@ const copy: Record<string, readonly [string, string]> = {
   ],
   'session.continuation': ['推荐后续会话', '查找你有权访问的会话，提供继续工作的入口。'],
   'session.meeting.read': ['读取会议原文', '核对当前会议的转写和记录。'],
-  'agenda.events.read': ['读取日程', '读取当前账号的 KeeCo 日程与已连接日历。'],
-  'agenda.events.create': ['创建 KeeCo 日程', '创建个人日程；不会发送会议邀请。'],
+  'agenda.events.read': ['读取日程', '读取本机个人日程；外部日历须另有有效授权。'],
+  'agenda.events.update': ['修改外部日程', '修改已授权外部日历中已读取的日程；变更会写回原处。'],
+  'agenda.events.delete': ['删除外部日程', '删除已授权外部日历中已读取的日程；会影响原始日历。'],
+  'agenda.events.create': [
+    '创建 KeeCo 日程',
+    '在本机创建个人日程；不写入外部日历，不发送会议邀请。'
+  ],
   'session.meeting.next': ['等待新增转写', '接收当前会议后续的转写内容。'],
   'session.meeting.update': ['更新会议记录', '保存会议要点及对应的原文依据。'],
   'session.attachment.read': ['读取会话附件', '读取你提供的附件内容，包括文档结构和 PDF 页面。'],

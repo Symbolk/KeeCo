@@ -6,7 +6,6 @@ import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import SessionMessageText from './SessionMessageText';
 
-
 export function SessionPlanReview({
   sessionId,
   projectId,
@@ -24,7 +23,7 @@ export function SessionPlanReview({
   onExecute(reference: SessionPlanReference): Promise<boolean | undefined>;
   onRevise(): void;
 }) {
- const { getSessionPlanReview } = useSessionApi();
+  const { getSessionPlanReview } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -88,7 +87,7 @@ export function SessionPlanReview({
           </Button>,
           <Button
             key="execute"
-            className="sess-project-primary"
+            type="primary"
             disabled={busy || Boolean(disabledReason)}
             title={disabledReason}
             onClick={async () => {

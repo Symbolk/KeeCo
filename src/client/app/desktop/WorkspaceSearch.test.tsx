@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceSearch } from './WorkspaceSearch';
+import { applicationCatalog } from '../../shared/applications/catalog';
 const api = vi.hoisted(() => ({
   query: vi.fn(),
   user: {
@@ -145,7 +146,7 @@ it('retries failed requests without presenting failure as an empty result', asyn
 });
 it('switches search scope through category tabs and respects the search length limit', async () => {
   show();
-  fireEvent.click(screen.getByRole('tab', { name: '文件与资料' }));
+  fireEvent.click(screen.getByRole('tab', { name: applicationCatalog.files.name }));
   await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('files'));
   expect(input().getAttribute('maxlength')).toBe('120');
   fireEvent.click(screen.getByRole('tab', { name: '知识库' }));

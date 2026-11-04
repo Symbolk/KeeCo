@@ -1,4 +1,9 @@
 import {
+  runConnectionAdmission,
+  type BindRunConnectionInput,
+  type RunConnectionSelection
+} from '../run-connection-binding.js';
+import {
   modelInputTransition,
   claimModelInput,
   modelInputDeadlineMs,
@@ -180,6 +185,9 @@ export class InMemoryRunStore implements RunStore {
         authority: input.authority,
         status: 'pending',
         input: {
+          ...(input.materialProvenance
+            ? { materialProvenance: structuredClone(input.materialProvenance) }
+            : {}),
           ...(input.materialParts?.length
             ? { materialParts: structuredClone(input.materialParts) }
             : {}),
@@ -199,7 +207,9 @@ export class InMemoryRunStore implements RunStore {
         usage: { callsCreated: 0, attemptsCreated: 0 },
         leaseGeneration: 1,
         barrier: { active: false, reason: null, targetCheckpointId: null },
-        driverState: input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null,
+        driverState: input.toolSession
+          ? { version: 'authoring-tools/v1', ...input.toolSession }
+          : null,
         driverVersion: 0,
         createdAt: now,
         updatedAt: now
@@ -213,6 +223,7 @@ export class InMemoryRunStore implements RunStore {
         createdAt: now,
         updatedAt: now
       });
+      this.connectionProtocolRuns.add(run.id);
       this.emit(run.id, 'run.created', { prompt: input.prompt }, now);
       return { outcome: 'created', run: clone(run) } satisfies SubmitOutcome;
     });
@@ -221,6 +232,125 @@ export class InMemoryRunStore implements RunStore {
   async getHistorySource(runId: string) {
     const run = this.runs.get(runId);
     return run ? runHistorySource(run) : null;
+  }
+
+  // This store owns only the legacy in-memory Call/Attempt ledger. Native
+  // execution requires a store with the durable correlation/mapping protocol.
+  async listSessionConnectionRequestRunIds(
+    _scope: RunScope & { sessionId: string; userId: string }
+  ): Promise<string[]> {
+    return [];
+  }
+
+  async listConnectionRequests(
+    _runId: string
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord[]> {
+    return [];
+  }
+
+  async recordConnectionRequest(
+    _input: import('../connection-request.js').RecordConnectionRequestInput
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord | null> {
+    // This store has no native writer/correlation authority.
+    return null;
+  }
+  async respondConnectionRequest(
+    _input: import('../connection-request.js').RespondConnectionRequestInput
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord | null> {
+    return null;
+  }
+
+  async readPreparedConnectionRequest(
+    _reference: import('@keeco/contracts').NativeToolPreparationReference
+  ): Promise<import('../connection-request.js').PreparedConnectionRequestObservation | null> {
+    return null;
+  }
+  async readNativeConnectionChoice(
+    _reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<import('../connection-request.js').NativeConnectionChoice | null> {
+    return null;
+  }
+
+  async readNativeToolDispatch(
+    _reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<import('../native-tool-dispatch.js').NativeToolDispatchSnapshot | null> {
+    return null;
+  }
+
+  async isDispatchCurrent(input: {
+    runId: string;
+    callId: string;
+    attemptId: string;
+    generation: number;
+    bindingDigest: string;
+  }): Promise<boolean> {
+    const run = this.runs.get(input.runId);
+    const call = this.calls.get(input.callId);
+    const attempt = this.attempts.get(input.attemptId);
+    const now = Date.now();
+    return Boolean(
+      run &&
+      run.status === 'running' &&
+      !run.barrier.active &&
+      run.leaseGeneration === input.generation &&
+      run.binding?.closureDigest === input.bindingDigest &&
+      call &&
+      call.runId === run.id &&
+      call.status === 'dispatched' &&
+      call.generation === input.generation &&
+      (!call.deadlineAt || call.deadlineAt.getTime() > now) &&
+      attempt &&
+      attempt.runId === run.id &&
+      attempt.callId === call.id &&
+      attempt.generation === input.generation &&
+      attempt.status === 'in-flight' &&
+      attempt.leaseExpiresAt.getTime() > now
+    );
+  }
+
+  private readonly connectionProtocolRuns = new Set<string>();
+  private readonly runConnections = new Map<
+    string,
+    { bindingDigest: string; selection: RunConnectionSelection }
+  >();
+  async getRunConnection(
+    runId: string,
+    connectorId: string
+  ): Promise<RunConnectionSelection | null> {
+    const pin = this.runConnections.get(JSON.stringify([runId, connectorId]));
+    return pin && pin.bindingDigest === this.runs.get(runId)?.binding?.closureDigest
+      ? clone(pin.selection)
+      : null;
+  }
+  async bindRunConnection(input: BindRunConnectionInput): Promise<RunConnectionSelection | null> {
+    return this.transaction(() => {
+      if (
+        !runConnectionAdmission(
+          input,
+          this.runs.get(input.runId),
+          this.calls.get(input.callId),
+          this.attempts.get(input.attemptId),
+          Date.now()
+        )
+      )
+        return null;
+      const key = JSON.stringify([input.runId, input.connectorId]);
+      if (!this.connectionProtocolRuns.has(input.runId) && !this.runConnections.has(key))
+        return null;
+      const pin = this.runConnections.get(key);
+      if (pin && pin.bindingDigest !== input.bindingDigest) return null;
+      const selected = pin ?? {
+        bindingDigest: input.bindingDigest,
+        selection: clone(input.selection)
+      };
+      this.runConnections.set(key, selected);
+      return clone(selected.selection);
+    });
+  }
+
+  async getAttempt(attemptId: string): Promise<AttemptRecord | null> {
+    const attempt = this.attempts.get(attemptId);
+    return attempt ? clone(attempt) : null;
   }
 
   async getRun(runId: string): Promise<RunRecord | null> {
@@ -281,7 +411,8 @@ export class InMemoryRunStore implements RunStore {
    * allow (Session permission is not a model grant).
    */
   revalidateSessionRun(
-    runId: string
+    runId: string,
+    expectedSessionId?: string
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
     const run = this.runs.get(runId);
     if (!run) {
@@ -291,7 +422,8 @@ export class InMemoryRunStore implements RunStore {
         message: '会话执行授权已失效，已停止继续派发。'
       });
     }
-    if (!run.input.sessionContext) return Promise.resolve({ ok: true } as const);
+    if (!run.input.sessionContext && expectedSessionId === undefined)
+      return Promise.resolve({ ok: true } as const);
     return Promise.resolve({
       ok: false,
       reason: 'session_authorization_unavailable',
@@ -673,7 +805,10 @@ export class InMemoryRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -709,9 +844,17 @@ export class InMemoryRunStore implements RunStore {
           call.generation !== run.leaseGeneration
         )
           continue;
-        if (call.approval?.status === 'pending' && input.recheckApproval &&
-          reconcilePendingCallApproval(run,call,await input.recheckApproval(run,call),input.now)) {
-          this.emit(run.id,'call.approval_decided',{callId: call.id,...call.approval},input.now);
+        if (
+          call.approval?.status === 'pending' &&
+          input.recheckApproval &&
+          reconcilePendingCallApproval(run, call, await input.recheckApproval(run, call), input.now)
+        ) {
+          this.emit(
+            run.id,
+            'call.approval_decided',
+            { callId: call.id, ...call.approval },
+            input.now
+          );
         }
         if (
           call.approval?.status === 'pending' ||
@@ -1143,7 +1286,10 @@ export class InMemoryRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     const actions: RecoveryAction[] = [];
     const expired = [...this.attempts.values()]

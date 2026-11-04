@@ -335,6 +335,63 @@ function packagePlugin(
 }
 
 describe('buildWorkflowPluginResources', () => {
+  it('keeps installation choices distinct and restores the saved selection regardless of catalog order', () => {
+    const first = { ...packagePlugin('search-connector'), installationHandle: 'first' };
+    const second = { ...packagePlugin('search-connector'), installationHandle: 'second' };
+    const choices = buildWorkflowPluginResources([first, second]);
+    expect(new Set(choices.map((item) => item.bindingId)).size).toBe(2);
+    const spec = createInitialWorkflowSpec({
+      key: 'source-choice',
+      name: 'source choice',
+      goal: 'choose installed component',
+      sandbox: false
+    });
+    spec.graph.nodes.push(createCatalogNode('PluginCall', 'call'));
+    const next = bindWorkflowPluginDependency(spec, {
+      nodeId: 'call',
+      projectId: second.pluginKey,
+      kind: 'plugin',
+      operation: 'invoke',
+      operations: second.operations,
+      revisionDigest: second.definitionRevisionDigest,
+      plugin: second
+    });
+    expect(next.pluginBindings[0]?.packageSource).toEqual({
+      installationHandle: 'second',
+      componentKey: second.componentKey
+    });
+    for (const catalog of [
+      [first, second],
+      [second, first]
+    ]) {
+      const restored = buildWorkflowPluginResources(catalog, next.pluginBindings);
+      expect(
+        restored.find((item) => item.bindingId === next.pluginBindings[0]?.id)?.plugin
+          ?.installationHandle
+      ).toBe('second');
+    }
+    expect(
+      reconcileWorkflowResourceReferences(next).dependencyRequirements.some(
+        (dep) => dep.id === 'second'
+      )
+    ).toBe(true);
+    next.graph.nodes.push({
+      ...createCatalogNode('PluginCall', 'other'),
+      config: { pluginCall: { pluginBindingId: next.pluginBindings[0]!.id, operation: 'invoke' } }
+    });
+    expect(() =>
+      bindWorkflowPluginDependency(next, {
+        nodeId: 'call',
+        projectId: first.pluginKey,
+        kind: 'plugin',
+        operation: 'invoke',
+        operations: first.operations,
+        revisionDigest: first.definitionRevisionDigest,
+        plugin: first
+      })
+    ).toThrow('其他节点正在使用');
+    expect(next.pluginBindings[0]?.packageSource?.installationHandle).toBe('second');
+  });
   it('only exposes exact callable Plugin components', () => {
     const resources = buildWorkflowPluginResources([
       packagePlugin('search-connector', { displayName: '搜索插件' }),

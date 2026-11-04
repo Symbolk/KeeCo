@@ -38,7 +38,7 @@ function evidenceSummary(evidence: CreatorTestEvidence) {
 }
 
 export function creatorModelJob(job: CreatorJob, full = false) {
-  const { input, repairs, modelOrigin: _modelOrigin, ...state } = job;
+  const { input, repairs, modelOrigin: _modelOrigin, creation: _creation, ...state } = job;
   return {
     ...state,
     // Current artifact content is authoritative after automatic repairs. The

@@ -1,3 +1,33 @@
+import { personalDataOwnerId } from '@keeco/identity/portable';
+import { readServiceLicenseChain } from './service-license-delegation.js';
+import {
+  assertServiceLicenseBinding,
+  assertServiceLicenseReplacement,
+  validateServiceLicense,
+  validateServiceLicenseRevocation,
+  type AgentServiceLicense,
+  type AgentServiceLicenseRevocation
+} from './service-license.js';
+import { candidateWithValidatedSource, validateCandidateSourceCommit } from './candidate-source.js';
+import {
+  draftWithValidatedSource,
+  initialDraftSourceEvidence,
+  preserveDraftSource,
+  agentDerivationSourceSchema,
+  type AgentDerivationSource,
+  type DraftConstructionSource
+} from './source-evidence.js';
+import {
+  validateAgentCreationCommit,
+  readAgentCreationEvidence,
+  type AgentCreationEvidence
+} from './creation-evidence.js';
+import {
+  assertWorkflowInstallationChange,
+  workflowInstallationLimit,
+  type WorkflowInstallationRecord,
+  type WorkflowInstallationListOptions
+} from './workflow-installation.js';
 import {
   existingAdmissionRevision,
   prepareAdmissionCommit,
@@ -81,7 +111,158 @@ import type {
  * the PG adapter — atomic create trio, CAS on saves, append-only revisions.
  */
 export class InMemoryAgentPlatformStore implements AgentPlatformStore {
+  private readonly serviceLicenses = new Map<string, AgentServiceLicense>();
+  private readonly serviceLicenseRevocations = new Map<string, AgentServiceLicenseRevocation>();
+  private assertLicenseParentsCurrent(records: readonly AgentServiceLicense[]) {
+    const now = Date.now();
+    for (const record of records.slice(1)) {
+      const key = this.key(record.scope.tenantId, record.id);
+      if (
+        this.serviceLicenses.get(key)?.contentDigest !== record.contentDigest ||
+        this.serviceLicenseRevocations.has(key) ||
+        Date.parse(record.terms.validFrom) > now ||
+        (record.terms.expiresAt !== null && Date.parse(record.terms.expiresAt) <= now)
+      )
+        throw new AgentPlatformError(
+          'agent_service_license_forbidden',
+          'License ancestor changed before commit'
+        );
+    }
+  }
+  async insertServiceLicense(raw: AgentServiceLicense): Promise<AgentServiceLicense> {
+    const record = validateServiceLicense(raw);
+    if (record.supersedes)
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'Replacement requires an atomic receipt'
+      );
+    assertServiceLicenseBinding(
+      record,
+      await this.getCandidate(record.scope.tenantId, record.candidateId),
+      await this.getCreationEvidence(record.scope.tenantId, record.agentId)
+    );
+    const chain = record.parent
+      ? await readServiceLicenseChain(this, record, new Date(), {
+          checkLeafTime: false,
+          checkLeafReplacement: false,
+          allowLeafRevoked: true
+        })
+      : null;
+    // No await between uniqueness checks and mutation.
+    if (chain) this.assertLicenseParentsCurrent(chain.licenses);
+    for (const existing of this.serviceLicenses.values()) {
+      if (
+        existing.scope.tenantId === record.scope.tenantId &&
+        existing.idempotencyKey === record.idempotencyKey
+      ) {
+        if (existing.commandDigest !== record.commandDigest)
+          throw new AgentPlatformError(
+            'agent_service_license_conflict',
+            'License idempotency conflict'
+          );
+        return validateServiceLicense(existing);
+      }
+    }
+    if (this.serviceLicenses.has(this.key(record.scope.tenantId, record.id)))
+      throw new AgentPlatformError('agent_service_license_conflict', 'License already exists');
+    this.serviceLicenses.set(this.key(record.scope.tenantId, record.id), structuredClone(record));
+    return record;
+  }
+  getServiceLicense(tenantId: string, id: string): Promise<AgentServiceLicense | null> {
+    const record = this.serviceLicenses.get(this.key(tenantId, id));
+    if (record && (record.id !== id || record.scope.tenantId !== tenantId))
+      throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+    return Promise.resolve(record ? validateServiceLicense(record) : null);
+  }
+  async replaceServiceLicense(
+    raw: AgentServiceLicense,
+    rawRevocation: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicense> {
+    const record = validateServiceLicense(raw);
+    const revocation = validateServiceLicenseRevocation(rawRevocation);
+    assertServiceLicenseBinding(
+      record,
+      await this.getCandidate(record.scope.tenantId, record.candidateId),
+      await this.getCreationEvidence(record.scope.tenantId, record.agentId)
+    );
+    const chain = record.parent
+      ? await readServiceLicenseChain(this, record, new Date(), {
+          checkLeafTime: false,
+          checkLeafReplacement: false,
+          allowLeafRevoked: true
+        })
+      : null;
+    // All predecessor/uniqueness checks and both mutations below are synchronous.
+    if (chain) this.assertLicenseParentsCurrent(chain.licenses);
+    const old =
+      this.serviceLicenses.get(this.key(record.scope.tenantId, revocation.licenseId)) ?? null;
+    assertServiceLicenseReplacement(old, record, revocation);
+    const revokedKey = this.key(record.scope.tenantId, revocation.licenseId);
+    const priorRevocation = this.serviceLicenseRevocations.get(revokedKey);
+    const existing = [...this.serviceLicenses.values()].find(
+      (r) =>
+        r.scope.tenantId === record.scope.tenantId && r.idempotencyKey === record.idempotencyKey
+    );
+    if (existing) {
+      if (existing.commandDigest !== record.commandDigest)
+        throw new AgentPlatformError(
+          'agent_service_license_conflict',
+          'License idempotency conflict'
+        );
+      assertServiceLicenseReplacement(old, existing, priorRevocation ?? null);
+      return validateServiceLicense(existing);
+    }
+    if (priorRevocation || this.serviceLicenses.has(this.key(record.scope.tenantId, record.id)))
+      throw new AgentPlatformError(
+        'agent_service_license_conflict',
+        'License was already revoked or replaced'
+      );
+    this.serviceLicenses.set(this.key(record.scope.tenantId, record.id), structuredClone(record));
+    this.serviceLicenseRevocations.set(revokedKey, structuredClone(revocation));
+    return record;
+  }
+  findServiceLicenseByKey(tenantId: string, key: string): Promise<AgentServiceLicense | null> {
+    const record = [...this.serviceLicenses.values()].find(
+      (r) => r.scope.tenantId === tenantId && r.idempotencyKey === key
+    );
+    return Promise.resolve(record ? validateServiceLicense(record) : null);
+  }
+  insertServiceLicenseRevocation(
+    raw: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicenseRevocation> {
+    const record = validateServiceLicenseRevocation(raw);
+    if (record.replacement)
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'Replacement requires an atomic receipt'
+      );
+    const license = this.serviceLicenses.get(this.key(record.scope.tenantId, record.licenseId));
+    if (
+      !license ||
+      validateServiceLicense(license).contentDigest !== record.licenseDigest ||
+      license.scope.userId !== record.scope.userId
+    )
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'Revocation does not bind the license'
+      );
+    const key = this.key(record.scope.tenantId, record.licenseId);
+    const previous = this.serviceLicenseRevocations.get(key);
+    if (previous) return Promise.resolve(validateServiceLicenseRevocation(previous));
+    this.serviceLicenseRevocations.set(key, structuredClone(record));
+    return Promise.resolve(record);
+  }
+  getServiceLicenseRevocation(
+    tenantId: string,
+    licenseId: string
+  ): Promise<AgentServiceLicenseRevocation | null> {
+    const record = this.serviceLicenseRevocations.get(this.key(tenantId, licenseId));
+    if (record && (record.licenseId !== licenseId || record.scope.tenantId !== tenantId))
+      throw new AgentPlatformError('agent_service_license_invalid', 'Revocation index mismatch');
+    return Promise.resolve(record ? validateServiceLicenseRevocation(record) : null);
+  }
   private readonly agents = new Map<string, AgentRecord>();
+  private readonly creationEvidence = new Map<string, AgentCreationEvidence>();
   private readonly drafts = new Map<string, AgentDraftRecord>();
   private readonly editors = new Map<string, DraftEditorDocumentRecord>();
   private readonly revisions = new Map<string, AgentRevisionRecord>();
@@ -93,15 +274,53 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   createAgent(
     agent: AgentRecord,
     draft: AgentDraftRecord,
-    editor: DraftEditorDocumentRecord
+    editor: DraftEditorDocumentRecord,
+    creation?: AgentCreationEvidence,
+    upstream?: AgentDerivationSource
   ): Promise<void> {
     const key = this.key(agent.tenantId, agent.id);
     if (this.agents.has(key))
       return Promise.reject(new AgentPlatformError('agent_invalid', 'agent id already exists'));
+    if (
+      agent.idempotencyKey !== null &&
+      [...this.agents.values()].some(
+        (entry) =>
+          entry.tenantId === agent.tenantId && entry.idempotencyKey === agent.idempotencyKey
+      )
+    )
+      throw new AgentPlatformError('agent_idempotency_conflict', 'Creation key already exists');
+    const evidence = creation ? validateAgentCreationCommit(agent, draft, editor, creation) : null;
+    if (evidence && [...this.creationEvidence.values()].some((entry) => entry.id === evidence.id))
+      throw new AgentPlatformError(
+        'agent_creation_evidence_invalid',
+        'Creation evidence id already exists'
+      );
+    const reference = upstream ? agentDerivationSourceSchema.parse(upstream) : undefined;
+    const source = reference
+      ? this.candidates.get(this.key(agent.tenantId, reference.id))
+      : undefined;
+    if (reference && (!source || source.candidateDigest !== reference.digest))
+      throw new AgentPlatformError(
+        'agent_source_evidence_invalid',
+        'Upstream candidate changed or is missing'
+      );
+    if (source) candidateWithValidatedSource(source);
+    const storedDraft = {
+      ...structuredClone(draft),
+      sourceEvidence: initialDraftSourceEvidence(draft, evidence, source)
+    };
     this.agents.set(key, structuredClone(agent));
-    this.drafts.set(this.key(draft.tenantId, draft.agentId), structuredClone(draft));
+    this.drafts.set(this.key(draft.tenantId, draft.agentId), storedDraft);
     this.editors.set(this.key(editor.tenantId, editor.agentId), structuredClone(editor));
+    if (evidence) this.creationEvidence.set(key, evidence);
     return Promise.resolve();
+  }
+
+  getCreationEvidence(tenantId: string, agentId: string): Promise<AgentCreationEvidence | null> {
+    const evidence = this.creationEvidence.get(this.key(tenantId, agentId));
+    return Promise.resolve(
+      evidence ? readAgentCreationEvidence(evidence, tenantId, agentId) : null
+    );
   }
 
   getAgent(tenantId: string, id: string): Promise<AgentRecord | null> {
@@ -126,10 +345,15 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   }
 
   getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null> {
-    return Promise.resolve(structuredClone(this.drafts.get(this.key(tenantId, agentId)) ?? null));
+    const draft = this.drafts.get(this.key(tenantId, agentId));
+    return Promise.resolve(draft ? draftWithValidatedSource(draft) : null);
   }
 
-  saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void> {
+  saveDraft(
+    draft: AgentDraftRecord,
+    expectedVersion: number,
+    source?: DraftConstructionSource
+  ): Promise<void> {
     const key = this.key(draft.tenantId, draft.agentId);
     const current = this.drafts.get(key);
     if (!current)
@@ -141,7 +365,23 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
           `expected draft version ${expectedVersion}, current is ${current.version}`
         )
       );
-    this.drafts.set(key, structuredClone(draft));
+    const run = source
+      ? this.constructionRuns.get(this.key(draft.tenantId, source.runId))
+      : undefined;
+    const input = source
+      ? this.constructionInputs.get(this.key(draft.tenantId, source.runId))
+      : undefined;
+    if (source && (!run || !input))
+      throw new AgentPlatformError(
+        'agent_source_evidence_invalid',
+        'Construction source is missing'
+      );
+    const stored = preserveDraftSource(
+      current,
+      draft,
+      source && run && input ? { reference: source, run, input } : undefined
+    );
+    this.drafts.set(key, stored);
     return Promise.resolve();
   }
 
@@ -175,7 +415,8 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
           `expected agent version ${expectedAgentVersion}, current is ${currentAgent.version}`
         )
       );
-    this.drafts.set(draftKey, structuredClone(draft));
+    const stored = preserveDraftSource(currentDraft, draft);
+    this.drafts.set(draftKey, stored);
     this.agents.set(agentKey, structuredClone(agent));
     return Promise.resolve();
   }
@@ -243,8 +484,9 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   }
 
   private prepareNativeBuild(command: NativeBuildCommand) {
-    const draft = this.drafts.get(this.key(command.tenantId, command.agentId));
-    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    const storedDraft = this.drafts.get(this.key(command.tenantId, command.agentId));
+    if (!storedDraft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    const draft = draftWithValidatedSource(storedDraft);
     const built = compileNativeBuild(draft, command);
     const artifact =
       [...this.artifactRevisions.values()].find(
@@ -339,13 +581,30 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return { run, replayed: false };
   }
 
-  insertCandidate(candidate: AgentCandidateRecord): Promise<void> {
-    this.candidates.set(this.key(candidate.tenantId, candidate.id), structuredClone(candidate));
+  insertCandidate(candidate: AgentCandidateRecord, expectedDraftVersion?: number): Promise<void> {
+    if (this.candidates.has(this.key(candidate.tenantId, candidate.id)))
+      throw new AgentPlatformError('agent_invalid', 'Candidate already exists');
+    if (expectedDraftVersion !== undefined) {
+      const draft = this.drafts.get(this.key(candidate.tenantId, candidate.agentId));
+      if (!draft || draft.version !== expectedDraftVersion)
+        throw new AgentPlatformError('agent_version_conflict', 'Candidate source draft changed');
+      validateCandidateSourceCommit(candidate, draft);
+    } else if (candidate.sourceEvidence !== undefined) {
+      throw new AgentPlatformError(
+        'agent_source_evidence_invalid',
+        'Candidate source requires a draft commit'
+      );
+    }
+    this.candidates.set(
+      this.key(candidate.tenantId, candidate.id),
+      candidateWithValidatedSource(candidate)
+    );
     return Promise.resolve();
   }
 
   getCandidate(tenantId: string, id: string): Promise<AgentCandidateRecord | null> {
-    return Promise.resolve(structuredClone(this.candidates.get(this.key(tenantId, id)) ?? null));
+    const candidate = this.candidates.get(this.key(tenantId, id));
+    return Promise.resolve(candidate ? candidateWithValidatedSource(candidate) : null);
   }
 
   findCandidateByDigest(
@@ -359,7 +618,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         candidate.agentId === agentId &&
         candidate.candidateDigest === candidateDigest
       )
-        return Promise.resolve(structuredClone(candidate));
+        return Promise.resolve(candidateWithValidatedSource(candidate));
     }
     return Promise.resolve(null);
   }
@@ -368,7 +627,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const rows = [...this.candidates.values()]
       .filter((candidate) => candidate.tenantId === tenantId && candidate.agentId === agentId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    return Promise.resolve(structuredClone(rows));
+    return Promise.resolve(rows.map(candidateWithValidatedSource));
   }
 
   async commitAdmissionDecision(
@@ -378,6 +637,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const candidate = this.candidates.get(this.key(input.tenantId, input.candidateId));
     if (!candidate)
       throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+    candidateWithValidatedSource(candidate);
     const prior = [...this.decisions.values()].filter(
       (row) => row.tenantId === input.tenantId && row.candidateId === input.candidateId
     );
@@ -551,6 +811,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private readonly workflowEvidence = new Map<string, WorkflowValidationEvidenceRecord>();
   private readonly workflowDecisions = new Map<string, WorkflowAdmissionDecisionRecord>();
   private readonly workflowReleases = new Map<string, WorkflowProductionReleaseRecord>();
+  private readonly workflowInstallations = new Map<string, WorkflowInstallationRecord>();
   private readonly workflowRevocations = new Map<string, WorkflowReleaseRevocationRecord>();
   private readonly workflowRuntimeRevisions = new Map<string, WorkflowRuntimeRevisionRecord>();
   private readonly workflowDebugRevisions = new Map<string, WorkflowDebugRuntimeRevisionRecord>();
@@ -584,10 +845,17 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   listWorkflows(tenantId: string, options: WorkflowListOptions = {}): Promise<WorkflowRecord[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const rows = [...this.workflows.values()]
-      .filter((workflow) => workflow.tenantId === tenantId &&
-        (!options.createdBy || workflow.createdBy === options.createdBy) &&
-        (!options.beforeId || workflow.id < options.beforeId))
-      .sort((a, b) => options.order === 'id' ? b.id.localeCompare(a.id) : b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id))
+      .filter(
+        (workflow) =>
+          workflow.tenantId === tenantId &&
+          (!options.createdBy || workflow.createdBy === options.createdBy) &&
+          (!options.beforeId || workflow.id < options.beforeId)
+      )
+      .sort((a, b) =>
+        options.order === 'id'
+          ? b.id.localeCompare(a.id)
+          : b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id)
+      )
       .slice(0, limit);
     return Promise.resolve(structuredClone(rows));
   }
@@ -923,6 +1191,56 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     });
   }
 
+  getWorkflowInstallation(
+    accountId: string,
+    id: string
+  ): Promise<WorkflowInstallationRecord | null> {
+    const row = this.workflowInstallations.get(id);
+    return Promise.resolve(
+      row && personalDataOwnerId(row) === accountId ? structuredClone(row) : null
+    );
+  }
+  listWorkflowInstallations(
+    accountId: string,
+    options: WorkflowInstallationListOptions = {}
+  ): Promise<WorkflowInstallationRecord[]> {
+    const limit = workflowInstallationLimit(options);
+    return Promise.resolve(
+      structuredClone(
+        [...this.workflowInstallations.values()]
+          .filter(
+            (row) =>
+              personalDataOwnerId(row) === accountId &&
+              (options.includeRemoved || row.status === 'installed') &&
+              (!options.beforeId || row.id < options.beforeId)
+          )
+          .sort((a, b) => b.id.localeCompare(a.id))
+          .slice(0, limit)
+      )
+    );
+  }
+  async putWorkflowInstallation(
+    row: WorkflowInstallationRecord,
+    expectedVersion: number | null
+  ): Promise<void> {
+    const previous =
+      [...this.workflowInstallations.values()].find(
+        (value) =>
+          value.ownerId === row.ownerId &&
+          value.accountId === row.accountId &&
+          value.workflowId === row.workflowId
+      ) ?? null;
+    assertWorkflowInstallationChange(previous, row, expectedVersion);
+    const collision = this.workflowInstallations.get(row.id);
+    if (collision && collision !== previous)
+      throw new AgentPlatformError(
+        'workflow_installation_conflict',
+        'Installation identity already exists'
+      );
+    this.workflowInstallations.set(row.id, structuredClone(row));
+    return Promise.resolve();
+  }
+
   getWorkflowRelease(
     tenantId: string,
     id: string
@@ -1033,6 +1351,8 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private readonly candidateArtifacts = new Map<string, CandidateArtifactBinding>();
 
   insertConstructionRun(run: ConstructionRun): Promise<void> {
+    if (this.constructionRuns.has(this.key(run.tenantId, run.id)))
+      throw new AgentPlatformError('construction_invalid', 'Construction run already exists');
     this.constructionRuns.set(this.key(run.tenantId, run.id), structuredClone(run));
     return Promise.resolve();
   }
@@ -1169,6 +1489,8 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   }
 
   insertConstructionInput(input: ConstructionInput): Promise<void> {
+    if (this.constructionInputs.has(this.key(input.tenantId, input.runId)))
+      throw new AgentPlatformError('construction_invalid', 'Construction input already exists');
     this.constructionInputs.set(this.key(input.tenantId, input.runId), structuredClone(input));
     return Promise.resolve();
   }
@@ -1668,6 +1990,9 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   snapshot(): Record<string, ReadonlyMap<string, unknown>> {
     return {
       agents: this.agents,
+      creationEvidence: this.creationEvidence,
+      serviceLicenses: this.serviceLicenses,
+      serviceLicenseRevocations: this.serviceLicenseRevocations,
       drafts: this.drafts,
       editors: this.editors,
       revisions: this.revisions,
@@ -1685,6 +2010,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       workflowEvidence: this.workflowEvidence,
       workflowDecisions: this.workflowDecisions,
       workflowReleases: this.workflowReleases,
+      workflowInstallations: this.workflowInstallations,
       workflowRevocations: this.workflowRevocations,
       workflowRuntimeRevisions: this.workflowRuntimeRevisions,
       workflowDebugRevisions: this.workflowDebugRevisions,
@@ -1720,6 +2046,9 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       }
     };
     restore('agents', this.agents);
+    restore('creationEvidence', this.creationEvidence);
+    restore('serviceLicenses', this.serviceLicenses);
+    restore('serviceLicenseRevocations', this.serviceLicenseRevocations);
     restore('drafts', this.drafts);
     restore('editors', this.editors);
     restore('revisions', this.revisions);
@@ -1737,6 +2066,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     restore('workflowEvidence', this.workflowEvidence);
     restore('workflowDecisions', this.workflowDecisions);
     restore('workflowReleases', this.workflowReleases);
+    restore('workflowInstallations', this.workflowInstallations);
     restore('workflowRevocations', this.workflowRevocations);
     restore('workflowRuntimeRevisions', this.workflowRuntimeRevisions);
     restore('workflowDebugRevisions', this.workflowDebugRevisions);

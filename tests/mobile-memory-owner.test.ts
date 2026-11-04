@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,11 +19,11 @@ import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 import {
   openMobileLocalIdentity,
-  mobileLocalDefaultMetadata
+  mobileLocalOwnerMetadata
 } from '../apps/mobile/host/local-identity.js';
 import { openTrustedSessionStores } from '../apps/mobile/host/trusted-session-entries.js';
 import { openTrustedMemory } from '../apps/mobile/host/trusted-memory-entries.js';
-import type { TrustedAccountView } from '../apps/mobile/host/trusted-entries.js';
+import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 it('uses the shared SQLite document owner, current identity and private-session boundary on mobile entries', async () => {
@@ -36,24 +37,23 @@ it('uses the shared SQLite document owner, current identity and private-session 
   let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
   try {
     const identity = await openMobileLocalIdentity(driver, {
+      ...mobileTestOwnerOptions('mobile-memory-owner'),
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000,
       crypto: { sha256Hex, randomUrlSafeToken: () => randomBytes(32).toString('base64url') }
     });
-    const boot = await identity.localDefault(
-      mobileLocalDefaultMetadata({ userAgent: 'isolated-memory-test' })
+    const boot = await identity.bootstrap(
+      mobileLocalOwnerMetadata({ userAgent: 'isolated-memory-test' })
     );
     let current = true;
-    const resolveCurrent = async (): Promise<TrustedAccountView | null> => {
+    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
       if (!current) return null;
-      const principal = await identity.resolve(boot.login.token);
+      const principal = await identity.resolve(boot.token);
       if (!principal) return null;
-      const owner = await identity.ownerUser(principal.authentication.accountId);
+      const owner = principal.owner;
       return {
-        accountId: principal.authentication.accountId,
-        displayName: principal.displayName,
-        email: principal.email,
-        ownerUser: owner ? { ...owner, roles: [...owner.roles] } : null
+        ...(await identity.view(owner)),
+        scope: { tenantId: owner.tenantId, userId: owner.userId, status: 'active' }
       };
     };
     const account = (await resolveCurrent())!;
@@ -62,8 +62,8 @@ it('uses the shared SQLite document owner, current identity and private-session 
       { sha256Hex, now: Date.now },
       async (tenantId, userId) => {
         const actor = await resolveCurrent();
-        return actor?.ownerUser?.tenantId === tenantId && actor.ownerUser.userId === userId
-          ? actor.accountId
+        return actor?.scope?.tenantId === tenantId && actor.scope.userId === userId
+          ? actor.ownerId
           : null;
       }
     );
@@ -84,7 +84,7 @@ it('uses the shared SQLite document owner, current identity and private-session 
       true
     );
     const call = (name: string, payload: unknown) => memory!.entries.get(name)!(payload);
-    const scope = { kind: 'personal' as const, id: account.accountId };
+    const scope = { kind: 'personal' as const, id: account.ownerId };
     expect(await call('memory.scopes', {})).toMatchObject({
       scopes: [expect.objectContaining(scope)]
     });
@@ -157,18 +157,18 @@ it('uses the shared SQLite document owner, current identity and private-session 
     ).rejects.toMatchObject({ code: 'trusted_payload_invalid' });
     const sessionId = newEntityId();
     await stores.sessions.createSession({
-      tenantId: account.ownerUser!.tenantId,
+      tenantId: account.scope!.tenantId,
       sessionId,
       workspaceId: 'personal',
       ownerType: 'human',
-      ownerId: account.ownerUser!.userId,
+      ownerId: account.scope!.userId,
       title: 'memory owner test',
       now: new Date()
     });
     const request = {
       sessionId,
-      tenantId: account.ownerUser!.tenantId,
-      userId: account.ownerUser!.userId
+      tenantId: account.scope!.tenantId,
+      userId: account.scope!.userId
     };
     expect((await memory.provider.readMaterials(request)).materials[0]?.text).toBe(
       write.memory.text

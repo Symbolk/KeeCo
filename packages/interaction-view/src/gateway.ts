@@ -16,7 +16,7 @@ import { newEntityId } from '@keeco/ids';
 /** Frames the gateway keeps per resource (the source may produce faster). */
 export interface WatchTicketRecord {
   readonly ticketRef: string;
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly resourceId: string;
   readonly audience: 'account' | 'session_share';
   readonly fence: number;
@@ -25,7 +25,7 @@ export interface WatchTicketRecord {
 
 export interface FrameSubscriber {
   readonly subscriberId: string;
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly ticketRef: string;
 }
 
@@ -46,7 +46,7 @@ export class ViewGateway {
 
   /** Issue a watch ticket bound to account/resource/audience/fence/TTL. */
   issueTicket(input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
     audience: 'account' | 'session_share';
     fence: number;
@@ -55,7 +55,7 @@ export class ViewGateway {
   }): WatchTicketRecord {
     const record: WatchTicketRecord = {
       ticketRef: `view_${newEntityId()}`,
-      accountId: input.accountId,
+      subjectId: input.subjectId,
       resourceId: input.resourceId,
       audience: input.audience,
       fence: input.fence,
@@ -68,7 +68,7 @@ export class ViewGateway {
   /** A19 core: watch admission checks ONLY frame-viewing rights. */
   admit(input: {
     ticketRef: string;
-    accountId: string;
+    subjectId: string;
     resourceId: string;
     now: number;
     currentFence: number;
@@ -76,12 +76,12 @@ export class ViewGateway {
     const ticket = this.tickets.get(input.ticketRef);
     if (!ticket) return { refused: 'ticket_unknown' };
     if (ticket.expiresAt <= input.now) return { refused: 'ticket_expired' };
-    if (ticket.accountId !== input.accountId) return { refused: 'ticket_account_mismatch' };
+    if (ticket.subjectId !== input.subjectId) return { refused: 'ticket_account_mismatch' };
     if (ticket.resourceId !== input.resourceId) return { refused: 'ticket_resource_mismatch' };
     if (ticket.fence !== input.currentFence) return { refused: 'ticket_fence_stale' };
     const subscriber: FrameSubscriber & { resourceId: string } = {
       subscriberId: `sub_${newEntityId()}`,
-      accountId: input.accountId,
+      subjectId: input.subjectId,
       ticketRef: ticket.ticketRef,
       resourceId: input.resourceId
     };

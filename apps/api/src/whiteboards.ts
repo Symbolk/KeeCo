@@ -4,6 +4,7 @@ import {
   backupSchema,
   boardError,
   commandSchema,
+  entityId,
   type WhiteboardService
 } from '@keeco/plugins/builtin/whiteboard';
 
@@ -11,12 +12,17 @@ export function mountWhiteboards(
   app: FastifyInstance,
   resolve: () => WhiteboardService | undefined,
   account: (request: FastifyRequest) => string | undefined,
-  authorizeSession: (request: FastifyRequest, sessionId: string) => Promise<void>
+  authorizeSession: (request: FastifyRequest, sessionId: string) => Promise<void>,
+  share?: (
+    request: FastifyRequest,
+    id: string,
+    input: { version: number; ids: string[]; sessionId?: string }
+  ) => Promise<unknown>
 ) {
   const actor = (request: FastifyRequest) => {
-    const accountId = account(request);
-    if (!accountId) throw boardError(401, '需要有效账号。');
-    return { accountId, source: 'human' as const };
+    const ownerId = account(request);
+    if (!ownerId) throw boardError(401, '本机会话已失效。');
+    return { ownerId, source: 'human' as const };
   };
   const service = () => {
     const s = resolve();
@@ -40,6 +46,19 @@ export function mountWhiteboards(
     return { available: Boolean(resolve()?.lifecycle.active) };
   });
   app.get('/api/v1/whiteboards', (request) => service().list(actor(request)));
+  app.get('/api/v1/whiteboards/page', (request) => {
+    const input = z
+      .strictObject({
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+        cursor: z.string().max(100).optional()
+      })
+      .safeParse(request.query);
+    if (!input.success) throw boardError(400, '白板分页参数无效。');
+    return service().listPage(actor(request), {
+      ...(input.data.limit === undefined ? {} : { limit: input.data.limit }),
+      ...(input.data.cursor === undefined ? {} : { cursor: input.data.cursor })
+    });
+  });
   app.post('/api/v1/whiteboards/import', { bodyLimit: 12_000_000 }, async (request) => {
     origin(request);
     const owner = actor(request);
@@ -58,6 +77,51 @@ export function mountWhiteboards(
   app.get<{ Params: { id: string } }>('/api/v1/whiteboards/:id', (request) =>
     service().read(actor(request), request.params.id)
   );
+  const selected = z.strictObject({
+    version: z.number().int().positive(),
+    ids: z.array(entityId).max(2000),
+    sessionId: entityId.optional()
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/whiteboards/:id/export', async (request) => {
+    origin(request);
+    const input = selected.parse(request.body);
+    return service().selection(
+      actor(request),
+      request.params.id,
+      input.version,
+      input.ids,
+      'whiteboard.export',
+      async (board) => board
+    );
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/whiteboards/:id/share', async (request, reply) => {
+    origin(request);
+    actor(request);
+    const input = selected.parse(request.body);
+    if (input.sessionId) await authorizeSession(request, input.sessionId);
+    if (!share) throw boardError(503, '当前宿主暂不支持白板图片分享。');
+    try {
+      return await share(request, request.params.id, {
+        version: input.version,
+        ids: input.ids,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {})
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'whiteboard_lifecycle_unavailable'
+      )
+        return reply.code(503).send({
+          error: {
+            code: 'WHITEBOARD_UNAVAILABLE',
+            message: '白板插件暂不可用，请在应用商店重试。',
+            requestId: request.id
+          }
+        });
+      throw error;
+    }
+  });
   app.post<{ Params: { id: string } }>(
     '/api/v1/whiteboards/:id',
     { bodyLimit: 3_000_000 },

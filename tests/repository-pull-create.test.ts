@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { InMemoryCredentialStore } from '@keeco/credentials';
-import { newEntityId } from '@keeco/ids';
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   ConnectionsService,
   createRepositoryHostingConnector,
@@ -27,11 +28,11 @@ async function fixture(provider: 'github' | 'gitee') {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'state.sqlite'));
   cleanup.push(() => db.close());
-  const account = newEntityId(),
-    other = newEntityId();
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [account]);
-  await db.query(repositorySubmissionsTable);
+  const owner = await ensureTestLocalOwner(db);
+  await db.migrate('repository-submissions', 1, [{ sql: repositorySubmissionsTable }]);
+  await migrateLocalOwnerTables(db, 'repository_submissions', [
+    { table: 'repository_pull_submissions', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+  ]);
   const store = new RepositorySubmissions(db, 'sqlite');
   const get = vi.fn<RepositoryHostingTransport['get']>(async ({ url }) => {
     const path = decodeURIComponent(new URL(url).pathname);
@@ -63,7 +64,8 @@ async function fixture(provider: 'github' | 'gitee') {
   const credentialStore = new InMemoryCredentialStore();
   const service = new ConnectionsService({
     store: credentialStore,
-    resolveAccountId: async (_tenant, user) => (user === 'owner' ? account : other)
+    resolveOwnerId: async (tenantId, userId) =>
+      tenantId === owner.tenantId && userId === owner.userId ? owner.ownerId : null
   });
   const adapter = createRepositoryHostingConnector(provider, {
     submissions: store,
@@ -72,8 +74,8 @@ async function fixture(provider: 'github' | 'gitee') {
   const unregister = service.registerAdapter(adapter);
   cleanup.push(() => service.close());
   const connection = await service.connect({
-    tenantId: 'tenant',
-    userId: 'owner',
+    tenantId: owner.tenantId,
+    userId: owner.userId,
     connectorId: provider,
     visibility: 'personal',
     account: { accessToken: token, operations: ['repository', 'branches'] }
@@ -97,10 +99,10 @@ async function fixture(provider: 'github' | 'gitee') {
     connections: service,
     resolveActor: (request) =>
       request.headers['x-test-user']
-        ? { tenantId: 'tenant', userId: String(request.headers['x-test-user']) }
+        ? { tenantId: owner.tenantId, userId: String(request.headers['x-test-user']) }
         : null
   });
-  const send = (payload = input, user = 'owner') =>
+  const send = (payload = input, user = owner.userId) =>
     app.inject({
       method: 'POST',
       url: '/api/v1/repositories/pulls',
@@ -108,12 +110,13 @@ async function fixture(provider: 'github' | 'gitee') {
       payload: { ...selection, ...payload }
     });
   const grant = () =>
-    service.grantOperations('tenant', 'owner', connection.connectionId, [
+    service.grantOperations(owner.tenantId, owner.userId, connection.connectionId, [
       'create-pull',
       'pull-submissions'
     ]);
   return {
     adapter,
+    owner,
     db,
     store,
     service,
@@ -179,7 +182,7 @@ for (const provider of ['github', 'gitee'] as const)
       const list = await f.app.inject({
         method: 'GET',
         url: `/api/v1/repositories/pull-submissions?${new URLSearchParams({ ...f.selection, owner: 'owner', repo: 'app' })}`,
-        headers: { 'x-test-user': 'owner' }
+        headers: { 'x-test-user': f.owner.userId }
       });
       expect(list.json().submissions).toEqual([result]);
     });
@@ -243,7 +246,7 @@ for (const provider of ['github', 'gitee'] as const)
       f.get.mockImplementation(async (input) => {
         const result = await original(input);
         if (input.url.includes('/branches/'))
-          await f.service.disconnect('tenant', 'owner', f.connection.connectionId);
+          await f.service.disconnect(f.owner.tenantId, f.owner.userId, f.connection.connectionId);
         return result;
       });
       expect((await f.send()).statusCode).toBe(409);

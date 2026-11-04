@@ -1,10 +1,18 @@
 import {
-  repositoryIntegrateReviewSchema, repositoryIntegrateSchema,
-  type RepositoryIntegrateReviewRequest, type RepositoryIntegrateRequest, type RepositoryIntegrateReview, type RepositoryIntegrateResult,
+  repositoryIntegrateReviewSchema,
+  repositoryIntegrateSchema,
+  type RepositoryIntegrateReviewRequest,
+  type RepositoryIntegrateRequest,
+  type RepositoryIntegrateReview,
+  type RepositoryIntegrateResult,
   repositoryPushReviewSchema,
   repositoryFetchRequestSchema,
-  repositoryCompareRequestSchema, repositoryCompareFileSchema,
-  type RepositoryCompareRequest, type RepositoryCompareFileRequest, type RepositoryComparison, type RepositoryComparisonPatch,
+  repositoryCompareRequestSchema,
+  repositoryCompareFileSchema,
+  type RepositoryCompareRequest,
+  type RepositoryCompareFileRequest,
+  type RepositoryComparison,
+  type RepositoryComparisonPatch,
   type RepositoryFetchRequest,
   repositoryPushRequestSchema,
   repositoryPushLookupSchema,
@@ -38,10 +46,30 @@ export interface RepositoryPushSource extends RepositoryPushContext {
 }
 /** Implemented by a trusted project runtime, never selected through operation input. */
 export interface RepositoryPushHost {
-  integrateReview?(input: RepositoryPushContext & { repository: RemoteRepositoryView; request: RepositoryIntegrateReviewRequest }): Promise<RepositoryIntegrateReview>;
-  integrate?(input: RepositoryPushContext & { repository: RemoteRepositoryView; request: RepositoryIntegrateRequest }): Promise<RepositoryIntegrateResult>;
-  compare?(input: RepositoryPushContext & { repository: RemoteRepositoryView; request: RepositoryCompareRequest }): Promise<RepositoryComparison>;
-  patch?(input: RepositoryPushContext & { repository: RemoteRepositoryView; request: RepositoryCompareFileRequest }): Promise<RepositoryComparisonPatch>;
+  integrateReview?(
+    input: RepositoryPushContext & {
+      repository: RemoteRepositoryView;
+      request: RepositoryIntegrateReviewRequest;
+    }
+  ): Promise<RepositoryIntegrateReview>;
+  integrate?(
+    input: RepositoryPushContext & {
+      repository: RemoteRepositoryView;
+      request: RepositoryIntegrateRequest;
+    }
+  ): Promise<RepositoryIntegrateResult>;
+  compare?(
+    input: RepositoryPushContext & {
+      repository: RemoteRepositoryView;
+      request: RepositoryCompareRequest;
+    }
+  ): Promise<RepositoryComparison>;
+  patch?(
+    input: RepositoryPushContext & {
+      repository: RemoteRepositoryView;
+      request: RepositoryCompareFileRequest;
+    }
+  ): Promise<RepositoryComparisonPatch>;
   fetch?(
     input: RepositoryPushSource & {
       request: RepositoryFetchRequest;
@@ -71,23 +99,84 @@ const properties = {
   projectId: { type: 'string' },
   branch: { type: 'string' }
 };
-const comparisonProperties = { ...properties, expectedRepositoryId: { type: 'string' }, localCommit: { type: ['string', 'null'] }, remoteCommit: { type: 'string' } };
+const comparisonProperties = {
+  ...properties,
+  expectedRepositoryId: { type: 'string' },
+  localCommit: { type: ['string', 'null'] },
+  remoteCommit: { type: 'string' }
+};
 export const repositoryComparisonOperations: ConnectorOperation[] = [
-  { id: 'compare', title: '审阅获取的文件变更', effect: 'none', timeoutMs: 90_000,
-    description: 'Compare the common ancestor to the exact fetched remote commit. Local HEAD and the managed remote observation must still match. Unrelated history is explicitly a direct tree comparison; no merge is performed. At most 500 files are returned, with truncation reported.',
-    inputSchema: { type: 'object', properties: comparisonProperties, required: Object.keys(comparisonProperties), additionalProperties: false } },
-  { id: 'compare-file', title: '读取已审阅文件差异', effect: 'none', timeoutMs: 90_000,
-    description: 'Read one immutable file patch from an exact comparison revision. Never reads working files or follows file symlinks; large/binary/metadata-only changes are explicit.',
-    inputSchema: { type: 'object', properties: { ...comparisonProperties, path: { type: 'string' }, expectedRevision: { type: 'string' } }, required: [...Object.keys(comparisonProperties), 'path', 'expectedRevision'], additionalProperties: false } }
+  {
+    id: 'compare',
+    title: '审阅获取的文件变更',
+    effect: 'none',
+    timeoutMs: 90_000,
+    description:
+      'Compare the common ancestor to the exact fetched remote commit. Local HEAD and the managed remote observation must still match. Unrelated history is explicitly a direct tree comparison; no merge is performed. At most 500 files are returned, with truncation reported.',
+    inputSchema: {
+      type: 'object',
+      properties: comparisonProperties,
+      required: Object.keys(comparisonProperties),
+      additionalProperties: false
+    }
+  },
+  {
+    id: 'compare-file',
+    title: '读取已审阅文件差异',
+    effect: 'none',
+    timeoutMs: 90_000,
+    description:
+      'Read one immutable file patch from an exact comparison revision. Never reads working files or follows file symlinks; large/binary/metadata-only changes are explicit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...comparisonProperties,
+        path: { type: 'string' },
+        expectedRevision: { type: 'string' }
+      },
+      required: [...Object.keys(comparisonProperties), 'path', 'expectedRevision'],
+      additionalProperties: false
+    }
+  }
 ];
-const integrationProperties = { ...comparisonProperties, expectedComparisonRevision: { type: 'string' } };
+const integrationProperties = {
+  ...comparisonProperties,
+  expectedComparisonRevision: { type: 'string' }
+};
 export const repositoryIntegrationOperations: ConnectorOperation[] = [
-  { id: 'integrate-review', title: '审阅远端合入', effect: 'none', timeoutMs: 90_000,
-    description: 'Review applying an exact fetched commit to the current local branch. Checks current comparison, index, work files, Git operation and affected paths. Does not change files.',
-    inputSchema: { type: 'object', properties: integrationProperties, required: Object.keys(integrationProperties), additionalProperties: false } },
-  { id: 'integrate', title: '合入已审阅远端提交', effect: 'external-unknown', effectBoundary: 'explicit', timeoutMs: 90_000,
-    description: 'Explicitly apply the reviewed remote commit to the local branch. Fast-forward when possible; divergent histories stop before committing and use the project Git continuation/abort workflow. Never stashes, resets, pushes, retries or changes upstream configuration. Unknown results require state inspection.',
-    inputSchema: { type: 'object', properties: { ...integrationProperties, expectedRevision: { type: 'string' }, confirm: { const: true } }, required: [...Object.keys(integrationProperties), 'expectedRevision', 'confirm'], additionalProperties: false } }
+  {
+    id: 'integrate-review',
+    title: '审阅远端合入',
+    effect: 'none',
+    timeoutMs: 90_000,
+    description:
+      'Review applying an exact fetched commit to the current local branch. Checks current comparison, index, work files, Git operation and affected paths. Does not change files.',
+    inputSchema: {
+      type: 'object',
+      properties: integrationProperties,
+      required: Object.keys(integrationProperties),
+      additionalProperties: false
+    }
+  },
+  {
+    id: 'integrate',
+    title: '合入已审阅远端提交',
+    effect: 'external-unknown',
+    effectBoundary: 'explicit',
+    timeoutMs: 90_000,
+    description:
+      'Explicitly apply the reviewed remote commit to the local branch. Fast-forward when possible; divergent histories stop before committing and use the project Git continuation/abort workflow. Never stashes, resets, pushes, retries or changes upstream configuration. Unknown results require state inspection.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...integrationProperties,
+        expectedRevision: { type: 'string' },
+        confirm: { const: true }
+      },
+      required: [...Object.keys(integrationProperties), 'expectedRevision', 'confirm'],
+      additionalProperties: false
+    }
+  }
 ];
 export const repositoryFetchOperation: ConnectorOperation = {
   id: 'fetch',
@@ -194,22 +283,29 @@ export async function invokeRepositoryPush(
   if (!context.authority || !context.signal)
     throw new ConnectorInvokeError('repository_access_denied', '推送操作缺少当前账号授权。');
   const schema =
-    operation === 'integrate-review' ? repositoryIntegrateReviewSchema : operation === 'integrate' ? repositoryIntegrateSchema :
-    operation === 'compare' ? repositoryCompareRequestSchema : operation === 'compare-file' ? repositoryCompareFileSchema :
-    operation === 'push'
-      ? repositoryPushRequestSchema
-      : operation === 'fetch'
-        ? repositoryFetchRequestSchema
-        : operation === 'push-review'
-          ? repositoryPushReviewSchema
-          : operation === 'verify-push'
-            ? repositoryPushLookupSchema
-            : repositoryPushListSchema;
+    operation === 'integrate-review'
+      ? repositoryIntegrateReviewSchema
+      : operation === 'integrate'
+        ? repositoryIntegrateSchema
+        : operation === 'compare'
+          ? repositoryCompareRequestSchema
+          : operation === 'compare-file'
+            ? repositoryCompareFileSchema
+            : operation === 'push'
+              ? repositoryPushRequestSchema
+              : operation === 'fetch'
+                ? repositoryFetchRequestSchema
+                : operation === 'push-review'
+                  ? repositoryPushReviewSchema
+                  : operation === 'verify-push'
+                    ? repositoryPushLookupSchema
+                    : repositoryPushListSchema;
   const parsed = schema.safeParse(input);
   if (!parsed.success)
     throw new ConnectorInvokeError('repository_invalid_input', '推送请求参数不合法。');
   const shared = {
-    authority: context.authority, signal: context.signal,
+    authority: context.authority,
+    signal: context.signal,
     ...(context.markEffectStarted ? { markEffectStarted: context.markEffectStarted } : {})
   };
   await context.authority.revalidate();
@@ -219,13 +315,41 @@ export async function invokeRepositoryPush(
   context.signal.throwIfAborted();
   await context.authority.revalidate();
   if (operation === 'integrate-review' || operation === 'integrate') {
-    if (operation === 'integrate-review' && host.integrateReview) return { review: await host.integrateReview({ ...shared, repository: resolved.repository, request: repositoryIntegrateReviewSchema.parse(parsed.data) }) };
-    if (operation === 'integrate' && host.integrate) return { result: await host.integrate({ ...shared, repository: resolved.repository, request: repositoryIntegrateSchema.parse(parsed.data) }) };
+    if (operation === 'integrate-review' && host.integrateReview)
+      return {
+        review: await host.integrateReview({
+          ...shared,
+          repository: resolved.repository,
+          request: repositoryIntegrateReviewSchema.parse(parsed.data)
+        })
+      };
+    if (operation === 'integrate' && host.integrate)
+      return {
+        result: await host.integrate({
+          ...shared,
+          repository: resolved.repository,
+          request: repositoryIntegrateSchema.parse(parsed.data)
+        })
+      };
     throw new ConnectorInvokeError('repository_unavailable', '当前宿主未提供合入能力。');
   }
   if (operation === 'compare' || operation === 'compare-file') {
-    if (operation === 'compare' && host.compare) return { comparison: await host.compare({ ...shared, repository: resolved.repository, request: repositoryCompareRequestSchema.parse(parsed.data) }) };
-    if (operation === 'compare-file' && host.patch) return { ...await host.patch({ ...shared, repository: resolved.repository, request: repositoryCompareFileSchema.parse(parsed.data) }) };
+    if (operation === 'compare' && host.compare)
+      return {
+        comparison: await host.compare({
+          ...shared,
+          repository: resolved.repository,
+          request: repositoryCompareRequestSchema.parse(parsed.data)
+        })
+      };
+    if (operation === 'compare-file' && host.patch)
+      return {
+        ...(await host.patch({
+          ...shared,
+          repository: resolved.repository,
+          request: repositoryCompareFileSchema.parse(parsed.data)
+        }))
+      };
     throw new ConnectorInvokeError('repository_unavailable', '当前宿主未提供文件差异审阅能力。');
   }
   if (operation === 'fetch') {

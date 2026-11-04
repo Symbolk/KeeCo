@@ -101,7 +101,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
             providerId: provider.json().data.id,
             modelId: name,
             upstreamModelId: `${name}-upstream`,
-            name: { zh: name },
+            name: name,
             protocol
           }
         });

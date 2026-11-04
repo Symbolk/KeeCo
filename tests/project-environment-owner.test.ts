@@ -50,6 +50,7 @@ beforeAll(async () => {
     }),
     {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'isolated-env-key',
         state: async () => 'available',
@@ -60,17 +61,17 @@ beforeAll(async () => {
       }
     }
   );
-  const bootstrap = await host.accounts.localDefault({
+  const bootstrap = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-env-owner'
   });
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_env_owner=${bootstrap.login.token}`
+    cookie: `isolated_env_owner=${bootstrap.token}`
   };
-  const me = (await host.app.inject({ url: '/api/v1/me', headers })).json();
-  actor = { tenantId: me.tenantId, userId: me.id };
+  const localOwner = (await host.owners.current())!;
+  actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
 }, 30000);
 afterEach(async () => {
   await owner?.dispose();
@@ -250,7 +251,7 @@ describe('durable project dependency owner', () => {
     }
   });
 
-  it('binds the authoritative account, replays a preparation once, and reuses verified cache across new calls', async () => {
+  it('binds the authoritative local owner, replays a preparation once, and reuses verified cache across new calls', async () => {
     const f = await fixture();
     const first = await owner!.prepare(f.input);
     expect(first.status, first.error ?? '').toBe('prepared');
@@ -261,14 +262,15 @@ describe('durable project dependency owner', () => {
     expect(f.requests).toHaveBeenCalledTimes(1);
     expect(await readdir(f.cache)).toEqual([first.id]);
     const stored = (
-      await f.files.db.query('SELECT account_id FROM local_project_environments WHERE id=?', [
+      await f.files.db.query('SELECT owner_id FROM local_project_environments WHERE id=?', [
         first.id
       ])
     ).rows[0]!;
     const project = (
-      await f.files.db.query('SELECT owner_account_id FROM projects WHERE id=?', [f.projectId])
+      await f.files.db.query('SELECT owner_id FROM projects WHERE id=?', [f.projectId])
     ).rows[0]!;
-    expect(stored.account_id).toBe(project.owner_account_id);
+    expect(stored.owner_id).toBe(project.owner_id);
+    expect(stored.owner_id).toBe((await host.owners.current())!.ownerId);
     const bound = await owner!.forCommand(
       actor,
       f.projectId,
@@ -340,16 +342,16 @@ describe('durable project dependency owner', () => {
       status: 'preparing',
       completedAt: null
     };
-    const account = (
-      await f.files.db.query('SELECT owner_account_id FROM projects WHERE id=?', [f.projectId])
-    ).rows[0]!.owner_account_id!;
+    const ownerId = (
+      await f.files.db.query('SELECT owner_id FROM projects WHERE id=?', [f.projectId])
+    ).rows[0]!.owner_id!;
     await f.files.db.query(
-      'INSERT INTO local_project_environments(id,project_id,tenant_id,account_id,root,run_id,call_id,record,packages) VALUES(?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO local_project_environments(id,project_id,tenant_id,owner_id,root,run_id,call_id,record,packages) VALUES(?,?,?,?,?,?,?,?,?)',
       [
         crashId,
         f.projectId,
         actor.tenantId,
-        account,
+        ownerId,
         'unfinished',
         newEntityId(),
         'crash',

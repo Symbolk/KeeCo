@@ -36,5 +36,4 @@ cd /path/to/DataMind
 完整教程、配置参考与部署指南，详见
 [DataMind 文档站](https://opendcai.github.io/DataMind-Doc/)。
 
-
 PDF 解析支持可选的 MinerU API 优先适配；未安装或解析失败时自动回退到 `pypdf`。通过 `DATAMIND_MINERU=off` 可强制只使用 `pypdf`，`DATAMIND_MINERU_API_URL` 和 `DATAMIND_MINERU_API_TIMEOUT_S` 可指定 API 地址和超时。

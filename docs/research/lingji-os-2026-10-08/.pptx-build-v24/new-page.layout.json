@@ -38,9 +38,7 @@
       "hlink": "#467886",
       "folHlink": "#96607D"
     },
-    "typefaces": [
-      "Hiragino Sans GB"
-    ]
+    "typefaces": ["Hiragino Sans GB"]
   },
   "inheritedLayers": [
     {
@@ -67,12 +65,7 @@
       "aid": "sh/nep4vqps",
       "id": "1",
       "name": "页面标题",
-      "bbox": [
-        65,
-        35,
-        2000,
-        70
-      ],
+      "bbox": [65, 35, 2000, 70],
       "geometry": "rect",
       "text": "灵玑 OS 开发与执行架构",
       "textPreview": "灵玑 OS 开发与执行架构",
@@ -137,12 +130,7 @@
       "aid": "sh/8fy5obqx",
       "id": "2",
       "name": "研发输入区域",
-      "bbox": [
-        65,
-        135,
-        1070,
-        110
-      ],
+      "bbox": [65, 135, 1070, 110],
       "geometry": "roundRect",
       "fillColor": "#FFFCF6",
       "lineColor": "#DEC59B",
@@ -155,12 +143,7 @@
       "aid": "sh/9g7mxg7i",
       "id": "3",
       "name": "研发输入标题",
-      "bbox": [
-        85,
-        143,
-        1030,
-        32
-      ],
+      "bbox": [85, 143, 1030, 32],
       "geometry": "rect",
       "text": "研发输入",
       "textPreview": "研发输入",
@@ -225,12 +208,7 @@
       "aid": "sh/ahgnql83",
       "id": "4",
       "name": "研发输入 用户需求",
-      "bbox": [
-        92,
-        184,
-        240,
-        48
-      ],
+      "bbox": [92, 184, 240, 48],
       "geometry": "roundRect",
       "text": "用户需求",
       "textPreview": "用户需求",
@@ -297,12 +275,7 @@
       "aid": "sh/vip4zqpo",
       "id": "5",
       "name": "研发输入 能力缺口",
-      "bbox": [
-        350,
-        184,
-        240,
-        48
-      ],
+      "bbox": [350, 184, 240, 48],
       "geometry": "roundRect",
       "text": "能力缺口",
       "textPreview": "能力缺口",
@@ -369,12 +342,7 @@
       "aid": "sh/wjy5svq9",
       "id": "6",
       "name": "研发输入 存量业务系统",
-      "bbox": [
-        608,
-        184,
-        240,
-        48
-      ],
+      "bbox": [608, 184, 240, 48],
       "geometry": "roundRect",
       "text": "存量业务系统",
       "textPreview": "存量业务系统",
@@ -441,12 +409,7 @@
       "aid": "sh/xk7m107u",
       "id": "7",
       "name": "研发输入 运行反馈",
-      "bbox": [
-        866,
-        184,
-        240,
-        48
-      ],
+      "bbox": [866, 184, 240, 48],
       "geometry": "roundRect",
       "text": "运行反馈",
       "textPreview": "运行反馈",
@@ -513,12 +476,7 @@
       "aid": "sh/qlc3e18z",
       "id": "8",
       "name": "通用应用区域",
-      "bbox": [
-        1320,
-        135,
-        1175,
-        110
-      ],
+      "bbox": [1320, 135, 1175, 110],
       "geometry": "roundRect",
       "fillColor": "#F3F9F6",
       "lineColor": "#B6D6C9",
@@ -531,12 +489,7 @@
       "aid": "sh/bm54n6pk",
       "id": "9",
       "name": "通用应用标题",
-      "bbox": [
-        1340,
-        143,
-        1135,
-        32
-      ],
+      "bbox": [1340, 143, 1135, 32],
       "geometry": "rect",
       "text": "通用智能体应用",
       "textPreview": "通用智能体应用",
@@ -601,12 +554,7 @@
       "aid": "sh/r6ds7ixo",
       "id": "10",
       "name": "通用应用 MiClaw",
-      "bbox": [
-        1345,
-        184,
-        180,
-        48
-      ],
+      "bbox": [1345, 184, 180, 48],
       "geometry": "roundRect",
       "text": "MiClaw",
       "textPreview": "MiClaw",
@@ -673,12 +621,7 @@
       "aid": "sh/654redw3",
       "id": "11",
       "name": "通用应用 CoClaw",
-      "bbox": [
-        1538,
-        184,
-        180,
-        48
-      ],
+      "bbox": [1538, 184, 180, 48],
       "geometry": "roundRect",
       "text": "CoClaw",
       "textPreview": "CoClaw",
@@ -745,12 +688,7 @@
       "aid": "sh/t8va9sfu",
       "id": "12",
       "name": "通用应用 OpenClaw",
-      "bbox": [
-        1731,
-        184,
-        180,
-        48
-      ],
+      "bbox": [1731, 184, 180, 48],
       "geometry": "roundRect",
       "text": "OpenClaw",
       "textPreview": "OpenClaw",
@@ -817,12 +755,7 @@
       "aid": "sh/s7m9gne9",
       "id": "13",
       "name": "通用应用 自建 / 外部 Agent",
-      "bbox": [
-        1924,
-        184,
-        335,
-        48
-      ],
+      "bbox": [1924, 184, 335, 48],
       "geometry": "roundRect",
       "text": "自建 / 外部 Agent",
       "textPreview": "自建 / 外部 Agent",
@@ -889,12 +822,7 @@
       "aid": "sh/jids3ixs",
       "id": "14",
       "name": "通用应用 ……",
-      "bbox": [
-        2272,
-        184,
-        156,
-        48
-      ],
+      "bbox": [2272, 184, 156, 48],
       "geometry": "roundRect",
       "text": "……",
       "textPreview": "……",
@@ -961,12 +889,7 @@
       "aid": "sh/ih4radw7",
       "id": "15",
       "name": "灵玑 OS 边界",
-      "bbox": [
-        40,
-        296,
-        2480,
-        1413
-      ],
+      "bbox": [40, 296, 2480, 1413],
       "geometry": "rect",
       "lineColor": "#DEC59B",
       "lineWidth": 2
@@ -978,12 +901,7 @@
       "aid": "sh/54va58fi",
       "id": "16",
       "name": "开发运行时区域",
-      "bbox": [
-        65,
-        315,
-        1070,
-        1375
-      ],
+      "bbox": [65, 315, 1070, 1375],
       "geometry": "roundRect",
       "fillColor": "#FFFCF6",
       "lineColor": "#DEC59B",
@@ -996,12 +914,7 @@
       "aid": "sh/4jm9cned",
       "id": "17",
       "name": "执行运行时区域",
-      "bbox": [
-        1320,
-        315,
-        1175,
-        1375
-      ],
+      "bbox": [1320, 315, 1175, 1375],
       "geometry": "roundRect",
       "fillColor": "#F3F7FC",
       "lineColor": "#B5CDE8",
@@ -1014,12 +927,7 @@
       "aid": "sh/vetszyxg",
       "id": "18",
       "name": "开发运行时标题",
-      "bbox": [
-        85,
-        332,
-        1030,
-        48
-      ],
+      "bbox": [85, 332, 1030, 48],
       "geometry": "rect",
       "text": "开发运行时",
       "textPreview": "开发运行时",
@@ -1084,12 +992,7 @@
       "aid": "sh/udkr6twv",
       "id": "19",
       "name": "开发运行时英文",
-      "bbox": [
-        85,
-        380,
-        1030,
-        32
-      ],
+      "bbox": [85, 380, 1030, 32],
       "geometry": "rect",
       "text": "Agent Dev Runtime",
       "textPreview": "Agent Dev Runtime",
@@ -1151,12 +1054,7 @@
       "aid": "sh/y90bit03",
       "id": "20",
       "name": "执行运行时标题",
-      "bbox": [
-        1340,
-        332,
-        1135,
-        48
-      ],
+      "bbox": [1340, 332, 1135, 48],
       "geometry": "rect",
       "text": "执行运行时",
       "textPreview": "执行运行时",
@@ -1221,12 +1119,7 @@
       "aid": "sh/zatsryh8",
       "id": "21",
       "name": "执行运行时英文",
-      "bbox": [
-        1340,
-        380,
-        1135,
-        32
-      ],
+      "bbox": [1340, 380, 1135, 32],
       "geometry": "rect",
       "text": "Agent Run Runtime",
       "textPreview": "Agent Run Runtime",
@@ -1288,12 +1181,7 @@
       "aid": "sh/0b2tk3it",
       "id": "22",
       "name": "需求与契约",
-      "bbox": [
-        92,
-        435,
-        497,
-        70
-      ],
+      "bbox": [92, 435, 497, 70],
       "geometry": "roundRect",
       "text": "需求与契约",
       "textPreview": "需求与契约",
@@ -1360,12 +1248,7 @@
       "aid": "sh/lcbat8ze",
       "id": "23",
       "name": "资产发现与复用",
-      "bbox": [
-        612,
-        435,
-        497,
-        70
-      ],
+      "bbox": [612, 435, 497, 70],
       "geometry": "roundRect",
       "text": "资产发现与复用",
       "textPreview": "资产发现与复用",
@@ -1432,12 +1315,7 @@
       "aid": "sh/mdkbmdgz",
       "id": "24",
       "name": "研发 Agent",
-      "bbox": [
-        92,
-        550,
-        1017,
-        108
-      ],
+      "bbox": [92, 550, 1017, 108],
       "geometry": "roundRect",
       "text": "研发 Agent\n基于灵玑 OS Harness",
       "textPreview": "研发 Agent | 基于灵玑 OS Harness",
@@ -1531,12 +1409,7 @@
       "aid": "sh/7etsvihk",
       "id": "25",
       "name": "应用接口区域",
-      "bbox": [
-        1350,
-        435,
-        1115,
-        70
-      ],
+      "bbox": [1350, 435, 1115, 70],
       "geometry": "roundRect",
       "fillColor": "#E7F0FA",
       "lineColor": "#B5CDE8",
@@ -1549,12 +1422,7 @@
       "aid": "sh/8f2to3y5",
       "id": "26",
       "name": "应用接口标题",
-      "bbox": [
-        1364,
-        443,
-        160,
-        54
-      ],
+      "bbox": [1364, 443, 160, 54],
       "geometry": "rect",
       "text": "应用接口",
       "textPreview": "应用接口",
@@ -1619,12 +1487,7 @@
       "aid": "sh/9gbax8zq",
       "id": "27",
       "name": "AtomUI 交互接口",
-      "bbox": [
-        1537,
-        444,
-        163,
-        52
-      ],
+      "bbox": [1537, 444, 163, 52],
       "geometry": "roundRect",
       "text": "AtomUI",
       "textPreview": "AtomUI",
@@ -1691,12 +1554,7 @@
       "aid": "sh/uhkbqdgv",
       "id": "28",
       "name": "Agent-UI 交互接口",
-      "bbox": [
-        1712,
-        444,
-        163,
-        52
-      ],
+      "bbox": [1712, 444, 163, 52],
       "geometry": "roundRect",
       "text": "Agent-UI",
       "textPreview": "Agent-UI",
@@ -1763,12 +1621,7 @@
       "aid": "sh/v2dczihg",
       "id": "29",
       "name": "资源接口",
-      "bbox": [
-        1887,
-        444,
-        285,
-        52
-      ],
+      "bbox": [1887, 444, 285, 52],
       "geometry": "roundRect",
       "text": "任务与资源",
       "textPreview": "任务与资源",
@@ -1835,12 +1688,7 @@
       "aid": "sh/5wfepcjy",
       "id": "30",
       "name": "管理接口",
-      "bbox": [
-        2184,
-        444,
-        266,
-        52
-      ],
+      "bbox": [2184, 444, 266, 52],
       "geometry": "roundRect",
       "text": "身份与观测",
       "textPreview": "身份与观测",
@@ -1907,12 +1755,7 @@
       "aid": "sh/4b6dg72d",
       "id": "31",
       "name": "Harness 框架",
-      "bbox": [
-        1350,
-        550,
-        1115,
-        108
-      ],
+      "bbox": [1350, 550, 1115, 108],
       "geometry": "roundRect",
       "fillColor": "#E7F0FA",
       "lineColor": "#B5CDE8",
@@ -1925,12 +1768,7 @@
       "aid": "sh/jaxwn21s",
       "id": "32",
       "name": "Harness 名称",
-      "bbox": [
-        1370,
-        556,
-        1075,
-        43
-      ],
+      "bbox": [1370, 556, 1075, 43],
       "geometry": "rect",
       "text": "灵玑 OS Harness",
       "textPreview": "灵玑 OS Harness",
@@ -1995,12 +1833,7 @@
       "aid": "sh/i9ovehk7",
       "id": "33",
       "name": "Harness 规划决策",
-      "bbox": [
-        1370,
-        604,
-        215,
-        37
-      ],
+      "bbox": [1370, 604, 215, 37],
       "geometry": "rect",
       "text": "规划决策",
       "textPreview": "规划决策",
@@ -2065,12 +1898,7 @@
       "aid": "sh/t0fetwju",
       "id": "34",
       "name": "Harness 上下文策略",
-      "bbox": [
-        1585,
-        604,
-        215,
-        37
-      ],
+      "bbox": [1585, 604, 215, 37],
       "geometry": "rect",
       "text": "上下文策略",
       "textPreview": "上下文策略",
@@ -2135,12 +1963,7 @@
       "aid": "sh/sz6dkri9",
       "id": "35",
       "name": "Harness 工具选择",
-      "bbox": [
-        1800,
-        604,
-        215,
-        37
-      ],
+      "bbox": [1800, 604, 215, 37],
       "geometry": "rect",
       "text": "工具选择",
       "textPreview": "工具选择",
@@ -2205,12 +2028,7 @@
       "aid": "sh/ryxwrm1o",
       "id": "36",
       "name": "Harness 协作编排",
-      "bbox": [
-        2015,
-        604,
-        215,
-        37
-      ],
+      "bbox": [2015, 604, 215, 37],
       "geometry": "rect",
       "text": "协作编排",
       "textPreview": "协作编排",
@@ -2275,12 +2093,7 @@
       "aid": "sh/6xovih03",
       "id": "37",
       "name": "Harness 恢复语义",
-      "bbox": [
-        2230,
-        604,
-        215,
-        37
-      ],
+      "bbox": [2230, 604, 215, 37],
       "geometry": "rect",
       "text": "恢复语义",
       "textPreview": "恢复语义",
@@ -2345,12 +2158,7 @@
       "aid": "sh/14zexwj6",
       "id": "38",
       "name": "研发活动 设计与规划",
-      "bbox": [
-        92,
-        710,
-        243,
-        80
-      ],
+      "bbox": [92, 710, 243, 80],
       "geometry": "roundRect",
       "text": "设计与规划",
       "textPreview": "设计与规划",
@@ -2417,12 +2225,7 @@
       "aid": "sh/g3qdoril",
       "id": "39",
       "name": "研发活动 生成与编译",
-      "bbox": [
-        350,
-        710,
-        243,
-        80
-      ],
+      "bbox": [350, 710, 243, 80],
       "geometry": "roundRect",
       "text": "生成与编译",
       "textPreview": "生成与编译",
@@ -2489,12 +2292,7 @@
       "aid": "sh/cbupcz6p",
       "id": "40",
       "name": "研发活动 调试与验证",
-      "bbox": [
-        608,
-        710,
-        243,
-        80
-      ],
+      "bbox": [608, 710, 243, 80],
       "geometry": "roundRect",
       "text": "调试与验证",
       "textPreview": "调试与验证",
@@ -2561,12 +2359,7 @@
       "aid": "sh/xc3q547a",
       "id": "41",
       "name": "研发活动 反馈与修复",
-      "bbox": [
-        866,
-        710,
-        243,
-        80
-      ],
+      "bbox": [866, 710, 243, 80],
       "geometry": "roundRect",
       "text": "反馈与修复",
       "textPreview": "反馈与修复",
@@ -2633,12 +2426,7 @@
       "aid": "sh/a9c7apoz",
       "id": "42",
       "name": "能力转化引擎",
-      "bbox": [
-        92,
-        835,
-        1017,
-        110
-      ],
+      "bbox": [92, 835, 1017, 110],
       "geometry": "roundRect",
       "fillColor": "#F8EFDF",
       "lineColor": "#DEC59B",
@@ -2651,12 +2439,7 @@
       "aid": "sh/bal83upk",
       "id": "43",
       "name": "能力转化标题",
-      "bbox": [
-        110,
-        844,
-        316,
-        44
-      ],
+      "bbox": [110, 844, 316, 44],
       "geometry": "rect",
       "text": "能力转化引擎",
       "textPreview": "能力转化引擎",
@@ -2721,12 +2504,7 @@
       "aid": "sh/o7up8fqt",
       "id": "44",
       "name": "能力转化产品",
-      "bbox": [
-        110,
-        891,
-        316,
-        38
-      ],
+      "bbox": [110, 891, 316, 38],
       "geometry": "rect",
       "text": "织语 / 开物",
       "textPreview": "织语 / 开物",
@@ -2788,12 +2566,7 @@
       "aid": "sh/p83q1k7e",
       "id": "45",
       "name": "静态编译",
-      "bbox": [
-        457,
-        858,
-        294,
-        62
-      ],
+      "bbox": [457, 858, 294, 62],
       "geometry": "roundRect",
       "text": "静态编译",
       "textPreview": "静态编译",
@@ -2860,12 +2633,7 @@
       "aid": "sh/25s76p8n",
       "id": "46",
       "name": "动态编译",
-      "bbox": [
-        776,
-        858,
-        307,
-        62
-      ],
+      "bbox": [776, 858, 307, 62],
       "geometry": "roundRect",
       "text": "动态编译",
       "textPreview": "动态编译",
@@ -2932,12 +2700,7 @@
       "aid": "sh/n6l8zap8",
       "id": "47",
       "name": "研发产物标题",
-      "bbox": [
-        92,
-        987,
-        1017,
-        45
-      ],
+      "bbox": [92, 987, 1017, 45],
       "geometry": "rect",
       "text": "Agentic Created 产物",
       "textPreview": "Agentic Created 产物",
@@ -3002,12 +2765,7 @@
       "aid": "sh/83epkj6x",
       "id": "48",
       "name": "产物 Agent",
-      "bbox": [
-        92,
-        1060,
-        243,
-        70
-      ],
+      "bbox": [92, 1060, 243, 70],
       "geometry": "roundRect",
       "text": "Agent",
       "textPreview": "Agent",
@@ -3074,12 +2832,7 @@
       "aid": "sh/t4nqdo7i",
       "id": "49",
       "name": "产物 Skill",
-      "bbox": [
-        350,
-        1060,
-        243,
-        70
-      ],
+      "bbox": [350, 1060, 243, 70],
       "geometry": "roundRect",
       "text": "Skill",
       "textPreview": "Skill",
@@ -3146,12 +2899,7 @@
       "aid": "sh/3y9s3i9k",
       "id": "50",
       "name": "产物 Plugin",
-      "bbox": [
-        608,
-        1060,
-        243,
-        70
-      ],
+      "bbox": [608, 1060, 243, 70],
       "geometry": "roundRect",
       "text": "Plugin",
       "textPreview": "Plugin",
@@ -3218,12 +2966,7 @@
       "aid": "sh/ix0bad8f",
       "id": "51",
       "name": "产物 Workflow",
-      "bbox": [
-        866,
-        1060,
-        243,
-        70
-      ],
+      "bbox": [866, 1060, 243, 70],
       "geometry": "roundRect",
       "text": "Workflow",
       "textPreview": "Workflow",
@@ -3290,12 +3033,7 @@
       "aid": "sh/50ra5srq",
       "id": "52",
       "name": "产物 工具与连接器",
-      "bbox": [
-        92,
-        1150,
-        243,
-        70
-      ],
+      "bbox": [92, 1150, 243, 70],
       "geometry": "roundRect",
       "text": "工具与连接器",
       "textPreview": "工具与连接器",
@@ -3362,12 +3100,7 @@
       "aid": "sh/4zitcnq5",
       "id": "53",
       "name": "产物 上下文与记忆",
-      "bbox": [
-        350,
-        1150,
-        243,
-        70
-      ],
+      "bbox": [350, 1150, 243, 70],
       "geometry": "roundRect",
       "text": "上下文与记忆",
       "textPreview": "上下文与记忆",
@@ -3434,12 +3167,7 @@
       "aid": "sh/r29s7i9w",
       "id": "54",
       "name": "产物 UI 与应用",
-      "bbox": [
-        608,
-        1150,
-        243,
-        70
-      ],
+      "bbox": [608, 1150, 243, 70],
       "geometry": "roundRect",
       "text": "UI 与应用",
       "textPreview": "UI 与应用",
@@ -3506,12 +3234,7 @@
       "aid": "sh/q10bex8b",
       "id": "55",
       "name": "产物 知识与数据",
-      "bbox": [
-        866,
-        1150,
-        243,
-        70
-      ],
+      "bbox": [866, 1150, 243, 70],
       "geometry": "roundRect",
       "text": "知识与数据",
       "textPreview": "知识与数据",
@@ -3578,12 +3301,7 @@
       "aid": "sh/doba9sr2",
       "id": "56",
       "name": "产物 评测资产",
-      "bbox": [
-        92,
-        1240,
-        243,
-        70
-      ],
+      "bbox": [92, 1240, 243, 70],
       "geometry": "roundRect",
       "text": "评测资产",
       "textPreview": "评测资产",
@@ -3650,12 +3368,7 @@
       "aid": "sh/snitgnqh",
       "id": "57",
       "name": "产物 环境与部署",
-      "bbox": [
-        350,
-        1240,
-        243,
-        70
-      ],
+      "bbox": [350, 1240, 243, 70],
       "geometry": "roundRect",
       "text": "环境与部署",
       "textPreview": "环境与部署",
@@ -3722,12 +3435,7 @@
       "aid": "sh/76psvy9s",
       "id": "58",
       "name": "产物 治理与运维",
-      "bbox": [
-        608,
-        1240,
-        243,
-        70
-      ],
+      "bbox": [608, 1240, 243, 70],
       "geometry": "roundRect",
       "text": "治理与运维",
       "textPreview": "治理与运维",
@@ -3794,12 +3502,7 @@
       "aid": "sh/65gr2ts7",
       "id": "59",
       "name": "产物 平台扩展",
-      "bbox": [
-        866,
-        1240,
-        243,
-        70
-      ],
+      "bbox": [866, 1240, 243, 70],
       "geometry": "roundRect",
       "text": "平台扩展",
       "textPreview": "平台扩展",
@@ -3866,12 +3569,7 @@
       "aid": "sh/al4va1sv",
       "id": "60",
       "name": "产物契约标题",
-      "bbox": [
-        92,
-        1332,
-        1017,
-        36
-      ],
+      "bbox": [92, 1332, 1017, 36],
       "geometry": "rect",
       "text": "产物契约",
       "textPreview": "产物契约",
@@ -3936,12 +3634,7 @@
       "aid": "sh/bmdw36t0",
       "id": "61",
       "name": "契约 版本与依赖",
-      "bbox": [
-        92,
-        1378,
-        243,
-        55
-      ],
+      "bbox": [92, 1378, 243, 55],
       "geometry": "roundRect",
       "text": "版本与依赖",
       "textPreview": "版本与依赖",
@@ -4008,12 +3701,7 @@
       "aid": "sh/cn6dcbal",
       "id": "62",
       "name": "契约 来源与归属",
-      "bbox": [
-        350,
-        1378,
-        243,
-        55
-      ],
+      "bbox": [350, 1378, 243, 55],
       "geometry": "roundRect",
       "text": "来源与归属",
       "textPreview": "来源与归属",
@@ -4080,12 +3768,7 @@
       "aid": "sh/xofe5gb6",
       "id": "63",
       "name": "契约 权限需求",
-      "bbox": [
-        608,
-        1378,
-        243,
-        55
-      ],
+      "bbox": [608, 1378, 243, 55],
       "geometry": "roundRect",
       "text": "权限需求",
       "textPreview": "权限需求",
@@ -4152,12 +3835,7 @@
       "aid": "sh/2h4v6hsj",
       "id": "64",
       "name": "契约 验证证据",
-      "bbox": [
-        866,
-        1378,
-        243,
-        55
-      ],
+      "bbox": [866, 1378, 243, 55],
       "geometry": "roundRect",
       "text": "验证证据",
       "textPreview": "验证证据",
@@ -4224,12 +3902,7 @@
       "aid": "sh/nidwzmt4",
       "id": "65",
       "name": "开发候选产物",
-      "bbox": [
-        92,
-        1470,
-        1017,
-        80
-      ],
+      "bbox": [92, 1470, 1017, 80],
       "geometry": "roundRect",
       "text": "可复用组件与资源",
       "textPreview": "可复用组件与资源",
@@ -4296,12 +3969,7 @@
       "aid": "sh/ojmd8rap",
       "id": "66",
       "name": "任务交付物",
-      "bbox": [
-        92,
-        1620,
-        440,
-        56
-      ],
+      "bbox": [92, 1620, 440, 56],
       "geometry": "roundRect",
       "text": "任务交付物",
       "textPreview": "任务交付物",
@@ -4368,12 +4036,7 @@
       "aid": "sh/pkve1wba",
       "id": "67",
       "name": "工作区交付",
-      "bbox": [
-        680,
-        1620,
-        429,
-        56
-      ],
+      "bbox": [680, 1620, 429, 56],
       "geometry": "roundRect",
       "text": "工作区交付",
       "textPreview": "工作区交付",
@@ -4440,12 +4103,7 @@
       "aid": "sh/etkv2hsn",
       "id": "68",
       "name": "执行服务 任务与状态",
-      "bbox": [
-        1350,
-        710,
-        350,
-        80
-      ],
+      "bbox": [1350, 710, 350, 80],
       "geometry": "roundRect",
       "text": "任务与状态",
       "textPreview": "任务与状态",
@@ -4512,12 +4170,7 @@
       "aid": "sh/futcbmts",
       "id": "69",
       "name": "执行服务 消息与协议",
-      "bbox": [
-        1725,
-        710,
-        350,
-        80
-      ],
+      "bbox": [1725, 710, 350, 80],
       "geometry": "roundRect",
       "text": "消息与协议",
       "textPreview": "消息与协议",
@@ -4584,12 +4237,7 @@
       "aid": "sh/h8jyhkvq",
       "id": "70",
       "name": "执行服务 组件与依赖",
-      "bbox": [
-        1350,
-        800,
-        350,
-        80
-      ],
+      "bbox": [1350, 800, 350, 80],
       "geometry": "roundRect",
       "text": "组件与依赖",
       "textPreview": "组件与依赖",
@@ -4656,12 +4304,7 @@
       "aid": "sh/w7ah8fu5",
       "id": "71",
       "name": "执行服务 模型与技能",
-      "bbox": [
-        1725,
-        800,
-        350,
-        80
-      ],
+      "bbox": [1725, 800, 350, 80],
       "geometry": "roundRect",
       "text": "模型与技能",
       "textPreview": "模型与技能",
@@ -4728,12 +4371,7 @@
       "aid": "sh/v61gfadk",
       "id": "72",
       "name": "执行服务 记忆与资产",
-      "bbox": [
-        1350,
-        890,
-        350,
-        80
-      ],
+      "bbox": [1350, 890, 350, 80],
       "geometry": "roundRect",
       "text": "记忆与资产",
       "textPreview": "记忆与资产",
@@ -4800,12 +4438,7 @@
       "aid": "sh/ul8z65cz",
       "id": "73",
       "name": "执行服务 身份与授权",
-      "bbox": [
-        1725,
-        890,
-        350,
-        80
-      ],
+      "bbox": [1725, 890, 350, 80],
       "geometry": "roundRect",
       "text": "身份与授权",
       "textPreview": "身份与授权",
@@ -4872,12 +4505,7 @@
       "aid": "sh/9kzyd0ve",
       "id": "74",
       "name": "执行服务 沙箱与环境",
-      "bbox": [
-        1350,
-        980,
-        350,
-        80
-      ],
+      "bbox": [1350, 980, 350, 80],
       "geometry": "roundRect",
       "text": "沙箱与环境",
       "textPreview": "沙箱与环境",
@@ -4944,12 +4572,7 @@
       "aid": "sh/8jqh4fut",
       "id": "75",
       "name": "执行服务 设备与资源",
-      "bbox": [
-        1725,
-        980,
-        350,
-        80
-      ],
+      "bbox": [1725, 980, 350, 80],
       "geometry": "roundRect",
       "text": "设备与资源",
       "textPreview": "设备与资源",
@@ -5016,12 +4639,7 @@
       "aid": "sh/7ihgbad8",
       "id": "76",
       "name": "执行服务 凭据与保护",
-      "bbox": [
-        1350,
-        1070,
-        350,
-        80
-      ],
+      "bbox": [1350, 1070, 350, 80],
       "geometry": "roundRect",
       "text": "凭据与保护",
       "textPreview": "凭据与保护",
@@ -5088,12 +4706,7 @@
       "aid": "sh/mh8f25c3",
       "id": "77",
       "name": "执行服务 审计与观测",
-      "bbox": [
-        1725,
-        1070,
-        350,
-        80
-      ],
+      "bbox": [1725, 1070, 350, 80],
       "geometry": "roundRect",
       "text": "审计与观测",
       "textPreview": "审计与观测",
@@ -5160,12 +4773,7 @@
       "aid": "sh/lgzy90vi",
       "id": "78",
       "name": "协议名称",
-      "bbox": [
-        1725,
-        680,
-        350,
-        26
-      ],
+      "bbox": [1725, 680, 350, 26],
       "geometry": "rect",
       "text": "A2A / MCP / ACP",
       "textPreview": "A2A / MCP / ACP",
@@ -5227,12 +4835,7 @@
       "aid": "sh/kfqx0vux",
       "id": "79",
       "name": "组件注册与版本管理",
-      "bbox": [
-        1350,
-        1190,
-        725,
-        80
-      ],
+      "bbox": [1350, 1190, 725, 80],
       "geometry": "roundRect",
       "text": "组件注册与版本管理",
       "textPreview": "组件注册与版本管理",
@@ -5299,12 +4902,7 @@
       "aid": "sh/wvilsb65",
       "id": "80",
       "name": "组件与资源验证",
-      "bbox": [
-        1350,
-        1330,
-        725,
-        80
-      ],
+      "bbox": [1350, 1330, 725, 80],
       "geometry": "roundRect",
       "text": "组件与资源验证",
       "textPreview": "组件与资源验证",
@@ -5371,12 +4969,7 @@
       "aid": "sh/xwrmlg7q",
       "id": "81",
       "name": "候选组件与资源",
-      "bbox": [
-        1350,
-        1470,
-        725,
-        80
-      ],
+      "bbox": [1350, 1470, 725, 80],
       "geometry": "roundRect",
       "text": "候选 Agent / Plugin / Workflow\n候选资源与平台扩展",
       "textPreview": "候选 Agent / Plugin / Workflow | 候选资源与平台扩展",
@@ -5470,12 +5063,7 @@
       "aid": "sh/at03q1oz",
       "id": "82",
       "name": "Skill Hub 与评测区域",
-      "bbox": [
-        2110,
-        710,
-        355,
-        860
-      ],
+      "bbox": [2110, 710, 355, 860],
       "geometry": "roundRect",
       "fillColor": "#F3F9F6",
       "lineColor": "#B6D6C9",
@@ -5488,12 +5076,7 @@
       "aid": "sh/bu94j6pk",
       "id": "83",
       "name": "Skill Hub 与评测标题",
-      "bbox": [
-        2120,
-        730,
-        335,
-        48
-      ],
+      "bbox": [2120, 730, 335, 48],
       "geometry": "rect",
       "text": "Skill Hub 与评测",
       "textPreview": "Skill Hub 与评测",
@@ -5558,12 +5141,7 @@
       "aid": "sh/kj2lwb61",
       "id": "84",
       "name": "内部技能发现标签",
-      "bbox": [
-        2122,
-        776,
-        147,
-        38
-      ],
+      "bbox": [2122, 776, 147, 38],
       "geometry": "rect",
       "text": "内部发现",
       "textPreview": "内部发现",
@@ -5628,12 +5206,7 @@
       "aid": "sh/lkbmpg7m",
       "id": "85",
       "name": "应用技能服务标签",
-      "bbox": [
-        2298,
-        776,
-        147,
-        38
-      ],
+      "bbox": [2298, 776, 147, 38],
       "geometry": "rect",
       "text": "应用服务",
       "textPreview": "应用服务",
@@ -5698,12 +5271,7 @@
       "aid": "sh/yhk3ulob",
       "id": "86",
       "name": "Skill Hub",
-      "bbox": [
-        2130,
-        865,
-        315,
-        90
-      ],
+      "bbox": [2130, 865, 315, 90],
       "geometry": "roundRect",
       "text": "Skill Hub",
       "textPreview": "Skill Hub",
@@ -5770,12 +5338,7 @@
       "aid": "sh/jit4n6pg",
       "id": "87",
       "name": "Skill 评测平台",
-      "bbox": [
-        2130,
-        1175,
-        315,
-        90
-      ],
+      "bbox": [2130, 1175, 315, 90],
       "geometry": "roundRect",
       "text": "Skill 评测平台",
       "textPreview": "Skill 评测平台",
@@ -5842,12 +5405,7 @@
       "aid": "sh/8n2l0v6d",
       "id": "88",
       "name": "候选 Skill",
-      "bbox": [
-        2130,
-        1470,
-        315,
-        80
-      ],
+      "bbox": [2130, 1470, 315, 80],
       "geometry": "roundRect",
       "text": "候选 Skill",
       "textPreview": "候选 Skill",
@@ -5914,12 +5472,7 @@
       "aid": "sh/tobmt07y",
       "id": "89",
       "name": "路由点 2200,865",
-      "bbox": [
-        2199.99,
-        864.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2199.99, 864.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -5930,12 +5483,7 @@
       "aid": "sh/3ixoju90",
       "id": "90",
       "name": "路由点 2200,827",
-      "bbox": [
-        2199.99,
-        826.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2199.99, 826.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -5946,12 +5494,7 @@
       "aid": "sh/iho7qp8f",
       "id": "91",
       "name": "内部发现接口杆 1",
-      "bbox": [
-        2200.01,
-        827,
-        0,
-        38
-      ],
+      "bbox": [2200.01, 827, 0, 38],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -5964,12 +5507,7 @@
       "aid": "sh/5kf6l4r6",
       "id": "92",
       "name": "内部发现接口",
-      "bbox": [
-        2192,
-        811,
-        16,
-        16
-      ],
+      "bbox": [2192, 811, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#356FAF",
@@ -5982,12 +5520,7 @@
       "aid": "sh/4j6pszql",
       "id": "93",
       "name": "路由点 2375,865",
-      "bbox": [
-        2374.99,
-        864.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2374.99, 864.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -5998,12 +5531,7 @@
       "aid": "sh/vedofa9o",
       "id": "94",
       "name": "路由点 2375,827",
-      "bbox": [
-        2374.99,
-        826.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2374.99, 826.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6014,12 +5542,7 @@
       "aid": "sh/ud4nm58j",
       "id": "95",
       "name": "应用技能接口杆 1",
-      "bbox": [
-        2375.01,
-        827,
-        0,
-        38
-      ],
+      "bbox": [2375.01, 827, 0, 38],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -6032,12 +5555,7 @@
       "aid": "sh/hgf6hkru",
       "id": "96",
       "name": "应用技能服务接口",
-      "bbox": [
-        2367,
-        811,
-        16,
-        16
-      ],
+      "bbox": [2367, 811, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#356FAF",
@@ -6050,12 +5568,7 @@
       "aid": "sh/gfm5ofq9",
       "id": "97",
       "name": "操作系统适配",
-      "bbox": [
-        1350,
-        1620,
-        1115,
-        56
-      ],
+      "bbox": [1350, 1620, 1115, 56],
       "geometry": "roundRect",
       "fillColor": "#F2F5F8",
       "lineColor": "#C4D0DC",
@@ -6068,12 +5581,7 @@
       "aid": "sh/fahore98",
       "id": "98",
       "name": "操作系统适配标题",
-      "bbox": [
-        1368,
-        1627,
-        230,
-        42
-      ],
+      "bbox": [1368, 1627, 230, 42],
       "geometry": "rect",
       "text": "操作系统适配",
       "textPreview": "操作系统适配",
@@ -6138,12 +5646,7 @@
       "aid": "sh/e987y98n",
       "id": "99",
       "name": "系统 Android",
-      "bbox": [
-        1610,
-        1627,
-        205,
-        42
-      ],
+      "bbox": [1610, 1627, 205, 42],
       "geometry": "rect",
       "text": "Android",
       "textPreview": "Android",
@@ -6208,12 +5711,7 @@
       "aid": "sh/j2pc7etk",
       "id": "100",
       "name": "系统 Linux",
-      "bbox": [
-        1815,
-        1627,
-        205,
-        42
-      ],
+      "bbox": [1815, 1627, 205, 42],
       "geometry": "rect",
       "text": "Linux",
       "textPreview": "Linux",
@@ -6278,12 +5776,7 @@
       "aid": "sh/y1wbe9sf",
       "id": "101",
       "name": "系统 Windows",
-      "bbox": [
-        2020,
-        1627,
-        205,
-        42
-      ],
+      "bbox": [2020, 1627, 205, 42],
       "geometry": "rect",
       "text": "Windows",
       "textPreview": "Windows",
@@ -6348,12 +5841,7 @@
       "aid": "sh/l47u94bq",
       "id": "102",
       "name": "系统 macOS",
-      "bbox": [
-        2225,
-        1627,
-        205,
-        42
-      ],
+      "bbox": [2225, 1627, 205, 42],
       "geometry": "rect",
       "text": "macOS",
       "textPreview": "macOS",
@@ -6418,12 +5906,7 @@
       "aid": "sh/k3ytgja5",
       "id": "103",
       "name": "传统 OS",
-      "bbox": [
-        65,
-        1760,
-        2430,
-        70
-      ],
+      "bbox": [65, 1760, 2430, 70],
       "geometry": "roundRect",
       "fillColor": "#F2F5F8",
       "lineColor": "#C4D0DC",
@@ -6436,12 +5919,7 @@
       "aid": "sh/76pcbetw",
       "id": "104",
       "name": "传统 OS 标题",
-      "bbox": [
-        88,
-        1772,
-        310,
-        45
-      ],
+      "bbox": [88, 1772, 310, 45],
       "geometry": "rect",
       "text": "传统 OS",
       "textPreview": "传统 OS",
@@ -6506,12 +5984,7 @@
       "aid": "sh/65gbi9sb",
       "id": "105",
       "name": "底层 进程与内存",
-      "bbox": [
-        455,
-        1772,
-        455,
-        45
-      ],
+      "bbox": [455, 1772, 455, 45],
       "geometry": "rect",
       "text": "进程与内存",
       "textPreview": "进程与内存",
@@ -6576,12 +6049,7 @@
       "aid": "sh/t87udob2",
       "id": "106",
       "name": "底层 文件与存储",
-      "bbox": [
-        945,
-        1772,
-        455,
-        45
-      ],
+      "bbox": [945, 1772, 455, 45],
       "geometry": "rect",
       "text": "文件与存储",
       "textPreview": "文件与存储",
@@ -6646,12 +6114,7 @@
       "aid": "sh/87ytkjah",
       "id": "107",
       "name": "底层 网络与 IPC",
-      "bbox": [
-        1435,
-        1772,
-        455,
-        45
-      ],
+      "bbox": [1435, 1772, 455, 45],
       "geometry": "rect",
       "text": "网络与 IPC",
       "textPreview": "网络与 IPC",
@@ -6716,12 +6179,7 @@
       "aid": "sh/nalszuts",
       "id": "108",
       "name": "底层 设备与权限",
-      "bbox": [
-        1925,
-        1772,
-        455,
-        45
-      ],
+      "bbox": [1925, 1772, 455, 45],
       "geometry": "rect",
       "text": "设备与权限",
       "textPreview": "设备与权限",
@@ -6786,12 +6244,7 @@
       "aid": "sh/m9cb6ps7",
       "id": "109",
       "name": "输入到开发 1",
-      "bbox": [
-        600,
-        245,
-        0,
-        70
-      ],
+      "bbox": [600, 245, 0, 70],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.5
@@ -6803,12 +6256,7 @@
       "aid": "sh/sfa9gvqp",
       "id": "110",
       "name": "研发任务连线标签",
-      "bbox": [
-        640,
-        250,
-        200,
-        40
-      ],
+      "bbox": [640, 250, 200, 40],
       "geometry": "rect",
       "text": "研发任务",
       "textPreview": "研发任务",
@@ -6871,12 +6319,7 @@
       "aid": "sh/dgjq90ra",
       "id": "111",
       "name": "运行研发 Agent 1",
-      "bbox": [
-        1109,
-        604,
-        241,
-        0
-      ],
+      "bbox": [1109, 604, 241, 0],
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
       "lineWidth": 3.2
@@ -6888,12 +6331,7 @@
       "aid": "sh/qdsrel8z",
       "id": "112",
       "name": "研发执行连线标签",
-      "bbox": [
-        1148,
-        560,
-        166,
-        38
-      ],
+      "bbox": [1148, 560, 166, 38],
       "geometry": "rect",
       "text": "研发与调试",
       "textPreview": "研发与调试",
@@ -6956,12 +6394,7 @@
       "aid": "sh/re187q9k",
       "id": "113",
       "name": "调试结果返回 1",
-      "bbox": [
-        1109,
-        750,
-        241,
-        0
-      ],
+      "bbox": [1109, 750, 241, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -6974,12 +6407,7 @@
       "aid": "sh/4bq9cbqt",
       "id": "114",
       "name": "结果返回连线标签",
-      "bbox": [
-        1148,
-        706,
-        166,
-        38
-      ],
+      "bbox": [1148, 706, 166, 38],
       "geometry": "rect",
       "text": "状态与结果",
       "textPreview": "状态与结果",
@@ -7042,12 +6470,7 @@
       "aid": "sh/5cjq5gre",
       "id": "115",
       "name": "提交可复用产物 1",
-      "bbox": [
-        1109,
-        1510,
-        241,
-        0
-      ],
+      "bbox": [1109, 1510, 241, 0],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 3.2
@@ -7059,12 +6482,7 @@
       "aid": "sh/ip8ra18n",
       "id": "116",
       "name": "候选提交连线标签",
-      "bbox": [
-        1148,
-        1464,
-        166,
-        40
-      ],
+      "bbox": [1148, 1464, 166, 40],
       "geometry": "rect",
       "text": "提交候选",
       "textPreview": "提交候选",
@@ -7127,12 +6545,7 @@
       "aid": "sh/3qh83698",
       "id": "117",
       "name": "路由点 1218,1510",
-      "bbox": [
-        1217.99,
-        1509.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1217.99, 1509.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7143,12 +6556,7 @@
       "aid": "sh/o7u9ofqx",
       "id": "118",
       "name": "路由点 1218,1594",
-      "bbox": [
-        1217.99,
-        1593.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1217.99, 1593.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7159,12 +6567,7 @@
       "aid": "sh/983ahkri",
       "id": "119",
       "name": "提交技能产物 1",
-      "bbox": [
-        1218.01,
-        1510,
-        0,
-        84
-      ],
+      "bbox": [1218.01, 1510, 0, 84],
       "geometry": "straightConnector1",
       "lineColor": "#39795F",
       "lineWidth": 2.6
@@ -7176,12 +6579,7 @@
       "aid": "sh/xszilgfa",
       "id": "120",
       "name": "路由点 2287.5,1594",
-      "bbox": [
-        2287.49,
-        1593.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2287.49, 1593.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7192,12 +6590,7 @@
       "aid": "sh/wr6hcbe5",
       "id": "121",
       "name": "提交技能产物 2",
-      "bbox": [
-        1218.01,
-        1594,
-        1069.5,
-        0
-      ],
+      "bbox": [1218.01, 1594, 1069.5, 0],
       "geometry": "straightConnector1",
       "lineColor": "#39795F",
       "lineWidth": 2.6
@@ -7209,12 +6602,7 @@
       "aid": "sh/bqx0j6xk",
       "id": "122",
       "name": "提交技能产物 3",
-      "bbox": [
-        2287.5,
-        1550,
-        0.01,
-        44
-      ],
+      "bbox": [2287.5, 1550, 0.01, 44],
       "horizontalFlip": true,
       "verticalFlip": true,
       "geometry": "straightConnector1",
@@ -7228,12 +6616,7 @@
       "aid": "sh/apoza1wz",
       "id": "123",
       "name": "Skill 分支标签",
-      "bbox": [
-        1932,
-        1557,
-        132,
-        36
-      ],
+      "bbox": [1932, 1557, 132, 36],
       "geometry": "rect",
       "text": "Skill",
       "textPreview": "Skill",
@@ -7296,12 +6679,7 @@
       "aid": "sh/9ofihwfe",
       "id": "124",
       "name": "组件提交验证 1",
-      "bbox": [
-        1712.5,
-        1410,
-        0,
-        60
-      ],
+      "bbox": [1712.5, 1410, 0, 60],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7314,12 +6692,7 @@
       "aid": "sh/on6h8ret",
       "id": "125",
       "name": "组件验证连线标签",
-      "bbox": [
-        1760,
-        1420,
-        190,
-        38
-      ],
+      "bbox": [1760, 1420, 190, 38],
       "geometry": "rect",
       "text": "提交验证",
       "textPreview": "提交验证",
@@ -7382,12 +6755,7 @@
       "aid": "sh/nmx0f6x8",
       "id": "126",
       "name": "组件发布 1",
-      "bbox": [
-        1712.5,
-        1270,
-        0,
-        60
-      ],
+      "bbox": [1712.5, 1270, 0, 60],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7400,12 +6768,7 @@
       "aid": "sh/2loz61wn",
       "id": "127",
       "name": "组件发布连线标签",
-      "bbox": [
-        1760,
-        1280,
-        210,
-        38
-      ],
+      "bbox": [1760, 1280, 210, 38],
       "geometry": "rect",
       "text": "通过后发布",
       "textPreview": "通过后发布",
@@ -7468,12 +6831,7 @@
       "aid": "sh/10vydwfi",
       "id": "128",
       "name": "路由点 1712.5,840",
-      "bbox": [
-        1712.49,
-        839.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1712.49, 839.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7484,12 +6842,7 @@
       "aid": "sh/0zmh4rex",
       "id": "129",
       "name": "组件装载 1",
-      "bbox": [
-        1712.5,
-        840,
-        0.01,
-        350
-      ],
+      "bbox": [1712.5, 840, 0.01, 350],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7502,12 +6855,7 @@
       "aid": "sh/q5kfexcf",
       "id": "130",
       "name": "组件装载 2",
-      "bbox": [
-        1700,
-        840,
-        12.51,
-        0
-      ],
+      "bbox": [1700, 840, 12.51, 0],
       "horizontalFlip": true,
       "verticalFlip": true,
       "geometry": "straightConnector1",
@@ -7521,12 +6869,7 @@
       "aid": "sh/r6tw72d0",
       "id": "131",
       "name": "组件装载标签",
-      "bbox": [
-        1480,
-        1151,
-        220,
-        34
-      ],
+      "bbox": [1480, 1151, 220, 34],
       "geometry": "rect",
       "text": "组件装载",
       "textPreview": "组件装载",
@@ -7589,12 +6932,7 @@
       "aid": "sh/sr2xg7ul",
       "id": "132",
       "name": "Skill 评测 1",
-      "bbox": [
-        2287.5,
-        1265,
-        0,
-        205
-      ],
+      "bbox": [2287.5, 1265, 0, 205],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#39795F",
@@ -7607,12 +6945,7 @@
       "aid": "sh/dsbe9sv6",
       "id": "133",
       "name": "Skill 评测连线标签",
-      "bbox": [
-        2303,
-        1350,
-        139,
-        36
-      ],
+      "bbox": [2303, 1350, 139, 36],
       "geometry": "rect",
       "text": "提交评测",
       "textPreview": "提交评测",
@@ -7675,12 +7008,7 @@
       "aid": "sh/i1kfadcj",
       "id": "134",
       "name": "Skill 发布 1",
-      "bbox": [
-        2287.5,
-        955,
-        0,
-        220
-      ],
+      "bbox": [2287.5, 955, 0, 220],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#39795F",
@@ -7693,12 +7021,7 @@
       "aid": "sh/32tw3id4",
       "id": "135",
       "name": "Skill 发布连线标签",
-      "bbox": [
-        2300,
-        1041,
-        150,
-        42
-      ],
+      "bbox": [2300, 1041, 150, 42],
       "geometry": "rect",
       "text": "通过后发布",
       "textPreview": "通过后发布",
@@ -7761,12 +7084,7 @@
       "aid": "sh/432xcnup",
       "id": "136",
       "name": "路由点 2192,819",
-      "bbox": [
-        2191.99,
-        818.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2191.99, 818.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7777,12 +7095,7 @@
       "aid": "sh/54be5sva",
       "id": "137",
       "name": "路由点 2096,819",
-      "bbox": [
-        2095.99,
-        818.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2095.99, 818.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7793,12 +7106,7 @@
       "aid": "sh/ux0v6dcn",
       "id": "138",
       "name": "技能发现到内部 1",
-      "bbox": [
-        2096.01,
-        819,
-        96,
-        0
-      ],
+      "bbox": [2096.01, 819, 96, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7811,12 +7119,7 @@
       "aid": "sh/vy9wzids",
       "id": "139",
       "name": "路由点 2096,840",
-      "bbox": [
-        2095.99,
-        839.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2095.99, 839.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7827,12 +7130,7 @@
       "aid": "sh/7qtsbeho",
       "id": "140",
       "name": "技能发现到内部 2",
-      "bbox": [
-        2096.01,
-        819,
-        0,
-        21
-      ],
+      "bbox": [2096.01, 819, 0, 21],
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
       "lineWidth": 2.4
@@ -7844,12 +7142,7 @@
       "aid": "sh/mpkbi9g3",
       "id": "141",
       "name": "技能发现到内部 3",
-      "bbox": [
-        2075,
-        840,
-        21.01,
-        0
-      ],
+      "bbox": [2075, 840, 21.01, 0],
       "horizontalFlip": true,
       "verticalFlip": true,
       "geometry": "straightConnector1",
@@ -7863,12 +7156,7 @@
       "aid": "sh/9sbudozu",
       "id": "142",
       "name": "路由点 2383,819",
-      "bbox": [
-        2382.99,
-        818.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2382.99, 818.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7879,12 +7167,7 @@
       "aid": "sh/8r2tkjy9",
       "id": "143",
       "name": "路由点 2537,819",
-      "bbox": [
-        2536.99,
-        818.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2536.99, 818.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7895,12 +7178,7 @@
       "aid": "sh/zm9s7ehs",
       "id": "144",
       "name": "Hub 到通用应用 1",
-      "bbox": [
-        2383.01,
-        819,
-        154,
-        0
-      ],
+      "bbox": [2383.01, 819, 154, 0],
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
       "lineWidth": 2.5
@@ -7912,12 +7190,7 @@
       "aid": "sh/yl0be9g7",
       "id": "145",
       "name": "路由点 2537,276",
-      "bbox": [
-        2536.99,
-        275.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2536.99, 275.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7928,12 +7201,7 @@
       "aid": "sh/loba94zi",
       "id": "146",
       "name": "Hub 到通用应用 2",
-      "bbox": [
-        2537.01,
-        276,
-        0,
-        543
-      ],
+      "bbox": [2537.01, 276, 0, 543],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7946,12 +7214,7 @@
       "aid": "sh/kn2tgzyx",
       "id": "147",
       "name": "路由点 2110,276",
-      "bbox": [
-        2109.99,
-        275.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2109.99, 275.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7962,12 +7225,7 @@
       "aid": "sh/bi9s3uhg",
       "id": "148",
       "name": "Hub 到通用应用 3",
-      "bbox": [
-        2110.01,
-        276,
-        427,
-        0
-      ],
+      "bbox": [2110.01, 276, 427, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -7980,12 +7238,7 @@
       "aid": "sh/ax0bapgv",
       "id": "149",
       "name": "路由点 2110,245",
-      "bbox": [
-        2109.99,
-        244.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [2109.99, 244.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -7996,12 +7249,7 @@
       "aid": "sh/03epkvet",
       "id": "150",
       "name": "Hub 到通用应用 4",
-      "bbox": [
-        2110.01,
-        245,
-        0,
-        31
-      ],
+      "bbox": [2110.01, 245, 0, 31],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -8014,12 +7262,7 @@
       "aid": "sh/1o7qd0fe",
       "id": "151",
       "name": "Hub 应用连接标签",
-      "bbox": [
-        2212,
-        249,
-        185,
-        32
-      ],
+      "bbox": [2212, 249, 185, 32],
       "geometry": "rect",
       "text": "技能服务",
       "textPreview": "技能服务",
@@ -8082,12 +7325,7 @@
       "aid": "sh/e1w7ilwn",
       "id": "152",
       "name": "路由点 1281,470",
-      "bbox": [
-        1280.99,
-        469.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1280.99, 469.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8098,12 +7336,7 @@
       "aid": "sh/f258bqx8",
       "id": "153",
       "name": "应用接口杆 1",
-      "bbox": [
-        1281.01,
-        470,
-        68.99,
-        0
-      ],
+      "bbox": [1281.01, 470, 68.99, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -8116,12 +7349,7 @@
       "aid": "sh/ory9ofep",
       "id": "154",
       "name": "统一应用接口",
-      "bbox": [
-        1265,
-        462,
-        16,
-        16
-      ],
+      "bbox": [1265, 462, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#356FAF",
@@ -8134,12 +7362,7 @@
       "aid": "sh/ps7qh0fa",
       "id": "155",
       "name": "路由点 1273,462",
-      "bbox": [
-        1272.99,
-        461.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1272.99, 461.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8150,12 +7373,7 @@
       "aid": "sh/2pgrm5wz",
       "id": "156",
       "name": "路由点 1273,267",
-      "bbox": [
-        1272.99,
-        266.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1272.99, 266.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8166,12 +7384,7 @@
       "aid": "sh/nqp8faxk",
       "id": "157",
       "name": "应用接口到通用应用 1",
-      "bbox": [
-        1273.01,
-        267,
-        0,
-        195
-      ],
+      "bbox": [1273.01, 267, 0, 195],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -8184,12 +7397,7 @@
       "aid": "sh/4vupcbel",
       "id": "158",
       "name": "路由点 1690,267",
-      "bbox": [
-        1689.99,
-        266.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1689.99, 266.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8200,12 +7408,7 @@
       "aid": "sh/5wnq5gf6",
       "id": "159",
       "name": "应用接口到通用应用 2",
-      "bbox": [
-        1273.01,
-        267,
-        417,
-        0
-      ],
+      "bbox": [1273.01, 267, 417, 0],
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
       "lineWidth": 2.5
@@ -8217,12 +7420,7 @@
       "aid": "sh/lgvet83y",
       "id": "160",
       "name": "路由点 1690,245",
-      "bbox": [
-        1689.99,
-        244.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1689.99, 244.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8233,12 +7431,7 @@
       "aid": "sh/kfmxk32d",
       "id": "161",
       "name": "应用接口到通用应用 3",
-      "bbox": [
-        1690.01,
-        245,
-        0,
-        22
-      ],
+      "bbox": [1690.01, 245, 0, 22],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#356FAF",
@@ -8251,12 +7444,7 @@
       "aid": "sh/zetwryls",
       "id": "162",
       "name": "应用连接标签",
-      "bbox": [
-        1362,
-        248,
-        173,
-        33
-      ],
+      "bbox": [1362, 248, 173, 33],
       "geometry": "rect",
       "text": "应用接口",
       "textPreview": "应用接口",
@@ -8319,12 +7507,7 @@
       "aid": "sh/ydkfitk7",
       "id": "163",
       "name": "任务交付到工作区 1",
-      "bbox": [
-        532,
-        1648,
-        148,
-        0
-      ],
+      "bbox": [532, 1648, 148, 0],
       "geometry": "straightConnector1",
       "lineColor": "#7B62A5",
       "lineWidth": 2.5
@@ -8336,12 +7519,7 @@
       "aid": "sh/9kvexs3u",
       "id": "164",
       "name": "工作区交付标签",
-      "bbox": [
-        548,
-        1613,
-        114,
-        31
-      ],
+      "bbox": [548, 1613, 114, 31],
       "geometry": "rect",
       "text": "交付",
       "textPreview": "交付",
@@ -8404,12 +7582,7 @@
       "aid": "sh/8jmxon29",
       "id": "165",
       "name": "路由点 1907.5,1760",
-      "bbox": [
-        1907.49,
-        1759.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [1907.49, 1759.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8420,12 +7593,7 @@
       "aid": "sh/7idwvilo",
       "id": "166",
       "name": "资源管理到宿主 1",
-      "bbox": [
-        1907.5,
-        1676,
-        0.01,
-        84
-      ],
+      "bbox": [1907.5, 1676, 0.01, 84],
       "geometry": "straightConnector1",
       "lineColor": "#647B94",
       "lineWidth": 2.8
@@ -8437,12 +7605,7 @@
       "aid": "sh/mh4fmdk3",
       "id": "167",
       "name": "资源管理连线标签",
-      "bbox": [
-        1950,
-        1715,
-        180,
-        35
-      ],
+      "bbox": [1950, 1715, 180, 35],
       "geometry": "rect",
       "text": "资源管理",
       "textPreview": "资源管理",
@@ -8505,12 +7668,7 @@
       "aid": "sh/h8fy1s3q",
       "id": "168",
       "name": "路由点 340.5,550",
-      "bbox": [
-        340.49,
-        549.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [340.49, 549.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8521,12 +7679,7 @@
       "aid": "sh/w76xsn2l",
       "id": "169",
       "name": "规划到研发 1",
-      "bbox": [
-        340.5,
-        505,
-        0.01,
-        45
-      ],
+      "bbox": [340.5, 505, 0.01, 45],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8538,12 +7691,7 @@
       "aid": "sh/etgbmpk3",
       "id": "170",
       "name": "路由点 860.5,550",
-      "bbox": [
-        860.49,
-        549.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [860.49, 549.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8554,12 +7702,7 @@
       "aid": "sh/fupcvu18",
       "id": "171",
       "name": "复用到研发 1",
-      "bbox": [
-        860.5,
-        505,
-        0.01,
-        45
-      ],
+      "bbox": [860.5, 505, 0.01, 45],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8571,12 +7714,7 @@
       "aid": "sh/0vytozit",
       "id": "172",
       "name": "路由点 600.5,685",
-      "bbox": [
-        600.49,
-        684.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [600.49, 684.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8587,12 +7725,7 @@
       "aid": "sh/1wrux4je",
       "id": "173",
       "name": "研发到活动主干 1",
-      "bbox": [
-        600.5,
-        658,
-        0.01,
-        27
-      ],
+      "bbox": [600.5, 658, 0.01, 27],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8604,12 +7737,7 @@
       "aid": "sh/2h0bq90z",
       "id": "174",
       "name": "路由点 213.5,685",
-      "bbox": [
-        213.49,
-        684.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [213.49, 684.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8620,12 +7748,7 @@
       "aid": "sh/ni9czu1k",
       "id": "175",
       "name": "路由点 987.5,685",
-      "bbox": [
-        987.49,
-        684.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [987.49, 684.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8636,12 +7759,7 @@
       "aid": "sh/ojidszi5",
       "id": "176",
       "name": "研发活动总线 1",
-      "bbox": [
-        213.51,
-        685,
-        774,
-        0
-      ],
+      "bbox": [213.51, 685, 774, 0],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8653,12 +7771,7 @@
       "aid": "sh/pkrul4jq",
       "id": "177",
       "name": "研发活动分支 0 1",
-      "bbox": [
-        213.5,
-        685,
-        0.01,
-        25
-      ],
+      "bbox": [213.5, 685, 0.01, 25],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
@@ -8671,12 +7784,7 @@
       "aid": "sh/al0vu90v",
       "id": "178",
       "name": "路由点 471.5,685",
-      "bbox": [
-        471.49,
-        684.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [471.49, 684.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8687,12 +7795,7 @@
       "aid": "sh/bm9cne1g",
       "id": "179",
       "name": "研发活动分支 1 1",
-      "bbox": [
-        471.5,
-        685,
-        0.01,
-        25
-      ],
+      "bbox": [471.5, 685, 0.01, 25],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
@@ -8705,12 +7808,7 @@
       "aid": "sh/vep8j65w",
       "id": "180",
       "name": "路由点 729.5,685",
-      "bbox": [
-        729.49,
-        684.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [729.49, 684.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8721,12 +7819,7 @@
       "aid": "sh/adg7q14b",
       "id": "181",
       "name": "研发活动分支 2 1",
-      "bbox": [
-        729.5,
-        685,
-        0.01,
-        25
-      ],
+      "bbox": [729.5, 685, 0.01, 25],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
@@ -8739,12 +7832,7 @@
       "aid": "sh/xg7qlgn2",
       "id": "182",
       "name": "研发活动分支 3 1",
-      "bbox": [
-        987.5,
-        685,
-        0.01,
-        25
-      ],
+      "bbox": [987.5, 685, 0.01, 25],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
@@ -8757,12 +7845,7 @@
       "aid": "sh/wfy9sbmh",
       "id": "183",
       "name": "路由点 471.5,813",
-      "bbox": [
-        471.49,
-        812.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [471.49, 812.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8773,12 +7856,7 @@
       "aid": "sh/ji98nq58",
       "id": "184",
       "name": "直接生成产物 1",
-      "bbox": [
-        471.5,
-        790,
-        0.01,
-        23
-      ],
+      "bbox": [471.5, 790, 0.01, 23],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8790,12 +7868,7 @@
       "aid": "sh/ih0rul4n",
       "id": "185",
       "name": "路由点 78,813",
-      "bbox": [
-        77.99,
-        812.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [77.99, 812.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8806,12 +7879,7 @@
       "aid": "sh/54rqp0ny",
       "id": "186",
       "name": "直接生成产物 2",
-      "bbox": [
-        78.01,
-        813,
-        393.5,
-        0
-      ],
+      "bbox": [78.01, 813, 393.5, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
@@ -8824,12 +7892,7 @@
       "aid": "sh/kji9wvmd",
       "id": "187",
       "name": "路由点 78,1009",
-      "bbox": [
-        77.99,
-        1008.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [77.99, 1008.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8840,12 +7903,7 @@
       "aid": "sh/7698rq54",
       "id": "188",
       "name": "直接生成产物 3",
-      "bbox": [
-        78.01,
-        813,
-        0,
-        196
-      ],
+      "bbox": [78.01, 813, 0, 196],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8857,12 +7915,7 @@
       "aid": "sh/650ryl4j",
       "id": "189",
       "name": "路由点 92,1009",
-      "bbox": [
-        91.99,
-        1008.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [91.99, 1008.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8873,12 +7926,7 @@
       "aid": "sh/ob2pov2x",
       "id": "190",
       "name": "直接生成产物 4",
-      "bbox": [
-        78.01,
-        1009,
-        14,
-        0
-      ],
+      "bbox": [78.01, 1009, 14, 0],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2
@@ -8890,12 +7938,7 @@
       "aid": "sh/pcbqh0ji",
       "id": "191",
       "name": "路由点 600.5,987",
-      "bbox": [
-        600.49,
-        986.99,
-        0.02,
-        0.02
-      ],
+      "bbox": [600.49, 986.99, 0.02, 0.02],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8906,12 +7949,7 @@
       "aid": "sh/29k7m5kr",
       "id": "192",
       "name": "能力转化生成产物 1",
-      "bbox": [
-        600.5,
-        945,
-        0.01,
-        42
-      ],
+      "bbox": [600.5, 945, 0.01, 42],
       "geometry": "straightConnector1",
       "lineColor": "#A26918",
       "lineWidth": 2.2

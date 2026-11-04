@@ -49,8 +49,11 @@ export interface ComputeJob {
   pdfTarget?: string;
   commands?: string;
   plan?: string;
+  /** Generation owns one outline page; bulk composition may paginate. */
+  singleSlide?: boolean;
   title?: string;
   theme?: string;
+  variant?: string;
   target?: string;
   /** Raw image bytes keyed by asset id; base64 encoding is internal to the
    *  worker wire message (see execute), never part of this contract. */
@@ -106,69 +109,12 @@ function withAssets(host, assets) {
 async function run(job) {
   if (job.operation === '__spin') {
     const until = Date.now() + Number(job.spinMs || 60000);
-    while (Date.now() < until) { /* intentional spin for interruption tests */ }
+    while (Date.now() < until) {}
     return { document: job.content ?? null, metadata: { spun: true } };
   }
-  if (job.operation === 'validate-image') {
-    const verdict = images.validateImage(job.content);
-    return { document: job.content ?? null, metadata: verdict };
-  }
-  const format = job.format ?? 'pptx';
-  const engine = formats.engineForFormat(format);
-  const source = formats.isSourceFormat(format);
-  const word = format === 'docx';
-  const sheet = format === 'xlsx';
-  if (job.operation === 'capabilities') {
-    return { document: null, metadata: engine.capabilities() };
-  }
-  if (job.operation === 'create') {
-    const created = await engine.create(job.title ?? '演示文稿', job.theme ?? '');
-    return { document: created.document, metadata: created.metadata };
-  }
-  const content = job.content;
-  if (job.operation === 'inspect') {
-    const result = await (format === 'pdf'
-      ? engine.inspect(content, job.pdfTarget ? JSON.parse(job.pdfTarget) : undefined)
-      : sheet && job.sheetSearch
-      ? engine.search(content, job.sheetSearch, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
-      : sheet
-      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
-      : word && job.wordSearch
-      ? engine.search(content, job.wordSearch, job.wordTarget ?? '')
-      : source && job.sourceSearch
-      ? engine.search(content, job.sourceSearch)
-      : source && job.sourceOffset !== undefined
-        ? engine.inspectWindow(content, job.sourceOffset)
-        : engine.inspect(content, baseHost));
-    return { document: result.document, metadata: result.metadata };
-  }
-  if (job.operation === 'export') {
-    const result = await engine.export(content, baseHost);
-    return { document: result.document, metadata: result.metadata };
-  }
-  if (job.operation === 'render') {
-    return { document: content, metadata: await engine.render(content, job.target ?? '', baseHost) };
-  }
-  if (job.operation === 'render-pages') {
-    if (format !== 'pdf') throw new Error('Page image rendering requires PDF');
-    return { document: null, metadata: await engine.renderPages(content, JSON.parse(job.target ?? '{}')) };
-  }
-  const assets = Object.fromEntries(
-    Object.entries(job.assets ?? {}).map(([id, base64]) => [id, Buffer.from(base64, 'base64')])
-  );
-  const host = withAssets(baseHost, assets);
-  if (job.operation === 'apply') {
-    const result = await (source
-      ? engine.apply(content, JSON.parse(job.commands ?? '[]'))
-      : word ? engine.apply(content, JSON.parse(job.commands ?? '[]'), new Map(Object.entries(assets)))
-      : engine.apply(content, JSON.parse(job.commands ?? '[]'), host, new Map(Object.entries(assets))));
-    return { document: result.document, metadata: result.metadata };
-  }
-  if (job.operation === 'compose') {
-    const result = await engine.compose(content, JSON.parse(job.plan ?? '{}'), host);
-    return { document: result.document, metadata: result.metadata };
-  }
-  throw new Error('office: unknown compute operation ' + job.operation);
+  return formats.runOfficeCompute({ ...job, assets: Object.fromEntries(
+    Object.entries(job.assets ?? {}).map(([id, base64]) => [id, new Uint8Array(Buffer.from(base64, 'base64'))])
+  ) });
 }
 parentPort.on('message', async (job) => {
   if (!job || typeof job.id !== 'string') return;
@@ -181,7 +127,7 @@ parentPort.on('message', async (job) => {
     parentPort.postMessage({
       id: job.id,
       ok: false,
-      code: typeof error?.code === 'string' ? error.code : 'compute_failed',
+      code: error?.name === 'DocumentResourceError' ? 'resourceBudget' : typeof error?.code === 'string' ? error.code : 'compute_failed',
       message: String(error?.message ?? error)
     });
   }
@@ -426,8 +372,10 @@ export class ComputeHost {
       pdfTarget: job.pdfTarget,
       commands: job.commands,
       plan: job.plan,
+      singleSlide: job.singleSlide,
       title: job.title,
       theme: job.theme,
+      variant: job.variant,
       target: job.target,
       assets: job.assets
         ? Object.fromEntries(

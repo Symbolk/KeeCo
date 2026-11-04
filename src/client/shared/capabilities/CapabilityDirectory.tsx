@@ -40,23 +40,24 @@ export interface CapabilityItem extends Omit<AssetLocalization, 'description'> {
   provider?: { id: string; name: string; kind: 'builtin' | 'plugin' };
 }
 const domains = [
-  ['会话管理', MessagesSquare, '查找、查看和整理会话，了解任务进度。'],
-  ['知识', BookOpen, '查找知识库，检索并阅读有权访问的资料。'],
-  ['通讯录', Users, '在有权访问的组织中查找同事和团队。'],
-  ['智能体', Bot, '创建、测试和优化智能体。'],
-  ['技能', Sparkles, '编写技能、运行评测并管理版本。'],
-  ['工作流', Workflow, '创建和维护工作流草稿。'],
-  ['浏览器', Globe, '访问网页、处理页面内容和文件。'],
-  ['办公文档', FileText, '创建、阅读和编辑文档、表格与演示文稿。'],
-  ['文件', Folder, '浏览、读取和修改项目中的文件。'],
-  ['项目', Folder, '查阅项目资料，管理代码和版本。'],
-  ['命令', Terminal, '在获准的项目环境中执行命令。'],
-  ['网页', Search, '搜索互联网并读取网页。'],
-  ['研究', Compass, '收集资料并整理研究报告。'],
-  ['自动化', Clock, '创建和查看定时执行的任务。'],
-  ['记忆', Brain, '使用与保存有助于后续协作的信息。'],
-  ['会话与协作', MessagesSquare, '规划任务、关联资料，与其他智能体协作。'],
-  ['计算机', Monitor, '连接并操作已配置的计算机。']
+  ['日程', Clock, '本机个人日程；外部日历须另有有效授权。'],
+  ['会话管理', MessagesSquare],
+  ['知识', BookOpen],
+  ['通讯录', Users],
+  ['智能体', Bot],
+  ['技能', Sparkles],
+  ['工作流', Workflow],
+  ['浏览器', Globe],
+  ['办公文档', FileText],
+  ['文件', Folder],
+  ['项目', Folder],
+  ['命令', Terminal],
+  ['网页', Search],
+  ['研究', Compass],
+  ['自动化', Clock],
+  ['记忆', Brain],
+  ['会话与协作', MessagesSquare],
+  ['计算机', Monitor]
 ] as const;
 const domainSections = [
   {
@@ -69,7 +70,7 @@ const domainSections = [
     get title() {
       return interfaceCopy('沟通与办公');
     },
-    domains: ['通讯录', '办公文档', '项目', '会话管理', '会话与协作']
+    domains: ['日程', '通讯录', '办公文档', '项目', '会话管理', '会话与协作']
   },
   {
     get title() {
@@ -109,10 +110,12 @@ export function CapabilityStatus({
 /** The same explanation is shown in personal authorization and enterprise policy. */
 export function CapabilityDetails({
   capability,
-  securityConfigured = false
+  securityConfigured = false,
+  showIdentifier = true
 }: {
   capability: CapabilityItem;
   securityConfigured?: boolean;
+  showIdentifier?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -132,12 +135,14 @@ export function CapabilityDetails({
             securityConfigured={securityConfigured}
           />
         </div>
-        <dl className="cap-detail-code">
-          <dt>{interfaceCopy('KeeCo 能力标识')}</dt>
-          <dd>
-            <code>{capability.id}</code>
-          </dd>
-        </dl>
+        {showIdentifier && (
+          <dl className="cap-detail-code">
+            <dt>{interfaceCopy('权限标识')}</dt>
+            <dd>
+              <code>{capability.id}</code>
+            </dd>
+          </dl>
+        )}
         {capability.provider && (
           <p className="cap-provider">
             {interfaceCopy('由')}
@@ -156,11 +161,11 @@ export function CapabilityDetails({
         </section>
       )}
       <section className="cap-detail-section">
-        <h3>{interfaceCopy('KeeCo 能力说明')}</h3>
+        <h3>{interfaceCopy('权限范围')}</h3>
         <p>{i18n.language?.startsWith('en') ? text.description : detail.description}</p>
       </section>
       <section className="cap-detail-section cap-detail-impact">
-        <h3>{interfaceCopy('可能产生的影响')}</h3>
+        <h3>{interfaceCopy('操作影响')}</h3>
         <p>{detail.impact}</p>
       </section>
     </>
@@ -185,8 +190,10 @@ export function CapabilityDirectory<T extends CapabilityItem>({
   searchLabel = '搜索系统能力',
   search,
   authorizationNavigation,
-  renderGroupAction
+  renderGroupAction,
+  scoped = false
 }: {
+  scoped?: boolean;
   capabilities: readonly T[];
   renderRow: (capability: T) => ReactNode;
   searchLabel?: string;
@@ -230,48 +237,51 @@ export function CapabilityDirectory<T extends CapabilityItem>({
   );
   const groups = ordered.filter((d) => filtered.some((c) => c.domain === d));
   return (
-    <div className="cap-directory">
-      <aside className="cap-directory-nav">
-        <div className="cap-nav-caption">
-          <span className="cap-eyebrow">{interfaceCopy('能力分类')}</span>
-          {authorizationNavigation && <small>{interfaceCopy('已授权 / 全部')}</small>}
-        </div>
-        <nav aria-label={interfaceCopy('能力分类')}>
-          <button
-            type="button"
-            aria-current={activeDomain === 'all' ? 'true' : undefined}
-            onClick={() => setDomain('all')}
-          >
-            <LayoutGrid size={17} aria-hidden />
-            <span>{interfaceCopy('全部能力')}</span>
-            <small>{count(navigationItems)}</small>
-          </button>
-          {sections.map((section) => (
-            <div
-              className="cap-nav-section"
-              key={section.title}
-              role="group"
-              aria-label={section.title}
-            >
-              <span className="cap-nav-section-title">{section.title}</span>
-              {section.domains.map((d) => (
-                <button
-                  type="button"
-                  key={d}
-                  aria-current={activeDomain === d ? 'true' : undefined}
-                  onClick={() => setDomain(d)}
-                >
-                  <CapabilityIcon domain={d} size={17} />
-                  <span>{d?.trim() || interfaceCopy('其他能力')}</span>
-                  <small>{count(navigationItems.filter((c) => c.domain === d))}</small>
-                </button>
-              ))}
+    <div className={`cap-directory${scoped ? ' cap-directory-scoped' : ''}`}>
+      {!scoped && (
+        <aside className="cap-directory-nav">
+          {authorizationNavigation && (
+            <div className="cap-nav-caption">
+              <small>{interfaceCopy('已授权 / 全部')}</small>
             </div>
-          ))}
-        </nav>
-      </aside>
+          )}
+          <nav aria-label={interfaceCopy('能力分类')}>
+            <button
+              type="button"
+              aria-current={activeDomain === 'all' ? 'true' : undefined}
+              onClick={() => setDomain('all')}
+            >
+              <LayoutGrid size={17} aria-hidden />
+              <span>{interfaceCopy('全部能力')}</span>
+              <small>{count(navigationItems)}</small>
+            </button>
+            {sections.map((section) => (
+              <div
+                className="cap-nav-section"
+                key={section.title}
+                role="group"
+                aria-label={section.title}
+              >
+                <span className="cap-nav-section-title">{section.title}</span>
+                {section.domains.map((d) => (
+                  <button
+                    type="button"
+                    key={d}
+                    aria-current={activeDomain === d ? 'true' : undefined}
+                    onClick={() => setDomain(d)}
+                  >
+                    <CapabilityIcon domain={d} size={17} />
+                    <span>{d?.trim() || interfaceCopy('其他能力')}</span>
+                    <small>{count(navigationItems.filter((c) => c.domain === d))}</small>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+        </aside>
+      )}
       <div className="cap-directory-main">
-        {search ? (
+        {scoped ? null : search ? (
           <span className="cap-search-announcement" role="status">
             {filtered.length}
             {interfaceCopy(' 项能力')}
@@ -282,7 +292,7 @@ export function CapabilityDirectory<T extends CapabilityItem>({
               allowClear
               prefix={<Search size={17} aria-hidden />}
               aria-label={searchLabel}
-              placeholder={interfaceCopy('搜索能力名称或用途，例如：查找同事、读取文档')}
+              placeholder={interfaceCopy('搜索名称或用途')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -300,21 +310,28 @@ export function CapabilityDirectory<T extends CapabilityItem>({
           tabIndex={0}
         >
           {groups.map((d) => (
-            <section className="cap-group" key={d} aria-label={d?.trim() || interfaceCopy('其他能力')}>
-              <div className="cap-group-heading">
-                <span className="cap-group-icon">
-                  <CapabilityIcon domain={d} size={21} />
-                </span>
-                <div>
-                  <h3>
-                    {d?.trim() || interfaceCopy('其他能力')}
-                    <small>{filtered.filter((c) => c.domain === d).length}</small>
-                  </h3>
-                  <p>
-                    {domains.find((entry) => entry[0] === d)?.[2] ??
-                      interfaceCopy('使用已安装工具提供的扩展能力。')}
-                  </p>
-                </div>
+            <section
+              className="cap-group"
+              key={d}
+              aria-label={d?.trim() || interfaceCopy('其他能力')}
+            >
+              <div className={scoped ? 'cap-scoped-toolbar' : 'cap-group-heading'}>
+                {!scoped && (
+                  <span className="cap-group-icon">
+                    <CapabilityIcon domain={d} size={21} />
+                  </span>
+                )}
+                {!scoped && (
+                  <div>
+                    <h3>
+                      {d?.trim() || interfaceCopy('其他能力')}
+                      <small>{filtered.filter((c) => c.domain === d).length}</small>
+                    </h3>
+                    {domains.find((entry) => entry[0] === d)?.[2] && (
+                      <p>{domains.find((entry) => entry[0] === d)?.[2]}</p>
+                    )}
+                  </div>
+                )}
                 {renderGroupAction && (
                   <div className="cap-group-action">{renderGroupAction(d)}</div>
                 )}
@@ -331,18 +348,20 @@ export function CapabilityDirectory<T extends CapabilityItem>({
             </section>
           ))}
           {!filtered.length && (
-            <CapabilityEmpty title={interfaceCopy('没有找到匹配的能力')}>
-              {interfaceCopy('试试其他关键词，或')}
-              <Button
-                type="text"
-                onClick={() => {
-                  setDomain('all');
-                  setQuery('');
-                }}
-              >
-                {interfaceCopy('清除筛选')}
-              </Button>
-              {interfaceCopy('查看全部能力。')}
+            <CapabilityEmpty
+              title={interfaceCopy(query.trim() ? '没有找到匹配的能力' : '暂无权限项')}
+            >
+              {query.trim() || activeDomain !== 'all' ? (
+                <Button
+                  type="text"
+                  onClick={() => {
+                    setDomain('all');
+                    setQuery('');
+                  }}
+                >
+                  {interfaceCopy('清除筛选')}
+                </Button>
+              ) : null}
             </CapabilityEmpty>
           )}
         </div>

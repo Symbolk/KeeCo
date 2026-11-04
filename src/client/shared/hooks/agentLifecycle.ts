@@ -78,6 +78,16 @@ export function useSelfAgentPlugins(options?: QueryOptions<AgentPluginView[]>) {
   });
 }
 
+export function useAgentMcpTools(options?: QueryOptions<AgentPluginView[]>) {
+  const displayAsset = useAssetDisplay();
+  return useQuery<AgentPluginView[], ApiError>({
+    queryKey: queryKeys.agentLifecycle.mcpTools,
+    queryFn: agentLifecycleApi.listMcpTools,
+    select: (data) => data.map(displayAsset),
+    ...options
+  });
+}
+
 export function useAgent(agentId?: string, options?: QueryOptions<Agent>) {
   const displayAsset = useAssetDisplay();
   return useQuery<Agent, ApiError>({
@@ -135,7 +145,7 @@ export function useUpdateWorkflowAuthorizationMode(
   });
 }
 
-/** Marketplace surface: member-scoped tenant workflow catalog. */
+/** Account catalog projected through the current resource memberships. */
 export function useSelfWorkflows(options?: QueryOptions<Workflow[]>) {
   const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({

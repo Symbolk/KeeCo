@@ -138,7 +138,9 @@ describe('context selection and pressure policies', () => {
     const ctx = await fixture();
     const session = Session.create(SessionId('policy-binding'));
     const original = ctx.contextPolicy.binding(session);
-    expect(() => validateStoredEvents(session.header, JSON.parse(JSON.stringify(session.workingEvents())))).not.toThrow();
+    expect(() =>
+      validateStoredEvents(session.header, JSON.parse(JSON.stringify(session.workingEvents())))
+    ).not.toThrow();
     ctx.contextPolicy.configure({
       selection: DEFAULT_CONTEXT_SELECTION,
       reduction: { id: 'other', version: '2' }

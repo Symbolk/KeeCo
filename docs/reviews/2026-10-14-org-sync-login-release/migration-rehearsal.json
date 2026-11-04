@@ -2,9 +2,7 @@
   "release": "independent-execution-a01892bec598",
   "passed": true,
   "preservedTables": 332,
-  "applied": [
-    "0256_login_event_history.sql"
-  ],
+  "applied": ["0256_login_event_history.sql"],
   "ready": true,
   "migrationStatus": "ready",
   "historicalRecords": 78

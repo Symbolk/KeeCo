@@ -1,1 +1,661 @@
-{"numTotalTestSuites":17,"numPassedTestSuites":17,"numFailedTestSuites":0,"numPendingTestSuites":0,"numTotalTests":51,"numPassedTests":47,"numFailedTests":0,"numPendingTests":4,"numTodoTests":0,"snapshot":{"added":0,"failure":false,"filesAdded":0,"filesRemoved":0,"filesRemovedList":[],"filesUnmatched":0,"filesUpdated":0,"matched":0,"total":0,"unchecked":0,"uncheckedKeysByFile":[],"unmatched":0,"updated":0,"didUpdate":false},"startTime":1791819677486,"success":true,"testResults":[{"assertionResults":[{"ancestorTitles":["O05 bounded dispatch concurrency"],"fullName":"O05 bounded dispatch concurrency claims a later session in a free slot while the first model remains suspended","status":"passed","title":"claims a later session in a free slot while the first model remains suspended","duration":4.776416999999981,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 bounded dispatch concurrency"],"fullName":"O05 bounded dispatch concurrency executes two claimed attempts concurrently under capacity 2","status":"passed","title":"executes two claimed attempts concurrently under capacity 2","duration":6.084916999999962,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 bounded dispatch concurrency"],"fullName":"O05 bounded dispatch concurrency never exceeds the configured capacity across three runs","status":"passed","title":"never exceeds the configured capacity across three runs","duration":6.9336660000000165,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 bounded dispatch concurrency"],"fullName":"O05 bounded dispatch concurrency stays sequential by default (pre-O05 dispatch semantics preserved)","status":"passed","title":"stays sequential by default (pre-O05 dispatch semantics preserved)","duration":32.017499999999984,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 bounded dispatch concurrency"],"fullName":"O05 bounded dispatch concurrency quiesces owned attempts on process shutdown without claiming more work","status":"passed","title":"quiesces owned attempts on process shutdown without claiming more work","duration":0.8084999999999809,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 dispatch lease renewal"],"fullName":"O05 dispatch lease renewal keeps a host-declared long tool owned beyond the generic command window","status":"passed","title":"keeps a host-declared long tool owned beyond the generic command window","duration":131.63970800000004,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 dispatch lease renewal"],"fullName":"O05 dispatch lease renewal aborts a declared tool at its execution budget instead of leaving orphan work","status":"passed","title":"aborts a declared tool at its execution budget instead of leaving orphan work","duration":43.62429099999997,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 dispatch lease renewal"],"fullName":"O05 dispatch lease renewal renews the lease of a long call so recovery never steals it mid-flight","status":"passed","title":"renews the lease of a long call so recovery never steals it mid-flight","duration":451.4164579999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["O05 dispatch lease renewal"],"fullName":"O05 dispatch lease renewal aborts the orphaned executor when renewal is refused (run canceled underneath)","status":"passed","title":"aborts the orphaned executor when renewal is refused (run canceled underneath)","duration":32.05208300000004,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["in-memory renewal contract"],"fullName":"in-memory renewal contract continues model → tool → model after a single nonblocking dispatch kick","status":"passed","title":"continues model → tool → model after a single nonblocking dispatch kick","duration":52.56750000000011,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["in-memory renewal contract"],"fullName":"in-memory renewal contract keeps blocking dispatchAll limits exact without starting a background refill","status":"passed","title":"keeps blocking dispatchAll limits exact without starting a background refill","duration":1.0082500000000891,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["in-memory renewal contract"],"fullName":"in-memory renewal contract renews an in-flight attempt and fences every non-owner case","status":"passed","title":"renews an in-flight attempt and fences every non-owner case","duration":0.4458750000001146,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["in-memory renewal contract"],"fullName":"in-memory renewal contract refuses renewal once the attempt has settled","status":"passed","title":"refuses renewal once the attempt has settled","duration":0.10449999999991633,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PostgreSQL renewal contract"],"fullName":"PostgreSQL renewal contract continues model → tool → model after a single nonblocking dispatch kick","status":"skipped","title":"continues model → tool → model after a single nonblocking dispatch kick","failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PostgreSQL renewal contract"],"fullName":"PostgreSQL renewal contract keeps blocking dispatchAll limits exact without starting a background refill","status":"skipped","title":"keeps blocking dispatchAll limits exact without starting a background refill","failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PostgreSQL renewal contract"],"fullName":"PostgreSQL renewal contract renews an in-flight attempt and fences every non-owner case","status":"skipped","title":"renews an in-flight attempt and fences every non-owner case","failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PostgreSQL renewal contract"],"fullName":"PostgreSQL renewal contract refuses renewal once the attempt has settled","status":"skipped","title":"refuses renewal once the attempt has settled","failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819677978,"endTime":1791819678742.1045,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/agent-runtime-dispatch-concurrency.test.ts"},{"assertionResults":[{"ancestorTitles":["byte reader contract: FsBlobStore (real files)"],"fullName":"byte reader contract: FsBlobStore (real files) reads the exact committed bytes through next()","status":"passed","title":"reads the exact committed bytes through next()","duration":13.286791000000008,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: FsBlobStore (real files)"],"fullName":"byte reader contract: FsBlobStore (real files) a mid-read abort settles the read promptly and never drains the file","status":"passed","title":"a mid-read abort settles the read promptly and never drains the file","duration":598.654042,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: FsBlobStore (real files)"],"fullName":"byte reader contract: FsBlobStore (real files) a pre-aborted open refuses the read before any byte leaves the file","status":"passed","title":"a pre-aborted open refuses the read before any byte leaves the file","duration":6.5766250000000355,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: FsBlobStore (real files)"],"fullName":"byte reader contract: FsBlobStore (real files) a release-time fd close FAILURE fails the close settlement — never reported as confirmed","status":"passed","title":"a release-time fd close FAILURE fails the close settlement — never reported as confirmed","duration":5.821249999999964,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: InMemoryBlobStore"],"fullName":"byte reader contract: InMemoryBlobStore delivers exactly the stored bytes, once, and closes repeatably","status":"passed","title":"delivers exactly the stored bytes, once, and closes repeatably","duration":0.2938329999999496,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: InMemoryBlobStore"],"fullName":"byte reader contract: InMemoryBlobStore ends the read from the abort and releases the borrowed listener","status":"passed","title":"ends the read from the abort and releases the borrowed listener","duration":0.18612499999994725,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["byte reader contract: InMemoryBlobStore"],"fullName":"byte reader contract: InMemoryBlobStore a pre-aborted open ends without delivering anything","status":"passed","title":"a pre-aborted open ends without delivering anything","duration":0.10712499999999636,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819682252,"endTime":1791819682877.294,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/artifact-byte-reader.test.ts"},{"assertionResults":[{"ancestorTitles":[],"fullName":"freezes independent revision data and refuses live resources or cyclic configuration","status":"passed","title":"freezes independent revision data and refuses live resources or cyclic configuration","duration":1.4170830000000478,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ordinary Cordis presets, capability replacement and rollback"],"fullName":"ordinary Cordis presets, capability replacement and rollback lets Cordis satisfy dependencies regardless of profile or registration order","status":"passed","title":"lets Cordis satisfy dependencies regardless of profile or registration order","duration":3.705249999999978,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ordinary Cordis presets, capability replacement and rollback"],"fullName":"ordinary Cordis presets, capability replacement and rollback keeps in-flight calls on their original instance while selecting and rolling back compositions","status":"passed","title":"keeps in-flight calls on their original instance while selecting and rolling back compositions","duration":2.9573749999999563,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ordinary Cordis presets, capability replacement and rollback"],"fullName":"ordinary Cordis presets, capability replacement and rollback rejects a broken candidate without changing the active capability or its resources","status":"passed","title":"rejects a broken candidate without changing the active capability or its resources","duration":3.759165999999823,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ordinary Cordis presets, capability replacement and rollback"],"fullName":"ordinary Cordis presets, capability replacement and rollback reports missing dependencies as failure, not a ready composition","status":"passed","title":"reports missing dependencies as failure, not a ready composition","duration":1.0182079999999587,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ordinary Cordis presets, capability replacement and rollback"],"fullName":"ordinary Cordis presets, capability replacement and rollback unplugs dependents and reactivates them through native Cordis dependency tracking","status":"passed","title":"unplugs dependents and reactivates them through native Cordis dependency tracking","duration":1.0124170000001413,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"supports multiple instances of one package with official entry isolation","status":"passed","title":"supports multiple instances of one package with official entry isolation","duration":1.5328750000001037,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"cleans up a real listening socket after a later plugin in the batch fails","status":"passed","title":"cleans up a real listening socket after a later plugin in the batch fails","duration":3.80920900000001,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"closes admission during an accepted asynchronous mount and waits for actual cleanup","status":"passed","title":"closes admission during an accepted asynchronous mount and waits for actual cleanup","duration":0.9564580000001115,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"rejects unregistered modules and conflicting registrations before starting anything","status":"passed","title":"rejects unregistered modules and conflicting registrations before starting anything","duration":0.415958000000046,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"does not activate disabled modules or silently satisfy required dependencies with them","status":"passed","title":"does not activate disabled modules or silently satisfy required dependencies with them","duration":0.9731670000001031,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"cleans only the failed batch and permits retry without replacing a previously mounted capability","status":"passed","title":"cleans only the failed batch and permits retry without replacing a previously mounted capability","duration":1.3474999999998545,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"replaces the real Agent driver through preset composition and reuses its original execution ledger","status":"passed","title":"replaces the real Agent driver through preset composition and reuses its original execution ledger","duration":9.139083000000028,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"requires effective operator config in the revision instead of mutable registration defaults","status":"passed","title":"requires effective operator config in the revision instead of mutable registration defaults","duration":0.14862499999981083,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819680769,"endTime":1791819680801.1487,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/cordis-composition-revisions.test.ts"},{"assertionResults":[{"ancestorTitles":["P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"],"fullName":"P06/F07 — lease retention, preparing-phase loss, and cleanup convergence F07: renewal covers the WHOLE preparing phase — a setup slower than the lease keeps the claim alive and completes","status":"passed","title":"F07: renewal covers the WHOLE preparing phase — a setup slower than the lease keeps the claim alive and completes","duration":520.2073330000001,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"],"fullName":"P06/F07 — lease retention, preparing-phase loss, and cleanup convergence G5: native pinned hub content stays source-marked user context and cannot interpolate prompt variables","status":"passed","title":"G5: native pinned hub content stays source-marked user context and cannot interpolate prompt variables","duration":14.841999999999985,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"],"fullName":"P06/F07 — lease retention, preparing-phase loss, and cleanup convergence S04: preparing-phase lease loss fails closed — no dispatch, converged timer, residue unprocessed — then the new holder completes it","status":"passed","title":"S04: preparing-phase lease loss fails closed — no dispatch, converged timer, residue unprocessed — then the new holder completes it","duration":264.78491699999995,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"],"fullName":"P06/F07 — lease retention, preparing-phase loss, and cleanup convergence mid-stream: a lease lost between intent and receipt closes the dispatch and records the burned write","status":"passed","title":"mid-stream: a lease lost between intent and receipt closes the dispatch and records the burned write","duration":54.44383300000004,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"],"fullName":"P06/F07 — lease retention, preparing-phase loss, and cleanup convergence dispose: a failed durability checkpoint rejects the dispose, stays readable, and clears on retry","status":"passed","title":"dispose: a failed durability checkpoint rejects the dispose, stays readable, and clears on retry","duration":8.804834000000028,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819681304,"endTime":1791819682167.805,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/dsh-p06-f07-lease-and-cleanup.test.ts"},{"assertionResults":[{"ancestorTitles":[],"fullName":"fences a published owner before disposal and records cleanup only after it completes","status":"passed","title":"fences a published owner before disposal and records cleanup only after it completes","duration":1.2047080000000108,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"keeps a failed Cordis disposal visible until a later confirmed release","status":"passed","title":"keeps a failed Cordis disposal visible until a later confirmed release","duration":0.5684169999999824,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819683427,"endTime":1791819683429.5684,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/plugin-owner-release.test.ts"},{"assertionResults":[{"ancestorTitles":["Session event route read boundaries"],"fullName":"Session event route read boundaries returns structured activity facts from authorized incremental item reads","status":"passed","title":"returns structured activity facts from authorized incremental item reads","duration":39.95237499999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Session event route read boundaries"],"fullName":"Session event route read boundaries refuses a page when membership is revoked during its read","status":"passed","title":"refuses a page when membership is revoked during its read","duration":2.3773750000000007,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Session event route read boundaries"],"fullName":"Session event route read boundaries advances the SSE cursor past filtered events even when no visible events are emitted","status":"passed","title":"advances the SSE cursor past filtered events even when no visible events are emitted","duration":28.415459,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Session event route read boundaries"],"fullName":"Session event route read boundaries starts a fresh page stream at the event head instead of replaying the whole log","status":"passed","title":"starts a fresh page stream at the event head instead of replaying the whole log","duration":5.303333999999978,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819683046,"endTime":1791819683122.3032,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/session-event-routes.test.ts"},{"assertionResults":[{"ancestorTitles":["storage pool error boundary"],"fullName":"storage pool error boundary observes socket failures while a client is checked out","status":"passed","title":"observes socket failures while a client is checked out","duration":4.636915999999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["storage pool error boundary"],"fullName":"storage pool error boundary continues to observe the pool idle-client error surface","status":"passed","title":"continues to observe the pool idle-client error surface","duration":0.15716700000000117,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791819683181,"endTime":1791819683185.637,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/storage-pool-error-boundary.test.ts"}]}
+{
+  "numTotalTestSuites": 17,
+  "numPassedTestSuites": 17,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 51,
+  "numPassedTests": 47,
+  "numFailedTests": 0,
+  "numPendingTests": 4,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1791819677486,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["O05 bounded dispatch concurrency"],
+          "fullName": "O05 bounded dispatch concurrency claims a later session in a free slot while the first model remains suspended",
+          "status": "passed",
+          "title": "claims a later session in a free slot while the first model remains suspended",
+          "duration": 4.776416999999981,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 bounded dispatch concurrency"],
+          "fullName": "O05 bounded dispatch concurrency executes two claimed attempts concurrently under capacity 2",
+          "status": "passed",
+          "title": "executes two claimed attempts concurrently under capacity 2",
+          "duration": 6.084916999999962,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 bounded dispatch concurrency"],
+          "fullName": "O05 bounded dispatch concurrency never exceeds the configured capacity across three runs",
+          "status": "passed",
+          "title": "never exceeds the configured capacity across three runs",
+          "duration": 6.9336660000000165,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 bounded dispatch concurrency"],
+          "fullName": "O05 bounded dispatch concurrency stays sequential by default (pre-O05 dispatch semantics preserved)",
+          "status": "passed",
+          "title": "stays sequential by default (pre-O05 dispatch semantics preserved)",
+          "duration": 32.017499999999984,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 bounded dispatch concurrency"],
+          "fullName": "O05 bounded dispatch concurrency quiesces owned attempts on process shutdown without claiming more work",
+          "status": "passed",
+          "title": "quiesces owned attempts on process shutdown without claiming more work",
+          "duration": 0.8084999999999809,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 dispatch lease renewal"],
+          "fullName": "O05 dispatch lease renewal keeps a host-declared long tool owned beyond the generic command window",
+          "status": "passed",
+          "title": "keeps a host-declared long tool owned beyond the generic command window",
+          "duration": 131.63970800000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 dispatch lease renewal"],
+          "fullName": "O05 dispatch lease renewal aborts a declared tool at its execution budget instead of leaving orphan work",
+          "status": "passed",
+          "title": "aborts a declared tool at its execution budget instead of leaving orphan work",
+          "duration": 43.62429099999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 dispatch lease renewal"],
+          "fullName": "O05 dispatch lease renewal renews the lease of a long call so recovery never steals it mid-flight",
+          "status": "passed",
+          "title": "renews the lease of a long call so recovery never steals it mid-flight",
+          "duration": 451.4164579999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["O05 dispatch lease renewal"],
+          "fullName": "O05 dispatch lease renewal aborts the orphaned executor when renewal is refused (run canceled underneath)",
+          "status": "passed",
+          "title": "aborts the orphaned executor when renewal is refused (run canceled underneath)",
+          "duration": 32.05208300000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["in-memory renewal contract"],
+          "fullName": "in-memory renewal contract continues model → tool → model after a single nonblocking dispatch kick",
+          "status": "passed",
+          "title": "continues model → tool → model after a single nonblocking dispatch kick",
+          "duration": 52.56750000000011,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["in-memory renewal contract"],
+          "fullName": "in-memory renewal contract keeps blocking dispatchAll limits exact without starting a background refill",
+          "status": "passed",
+          "title": "keeps blocking dispatchAll limits exact without starting a background refill",
+          "duration": 1.0082500000000891,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["in-memory renewal contract"],
+          "fullName": "in-memory renewal contract renews an in-flight attempt and fences every non-owner case",
+          "status": "passed",
+          "title": "renews an in-flight attempt and fences every non-owner case",
+          "duration": 0.4458750000001146,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["in-memory renewal contract"],
+          "fullName": "in-memory renewal contract refuses renewal once the attempt has settled",
+          "status": "passed",
+          "title": "refuses renewal once the attempt has settled",
+          "duration": 0.10449999999991633,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["PostgreSQL renewal contract"],
+          "fullName": "PostgreSQL renewal contract continues model → tool → model after a single nonblocking dispatch kick",
+          "status": "skipped",
+          "title": "continues model → tool → model after a single nonblocking dispatch kick",
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["PostgreSQL renewal contract"],
+          "fullName": "PostgreSQL renewal contract keeps blocking dispatchAll limits exact without starting a background refill",
+          "status": "skipped",
+          "title": "keeps blocking dispatchAll limits exact without starting a background refill",
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["PostgreSQL renewal contract"],
+          "fullName": "PostgreSQL renewal contract renews an in-flight attempt and fences every non-owner case",
+          "status": "skipped",
+          "title": "renews an in-flight attempt and fences every non-owner case",
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["PostgreSQL renewal contract"],
+          "fullName": "PostgreSQL renewal contract refuses renewal once the attempt has settled",
+          "status": "skipped",
+          "title": "refuses renewal once the attempt has settled",
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819677978,
+      "endTime": 1791819678742.1045,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/agent-runtime-dispatch-concurrency.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["byte reader contract: FsBlobStore (real files)"],
+          "fullName": "byte reader contract: FsBlobStore (real files) reads the exact committed bytes through next()",
+          "status": "passed",
+          "title": "reads the exact committed bytes through next()",
+          "duration": 13.286791000000008,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: FsBlobStore (real files)"],
+          "fullName": "byte reader contract: FsBlobStore (real files) a mid-read abort settles the read promptly and never drains the file",
+          "status": "passed",
+          "title": "a mid-read abort settles the read promptly and never drains the file",
+          "duration": 598.654042,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: FsBlobStore (real files)"],
+          "fullName": "byte reader contract: FsBlobStore (real files) a pre-aborted open refuses the read before any byte leaves the file",
+          "status": "passed",
+          "title": "a pre-aborted open refuses the read before any byte leaves the file",
+          "duration": 6.5766250000000355,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: FsBlobStore (real files)"],
+          "fullName": "byte reader contract: FsBlobStore (real files) a release-time fd close FAILURE fails the close settlement — never reported as confirmed",
+          "status": "passed",
+          "title": "a release-time fd close FAILURE fails the close settlement — never reported as confirmed",
+          "duration": 5.821249999999964,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: InMemoryBlobStore"],
+          "fullName": "byte reader contract: InMemoryBlobStore delivers exactly the stored bytes, once, and closes repeatably",
+          "status": "passed",
+          "title": "delivers exactly the stored bytes, once, and closes repeatably",
+          "duration": 0.2938329999999496,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: InMemoryBlobStore"],
+          "fullName": "byte reader contract: InMemoryBlobStore ends the read from the abort and releases the borrowed listener",
+          "status": "passed",
+          "title": "ends the read from the abort and releases the borrowed listener",
+          "duration": 0.18612499999994725,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["byte reader contract: InMemoryBlobStore"],
+          "fullName": "byte reader contract: InMemoryBlobStore a pre-aborted open ends without delivering anything",
+          "status": "passed",
+          "title": "a pre-aborted open ends without delivering anything",
+          "duration": 0.10712499999999636,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819682252,
+      "endTime": 1791819682877.294,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/artifact-byte-reader.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "freezes independent revision data and refuses live resources or cyclic configuration",
+          "status": "passed",
+          "title": "freezes independent revision data and refuses live resources or cyclic configuration",
+          "duration": 1.4170830000000478,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["ordinary Cordis presets, capability replacement and rollback"],
+          "fullName": "ordinary Cordis presets, capability replacement and rollback lets Cordis satisfy dependencies regardless of profile or registration order",
+          "status": "passed",
+          "title": "lets Cordis satisfy dependencies regardless of profile or registration order",
+          "duration": 3.705249999999978,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["ordinary Cordis presets, capability replacement and rollback"],
+          "fullName": "ordinary Cordis presets, capability replacement and rollback keeps in-flight calls on their original instance while selecting and rolling back compositions",
+          "status": "passed",
+          "title": "keeps in-flight calls on their original instance while selecting and rolling back compositions",
+          "duration": 2.9573749999999563,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["ordinary Cordis presets, capability replacement and rollback"],
+          "fullName": "ordinary Cordis presets, capability replacement and rollback rejects a broken candidate without changing the active capability or its resources",
+          "status": "passed",
+          "title": "rejects a broken candidate without changing the active capability or its resources",
+          "duration": 3.759165999999823,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["ordinary Cordis presets, capability replacement and rollback"],
+          "fullName": "ordinary Cordis presets, capability replacement and rollback reports missing dependencies as failure, not a ready composition",
+          "status": "passed",
+          "title": "reports missing dependencies as failure, not a ready composition",
+          "duration": 1.0182079999999587,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["ordinary Cordis presets, capability replacement and rollback"],
+          "fullName": "ordinary Cordis presets, capability replacement and rollback unplugs dependents and reactivates them through native Cordis dependency tracking",
+          "status": "passed",
+          "title": "unplugs dependents and reactivates them through native Cordis dependency tracking",
+          "duration": 1.0124170000001413,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "supports multiple instances of one package with official entry isolation",
+          "status": "passed",
+          "title": "supports multiple instances of one package with official entry isolation",
+          "duration": 1.5328750000001037,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "cleans up a real listening socket after a later plugin in the batch fails",
+          "status": "passed",
+          "title": "cleans up a real listening socket after a later plugin in the batch fails",
+          "duration": 3.80920900000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "closes admission during an accepted asynchronous mount and waits for actual cleanup",
+          "status": "passed",
+          "title": "closes admission during an accepted asynchronous mount and waits for actual cleanup",
+          "duration": 0.9564580000001115,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "rejects unregistered modules and conflicting registrations before starting anything",
+          "status": "passed",
+          "title": "rejects unregistered modules and conflicting registrations before starting anything",
+          "duration": 0.415958000000046,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not activate disabled modules or silently satisfy required dependencies with them",
+          "status": "passed",
+          "title": "does not activate disabled modules or silently satisfy required dependencies with them",
+          "duration": 0.9731670000001031,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "cleans only the failed batch and permits retry without replacing a previously mounted capability",
+          "status": "passed",
+          "title": "cleans only the failed batch and permits retry without replacing a previously mounted capability",
+          "duration": 1.3474999999998545,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "replaces the real Agent driver through preset composition and reuses its original execution ledger",
+          "status": "passed",
+          "title": "replaces the real Agent driver through preset composition and reuses its original execution ledger",
+          "duration": 9.139083000000028,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires effective operator config in the revision instead of mutable registration defaults",
+          "status": "passed",
+          "title": "requires effective operator config in the revision instead of mutable registration defaults",
+          "duration": 0.14862499999981083,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819680769,
+      "endTime": 1791819680801.1487,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/cordis-composition-revisions.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"
+          ],
+          "fullName": "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence F07: renewal covers the WHOLE preparing phase — a setup slower than the lease keeps the claim alive and completes",
+          "status": "passed",
+          "title": "F07: renewal covers the WHOLE preparing phase — a setup slower than the lease keeps the claim alive and completes",
+          "duration": 520.2073330000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"
+          ],
+          "fullName": "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence G5: native pinned hub content stays source-marked user context and cannot interpolate prompt variables",
+          "status": "passed",
+          "title": "G5: native pinned hub content stays source-marked user context and cannot interpolate prompt variables",
+          "duration": 14.841999999999985,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"
+          ],
+          "fullName": "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence S04: preparing-phase lease loss fails closed — no dispatch, converged timer, residue unprocessed — then the new holder completes it",
+          "status": "passed",
+          "title": "S04: preparing-phase lease loss fails closed — no dispatch, converged timer, residue unprocessed — then the new holder completes it",
+          "duration": 264.78491699999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"
+          ],
+          "fullName": "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence mid-stream: a lease lost between intent and receipt closes the dispatch and records the burned write",
+          "status": "passed",
+          "title": "mid-stream: a lease lost between intent and receipt closes the dispatch and records the burned write",
+          "duration": 54.44383300000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence"
+          ],
+          "fullName": "P06/F07 — lease retention, preparing-phase loss, and cleanup convergence dispose: a failed durability checkpoint rejects the dispose, stays readable, and clears on retry",
+          "status": "passed",
+          "title": "dispose: a failed durability checkpoint rejects the dispose, stays readable, and clears on retry",
+          "duration": 8.804834000000028,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819681304,
+      "endTime": 1791819682167.805,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/dsh-p06-f07-lease-and-cleanup.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "fences a published owner before disposal and records cleanup only after it completes",
+          "status": "passed",
+          "title": "fences a published owner before disposal and records cleanup only after it completes",
+          "duration": 1.2047080000000108,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps a failed Cordis disposal visible until a later confirmed release",
+          "status": "passed",
+          "title": "keeps a failed Cordis disposal visible until a later confirmed release",
+          "duration": 0.5684169999999824,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819683427,
+      "endTime": 1791819683429.5684,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/plugin-owner-release.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Session event route read boundaries"],
+          "fullName": "Session event route read boundaries returns structured activity facts from authorized incremental item reads",
+          "status": "passed",
+          "title": "returns structured activity facts from authorized incremental item reads",
+          "duration": 39.95237499999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Session event route read boundaries"],
+          "fullName": "Session event route read boundaries refuses a page when membership is revoked during its read",
+          "status": "passed",
+          "title": "refuses a page when membership is revoked during its read",
+          "duration": 2.3773750000000007,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Session event route read boundaries"],
+          "fullName": "Session event route read boundaries advances the SSE cursor past filtered events even when no visible events are emitted",
+          "status": "passed",
+          "title": "advances the SSE cursor past filtered events even when no visible events are emitted",
+          "duration": 28.415459,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Session event route read boundaries"],
+          "fullName": "Session event route read boundaries starts a fresh page stream at the event head instead of replaying the whole log",
+          "status": "passed",
+          "title": "starts a fresh page stream at the event head instead of replaying the whole log",
+          "duration": 5.303333999999978,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819683046,
+      "endTime": 1791819683122.3032,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/session-event-routes.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["storage pool error boundary"],
+          "fullName": "storage pool error boundary observes socket failures while a client is checked out",
+          "status": "passed",
+          "title": "observes socket failures while a client is checked out",
+          "duration": 4.636915999999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["storage pool error boundary"],
+          "fullName": "storage pool error boundary continues to observe the pool idle-client error surface",
+          "status": "passed",
+          "title": "continues to observe the pool idle-client error surface",
+          "duration": 0.15716700000000117,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791819683181,
+      "endTime": 1791819683185.637,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/storage-pool-error-boundary.test.ts"
+    }
+  ]
+}

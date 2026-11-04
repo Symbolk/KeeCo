@@ -32,6 +32,14 @@ export interface ApplicationIdentity {
 
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
+  whiteboard: {
+    get name() {
+      return interfaceCopy('白板');
+    },
+    description: '',
+    icon: LayoutGrid,
+    href: '/whiteboards'
+  },
   desktop: {
     get name() {
       return interfaceCopy('桌面');
@@ -110,7 +118,7 @@ export const applicationCatalog = {
       return interfaceCopy('发现智能体、模型、插件、技能与工作流');
     },
     icon: Store,
-    href: '/market/plugins'
+    href: '/market'
   },
   session: {
     get name() {

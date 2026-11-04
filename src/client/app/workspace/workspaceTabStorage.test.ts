@@ -26,12 +26,27 @@ const code: SessionTab = {
 };
 it('drops the retired interaction overview while preserving browser and live resource tabs', () => {
   const browser = { key: 'browser', kind: 'browser', title: '浏览器' };
-  const live = { key: 'interaction:page', kind: 'interaction-resource', title: '浏览器', resourceId: 'page', resourceKind: 'browser' };
-  localStorage.setItem(workspaceLayoutKey('retired-overview'), JSON.stringify({
-    version: 1,
-    tabs: [{ key: 'interaction', kind: 'interaction', title: '运行中的页面与桌面' }, browser, live],
-    active: 'interaction', lastActive: 'interaction', full: false
-  }));
+  const live = {
+    key: 'interaction:page',
+    kind: 'interaction-resource',
+    title: '浏览器',
+    resourceId: 'page',
+    resourceKind: 'browser'
+  };
+  localStorage.setItem(
+    workspaceLayoutKey('retired-overview'),
+    JSON.stringify({
+      version: 1,
+      tabs: [
+        { key: 'interaction', kind: 'interaction', title: '运行中的页面与桌面' },
+        browser,
+        live
+      ],
+      active: 'interaction',
+      lastActive: 'interaction',
+      full: false
+    })
+  );
   const restored = readWorkspaceLayout('retired-overview');
   expect(restored?.tabs).toEqual([browser, live]);
   expect(restored?.active).toBe('browser');
@@ -199,7 +214,14 @@ it('replaces the launch chooser with a resource tab, persists only its descripto
 });
 
 it('keeps meeting tabs alongside documents across closing, reopening and session restoration', () => {
-  const meeting: SessionTab = { key: 'meeting', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1, title: '会议记录' };
+  const meeting: SessionTab = {
+    key: 'meeting',
+    kind: 'plugin',
+    pluginKey: 'keeco.meeting',
+    view: 'record',
+    version: 1,
+    title: '会议记录'
+  };
   const first = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
   act(() => {
     first.result.current.open(doc);
@@ -218,36 +240,72 @@ it('keeps meeting tabs alongside documents across closing, reopening and session
 });
 
 it('migrates legacy meeting descriptors without changing selection, order or the tab key', () => {
-  localStorage.setItem(workspaceLayoutKey('legacy-meeting'), JSON.stringify({
-    version: 1, tabs: [doc, { key: 'meeting', kind: 'meeting', title: 'Meeting record' }],
-    active: 'meeting', full: true, ratio: 0.4
-  }));
+  localStorage.setItem(
+    workspaceLayoutKey('legacy-meeting'),
+    JSON.stringify({
+      version: 1,
+      tabs: [doc, { key: 'meeting', kind: 'meeting', title: 'Meeting record' }],
+      active: 'meeting',
+      full: true,
+      ratio: 0.4
+    })
+  );
   const restored = readWorkspaceLayout('legacy-meeting')!;
-  expect(restored.tabs).toEqual([doc, {
-    key: 'meeting', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1, title: '会议记录'
-  }]);
+  expect(restored.tabs).toEqual([
+    doc,
+    {
+      key: 'meeting',
+      kind: 'plugin',
+      pluginKey: 'keeco.meeting',
+      view: 'record',
+      version: 1,
+      title: '会议记录'
+    }
+  ]);
   expect(restored).toMatchObject({ active: 'meeting', full: true, ratio: 0.4 });
   writeWorkspaceLayout('legacy-meeting', restored);
   expect(readWorkspaceLayout('legacy-meeting')).toEqual(restored);
 });
 
 it('preserves an unavailable plugin tab for later recovery without persisting execution data', () => {
-  const tab = { key: 'future', kind: 'plugin', pluginKey: 'keeco.future', view: 'main', version: 1, title: '资料' };
-  localStorage.setItem(workspaceLayoutKey('unavailable-plugin'), JSON.stringify({
-    version: 1, tabs: [doc, { ...tab, moduleUrl: 'https://invalid.example', accessToken: 'secret' }],
-    active: 'future', full: false
-  }));
+  const tab = {
+    key: 'future',
+    kind: 'plugin',
+    pluginKey: 'keeco.future',
+    view: 'main',
+    version: 1,
+    title: '资料'
+  };
+  localStorage.setItem(
+    workspaceLayoutKey('unavailable-plugin'),
+    JSON.stringify({
+      version: 1,
+      tabs: [doc, { ...tab, moduleUrl: 'https://invalid.example', accessToken: 'secret' }],
+      active: 'future',
+      full: false
+    })
+  );
   const restored = readWorkspaceLayout('unavailable-plugin')!;
   expect(restored.tabs).toEqual([doc, tab]);
   expect(restored.active).toBe('future');
   writeWorkspaceLayout('unavailable-plugin', restored);
-  expect(localStorage.getItem(workspaceLayoutKey('unavailable-plugin'))).not.toMatch(/moduleUrl|accessToken|secret/);
+  expect(localStorage.getItem(workspaceLayoutKey('unavailable-plugin'))).not.toMatch(
+    /moduleUrl|accessToken|secret/
+  );
 });
 
 it('restores a whiteboard resource descriptor alongside the shared document tabs', () => {
-  const whiteboard: SessionTab = { key: 'whiteboard:0199a8ee-1111-7000-8000-000000000002', kind: 'whiteboard', boardId: '0199a8ee-1111-7000-8000-000000000002', title: '想法白板' };
+  const whiteboard: SessionTab = {
+    key: 'whiteboard:0199a8ee-1111-7000-8000-000000000002',
+    kind: 'whiteboard',
+    boardId: '0199a8ee-1111-7000-8000-000000000002',
+    title: '想法白板'
+  };
   const first = renderHook(() => useWorkspaceTabs('account:session:whiteboard', true));
-  act(() => { first.result.current.open(doc); first.result.current.open(whiteboard); });
+  act(() => {
+    first.result.current.open(doc);
+    first.result.current.open(whiteboard);
+  });
   first.unmount();
   const restored = renderHook(() => useWorkspaceTabs('account:session:whiteboard', true));
   expect(restored.result.current.tabs).toEqual([doc, whiteboard]);
@@ -255,7 +313,17 @@ it('restores a whiteboard resource descriptor alongside the shared document tabs
 });
 
 it('restores reference identity while leaving its authorization and pinned revision to the server', () => {
-  const reference: SessionTab = { key: 'project-reference:p:r', kind: 'project-reference', projectId: 'p', materialId: 'r', title: '需求.md' };
-  writeWorkspaceLayout('account:project:p', { tabs: [reference], active: reference.key, full: false });
+  const reference: SessionTab = {
+    key: 'project-reference:p:r',
+    kind: 'project-reference',
+    projectId: 'p',
+    materialId: 'r',
+    title: '需求.md'
+  };
+  writeWorkspaceLayout('account:project:p', {
+    tabs: [reference],
+    active: reference.key,
+    full: false
+  });
   expect(readWorkspaceLayout('account:project:p')?.tabs).toEqual([reference]);
 });

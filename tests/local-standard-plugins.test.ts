@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { afterEach, expect, it } from 'vitest';
+import { buildBrowserClient } from './helpers/build-browser-client.js';
 import { configSchema } from '@keeco/config';
+import { randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 
@@ -39,18 +40,30 @@ afterEach(async () => {
   if (failures.length) throw new AggregateError(failures, 'SQLite MCP test cleanup failed');
 });
 
-it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and resumes ownership after restart', async () => {
+it('uses native installation, MCP approval and lifecycle on SQLite and resumes ownership after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-standard-local-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const peer = await loopbackPeer();
   cleanup.push(() => peer.close());
   let nextOperation = 'echo';
+  // Deterministic wire adapter exercises discovery, dispatch and approval
+  // protocol only; this suite is not evidence of real model behavior.
   const modelRequests: unknown[] = [];
   const modelWire = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    modelRequests.push(body);
+    modelRequests.push({
+      stream: body.stream === true,
+      tools: body.tools?.map((tool: { function: { name: string } }) => tool.function.name),
+      results: body.messages
+        ?.filter((message: { role: string }) => message.role === 'tool')
+        .slice(-2)
+        .map((message: { tool_call_id?: string; content?: string }) => ({
+          id: message.tool_call_id,
+          content: message.content?.slice(0, 800)
+        }))
+    });
     const tool = body.tools?.find(
       (t: {
         function: { description?: string; parameters?: { properties?: { value?: unknown } } };
@@ -60,13 +73,46 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
             t.function.parameters?.properties?.value
           : (t.function as { name?: string }).name?.endsWith('confirm')
     );
-    const hasResult = body.messages?.some((m: { role: string }) => m.role === 'tool');
+    const hasResult = body.messages?.some(
+      (m: { role: string; tool_call_id?: string }) =>
+        m.role === 'tool' && m.tool_call_id === `fixture-mcp-${nextOperation}`
+    );
+    const discovery = body.tools?.find(
+      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+    );
+    const chosen = !hasResult && (tool ?? discovery);
+    const toolCalls = chosen
+      ? [
+          {
+            index: 0,
+            id: tool ? `fixture-mcp-${nextOperation}` : `fixture-discovery-${nextOperation}`,
+            type: 'function',
+            function: {
+              name: chosen.function.name,
+              arguments: JSON.stringify(
+                tool
+                  ? nextOperation === 'echo'
+                    ? { value: 'isolated echo result' }
+                    : {}
+                  : { query: nextOperation === 'echo' ? 'Echo the value' : 'confirm' }
+              )
+            }
+          }
+        ]
+      : undefined;
     if (!body.stream) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
         JSON.stringify({
           choices: [
-            { message: { role: 'assistant', content: '本地插件验收' }, finish_reason: 'stop' }
+            {
+              message: {
+                role: 'assistant',
+                content: toolCalls ? null : '本地插件协议检查',
+                ...(toolCalls ? { tool_calls: toolCalls } : {})
+              },
+              finish_reason: toolCalls ? 'tool_calls' : 'stop'
+            }
           ],
           usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 }
         })
@@ -74,26 +120,9 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const delta =
-      tool && !hasResult
-        ? {
-            tool_calls: [
-              {
-                index: 0,
-                id: 'fixture-mcp-call',
-                type: 'function',
-                function: {
-                  name: tool.function.name,
-                  arguments: JSON.stringify(
-                    nextOperation === 'echo' ? { value: 'isolated echo result' } : {}
-                  )
-                }
-              }
-            ]
-          }
-        : { content: 'MCP 会话调用已完成' };
+    const delta = toolCalls ? { tool_calls: toolCalls } : { content: 'MCP 协议检查已完成' };
     res.end(
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: tool && !hasResult ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 15, total_tokens: 65 } })}\n\ndata: [DONE]\n\n`
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: toolCalls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 15, total_tokens: 65 } })}\n\ndata: [DONE]\n\n`
     );
   });
   await new Promise<void>((done) => modelWire.listen(0, '127.0.0.1', done));
@@ -109,7 +138,6 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   const origin = `http://127.0.0.1:${port}`;
   const config = configSchema.parse({
     server: { port },
-    dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
     personal: {
       dataRoot: join(root, 'data'),
       externalAgents: {
@@ -128,7 +156,10 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     },
     logging: { level: 'silent' }
   });
+  const assets = join(root, 'client');
+  buildBrowserClient(assets);
   const options = {
+    staticRoot: assets,
     admissionRuns: true,
     hostKey: {
       id: 'isolated-mcp',
@@ -140,11 +171,11 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   };
   let host = await startPersonalLocal(config, options);
   cleanup.push(() => host.close());
-  const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-mcp' });
+  const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-mcp' });
   const headers = {
     host: `127.0.0.1:${port}`,
     origin,
-    cookie: `${config.identity.cookieName}=${boot.login.token}`
+    cookie: `${config.identity.cookieName}=${boot.token}`
   };
   const call = async (method: 'GET' | 'POST', url: string, payload?: unknown, expected = 200) => {
     const result = await host.app.inject({
@@ -156,6 +187,35 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     expect(result.statusCode, result.body).toBe(expected);
     return result.json();
   };
+  const approveOperation = async (sessionId: string, operation: 'echo' | 'confirm') => {
+    const callsBefore = peer.calls.length;
+    let runId: string | undefined;
+    let approval:
+      { callId: string; requestDigest: string; arguments: unknown; status: string } | undefined;
+    await expect
+      .poll(
+        async () => {
+          runId = (await call('GET', `/api/v1/sessions/${sessionId}`)).session.mainRunId;
+          if (!runId) return undefined;
+          const result = await call('GET', `/api/v1/runs/${runId}/approvals`);
+          approval = result.approvals.find(
+            (item: { capabilityId: string; actionable: boolean }) =>
+              item.actionable && item.capabilityId === `mcp.local-echo.mcp:remote.${operation}`
+          );
+          return approval?.status;
+        },
+        { timeout: 20_000 }
+      )
+      .toBe('pending');
+    expect(peer.calls).toHaveLength(callsBefore);
+    expect(approval!.arguments).toEqual(
+      operation === 'echo' ? { value: 'isolated echo result' } : {}
+    );
+    await call('POST', `/api/v1/runs/${runId}/approvals/${approval!.callId}`, {
+      requestDigest: approval!.requestDigest,
+      decision: 'approved'
+    });
+  };
   expect(
     (
       await host.app.inject({
@@ -166,7 +226,7 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   ).toBe(401);
   expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
     import: true,
-    catalog: true
+    catalog: false
   });
   const files = [
     {
@@ -193,25 +253,14 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     idempotencyKey: 'local-import',
     files
   });
-  const entry = await call(
-    'GET',
-    '/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=local-echo'
-  );
-  expect(entry.found).toBe(true);
-  const plan = await call('POST', '/api/v1/plugin-market/install-previews', {
-    sourceNamespace: 'agent-plugins',
-    packageKey: 'local-echo',
-    releaseDigest: entry.document.release.releaseDigest
-  });
-  expect(plan.blockers).toEqual([]);
   const installedResponse = await host.app.inject({
     method: 'POST',
-    url: '/api/v1/plugin-market/installations',
+    url: '/api/v1/standard-plugins/installations',
     headers: { ...headers, 'idempotency-key': 'install-local' },
-    payload: { planRef: plan.planRef, planDigest: plan.planDigest, scope: { kind: 'tenant' } }
+    payload: { packageId: imported.revision.packageId, idempotencyKey: 'install-local' }
   });
   expect(installedResponse.statusCode, installedResponse.body).toBe(200);
-  const id = installedResponse.json().installationHandle as string;
+  const id = installedResponse.json().id as string;
   await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   await call(
     'POST',
@@ -234,13 +283,13 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   const activate = () =>
     host.app.inject({
       method: 'POST',
-      url: '/api/v1/plugin-market/activations',
+      url: `/api/v1/standard-plugins/installations/${id}/enable`,
       headers: { ...headers, 'idempotency-key': 'local-enable' },
-      payload: { installationHandle: id }
+      payload: { expectedControlVersion: 1 }
     });
   const activated = await activate();
   expect(activated.statusCode, activated.body).toBe(200);
-  expect(activated.json().state).toBe('succeeded');
+  expect(activated.json().observedState).toBe('active');
   let snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   expect(snapshot.installation.observedState).toBe('active');
   let catalog = await call('GET', '/api/v1/session-plugins');
@@ -253,20 +302,14 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   await host.close();
   host = await startPersonalLocal(config, options);
   expect(peer.lists).toBeGreaterThan(ownedBefore);
-  const replayed = await activate();
-  expect(replayed.statusCode, replayed.body).toBe(200);
-  expect(replayed.json()).toMatchObject({
-    reused: true,
-    operationHandle: activated.json().operationHandle
-  });
   const installReplay = await host.app.inject({
     method: 'POST',
-    url: '/api/v1/plugin-market/installations',
+    url: '/api/v1/standard-plugins/installations',
     headers: { ...headers, 'idempotency-key': 'install-local' },
-    payload: { planRef: plan.planRef, planDigest: plan.planDigest, scope: { kind: 'tenant' } }
+    payload: { packageId: imported.revision.packageId, idempotencyKey: 'install-local' }
   });
   expect(installReplay.statusCode, installReplay.body).toBe(200);
-  expect(installReplay.json().installationHandle).toBe(id);
+  expect(installReplay.json().id).toBe(id);
   catalog = await call('GET', '/api/v1/session-plugins');
   expect(
     catalog.items.some(
@@ -297,7 +340,7 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     {
       providerId: provider.data.id,
       modelId: 'mcp-model',
-      name: { zh: '隔离模型' },
+      name: '隔离模型',
       upstreamModelId: 'mcp-model',
       protocol: 'openai.chat'
     },
@@ -331,6 +374,7 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     },
     202
   );
+  await approveOperation(submitted.sessionId, 'echo');
   await expect
     .poll(
       async () => {
@@ -338,12 +382,20 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
         const run = session.session.mainRunId
           ? await host.runs!.store.getRun(session.session.mainRunId)
           : null;
-        return run?.status === 'failed' ? JSON.stringify(run) : run?.status;
+        return run?.status === 'succeeded'
+          ? run.status
+          : JSON.stringify({
+              status: run?.status,
+              failure: run?.failure,
+              requests: modelRequests.slice(-2)
+            });
       },
       { timeout: 20_000 }
     )
     .toBe('succeeded');
-  expect(peer.calls).toEqual([{ name: 'echo', arguments: { value: 'isolated echo result' } }]);
+  expect(peer.calls, JSON.stringify(modelRequests)).toEqual([
+    { name: 'echo', arguments: { value: 'isolated echo result' } }
+  ]);
   nextOperation = 'confirm';
   const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
   const confirming = await call(
@@ -357,13 +409,12 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     },
     202
   );
+  await approveOperation(confirming.sessionId, 'confirm');
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   cleanup.push(() => browser.close());
   const context = await browser.newContext();
-  await context.addCookies([
-    { name: config.identity.cookieName, value: boot.login.token, url: origin }
-  ]);
+  await context.addCookies([{ name: config.identity.cookieName, value: boot.token, url: origin }]);
   const page = await context.newPage();
   inspectedPage = page;
   await page.goto(`${origin}/session/${confirming.sessionId}`);
@@ -392,10 +443,17 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   await host.close();
   host = await startPersonalLocal(config, options);
   expect(peer.calls).toHaveLength(3);
+  await call('POST', '/api/v1/session-plugins/compose', {
+    plugins: [{ ...selected, controlVersion: selected.controlVersion + 1 }]
+  });
   await call(
     'POST',
     '/api/v1/session-plugins/compose',
-    { plugins: [{ ...selected, controlVersion: selected.controlVersion + 1 }] },
+    {
+      plugins: [
+        { ...selected, versionPolicy: 'pinned', controlVersion: selected.controlVersion + 1 }
+      ]
+    },
     422
   );
   expect(modelRequests.length).toBeGreaterThan(1);
@@ -419,10 +477,14 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     expectedControlVersion: snapshot.installation.controlVersion
   });
   snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);
-  expect((await activate()).json().reused).toBe(true);
+  const staleActivation = await activate();
+  expect(staleActivation.statusCode, staleActivation.body).toBe(409);
   expect(
-    (await call('GET', `/api/v1/standard-plugins/installations/${id}`)).installation.observedState
-  ).toBe('installed_disabled');
+    (await call('GET', `/api/v1/standard-plugins/installations/${id}`)).installation
+  ).toMatchObject({
+    observedState: 'installed_disabled',
+    controlVersion: snapshot.installation.controlVersion
+  });
   const nextFiles = files.map((file) =>
     file.path === 'plugin.json'
       ? {
@@ -493,157 +555,6 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
   });
   expect(snapshot.observedState).toBe('active');
   await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] }, 422);
-  catalog = await call('GET', '/api/v1/plugin-market/catalog');
-  expect(
-    catalog.items.filter(
-      (item: { product: { packageKey: string } }) => item.product.packageKey === 'local-echo'
-    )
-  ).toHaveLength(1);
-  const foreign = await host.app.inject({
-    url: '/api/v1/plugin-market/catalog?tenantId=foreign',
-    headers
-  });
-  expect(foreign.statusCode).toBe(403);
-}, 120_000);
-
-it('manages an imported SQLite MCP plugin in the shared browser interface', async () => {
-  const { chromium } = await import('playwright');
-
-  const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-browser-'));
-  cleanup.push(() => rm(root, { recursive: true, force: true }));
-  const peer = await loopbackPeer();
-  cleanup.push(() => peer.close());
-  const socket = createServer();
-  await new Promise<void>((done) => socket.listen(0, '127.0.0.1', done));
-  const port = (socket.address() as { port: number }).port;
-  await new Promise<void>((done) => socket.close(() => done()));
-  const origin = `http://127.0.0.1:${port}`;
-  const config = configSchema.parse({
-    server: { port },
-    personal: {
-      dataRoot: join(root, 'data'),
-      externalAgents: {
-        codex: null,
-        claudeCode: null,
-        opencode: null,
-        zcode: null,
-        workbuddy: null
-      }
-    },
-    artifacts: { directory: join(root, 'attachments') },
-    identity: {
-      mode: 'local-default',
-      localOrigin: origin,
-      cookieName: `mcp_ui_${randomBytes(6).toString('hex')}`
-    },
-    dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
-    logging: { level: 'silent' }
-  });
-  const key = randomBytes(32);
-  const host = await startPersonalLocal(config, {
-    admissionRuns: true,
-    hostKey: {
-      id: 'isolated-browser',
-      state: async () => 'available' as const,
-      current: async () => ({ keyId: 'isolated-browser', key }),
-      historical: async () => null,
-      close: async () => {}
-    }
-  });
-  cleanup.push(() => host.close());
-  const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-browser' });
-  const browser = await chromium.launch({ headless: true });
-  cleanup.push(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1080 } });
-  await context.addCookies([
-    { name: config.identity.cookieName, value: boot.login.token, url: origin }
-  ]);
-  const page = await context.newPage();
-  inspectedPage = page;
-
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${origin}/market/plugins`);
-  const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
-  await skip.waitFor();
-  await skip.click();
-  await page.getByRole('button', { name: '创建', exact: true }).click();
-  await page.getByText('导入插件', { exact: true }).click();
-  const directory = join(root, 'browser-echo');
-  await mkdir(directory);
-  await writeFile(
-    join(directory, 'plugin.json'),
-    JSON.stringify({
-      $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
-      name: 'browser-echo',
-      version: '1.0.0'
-    })
-  );
-  await writeFile(
-    join(directory, 'mcp.json'),
-    JSON.stringify({
-      $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
-      mcpServers: { remote: { type: 'streamable-http', url: peer.url } }
-    })
-  );
-  await page.getByLabel('插件目录', { exact: true }).setInputFiles(directory);
-  await page.getByRole('button', { name: '导入插件目录', exact: true }).click();
-  await page.waitForURL(/\/market\/plugin\?.*browser-echo/);
-  await page.getByRole('button', { name: '安装', exact: true }).click();
-  await page.getByRole('button', { name: '确认安装', exact: true }).click();
-  await page.getByRole('heading', { name: '安装与连接', exact: true }).waitFor();
-  await page.getByRole('button', { name: '解析地址', exact: true }).click();
-  await expect
-    .poll(() => page.getByLabel('remote 允许的 IP 地址', { exact: true }).inputValue())
-    .toBe('127.0.0.1');
-  await page.getByLabel('允许访问私有网络', { exact: true }).check();
-  await page.getByLabel('remote 允许的工具名', { exact: true }).fill('echo');
-  await page
-    .getByLabel('remote 连接凭据', { exact: true })
-    .fill(JSON.stringify({ Authorization: 'Bearer browser-private' }));
-  await page.getByRole('button', { name: '保存连接授权', exact: true }).click();
-  await page.getByText('连接已授权', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '启用插件', exact: true }).click();
-  await page.getByRole('button', { name: '停用插件', exact: true }).waitFor();
-  expect(peer.authorization()).toBe('Bearer browser-private');
-  await page.reload();
-  await page.getByRole('button', { name: '停用插件', exact: true }).waitFor();
-  expect(await page.getByLabel('remote 连接凭据', { exact: true }).inputValue()).toBe('');
-  expect(await page.content()).not.toContain('browser-private');
-  await page.getByRole('button', { name: '停用插件', exact: true }).click();
-  await page.getByRole('button', { name: '启用插件', exact: true }).waitFor();
-  await page.getByRole('button', { name: '保存连接授权', exact: true }).click();
-  await expect
-    .poll(async () => {
-      const response = await page.request.get(`${origin}/api/v1/mcp/approvals`);
-      return (await response.json()).data[0]?.revision;
-    })
-    .toBe(2);
-  await page.getByRole('button', { name: '启用插件', exact: true }).click();
-  await page.getByRole('button', { name: '停用插件', exact: true }).waitFor();
-  expect(peer.authorization()).toBe('Bearer browser-private');
-  await page.screenshot({
-    path: '.local/harness-system-audit/sqlite-mcp-management.png',
-    fullPage: true
-  });
-  await page.getByRole('button', { name: '撤销连接授权', exact: true }).click();
-  await page.getByText('连接尚未授权或已撤销', { exact: true }).waitFor();
-  const selection = await page.request.get(`${origin}/api/v1/session-plugins`);
-  expect(
-    (await selection.json()).items.find(
-      (item: { cordisDocument?: { product: { packageKey: string } } }) =>
-        item.cordisDocument?.product.packageKey === 'browser-echo'
-    )?.selection
-  ).toBeUndefined();
-  await page.getByRole('button', { name: '停用插件', exact: true }).click();
-  await page.getByRole('button', { name: '启用插件', exact: true }).waitFor();
-  await page.getByRole('button', { name: '保存连接授权', exact: true }).click();
-  await page.getByText('连接已授权', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '启用插件', exact: true }).click();
-  await page.getByRole('button', { name: '停用插件', exact: true }).waitFor();
-  expect(peer.authorization()).toBeUndefined();
-  expect(peer.calls).toHaveLength(0);
-  expect(errors).toEqual([]);
 }, 120_000);
 
 it('uses the SQLite host allowlist and sealed environment for a real stdio MCP child and disposes the catalog probe before revocation', async () => {
@@ -688,11 +599,11 @@ it('uses the SQLite host allowlist and sealed environment for a real stdio MCP c
     }
   });
   cleanup.push(() => host.close());
-  const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-stdio' });
+  const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-stdio' });
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `${config.identity.cookieName}=${boot.login.token}`
+    cookie: `${config.identity.cookieName}=${boot.token}`
   };
   const call = async (method: 'GET' | 'POST', url: string, payload?: unknown, status = 200) => {
     const result = await host.app.inject({

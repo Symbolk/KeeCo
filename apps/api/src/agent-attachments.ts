@@ -3,7 +3,8 @@ import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import {
   DocumentError,
-  MAX_DOCUMENT_BYTES,
+  documentByteBudget,
+  assertDocumentResources,
   validId,
   type DocumentActor,
   type DocumentAttachment,
@@ -20,11 +21,31 @@ import {
 
 export interface AgentAttachmentRouteOptions {
   attachments: DocumentAttachments | null;
+  publication?: (
+    request: FastifyRequest,
+    actor: DocumentActor,
+    attachment: DocumentAttachment,
+    publish: () => Promise<DocumentAttachment>,
+    consume: (published: DocumentAttachment) => Promise<unknown>
+  ) => Promise<unknown>;
+  admission?: <T>(
+    request: FastifyRequest,
+    actor: DocumentActor,
+    capability: string,
+    args: Record<string, unknown>,
+    action: () => Promise<T>
+  ) => Promise<T>;
   resolveActor?: (request: FastifyRequest) => DocumentActor | null;
   extractAttachmentText?: (
     actor: DocumentActor,
     id: string
   ) => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
+  documentAccess?: <T>(
+    request: FastifyRequest,
+    actor: DocumentActor,
+    attachmentId: string,
+    work: () => Promise<T>
+  ) => Promise<T>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -132,7 +153,44 @@ export function registerAgentAttachmentRoutes(
 ): void {
   const { attachments } = options;
   const resolveActor = options.resolveActor ?? actorOf;
-  const viewOf = async (actor: DocumentActor, attachment: DocumentAttachment) => {
+  const authorized = (capability: string, handler: RouteHandlerMethod): RouteHandlerMethod =>
+    async function (request, reply) {
+      const actor = resolveActor(request);
+      if (!options.admission || !actor) return handler.call(this, request, reply);
+      try {
+        return await options.admission(
+          request,
+          actor,
+          capability,
+          {
+            ...((request.query ?? {}) as Record<string, unknown>),
+            ...(capability === 'files.manage' ? { requiresRead: true } : {})
+          },
+          async () => handler.call(this, request, reply)
+        );
+      } catch (error) {
+        if (error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error)
+          return fail(
+            reply,
+            request,
+            Number(error.statusCode),
+            'file_access_failed',
+            String(error.applicationPublicMessage)
+          );
+        throw error;
+      }
+    };
+  const extract = (request: FastifyRequest, actor: DocumentActor, attachmentId: string) => {
+    const work = () => options.extractAttachmentText!(actor, attachmentId);
+    return options.documentAccess
+      ? options.documentAccess(request, actor, attachmentId, work)
+      : work();
+  };
+  const viewOf = async (
+    request: FastifyRequest,
+    actor: DocumentActor,
+    attachment: DocumentAttachment
+  ) => {
     if (
       isTextual(attachment.mediaType) ||
       /^(image|audio|video)\//.test(attachment.mediaType) ||
@@ -140,8 +198,9 @@ export function registerAgentAttachmentRoutes(
     )
       return agentAttachmentView(attachment);
     try {
-      return agentAttachmentView(attachment, await options.extractAttachmentText(actor, attachment.id));
-    } catch {
+      return agentAttachmentView(attachment, await extract(request, actor, attachment.id));
+    } catch (error) {
+      if (error instanceof Error && 'applicationPublicMessage' in error) throw error;
       return agentAttachmentView(attachment, { error: '附件解析失败或格式不受支持。' });
     }
   };
@@ -192,27 +251,37 @@ export function registerAgentAttachmentRoutes(
     if (!(file instanceof File)) {
       return fail(reply, request, 400, 'invalid_request', 'A file field is required.');
     }
-    if (file.size === 0 || file.size > MAX_DOCUMENT_BYTES) {
+    if (file.size === 0) {
+      return fail(reply, request, 400, 'invalid_request', '文件内容为空。');
+    }
+    try {
+      assertDocumentResources(file.size, '附件上传');
+    } catch (error) {
       return fail(
         reply,
         request,
-        400,
-        'invalid_request',
-        'The file is empty or exceeds the attachment size limit.'
+        413,
+        'resource_limit',
+        error instanceof Error ? error.message : '附件上传资源不足。'
       );
     }
     const content = Buffer.from(await file.arrayBuffer());
     const id = newEntityId();
-    const published = await attachments.publish(actor, {
+    const attachment = {
       id,
       name: file.name,
       mediaType: file.type || 'application/octet-stream',
       content
-    });
-    // publish() persists the bytes and returns the record WITHOUT the content
-    // (like the Document port's other writers) — the response view digests
-    // the uploaded buffer, not the empty echo.
-    return reply.code(201).send(await viewOf(actor, { ...published, content }));
+    };
+    const publish = () => attachments.publish(actor, attachment);
+    // Consume the response under the same guarded publication, including uploaded bytes.
+    const consume = async (published: DocumentAttachment) => {
+      reply.code(201);
+      return viewOf(request, actor, { ...published, content });
+    };
+    return options.publication
+      ? options.publication(request, actor, attachment, publish, consume)
+      : consume(await publish());
   };
 
   const detail: RouteHandlerMethod = async (request, reply) => {
@@ -235,7 +304,8 @@ export function registerAgentAttachmentRoutes(
       }
       return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
     }
-    return reply.header('cache-control', 'no-store').send(await viewOf(actor, attachment));
+    reply.header('cache-control', 'no-store');
+    return viewOf(request, actor, attachment);
   };
 
   const textContent: RouteHandlerMethod = async (request, reply) => {
@@ -253,8 +323,9 @@ export function registerAgentAttachmentRoutes(
     let parsed: import('@keeco/plugins/builtin/office').AttachmentTextExtraction | undefined;
     if (!isTextual(attachment.mediaType) && options.extractAttachmentText) {
       try {
-        parsed = await options.extractAttachmentText(actor, attachment.id);
-      } catch {
+        parsed = await extract(request, actor, attachment.id);
+      } catch (error) {
+        if (error instanceof Error && 'applicationPublicMessage' in error) throw error;
         return fail(
           reply,
           request,
@@ -303,7 +374,8 @@ export function registerAgentAttachmentRoutes(
         '附件解析版本已更新，请重新读取。'
       );
     }
-    return reply.header('cache-control', 'no-store').send(window);
+    reply.header('cache-control', 'no-store');
+    return window;
   };
 
   const retryParse: RouteHandlerMethod = async (request, reply) => {
@@ -319,7 +391,7 @@ export function registerAgentAttachmentRoutes(
     }
     // Retry is idempotent for text types (extraction is deterministic);
     // binary formats honestly stay pending until P14 adapters land.
-    return reply.send(await viewOf(actor, attachment));
+    return viewOf(request, actor, attachment);
   };
 
   const download: RouteHandlerMethod = async (request, reply) => {
@@ -342,12 +414,13 @@ export function registerAgentAttachmentRoutes(
     }
     try {
       const file = await attachments.read(actor, attachmentId);
-      return reply
+      reply
         .header('cache-control', 'no-store')
         .header('content-type', file.mediaType)
-        .header('content-length', String(file.content.length))
-        .send(file.content);
+        .header('content-length', String(file.content.length));
+      return file.content;
     } catch (error) {
+      if (error instanceof Error && 'applicationPublicMessage' in error) throw error;
       if (error instanceof DocumentError) {
         return fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
       }
@@ -355,15 +428,15 @@ export function registerAgentAttachmentRoutes(
     }
   };
 
-  const uploadOptions = { bodyLimit: MAX_DOCUMENT_BYTES + 65536 };
-  app.post('/api/v1/agent-attachments', uploadOptions, upload);
-  app.post('/api/self/v1/agent-attachments', uploadOptions, upload);
-  app.get('/api/v1/agent-attachments/detail', detail);
-  app.get('/api/self/v1/agent-attachments/detail', detail);
-  app.get('/api/v1/agent-attachments/text', textContent);
-  app.get('/api/self/v1/agent-attachments/text', textContent);
-  app.post('/api/v1/agent-attachments/parse/retry', retryParse);
-  app.post('/api/self/v1/agent-attachments/parse/retry', retryParse);
-  app.get('/api/v1/agent-attachments/download', download);
-  app.get('/api/self/v1/agent-attachments/download', download);
+  const uploadOptions = { bodyLimit: documentByteBudget() + 65536 };
+  app.post('/api/v1/agent-attachments', uploadOptions, authorized('files.import', upload));
+  app.post('/api/self/v1/agent-attachments', uploadOptions, authorized('files.import', upload));
+  app.get('/api/v1/agent-attachments/detail', authorized('files.read', detail));
+  app.get('/api/self/v1/agent-attachments/detail', authorized('files.read', detail));
+  app.get('/api/v1/agent-attachments/text', authorized('files.read', textContent));
+  app.get('/api/self/v1/agent-attachments/text', authorized('files.read', textContent));
+  app.post('/api/v1/agent-attachments/parse/retry', authorized('files.manage', retryParse));
+  app.post('/api/self/v1/agent-attachments/parse/retry', authorized('files.manage', retryParse));
+  app.get('/api/v1/agent-attachments/download', authorized('files.read', download));
+  app.get('/api/self/v1/agent-attachments/download', authorized('files.read', download));
 }

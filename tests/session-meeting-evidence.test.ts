@@ -138,9 +138,56 @@ it('meeting task tools bind the current run and recheck authority while waiting'
     { accountId: 'owner', tenantId: 'tenant', userId: 'member' },
     'session',
     input,
-    { runId: 'run', callId: 'update-call', modelId: 'bound-model' }
+    expect.objectContaining({
+      runId: 'run',
+      callId: 'update-call',
+      modelId: 'bound-model',
+      revalidate: expect.any(Function)
+    })
   );
   permissions.assertCall.mockRejectedValueOnce(new Error('denied'));
   await expect(tools.update(run, input, signal, 'denied-call')).rejects.toThrow('denied');
   expect(update).toHaveBeenCalledTimes(1);
+});
+
+it('carries current native update revalidation to the original domain commit boundary', async () => {
+  let revoked = false;
+  const permissions = {
+    assertCall: async () => {
+      if (revoked) throw new Error('revoked-at-commit');
+    },
+    identity: async () => ({ accountId: 'original-owner' })
+  } as unknown as CapabilityPermissions;
+  const run = {
+    id: 'original-run',
+    input: {
+      principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'member' } },
+      sessionContext: { sessionId: 'session' }
+    }
+  } as RunRecord;
+  let committed = false;
+  const tools = createSessionMeetingTaskTools(permissions, () => ({
+    next: async () => {
+      throw new Error('unexpected-next');
+    },
+    update: async (_actor, _session, _input, execution) => {
+      revoked = true;
+      await execution.revalidate?.();
+      committed = true;
+      return { revision: 1, through: 1, final: false };
+    }
+  }));
+  await expect(
+    tools.update(
+      run,
+      {
+        expectedRevision: 0,
+        through: 1,
+        digest: { notes: [], overview: [], decisions: [], actions: [], questions: [] }
+      },
+      new AbortController().signal,
+      'call'
+    )
+  ).rejects.toThrow('revoked-at-commit');
+  expect(committed).toBe(false);
 });

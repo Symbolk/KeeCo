@@ -147,21 +147,30 @@ try {
     '390/320 first-screen recent; includes project sessions; no duplicate read; keyboard search return; draft survives navigation and reload'
   );
   await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
-  const projectToggle = page.locator('button[aria-controls="session-project-list"]:visible').first();
+  const projectToggle = page
+    .locator('button[aria-controls="session-project-list"]:visible')
+    .first();
   await projectToggle.waitFor();
-  if (await projectToggle.getAttribute('aria-expanded') === 'true') await projectToggle.press('Enter');
+  if ((await projectToggle.getAttribute('aria-expanded')) === 'true')
+    await projectToggle.press('Enter');
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'false');
   await page.keyboard.press('Escape');
   await page.reload();
   await recent.getByRole('button', { name: '查看全部会话', exact: true }).waitFor();
   await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
   await projectToggle.waitFor();
-  assert.equal(await projectToggle.getAttribute('aria-expanded'), 'false', 'Project section collapse survives reload');
+  assert.equal(
+    await projectToggle.getAttribute('aria-expanded'),
+    'false',
+    'Project section collapse survives reload'
+  );
   await projectToggle.press('Enter');
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'true');
   await page.keyboard.press('Escape');
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
-  report.checks.push('shared project section toggles by keyboard and retains collapse after reload');
+  report.checks.push(
+    'shared project section toggles by keyboard and retains collapse after reload'
+  );
   blocked = true;
   await page.reload();
   await recent.getByText('暂时无法加载最近会话', { exact: false }).waitFor({ timeout: 45_000 });

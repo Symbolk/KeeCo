@@ -16,6 +16,7 @@ export interface MeetingSkillDefinition extends Omit<AssetLocalization, 'name' |
   description: string;
   version: string;
   instruction: string;
+  pluginKeys: readonly string[];
 }
 const english: Record<string, readonly [string, string]> = {
   'meeting-review': [
@@ -75,7 +76,8 @@ export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = defini
         ]
       }),
       version: skill.version,
-      instruction: skill.instruction
+      instruction: skill.instruction,
+      pluginKeys: ['keeco-meeting']
     };
   }
 );
@@ -121,7 +123,8 @@ export function provideMeetingSkills(
                 assetLocalization(definition).description ??
                 assetLocalization({ description: definition.description }).description ??
                 '',
-              instruction: definition.instruction
+              instruction: definition.instruction,
+              pluginKeys: definition.pluginKeys
             });
           } catch (error) {
             // An archived/revoked entry or a user-owned key remains unchanged.

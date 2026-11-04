@@ -20,21 +20,9 @@
   background: var(--app-surface);
 }
 
-.collaboration-trajectory__eyebrow {
-  color: var(--coll-accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
 .collaboration-trajectory__header h2 {
   margin: 4px 0 6px;
   font-size: 22px;
-}
-.collaboration-trajectory__header p {
-  margin: 0;
-  color: var(--coll-muted);
-  font-size: 13px;
 }
 .collaboration-trajectory__resources {
   display: flex;

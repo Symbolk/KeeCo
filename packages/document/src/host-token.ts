@@ -40,7 +40,6 @@ import {
 
 const SIGNATURE_CONTEXT = 'tlaic.host-callback.v1\x00';
 const MAX_GRANTS = 16;
-const MAX_COMMANDS = 100;
 
 /** Legacy domain.HostInvocation: protocol-neutral capability request. */
 export interface HostInvocationRequest {
@@ -338,31 +337,8 @@ export function decodeGrants(values: readonly string[]): DocumentGrant[] {
   return grants;
 }
 
-/** Historical lookup candidate only. New document IDs come from store.resolveIdentity. */
-export function officeDocumentId(actor: DocumentActor, identity: string): string {
-  return `office-${documentDigest(Buffer.from(`${actor.tenantId}\x00${actor.userId}\x00${identity}`, 'utf8')).slice(0, 40)}`;
-}
-
-/** Shared trusted allocation for Office dispatch and external Host admission. */
-export function resolveOfficeDocumentId(
-  store: DocumentStore,
-  actor: DocumentActor,
-  operation: 'create' | 'open',
-  identity: string,
-  aliases: readonly string[] = []
-): Promise<string> {
-  return store.resolveIdentity(
-    actor,
-    documentDigest(Buffer.from(JSON.stringify(['office', operation, identity]), 'utf8')),
-    officeDocumentId(actor, identity),
-    aliases.map((alias) => ({
-      aliasDigest: documentDigest(
-        Buffer.from(JSON.stringify(['office', operation, alias]), 'utf8')
-      ),
-      legacyDocumentId: officeDocumentId(actor, alias)
-    }))
-  );
-}
+export { officeDocumentId, resolveOfficeDocumentId } from './office-identity.js';
+import { officeDocumentId, resolveOfficeDocumentId } from './office-identity.js';
 
 /** Legacy Host publication key, never the artifact authority's entity ID. */
 function exportPublicationKey(documentId: string, baseDigest: string): string {
@@ -433,8 +409,7 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
   }
   if (fields['commands'] !== undefined && fields['commands'] !== null) {
     const commands = fields['commands'];
-    if (!Array.isArray(commands) || commands.length > MAX_COMMANDS)
-      throw invalid('host token: invalid or expired token');
+    if (!Array.isArray(commands)) throw invalid('host token: invalid or expired token');
     for (const command of commands) {
       if (command === null) continue; // Go: null into map = nil map
       if (!isPlainObject(command)) throw invalid('host token: invalid or expired token');

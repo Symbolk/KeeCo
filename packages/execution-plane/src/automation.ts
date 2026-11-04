@@ -430,10 +430,21 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
    */
   async cancel(run: AutomationRun): Promise<'canceling' | 'canceled' | 'missing' | 'terminal'> {
     const execution = await this.records.get(run.tenantId, run.id);
-    if (!execution || execution.id !== run.agentExecutionId || execution.ownerUserId !== run.ownerUserId) return 'missing';
+    if (
+      !execution ||
+      execution.id !== run.agentExecutionId ||
+      execution.ownerUserId !== run.ownerUserId
+    )
+      return 'missing';
     const nativeRunId = execution.nativeRunId;
     const native = await this.options.ledger.getRun(nativeRunId);
-    if (!native || native.tenantId !== run.tenantId || native.workspaceId !== execution.workspaceId || native.input.principal?.subject.kind !== 'user' || native.input.principal.subject.id !== run.ownerUserId)
+    if (
+      !native ||
+      native.tenantId !== run.tenantId ||
+      native.workspaceId !== execution.workspaceId ||
+      native.input.principal?.subject.kind !== 'user' ||
+      native.input.principal.subject.id !== run.ownerUserId
+    )
       return 'missing';
     if (native?.input.sessionContext && this.options.sessionEntry?.())
       return this.options.sessionEntry()!.cancel(native, `automation-stop:${run.id}`);

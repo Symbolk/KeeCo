@@ -65,7 +65,12 @@ export const projectColors = [
 const color = z.enum(projectColors);
 /** Presentation metadata only; values cannot contain markup, URLs or arbitrary CSS. */
 export const projectAppearanceSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('icon'), value: z.enum(projectIconNames), color }),
+  z.strictObject({
+    kind: z.literal('icon'),
+    value: z.enum(projectIconNames),
+    color,
+    filled: z.literal(true).optional()
+  }),
   z.strictObject({ kind: z.literal('emoji'), value: z.enum(projectEmojiValues), color })
 ]);
 export type ProjectAppearance = z.infer<typeof projectAppearanceSchema>;

@@ -49,3 +49,5 @@ export {
   type PersonalDataLayout,
   type PersonalDataCapacity
 } from './dataroot.js';
+
+export { FsObjectStore } from './fs-object-store.js';

@@ -327,22 +327,36 @@ it('retains content used by a live generation after its publication is removed',
 it('recovers package maintenance ownership after a process dies while holding its lock', async () => {
   const root = await workdir();
   const store = new PackageStore(root);
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+  const child = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
     import { DatabaseSync } from 'node:sqlite';
     const db = new DatabaseSync(process.argv[1]);
     db.exec('BEGIN IMMEDIATE');
     process.stdout.write('locked');
     setInterval(() => {}, 1000);
-  `, join(root, '.maintenance.sqlite')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  `,
+      join(root, '.maintenance.sqlite')
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
   try {
     await once(child.stdout!, 'data');
     let finished = false;
-    const sweep = store.sweep().then(value => { finished = true; return value; });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    const sweep = store.sweep().then((value) => {
+      finished = true;
+      return value;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(finished).toBe(false);
     const exit = once(child, 'exit');
     child.kill('SIGKILL');
     await exit;
     expect(await sweep).toMatchObject({ removed: [] });
-  } finally { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  }
 });

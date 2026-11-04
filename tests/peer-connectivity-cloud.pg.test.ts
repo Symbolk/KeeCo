@@ -65,11 +65,11 @@ it('performs remote first pairing using actual cloud registration, credentials a
         }
       );
       hosts.push(host);
-      const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: label });
+      const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: label });
       const headers = {
         host: new URL(localOrigin).host,
         origin: localOrigin,
-        cookie: `isolated_relay_${label}=${boot.login.token}`
+        cookie: `isolated_relay_${label}=${boot.token}`
       };
       const command = async <T>(action: string, payload: object = {}) => {
         const r = await host.app.inject({
@@ -116,8 +116,8 @@ it('performs remote first pairing using actual cloud registration, credentials a
         localPort,
         command,
         headers,
-        token: boot.login.token,
-        accountId: boot.login.principal.authentication.accountId,
+        token: boot.token,
+        accountId: boot.owner.ownerId,
         cookie,
         connectionId: String(rows.rows[0]!.id),
         cloudDeviceId: String(rows.rows[0]!.device_id),
@@ -197,7 +197,10 @@ it('performs remote first pairing using actual cloud registration, credentials a
             const modal = document.querySelector('.ant-modal');
             return !!modal && getComputedStyle(modal).transform === 'none';
           });
-          await page.screenshot({ path: join(directory, `network-${width}.png`), animations: 'disabled' });
+          await page.screenshot({
+            path: join(directory, `network-${width}.png`),
+            animations: 'disabled'
+          });
         }
         await dialog.getByRole('button', { name: '停止跨网络连接', exact: true }).click();
         await expect

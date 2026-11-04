@@ -76,3 +76,22 @@ export { directExternalCapability } from './execution/direct-external.js';
 export * from './remote-continuation.js';
 
 export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
+
+export type { BindRunConnectionInput, RunConnectionSelection } from './run-connection-binding.js';
+
+export type { NativeToolDispatchSnapshot } from './native-tool-dispatch.js';
+
+export type {
+  RecordConnectionRequestInput,
+  RunConnectionRequestRecord,
+  RespondConnectionRequestInput,
+  ConnectionRequestResponse
+} from './connection-request.js';
+
+export type {
+  PreparedConnectionRequestObservation,
+  NativeConnectionChoice
+} from './connection-request.js';
+
+export { nativeToolPreparationQuery } from './connection-request.js';
+export { nativeToolDispatchQuery } from './native-tool-dispatch.js';

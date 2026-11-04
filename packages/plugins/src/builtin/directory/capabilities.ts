@@ -29,3 +29,35 @@ export const directoryCapabilityDefinitions = [
 export const directoryCapabilityIds = directoryCapabilityDefinitions.map(
   (definition) => definition.id
 );
+
+/** Personal content and enterprise membership remain distinct consumers. */
+export const personalContactCapabilityDefinitions = [
+  {
+    id: 'directory.read',
+    title: '读取联系人',
+    description: '读取当前所有者的个人联系人。',
+    domain: '通讯录',
+    delegated: true
+  },
+  {
+    id: 'directory.create',
+    title: '新建联系人',
+    description: '为当前所有者新增个人联系人，不创建账号或企业成员。',
+    domain: '通讯录',
+    delegated: true
+  },
+  {
+    id: 'directory.update',
+    title: '修改联系人',
+    description: '修改当前所有者的个人联系人。',
+    domain: '通讯录',
+    delegated: true
+  },
+  {
+    id: 'directory.delete',
+    title: '删除联系人',
+    description: '从当前所有者的个人通讯录移除联系人。',
+    domain: '通讯录',
+    delegated: true
+  }
+] as const satisfies readonly CapabilityDefinition[];

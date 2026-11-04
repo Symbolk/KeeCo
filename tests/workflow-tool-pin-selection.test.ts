@@ -26,9 +26,13 @@ const artifactMetadata = (
 });
 
 describe('CR06 exact workflow tool resolution selection', () => {
-  it.each(['PluginCall', 'DocumentOperation'])(
-    'selects the sealed provider and preserves the %s wire input',
-    async (kind) => {
+  it.each(
+    ['PluginCall', 'DocumentOperation'].flatMap((kind) =>
+      ['builtin', 'mcp', 'native'].map((protocol) => ({ kind, protocol }))
+    )
+  )(
+    'selects the sealed provider and preserves $kind / $protocol wire input',
+    async ({ kind, protocol }) => {
       const definitionDigest = 'sha256:' + 'a'.repeat(64);
       const graph = new NativeGraphExecutionPort({
         interactions: { poll: async () => null },
@@ -68,22 +72,30 @@ describe('CR06 exact workflow tool resolution selection', () => {
         capability,
         capabilityVersion: '1.0.0',
         operations: ['write'],
-        plugin: { resolutionDigest, provider: { definitionRevisionDigest: definitionDigest } }
+        plugin: {
+          installationId: 'installation',
+          resolutionDigest,
+          provider: {
+            definitionRevisionDigest: definitionDigest,
+            protocol: protocol === 'mcp' ? 'mcp' : 'builtin'
+          }
+        }
       });
+      const capability = protocol === 'native' ? 'plugin.native-installation' : 'sealed-provider';
       const run = {
         id: 'run',
         tenantId: 't',
         idempotencyKey: 'workflow:e',
         binding: {
-          tools: [
-            tool('other-resolution', 'wrong-provider'),
-            tool('sealed-resolution', 'sealed-provider')
-          ]
+          tools: [tool('other-resolution', 'wrong-provider'), tool('sealed-resolution', capability)]
         }
       } as unknown as RunRecord;
       expect(await graph.prepare(request, run)).toMatchObject({
-        capabilityId: 'sealed-provider',
-        input: { key: 'value', operation: 'write' }
+        capabilityId: capability,
+        input:
+          protocol === 'builtin'
+            ? { key: 'value', operation: 'write' }
+            : { operation: 'write', arguments: { key: 'value' } }
       });
       const revoked = {
         ...run,

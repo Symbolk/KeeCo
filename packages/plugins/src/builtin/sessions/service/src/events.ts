@@ -16,11 +16,7 @@ import type {
   SessionPreviewFrame
 } from '@keeco/contracts';
 import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
-import {
-  decodeBase64UrlBytes,
-  encodeBase64UrlText,
-  utf8Codec
-} from './codec.js';
+import { decodeBase64UrlBytes, encodeBase64UrlText, utf8Codec } from './codec.js';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { contentVisible, contentSourceInputSeq } from './policy.js';
 import type { SessionProjectionStore } from './projection.js';
@@ -177,7 +173,7 @@ export class SessionEventReader {
     sessionId: string,
     access: SessionEventAccess,
     projection: SessionProjectionStore,
-    options: { afterSeq?: number; beforeSeq?: number; limit?: number } = {}
+    options: { afterSeq?: number; beforeSeq?: number; limit?: number; attentionOnly?: boolean } = {}
   ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
     const items: SessionItemView[] = [];
@@ -235,6 +231,7 @@ export class SessionEventReader {
       const batchSize = Math.min(200, limit - items.length);
       const batch = await projection.listItems(scope, sessionId, {
         afterSeq: through,
+        ...(options.attentionOnly ? { attentionOnly: true } : {}),
         limit: batchSize
       });
       if (!batch.length) return { items, through, hasMore: false };

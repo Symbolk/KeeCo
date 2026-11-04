@@ -324,7 +324,12 @@ it.each(['/session', '/session/current'])(
 
 it('carries a pinned skill into a new session when no artifact reference exists', () => {
   mocks.view.state.session = null;
-  const skill = { skillId: 'skill-one', revisionId: 'revision-two', name: '材料摘要' };
+  const skill = {
+    skillId: '019f0000-0000-7000-8000-000000000001',
+    revisionId: '019f0000-0000-7000-8000-000000000002',
+    storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+    name: '材料摘要'
+  };
   render(
     <MemoryRouter initialEntries={[{ pathname: '/session', state: { launchSkill: skill } }]}>
       <Routes>
@@ -335,6 +340,27 @@ it('carries a pinned skill into a new session when no artifact reference exists'
   expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({
     text: '',
     skillReference: skill
+  });
+});
+
+it('hands every skill in the store composition to the shared composer', () => {
+  mocks.view.state.session = null;
+  const launchSkills = [1, 2].map((id) => ({
+    skillId: `019f0000-0000-7000-8000-00000000000${id}`,
+    revisionId: '019f0000-0000-7000-8000-000000000003',
+    storeInstallationId: '019f0000-0000-7000-8000-000000000004',
+    name: '材料处理'
+  }));
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/session', state: { launchSkills } }]}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({
+    text: '',
+    skillReferences: launchSkills
   });
 });
 
@@ -404,27 +430,57 @@ it('shows regenerated titles and refreshes history on each live title change', (
   }
 });
 
-it.each([false, true])('reconciles a first title snapshot against stale navigation (delayed history: %s)', delayed => {
-  mocks.recentHistory = {
-    loading: delayed,
-    sessions: [{ id: 'session-one', title: '旧导航标题', lifecycle: 'open', revision: 6, mainRunId: null, createdAt: '', updatedAt: '' }]
-  };
-  const page = () => <MemoryRouter initialEntries={['/session/session-one']}><Routes>
-    <Route path="/session/:sessionId" element={<SessionPage />} />
-  </Routes></MemoryRouter>;
-  const view = render(page());
-  if (delayed) {
-    expect(mocks.refreshHistory).not.toHaveBeenCalled();
-    mocks.recentHistory = { ...mocks.recentHistory!, loading: false };
+it.each([false, true])(
+  'reconciles a first title snapshot against stale navigation (delayed history: %s)',
+  (delayed) => {
+    mocks.recentHistory = {
+      loading: delayed,
+      sessions: [
+        {
+          id: 'session-one',
+          title: '旧导航标题',
+          lifecycle: 'open',
+          revision: 6,
+          mainRunId: null,
+          createdAt: '',
+          updatedAt: ''
+        }
+      ]
+    };
+    const page = () => (
+      <MemoryRouter initialEntries={['/session/session-one']}>
+        <Routes>
+          <Route path="/session/:sessionId" element={<SessionPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const view = render(page());
+    if (delayed) {
+      expect(mocks.refreshHistory).not.toHaveBeenCalled();
+      mocks.recentHistory = { ...mocks.recentHistory!, loading: false };
+      view.rerender(page());
+    }
+    expect(mocks.refreshHistory).toHaveBeenCalledOnce();
     view.rerender(page());
+    expect(mocks.refreshHistory).toHaveBeenCalledOnce();
+    mocks.recentHistory = {
+      loading: false,
+      sessions: [
+        {
+          id: 'session-one',
+          title: '原名称',
+          lifecycle: 'open',
+          revision: 7,
+          mainRunId: null,
+          createdAt: '',
+          updatedAt: ''
+        }
+      ]
+    };
+    view.rerender(page());
+    expect(mocks.refreshHistory).toHaveBeenCalledOnce();
   }
-  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
-  view.rerender(page());
-  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
-  mocks.recentHistory = { loading: false, sessions: [{ id: 'session-one', title: '原名称', lifecycle: 'open', revision: 7, mainRunId: null, createdAt: '', updatedAt: '' }] };
-  view.rerender(page());
-  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
-});
+);
 
 it('keeps a rejected rename draft open instead of presenting it as saved', async () => {
   vi.mocked(mocks.view.rename).mockRejectedValueOnce(new Error('revision_conflict'));
@@ -718,6 +774,23 @@ it('places creation results in the shared right panel even without files', async
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
 });
+it('offers cancellation and an authorized reload after content access is revoked', () => {
+  mocks.view.stop = vi.fn().mockResolvedValue(undefined);
+  mocks.view.reconnect = vi.fn().mockResolvedValue(undefined);
+  mocks.view.state = {
+    ...initialSessionViewState,
+    connection: 'revoked',
+    status: 'error',
+    control: { sessionId: 's1', controlRevision: 4, canStop: true }
+  };
+  render(authoringPage());
+  fireEvent.click(screen.getByRole('button', { name: '停止' }));
+  expect(mocks.view.stop).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+  expect(mocks.view.refresh).toHaveBeenCalledTimes(1);
+});
+
 it('does not expose cached authoring results after access is revoked', () => {
   mocks.creations = [
     { id: 'creation-one', command: 'skill-creator', state: 'draft', version: 1, artifacts: [] }

@@ -4,7 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import AdminApp from './App';
 
 function renderRoot() {
-  return render(<MemoryRouter><AdminApp /></MemoryRouter>);
+  return render(
+    <MemoryRouter>
+      <AdminApp />
+    </MemoryRouter>
+  );
 }
 
 const primary = () => document.documentElement.style.getPropertyValue('--admin-color-primary');
@@ -13,17 +17,20 @@ describe('admin shared appearance preferences', () => {
   beforeEach(() => localStorage.clear());
   afterEach(cleanup);
 
-  it.each(['light', 'dark'])('restores custom color without overwriting the app selection in %s mode', async (mode) => {
-    localStorage.setItem('tlaic.app.themeMode', mode);
-    localStorage.setItem('tlaic.app.themePackageId', 'custom');
-    localStorage.setItem('tlaic.app.customThemeColor', '#7c3aed');
-    const view = renderRoot();
-    await waitFor(() => expect(primary()).toBe('#7c3aed'));
-    expect(localStorage.getItem('tlaic.app.themePackageId')).toBe('custom');
-    view.unmount();
-    renderRoot();
-    await waitFor(() => expect(primary()).toBe('#7c3aed'));
-  });
+  it.each(['light', 'dark'])(
+    'restores custom color without overwriting the app selection in %s mode',
+    async (mode) => {
+      localStorage.setItem('tlaic.app.themeMode', mode);
+      localStorage.setItem('tlaic.app.themePackageId', 'custom');
+      localStorage.setItem('tlaic.app.customThemeColor', '#7c3aed');
+      const view = renderRoot();
+      await waitFor(() => expect(primary()).toBe('#7c3aed'));
+      expect(localStorage.getItem('tlaic.app.themePackageId')).toBe('custom');
+      view.unmount();
+      renderRoot();
+      await waitFor(() => expect(primary()).toBe('#7c3aed'));
+    }
+  );
 
   it('follows shared settings changed in another window, including custom color edits', async () => {
     renderRoot();

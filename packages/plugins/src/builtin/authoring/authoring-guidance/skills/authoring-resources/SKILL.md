@@ -3,7 +3,8 @@ name: authoring-resources
 description: 检查可用技能与工具，选择依赖并核对权限和执行条件。
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建资源选择","description":"检查可用技能与工具，选择依赖并核对权限和执行条件。","tags.0":"能力创建"},"en":{"name":"Authoring
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建资源选择","description":"检查可用技能与工具，选择依赖并核对权限和执行条件。","tags.0":"能力创建"},"en":{"name":"Authoring
     resource selection","description":"Inspect available skills and tools,
     select dependencies and check permissions and execution
     conditions.","tags.0":"Capability authoring"}}}'

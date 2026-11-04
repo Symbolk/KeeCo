@@ -249,7 +249,7 @@ export class PgAkoStore implements AkoStore {
       `UPDATE skill_upgrade_requests
        SET status=$3,promotion_lease_until=NULL,
          body=jsonb_set(jsonb_set(jsonb_set(jsonb_set(body,'{status}',to_jsonb($3::text)),
-           '{revisionId}',to_jsonb($4::text)),'{promotionLeaseUntil}','null'::jsonb),
+           '{revisionId}',COALESCE(to_jsonb($4::text),'null'::jsonb)),'{promotionLeaseUntil}','null'::jsonb),
            '{promotionClaimId}','null'::jsonb)
        WHERE tenant_id=$1 AND id=$2 AND status='publishing'
          AND body->>'promotionClaimId'=$5 RETURNING body`,

@@ -29,3 +29,5 @@ export * from './material.js';
 export * from './material-resumable.js';
 
 export { artifactHandoffSnapshot } from './handoff.js';
+
+export { isPersonalArtifactSource } from './types.js';

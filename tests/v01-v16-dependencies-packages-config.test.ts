@@ -5,7 +5,7 @@
  *
  * Invariant references (I-xx) map to handoff §4; scenario ids to §21.1.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   HarnessHost,
   compileNativeProfile,
@@ -244,7 +244,13 @@ describe('V14 — 多版本普通依赖闭包可重建', () => {
       contentDigest: 'c'.repeat(64),
       dependencies: {}
     });
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const tree = await mkdtemp(join(tmpdir(), 'keeco-closure-'));
+    onTestFinished(() => rm(tree, { recursive: true, force: true }));
     const store = {
+      contentDir: () => tree,
       hasContent: async () => true,
       // The frozen per-tree manifest (its keeco-package.json) is the
       // dependency authority during closure resolution; these fixtures

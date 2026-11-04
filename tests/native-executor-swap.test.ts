@@ -34,6 +34,7 @@ import {
 import {
   AgentRunOrchestrator,
   HarnessBootstrap,
+  createRunToolApprovalPolicy,
   defineNativeToolDefinitions,
   nativeCurrentRunContext,
   nativeSessionHistoryContext
@@ -63,6 +64,24 @@ const INVOCATION_PRINCIPAL = {
   subjectKind: 'user',
   source: 'http-session'
 } as const;
+
+function swapApprovals(
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>
+): NonNullable<ConstructorParameters<typeof AgentRunOrchestrator>[0]['approvals']> {
+  const unexpectedAsk = async (): Promise<never> => {
+    throw new Error('Unexpected approval for explicitly authorized swap fixture');
+  };
+  return {
+    policy: createRunToolApprovalPolicy(runs, { waiver: async () => null }),
+    port: {
+      recordPendingApproval: unexpectedAsk,
+      awaitApproval: unexpectedAsk,
+      decideApproval: unexpectedAsk,
+      listApprovals: async () => [],
+      cancelPendingApprovals: async () => 0
+    }
+  };
+}
 
 const FIRST_INPUT: RunSessionContext = {
   sessionId: 'session',
@@ -294,6 +313,13 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     nativeRun.executionKind = 'harness';
     nativeRun.input.principal = PRINCIPAL;
     nativeRun.input.sessionContext = structuredClone(swapSnapshot);
+    nativeRun.barrier = { active: false, reason: null, targetCheckpointId: null };
+    nativeRun.approvalPolicy = {
+      mode: 'full_access',
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: PRINCIPAL.subject.id
+    };
     const nativeBinding = swapBinding();
     nativeRun.binding = nativeBinding;
     const runsStub: Pick<RunStore, 'getRun' | 'revalidateSessionRun'> = {
@@ -302,7 +328,11 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     };
 
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'swap-owner' });
-    const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+    const orchestrator = new AgentRunOrchestrator({
+      bootstrap,
+      ledger,
+      approvals: swapApprovals(runsStub)
+    });
     const nativeSeen: ModelGenerateRequest[] = [];
     let nativeWrites = 0;
     try {
@@ -435,6 +465,13 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     nativeRun.executionKind = 'harness';
     nativeRun.input.principal = PRINCIPAL;
     nativeRun.input.sessionContext = structuredClone(FIRST_INPUT);
+    nativeRun.barrier = { active: false, reason: null, targetCheckpointId: null };
+    nativeRun.approvalPolicy = {
+      mode: 'full_access',
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: PRINCIPAL.subject.id
+    };
     const nativeBinding = swapBinding();
     nativeRun.binding = nativeBinding;
     const runsStub: Pick<RunStore, 'getRun' | 'revalidateSessionRun'> = {
@@ -443,7 +480,11 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     };
 
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'swap-owner' });
-    const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+    const orchestrator = new AgentRunOrchestrator({
+      bootstrap,
+      ledger,
+      approvals: swapApprovals(runsStub)
+    });
     let nativeWrites = 0;
     try {
       const generation = await bootstrap.mount({
@@ -532,7 +573,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       const nativeTool = (await ledger.loadCorrelations(nativeRunId)).find(
         (row) => row.kind === 'tool'
       )!;
-      expect(nativeTool.receipt?.outcome).toBe('succeeded');
+      expect(nativeTool.receipt?.outcome, JSON.stringify(nativeTool.receipt)).toBe('succeeded');
       const nativeToolResult = (nativeTool.receipt?.result as { value: Record<string, unknown> })
         .value;
 

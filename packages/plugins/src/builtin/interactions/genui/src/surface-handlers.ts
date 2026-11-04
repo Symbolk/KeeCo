@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { canonicalActionParams, type SurfaceActionHandler } from './surfaces.js';
+import {
+  canonicalActionParams,
+  type SurfaceActionHandler,
+  type SurfaceActionHandlerInput
+} from './surfaces.js';
 import type { SessionActorRef } from '@keeco/session';
 import type { SessionService } from '@keeco/session';
 import type { SessionDelegation } from '@keeco/session';
@@ -58,6 +62,11 @@ export function createGenuiActionHandlers(options: {
   /** Lazy: the API wires delivery after the handler map (composition order). */
   delivery?: () => SessionDelivery | undefined;
   documents?: SessionDocumentChangePort;
+  documentAccess?: <T>(
+    action: SurfaceActionHandlerInput,
+    phase: 'commit' | 'receipt',
+    work: () => Promise<T>
+  ) => Promise<T>;
 }): ReadonlyMap<string, SurfaceActionHandler> {
   const input: SurfaceActionHandler = async (action) => {
     if (action.actor.type !== 'human') return { error: 'human_response_required' };
@@ -349,14 +358,18 @@ export function createGenuiActionHandlers(options: {
       )
     )
       return { error: 'invalid_input' };
-    const committed = await options.documents.commit({
-      tenantId: action.tenantId,
-      actor: action.actor,
-      resourceId,
-      baseVersionRef,
-      patch,
-      idempotencyKey: action.idempotencyKey
-    });
+    const commit = () =>
+      options.documents!.commit({
+        tenantId: action.tenantId,
+        actor: action.actor,
+        resourceId,
+        baseVersionRef,
+        patch,
+        idempotencyKey: action.idempotencyKey
+      });
+    const committed = options.documentAccess
+      ? await options.documentAccess(action, 'commit', commit)
+      : await commit();
     if (committed.outcome === 'committed')
       return { inputRef: `${resourceId}@${committed.versionRef}` };
     return {
@@ -375,12 +388,16 @@ export function createGenuiActionHandlers(options: {
     if (!options.documents) return null;
     const resourceId = action.params['resourceId'];
     if (typeof resourceId !== 'string') return null;
-    const receipt = await options.documents.receipt({
-      tenantId: action.tenantId,
-      actor: action.actor,
-      resourceId,
-      idempotencyKey: action.idempotencyKey
-    });
+    const read = () =>
+      options.documents!.receipt({
+        tenantId: action.tenantId,
+        actor: action.actor,
+        resourceId,
+        idempotencyKey: action.idempotencyKey
+      });
+    const receipt = options.documentAccess
+      ? await options.documentAccess(action, 'receipt', read)
+      : await read();
     return receipt ? { inputRef: `${resourceId}@${receipt.versionRef}` } : null;
   };
 

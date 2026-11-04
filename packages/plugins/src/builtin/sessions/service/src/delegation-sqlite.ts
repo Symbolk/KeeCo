@@ -39,7 +39,11 @@
 
 import type { AppendEventInput, SessionTenantScope } from './ports.js';
 import { roleAllows, SessionError, type PrincipalType, type SessionMemberRole } from './domain.js';
-import { DELEGATION_READ_LIMIT_CAP, sameDelegationIntent } from './delegation.js';
+import {
+  DELEGATION_READ_LIMIT_CAP,
+  questionOffersOption,
+  sameDelegationIntent
+} from './delegation.js';
 import type {
   CreateDelegationInput,
   CreateDelegationOutcome,
@@ -110,7 +114,7 @@ function mapQuestionRow(row: Row): SessionQuestionRecord {
     sourceKey: row['source_key'] === null ? null : text(row['source_key']),
     responseMode: (text(row['response_mode']) || 'continue') as 'continue' | 'respond',
     question: text(row['question']),
-    options: (json(row['options']) as string[] | null) ?? null,
+    options: (json(row['options']) as SessionQuestionRecord['options']) ?? null,
     blocking: text(row['blocking']) as SessionQuestionRecord['blocking'],
     askedByRun: row['asked_by_run'] === null ? null : text(row['asked_by_run']),
     sourceInputSeq:
@@ -566,7 +570,7 @@ export class SqliteSessionDelegationStore implements SessionDelegationStore {
       sourceKey?: string;
       responseMode?: 'continue' | 'respond';
       question: string;
-      options: readonly string[] | null;
+      options: SessionQuestionRecord['options'];
       blocking: SessionQuestionRecord['blocking'];
       askedByRun: string | null;
       sourceInputSeq?: number | null;
@@ -732,8 +736,7 @@ export class SqliteSessionDelegationStore implements SessionDelegationStore {
           !membership ||
           !role ||
           !roleAllows(role, 'interaction.respond') ||
-          (!roleAllows(role, 'input.submit') &&
-            (typeof answer !== 'string' || !question.options?.includes(answer))) ||
+          (!roleAllows(role, 'input.submit') && !questionOffersOption(question.options, answer)) ||
           (role !== 'owner' &&
             !historyGrant &&
             (question.sourceInputSeq == null ||

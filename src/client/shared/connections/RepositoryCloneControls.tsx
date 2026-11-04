@@ -143,7 +143,7 @@ export function RepositoryCloneControls({
         <>
           <h4>{local ? interfaceCopy('克隆到新文件夹') : interfaceCopy('从仓库创建项目')}</h4>
           {local && (
-            <Button disabled={busy} onClick={() => void choose()}>
+            <Button variant="outlined" disabled={busy} onClick={() => void choose()}>
               <FolderOpen size={16} />
               {selection ? interfaceCopy('更换保存位置') : interfaceCopy('选择保存位置')}
             </Button>
@@ -200,11 +200,7 @@ export function RepositoryCloneControls({
           </div>
         </>
       )}
-      {started && (
-        <p role="status">
-          {interfaceCopy('克隆任务已创建，可以在下方查看进度。关闭窗口后任务会继续。')}
-        </p>
-      )}
+      {started && <p role="status">{interfaceCopy('克隆任务已创建，关闭窗口后会继续。')}</p>}
     </section>
   );
 }

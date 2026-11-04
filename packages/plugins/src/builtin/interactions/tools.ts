@@ -1,3 +1,4 @@
+import { isEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { genuiRequestSchema, type GenuiService } from '@keeco/genui';
@@ -60,10 +61,29 @@ export function interactionNativeTools(
       id: 'session.question',
       sideEffect: 'idempotent',
       description:
-        'Ask a durable question in this conversation. Execution yields until the human answers; the answer resumes this Session through its existing input ledger. Never assume approval.',
+        'Ask when missing information would materially change the next action. Every question is optional: the UI offers Skip. If skipped, continue with known facts without repeating the question; report any work that genuinely cannot proceed. A skip is not a selected option, a persistent preference or an approval. Ask ONE decision in one short sentence, preferably within 60 characters (maximum 160). Do not combine multiple questions, repeat the user request, add an introductory paragraph, list examples, or describe your planned work. Put essential context in a brief preceding message only when the decision cannot be understood without it. Offer 2–5 short, distinct answers for the same decision when useful; free text is always available, so do not add an Other option. For example: question="这份 AgentOS PPT 侧重哪个方向？", options=["概念与技术全景", "技术架构", "产品与应用场景"]. A preview image uses {"label":"商务汇报","imageAttachmentId":"<attachment id>"}; the answer is still the label. Use existing context and reasonable assumptions for non-blocking details instead of asking. Execution yields until the human answers; the answer resumes this Session through its existing input ledger. Never assume approval.',
       schema: z.strictObject({
-        question: z.string().min(1).max(20_000),
-        options: z.array(z.string().min(1).max(500)).max(20).optional()
+        question: z
+          .string()
+          .trim()
+          .min(1)
+          .max(160)
+          .describe('One concise question about one decision. No preamble or multi-question list.'),
+        options: z
+          .array(
+            z.union([
+              z.string().trim().min(1).max(80),
+              z.strictObject({
+                label: z.string().trim().min(1).max(80),
+                imageAttachmentId: z.string().refine(isEntityId)
+              })
+            ])
+          )
+          .max(5)
+          .optional()
+          .describe(
+            'Short alternatives for the same decision. A string is the answer text. An object may add imageAttachmentId, an attachment id returned by a preview, shown beside that text. The selected answer is the text. Omit when a free-text answer is needed.'
+          )
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(resolve, run, dispatch);
@@ -78,7 +98,24 @@ export function interactionNativeTools(
             question: input['question'] as string,
             askedByRun: run.id,
             blocking: 'run',
-            ...(input['options'] ? { options: input['options'] as string[] } : {})
+            ...(input['options']
+              ? {
+                  options: (
+                    input['options'] as Array<
+                      string | { label: string; imageAttachmentId?: string }
+                    >
+                  ).map((option) =>
+                    typeof option === 'string'
+                      ? option
+                      : {
+                          label: option.label,
+                          ...(option.imageAttachmentId
+                            ? { imageAttachmentId: option.imageAttachmentId }
+                            : {})
+                        }
+                  )
+                }
+              : {})
           }
         );
         return {

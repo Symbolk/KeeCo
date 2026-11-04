@@ -1,0 +1,13 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "pid": 14660,
+  "isolated": true,
+  "itemId": "01a193ae-8843-73d3-9668-62c370afc854",
+  "version": "2026.11.01.1",
+  "capabilities": ["notifications.markRead", "notifications.read"],
+  "newAndLegacyReadStatus": 200,
+  "emptyNotifications": true,
+  "browserExecuted": false,
+  "modelInvocations": false,
+  "checkpointOnly": true
+}

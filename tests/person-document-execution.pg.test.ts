@@ -176,7 +176,7 @@ describePg('personal and shared Document execution through production assemblies
       }
       const person = await register('person');
       const colleague = await register('colleague');
-      async function model(resourceTenantId: string, shared: boolean) {
+      async function model(resourceTenantId: string, shared: boolean, memberId?: string) {
         const headers = shared
           ? {
               cookie: await managementCookie(
@@ -209,11 +209,20 @@ describePg('personal and shared Document execution through production assemblies
             providerId: connection.json().data.id,
             modelId: shared ? 'shared-office-model' : 'office-model',
             upstreamModelId: 'fixture',
-            name: { zh: 'Office model' }
+            name: 'Office model'
           }
         });
         expect(created.statusCode, created.body).toBe(201);
-        if (shared) return; // Enterprise resources do not overwrite the person's default.
+        if (shared) {
+          const granted = await app.inject({
+            method: 'POST',
+            url: `/api/v1/model-grants?resourceTenantId=${resourceTenantId}`,
+            headers,
+            payload: { modelCatalogId: created.json().data.id, scope: 'user', subjectId: memberId }
+          });
+          expect(granted.statusCode, granted.body).toBe(201);
+          return;
+        }
         expect(
           (
             await app.inject({
@@ -234,8 +243,6 @@ describePg('personal and shared Document execution through production assemblies
         headers: { cookie: person.cookie }
       });
       for (const id of [
-        'agent.capabilities',
-        'agent.finish',
         'session.office',
         'office.create',
         'office.inspect',
@@ -271,6 +278,7 @@ describePg('personal and shared Document execution through production assemblies
             kind: 'advance',
             text,
             modelId: 'office-model',
+            executionOptions: { approvalMode: sessionId ? 'on_demand' : 'full_access' },
             ...(sessionId ? { sessionId } : {})
           }
         });
@@ -430,14 +438,22 @@ describePg('personal and shared Document execution through production assemblies
       await installOffice(pool, person.tenantId);
       const alpha = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-alpha');
       const docs = (
-        await pool.query<{ document_id: string; content: Buffer }>(
-          'SELECT document_id,content FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
+        await pool.query<{ document_id: string }>(
+          'SELECT document_id FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
           [person.tenantId, person.id]
         )
       ).rows;
       expect(docs).toHaveLength(1);
-      expect(docs[0]!.content.subarray(0, 2).toString()).toBe('PK');
       const documentId = docs[0]!.document_id;
+      const contents = await app.inject({
+        url: `/api/v1/sessions/${nativeSessionId}/resource-content?${new URLSearchParams({
+          resourceId: 'document:' + documentId,
+          versionRef: 'v1'
+        })}`,
+        headers: { cookie: person.cookie }
+      });
+      expect(contents.statusCode, contents.body.slice(0, 180)).toBe(200);
+      expect(contents.rawPayload.subarray(0, 2).toString()).toBe('PK');
       const inspect = await app.inject({
         method: 'POST',
         url: `${officePath}/inspect`,
@@ -507,9 +523,24 @@ describePg('personal and shared Document execution through production assemblies
       ).rows[0]!.id;
       await expect
         .poll(
-          async () =>
-            (await pool.query('SELECT status FROM agent_runs WHERE id=$1', [changeRunId])).rows[0]
-              ?.status,
+          async () => {
+            const url = `/api/v1/runs/${changeRunId}/approvals`;
+            const headers = { cookie: person.cookie };
+            const pending = (await app.inject({ url, headers })).json().approvals;
+            for (const call of pending.filter((row: { actionable: boolean }) => row.actionable)) {
+              expect(call.capabilityId).toBe(COLLABORATION_OFFICE_CAPABILITY);
+              expect(call.arguments).toMatchObject(officeOperation);
+              const decided = await app.inject({
+                method: 'POST',
+                url: `${url}/${call.callId}`,
+                headers,
+                payload: { decision: 'approved', requestDigest: call.requestDigest }
+              });
+              expect(decided.statusCode, decided.body).toBe(200);
+            }
+            return (await pool.query('SELECT status FROM agent_runs WHERE id=$1', [changeRunId]))
+              .rows[0]?.status;
+          },
           { timeout: 30000 }
         )
         .toBe('succeeded');
@@ -520,7 +551,7 @@ describePg('personal and shared Document execution through production assemblies
       expect(authorizedEdit.rows).toHaveLength(1);
       expect(authorizedEdit.rows[0]).toMatchObject({
         status: 'succeeded',
-        approval: { status: 'approved', decidedBy: 'policy:persistent-grant' }
+        approval: { status: 'approved', decidedBy: person.id }
       });
       officeOperation = createOperation;
 
@@ -558,7 +589,7 @@ describePg('personal and shared Document execution through production assemblies
           })
         ).statusCode
       ).toBe(200);
-      await model(team.id, true);
+      await model(team.id, true, team.contextId);
       await installOffice(pool, team.id);
       const sharedAgent = await approvedOfficeAgent(pool, team.id, team.contextId, 'shared-office');
       await app.close();

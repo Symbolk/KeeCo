@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   DocumentSyncDomain,
+  SqliteSessionStore,
+  SqliteRunBindingPort,
   SessionSyncDomain,
   assertCursorBound,
   cursorFor,
@@ -54,18 +56,8 @@ const authorization = (projection: string): SyncAuthorizationSnapshot => ({
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-selection-'));
   db = await SqliteDatabase.open(join(dir, 'selection.db'));
+  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
   await db.transaction([
-    {
-      sql: `CREATE TABLE sessions (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-        owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, lifecycle TEXT NOT NULL,
-        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    {
-      sql: `CREATE TABLE session_memberships (
-        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
-        principal_type TEXT NOT NULL, principal_id TEXT NOT NULL, status TEXT NOT NULL)`
-    },
     {
       sql: `CREATE TABLE document_revisions (
         tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, document_id TEXT NOT NULL,
@@ -76,10 +68,10 @@ beforeAll(async () => {
   ]);
   await db.transaction([
     {
-      sql: `INSERT INTO sessions VALUES
-        ('s-old','t1','w1','human','u1','open','old',1,1000),
-        ('s-new','t1','w1','human','u1','open','new',1,3000),
-        ('s-other','t1','w2','human','u1','open','other',1,4000)`
+      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES
+        ('s-old','t1','w1','u1','old',1000,1000),
+        ('s-new','t1','w1','u1','new',3000,3000),
+        ('s-other','t1','w2','u1','other',4000,4000)`
     },
     {
       sql: `INSERT INTO document_revisions VALUES

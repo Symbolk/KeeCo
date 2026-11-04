@@ -55,6 +55,7 @@ export interface ListPage {
 
 /** Store port for the model catalog. All reads/writes are tenant-scoped. */
 export interface ModelCatalogStore {
+  commitAuthoredDescriptorChange?: import('./source-types.js').ModelCatalogSourceStore['commitAuthoredDescriptorChange'];
   /** Live content policy of the actual model resource owner, independent of the caller's home. */
   getSecurityPolicy(
     tenantId: string

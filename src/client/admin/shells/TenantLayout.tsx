@@ -1,20 +1,30 @@
-import { useLayoutEffect } from 'react';
+import { ManagementScopeContext } from '../../shared/auth/ManagementScopeContext';
+import { useContext, useLayoutEffect, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
-import { AdminProLayout } from './AdminProLayout';
-import { useAdminRouteQuery } from '../routing';
+import { AdminConsoleLayout } from './AdminConsoleLayout';
+import { useAdminPageTitle, useAdminRouteQuery } from '../routing';
 
 export default function TenantLayout() {
   const { t } = useTranslation();
+  const detailTitle = useAdminPageTitle();
   const { tid: routeTenantId } = useAdminRouteQuery();
   const location = useLocation();
   const { logout, user } = useAuth();
   const tenantId = routeTenantId || user?.tenantId || '';
   const qc = useQueryClient();
+  const account = user?.accountId || user?.id;
+  // The same authoring hooks also serve personal pages. Cached enterprise data
+  // must be usable only inside this account's verified management scope.
+  const workspaceQueries = useMemo(
+    () => new QueryClient({ defaultOptions: qc.getDefaultOptions() }),
+    [qc, tenantId, account]
+  );
+  useEffect(() => () => workspaceQueries.clear(), [workspaceQueries]);
 
   useLayoutEffect(() => {
     const scope = beginActiveTenantScope(tenantId);
@@ -32,17 +42,18 @@ export default function TenantLayout() {
       item.requiredAnyPermissions.some((permission) => hasPermission(user?.roles ?? [], permission))
   );
   const activeKey = resolveAdminActiveKey(location.pathname, items, 'overview');
-  const canReturnToCenter = hasPermission(user?.roles ?? [], 'tenant.manage');
+  const canReturnToCenter = useContext(ManagementScopeContext)?.hasPlatform;
   const workspaceLabel = tFallback(t, 'console.workspace', '租户控制台');
 
   return (
-    <AdminProLayout
+    <AdminConsoleLayout
       surface="admin"
       activeKey={activeKey}
       items={items}
       rootLabel={workspaceLabel}
       ariaLabel="租户控制台导航"
       pageLabel="租户控制台"
+      detailTitle={detailTitle}
       excludedGroups={['platform-settings']}
       returnLink={
         canReturnToCenter
@@ -57,8 +68,10 @@ export default function TenantLayout() {
         onLogout: logout
       }}
     >
-      <Outlet />
-    </AdminProLayout>
+      <QueryClientProvider client={workspaceQueries}>
+        <Outlet />
+      </QueryClientProvider>
+    </AdminConsoleLayout>
   );
 }
 

@@ -6,6 +6,7 @@ import type {
   SessionStore
 } from '@keeco/plugins/builtin/sessions';
 import {
+  readingPositionOf,
   SessionRunProjection,
   steerTextOf,
   validateSteerAnnotations,
@@ -66,7 +67,8 @@ export interface RunFacts {
 }
 
 export interface NativeApprovalFacts {
-  readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
+  readonly approvalReason?:
+    'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly callId: string;
   readonly toolName?: string;
   readonly argumentsJson?: string | null;
@@ -122,6 +124,11 @@ export interface SteerDeliveryPort {
  * narrowed to what supplement preparation needs.
  */
 export interface SteerAttachmentPorts {
+  parseDocument?: import('@keeco/document').DocumentConsumerGuard;
+  validateInput?(
+    actor: import('@keeco/document').DocumentActor,
+    validate: () => Promise<void>
+  ): Promise<void>;
   read(
     actor: import('@keeco/document').DocumentActor,
     id: string
@@ -149,6 +156,7 @@ interface SealedSteerBinding {
  */
 async function prepareSteerAttachments(input: {
   ports: SteerAttachmentPorts;
+  validate: () => Promise<void>;
   tenantId: string;
   actor: { type: string; id: string };
   authorityCeiling: unknown;
@@ -172,14 +180,18 @@ async function prepareSteerAttachments(input: {
       return undefined;
     }
     try {
+      const parse = <T>(work: () => Promise<T>) =>
+        input.ports.parseDocument
+          ? input.ports.parseDocument(actor, 'read', input.validate, work)
+          : work();
       const prepared = await prepareAttachmentInput({
         attachment,
         protocol,
         ...(input.ports.understand
-          ? { understand: () => input.ports.understand!(actor, attachmentId) }
+          ? { understand: () => parse(() => input.ports.understand!(actor, attachmentId)) }
           : {}),
         ...(input.ports.extractText
-          ? { extractText: () => input.ports.extractText!(actor, attachmentId) }
+          ? { extractText: () => parse(() => input.ports.extractText!(actor, attachmentId)) }
           : {})
       });
       parts.push(...prepared.contentParts);
@@ -1059,6 +1071,9 @@ export class SessionAdvance {
             detail: JSON.stringify({
               kind: call.kind,
               schemaDigest: call.intent?.schemaDigest,
+              ...(call.intent?.applicationDeclaration
+                ? { applicationDeclaration: call.intent.applicationDeclaration }
+                : {}),
               effect: call.intent?.sideEffect,
               parameters: parameters,
               capability: call.intent?.executionPin,
@@ -1080,24 +1095,32 @@ export class SessionAdvance {
           occurredAt: new Date(eventChangedAt)
         }
       ]);
-      if (hasEnteredMemory(call, { ...scope, sessionId, ...(run.principalUserId ? { userId: run.principalUserId } : {}) })) {
+      if (
+        hasEnteredMemory(call, {
+          ...scope,
+          sessionId,
+          ...(run.principalUserId ? { userId: run.principalUserId } : {})
+        })
+      ) {
         const memoryEventId = `memory:${run.runId}:${call.callId}`;
-        await this.appendCallEvent(scope, sessionId, [{
-          eventId: memoryEventId,
-          type: 'memory.used',
-          source: { kind: 'run', id: run.runId, eventId: memoryEventId },
-          actor: { type: 'service', id: 'run-projection' },
-          itemId: memoryEventId,
-          payload: {
-            ...(parentItemId ? { parentItemId } : {}),
-            runId: run.runId,
-            sourceInputSeq: run.sourceInputSeq ?? null,
-            answeringInputSeq: run.answeringInputSeq ?? null,
-            timelineAt: call.intentRecordedAt ?? changedAt,
-            memory: { callItemId: `native-call:${run.runId}:${call.callId}` }
-          },
-          occurredAt: new Date(call.intentRecordedAt ?? changedAt)
-        }]);
+        await this.appendCallEvent(scope, sessionId, [
+          {
+            eventId: memoryEventId,
+            type: 'memory.used',
+            source: { kind: 'run', id: run.runId, eventId: memoryEventId },
+            actor: { type: 'service', id: 'run-projection' },
+            itemId: memoryEventId,
+            payload: {
+              ...(parentItemId ? { parentItemId } : {}),
+              runId: run.runId,
+              sourceInputSeq: run.sourceInputSeq ?? null,
+              answeringInputSeq: run.answeringInputSeq ?? null,
+              timelineAt: call.intentRecordedAt ?? changedAt,
+              memory: { callItemId: `native-call:${run.runId}:${call.callId}` }
+            },
+            occurredAt: new Date(call.intentRecordedAt ?? changedAt)
+          }
+        ]);
       }
       await projectSessionModelMessage(this.store, scope, sessionId, run, call);
       const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
@@ -1235,14 +1258,61 @@ export class SessionAdvance {
       let parts: readonly ModelContentPart[] | undefined;
       if (attachments.length > 0) {
         if (!this.steerAttachments) continue;
+        const inputSession = await this.store.getSession(scope, sessionId);
+        const validate = async () => {
+          const fresh = await this.store.getSession(scope, sessionId);
+          const members = await this.store.listMemberships(scope, sessionId);
+          const visible = fresh && readingPositionOf(fresh, members, 'human', input.actorId);
+          const original = await this.admission.getInput(scope, sessionId, input.id);
+          if (
+            !fresh ||
+            !inputSession ||
+            fresh.stopEpoch !== inputSession.stopEpoch ||
+            fresh.policyRevision !== inputSession.policyRevision ||
+            fresh.lifecycle !== 'open' ||
+            fresh.dispatchPaused ||
+            !visible ||
+            visible.historyFromInputSeq > input.inputSeq ||
+            !original ||
+            original.targetRunId !== input.targetRunId ||
+            original.inputSeq !== input.inputSeq ||
+            original.actorId !== input.actorId ||
+            original.actorType !== input.actorType ||
+            original.status !== 'accepted' ||
+            original.claim !== null ||
+            JSON.stringify(original.attachmentVersionIds) !==
+              JSON.stringify(input.attachmentVersionIds) ||
+            JSON.stringify(original.authorityCeiling) !== JSON.stringify(input.authorityCeiling)
+          )
+            throw new Error('steer_attachment_input_changed');
+        };
+        const authorized = async () => {
+          await validate();
+          await this.steerAttachments!.validateInput?.(
+            { tenantId: scope.tenantId, userId: input.actorId },
+            validate
+          );
+          await validate();
+        };
+        try {
+          await authorized();
+        } catch {
+          continue;
+        }
         const prepared = await prepareSteerAttachments({
           ports: this.steerAttachments,
+          validate,
           tenantId: scope.tenantId,
           actor: { type: input.actorType, id: input.actorId },
           authorityCeiling: input.authorityCeiling,
           attachmentVersionIds: attachments
         });
         if (!prepared) continue; // unreadable now — deferred, retried later
+        try {
+          await authorized();
+        } catch {
+          continue;
+        }
         parts = prepared;
       }
       const outcome = await this.steer.deliver({

@@ -205,7 +205,7 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
             <Input />
           </Form.Item>
           {!review ? (
-            <Button type="primary" htmlType="submit" loading={mutation.isPending}>
+            <Button color="primary" htmlType="submit" loading={mutation.isPending}>
               {interfaceCopy('预览')}
             </Button>
           ) : null}

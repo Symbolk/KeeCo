@@ -1,3 +1,4 @@
+import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   MoreHorizontal,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { projectHref } from './projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
@@ -124,6 +127,10 @@ export function ProjectNavigation({
   const identity = organizationIdentity(user);
   const navigate = useNavigate();
   const location = useLocation();
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('navigation') === 'projects')
+      setPreferences((current) => ({ ...current, sectionCollapsed: false, mode: 'project' }));
+  }, [location.search]);
   const requestedProject = activeProjectId || new URLSearchParams(location.search).get('project');
   const currentProject = requestedProject ? navigationId(requestedProject) : null;
   const currentMemberIds = JSON.stringify(
@@ -319,32 +326,33 @@ export function ProjectNavigation({
               <Dropdown
                 trigger={['click']}
                 menu={{
+                  selectedKeys: [preferences.mode, preferences.sort],
                   items: [
                     {
                       key: 'project',
                       label: interfaceCopy('分项目显示'),
-                      icon: preferences.mode === 'project' ? <Checkmark /> : undefined
+                      extra: preferences.mode === 'project' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'recent',
                       label: interfaceCopy('合并显示'),
-                      icon: preferences.mode === 'recent' ? <Checkmark /> : undefined
+                      extra: preferences.mode === 'recent' ? <MenuCheck /> : undefined
                     },
                     { type: 'divider' },
                     {
                       key: 'activity',
                       label: interfaceCopy('按最近活动排序'),
-                      icon: preferences.sort === 'activity' ? <Checkmark /> : undefined
+                      extra: preferences.sort === 'activity' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'name',
                       label: interfaceCopy('按项目名称排序'),
-                      icon: preferences.sort === 'name' ? <Checkmark /> : undefined
+                      extra: preferences.sort === 'name' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'manual',
                       label: interfaceCopy('手动排序'),
-                      icon: preferences.sort === 'manual' ? <Checkmark /> : undefined
+                      extra: preferences.sort === 'manual' ? <MenuCheck /> : undefined
                     },
                     { key: 'collapse', label: interfaceCopy('全部折叠') },
                     { type: 'divider' },
@@ -506,7 +514,10 @@ export function ProjectNavigation({
     </>
   );
 }
-import { Check as Checkmark } from 'lucide-react';
+
+function MenuCheck() {
+  return <Check size={14} aria-hidden className="keeco-menu-check" />;
+}
 
 function ProjectTreeRow({
   project,
@@ -604,8 +615,12 @@ function ProjectTreeRow({
       })
       .catch((error) => {
         if (active) {
-          if (error instanceof ProjectSessionReadError && error.code === 'project_denied') {
-            setSessions([]); setNextCursor(undefined);
+          if (
+            (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
+            (error instanceof ApiError && [401, 403].includes(error.status))
+          ) {
+            setSessions([]);
+            setNextCursor(undefined);
           }
           setError(projectMessage(error));
         }
@@ -621,20 +636,34 @@ function ProjectTreeRow({
   async function loadNextPage() {
     if (!nextCursor || loading) return;
     const generation = readGeneration.current;
-    setLoading(true); setError(''); setPageFailure(false);
+    setLoading(true);
+    setError('');
+    setPageFailure(false);
     try {
-      const result = await readProjectSessionPage({ projectIds: JSON.parse(projectIds) as string[], before: nextCursor });
+      const result = await readProjectSessionPage({
+        projectIds: JSON.parse(projectIds) as string[],
+        before: nextCursor
+      });
       if (generation !== readGeneration.current) return;
-      setSessions(current => [...current, ...result.sessions.filter(row => !current.some(existing => existing.id === row.id))]);
+      setSessions((current) => [
+        ...current,
+        ...result.sessions.filter((row) => !current.some((existing) => existing.id === row.id))
+      ]);
       setNextCursor(result.nextCursor);
-      setLimit(value => value + 10);
+      setLimit((value) => value + 10);
     } catch (error) {
       if (generation !== readGeneration.current) return;
-      if (error instanceof ProjectSessionReadError && error.code === 'project_denied') {
-        setSessions([]); setNextCursor(undefined);
+      if (
+        (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
+        (error instanceof ApiError && [401, 403].includes(error.status))
+      ) {
+        setSessions([]);
+        setNextCursor(undefined);
       } else setPageFailure(true);
       setError(projectMessage(error));
-    } finally { if (generation === readGeneration.current) setLoading(false); }
+    } finally {
+      if (generation === readGeneration.current) setLoading(false);
+    }
   }
   const matching = sessions
     .filter((session) => project.members.some((member) => member.id === session.projectId))
@@ -768,7 +797,7 @@ function ProjectTreeRow({
           <ControlButton
             className="sess-text-button"
             disabled={loading}
-            onClick={() => pageFailure ? void loadNextPage() : setRetry((value) => value + 1)}
+            onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
           >
             {interfaceCopy('重试')}
           </ControlButton>
@@ -789,14 +818,14 @@ function ProjectTreeRow({
                 to={'/session/' + encodeURIComponent(session.id)}
                 onClick={onOpen}
                 aria-current={session.id === activeId ? 'page' : undefined}
-                title={session.title || interfaceCopy('未命名会话')}
+                title={sessionTitle(session)}
               >
                 {session.externalAgent ? (
                   <NativeAgentBadge iconOnly source={session.externalAgent} />
                 ) : (
                   <MessageSquare size={16} aria-hidden />
                 )}
-                <span>{session.title || interfaceCopy('未命名会话')}</span>
+                <span>{sessionTitle(session)}</span>
               </SidebarLink>
             </SessionProjectMenu>
           ))}
@@ -807,7 +836,11 @@ function ProjectTreeRow({
             <ControlButton
               className="sess-text-button"
               disabled={loading}
-              onClick={() => !search && matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()}
+              onClick={() =>
+                !search && matching.length > limit
+                  ? setLimit((value) => value + 10)
+                  : void loadNextPage()
+              }
             >
               {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
             </ControlButton>

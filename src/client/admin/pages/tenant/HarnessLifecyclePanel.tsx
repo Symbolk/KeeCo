@@ -79,7 +79,7 @@ export function HarnessLifecyclePanel({ tenantId }: { tenantId: string }) {
         <h3>{t('pluginHarness.panel.title', { defaultValue: '运行宿主生命周期' })}</h3>
         <p>
           {t('pluginHarness.panel.unavailable', {
-            defaultValue: '统一生命周期状态在此部署不可用。'
+            defaultValue: '当前无法读取运行状态。'
           })}
         </p>
       </section>

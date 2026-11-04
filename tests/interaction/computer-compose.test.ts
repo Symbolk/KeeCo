@@ -10,7 +10,7 @@ import {
   computerCapabilityIds,
   computerNativeToolSpecs,
   createComputerToolInvoker,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 
 /**
@@ -29,18 +29,19 @@ import {
 function fakeAccountDirectory(world: {
   accounts?: Record<string, { userId: string; tenantId: string }>;
   users?: Record<string, string>;
-}): InteractionAccountDirectory {
+}): InteractionIdentityDirectory {
   const accounts = world.accounts ?? {};
   const users = world.users ?? {};
   return {
-    async accountOfAuthentication() {
+    kind: 'account',
+    async subjectOfAuthentication() {
       return null;
     },
-    async accountOfUser(userId) {
+    async subjectOfUser(userId) {
       const accountId = users[userId];
       return accountId && accounts[accountId] ? accountId : null;
     },
-    async ownerContextOfAccount(accountId) {
+    async ownerContextOfSubject(accountId) {
       return accounts[accountId] ?? null;
     }
   };
@@ -166,7 +167,7 @@ describe('createComputerToolInvoker', () => {
       scope: { tenantId: 'tenant-a', workspaceId: 'workspace-a' },
       run: {
         runId: run.id,
-        accountId: 'acct-user-9',
+        subjectId: 'acct-user-9',
         policyRevision: 'run-authority:harness',
         grantRef: `run:${run.id}`
       }
@@ -194,7 +195,7 @@ describe('createComputerToolInvoker', () => {
   });
 
   it('persists the session↔resource association at computer.open; best-effort, session runs only', async () => {
-    const recorded: Array<{ sessionId: string; resourceId: string; ownerAccountId: string }> = [];
+    const recorded: Array<{ sessionId: string; resourceId: string; ownerSubjectId: string }> = [];
     let failRecording = false;
     const invoke = async (id: string, args: unknown) => {
       if (id !== 'computer.open') return { ok: true };
@@ -227,7 +228,7 @@ describe('createComputerToolInvoker', () => {
     });
     await invoker('computer.open', {}, sessioned);
     expect(recorded).toEqual([
-      { sessionId: 's-1', resourceId: 'res-1', ownerAccountId: 'acct-user-9' }
+      { sessionId: 's-1', resourceId: 'res-1', ownerSubjectId: 'acct-user-9' }
     ]);
 
     // A refused open associates nothing.

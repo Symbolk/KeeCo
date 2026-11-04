@@ -17,8 +17,7 @@ export class SessionPreviewPoll {
   private readonly timer: ReturnType<typeof setInterval>;
   constructor(private readonly hub: SessionPreviewHub) {
     this.timer = setInterval(() => {
-      for (const [id, tail] of this.tails)
-        if (Date.now() - tail.touched > 120_000) this.remove(id);
+      for (const [id, tail] of this.tails) if (Date.now() - tail.touched > 120_000) this.remove(id);
     }, 30_000);
     this.timer.unref?.();
   }
@@ -28,10 +27,20 @@ export class SessionPreviewPoll {
   }
   capture(sessionId: string) {
     const known = this.tails.get(sessionId);
-    if (known) { known.touched = Date.now(); return known; }
+    if (known) {
+      known.touched = Date.now();
+      return known;
+    }
     if (this.tails.size >= 128) this.remove(this.tails.keys().next().value!);
-    const tail: Tail = { seq: 0, droppedThrough: 0, bytes: 0, touched: Date.now(), frames: [], dispose: () => {} };
-    tail.dispose = this.hub.subscribe(sessionId, frame => {
+    const tail: Tail = {
+      seq: 0,
+      droppedThrough: 0,
+      bytes: 0,
+      touched: Date.now(),
+      frames: [],
+      dispose: () => {}
+    };
+    tail.dispose = this.hub.subscribe(sessionId, (frame) => {
       const bytes = Buffer.byteLength(JSON.stringify(frame));
       tail.frames.push({ seq: ++tail.seq, frame, bytes });
       tail.bytes += bytes;
@@ -44,12 +53,17 @@ export class SessionPreviewPoll {
     this.tails.set(sessionId, tail);
     return tail;
   }
-  async read(sessionId: string, after: number, budget: number, allowed: (frame: SessionPreviewFrame) => Promise<boolean>) {
+  async read(
+    sessionId: string,
+    after: number,
+    budget: number,
+    allowed: (frame: SessionPreviewFrame) => Promise<boolean>
+  ) {
     const tail = this.capture(sessionId);
     const reset = after > tail.seq;
     let nextPreviewSeq = reset ? 0 : after;
     const previews: { seq: number; frame: SessionPreviewFrame }[] = [];
-    const pending = tail.frames.filter(entry => entry.seq > nextPreviewSeq);
+    const pending = tail.frames.filter((entry) => entry.seq > nextPreviewSeq);
     let consumed = 0;
     let bytes = 0;
     for (const entry of pending) {
@@ -62,8 +76,12 @@ export class SessionPreviewPoll {
       nextPreviewSeq = entry.seq;
       consumed++;
     }
-    return { previews, nextPreviewSeq, previewPending: consumed < pending.length,
-      previewsTruncated: reset || after < tail.droppedThrough };
+    return {
+      previews,
+      nextPreviewSeq,
+      previewPending: consumed < pending.length,
+      previewsTruncated: reset || after < tail.droppedThrough
+    };
   }
   close() {
     clearInterval(this.timer);

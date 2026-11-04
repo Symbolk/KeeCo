@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
@@ -54,12 +55,12 @@ async function host(label: string) {
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-files'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -273,16 +274,29 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
         },
         { timeout: 45000 }
       )
-      .toBe('succeeded').catch(async (error: unknown) => {
+      .toBe('succeeded')
+      .catch(async (error: unknown) => {
         const approvals = await call('GET', `/api/v1/runs/${runId}/approvals`);
         const calls = await b.runtime.runs!.store.listCalls(runId);
-        throw new Error(`peer fixture did not settle: ${JSON.stringify({
-          index, expectedSteps: flow.length,
-          approvals: approvals.approvals.map((item: { capabilityId: string; status: string; actionable: boolean }) => ({
-            capability: item.capabilityId, status: item.status, actionable: item.actionable
-          })),
-          calls: calls.map(item => ({ kind: item.kind, capability: item.capabilityId, status: item.status }))
-        })}`, { cause: error });
+        throw new Error(
+          `peer fixture did not settle: ${JSON.stringify({
+            index,
+            expectedSteps: flow.length,
+            approvals: approvals.approvals.map(
+              (item: { capabilityId: string; status: string; actionable: boolean }) => ({
+                capability: item.capabilityId,
+                status: item.status,
+                actionable: item.actionable
+              })
+            ),
+            calls: calls.map((item) => ({
+              kind: item.kind,
+              capability: item.capabilityId,
+              status: item.status
+            }))
+          })}`,
+          { cause: error }
+        );
       });
     expect(index).toBe(flow.length);
     return { sessionId: accepted.sessionId as string, runId };
@@ -313,21 +327,26 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+    await grantLocalApplicationPermissions(b.runtime, b.headers, b.accountId, 'files', [
+      'files.read'
+    ]);
+    await grantLocalApplicationPermissions(b.runtime, b.headers, b.accountId, 'documents', [
+      'documents.read'
+    ]);
     const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
-    const grants = capabilities.filter((c: { id: string }) =>
-      ['agent.capabilities', 'session.attachment.read', ...ids].includes(c.id)
-    );
-    expect(grants).toHaveLength(9);
+    const grantIds = ['agent.capabilities', ...ids];
+    const grants = capabilities.filter((c: { id: string }) => grantIds.includes(c.id));
+    expect(grants).toHaveLength(grantIds.length);
     await call('POST', '/api/v1/account/capability-settings/batch', {
       enabled: true,
-      items: grants.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+      items: grants
+        .filter((grant: { defaultAllowed: boolean }) => !grant.defaultAllowed)
+        .map((c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
           capability: c.id,
           revision: c.settingsRevision,
           definitionDigest: c.definitionDigest
-        })
-      )
+        }))
     });
     await runFlow(
       [
@@ -459,7 +478,11 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
             url: `/api/v1/artifacts/${result.artifactId}/content`,
             headers: b.headers
           });
-          expect(r.rawPayload.equals(bytes)).toBe(true);
+          expect(r.statusCode).toBe(404);
+          expect(result.material).toMatchObject({
+            attachmentId: result.artifactId,
+            contentDigest: 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+          });
         }
       ],
       'execute',

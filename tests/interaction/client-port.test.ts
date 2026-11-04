@@ -56,20 +56,20 @@ async function setup() {
   const control = new ControlChannel(store, new NullExecutor(), nullTransforms);
   const provisioned = await resources.provision({
     scope: testScope(),
-    ownerAccountId: ACCOUNT_A,
+    ownerSubjectId: ACCOUNT_A,
     spec: makeSpec(),
     exclusivityKey: null
   });
   if (provisioned.status !== 'ready') throw new Error('provision failed');
 
   const observations: string[] = [];
-  const makePort = (accountId: string, extra: Record<string, unknown> = {}) =>
+  const makePort = (subjectId: string, extra: Record<string, unknown> = {}) =>
     new ClientPortService({
       store,
       leases,
       gateway,
       control,
-      accountId,
+      subjectId,
       context: {
         viewFacts: async () => ({
           viewTransports: ['cdp-screencast'],
@@ -150,7 +150,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
     await port.takeover(resource.id);
     const humanFacts = await port.stateFacts(resource.id);
     expect(humanFacts.controlMode).toBe('human');
-    expect(humanFacts.controller).toEqual({ accountId: ACCOUNT_A, since: expect.any(String) });
+    expect(humanFacts.controller).toEqual({ subjectId: ACCOUNT_A, since: expect.any(String) });
     expect(humanFacts.waitingOn).toBe('human_input');
     // Takeover moved the fence — the client's resync detection fires on it.
     expect(humanFacts.fence).toBeGreaterThan(agentFacts.fence);
@@ -387,7 +387,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
 
   it('lists the bound account’s live resources, owner-scoped and newest-first', async () => {
     const { store, resource, makePort } = await setup();
-    const port = makePort(resource.ownerAccountId);
+    const port = makePort(resource.ownerSubjectId);
     const listed = await port.listResources();
     expect(listed.map((row) => row.resourceId)).toContain(resource.id);
     expect(listed[0]).toMatchObject({
@@ -411,11 +411,11 @@ describe('WP06 ClientPortService (§3.2)', () => {
       revision: 3,
       parts: []
     };
-    const port = makePort(resource.ownerAccountId, {
+    const port = makePort(resource.ownerSubjectId, {
       observeLive: async () => observation
     });
     expect(await port.observe(resource.id, ['dom'])).toBe(observation);
-    const bare = makePort(resource.ownerAccountId);
+    const bare = makePort(resource.ownerSubjectId);
     await expect(bare.observe(resource.id, ['dom'])).rejects.toMatchObject({
       code: 'observer_missing'
     });
@@ -424,7 +424,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
   it('serves frame bytes through the owner-scoped attachment port (404 discipline)', async () => {
     const { resource, makePort } = await setup();
     const bytes = new Uint8Array([1, 2, 3]);
-    const port = makePort(resource.ownerAccountId, {
+    const port = makePort(resource.ownerSubjectId, {
       frameAvailable: () => true,
       openAttachment: async (input: { attachmentId: string }) =>
         input.attachmentId === 'att-live'
@@ -439,7 +439,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
     await expect(port.frameBytes(resource.id, 'att-foreign')).rejects.toMatchObject({
       code: 'resource_not_found'
     });
-    const bare = makePort(resource.ownerAccountId);
+    const bare = makePort(resource.ownerSubjectId);
     await expect(bare.frameBytes(resource.id, 'att-live')).rejects.toMatchObject({
       code: 'not_implemented'
     });
@@ -452,7 +452,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
       { allowed: true } | { refused: { code: string; message: string; recovery: string } } = {
       allowed: true
     };
-    const port = makePort(resource.ownerAccountId, {
+    const port = makePort(resource.ownerSubjectId, {
       frameAvailable: () => true,
       openAttachment: async () => ({ bytes, mimeType: 'image/jpeg' }),
       authorizeResourceUse: async () => verdict

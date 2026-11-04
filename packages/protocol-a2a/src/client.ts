@@ -23,11 +23,7 @@ import {
 } from './mapping.js';
 import type { A2AProtocolStore } from './store.js';
 import type { A2AOutboundIntentRecord, A2AWireTaskState } from './types.js';
-import {
-  A2A_DEPTH_METADATA_KEY,
-  A2A_SERVER_ERROR,
-  isTerminalA2ATaskState
-} from './types.js';
+import { A2A_DEPTH_METADATA_KEY, A2A_SERVER_ERROR, isTerminalA2ATaskState } from './types.js';
 
 /**
  * Outbound A2A 1.0 client adapter (P25b). Every connection goes to an

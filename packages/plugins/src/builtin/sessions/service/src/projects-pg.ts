@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
 import {
   projectCreateSchema,
   projectSessionBatchSchema,
@@ -15,7 +16,11 @@ import {
   type ProjectRepositoryLink
 } from '@keeco/contracts';
 import { PgProjectFileTree } from './project-file-tree-pg.js';
-import { projectSessionPages, projectSessionPageSize, type ProjectSessionBatchRow } from './project-session-pages.js';
+import {
+  projectSessionPages,
+  projectSessionPageSize,
+  type ProjectSessionBatchRow
+} from './project-session-pages.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
 export type ProjectActor = { tenantId: string; userId: string };
@@ -178,12 +183,12 @@ export async function createImportedProject(
 export class PgProjects {
   constructor(private readonly pool: Pool) {}
   async list(actor: ProjectActor): Promise<ProjectCatalogView> {
-    if (!(await projectsReady(this.pool)))
+    if (!(await projectsReady(pgExecutor(this.pool))))
       return { available: false, unavailableReason: 'service_unavailable', projects: [] };
-    const account = await projectOwnerAccount(this.pool, actor);
+    const account = await projectOwnerAccount(pgExecutor(this.pool), actor);
     if (!account)
       return { available: false, unavailableReason: 'identity_unavailable', projects: [] };
-    const result = await this.pool.query<Row>(
+    const result = await pgExecutor(this.pool).query<Row>(
       `SELECT p.*, (SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
          WHERE ps.project_id=p.id AND ps.tenant_id=p.tenant_id AND s.lifecycle<>'tombstoned'
            AND s.owner_type='human' AND s.owner_id=$2) AS session_count
@@ -194,9 +199,9 @@ export class PgProjects {
     return { available: true, projects: result.rows.map(view) };
   }
   async get(actor: ProjectActor, id: string): Promise<ProjectView> {
-    if (!(await projectsReady(this.pool)))
+    if (!(await projectsReady(pgExecutor(this.pool))))
       throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
-    const row = await readOwnedProject(this.pool, actor, id);
+    const row = await readOwnedProject(pgExecutor(this.pool), actor, id);
     if (!row) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     return view(row);
   }
@@ -310,10 +315,10 @@ export class PgProjects {
     actor: ProjectActor,
     ids: readonly string[]
   ): Promise<Record<string, string>> {
-    if (!ids.length || !(await projectsReady(this.pool))) return {};
-    const account = await projectOwnerAccount(this.pool, actor);
+    if (!ids.length || !(await projectsReady(pgExecutor(this.pool)))) return {};
+    const account = await projectOwnerAccount(pgExecutor(this.pool), actor);
     if (!account) return {};
-    const rows = await this.pool.query<{ session_id: string; project_id: string }>(
+    const rows = await pgExecutor(this.pool).query<{ session_id: string; project_id: string }>(
       `SELECT ps.session_id,ps.project_id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id
        WHERE ps.tenant_id=$1 AND p.owner_user_id=$2 AND ps.session_id=ANY($3::text[]) AND p.owner_account_id=$4`,
       [actor.tenantId, actor.userId, ids, account]
@@ -322,10 +327,12 @@ export class PgProjects {
   }
   async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {
     const request = projectSessionBatchSchema.parse({ queries });
-    if (!(await projectsReady(this.pool))) throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
-    const account = await projectOwnerAccount(this.pool, actor);
+    if (!(await projectsReady(pgExecutor(this.pool))))
+      throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
+    const account = await projectOwnerAccount(pgExecutor(this.pool), actor);
     if (!account) throw new ProjectError('project_denied', '当前账号不可访问项目。');
-    const result = await this.pool.query<ProjectSessionBatchRow>(`
+    const result = await pgExecutor(this.pool).query<ProjectSessionBatchRow>(
+      `
       WITH requested AS (
         SELECT j.ordinality-1 AS group_index, j.value AS request, e.project_id
         FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY j
@@ -352,12 +359,19 @@ export class PgProjects {
         FROM (SELECT DISTINCT group_index FROM requested) q LEFT JOIN allowed a ON a.group_index=q.group_index
         LEFT JOIN ranked r ON r.group_index=q.group_index AND r.position<=$5
         ORDER BY q.group_index,r.position`,
-      [actor.tenantId, actor.userId, account, JSON.stringify(request.queries), projectSessionPageSize + 1]);
+      [
+        actor.tenantId,
+        actor.userId,
+        account,
+        JSON.stringify(request.queries),
+        projectSessionPageSize + 1
+      ]
+    );
     return projectSessionPages(result.rows, request.queries.length);
   }
   async sessions(actor: ProjectActor, id: string) {
     await this.get(actor, id);
-    const result = await this.pool.query<{
+    const result = await pgExecutor(this.pool).query<{
       id: string;
       title: string;
       lifecycle: string;
@@ -431,20 +445,11 @@ export class PgProjects {
       );
     });
   }
-  private async transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
-    const db = await this.pool.connect();
-    try {
-      await db.query('BEGIN');
+  private transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
+    return pgTransaction(this.pool, async (db) => {
       if (!(await projectsReady(db)))
         throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
-      const result = await work(db);
-      await db.query('COMMIT');
-      return result;
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    } finally {
-      db.release();
-    }
+      return work(db);
+    });
   }
 }

@@ -25,7 +25,14 @@ function descriptor(value: unknown): SessionTab | undefined {
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   // Read-only compatibility for persisted tabs created before plugin contributions.
   if (kind === 'meeting')
-    return { key, title: '会议记录', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1 };
+    return {
+      key,
+      title: '会议记录',
+      kind: 'plugin',
+      pluginKey: 'keeco.meeting',
+      view: 'record',
+      version: 1
+    };
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {
     const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
@@ -36,19 +43,18 @@ function descriptor(value: unknown): SessionTab | undefined {
     return reference.success ? repositoryReviewTab(reference.data) : undefined;
   }
   if (kind === 'whiteboard' && (value.boardId === undefined || text(value.boardId, 100)))
-    return { key, title, kind, ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {}) };
+    return {
+      key,
+      title,
+      kind,
+      ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {})
+    };
   // Legacy file-manager tabs are retired; resource tabs remain recoverable.
   if (kind === 'artifacts') return;
   if (
-    [
-      'changes',
-      'goals',
-      'participants',
-      'fork',
-      'start',
-      'browser',
-      'computer'
-    ].includes(String(kind))
+    ['changes', 'goals', 'participants', 'fork', 'start', 'browser', 'computer'].includes(
+      String(kind)
+    )
   )
     return { key, title, kind } as SessionTab;
   if (
@@ -64,9 +70,18 @@ function descriptor(value: unknown): SessionTab | undefined {
       resourceKind: value.resourceKind as 'browser' | 'computer'
     };
   if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
-    return { key, title, kind, projectId: value.projectId, path: value.path,
-      ...(value.preview === true ? { preview: true } : {}) };
-  if ((kind === 'git' || kind === 'project-files' || kind === 'project-environment') && text(value.projectId))
+    return {
+      key,
+      title,
+      kind,
+      projectId: value.projectId,
+      path: value.path,
+      ...(value.preview === true ? { preview: true } : {})
+    };
+  if (
+    (kind === 'git' || kind === 'project-files' || kind === 'project-environment') &&
+    text(value.projectId)
+  )
     return { key, title, kind, projectId: value.projectId };
   if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
     return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
@@ -93,17 +108,20 @@ function descriptor(value: unknown): SessionTab | undefined {
           id: entry.id,
           name: entry.name,
           kind: entry.kind as 'document' | 'attachment',
-          ...(typeof entry.parentId === 'string' || entry.parentId === null ? { parentId: entry.parentId } : {}),
+          ...(typeof entry.parentId === 'string' || entry.parentId === null
+            ? { parentId: entry.parentId }
+            : {}),
           mediaType: entry.mediaType,
-          sizeBytes:
-            typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes)
-              ? entry.sizeBytes
-              : 0,
+          ...(typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes)
+            ? { sizeBytes: entry.sizeBytes }
+            : {}),
           version:
             typeof entry.version === 'number' && Number.isFinite(entry.version)
               ? entry.version
               : null,
-          updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt.slice(0, 64) : ''
+          ...(typeof entry.updatedAt === 'string' && entry.updatedAt
+            ? { updatedAt: entry.updatedAt.slice(0, 64) }
+            : {})
         }
       };
   }

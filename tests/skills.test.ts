@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -371,72 +374,81 @@ contractSuite('memory', () => new InMemorySkillStore());
 const databaseConfig = resolve('.local/test-database.yaml');
 describe.runIf(existsSync(databaseConfig))('skills lifecycle (pg)', () => {
   let pool: Pool;
+  const schema = `skills_lifecycle_${randomBytes(6).toString('hex')}`;
+  const tenantId = newEntityId(),
+    actorId = newEntityId(),
+    draftOwnerId = newEntityId();
 
-  beforeEach(async () => {
-    if (!pool) {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'), config.database.schema);
-    }
+  beforeAll(async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+    await migrate(pool, resolve('migrations'), schema);
     await pool.query(
-      'TRUNCATE skill_revision_revocations, skill_drafts, skill_revisions, skill_assets, skills'
+      "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'Isolated Skills','personal','active')",
+      [tenantId]
     );
+  }, 60000);
+  afterAll(async () => {
+    if (pool) {
+      await dropTestSchema(pool, schema);
+      await pool.end();
+    }
   });
 
   it('runs the shared contract against postgres', async () => {
     const service = new SkillService(new PgSkillStore(pool), () => T0);
     const skill = await service.createSkill({
-      tenantId: 'pg-tenant',
+      tenantId,
       key: 'skill.pg',
       name: 'PG Skill',
-      actor: 'admin-1'
+      actor: actorId
     });
     const published = await service.publishRevision({
-      tenantId: 'pg-tenant',
+      tenantId,
       skillId: skill.id,
       manifest: v2Manifest('# PG'),
-      actor: 'admin-1'
+      actor: actorId
     });
     expect(published.revision.revisionNumber).toBe(1);
     const replay = await service.publishRevision({
-      tenantId: 'pg-tenant',
+      tenantId,
       skillId: skill.id,
       manifest: v2Manifest('# PG'),
-      actor: 'admin-1'
+      actor: actorId
     });
     expect(replay.action).toBe('skipped');
     const revoked = await service.revokeRevision({
-      tenantId: 'pg-tenant',
+      tenantId,
       revisionId: published.revision.id,
       reasonCode: 'cleanup',
-      actor: 'admin-1'
+      actor: actorId
     });
     expect(revoked.replayed).toBe(false);
     const replayedRevoke = await service.revokeRevision({
-      tenantId: 'pg-tenant',
+      tenantId,
       revisionId: published.revision.id,
       reasonCode: 'cleanup',
-      actor: 'admin-1'
+      actor: actorId
     });
     expect(replayedRevoke.replayed).toBe(true);
     const draft = await service.putDraft({
-      tenantId: 'pg-tenant',
+      tenantId,
       skillId: skill.id,
-      ownerUserId: 'u1',
+      ownerUserId: draftOwnerId,
       sourceRef: 'conversion:run-7',
       sourceDigest: SCHEMA_DIGEST_A,
       content: '# pg draft'
     });
-    expect((await service.getDraft('pg-tenant', skill.id, 'u1'))?.contentDigest).toBe(
+    expect((await service.getDraft(tenantId, skill.id, draftOwnerId))?.contentDigest).toBe(
       draft.contentDigest
     );
     const asset = await service.registerAssetMeta({
-      tenantId: 'pg-tenant',
+      tenantId,
       mediaType: 'text/markdown',
       sizeBytes: 8,
       contentDigest: SCHEMA_DIGEST_B,
-      actor: 'admin-1'
+      actor: actorId
     });
     expect(asset.created).toBe(true);
   });

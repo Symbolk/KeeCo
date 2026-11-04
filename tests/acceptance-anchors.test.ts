@@ -89,11 +89,6 @@ describe('P19 acceptance literal anchors', () => {
       '/api/v1/org/import/apply',
       '/api/v1/org/import/preview',
       '/api/v1/org/import/template',
-      // P19 batch 21 — plugin-market configuration plane tail (live-verified
-      // by p19-live-batch21-plugin-market-lifecycle.mjs)
-      '/api/v1/plugin-market/configurations/validate',
-      '/api/v1/plugin-market/configurations/disable',
-      '/api/v1/plugin-market/configurations/delete',
       '/api/self/v1/plugin/configurations/validate',
       '/api/self/v1/plugin/configurations/disable',
       '/api/self/v1/plugin/configurations/delete',

@@ -383,6 +383,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
         if (narrowed.length)
           throw new Error(`插件 ${seal.pluginKey} 操作 ${narrowed.join('/')} 超出封印授权`);
         return {
+          bindingId: seal.bindingId,
           dependencyId: seal.dependencyId,
           pluginKey: seal.pluginKey,
           resolutionDigest: seal.sealDigest,

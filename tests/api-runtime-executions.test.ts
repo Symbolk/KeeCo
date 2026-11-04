@@ -233,9 +233,9 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     const started = await app.inject({
       method: 'POST',
       url: '/api/runtime/v1/executions',
-      payload: { workflowId: workflow.id, payload: { note: 'route trigger' } }
+      payload: { workflowId: workflow.id, payload: 'route trigger' }
     });
-    expect(started.statusCode).toBe(201);
+    expect(started.statusCode, started.body).toBe(201);
     const executionId = started.json().id as string;
     expect(executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     // Admission sealed the executable identity into the row.
@@ -326,7 +326,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
         ...(method === 'POST' ? { payload: {} } : {})
       });
       expect(response.statusCode).toBe(404);
-      expect(response.json().error.code).toBe('workflow_interaction_not_found');
+      expect(response.json().error.code).toBe('not_found');
     }
   });
 

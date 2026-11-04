@@ -9,6 +9,7 @@ import { PgAccountIdentityStore } from './account-store-pg.js';
 import type { AccountIdentityStorePort, AccountUseCaseMetadata } from './account-store.js';
 import {
   closeAccountInTransaction,
+  ClosureTenantLockUnavailable,
   previewAccountClosure,
   readAccountClosure,
   type AccountClosurePreview,
@@ -25,7 +26,11 @@ export {
   type AccountPrincipal,
   type AccountLogin
 } from './account-contract.js';
-import { AccountIdentityError, type AccountLogin, type AccountPrincipal } from './account-contract.js';
+import {
+  AccountIdentityError,
+  type AccountLogin,
+  type AccountPrincipal
+} from './account-contract.js';
 export interface AccountIdentityOptions {
   sessionTtlMs: number;
   rememberMeTtlMs: number;
@@ -612,9 +617,21 @@ export class AccountIdentityService {
       return { contextId: user.id, tenantId: user.tenantId };
     });
   }
+  /** Keep ordinary statement cancellation distinct from row/table lock contention.
+   * Each retry starts after rollback and revalidates proof and ownership. */
+  private async closureTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.transaction(work);
+      } catch (error) {
+        if (!(error instanceof ClosureTenantLockUnavailable)) throw error;
+        if (attempt === 2) throw new AccountIdentityError('account_backend_unavailable');
+      }
+    }
+  }
   previewClosure(source: AccountAuthentication): Promise<AccountClosurePreview> {
     return this.run(() =>
-      this.transaction(async (client) => {
+      this.closureTransaction(async (client) => {
         if (!(await readAuthenticatedAccount(client, source, true)))
           throw new AccountIdentityError('account_unavailable');
         return previewAccountClosure(client, source.accountId);
@@ -646,7 +663,7 @@ export class AccountIdentityService {
         this.options.throttle.recordFailure(key);
         throw new AccountIdentityError('invalid_credentials');
       }
-      const receipt = await this.transaction(async (client) => {
+      const receipt = await this.closureTransaction(async (client) => {
         if (!(await readAuthenticatedAccount(client, source, true)))
           throw new AccountIdentityError('account_unavailable');
         const current = await client.query(

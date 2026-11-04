@@ -104,7 +104,9 @@ export interface SessionAdmissionProjectPort {
     userId: string | null;
     requestedProjectId?: string;
     newSession: boolean;
-  }): Promise<{ ok: true; projectId?: string | null; statements?: SessionSqlStatement[] } | { ok: false }>;
+  }): Promise<
+    { ok: true; projectId?: string | null; statements?: SessionSqlStatement[] } | { ok: false }
+  >;
 }
 
 // ---- Row helpers ----------------------------------------------------------------
@@ -119,12 +121,7 @@ const json = (value: SessionSqlValue | undefined): unknown => {
   return JSON.parse(String(value)) as unknown;
 };
 
-const PENDING_STATUSES = [
-  'queued',
-  'accepted',
-  'attached',
-  'blocked'
-] as const;
+const PENDING_STATUSES = ['queued', 'accepted', 'attached', 'blocked'] as const;
 
 function mapInput(row: Row): SessionInputRecord {
   return {
@@ -247,7 +244,9 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   /** Runs with the session key held; performs the decision and its effects. */
   private async applyControlLocked(input: SessionControlIntent): Promise<SessionControlReceipt> {
     const writes: import('./sqlite.js').SessionSqlStatement[] = [];
-    const transact = async (statements: import('./sqlite.js').SessionSqlStatement[]) => { writes.push(...statements); };
+    const transact = async (statements: import('./sqlite.js').SessionSqlStatement[]) => {
+      writes.push(...statements);
+    };
     const sessionRow = (
       await this.database.query(
         `SELECT control_revision,stop_epoch,dispatch_paused,lifecycle
@@ -304,7 +303,12 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       receipt.outcome =
         !row || !readable
           ? 'not_found'
-          : !(text(row['status']) === 'queued' || (input.action === 'cancel_queued' && ['accepted','attached'].includes(text(row['status'])) && !(await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))))
+          : !(
+                text(row['status']) === 'queued' ||
+                (input.action === 'cancel_queued' &&
+                  ['accepted', 'attached'].includes(text(row['status'])) &&
+                  !(await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!)))
+              )
             ? 'not_queued'
             : 'withdrawn';
       if (receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
@@ -389,16 +393,35 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         params: [JSON.stringify(receipt), input.controlToken]
       }
     ]);
-    const guard = input.peerAccess ? [SqliteSessionPeerAccess.commitGuard(input.peerAccess, ['stop','continue'].includes(input.action) ? 'control.stop' : 'input.submit')] : [];
-    if (input.peerAccess && ['cancel_queued','edit_queued'].includes(input.action)) guard.push({
-      sql: `SELECT 1 FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?
+    const guard = input.peerAccess
+      ? [
+          SqliteSessionPeerAccess.commitGuard(
+            input.peerAccess,
+            ['stop', 'continue'].includes(input.action) ? 'control.stop' : 'input.submit'
+          )
+        ]
+      : [];
+    if (input.peerAccess && ['cancel_queued', 'edit_queued'].includes(input.action))
+      guard.push({
+        sql: `SELECT 1 FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?
         AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
         AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
         AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
-      params: [input.inputId,input.sessionId,input.tenantId,input.peerAccess.deviceId,input.peerAccess.pairingId,input.peerAccess.grantId], expectRows: 1
-    });
+        params: [
+          input.inputId,
+          input.sessionId,
+          input.tenantId,
+          input.peerAccess.deviceId,
+          input.peerAccess.pairingId,
+          input.peerAccess.grantId
+        ],
+        expectRows: 1
+      });
     await this.database.transaction([...guard, ...writes]);
-    if (input.action === 'stop' && ['stopped','stopping','target_settled'].includes(receipt.outcome))
+    if (
+      input.action === 'stop' &&
+      ['stopped', 'stopping', 'target_settled'].includes(receipt.outcome)
+    )
       await this.runs.clearAnswerEffects?.(input.tenantId, input.sessionId, receipt.runIds);
     return receipt;
   }
@@ -498,7 +521,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   // ---- Accept ------------------------------------------------------------------------
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
-    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
+    if (isGoalContinuationActor(input.actor) && !input.sessionId)
+      return { outcome: 'goal_state_changed' };
     // First accept mints the session id; a concurrent retry of the SAME token
     // must not mint a second session, so token identity is the lock for the
     // create path (the id itself is unknowable to competitors until commit).
@@ -543,7 +567,14 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           COALESCE(SUM(CASE WHEN actor_type=? AND (CASE WHEN actor_type='service' THEN COALESCE(json_extract(authority_ceiling,'$.onBehalfOf.userId'),tenant_id) ELSE actor_id END)=? THEN 1 ELSE 0 END),0) AS owner_count,
           COALESCE(SUM(CASE WHEN actor_type=? AND (CASE WHEN actor_type='service' THEN COALESCE(json_extract(authority_ceiling,'$.onBehalfOf.userId'),tenant_id) ELSE actor_id END)=? THEN length(CAST(content AS BLOB)) ELSE 0 END),0) AS owner_bytes
          FROM session_inputs WHERE tenant_id=? AND status IN (${PENDING_STATUSES.map(() => '?').join(',')})`,
-        [input.actor.type, inputQuotaOwner(input.actor, input.tenantId), input.actor.type, inputQuotaOwner(input.actor, input.tenantId), input.tenantId, ...PENDING_STATUSES]
+        [
+          input.actor.type,
+          inputQuotaOwner(input.actor, input.tenantId),
+          input.actor.type,
+          inputQuotaOwner(input.actor, input.tenantId),
+          input.tenantId,
+          ...PENDING_STATUSES
+        ]
       )
     ).rows[0]!;
     // UTF-8 byte size via TextEncoder — the exact number Buffer.byteLength
@@ -602,7 +633,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     let nextInputSeq = 1;
     let nextEventSeq = 0;
     let dispatchPaused = false;
-    let revision = 0, policyRevision = 0;
+    let revision = 0,
+      policyRevision = 0;
     let projectId: string | null = null;
     const preStatements: SessionSqlStatement[] = [];
     if (input.actor.type !== 'service')
@@ -777,7 +809,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       return { outcome: 'permission_denied' };
     }
 
-    const resumeOnInput = dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+    const resumeOnInput =
+      dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
     if (resumeOnInput) dispatchPaused = false;
 
     if (input.kind === 'steer' && dispatchPaused) return { outcome: 'target_settled' };
@@ -874,23 +907,57 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       return { outcome: 'session_not_writable' };
 
     const inputId = newEntityId();
-    if (!planReviewMatches(input.reviewedPlan, { nextInputSeq, revision, controlRevision, policyRevision }, projectId, disposition))
+    if (
+      !planReviewMatches(
+        input.reviewedPlan,
+        { nextInputSeq, revision, controlRevision, policyRevision },
+        projectId,
+        disposition
+      )
+    )
       return { outcome: 'plan_review_stale' };
-    if (input.reviewedPlan) preStatements.push({
-      sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND next_input_seq=? AND revision=? AND control_revision=? AND policy_revision=?`,
-      params: [sessionId, input.tenantId, nextInputSeq, revision, controlRevision, policyRevision], expectRows: 1
-    });
+    if (input.reviewedPlan)
+      preStatements.push({
+        sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND next_input_seq=? AND revision=? AND control_revision=? AND policy_revision=?`,
+        params: [
+          sessionId,
+          input.tenantId,
+          nextInputSeq,
+          revision,
+          controlRevision,
+          policyRevision
+        ],
+        expectRows: 1
+      });
     if (resumeOnInput) {
       controlRevision += 1;
-      preStatements.push({
-        sql: 'UPDATE sessions SET dispatch_paused=0,stop_epoch=stop_epoch+1,control_revision=? WHERE id=? AND tenant_id=?',
-        params: [controlRevision, sessionId, input.tenantId]
-      }, {
-        sql: `INSERT INTO session_events (session_id,seq,event_id,schema_version,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+      preStatements.push(
+        {
+          sql: 'UPDATE sessions SET dispatch_paused=0,stop_epoch=stop_epoch+1,control_revision=? WHERE id=? AND tenant_id=?',
+          params: [controlRevision, sessionId, input.tenantId]
+        },
+        {
+          sql: `INSERT INTO session_events (session_id,seq,event_id,schema_version,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
           VALUES (?,?,?,1,'session',?,?,?,?,'control.acknowledged',?,?)`,
-        params: [sessionId, nextEventSeq++, 'resume:' + inputId, sessionId, 'resume:' + inputId, input.actor.type, input.actor.id,
-          JSON.stringify({ action: 'continue', outcome: 'continued', controlRevision, dispatchPaused: false, sourceInputId: inputId }), input.now.getTime()]
-      });
+          params: [
+            sessionId,
+            nextEventSeq++,
+            'resume:' + inputId,
+            sessionId,
+            'resume:' + inputId,
+            input.actor.type,
+            input.actor.id,
+            JSON.stringify({
+              action: 'continue',
+              outcome: 'continued',
+              controlRevision,
+              dispatchPaused: false,
+              sourceInputId: inputId
+            }),
+            input.now.getTime()
+          ]
+        }
+      );
     }
     const inputSeq = nextInputSeq;
     const eventSeq = nextEventSeq;
@@ -1247,12 +1314,21 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       const run = await this.runs.inputRun(scope.tenantId, sessionId, inputId);
       if (run) return false;
       const previous = await this.getInput(scope, sessionId, inputId);
-      const failure = failureReason ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason) : undefined;
+      const failure = failureReason
+        ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason)
+        : undefined;
       const changed = await this.database.query(
         `UPDATE session_inputs SET status=?,blocked_reason=COALESCE(?,blocked_reason),claim=NULL,updated_at=?
          WHERE id=? AND session_id=? AND tenant_id=?
            AND kind IN ('advance','queue') AND status IN ('accepted','attached') RETURNING id`,
-        [failure?.status ?? 'queued', failure?.blockedReason ?? null, now.getTime(), inputId, sessionId, scope.tenantId]
+        [
+          failure?.status ?? 'queued',
+          failure?.blockedReason ?? null,
+          now.getTime(),
+          inputId,
+          sessionId,
+          scope.tenantId
+        ]
       );
       return changed.rows.length === 1;
     });
@@ -1262,7 +1338,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     limit: number,
     afterSessionId?: string
   ): Promise<readonly { sessionId: string; tenantId: string }[]> {
-    const liveSessionIds = await this.runs.scanLiveSessionIds?.(afterSessionId ?? '', limit) ?? [];
+    const liveSessionIds =
+      (await this.runs.scanLiveSessionIds?.(afterSessionId ?? '', limit)) ?? [];
     // Over-inclusion is only work, never error: the advance step re-derives
     // every fact. Candidate rows are filtered by own-table evidence; run and
     // delegation liveness are asked of A04 rather than guessed.
@@ -1295,10 +1372,13 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     for (const row of candidates) {
       const sessionId = text(row['session_id']);
       const tenantId = text(row['tenant_id']);
-      if (!Number(row['unsettled_main']) &&
-          !Number(row['pending_control']) &&
-          !Number(row['pending_input']) &&
-          !(await this.runs.liveRuns(tenantId, sessionId)).length) continue;
+      if (
+        !Number(row['unsettled_main']) &&
+        !Number(row['pending_control']) &&
+        !Number(row['pending_input']) &&
+        !(await this.runs.liveRuns(tenantId, sessionId)).length
+      )
+        continue;
       found.push({ sessionId, tenantId });
       if (found.length >= limit) break;
     }

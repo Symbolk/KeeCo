@@ -26,7 +26,11 @@ import {
 } from '../builtin/memory/index.js';
 import { GovernedGatewayKeyServiceHost } from '@keeco/model-gateway';
 import { monitorPlugin } from '@keeco/monitor';
-import { createOfficePlugin, type OfficePluginOptions } from '../builtin/office/index.js';
+import {
+  createOfficePlugin,
+  officeProjection,
+  type OfficePluginOptions
+} from '../builtin/office/index.js';
 import { createTagsPlugin, type TagsServiceDeps } from '@keeco/tags';
 import { createWebSearchPlugin, type WebSearchOptions } from '@keeco/websearch';
 import type { Pool } from 'pg';
@@ -67,7 +71,11 @@ export function teamSpacesRegistration(pool: Pool): PluginRegistration {
 }
 
 export function officeRegistration(options: OfficePluginOptions): PluginRegistration {
-  return { name: '@keeco/plugins/builtin/office', plugin: createOfficePlugin(options) };
+  return {
+    name: '@keeco/plugins/builtin/office',
+    plugin: createOfficePlugin(options),
+    projection: officeProjection
+  };
 }
 
 export function memoryRegistration(deps: MemoryPluginDeps): PluginRegistration {

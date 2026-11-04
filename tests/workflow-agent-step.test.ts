@@ -17,7 +17,11 @@ import {
   parseGraphValue,
   type GraphNodeRequest
 } from '@keeco/agent-runtime/graph';
-import { WorkflowGraphExecutionPort } from '@keeco/execution-plane';
+import {
+  NativeGraphExecutionPort,
+  WorkflowGraphExecutionPort,
+  type WorkflowExecutionRecord
+} from '@keeco/execution-plane';
 
 /** Explicit adapter fixtures. Publication/credential proof is covered by the
  * authority suites; these exercise the production node/context implementations. */
@@ -103,12 +107,29 @@ function fixture(dropSkillInstructions = false) {
       : {}),
     instructions: { instructionsFor: instructions }
   });
-  const port = new WorkflowGraphExecutionPort({
-    pool: {
-      async query() {
-        return { rows: [{ resolution_digest: 'resolution' }] };
-      }
-    } as unknown as Pool,
+  const execution = {
+    id: 'fixture',
+    tenantId: run.tenantId,
+    agentRunId: run.id,
+    workflowId: 'office-workflow',
+    runtimeAuthority: 'production',
+    runtimeRevisionId: 'sealed-revision'
+  } as WorkflowExecutionRecord;
+  const port = new NativeGraphExecutionPort({
+    interactions: { poll: async () => null },
+    artifacts: {
+      execution: async (tenantId, executionId, runId) =>
+        tenantId === execution.tenantId &&
+        executionId === execution.id &&
+        runId === execution.agentRunId
+          ? execution
+          : null,
+      pluginDigest: async (reference, bindingId) =>
+        reference === execution && bindingId === 'office' ? 'resolution' : undefined,
+      sealedSpec: async () => null,
+      agentPluginDigest: async () => undefined,
+      agentDebugPluginDigest: async () => undefined
+    },
     agentPins: null,
     prepareAgentModel: (...args) => service.prepareGraphAgentModel(...args)
   });
@@ -187,6 +208,14 @@ describe('production graph AgentStep port', () => {
     await expect(port.load(structured)).rejects.toThrow('not a valid graph input');
     structured.input = { ...run.input, prompt: '{"question":"structured request"}' };
     expect((await port.load(structured))?.input).toEqual(parseGraphValue(structured.input.prompt));
+  });
+  it('refuses tools when the execution does not belong to the recovering run', async () => {
+    const f = fixture();
+    await expect(
+      f.port.advance(f.request, { ...f.run, id: 'other-run' }, [])
+    ).rejects.toMatchObject({
+      code: 'plugin_operation_revoked'
+    });
   });
   it('does not prepare a model command when recovery is canceled', async () => {
     const f = fixture();

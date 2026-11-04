@@ -7,7 +7,13 @@ import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { apiCommand } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { answerSessionQuestions, decideRunApproval } from '../session/sessionApi';
+import {
+  answerSessionQuestions,
+  decideRunApproval,
+  respondConnectionRequest
+} from '../session/sessionApi';
+import { SessionConnectionRequiredCard } from '../../shared/connections/SessionConnectionRequiredCard';
+import type { ConnectionInteractionView } from '@keeco/contracts';
 import InteractionDock from '../genui/InteractionDock';
 import type { HomeTodo } from './homeDashboardData';
 
@@ -34,25 +40,38 @@ export function HomeAttentionCard({
       );
     for (const question of todo.questions ?? (todo.question ? [todo.question] : [])) {
       const id = (question.payload as { questionId?: string } | null)?.questionId;
-      if (id) productMeasurements.begin('question', id, (question.payload as { askedByRun?: string } | null)?.askedByRun);
+      if (id)
+        productMeasurements.begin(
+          'question',
+          id,
+          (question.payload as { askedByRun?: string } | null)?.askedByRun
+        );
     }
     const decision = todo.decision;
     if (decision?.status === 'pending')
-      productMeasurements.begin('decision', `${todo.sessionId}:${decision.id}:${decision.digest}`, decision.runId);
+      productMeasurements.begin(
+        'decision',
+        `${todo.sessionId}:${decision.id}:${decision.digest}`,
+        decision.runId
+      );
   }, [todo]);
   const Icon = {
     approval: ShieldCheck,
     question: CircleHelp,
     failure: TriangleAlert,
-    schedule: CalendarDays
+    schedule: CalendarDays,
+    connection: ShieldCheck
   }[todo.kind];
   const label = {
     approval: '授权审批',
     question: '智能体提问',
     failure: '任务失败',
-    schedule: '日程确认'
+    schedule: '日程确认',
+    connection: '服务连接'
   }[todo.kind];
-  const source = `/session/${encodeURIComponent(todo.sessionId)}?highlightItem=${encodeURIComponent(todo.itemId)}`;
+  const source =
+    `/session/${encodeURIComponent(todo.sessionId)}` +
+    (todo.connection ? '' : `?highlightItem=${encodeURIComponent(todo.itemId)}`);
   const act = async (action: () => Promise<unknown>) => {
     if (pending.current) return;
     pending.current = true;
@@ -75,7 +94,7 @@ export function HomeAttentionCard({
   ) => {
     const request = todo.approval;
     if (!request) throw new Error(interfaceCopy('授权请求已失效，请刷新后重试'));
-    if (decision !== 'rejected' && request.more > 0 && !todo.approvalInput)
+    if (decision !== 'rejected' && request.more > 0 && !request.fileContent && !todo.approvalInput)
       throw new Error(interfaceCopy('完整请求无法读取，请刷新后重试'));
     const result = await decideRunApproval(request.runId, request.callId, {
       requestDigest: request.requestDigest,
@@ -101,6 +120,15 @@ export function HomeAttentionCard({
   };
   const retryAllowed =
     todo.decision?.status === 'pending' && todo.decision.candidates.includes('retry');
+  if (todo.connection)
+    return (
+      <HomeConnectionAttention
+        todo={todo}
+        request={todo.connection}
+        source={source}
+        onChanged={onChanged}
+      />
+    );
   if (todo.approval)
     return (
       <article
@@ -125,6 +153,7 @@ export function HomeAttentionCard({
           </p>
         )}
         {(todo.approval.more > 0 || todo.approval.changes.some((change) => change.includes('…'))) &&
+          !todo.approval.fileContent &&
           todo.approvalInput && (
             <ReviewContent
               label={interfaceCopy('完整请求')}
@@ -182,7 +211,6 @@ export function HomeAttentionCard({
           {interfaceCopy('来源')}：{todo.sessionTitle || interfaceCopy('未命名会话')}{' '}
           <ArrowUpRight size={13} aria-hidden />
         </Link>
-        {todo.sourceQuote && <blockquote>“{todo.sourceQuote}”</blockquote>}
         {todo.decision?.status === 'answered' && (
           <p role="status">{interfaceCopy('你的选择已保存，正在恢复任务。')}</p>
         )}
@@ -248,6 +276,74 @@ export function HomeAttentionCard({
           />
         </Modal>
       )}
+    </article>
+  );
+}
+
+function HomeConnectionAttention({
+  todo,
+  request,
+  source,
+  onChanged
+}: {
+  todo: HomeTodo;
+  request: ConnectionInteractionView;
+  source: string;
+  onChanged: () => Promise<unknown>;
+}) {
+  const [selected, setSelected] = useState<string>();
+  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  useEffect(() => {
+    setSelected(undefined);
+    setConnected(false);
+    setError('');
+  }, [request.id, request.requestDigest]);
+  return (
+    <article className="home-attention-card home-attention-approval" aria-label={todo.title}>
+      <SessionConnectionRequiredCard
+        request={request}
+        selectedConnectionId={selected}
+        selectedConnected={connected}
+        busy={busy}
+        error={error}
+        onSelect={(id, fresh) => {
+          setSelected(id);
+          setConnected(fresh === true);
+        }}
+        onRespond={async (response) => {
+          if (pending.current) return;
+          pending.current = true;
+          setBusy(true);
+          setError('');
+          try {
+            const result = await respondConnectionRequest(request.runId, request.id, {
+              requestDigest: request.requestDigest,
+              expectedRevision: request.revision,
+              response
+            });
+            if (!result.ok) throw new Error(result.reason);
+            if (
+              result.interaction.id !== request.id ||
+              result.interaction.runId !== request.runId ||
+              result.interaction.requestDigest !== request.requestDigest
+            )
+              throw new Error(interfaceCopy('连接答复无效，请刷新后重试'));
+            await onChanged();
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试'));
+          } finally {
+            pending.current = false;
+            setBusy(false);
+          }
+        }}
+      />
+      <Link className="home-pending-source" to={source}>
+        {interfaceCopy('来源')}：{todo.sessionTitle || interfaceCopy('未命名会话')}{' '}
+        <ArrowUpRight size={13} aria-hidden />
+      </Link>
     </article>
   );
 }

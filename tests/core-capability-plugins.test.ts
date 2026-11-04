@@ -106,9 +106,9 @@ describe('core capability plugins use existing authorities', () => {
     await fiber.dispose();
     const next = ctx.plugin(createDocumentPlugin(store));
     await next;
-    expect((await ctx.document.store.readDocument(actor, 'doc', 0)).content.toString()).toBe(
-      'document'
-    );
+    expect(
+      new TextDecoder().decode((await ctx.document.store.readDocument(actor, 'doc', 0)).content)
+    ).toBe('document');
     expect((await ctx.document.store.readReceipt(actor, 'doc', 'once')).response).toEqual({
       ok: true
     });

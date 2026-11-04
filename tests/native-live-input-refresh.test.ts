@@ -93,6 +93,15 @@ describe('native in-process input refresh', () => {
           ])
         )
       });
+      generation.internalContext().provide('approval', {
+        check: async (execution) =>
+          execution.name === 'effect'
+            ? { kind: 'allow' as const }
+            : { kind: 'deny' as const, reason: 'outside refresh fixture grant' },
+        request: async () => {
+          throw new Error('No approval interaction expected');
+        }
+      });
       (generation.internalContext().get('tools') as ToolRuntime).register({
         name: 'effect',
         description: 'A durable completed effect',

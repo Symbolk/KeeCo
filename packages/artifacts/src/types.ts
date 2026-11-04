@@ -37,10 +37,25 @@ export interface ArtifactRecord {
   digest: string | null;
   status: ArtifactStatus;
   failureReason: string | null;
+  /** Trusted guarded consumer imports must never be published by crash recovery. */
+  recoveryPolicy?: 'retire-on-interruption';
+  /** Trusted personal-file provenance, independent from publication recovery behavior. */
+  personalSource?: 'personal-file-v1';
   /** Content-addressed blob key; internal only, never exposed to clients. */
   blobKey: string | null;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
+}
+
+/** Existing Document publication identity and explicit managed-import/handoff provenance only. */
+export function isPersonalArtifactSource(
+  record: ArtifactRecord,
+  publicationKey: string | null
+): boolean {
+  return (
+    record.personalSource === 'personal-file-v1' ||
+    publicationKey?.startsWith(`document-host:${record.createdBy}:`) === true
+  );
 }

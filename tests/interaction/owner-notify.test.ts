@@ -8,7 +8,7 @@ import {
   type InteractionNotifier,
   type NotificationSink
 } from '../../apps/api/src/interaction-notify.js';
-import type { InteractionAccountDirectory } from '../../apps/api/src/interaction-compose.js';
+import type { InteractionIdentityDirectory } from '../../apps/api/src/interaction-compose.js';
 
 /**
  * WP13 step 5 — owner notifications for long interaction tasks. Two signals
@@ -22,23 +22,24 @@ function fakeAccountDirectory(world: {
   accounts?: Record<string, { userId: string; tenantId: string }>;
   users?: Record<string, string>;
   proofs?: Array<{ accountId: string; sessionId: string }>;
-}): InteractionAccountDirectory {
+}): InteractionIdentityDirectory {
   const accounts = world.accounts ?? {};
   const users = world.users ?? {};
   const proofs = new Set(
     (world.proofs ?? []).map((proof) => `${proof.accountId}:${proof.sessionId}`)
   );
   return {
-    async accountOfAuthentication(auth) {
+    kind: 'account',
+    async subjectOfAuthentication(auth) {
       return proofs.has(`${auth.accountId}:${auth.sessionId}`) && accounts[auth.accountId]
         ? auth.accountId
         : null;
     },
-    async accountOfUser(userId) {
+    async subjectOfUser(userId) {
       const accountId = users[userId];
       return accountId && accounts[accountId] ? accountId : null;
     },
-    async ownerContextOfAccount(accountId) {
+    async ownerContextOfSubject(accountId) {
       return accounts[accountId] ?? null;
     }
   };
@@ -197,10 +198,11 @@ describe('createInteractionNotifier.notifyTakeoverNeeded', () => {
     // The account resolves but has NO owner context (the compat conversion
     // fails) — still silent.
     const run = proofRun();
-    const divergent: InteractionAccountDirectory = {
-      accountOfAuthentication: async () => 'acct-live',
-      accountOfUser: async () => null,
-      ownerContextOfAccount: async () => null
+    const divergent: InteractionIdentityDirectory = {
+      kind: 'account',
+      subjectOfAuthentication: async () => 'acct-live',
+      subjectOfUser: async () => null,
+      ownerContextOfSubject: async () => null
     };
     const notifierNoOwner = createInteractionNotifier({
       sink,
@@ -278,7 +280,7 @@ describe('createInteractionNotifier.notifyQuarantined', () => {
       runStore: storeOf([])
     });
     await notifier.notifyQuarantined({
-      ownerAccountId: 'acct-live',
+      ownerSubjectId: 'acct-live',
       resourceId: 'res-9',
       leftovers: [
         { kind: 'profile', ref: 'prof-1' },
@@ -304,7 +306,7 @@ describe('createInteractionNotifier.notifyQuarantined', () => {
       runStore: storeOf([])
     });
     await notifier.notifyQuarantined({
-      ownerAccountId: 'acct-unknown',
+      ownerSubjectId: 'acct-unknown',
       resourceId: 'res-9',
       leftovers: [{ kind: 'profile', ref: 'p' }]
     });
@@ -320,7 +322,7 @@ describe('createInteractionNotifier.notifyQuarantined', () => {
     });
     await expect(
       throwing.notifyQuarantined({
-        ownerAccountId: 'acct-live',
+        ownerSubjectId: 'acct-live',
         resourceId: 'res-9',
         leftovers: []
       })

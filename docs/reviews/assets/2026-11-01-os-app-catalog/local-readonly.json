@@ -1,0 +1,32 @@
+{
+  "readOnly": true,
+  "osItems": [
+    {
+      "name": "日历",
+      "kind": "os-app"
+    },
+    {
+      "name": "相册",
+      "kind": "os-app"
+    },
+    {
+      "name": "短信",
+      "kind": "os-app"
+    },
+    {
+      "name": "通讯录",
+      "kind": "os-app"
+    }
+  ],
+  "sourceCount": 31,
+  "allKnownSourceBytesRetained": true,
+  "kindMigration": {
+    "version": 1
+  },
+  "ready": {
+    "ready": true,
+    "database": "sqlite",
+    "release": "unknown"
+  },
+  "workspaceVite": true
+}

@@ -6,6 +6,12 @@ import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 
+const mobile = vi.hoisted(() => ({ present: vi.fn(), perform: vi.fn() }));
+vi.mock('../../shared/api/mobileNativeTransport', () => ({
+  hasMobileNativeCarrier: mobile.present
+}));
+vi.mock('../../shared/api/mobileDevice', () => ({ performMobileDeviceAction: mobile.perform }));
+
 const origin = 'https://enterprise.example.test';
 const challenge = {
   userCode: 'ABCD-1234-EFGH-5678',
@@ -35,6 +41,8 @@ function mount(onConnectedFn: () => void = connected, { open = true } = {}) {
   return { ...view, rerenderConnected: (fn: () => void) => view.rerender(renderPage(fn)) };
 }
 beforeEach(() => {
+  mobile.present.mockReturnValue(false);
+  mobile.perform.mockReset();
   request.mockReset();
   connected.mockReset();
   closed.mockReset();
@@ -309,3 +317,27 @@ it(
     expect(request).not.toHaveBeenCalled();
   }
 );
+
+it('opens the existing challenge in the mobile system browser and can retry a failed handoff', async () => {
+  mobile.present.mockReturnValue(true);
+  mobile.perform
+    .mockRejectedValueOnce(Error('unavailable'))
+    .mockResolvedValue({ status: 'opened' });
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/start') ? challenge : { state: 'pending' }
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '生成设备授权码' }));
+  const open = await screen.findByRole('button', { name: '打开 KeeCo Web 授权' });
+  fireEvent.click(open);
+  await screen.findByText('无法打开系统浏览器，请重试。');
+  fireEvent.click(open);
+  await waitFor(() => expect(mobile.perform).toHaveBeenCalledTimes(2));
+  expect(mobile.perform).toHaveBeenLastCalledWith(
+    'browser.open',
+    { url: `${challenge.verificationUrl}#code=${challenge.userCode}` },
+    expect.any(AbortSignal)
+  );
+  expect(callsTo('/start')).toBe(1);
+  expect(connected).not.toHaveBeenCalled();
+});

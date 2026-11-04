@@ -13,7 +13,7 @@ import {
   createArtifactOwnedAttachmentPort,
   createBrowserToolInvoker,
   createLedgerAuthoritySource,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 import { mkLaunchRoot, rmLaunchRoot, siteDevService, startSite } from './helpers/browser-site.js';
 
@@ -33,10 +33,11 @@ const chromiumReady = existsSync(chromium.executablePath());
 // account; OWNER_USER is the legacy subject the run principal carries.
 const ACCOUNT = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8493';
 const OWNER_USER = '0192f6a1-8e17-7b3c-4d9a-2f8e6c1b5a7d';
-const directory: InteractionAccountDirectory = {
-  accountOfAuthentication: async () => null,
-  accountOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
-  ownerContextOfAccount: async (accountId) =>
+const directory: InteractionIdentityDirectory = {
+  kind: 'account',
+  subjectOfAuthentication: async () => null,
+  subjectOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
+  ownerContextOfSubject: async (accountId) =>
     accountId === ACCOUNT ? { userId: OWNER_USER, tenantId: 'tenant' } : null
 };
 
@@ -186,7 +187,7 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
     // The frame bytes resolve through the real owner-scoped attachment port.
     const openedAttachment = await attachments.open({
       attachmentId: first.dataRef,
-      asAccountId: ACCOUNT
+      asSubjectId: ACCOUNT
     });
     expect('refused' in openedAttachment).toBe(false);
     if (!('refused' in openedAttachment)) {

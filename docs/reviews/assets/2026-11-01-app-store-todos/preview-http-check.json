@@ -1,0 +1,15 @@
+{
+  "origin": "http://127.0.0.1:49648",
+  "pid": 70304,
+  "isolated": true,
+  "version": "2026.11.01.1",
+  "detailUrl": "http://127.0.0.1:49648/market?item=01a1938d-5df1-7124-9208-4c75c2950993",
+  "todosUrl": "http://127.0.0.1:49648/?homeView=todos",
+  "capabilities": ["todos.create", "todos.read", "todos.update"],
+  "emptyTodos": true,
+  "currentWorkspaceVite": true,
+  "browserExecuted": false,
+  "modelInvocations": false,
+  "retainedForUser": true,
+  "cleanupPending": true
+}

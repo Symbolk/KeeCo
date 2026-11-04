@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
@@ -30,7 +30,7 @@ it('opens a host-generated authorization flow and directs the person to KeeCo We
     throw Error(path);
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: '连接服务' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接企业' }));
   fireEvent.change(screen.getByLabelText('KeeCo Web 地址'), {
     target: { value: 'https://enterprise.example.test' }
   });
@@ -121,4 +121,36 @@ it('keeps enterprise details on the unified page and loads resources only when e
   fireEvent.click(screen.getByRole('button', { name: '断开此设备连接' }));
   expect(screen.getByText(/企业成员关系、管理员分配的权限和其他设备不受影响/)).toBeTruthy();
   expect(request.mock.calls.some(([path]) => path.endsWith('/revoke'))).toBe(false);
+});
+
+it('keeps revocation failure inside the confirmation dialog and retries', async () => {
+  let attempts = 0;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/catalog')) return { models: [], agents: [] };
+    if (path.endsWith('/revoke')) {
+      if (++attempts === 1) throw new Error('private backend detail');
+      return {};
+    }
+    return {
+      mode: 'local',
+      connections: [
+        {
+          id: 'connection',
+          accountId,
+          baseUrl: 'https://company.example',
+          state: 'connected',
+          availability: 'available'
+        }
+      ]
+    };
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '撤销此设备连接' }));
+  const dialog = within(screen.getByRole('dialog', { name: '撤销此设备连接' }));
+  fireEvent.click(dialog.getByRole('button', { name: '确认撤销' }));
+  expect(await dialog.findByText('操作未完成，请重试。')).toBeTruthy();
+  expect(screen.queryByText('private backend detail')).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: '确认撤销' }));
+  await screen.findByText('撤销请求已提交');
+  expect(attempts).toBe(2);
 });

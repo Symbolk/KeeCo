@@ -193,7 +193,9 @@ function renderSection(
   onChange = vi.fn(),
   skills: TenantSkillView[] = [],
   workflow?: { currentAgentId?: string; boundWorkflowId?: string },
-  extra?: Pick<PluginConfigSectionProps, 'hideHeader' | 'hideWorkflow' | 'simple'>,
+  extra?: Partial<
+    Pick<PluginConfigSectionProps, 'hideHeader' | 'hideWorkflow' | 'simple' | 'spec'>
+  >,
   plugins: AgentPluginView[] = [tenantPlugin, memoryPlugin]
 ) {
   render(
@@ -203,7 +205,7 @@ function renderSection(
       <MemoryRouter>
         <AntApp>
           <PluginConfigSection
-            spec={spec}
+            spec={extra?.spec ?? spec}
             tenantId="tenant-1"
             studioStorageKey="marketplace-agent"
             currentAgentId={workflow?.currentAgentId}
@@ -224,7 +226,7 @@ function renderSection(
 }
 
 describe('PluginConfigSection', () => {
-  it('exposes the policy-driven composition editor only after the Agent has an authority identity', () => {
+  it('uses the installed plugin picker without restoring the retired composition editor', () => {
     const { unmount } = render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -245,13 +247,17 @@ describe('PluginConfigSection', () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByRole('button', { name: '先保存智能体' }).hasAttribute('disabled')).toBe(
-      true
+    expect(screen.getByRole('button', { name: '选择已安装插件' }).hasAttribute('disabled')).toBe(
+      false
     );
+    expect(screen.queryByRole('button', { name: '先保存智能体' })).toBeNull();
     unmount();
 
     renderSection(vi.fn(), [], { currentAgentId: 'agent-1' });
-    expect(screen.getByRole('button', { name: '配置插件' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: '选择已安装插件' }).hasAttribute('disabled')).toBe(
+      false
+    );
+    expect(screen.queryByRole('button', { name: '配置插件' })).toBeNull();
   });
 
   it('loads a bound workflow name without assuming cached response shape', () => {
@@ -349,6 +355,10 @@ describe('PluginConfigSection', () => {
           {
             id: 'plugin-memory',
             pluginDependencyId: 'memory',
+            packageSource: {
+              installationHandle: memoryPlugin.installationHandle,
+              componentKey: memoryPlugin.componentKey
+            },
             operations: memoryOperations
           }
         ]),
@@ -495,6 +505,73 @@ describe('PluginConfigSection', () => {
 });
 
 describe('plugin binding revision safety', () => {
+  it('does not infer a legacy installation from a narrowed search and saves an explicit choice', () => {
+    const legacy = structuredClone(spec);
+    legacy.pluginBindings = [
+      { id: 'plugin-weather', pluginDependencyId: 'weather', operations: ['lookup'] }
+    ];
+    const other = {
+      ...tenantPlugin,
+      installationHandle: 'other-weather',
+      displayName: '另一安装',
+      description: '另一安装'
+    };
+    const change = renderSection(vi.fn(), [], undefined, { spec: legacy }, [tenantPlugin, other]);
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索可绑定能力' }), {
+      target: { value: '另一' }
+    });
+    const choice = screen.getByRole('button', { name: /另一安装/ });
+    expect(choice.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(choice);
+    expect(change.mock.lastCall?.[0].pluginBindings).toEqual([
+      {
+        id: 'plugin-weather',
+        pluginDependencyId: 'weather',
+        operations: ['lookup'],
+        packageSource: { installationHandle: 'other-weather', componentKey: 'weather' }
+      }
+    ]);
+  });
+  it('selects one installed component and removes only its old projection when switching installations', () => {
+    const second = { ...tenantPlugin, installationHandle: 'second-weather' };
+    const resources = [tenantPlugin, second].map((plugin) => ({
+      projectId: `${plugin.installationHandle}:${plugin.componentKey}`,
+      dependencyId: plugin.pluginKey,
+      name: plugin.displayName,
+      description: '',
+      operations: plugin.operations,
+      available: true,
+      revisionDigest: plugin.definitionRevisionDigest,
+      plugin
+    }));
+    const first = applyPluginSelection(spec, 'plugin', [resources[0]!.projectId], resources);
+    const next = applyPluginSelection(first, 'plugin', [resources[1]!.projectId], resources);
+    expect(
+      next.pluginBindings.filter((binding) => binding.pluginDependencyId === 'weather')
+    ).toEqual([
+      {
+        id: 'plugin-weather',
+        pluginDependencyId: 'weather',
+        operations: ['lookup'],
+        packageSource: { installationHandle: 'second-weather', componentKey: 'weather' }
+      }
+    ]);
+    expect(
+      next.dependencyRequirements.some((dep) => dep.id === tenantPlugin.installationHandle)
+    ).toBe(false);
+    expect(next.dependencyRequirements.some((dep) => dep.id === second.installationHandle)).toBe(
+      true
+    );
+    expect(() =>
+      applyPluginSelection(
+        spec,
+        'plugin',
+        resources.map((resource) => resource.projectId),
+        resources
+      )
+    ).toThrow('只能选择一个安装');
+  });
   const resource = {
     projectId: 'tenant-weather:weather',
     dependencyId: 'weather',
@@ -533,7 +610,15 @@ describe('plugin binding revision safety', () => {
       applyPluginSelection(current, 'plugin', ['weather'], [resource]).dependencyRequirements
     ).toEqual(current.dependencyRequirements);
     const updated = applyPluginSelection(current, 'plugin', ['weather'], [resource], ['weather']);
-    expect(updated.pluginBindings).toEqual(current.pluginBindings);
+    expect(updated.pluginBindings).toEqual(
+      current.pluginBindings.map((binding) => ({
+        ...binding,
+        packageSource: {
+          installationHandle: tenantPlugin.installationHandle,
+          componentKey: tenantPlugin.componentKey
+        }
+      }))
+    );
     expect(updated.dependencyRequirements).toContainEqual({
       id: 'weather',
       kind: 'plugin',

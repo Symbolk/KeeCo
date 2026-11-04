@@ -1,0 +1,20 @@
+{
+  "isolated": true,
+  "hostProfile": "mobile",
+  "physicalPhoneTested": false,
+  "browserExecuted": false,
+  "modelCalls": 0,
+  "pid": 47002,
+  "checks": [
+    "fresh_mobile_mode_direct_files_and_real_session_import_both_aliases",
+    "trusted_mobile_host_refuses_original_and_command_mutations_and_parse_retry",
+    "raw_import_read_authorized_but_mobile_delete_refused",
+    "application_read_denial_covers_mobile_catalog_raw_content_and_attachment_aliases",
+    "import_denial_independent_of_read_without_unintended_records"
+  ],
+  "itemId": "01a193e1-6401-75b2-810c-2111dc697bf4",
+  "version": "2026.11.01.2",
+  "attachmentId": "01a193e1-8444-722b-b609-f0265ee10992",
+  "rawArtifactId": "01a193e1-850e-714e-aa2f-370d6821eecd",
+  "passed": true
+}

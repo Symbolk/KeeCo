@@ -86,17 +86,206 @@ afterEach(() => {
 });
 
 describe('bounded Session history loading', () => {
+  it.each(['stop', 'withdraw'] as const)(
+    'keeps %s conflicts visible and uses only the returned control revision on the next gesture',
+    async (action) => {
+      const { sessionControl } = await import('./sessionApi');
+      mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+      const { result } = renderHook(() => useSessionView('s1'));
+      await waitFor(() => expect(result.current.state.status).toBe('ready'));
+      mocks.detail.mockRejectedValue(new ApiError(403, 'forbidden'));
+      await act(async () => {
+        await result.current.refresh();
+      });
+      vi.mocked(sessionControl)
+        .mockRejectedValueOnce(
+          new ApiError(409, '控制状态已变化，请重试。', {
+            error: { code: 'control_revision_conflict', controlRevision: 7 }
+          })
+        )
+        .mockResolvedValueOnce({
+          ok: true,
+          outcome: action === 'stop' ? 'stopped' : 'withdrawn',
+          controlRevision: 8
+        });
+      const gesture = () =>
+        action === 'stop' ? result.current.stop() : result.current.withdraw('own-input');
+      await act(async () => {
+        if (action === 'stop') await gesture();
+        else await expect(gesture()).rejects.toThrow('控制状态已变化');
+      });
+      expect(sessionControl).toHaveBeenCalledTimes(1);
+      expect(result.current.state.session).toBeNull();
+      if (action === 'stop') expect(result.current.controlError).toBeTruthy();
+      await act(async () => {
+        await gesture();
+      });
+      expect(sessionControl).toHaveBeenNthCalledWith(
+        2,
+        's1',
+        expect.objectContaining({
+          expectedControlRevision: 7,
+          action: action === 'stop' ? 'stop' : 'cancel_queued',
+          ...(action === 'stop' ? { scope: 'run' } : { inputId: 'own-input' })
+        })
+      );
+      expect(result.current.state.connection).toBe('revoked');
+    }
+  );
+
+  it('clears loaded content on denial, ignores late hydration, and restores only a new authorized snapshot', async () => {
+    mocks.items.mockResolvedValue({
+      items: [item('private', 100)],
+      through: 100,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.items.private).toBeTruthy());
+    const handlers = mocks.stream.mock.calls[0][2];
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r1',
+          itemId: 'preview',
+          attemptId: 'a1',
+          streamEpoch: 'e1',
+          chunkIndex: 0,
+          delta: 'private preview'
+        }
+      })
+    );
+    expect(result.current.state.previews.preview).toBeTruthy();
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.refresh();
+    });
+    await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(2));
+    act(() => handlers.onServerError('SESSION_REVOKED'));
+    expect(result.current.state.session).toBeNull();
+    expect(result.current.state.inputs).toEqual([]);
+    expect(result.current.state.liveRun).toBeNull();
+    expect(result.current.state.items).toEqual({});
+    expect(result.current.state.previews).toEqual({});
+    await act(async () => {
+      finish({ items: [item('late', 101)], through: 101, hasMore: false, policyRevision: 1 });
+      await pending;
+      handlers.onEnvelope({ kind: 'heartbeat' });
+    });
+    expect(result.current.state.connection).toBe('revoked');
+    expect(result.current.state.items).toEqual({});
+    mocks.items.mockResolvedValue({
+      items: [item('fresh', 102)],
+      through: 102,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(async () => {
+      await result.current.reconnect();
+    });
+    expect(result.current.state.connection).toBe('live');
+    expect(Object.keys(result.current.state.items)).toEqual(['fresh']);
+    // An old subscription cannot inject facts into the new grant.
+    act(() => handlers.onServerError('SESSION_REVOKED'));
+    expect(result.current.state.connection).toBe('live');
+  });
+
+  it('uses successive original control receipts after read denial without resuming or sending', async () => {
+    const { sessionControl } = await import('./sessionApi');
+    const { sendSessionInput } = await import('./submission');
+    mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    mocks.detail.mockRejectedValue(new ApiError(403, 'forbidden'));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.state.session).toBeNull();
+    vi.mocked(sessionControl)
+      .mockResolvedValueOnce({ ok: true, outcome: 'stopped', controlRevision: 1, stopEpoch: 1 })
+      .mockResolvedValueOnce({ ok: true, outcome: 'stopped', controlRevision: 2, stopEpoch: 2 });
+    await act(async () => {
+      await result.current.stop();
+      await result.current.stop();
+      await result.current.resume();
+      expect(await result.current.submit({ text: 'unsent', attachments: [] })).toMatchObject({
+        ok: false
+      });
+    });
+    expect(sessionControl).toHaveBeenNthCalledWith(
+      1,
+      's1',
+      expect.objectContaining({ action: 'stop', scope: 'run', expectedControlRevision: 0 })
+    );
+    expect(sessionControl).toHaveBeenNthCalledWith(
+      2,
+      's1',
+      expect.objectContaining({ action: 'stop', scope: 'run', expectedControlRevision: 1 })
+    );
+    expect(sessionControl).toHaveBeenCalledTimes(2);
+    expect(sendSessionInput).not.toHaveBeenCalled();
+    expect(result.current.state.session).toBeNull();
+    expect(result.current.state.connection).toBe('revoked');
+  });
+
+  it('sends the explicitly selected Agent instance through the original submission path', async () => {
+    const { sendSessionInput } = await import('./submission');
+    vi.mocked(sendSessionInput).mockResolvedValue({
+      sessionId: 'created',
+      disposition: 'scheduled'
+    } as never);
+    const { result } = renderHook(() => useSessionView(null));
+    await act(async () => {
+      await result.current.submit({
+        text: '使用这个安装',
+        attachments: [],
+        agentId: '019f0000-0000-7000-8000-000000000001',
+        agentInstallationId: '019f0000-0000-7000-8000-000000000002'
+      });
+    });
+    expect(sendSessionInput).toHaveBeenCalledWith(
+      'owner:new',
+      expect.objectContaining({
+        agentId: '019f0000-0000-7000-8000-000000000001',
+        agentInstallationId: '019f0000-0000-7000-8000-000000000002'
+      })
+    );
+  });
+
   it('resolves the home companion only on send and uses existing admission without overwriting its preferences', async () => {
     const { sendSessionInput } = await import('./submission');
     const resolveTarget = vi.fn().mockResolvedValue('companion');
-    vi.mocked(sendSessionInput).mockResolvedValue({ sessionId: 'companion', disposition: 'scheduled' } as never);
-    saveSessionCapabilities('owner', 'session:companion', { modelId: 'saved-model', plugins: [], knowledgeBaseIds: [], executionOptions: {}, runtimeMode: null });
+    vi.mocked(sendSessionInput).mockResolvedValue({
+      sessionId: 'companion',
+      disposition: 'scheduled'
+    } as never);
+    saveSessionCapabilities('owner', 'session:companion', {
+      modelId: 'saved-model',
+      plugins: [],
+      knowledgeBaseIds: [],
+      executionOptions: {},
+      runtimeMode: null
+    });
     const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
     expect(resolveTarget).not.toHaveBeenCalled();
     await act(async () => {
-      expect(await result.current.submit({ text: '继续我的安排', attachments: [] })).toMatchObject({ ok: true });
+      expect(await result.current.submit({ text: '继续我的安排', attachments: [] })).toMatchObject({
+        ok: true
+      });
     });
-    expect(sendSessionInput).toHaveBeenCalledWith('owner:new', expect.objectContaining({ sessionId: 'companion', text: '继续我的安排' }));
+    expect(sendSessionInput).toHaveBeenCalledWith(
+      'owner:new',
+      expect.objectContaining({ sessionId: 'companion', text: '继续我的安排' })
+    );
     expect(loadSessionCapabilities('owner', 'session:companion').modelId).toBe('saved-model');
     expect(mocks.navigate).toHaveBeenCalledWith('/session/companion', expect.anything());
   });
@@ -106,21 +295,35 @@ describe('bounded Session history loading', () => {
     const resolveTarget = vi.fn().mockRejectedValue(new Error('unavailable'));
     const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
     await act(async () => {
-      expect(await result.current.submit({ text: '保留输入', attachments: [] })).toMatchObject({ ok: false });
+      expect(await result.current.submit({ text: '保留输入', attachments: [] })).toMatchObject({
+        ok: false
+      });
     });
     expect(sendSessionInput).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it.each(['identity-change', 'unmount'])('refuses a resolved target after %s', async reason => {
+  it.each(['identity-change', 'unmount'])('refuses a resolved target after %s', async (reason) => {
     const { sendSessionInput } = await import('./submission');
     let finish!: (id: string) => void;
-    const resolveTarget = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
-    const { result, rerender, unmount } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
+    const resolveTarget = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result, rerender, unmount } = renderHook(() =>
+      useSessionView(null, undefined, { resolveTarget })
+    );
     let pending!: ReturnType<typeof result.current.submit>;
-    act(() => { pending = result.current.submit({ text: '旧账号草稿', attachments: [] }); });
+    act(() => {
+      pending = result.current.submit({ text: '旧账号草稿', attachments: [] });
+    });
     if (reason === 'unmount') unmount();
-    else { mocks.user = { id: 'next', tenantId: 'tenant' }; rerender(); }
+    else {
+      mocks.user = { id: 'next', tenantId: 'tenant' };
+      rerender();
+    }
     await act(async () => {
       finish('companion');
       expect(await pending).toMatchObject({ ok: false });
@@ -134,9 +337,14 @@ describe('bounded Session history loading', () => {
     vi.mocked(sendSessionInput).mockResolvedValue({ sessionId: 'created' } as never);
     const resolveTarget = vi.fn();
     const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
-    await act(async () => { await result.current.submit({ text: '项目任务', attachments: [] }); });
+    await act(async () => {
+      await result.current.submit({ text: '项目任务', attachments: [] });
+    });
     expect(resolveTarget).not.toHaveBeenCalled();
-    expect(sendSessionInput).toHaveBeenCalledWith('owner:project:project-id', expect.objectContaining({ projectId: 'project-id' }));
+    expect(sendSessionInput).toHaveBeenCalledWith(
+      'owner:project:project-id',
+      expect.objectContaining({ projectId: 'project-id' })
+    );
   });
   it('reconciles accepted input after a restart even without SSE events, then stops polling', async () => {
     vi.useFakeTimers();
@@ -243,20 +451,30 @@ describe('bounded Session history loading', () => {
     const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
     mocks.detail.mockResolvedValue(running);
     const failed = {
-      ...item('run:r1', 102), kind: 'agent_message' as const,
+      ...item('run:r1', 102),
+      kind: 'agent_message' as const,
       payload: { runId: 'r1', status: 'failed', lastEventType: 'run.settled' }
     };
-    mocks.items.mockResolvedValue({ items: [failed], through: 102, hasMore: false, policyRevision: 1 });
+    mocks.items.mockResolvedValue({
+      items: [failed],
+      through: 102,
+      hasMore: false,
+      policyRevision: 1
+    });
     const { result } = renderHook(() => useSessionView('s1'));
     await act(async () => {});
     expect(mocks.detail).toHaveBeenCalledTimes(2);
     expect(result.current.state.liveRun).toEqual(running.liveRun);
     mocks.detail.mockResolvedValue({ ...detail(), eventHead: 102 });
-    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
     expect(result.current.state.liveRun).toBeNull();
     expect(result.current.state.items[failed.itemId]).toEqual(failed);
     const reads = mocks.detail.mock.calls.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
     expect(mocks.detail).toHaveBeenCalledTimes(reads);
   });
 
@@ -266,9 +484,20 @@ describe('bounded Session history loading', () => {
     mocks.items.mockResolvedValue({
       items: [
         { ...item('call:c1', 101), kind: 'call', payload: { runId: 'r1', status: 'failed' } },
-        { ...item('notice:n1', 101), kind: 'notice', payload: { runId: 'r1', status: 'failed', lastEventType: 'run.settled' } },
-        { ...item('run:other', 102), kind: 'agent_message', payload: { runId: 'other', status: 'failed', lastEventType: 'run.settled' } }
-      ], through: 102, hasMore: false, policyRevision: 1
+        {
+          ...item('notice:n1', 101),
+          kind: 'notice',
+          payload: { runId: 'r1', status: 'failed', lastEventType: 'run.settled' }
+        },
+        {
+          ...item('run:other', 102),
+          kind: 'agent_message',
+          payload: { runId: 'other', status: 'failed', lastEventType: 'run.settled' }
+        }
+      ],
+      through: 102,
+      hasMore: false,
+      policyRevision: 1
     });
     const { result } = renderHook(() => useSessionView('s1'));
     await waitFor(() => expect(result.current.state.status).toBe('ready'));
@@ -291,22 +520,36 @@ describe('bounded Session history loading', () => {
     let finish!: (value: unknown) => void;
     mocks.items
       .mockResolvedValueOnce({ items: [], through: 100, hasMore: false, policyRevision: 1 })
-      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
       .mockResolvedValue(page);
     const { result } = renderHook(() => useSessionView('s1'));
     await waitFor(() => expect(result.current.state.liveRun).toEqual(running.liveRun));
     await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
     let refresh!: Promise<void>;
-    act(() => { refresh = result.current.refresh(); });
+    act(() => {
+      refresh = result.current.refresh();
+    });
     await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(2));
-    act(() => mocks.stream.mock.calls[0][2].onEnvelope({
-      kind: 'events',
-      page: {
-        cursor: '102', policyRevision: 1, hasMore: false,
-        events: [{ type: 'run.settled', seq: '102', itemId: 'run:r1', payload: {} }]
-      }
-    }));
-    await act(async () => { finish(page); await refresh; });
+    act(() =>
+      mocks.stream.mock.calls[0][2].onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: '102',
+          policyRevision: 1,
+          hasMore: false,
+          events: [{ type: 'run.settled', seq: '102', itemId: 'run:r1', payload: {} }]
+        }
+      })
+    );
+    await act(async () => {
+      finish(page);
+      await refresh;
+    });
     await waitFor(() => expect(result.current.state.liveRun).toBeNull());
     expect(mocks.detail).toHaveBeenCalledTimes(3);
     expect(result.current.state.items['run:r1']).toEqual(settled);
@@ -704,14 +947,27 @@ describe('bounded Session history loading', () => {
 
   it('keeps a buffered title event even when the item watermark already covers it', async () => {
     let finish!: (value: unknown) => void;
-    mocks.items.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     const { result } = renderHook(() => useSessionView('s1'));
     await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
-    act(() => mocks.stream.mock.calls[0][2].onEnvelope({
-      kind: 'events',
-      page: { cursor: 'renamed', policyRevision: 1, resyncRequired: false,
-        events: [{ type: 'session.renamed', seq: '101', payload: { title: '更新后的标题', revision: 1 } }] }
-    }));
+    act(() =>
+      mocks.stream.mock.calls[0][2].onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'renamed',
+          policyRevision: 1,
+          resyncRequired: false,
+          events: [
+            { type: 'session.renamed', seq: '101', payload: { title: '更新后的标题', revision: 1 } }
+          ]
+        }
+      })
+    );
     await act(async () => finish({ items: [], through: 102, hasMore: false, policyRevision: 1 }));
     await waitFor(() => expect(result.current.state.session?.title).toBe('更新后的标题'));
     expect(mocks.detail).toHaveBeenCalledTimes(1);
@@ -722,27 +978,57 @@ describe('bounded Session history loading', () => {
     const { result } = renderHook(() => useSessionView('s1'));
     await waitFor(() => expect(result.current.state.status).toBe('ready'));
     let finish!: (value: unknown) => void;
-    mocks.items.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     let refresh!: Promise<void>;
-    act(() => { refresh = result.current.refresh(); });
+    act(() => {
+      refresh = result.current.refresh();
+    });
     await waitFor(() => expect(finish).toBeDefined());
-    act(() => mocks.stream.mock.calls[0][2].onEnvelope({
-      kind: 'events',
-      page: { cursor: 'renamed', policyRevision: 1, resyncRequired: false,
-        events: [{ type: 'session.renamed', seq: '101', payload: { title: '实时标题', revision: 1 } }] }
-    }));
+    act(() =>
+      mocks.stream.mock.calls[0][2].onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'renamed',
+          policyRevision: 1,
+          resyncRequired: false,
+          events: [
+            { type: 'session.renamed', seq: '101', payload: { title: '实时标题', revision: 1 } }
+          ]
+        }
+      })
+    );
     expect(result.current.state.session?.title).toBe('实时标题');
-    mocks.detail.mockResolvedValue({ ...detail(), session: { ...detail().session, title: '实时标题', revision: 1 }, eventHead: 101 });
+    mocks.detail.mockResolvedValue({
+      ...detail(),
+      session: { ...detail().session, title: '实时标题', revision: 1 },
+      eventHead: 101
+    });
     // Hold the recovery read so the stale snapshot cannot hide a visible rollback.
     let recover!: (value: unknown) => void;
-    mocks.detail.mockImplementationOnce(() => new Promise(resolve => { recover = resolve; }));
+    mocks.detail.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          recover = resolve;
+        })
+    );
     await act(async () => {
       finish({ items: [], through: 101, hasMore: false, policyRevision: 1 });
       await refresh;
     });
     expect(result.current.state.session?.title).toBe('实时标题');
     await waitFor(() => expect(recover).toBeDefined());
-    await act(async () => recover({ ...detail(), session: { ...detail().session, title: '实时标题', revision: 1 }, eventHead: 101 }));
+    await act(async () =>
+      recover({
+        ...detail(),
+        session: { ...detail().session, title: '实时标题', revision: 1 },
+        eventHead: 101
+      })
+    );
     expect(result.current.state.session?.title).toBe('实时标题');
   });
 

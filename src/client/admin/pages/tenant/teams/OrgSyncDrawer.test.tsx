@@ -4,11 +4,13 @@ import { App } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrgSyncDrawer } from './OrgSyncDrawer';
+import { ApiError } from '@keeco/shared/api/errors';
 
 const orgState = vi.hoisted(() => ({
   previewArgs: [] as Array<Record<string, unknown>>,
   applyArgs: [] as Array<Record<string, unknown>>,
   importArgs: [] as Array<Record<string, unknown>>,
+  applyError: null as unknown,
   templateDownloads: 0
 }));
 
@@ -20,7 +22,8 @@ vi.mock('@keeco/shared/auth', () => ({
   useCan: () => true
 }));
 
-vi.mock('@keeco/shared/api', () => ({
+vi.mock('@keeco/shared/api', async () => ({
+  ...(await import('@keeco/shared/api/errors')),
   apiOrgValidationIssues: () => [],
   localizedApiErrorMessage: (_error: unknown, _t: unknown, fallback: string) => fallback,
   identityGovernanceApi: {
@@ -61,6 +64,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false,
     mutateAsync: async (args: Record<string, unknown>) => {
       orgState.applyArgs.push(args);
+      if (orgState.applyError) throw orgState.applyError;
       return { mode: 'apply', summary: {} };
     }
   }),
@@ -85,6 +89,7 @@ afterEach(() => {
   orgState.applyArgs = [];
   orgState.importArgs = [];
   orgState.templateDownloads = 0;
+  orgState.applyError = null;
 });
 
 describe('OrgSyncDrawer target team', () => {
@@ -115,6 +120,61 @@ describe('OrgSyncDrawer target team', () => {
         targetTeamId: 'team-dev'
       })
     );
+  });
+
+  it.each(['replacement_preview_changed', 'replacement_preview_required', 'snapshot_conflict'])(
+    'preserves the target and requires a new preview after %s',
+    async (code) => {
+      renderDrawer();
+      await chooseTargetTeam('研发组');
+      fireEvent.mouseDown(screen.getByLabelText('settings.enterprise.orgStrategyLabel'));
+      fireEvent.click(await screen.findByText('settings.enterprise.orgReplace'));
+      fireEvent.click(screen.getByText('settings.enterprise.orgPreview'));
+      await screen.findByText('settings.enterprise.orgPreviewReady');
+      orgState.applyError = new ApiError(409, 'Preview changed', { code });
+      fireEvent.click(screen.getByText('settings.enterprise.orgApply'));
+      const dialog = await screen.findByRole('dialog', {
+        name: 'settings.enterprise.orgReplaceConfirmTitle'
+      });
+      fireEvent.click(dialog.querySelector('button.ant-btn-dangerous')!);
+      await waitFor(() => {
+        for (const element of document.querySelectorAll('.ant-zoom-leave, .ant-fade-leave')) {
+          fireEvent.animationEnd(element);
+          fireEvent.transitionEnd(element);
+        }
+        expect(
+          screen.queryByRole('dialog', { name: 'settings.enterprise.orgReplaceConfirmTitle' })
+        ).toBeNull();
+      });
+      expect(screen.queryByText('settings.enterprise.orgPreviewReady')).toBeNull();
+      expect(
+        (screen.getByText('settings.enterprise.orgApply').closest('button') as HTMLButtonElement)
+          .disabled
+      ).toBe(true);
+      expect(orgState.applyArgs).toHaveLength(1);
+      orgState.applyError = null;
+      fireEvent.click(screen.getByText('settings.enterprise.orgPreview'));
+      await screen.findByText('settings.enterprise.orgPreviewReady');
+      expect(orgState.previewArgs.at(-1)).toMatchObject({
+        provider: 'feishu',
+        strategy: 'replace',
+        targetTeamId: 'team-dev'
+      });
+    }
+  );
+
+  it('keeps a valid preview after a network failure so the original operation can be retried', async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText('settings.enterprise.orgPreview'));
+    await screen.findByText('settings.enterprise.orgPreviewReady');
+    orgState.applyError = new ApiError(0, 'Network unavailable');
+    fireEvent.click(screen.getByText('settings.enterprise.orgApply'));
+    await screen.findByText('settings.enterprise.orgSyncFailed');
+    expect(screen.getByText('settings.enterprise.orgPreviewReady')).toBeTruthy();
+    orgState.applyError = null;
+    fireEvent.click(screen.getByText('settings.enterprise.orgApply'));
+    await waitFor(() => expect(orgState.applyArgs).toHaveLength(2));
+    expect(orgState.applyArgs[1]).toEqual(orgState.applyArgs[0]);
   });
 
   it('offers the import template download inside the Excel drop area', async () => {

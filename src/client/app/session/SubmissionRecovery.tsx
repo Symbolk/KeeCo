@@ -18,7 +18,12 @@ export default function SubmissionRecovery({
 }) {
   useInterfaceLanguage();
   const remote = useRemoteSession();
-  const { acknowledgeRecoveredSubmission, pendingSessionSubmission, recoverSessionSubmission, retryPendingSessionSubmission } = useSessionSubmission();
+  const {
+    acknowledgeRecoveredSubmission,
+    pendingSessionSubmission,
+    recoverSessionSubmission,
+    retryPendingSessionSubmission
+  } = useSessionSubmission();
   const navigate = useNavigate();
   const [recovery, setRecovery] = useState<{
     text: string;
@@ -58,7 +63,12 @@ export default function SubmissionRecovery({
     acknowledgeRecoveredSubmission(key, sessionId);
     onAccepted(sessionId, recovery.text);
     setRecovery(null);
-    if (!embedded) navigate(remote ? remoteSessionLink({ ...remote, sessionId }) : `/session/${encodeURIComponent(sessionId)}`);
+    if (!embedded)
+      navigate(
+        remote
+          ? remoteSessionLink({ ...remote, sessionId })
+          : `/session/${encodeURIComponent(sessionId)}`
+      );
   };
   const retry = async () => {
     if (retryLock.current || busy) return;

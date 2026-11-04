@@ -1,13 +1,22 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, PickerPopover } from '@keeco/components/basic';
-import { Check, ChevronDown, FolderOpen, GitBranch, Monitor, Plus, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  Monitor,
+  Plus,
+  X
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   announceProjectsChanged,
@@ -94,7 +103,6 @@ export function CreateProjectDialog({
 }) {
   useInterfaceLanguage();
   const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
   const [operation, setOperation] = useState<'choose' | 'save' | null>(null);
   const [error, setError] = useState('');
@@ -104,30 +112,25 @@ export function CreateProjectDialog({
     'loading' | 'available' | 'unavailable' | 'error'
   >('loading');
   const [capabilityRevision, setCapabilityRevision] = useState(0);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const commandKey = useRef('');
   const working = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const nameFieldId = useId();
+  const folderLabelId = useId();
   const initialNameRef = useRef(initialName);
   const autoName = useRef('');
   const generation = useRef(0);
   const busy = operation !== null;
-  const folderActionLabel =
-    operation === 'choose'
-      ? interfaceCopy('正在选择…')
-      : folder
-        ? interfaceCopy('更换文件夹')
-        : interfaceCopy('选择文件夹');
+  const choosing = operation === 'choose';
+  const addFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('添加');
+  const changeFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('更换文件夹');
   useEffect(() => {
     initialNameRef.current = initialName;
   }, [initialName]);
   useEffect(() => {
     if (!open) return;
     setName(initialNameRef.current.slice(0, 120));
-    setDescription('');
     setAppearance(defaultProjectAppearance);
-    setDescriptionOpen(false);
     setError('');
     setFolderError('');
     setFolder(undefined);
@@ -194,7 +197,7 @@ export function CreateProjectDialog({
     try {
       const body = {
         name: name.trim(),
-        description,
+        description: '',
         appearance,
         commandKey: commandKey.current
       };
@@ -214,6 +217,7 @@ export function CreateProjectDialog({
   }
   return (
     <Modal
+      className="sess-project-create"
       title={interfaceCopy('创建项目')}
       overlaySize="compact"
       open={open}
@@ -241,11 +245,11 @@ export function CreateProjectDialog({
     >
       <div className="sess-project-form">
         <div className="sess-project-name-field">
-          <label htmlFor={nameFieldId}>{interfaceCopy('项目名称')}</label>
           <TextInput
             id={nameFieldId}
             ref={nameInput}
             autoFocus
+            aria-label={interfaceCopy('项目名称')}
             prefix={
               <ProjectAppearancePicker
                 value={appearance}
@@ -274,85 +278,85 @@ export function CreateProjectDialog({
         </div>
         {folderCapability !== 'unavailable' ? (
           <div className="sess-project-folder-selection">
-            <span className="sess-project-field-label">{interfaceCopy('源文件夹（可选）')}</span>
-            {folderCapability === 'loading' ? (
-              <p role="status" className="sess-muted">
-                {interfaceCopy('正在读取文件夹选项…')}
-              </p>
-            ) : folderCapability === 'error' ? (
-              <div role="alert">
-                {interfaceCopy('文件夹选项读取失败')}
-                <ControlButton
-                  disabled={busy}
-                  onClick={() => setCapabilityRevision((value) => value + 1)}
-                >
-                  {interfaceCopy('重试')}
-                </ControlButton>
-              </div>
-            ) : (
-              <>
-                <div className="sess-project-folder-source">
-                  <Monitor size={16} aria-hidden="true" />
-                  <span>{interfaceCopy('此电脑')}</span>
+            <span className="sess-project-field-label" id={folderLabelId}>
+              {interfaceCopy('源文件夹')}
+            </span>
+            <div
+              className="sess-project-folder-panel"
+              role="group"
+              aria-labelledby={folderLabelId}
+              data-filled={folder ? 'true' : undefined}
+            >
+              {folderCapability === 'loading' ? (
+                <p role="status" className="sess-muted">
+                  {interfaceCopy('正在读取文件夹选项…')}
+                </p>
+              ) : folderCapability === 'error' ? (
+                <div role="alert" className="sess-project-folder-panel-status">
+                  <p>{interfaceCopy('文件夹选项读取失败')}</p>
                   <ControlButton
-                    htmlType="button"
-                    className="sess-text-button"
-                    aria-label={folderActionLabel}
                     disabled={busy}
-                    loading={operation === 'choose'}
-                    onClick={() => void chooseFolder()}
+                    onClick={() => setCapabilityRevision((value) => value + 1)}
                   >
-                    <FolderOpen size={16} />
-                    {folderActionLabel}
+                    {interfaceCopy('重试')}
                   </ControlButton>
                 </div>
-                {folder ? (
-                  <>
-                    <div className="sess-project-selected-folder">
+              ) : (
+                <>
+                  {folder ? (
+                    <>
                       <p className="sess-project-folder-path" title={folder.path}>
                         {folder.path}
                       </p>
+                      <p className="sess-muted">{interfaceCopy('项目文件操作会读写此文件夹。')}</p>
+                      <div className="sess-project-folder-panel-actions">
+                        <ControlButton
+                          htmlType="button"
+                          className="sess-text-button"
+                          disabled={busy}
+                          loading={choosing}
+                          onClick={() => void chooseFolder()}
+                        >
+                          {changeFolderLabel}
+                        </ControlButton>
+                        <ControlButton
+                          className="sess-text-button"
+                          aria-label={interfaceCopy('取消关联文件夹')}
+                          title={interfaceCopy('取消关联文件夹')}
+                          disabled={busy}
+                          onClick={() => {
+                            setFolder(undefined);
+                            setFolderError('');
+                            edited();
+                          }}
+                        >
+                          <X size={16} />
+                        </ControlButton>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="sess-project-folder-source-label">
+                        {interfaceCopy('在此电脑上添加文件夹')}
+                      </p>
                       <ControlButton
-                        className="sess-text-button"
-                        aria-label={interfaceCopy('取消关联文件夹')}
-                        title={interfaceCopy('取消关联文件夹')}
+                        htmlType="button"
+                        className="sess-project-folder-add"
+                        icon={<FolderPlus size={16} aria-hidden="true" />}
                         disabled={busy}
-                        onClick={() => {
-                          setFolder(undefined);
-                          setFolderError('');
-                          edited();
-                        }}
+                        loading={choosing}
+                        onClick={() => void chooseFolder()}
                       >
-                        <X size={16} />
+                        {addFolderLabel}
                       </ControlButton>
-                    </div>
-                    <p className="sess-muted">{interfaceCopy('项目文件操作会读写此文件夹。')}</p>
-                  </>
-                ) : null}
-                {folderError ? <p role="alert">{folderError}</p> : null}
-              </>
-            )}
+                    </>
+                  )}
+                  {folderError ? <p role="alert">{folderError}</p> : null}
+                </>
+              )}
+            </div>
           </div>
         ) : null}
-        <details
-          className="sess-project-description-disclosure"
-          open={descriptionOpen}
-          onToggle={(event) => setDescriptionOpen(event.currentTarget.open)}
-        >
-          <summary>{interfaceCopy('项目说明（可选）')}</summary>
-          <MultilineInput
-            aria-label={interfaceCopy('项目说明（可选）')}
-            rows={3}
-            maxLength={12000}
-            value={description}
-            disabled={busy}
-            placeholder={interfaceCopy('记录项目目标、背景和需要遵循的要求')}
-            onChange={(event) => {
-              setDescription(event.target.value);
-              edited();
-            }}
-          />
-        </details>
         {error ? <p role="alert">{error}</p> : null}
       </div>
     </Modal>

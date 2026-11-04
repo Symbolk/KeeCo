@@ -1,4 +1,9 @@
 import {
+  officeHistorySelectionProof,
+  type OfficeHistoryEntry,
+  type OfficeHistoryLedger
+} from './office-history-selection.js';
+import {
   historyEvidenceDigest,
   historyContentDigest,
   renderHistoricalToolFact,
@@ -6,7 +11,12 @@ import {
 } from '@keeco/agent-runtime';
 import type { AgentContextStrategy } from '@keeco/agent-context';
 import type { RunStore, RunHistorySource, SessionToolEvidence } from '@keeco/agent-runtime';
-import type { DocumentStore } from '@keeco/document';
+import type { DocumentActor, DocumentStore } from '@keeco/document';
+import {
+  FORMATS,
+  isOfficeFormat,
+  officeAttachmentMediaTypeOfName
+} from '@keeco/plugins/builtin/office';
 import type { Pool } from 'pg';
 import { isDeepStrictEqual } from 'node:util';
 import { authorizeSessionOffice } from './collaboration-office.js';
@@ -39,8 +49,10 @@ export function officeReceipt(
     if (!record(result)) return null;
     if (
       typeof result.documentId !== 'string' ||
-      !['create', 'inspect', 'transact', 'compose'].includes(String(invocation.operation)) ||
-      (invocation.operation !== 'create' &&
+      !['create', 'open', 'inspect', 'transact', 'compose', 'export', 'undo'].includes(
+        String(invocation.operation)
+      ) ||
+      (!['create', 'open'].includes(String(invocation.operation)) &&
         result.documentId !== invocation.arguments.documentId) ||
       !Number.isSafeInteger(result.version) ||
       Number(result.version) < 1 ||
@@ -52,10 +64,136 @@ export function officeReceipt(
       'status' in result
     )
       return null;
+    if (invocation.operation === 'undo') {
+      const args = invocation.arguments;
+      const baseVersion = Number(result.version) - 1;
+      const hasBase = 'baseDigest' in args || 'baseVersion' in args;
+      if (
+        typeof result.format !== 'string' ||
+        !isOfficeFormat(result.format) ||
+        !Number.isSafeInteger(result.restoredVersion) ||
+        Number(result.restoredVersion) < 1 ||
+        Number(result.restoredVersion) >= baseVersion ||
+        result.restoredVersion !==
+          (args.targetVersion === undefined ? baseVersion - 1 : args.targetVersion) ||
+        ((hasBase || ['docx', 'xlsx', 'pptx', 'pdf'].includes(result.format)) &&
+          (args.baseVersion !== baseVersion ||
+            typeof args.baseDigest !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(args.baseDigest)))
+      )
+        return null;
+    }
+    if (
+      invocation.operation === 'open' &&
+      (typeof invocation.arguments.attachmentId !== 'string' ||
+        !invocation.arguments.attachmentId ||
+        (invocation.arguments.documentId !== undefined && invocation.arguments.documentId !== ''))
+    )
+      return null;
+    if (
+      invocation.operation === 'export' &&
+      (typeof result.attachmentId !== 'string' ||
+        !result.attachmentId ||
+        typeof result.name !== 'string' ||
+        !result.name ||
+        typeof result.mediaType !== 'string' ||
+        !result.mediaType ||
+        !Number.isSafeInteger(result.sizeBytes) ||
+        Number(result.sizeBytes) < 1 ||
+        typeof result.contentDigest !== 'string' ||
+        !/^sha256:[a-f0-9]{64}$/.test(result.contentDigest))
+    )
+      return null;
     return { body, result, invocation, resultWrapper };
   } catch {
     return null;
   }
+}
+
+/** The committed undo must identify both the replaced head and the restored revision. */
+export async function verifyOfficeUndoRevisions(
+  parsed: NonNullable<ReturnType<typeof officeReceipt>>,
+  actor: DocumentActor,
+  documents: Pick<DocumentStore, 'readRevisionMetadata'>
+): Promise<boolean> {
+  if (parsed.invocation.operation !== 'undo') return true;
+  const documentId = String(parsed.result.documentId);
+  const baseVersion = Number(parsed.result.version) - 1;
+  const targetVersion = Number(parsed.result.restoredVersion);
+  const args = parsed.invocation.arguments as Record<string, unknown>;
+  const [base, target] = await Promise.all([
+    documents.readRevisionMetadata(actor, documentId, baseVersion),
+    documents.readRevisionMetadata(actor, documentId, targetVersion)
+  ]);
+  return (
+    isDeepStrictEqual(base.actor, actor) &&
+    base.documentId === documentId &&
+    base.version === baseVersion &&
+    (args.baseDigest === undefined || base.digest === args.baseDigest) &&
+    isDeepStrictEqual(target.actor, actor) &&
+    target.documentId === documentId &&
+    target.version === targetVersion &&
+    target.digest === parsed.result.digest &&
+    target.format === parsed.result.format
+  );
+}
+
+/** The host supplies the existing owner/resource permission path, not a raw
+ * catalog lookup. This proves receipt provenance, never attachment download access. */
+export type OfficeReceiptAttachmentMetadata = (
+  actor: DocumentActor,
+  id: string
+) => Promise<{
+  id: string;
+  artifactId?: string;
+  name: string;
+  mediaType: string;
+  sizeBytes: number;
+  digest: string;
+}>;
+
+export async function officeReceiptAttachmentProof(
+  parsed: NonNullable<ReturnType<typeof officeReceipt>>,
+  actor: DocumentActor,
+  metadata?: OfficeReceiptAttachmentMetadata
+): Promise<() => Promise<void>> {
+  const operation = parsed.invocation.operation;
+  if (operation !== 'open' && operation !== 'export') return async () => {};
+  if (!metadata) throw new Error('office_history_attachment_unavailable');
+  const id = String(
+    operation === 'open'
+      ? (parsed.invocation.arguments as Record<string, unknown>).attachmentId
+      : parsed.result.attachmentId
+  );
+  const expected = structuredClone(await metadata(actor, id));
+  // Older native exports describe the format MIME in their receipt, while the
+  // attachment bridge publishes by filename (e.g. .ts is application/octet-stream).
+  // Prove both existing meanings, retaining all byte and revision identity checks.
+  const format = parsed.result.format;
+  const mediaTypeMatches =
+    expected.mediaType === parsed.result.mediaType ||
+    (typeof format === 'string' &&
+      isOfficeFormat(format) &&
+      parsed.result.mediaType === FORMATS[format].mediaType &&
+      expected.mediaType === officeAttachmentMediaTypeOfName(expected.name));
+  if (
+    expected.id !== id ||
+    !expected.name ||
+    !expected.mediaType ||
+    !Number.isSafeInteger(expected.sizeBytes) ||
+    expected.sizeBytes < 1 ||
+    !/^sha256:[a-f0-9]{64}$/.test(expected.digest) ||
+    (operation === 'export' &&
+      (expected.name !== parsed.result.name ||
+        !mediaTypeMatches ||
+        expected.sizeBytes !== parsed.result.sizeBytes ||
+        expected.digest !== parsed.result.contentDigest))
+  )
+    throw new Error('office_history_attachment_changed');
+  return async () => {
+    if (!isDeepStrictEqual(await metadata(actor, id), expected))
+      throw new Error('office_history_attachment_changed');
+  };
 }
 
 function replaceOfficeResult(
@@ -65,7 +203,7 @@ function replaceOfficeResult(
   return parsed.resultWrapper ? { ...parsed.resultWrapper, value } : value;
 }
 
-/** First version supports owned, unscoped Document revisions only. */
+/** Current resource access plus the original selected inspection authority. */
 export function officeEvidenceAuthorizer(
   pool: Pool | null,
   documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>,
@@ -74,11 +212,14 @@ export function officeEvidenceAuthorizer(
   ) => ReturnType<typeof authorizeSessionOffice> = (invocation) => {
     if (!pool) throw new Error('office_history_authority_unavailable');
     return authorizeSessionOffice(pool, invocation);
-  }
+  },
+  documentAccess?: import('@keeco/document').DocumentConsumerGuard,
+  history?: OfficeHistoryLedger,
+  attachmentMetadata?: OfficeReceiptAttachmentMetadata
 ) {
   return async (
     run: RunHistorySource,
-    evidence: readonly Pick<SessionToolEvidence, 'tool' | 'arguments' | 'content'>[]
+    evidence: readonly OfficeHistoryEntry[]
   ): Promise<readonly (boolean | 'unsupported')[]> => {
     const principal = run.input.principal;
     if (
@@ -96,46 +237,108 @@ export function officeEvidenceAuthorizer(
       }
     });
     if (!scopes) return evidence.map(() => false);
-    if (scopes.length > 0) return evidence.map(() => 'unsupported');
+    if (scopes.length > 0 && (!history?.getHistorySource || !history.readToolEvidence))
+      return evidence.map(() => 'unsupported');
     const selected = evidence.map((entry) => officeReceipt(entry));
+    const verifySources: (() => Promise<void>)[] = [];
+    if (scopes.length) {
+      for (let index = 0; index < evidence.length; index++) {
+        const parsed = selected[index];
+        if (parsed)
+          verifySources.push(
+            await officeHistorySelectionProof(
+              history!,
+              authorize,
+              run,
+              evidence[index]!,
+              parsed,
+              scopes
+            )
+          );
+      }
+    }
     const actor = { tenantId: run.tenantId, userId: principal.subject.id };
+    for (const parsed of selected)
+      if (parsed && ['open', 'export'].includes(String(parsed.invocation.operation)))
+        verifySources.push(await officeReceiptAttachmentProof(parsed, actor, attachmentMetadata));
     const references = selected.flatMap((parsed) =>
       parsed
         ? [{ documentId: String(parsed.result.documentId), version: Number(parsed.result.version) }]
         : []
     );
-    const metadata = documents.readRevisionMetadataMany
-      ? await documents.readRevisionMetadataMany(actor, references)
-      : await Promise.all(
-          references.map((entry) =>
-            documents.readRevisionMetadata(actor, entry.documentId, entry.version)
-          )
+    const validate = async () => {
+      for (const verify of verifySources) await verify();
+      const current = await authorize({
+        runId: run.id,
+        principal: {
+          subjectKind: 'user',
+          subjectId: principal.subject.id,
+          tenantId: run.tenantId,
+          workspaceId: run.workspaceId
+        }
+      });
+      if (!current || !isDeepStrictEqual(current, scopes))
+        throw new Error('office_history_authorization_changed');
+    };
+    const inspect = async () => {
+      const metadata = documents.readRevisionMetadataMany
+        ? await documents.readRevisionMetadataMany(actor, references)
+        : await Promise.all(
+            references.map((entry) =>
+              documents.readRevisionMetadata(actor, entry.documentId, entry.version)
+            )
+          );
+      if (metadata.length !== references.length)
+        throw new Error('office_history_metadata_incomplete');
+      const undoProofs = new Map<(typeof selected)[number], boolean>();
+      for (const parsed of selected)
+        if (parsed?.invocation.operation === 'undo')
+          undoProofs.set(parsed, await verifyOfficeUndoRevisions(parsed, actor, documents));
+      let index = 0;
+      const results = selected.map((parsed) => {
+        if (!parsed) return 'unsupported' as const;
+        const source = metadata[index++]!;
+        return (
+          undoProofs.get(parsed) !== false &&
+          source.actor.tenantId === actor.tenantId &&
+          source.actor.userId === actor.userId &&
+          source.documentId === parsed.result.documentId &&
+          source.version === parsed.result.version &&
+          source.digest === parsed.result.digest &&
+          ((!scopes.length &&
+            !['open', 'export', 'undo'].includes(String(parsed.invocation.operation))) ||
+            source.format === parsed.result.format)
         );
-    if (metadata.length !== references.length)
-      throw new Error('office_history_metadata_incomplete');
-    let index = 0;
-    const results = selected.map((parsed) => {
-      if (!parsed) return 'unsupported' as const;
-      const source = metadata[index++]!;
-      return (
-        source.actor.tenantId === actor.tenantId &&
-        source.actor.userId === actor.userId &&
-        source.documentId === parsed.result.documentId &&
-        source.version === parsed.result.version &&
-        source.digest === parsed.result.digest
-      );
-    });
-    // Selection/membership may change while revision metadata is being read.
-    const finalScopes = await authorize({
-      runId: run.id,
-      principal: {
-        subjectKind: 'user',
-        subjectId: principal.subject.id,
-        tenantId: run.tenantId,
-        workspaceId: run.workspaceId
-      }
-    });
-    return finalScopes && finalScopes.length === 0 ? results : evidence.map(() => false);
+      });
+      // Source verification also awaits; the current selection is checked last.
+      for (const verify of verifySources) await verify();
+      const finalScopes = await authorize({
+        runId: run.id,
+        principal: {
+          subjectKind: 'user',
+          subjectId: principal.subject.id,
+          tenantId: run.tenantId,
+          workspaceId: run.workspaceId
+        }
+      });
+      if (!finalScopes || !isDeepStrictEqual(finalScopes, scopes)) return evidence.map(() => false);
+      return results;
+    };
+    if (!references.length) return inspect();
+    try {
+      return documentAccess
+        ? await documentAccess(actor, 'read', validate, inspect)
+        : await inspect();
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        (('code' in error && error.code === 'permission_denied') ||
+          ('statusCode' in error && error.statusCode === 403))
+      )
+        return evidence.map(() => false);
+      throw error;
+    }
   };
 }
 

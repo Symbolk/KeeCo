@@ -288,7 +288,11 @@ export function createMobileNativeBridgeHost(
   const describeHandler: MobileNativeHostHandler = async () => description();
 
   const rawNewChannel = options['newChannel'];
-  if (rawNewChannel !== undefined && rawNewChannel !== null && typeof rawNewChannel !== 'function') {
+  if (
+    rawNewChannel !== undefined &&
+    rawNewChannel !== null &&
+    typeof rawNewChannel !== 'function'
+  ) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_options_invalid',
       'newChannel must be a function minting nbc- channel generations'
@@ -345,7 +349,10 @@ export function createMobileNativeBridgeHost(
           )
         );
       }
-      const payloadSchema = validateMobileNativeOperationPayload(request.operation, request.payload);
+      const payloadSchema = validateMobileNativeOperationPayload(
+        request.operation,
+        request.payload
+      );
       if (!payloadSchema.ok) {
         return failureEnvelope(protocol, request.key, payloadSchema.failure);
       }
@@ -360,9 +367,7 @@ export function createMobileNativeBridgeHost(
         );
       }
       const handler =
-        request.operation === 'host.describe'
-          ? describeHandler
-          : handlers.get(request.operation);
+        request.operation === 'host.describe' ? describeHandler : handlers.get(request.operation);
       if (handler === undefined) {
         // Known name, no native implementation behind it: the honest answer.
         return failureEnvelope(

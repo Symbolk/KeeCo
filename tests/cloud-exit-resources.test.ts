@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   ExitFactsError,
@@ -56,6 +57,7 @@ const record = (overrides: Partial<HandoffRecord>): HandoffRecord => ({
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-exit-resources-'));
   db = await SqliteDatabase.open(join(dir, 'exit.db'));
+  await applyIdentitySqliteMigrations(db);
   await db.transaction([
     {
       sql: `CREATE TABLE sessions (

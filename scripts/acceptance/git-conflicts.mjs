@@ -237,7 +237,9 @@ try {
   const projectId = new URL(page.url()).searchParams.get('project');
   // Stop UI polling, then drain the serialized project Git reads before closing the host.
   await page.goto('about:blank');
-  const drained = await context.request.get(`${origin}/api/v1/projects/${projectId}/workspace/index`);
+  const drained = await context.request.get(
+    `${origin}/api/v1/projects/${projectId}/workspace/index`
+  );
   assert.equal(drained.status(), 200);
   report.finishedAt = Date.now();
   report.passed = true;

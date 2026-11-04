@@ -159,9 +159,10 @@ describePg('Session resource repair after collaboration projection retirement', 
       }
       expect(save).not.toHaveBeenCalled();
       expect(reconcile).not.toHaveBeenCalled();
-      expect((await pool.query('SELECT count(*) FROM collaboration_resources')).rows[0].count).toBe(
-        '0'
-      );
+      expect(
+        (await pool.query("SELECT to_regclass('collaboration_resources') AS retired")).rows[0]
+          .retired
+      ).toBeNull();
     } finally {
       await app.close();
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

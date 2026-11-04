@@ -23,8 +23,12 @@ export function useSessionOptimizations(input: {
     enabled,
     retry: false,
     refetchOnWindowFocus: true,
-    refetchInterval: (q) => q.state.error ? false :
-      q.state.data?.optimizations.some((job) => ['running', 'adopting'].includes(job.state)) ? 3000 : 30_000
+    refetchInterval: (q) =>
+      q.state.error
+        ? false
+        : q.state.data?.optimizations.some((job) => ['running', 'adopting'].includes(job.state))
+          ? 3000
+          : 30_000
   });
   const catalog = useQuery({
     queryKey: ['session-optimization-catalog', input.identity, input.sessionId],

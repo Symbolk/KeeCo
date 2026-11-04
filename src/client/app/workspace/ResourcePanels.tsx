@@ -30,7 +30,11 @@ export const knowledgeSections: ExplorerSection<'self' | 'tenant'>[] = [
 ];
 export type MemorySection = 'global' | 'team' | 'personal' | 'agent' | 'project';
 export const memorySections = scopedMemorySections;
-export {automationSections, automationSectionHref, type AutomationSection} from '@keeco/automation/client';
+export {
+  automationSections,
+  automationSectionHref,
+  type AutomationSection
+} from '@keeco/automation/client';
 export const memorySectionHref = (section: MemorySection) => `/memory/personal?section=${section}`;
 
 export function KnowledgeEntries({
@@ -147,6 +151,16 @@ export function CompactMemoryPanel({
   );
 }
 
-export function CompactAutomationPanel({onLocationChange}:{onLocationChange:(href:string)=>void}) {
-return <ApplicationSurface slot="resource.preview" id="automation.preview" onLocationChange={onLocationChange}/>;
+export function CompactAutomationPanel({
+  onLocationChange
+}: {
+  onLocationChange: (href: string) => void;
+}) {
+  return (
+    <ApplicationSurface
+      slot="resource.preview"
+      id="automation.preview"
+      onLocationChange={onLocationChange}
+    />
+  );
 }

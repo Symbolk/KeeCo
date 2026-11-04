@@ -293,15 +293,13 @@ export function registerCommunityModelHubRoutes(
       return reply
         .code(401)
         .send({ error: { code: 'authentication_required', message: '请先登录' } });
-    return reply
-      .code(409)
-      .send({
-        error: {
-          code: 'model_assets_managed_in_community',
-          message: '统一模型资产已迁移至社区 Model Hub，请前往社区维护',
-          publicUrl: hub?.config.publicUrl
-        }
-      });
+    return reply.code(409).send({
+      error: {
+        code: 'model_assets_managed_in_community',
+        message: '统一模型资产已迁移至社区 Model Hub，请前往社区维护',
+        publicUrl: hub?.config.publicUrl
+      }
+    });
   };
   app.post('/api/center/v1/model-specs', moved);
   app.post('/api/center/v1/model-specs/update', moved);

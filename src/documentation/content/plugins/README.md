@@ -43,39 +43,47 @@ plugins/
 ```json
 {
   "metadata": {
-    "key": "collaboration.feishu",          // 稳定身份，反向域名风格
+    "key": "collaboration.feishu", // 稳定身份，反向域名风格
     "name": "Feishu Channel",
     "description": "...",
     "developer": { "name": "TongminLAIC" },
-    "origin": "first-party"                 // first-party | third-party，来源而非协议
+    "origin": "first-party" // first-party | third-party，来源而非协议
   },
   "plugins": [
     {
-      "key": "main",                        // 产品内唯一；Instanced 合同用它区分实例
-      "contract": "harness.channel.v1",     // 只能是 catalog 中的合同
-      "protocol": "http",                   // http | mcp（builtin 只属于组合根）
-      "endpoint": "./http/main.json",       // 相对 descriptor 路径
+      "key": "main", // 产品内唯一；Instanced 合同用它区分实例
+      "contract": "harness.channel.v1", // 只能是 catalog 中的合同
+      "protocol": "http", // http | mcp（builtin 只属于组合根）
+      "endpoint": "./http/main.json", // 相对 descriptor 路径
       "identity": { "name": "飞书渠道", "vendor": "TongminLAIC" },
       "consents": ["network", "external_effect"],
-      "copy": [
-        { "method": "send", "status": "sending", "text": { "zh-CN": "发送消息" } }
-	      ],
-	      "policy": {
-	        "operations": ["activate", "deactivate", "decode", "send", "verify"],
-	        "defaultApproval": "never_ask",
-	        "rules": [ { "operation": "send", "approval": "never_ask", "enabled": true } ]
+      "copy": [{ "method": "send", "status": "sending", "text": { "zh-CN": "发送消息" } }],
+      "policy": {
+        "operations": ["activate", "deactivate", "decode", "send", "verify"],
+        "defaultApproval": "never_ask",
+        "rules": [{ "operation": "send", "approval": "never_ask", "enabled": true }]
       },
       "required": false
     }
   ],
-  "interface": { "product": { "displayName": "飞书渠道", "category": "channel", "..." : "..." },
-                 "model":   { "pluginSummary": "..." } },
+  "interface": {
+    "product": { "displayName": "飞书渠道", "category": "channel", "...": "..." },
+    "model": { "pluginSummary": "..." }
+  },
   "legal": { "licenseExpression": "Apache-2.0" },
-  "assets": [ { "key": "send_request", "kind": "file", "resource": "./schemas/send.request.schema.json",
-                "mediaType": "application/json", "contentDigest": "sha256:…", "sizeBytes": 369 } ],
+  "assets": [
+    {
+      "key": "send_request",
+      "kind": "file",
+      "resource": "./schemas/send.request.schema.json",
+      "mediaType": "application/json",
+      "contentDigest": "sha256:…",
+      "sizeBytes": 369
+    }
+  ],
   "requestedPermissions": {
     "effects": ["external.execute"],
-    "network": [ { "host": "open.feishu.cn", "ports": [443], "protocol": "https" } ]
+    "network": [{ "host": "open.feishu.cn", "ports": [443], "protocol": "https" }]
   }
 }
 ```
@@ -189,14 +197,14 @@ go -C backend generate ./internal/harness/contract/idl
 
 ## 迁移状态
 
-| 插件 | 合同 | 协议 | 状态 |
-| --- | --- | --- | --- |
-| `channel/feishu` | channel | http | manifest 与实现已按现行模型完成 |
-| `tool/linkee-office` | tool | mcp | manifest 已按现行模型完成；实现为 `runtime/mcpserver` + `runtime/httpstore` |
-| `tool/bocha-search` | tool | mcp | manifest 通过生产准入；租户凭据传递的实运行链路尚未验收 |
-| `channel/{dingtalk,telegram,wechat,wecom}` | channel | http | 目录已迁移；manifest 待改写 |
-| `memory/{summary-memory,tl-memory,tl-memory-svc}` | memory | http / mcp | 目录已迁移；manifest 待改写 |
-| `orchestrator/*`、`agent/workspace-builder` | 各自合同 | http | 目录已迁移；manifest 与旧方法实现仍待迁移 |
+| 插件                                              | 合同     | 协议       | 状态                                                                        |
+| ------------------------------------------------- | -------- | ---------- | --------------------------------------------------------------------------- |
+| `channel/feishu`                                  | channel  | http       | manifest 与实现已按现行模型完成                                             |
+| `tool/linkee-office`                              | tool     | mcp        | manifest 已按现行模型完成；实现为 `runtime/mcpserver` + `runtime/httpstore` |
+| `tool/bocha-search`                               | tool     | mcp        | manifest 通过生产准入；租户凭据传递的实运行链路尚未验收                     |
+| `channel/{dingtalk,telegram,wechat,wecom}`        | channel  | http       | 目录已迁移；manifest 待改写                                                 |
+| `memory/{summary-memory,tl-memory,tl-memory-svc}` | memory   | http / mcp | 目录已迁移；manifest 待改写                                                 |
+| `orchestrator/*`、`agent/workspace-builder`       | 各自合同 | http       | 目录已迁移；manifest 与旧方法实现仍待迁移                                   |
 
 出现在 `plugins/` 目录下不等于已可安装；以 `tlaic-plugin validate` 通过为准。
 
@@ -212,15 +220,15 @@ go -C backend generate ./internal/harness/contract/idl
       {
         "label": "查询内容",
         "source": "input",
-        "fields": [{"label": "关键词", "paths": ["/query"]}]
+        "fields": [{ "label": "关键词", "paths": ["/query"] }]
       },
       {
         "label": "结果样例",
         "source": "output",
         "paths": ["/results/*"],
         "fields": [
-          {"label": "标题", "paths": ["/title"]},
-          {"label": "来源", "paths": ["/url"], "format": "link"}
+          { "label": "标题", "paths": ["/title"] },
+          { "label": "来源", "paths": ["/url"], "format": "link" }
         ]
       }
     ]

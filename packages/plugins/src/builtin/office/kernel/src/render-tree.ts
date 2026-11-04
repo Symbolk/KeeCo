@@ -1873,6 +1873,15 @@ function collectShapes(
 ): DisplayItem[] {
   const items: DisplayItem[] = [];
   const groups: GroupFrame[] = [];
+  const claimed = decoration
+    ? [
+        ...elementsByNs(context.slide, NS.presentation, 'sp'),
+        ...elementsByNs(context.slide, NS.presentation, 'pic'),
+        ...elementsByNs(context.slide, NS.presentation, 'graphicFrame')
+      ]
+        .map((shape) => phOf(shape))
+        .filter((ph): ph is PhRef => ph !== undefined)
+    : [];
   const walk = (node: XmlElement): void => {
     if (node.ns === NS.presentation && node.localName === 'grpSp') {
       const xfrm = xfrmOf(node);
@@ -1900,9 +1909,9 @@ function collectShapes(
       !['sp', 'pic', 'graphicFrame', 'cxnSp'].includes(node.localName)
     )
       return;
-    // Layout and master placeholders only exist to feed the inheritance
-    // chain; a slide renders its own placeholder instances.
-    if (decoration && phOf(node)) return;
+    // A layout or master placeholder stays visible until the slide provides its own instance.
+    const inherited = decoration ? phOf(node) : undefined;
+    if (inherited && claimed.some((ph) => matchesPh(ph, inherited))) return;
     const nameNode = elementsByNs(node, NS.presentation, 'cNvPr')[0];
     const sourceId = (nameNode && attr(nameNode, 'id')) ?? '';
     const name = (nameNode && attr(nameNode, 'name')) ?? node.localName;
@@ -2129,10 +2138,12 @@ const metrics = {
     let total = 0;
     for (const char of text) {
       const code = char.codePointAt(0) ?? 0;
-      if (code > 0x2e7f) total += size;
+      if (code > 0x2e7f || char === '—' || char === '…') total += size;
       else if (char === ' ') total += size * 0.28;
       else if ("iljI.,:;'`|!".includes(char)) total += size * 0.3;
       else if ('ftr-()[]{}'.includes(char)) total += size * 0.4;
+      else if ('MW'.includes(char)) total += size;
+      else if ('mw'.includes(char)) total += size * 0.85;
       else if (char >= 'A' && char <= 'Z') total += size * 0.68;
       else if (char >= 'a' && char <= 'z') total += size * 0.53;
       else if (char >= '0' && char <= '9') total += size * 0.556;
@@ -2142,7 +2153,11 @@ const metrics = {
   }
 };
 
-export function wrapParagraph(paragraph: DisplayParagraph, maxWidth: number): string[][] {
+export function wrapParagraph(
+  paragraph: DisplayParagraph,
+  maxWidth: number,
+  fonts: EmbeddedFontMetrics[] = activeFonts
+): string[][] {
   const lines: string[][] = [];
   let line: string[] = [];
   let used = 0;
@@ -2168,14 +2183,23 @@ export function wrapParagraph(paragraph: DisplayParagraph, maxWidth: number): st
             : segment.length > 20
               ? (segment.match(/.{1,10}/gs) ?? [segment])
               : [segment];
-        for (const piece of pieces) {
-          const advance = advanceWithFonts(piece, size, activeFonts, (text, next) =>
-            metrics.advance(text, next)
+        const measure = (piece: string) =>
+          advanceWithFonts(
+            piece,
+            size,
+            fonts,
+            (text, next) => metrics.advance(text, next) * (run.bold ? 1.08 : 1)
           );
-          if (line.length && used + advance > maxWidth && !isSpace) push();
-          if (isSpace && !line.length) continue;
-          line.push(piece);
-          used += advance;
+        for (const piece of pieces) {
+          // A single long Latin word must also wrap within its actual box.
+          const fittingPieces = measure(piece) > maxWidth && !isSpace ? [...piece] : [piece];
+          for (const fittingPiece of fittingPieces) {
+            const advance = measure(fittingPiece);
+            if (line.length && used + advance > maxWidth && !isSpace) push();
+            if (isSpace && !line.length) continue;
+            line.push(fittingPiece);
+            used += advance;
+          }
         }
       }
     }

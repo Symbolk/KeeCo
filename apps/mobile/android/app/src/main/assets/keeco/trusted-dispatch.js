@@ -1,4 +1,4 @@
-/* global __keecoAsyncFail, __keecoActiveKeyId, __keecoHttpCancel, __keecoHttpOpen, __keecoHttpRead, __keecoNow, __keecoOpen, __keecoOpenAad, __keecoRandomBytes, __keecoSeal, __keecoSealAad, __keecoSealedByActiveKey, __keecoSettle, __keecoSha256Hex, __keecoSqlite, __keecoTakeAsyncEvents, __keecoTakePending, __keecoTimerClear, __keecoTimerStart, __keecoToken, keecoTrusted */
+/* global __keecoDevice, __keecoFiles, __keecoSocket, __keecoPeer, __keecoLifecycleSettled, __keecoAsyncFail, __keecoActiveKeyId, __keecoHttpCancel, __keecoHttpOpen, __keecoHttpRead, __keecoNow, __keecoOpen, __keecoOpenAad, __keecoRandomBytes, __keecoSeal, __keecoSealAad, __keecoSealedByActiveKey, __keecoSettle, __keecoSha256Hex, __keecoSqlite, __keecoTakeAsyncEvents, __keecoTakePending, __keecoTimerClear, __keecoTimerStart, __keecoToken, keecoTrusted */
 /*
  * KeeCo fixed native adapter — dispatch layer (phase 4).
  *
@@ -228,7 +228,46 @@
     }
   };
 
+  var deviceSinks = [];
+  var deviceExecutionFacility = {
+    describe: function () {
+      return __keecoDeviceExecution('describe');
+    },
+    control: function (op) {
+      return __keecoDeviceExecution(op);
+    },
+    submit: function (raw) {
+      return __keecoDeviceExecution('submit', raw);
+    },
+    cancel: function (handle) {
+      __keecoDeviceExecution('cancel', handle);
+    },
+    readFrame: function (handle, offset) {
+      return __keecoDeviceExecution('frame-read', handle, offset);
+    },
+    releaseFrame: function (handle) {
+      __keecoDeviceExecution('frame-release', handle);
+    },
+    subscribe: function (sink) {
+      if (deviceSinks.length >= 8) throw new Error('device_subscription_limit');
+      deviceSinks.push(sink);
+      return function () {
+        var i = deviceSinks.indexOf(sink);
+        if (i >= 0) deviceSinks.splice(i, 1);
+      };
+    }
+  };
   globalThis.__keecoPumpAsync = function () {
+    var deviceEvents = JSON.parse(__keecoDeviceExecution('drain'));
+    deviceEvents.forEach(function (event) {
+      deviceSinks.slice().forEach(function (sink) {
+        try {
+          sink(event);
+        } catch (_) {
+          /* confined to the device lane */
+        }
+      });
+    });
     var raw = __keecoTakeAsyncEvents();
     if (raw === null || raw === '' || asyncSink === null) return null;
     asyncSink(JSON.parse(raw));
@@ -261,25 +300,72 @@
     var pending = raw === null || raw === undefined || raw === '' ? null : JSON.parse(raw);
     switch (method) {
       case 'initialize':
-        return engine.initialize({
-          facilities: {
-            device: { call: function (operation, payload) { return __keecoDevice(operation, payload); } },
-            files: { call: function (operation, payload) { return __keecoFiles(operation, payload); } },
-            socket: { call: function (operation, payload) { return __keecoSocket(operation, payload); } },
-            peer: { call: function (operation, payload) { return __keecoPeer(operation, payload); } },
-            crypto: cryptoFacility,
-            sqlite: sqliteBinding,
-            clock: clockFacility,
-            secrets: secretsFacility,
-            http: httpFacility,
-            timers: timersFacility,
-            async: asyncFacility
-          },
-          settings: {
-            sessionTtlMs: pending.sessionTtlMs,
-            rememberMeTtlMs: pending.rememberMeTtlMs
-          }
-        });
+        return engine
+          .initialize({
+            facilities: {
+              deviceExecution: __keecoDeviceExecution('present')
+                ? deviceExecutionFacility
+                : undefined,
+              device: {
+                call: function (operation, payload) {
+                  return __keecoDevice(operation, payload);
+                }
+              },
+              files: {
+                call: function (operation, payload) {
+                  return __keecoFiles(operation, payload);
+                }
+              },
+              socket: {
+                call: function (operation, payload) {
+                  return __keecoSocket(operation, payload);
+                }
+              },
+              peer: {
+                call: function (operation, payload) {
+                  return __keecoPeer(operation, payload);
+                }
+              },
+              crypto: cryptoFacility,
+              sqlite: sqliteBinding,
+              clock: clockFacility,
+              secrets: secretsFacility,
+              http: httpFacility,
+              timers: timersFacility,
+              async: asyncFacility
+            },
+            settings: {
+              sessionTtlMs: pending.sessionTtlMs,
+              rememberMeTtlMs: pending.rememberMeTtlMs
+            }
+          })
+          .then(function () {
+            var capable = false;
+            try {
+              capable = __keecoDeviceExecution('window-capable') === true;
+            } catch (_) {
+              /* older optional facility */
+            }
+            if (
+              capable &&
+              typeof engine.enterDeviceWindow === 'function' &&
+              typeof engine.leaveDeviceWindow === 'function'
+            ) {
+              __keecoDeviceExecution('window-enable');
+              deviceExecutionFacility.renewWindow = function (binding, fence) {
+                __keecoDeviceExecution('window-renew', binding, fence);
+              };
+              deviceExecutionFacility.stopWindow = function (id) {
+                __keecoDeviceExecution('window-stop', id);
+              };
+              deviceExecutionFacility.finishWindow = function (id) {
+                __keecoDeviceExecution('window-finish', id);
+              };
+              deviceExecutionFacility.cleanupWindow = function (binding) {
+                return __keecoDeviceExecution('window-cleanup', binding);
+              };
+            }
+          });
       case 'invoke':
         engine.invoke(pending.entry, pending.payload, pending.callId);
         return null;
@@ -293,6 +379,10 @@
         return engine.suspend();
       case 'resume':
         return engine.resume();
+      case 'device-window-enter':
+        return engine.enterDeviceWindow();
+      case 'device-window-leave':
+        return engine.leaveDeviceWindow();
       case 'close':
         return engine.close();
       default:
@@ -302,9 +392,19 @@
   // Evaluation completion is not lifecycle completion. Settle the native
   // waiter only after the original engine Promise resolves or rejects.
   globalThis.__keecoLifecycle = function (method) {
-    Promise.resolve().then(function () { return globalThis.__keecoCall(method); }).then(
-      function () { __keecoLifecycleSettled(null); },
-      function (error) { __keecoLifecycleSettled(String(error && error.message || 'trusted lifecycle failed').slice(0, 1024)); }
-    );
+    Promise.resolve()
+      .then(function () {
+        return globalThis.__keecoCall(method);
+      })
+      .then(
+        function () {
+          __keecoLifecycleSettled(null);
+        },
+        function (error) {
+          __keecoLifecycleSettled(
+            String((error && error.message) || 'trusted lifecycle failed').slice(0, 1024)
+          );
+        }
+      );
   };
 })();

@@ -309,7 +309,7 @@ function envelopeFor(binding: ResourceBinding): TrustedExecutionEnvelope {
   return {
     invocationId: newEntityId(),
     operationId: newEntityId(),
-    accountId: newEntityId(),
+    subjectId: newEntityId(),
     runId: newEntityId(),
     binding,
     leaseId: newEntityId(),

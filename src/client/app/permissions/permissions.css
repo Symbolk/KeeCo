@@ -63,6 +63,9 @@
 .capability-permissions > * {
   flex-shrink: 0;
 }
+.capability-permissions.capability-permissions--application {
+  padding: 0;
+}
 .capability-permissions > [role='tabpanel'],
 .capability-permissions > [role='region'] {
   display: flex;
@@ -85,8 +88,14 @@
   border-bottom: 1px solid var(--cap-line);
   margin-bottom: 24px;
 }
-.cap-executor-select { min-width: 160px; max-width: 100%; }
-.cap-authorization-records { min-height: 0; overflow-y: auto; }
+.cap-executor-select {
+  min-width: 160px;
+  max-width: 100%;
+}
+.cap-authorization-records {
+  min-height: 0;
+  overflow-y: auto;
+}
 .cap-catalog-toolbar .cap-tabs {
   flex-shrink: 0;
   border-bottom: 0;
@@ -101,7 +110,10 @@
   .cap-catalog-toolbar {
     gap: 12px;
   }
-  .cap-catalog-toolbar .cap-toolbar-search { flex-basis: 100%; margin-left: 0; }
+  .cap-catalog-toolbar .cap-toolbar-search {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
   .cap-catalog-toolbar .cap-tabs {
     gap: 12px;
     font-size: 13px;

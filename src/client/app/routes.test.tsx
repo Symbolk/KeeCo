@@ -37,12 +37,13 @@ describe('application routes', () => {
       expect(resolveManagementRoute(path)?.pageId).toBe('overview');
     }
   );
-  it('redirects the retired store overview to the plugin settings category', () => {
+  it('opens the unified store directly without redirecting to legacy plugins', () => {
     const root = matchRoutes(router.routes, '/market?view=explore')?.at(-1)?.route.element as {
       type?: unknown;
       props?: { to?: string; replace?: boolean };
     };
-    expect(root.props).toMatchObject({ to: '/market/plugins', replace: true });
+    expect(root).toBeTruthy();
+    expect(root.props?.to).toBeUndefined();
   });
   it('redirects the retired GenUI catalog to settings', () => {
     const element = matchRoutes(router.routes, '/market/genui')?.at(-1)?.route.element as {
@@ -228,14 +229,17 @@ describe('application routes', () => {
       const layout = layoutFor('/settings');
       expect(layout).toBeTruthy();
       for (const path of [
-        '/memory/personal',
-        '/knowledge',
+        '/settings/companion',
         '/notifications',
         '/profile',
+        '/profile/connections',
+        '/profile/devices',
         '/profile/model-access'
       ]) {
         expect(layoutFor(path), path).toBe(layout);
       }
+      for (const path of ['/memory/personal', '/knowledge'])
+        expect(layoutFor(path), path).toBeUndefined();
     }
   );
 

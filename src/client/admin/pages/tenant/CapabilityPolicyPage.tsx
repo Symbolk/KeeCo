@@ -107,9 +107,6 @@ export default function CapabilityPolicyPage() {
         <header className="cap-page-header">
           <div>
             <h2>企业能力授权策略</h2>
-            <p>
-              设置成员能否让智能体使用这些功能。具体能访问哪些企业资料，仍按成员原有的权限判断。
-            </p>
           </div>
         </header>
         {error && (
@@ -258,11 +255,17 @@ export default function CapabilityPolicyPage() {
                 </div>
               </section>
               <div className="cap-detail-actions">
-                <Checkbox checked={draft.requireConfirmation === true} disabled={busy} onChange={(e) => setDraft({ ...draft, requireConfirmation: e.target.checked })}>每次使用都需确认</Checkbox>
+                <Checkbox
+                  checked={draft.requireConfirmation === true}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, requireConfirmation: e.target.checked })}
+                >
+                  每次使用都需确认
+                </Checkbox>
                 <Button type="text" disabled={busy} onClick={() => setDraft(undefined)}>
                   取消
                 </Button>
-                <Button type="text" disabled={busy} onClick={() => void save()}>
+                <Button type="primary" loading={busy} onClick={() => void save()}>
                   保存策略
                 </Button>
               </div>

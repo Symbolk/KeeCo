@@ -490,7 +490,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     XCTAssertEqual(stateAndWait(made.engine), "constructed")
     try initializeAndWait(made.engine)
     XCTAssertEqual(stateAndWait(made.engine), "ready")
-    let settlement = invokeAndWait(made.engine, entry: "account.bootstrap")
+    let settlement = invokeAndWait(made.engine, entry: "owner.bootstrap")
     XCTAssertFalse(settlement.isFailure)
     // The shared reference host mints the callId; native never predicts it
     // (shape only — the counter's value belongs to the shared host).
@@ -504,8 +504,8 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   func testCurrentReturnsSanitizedSameAccountView() throws {
     let made = try makeEngine(label: "abi-current")
     try initializeAndWait(made.engine)
-    let bootstrapped = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let bootstrapped = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertFalse(current.isFailure)
     XCTAssertEqual(try accountId(of: current), bootstrapped)
   }
@@ -513,7 +513,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   func testFreshEngineOverReopenedDatabaseBootstrapsSameAccount() throws {
     let made = try makeEngine(label: "abi-reopen")
     try initializeAndWait(made.engine)
-    let first = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
+    let first = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
     let closed = expectation(description: "close")
     var closeFailure: KeeTrustedAbiEngine.LifecycleFailure?
     made.engine.close { result in
@@ -536,7 +536,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     registerDisposal(engine: engine2, edge: edge2, directory: made.directory)
     guard case .adopted = engine2.adoption else { return XCTFail("second adoption refused") }
     try initializeAndWait(engine2)
-    let second = try accountId(of: invokeAndWait(engine2, entry: "account.bootstrap"))
+    let second = try accountId(of: invokeAndWait(engine2, entry: "owner.bootstrap"))
     XCTAssertEqual(second, first, "same database must yield the same default account")
   }
 
@@ -548,7 +548,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     var idOne = ""
     var idTwo = ""
     var failure: String?
-    made.engine.invoke("account.bootstrap", payloadJSON: nil) { settlement in
+    made.engine.invoke("owner.bootstrap", payloadJSON: nil) { settlement in
       if let json = settlement.resultJSON, let data = json.data(using: .utf8),
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
       {
@@ -557,7 +557,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       if settlement.isFailure { failure = settlement.failureCode }
       first.fulfill()
     }
-    made.engine.invoke("account.bootstrap", payloadJSON: nil) { settlement in
+    made.engine.invoke("owner.bootstrap", payloadJSON: nil) { settlement in
       if let json = settlement.resultJSON, let data = json.data(using: .utf8),
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
       {
@@ -575,14 +575,14 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let clock = FakeClock()
     let made = try makeEngine(label: "abi-expiry", clock: clock)
     try initializeAndWait(made.engine, sessionTtlMs: 60_000, rememberMeTtlMs: 120_000)
-    _ = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
+    _ = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
     clock.advance(by: 61_000)
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertFalse(current.isFailure)
     XCTAssertEqual(current.resultJSON, "null", "an expired session reads as NO current account")
     // Never a silent re-login: the once-per-engine bootstrap now refuses
     // typed instead of minting a replacement session.
-    let retry = invokeAndWait(made.engine, entry: "account.bootstrap")
+    let retry = invokeAndWait(made.engine, entry: "owner.bootstrap")
     XCTAssertTrue(retry.isFailure)
     XCTAssertEqual(retry.failureCode, "trusted_entry_failed")
   }
@@ -593,13 +593,13 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let made = try makeEngine(label: "abi-badjson")
     try initializeAndWait(made.engine)
     let refused = invokeAndWait(
-      made.engine, entry: "account.bootstrap", payloadJSON: "{not json")
+      made.engine, entry: "owner.bootstrap", payloadJSON: "{not json")
     XCTAssertTrue(refused.isFailure)
     XCTAssertEqual(refused.failureCode, "trusted_payload_invalid")
     // The refusal happens BEFORE the shared host sees anything, so the
     // shared callId authority is undisturbed: the next valid call settles
     // normally through it.
-    let settlement = invokeAndWait(made.engine, entry: "account.bootstrap")
+    let settlement = invokeAndWait(made.engine, entry: "owner.bootstrap")
     XCTAssertFalse(settlement.isFailure)
     XCTAssertTrue(settlement.callId.hasPrefix("host-"))
     XCTAssertTrue(Self.isUuidV7(try accountId(of: settlement)))
@@ -608,11 +608,11 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   func testInvalidDeadlineIsRefusedTypedAndSubsequentRequestIsValid() throws {
     let made = try makeEngine(label: "abi-baddeadline")
     try initializeAndWait(made.engine)
-    _ = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
-    let refused = invokeAndWait(made.engine, entry: "account.current", deadlineMs: 0)
+    _ = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
+    let refused = invokeAndWait(made.engine, entry: "owner.current", deadlineMs: 0)
     XCTAssertTrue(refused.isFailure)
     XCTAssertEqual(refused.failureCode, "trusted_host_invalid")
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertFalse(current.isFailure)
   }
 
@@ -623,12 +623,12 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let currentDone = expectation(description: "current done")
     var failures: [String] = []
     var bootDeliveries = 0
-    let bootToken = made.engine.invoke("account.bootstrap", payloadJSON: nil) { settlement in
+    let bootToken = made.engine.invoke("owner.bootstrap", payloadJSON: nil) { settlement in
       if settlement.isFailure { failures.append(settlement.failureCode ?? "?") }
       bootDeliveries += 1
       bootDone.fulfill()
     }
-    let currentToken = made.engine.invoke("account.current", payloadJSON: nil) { _ in
+    let currentToken = made.engine.invoke("owner.current", payloadJSON: nil) { _ in
       currentDone.fulfill()
     }
     // The native token is the request correlation: distinct per concurrent
@@ -646,7 +646,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   func testSuspendGatesInvocationsUntilResumeRevalidates() throws {
     let made = try makeEngine(label: "abi-suspend")
     try initializeAndWait(made.engine)
-    _ = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
+    _ = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
 
     let suspended = expectation(description: "suspend")
     var suspendFailure: KeeTrustedAbiEngine.LifecycleFailure?
@@ -660,7 +660,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
 
     // Admission is gated SYNCHRONOUSLY: an invoke right after suspend
     // refuses with the shared vocabulary.
-    let gated = invokeAndWait(made.engine, entry: "account.current")
+    let gated = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertTrue(gated.isFailure)
     XCTAssertEqual(gated.failureCode, "trusted_admission_suspended")
 
@@ -673,17 +673,17 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     wait(for: [resumed], timeout: 20)
     XCTAssertNil(resumeFailure)
     XCTAssertEqual(stateAndWait(made.engine), "ready")
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertFalse(current.isFailure)
   }
 
   func testDrainWaitsForAReallyPendingEntryPromise() throws {
     let made = try makeOwnerQueueEngine(label: "abi-drain")
     try initializeAndWait(made.engine)
-    _ = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
+    _ = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
 
     // Pre-JSC owner-queue gate (stall repair): the queue is suspended AFTER
-    // bootstrap, so the account.current submission below is genuinely
+    // bootstrap, so the owner.current submission below is genuinely
     // PENDING — admitted, not yet started — when drain is submitted, and no
     // callback is ever blocked inside a live JSC evaluation. HONEST claim:
     // because both submissions only start once the gate opens, this proves
@@ -698,7 +698,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let drainDone = expectation(description: "drain completed")
     var currentFailure: String?
     var drainFailure: KeeTrustedAbiEngine.LifecycleFailure?
-    made.engine.invoke("account.current", payloadJSON: nil) { settlement in
+    made.engine.invoke("owner.current", payloadJSON: nil) { settlement in
       if settlement.isFailure { currentFailure = settlement.failureCode }
       currentDone.fulfill()
     }
@@ -740,7 +740,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     XCTAssertTrue(made.edge.isClosed)
 
     // No new work after close, with the shared closed vocabulary.
-    let refused = invokeAndWait(made.engine, entry: "account.current")
+    let refused = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertTrue(refused.isFailure)
     XCTAssertEqual(refused.failureCode, "trusted_already_closed")
     XCTAssertEqual(stateAndWait(made.engine), "closed")
@@ -891,7 +891,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     }
     let settled = expectation(description: "bootstrap settled")
     var settlement: KeeTrustedAbiEngine.Settlement?
-    let token = made.engine.invoke("account.bootstrap", payloadJSON: nil) { outcome in
+    let token = made.engine.invoke("owner.bootstrap", payloadJSON: nil) { outcome in
       settlement = outcome
       settled.fulfill()
     }
@@ -912,7 +912,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     XCTAssertEqual(settlement?.failureCode, "trusted_cancelled")
     XCTAssertEqual(settlement?.callId, token)
     // ZERO identity SQL executed for the cancelled call: no account exists.
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertFalse(current.isFailure)
     XCTAssertEqual(current.resultJSON, "null", "the skipped bootstrap executed no identity SQL")
   }
@@ -923,7 +923,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let settled = expectation(description: "bootstrap settled")
     var settlement: KeeTrustedAbiEngine.Settlement?
     var deliveries = 0
-    let token = made.engine.invoke("account.bootstrap", payloadJSON: nil) { outcome in
+    let token = made.engine.invoke("owner.bootstrap", payloadJSON: nil) { outcome in
       settlement = outcome
       deliveries += 1
       settled.fulfill()
@@ -967,7 +967,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     }
     let settled = expectation(description: "bootstrap settled")
     var settlement: KeeTrustedAbiEngine.Settlement?
-    _ = made.engine.invoke("account.bootstrap", payloadJSON: nil, deadlineMs: 100) { outcome in
+    _ = made.engine.invoke("owner.bootstrap", payloadJSON: nil, deadlineMs: 100) { outcome in
       settlement = outcome
       settled.fulfill()
     }
@@ -984,7 +984,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       settlement?.failureDetail?.contains("deadline elapsed") ?? false,
       "the native queue wait must consume the deadline budget")
     // The expired call executed no JS and no identity SQL.
-    let current = invokeAndWait(made.engine, entry: "account.current")
+    let current = invokeAndWait(made.engine, entry: "owner.current")
     XCTAssertEqual(current.resultJSON, "null", "the expired bootstrap never executed identity SQL")
   }
 
@@ -1047,7 +1047,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       clock: { clock.now }, monotonicClock: { mono.now })
     registerDisposal(engine: engine, edge: edge, directory: directory)
     try initializeAndWait(engine)
-    _ = invokeAndWait(engine, entry: "account.bootstrap")
+    _ = invokeAndWait(engine, entry: "owner.bootstrap")
 
     let baselineStatements = edge.statementCount
     let envelope =
@@ -1256,7 +1256,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   func testFailedCloseStaysRetryableWithHonestFacts() throws {
     let made = try makeEngine(label: "abi-closefail")
     try initializeAndWait(made.engine)
-    _ = try accountId(of: invokeAndWait(made.engine, entry: "account.bootstrap"))
+    _ = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
 
     made.edge.failCloseCount = 1
     let firstClose = expectation(description: "close fails")

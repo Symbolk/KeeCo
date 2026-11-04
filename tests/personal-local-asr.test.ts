@@ -39,11 +39,11 @@ async function world() {
   let runtime: PersonalLocalRuntime;
   const boot = async () => {
     runtime = await startPersonalLocal(config, { hostKey, admissionRuns: true });
-    const b = await runtime.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-asr' });
+    const b = await runtime.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-asr' });
     return {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_asr=${b.login.token}`
+      cookie: `isolated_asr=${b.token}`
     };
   };
   let headers = await boot();
@@ -78,14 +78,12 @@ it('stores meeting attachments in the isolated local byte owner and restores the
   form.append('file', new Blob([content], { type: 'text/plain' }), '会议转写.txt');
   const request = new Request('http://localhost', { method: 'POST', body: form });
   const payload = Buffer.from(await request.arrayBuffer());
-  const response = await w
-    .runtime()
-    .app.inject({
-      method: 'POST',
-      url: '/api/self/v1/agent-attachments',
-      headers: { ...w.headers(), 'content-type': request.headers.get('content-type')! },
-      payload
-    });
+  const response = await w.runtime().app.inject({
+    method: 'POST',
+    url: '/api/self/v1/agent-attachments',
+    headers: { ...w.headers(), 'content-type': request.headers.get('content-type')! },
+    payload
+  });
   expect(response.statusCode, response.body).toBe(201);
   const file = response.json();
   expect(file).toMatchObject({
@@ -100,18 +98,16 @@ it('stores meeting attachments in the isolated local byte owner and restores the
   expect(
     (await w.get(url, { host: '127.0.0.1', origin: 'http://127.0.0.1', cookie: '' })).statusCode
   ).toBe(401);
-  const denied = await w
-    .runtime()
-    .app.inject({
-      method: 'POST',
-      url: '/api/self/v1/agent-attachments',
-      headers: {
-        host: '127.0.0.1',
-        cookie: w.headers().cookie,
-        'content-type': request.headers.get('content-type')!
-      },
-      payload
-    });
+  const denied = await w.runtime().app.inject({
+    method: 'POST',
+    url: '/api/self/v1/agent-attachments',
+    headers: {
+      host: '127.0.0.1',
+      cookie: w.headers().cookie,
+      'content-type': request.headers.get('content-type')!
+    },
+    payload
+  });
   expect(denied.statusCode).toBe(403);
   await w.restart();
   expect((await w.get(url)).rawPayload.equals(content)).toBe(true);
@@ -135,18 +131,18 @@ it('mounts personal ASR with encrypted account-owned persistence, masked reads a
   expect(response.statusCode, response.body).toBe(200);
   expect(response.body).not.toContain('isolated-private-asr-key');
   const db = w.runtime().runtime.context.sqliteDatabase;
-  const rows = (await db.query('SELECT * FROM asr_account_preferences')).rows;
+  const rows = (await db.query('SELECT * FROM host_speech_preferences')).rows;
   expect(rows).toHaveLength(1);
-  expect(rows[0]?.['account_id']).toBe(me.accountId);
+  expect(rows[0]?.['owner_id']).toBe(me.ownerId);
   expect(JSON.stringify(rows)).not.toContain('isolated-private-asr-key');
-  await db.query('UPDATE asr_account_preferences SET provider=? WHERE account_id=?', [
+  await db.query('UPDATE host_speech_preferences SET provider=? WHERE owner_id=?', [
     'xfyun_rtasr',
-    me.accountId
+    me.ownerId
   ]);
   expect((await w.get('/api/self/v1/asr-preference')).statusCode).toBe(500);
-  await db.query('UPDATE asr_account_preferences SET provider=? WHERE account_id=?', [
+  await db.query('UPDATE host_speech_preferences SET provider=? WHERE owner_id=?', [
     'aliyun_dashscope',
-    me.accountId
+    me.ownerId
   ]);
   await w.restart();
   expect((await w.get('/api/self/v1/asr-preference')).json()).toMatchObject({
@@ -169,7 +165,7 @@ it('mounts personal ASR with encrypted account-owned persistence, masked reads a
   ).toBe(false);
   w.lock();
   const locked = await w.get('/api/self/v1/asr-preference');
-  expect(locked.statusCode).toBe(500);
+  expect(locked.statusCode).toBe(503);
   expect(locked.body).not.toContain('test-app');
 });
 
@@ -273,7 +269,12 @@ it('relays real WebSocket PCM and final text through the local entry and stops a
   const active = connect();
   await once(active, 'message');
   const closed = once(active, 'close');
-  await w.runtime().accounts.logout(w.headers().cookie.split('=')[1]!);
+  await w
+    .runtime()
+    .runtime.context.sqliteDatabase.query(
+      'UPDATE host_access_sessions SET revoked_at=? WHERE revoked_at IS NULL',
+      [new Date().toISOString()]
+    );
   await closed;
   expect(active.readyState).toBe(WebSocket.CLOSED);
 });

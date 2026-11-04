@@ -25,6 +25,14 @@ export const sessionConnectorSelectionSchema = z.strictObject({
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       'connectionId must be a UUID v7'
     ),
+  /** Optional explicit store installation; omission preserves the existing selection contract. */
+  storeInstallationId: z
+    .string()
+    .regex(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      'storeInstallationId must be a UUID v7'
+    )
+    .optional(),
   operations: z.array(z.string().min(1).max(128)).min(1).max(64)
 });
 export type SessionConnectorSelection = z.infer<typeof sessionConnectorSelectionSchema>;

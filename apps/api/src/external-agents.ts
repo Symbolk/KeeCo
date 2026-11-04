@@ -45,7 +45,7 @@ export function registerExternalAgentRoutes(
     app.post('/api/v1/external-agents/:provider/catalog/sync', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const actor = request.localActor;
-      if (!actor?.accountId)
+      if (!actor?.ownerId)
         return reply.code(401).send({ error: { code: 'authentication_required' } });
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send({ error: { code: 'origin_required' } });
@@ -73,7 +73,7 @@ export function registerExternalAgentRoutes(
   if (library) {
     app.get('/api/v1/external-agents/:provider/library', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      if (!request.localActor?.accountId)
+      if (!request.localActor?.ownerId)
         return reply.code(401).send({ error: { code: 'authentication_required' } });
       const parsed = z.object({ provider: externalAgentProviderSchema }).safeParse(request.params);
       if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_provider' } });
@@ -87,9 +87,9 @@ export function registerExternalAgentRoutes(
   }
   app.get('/api/v1/external-agents', async (request, reply) => {
     const actor = request.localActor;
-    if (!actor?.accountId)
+    if (!actor?.ownerId)
       return reply.code(401).send({ error: { code: 'authentication_required' } });
-    const accountId = actor.accountId;
+    const accountId = actor.ownerId;
     reply.header('Cache-Control', 'no-store');
     const agents = await discovery.scan();
     // Browsing installed applications must not launch authentication probes.
@@ -101,16 +101,31 @@ export function registerExternalAgentRoutes(
           available: false,
           authentication: 'not-checked',
           message: '',
-          ...(agent.installed && agent.state !== 'unsupported' ? { state: 'connection-required' } : {})
+          ...(agent.installed && agent.state !== 'unsupported'
+            ? { state: 'connection-required' }
+            : {})
         }))
       };
     return {
       pendingIntegrations: await discovery.scanPending(),
       agents: await Promise.all(
         agents.map(async (agent) => {
-          const gatewayModel = setup && agent.available && ['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider) && (await setup.view(accountId, agent.provider)).authMode === 'keeco';
-          agent = { ...agent, modelContentPolicy: gatewayModel ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY : EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
-          if (setup && agent.available && !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)) {
+          const gatewayModel =
+            setup &&
+            agent.available &&
+            ['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider) &&
+            (await setup.view(accountId, agent.provider)).authMode === 'keeco';
+          agent = {
+            ...agent,
+            modelContentPolicy: gatewayModel
+              ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY
+              : EXTERNAL_AGENT_MODEL_CONTENT_POLICY
+          };
+          if (
+            setup &&
+            agent.available &&
+            !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)
+          ) {
             let state = await setup.view(accountId, agent.provider);
             if (
               state.authMode === 'local' &&
@@ -180,7 +195,7 @@ export function registerExternalAgentRoutes(
         if (action !== 'view' && request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send({ error: { code: 'origin_required' } });
         const actor = request.localActor;
-        if (!actor?.accountId)
+        if (!actor?.ownerId)
           return reply.code(401).send({ error: { code: 'authentication_required' } });
         const parsed = params.safeParse(request.params);
         if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_provider' } });
@@ -200,7 +215,7 @@ export function registerExternalAgentRoutes(
               .safeParse(request.body);
             if (!body.success)
               return reply.code(400).send({ error: { code: 'invalid_connection' } });
-            return await setup.saveConnection(actor.accountId, provider, body.data);
+            return await setup.saveConnection(actor.ownerId, provider, body.data);
           }
           if (action === 'model') {
             const body = z
@@ -213,21 +228,21 @@ export function registerExternalAgentRoutes(
               })
               .safeParse(request.body);
             if (!body.success) return reply.code(400).send({ error: { code: 'invalid_model' } });
-            return await setup.save(actor.accountId, provider, body.data.model);
+            return await setup.save(actor.ownerId, provider, body.data.model);
           }
-          if (action === 'login') return await setup.start(actor.accountId, provider);
+          if (action === 'login') return await setup.start(actor.ownerId, provider);
           if (action === 'code') {
             const body = z
               .strictObject({ code: z.string().trim().min(1).max(4096) })
               .safeParse(request.body);
             if (!body.success)
               return reply.code(400).send({ error: { code: 'invalid_login_code' } });
-            return await setup.submitCode(actor.accountId, provider, body.data.code);
+            return await setup.submitCode(actor.ownerId, provider, body.data.code);
           }
-          if (action === 'check') return await setup.check(actor.accountId, provider);
-          if (action === 'cancel') return await setup.cancel(actor.accountId, provider);
-          if (action === 'logout') return await setup.logout(actor.accountId, provider);
-          return await setup.view(actor.accountId, provider);
+          if (action === 'check') return await setup.check(actor.ownerId, provider);
+          if (action === 'cancel') return await setup.cancel(actor.ownerId, provider);
+          if (action === 'logout') return await setup.logout(actor.ownerId, provider);
+          return await setup.view(actor.ownerId, provider);
         } catch {
           return reply.code(409).send({
             error: {

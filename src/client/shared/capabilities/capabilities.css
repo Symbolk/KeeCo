@@ -1,6 +1,5 @@
 .cap-page,
-.cap-detail,
-.cap-remember {
+.cap-detail {
   --cap-text: var(--ant-color-text, #182132);
   --cap-muted: var(--ant-color-text-secondary, #667085);
   --cap-line: var(--ant-color-border-secondary, #e9edf2);
@@ -118,12 +117,6 @@
   grid-template-columns: 190px minmax(0, 1fr);
   gap: 32px;
   align-items: start;
-}
-.cap-eyebrow {
-  display: block;
-  color: var(--cap-muted);
-  font-size: 12px;
-  font-weight: 550;
 }
 .cap-directory-nav {
   width: 100%;
@@ -442,38 +435,6 @@
   font-size: 13px;
   line-height: 1.7;
 }
-.cap-remember {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  background: var(--cap-soft);
-  border-radius: 10px;
-  padding: 16px 18px;
-  margin-top: 18px;
-}
-.cap-remember strong {
-  font-size: 13px;
-  margin: 0 0 6px;
-  font-weight: 550;
-}
-.cap-remember p {
-  font-size: 12px;
-  color: var(--cap-muted);
-  line-height: 1.8;
-  margin: 0;
-}
-.cap-remember > button {
-  flex: none;
-}
-.cap-remember-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.cap-remember > p { flex-basis: 100%; }
 @container capability-page (min-width: 1600px) {
   .cap-directory {
     grid-template-columns: 210px minmax(0, 1fr);
@@ -565,11 +526,6 @@
   .cap-grant-toolbar {
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .cap-remember {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
   }
 }
 /* Navigation and search stay outside the list's scroll container. */
@@ -827,4 +783,16 @@
   margin: 12px 0 0;
   color: var(--cap-muted);
   font-size: 13px;
+}
+
+.cap-directory.cap-directory-scoped {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cap-scoped-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-block: var(--keeco-space-2);
+  gap: var(--keeco-space-2);
 }

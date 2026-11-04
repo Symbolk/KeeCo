@@ -29,7 +29,7 @@ export type InteractionWaitingOn = 'human_input' | 'agent_step' | 'nothing';
 export interface InteractionStateFacts {
   resourceId: string;
   controlMode: 'agent' | 'human';
-  controller: { accountId: string; since: string } | null;
+  controller: { subjectId: string; since: string } | null;
   waitingOn: InteractionWaitingOn;
   fence: number;
   revision: number;

@@ -1,12 +1,18 @@
+export * from './connector-interactions.js';
+export * from './connector-preparation.js';
 export * from './adapters.js';
 export * from './connector-target.js';
+export * from './connector-run-authority.js';
 export * from './project-context.js';
 export * from './project-file-tools.js';
 export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './local-code-sandbox.js';
-export type { LocalSandboxReadiness, LocalSandboxReadinessOwner } from './local-sandbox-readiness.js';
+export type {
+  LocalSandboxReadiness,
+  LocalSandboxReadinessOwner
+} from './local-sandbox-readiness.js';
 export { createNpmDependencyRuntime } from './project-npm-download.js';
 export {
   createNpmDependencySnapshot,
@@ -19,6 +25,13 @@ export * from './session-meeting-evidence.js';
 export * from './current-location-context.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
+export {
+  authorizeSessionEvidenceCopy,
+  authorizeSessionMaintenanceEvidenceCopy,
+  sessionEvidenceReceiptValue,
+  sessionEvidenceMatchesReceipt,
+  type SessionEvidenceLineagePorts
+} from './memory-evidence-lineage.js';
 export * from './task-working-context.js';
 export * from './task-continuation-context.js';
 export * from './agent-run-plugin.js';
@@ -69,7 +82,11 @@ export * from './session-exit-facts.js';
 export * from './session-messages.js';
 export * from './session-messages-sqlite.js';
 export * from './session-evidence.js';
+export * from './session-maintenance-evidence.js';
 export * from './office-history-context.js';
+export * from './office-history-input.js';
+export * from './office-history-evidence.js';
+export * from './domain-history-evidence.js';
 export * from './office-run-evidence.js';
 export * from './office-working-context.js';
 export * from './office-history-resources.js';
@@ -118,6 +135,7 @@ export { createSkillEvaluationComposition } from './skill-evaluation.js';
 
 export * from './session-entry.js';
 export * from './capability-permissions.js';
+export * from './capability-policy-evidence.js';
 
 export * from './system-capability-catalog.js';
 export * from './builtin-mcp.js';
@@ -146,7 +164,7 @@ export * from './authoring-execution.js';
 export * from './authoring-coding.js';
 export * from './authoring-interaction.js';
 
-export * from "./authoring-plugins.js";
+export * from './authoring-plugins.js';
 export * from './memory-call-records.js';
 export { createMeetingTaskPort } from './meeting-task.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
@@ -160,3 +178,28 @@ export * from './harness/workflow-interaction-store.js';
 export * from './harness/workflow-interactions-pg.js';
 export * from './harness/workflow-interactions-sqlite.js';
 export { StoredWorkflowInteractions } from './harness/workflow-interactions.js';
+
+export {
+  createSqliteSessionOfficeAuthorizer,
+  localSessionOfficeTool
+} from './sqlite-session-office.js';
+export * from './agent-creation-provenance.js';
+export * from './creator-creation.js';
+export * from './creator-native-provenance.js';
+
+export {
+  SqliteApplicationPermissionDeclarations,
+  type ApplicationCallDeclaration,
+  type ApplicationPermissionScope
+} from './application-permission-declarations.js';
+export { SqliteApplicationInvocation } from './application-invocation.js';
+export {
+  applicationDomain,
+  applicationCallDependencies,
+  type ApplicationPermissionPort,
+  type ApplicationDependencyParent,
+  type ApplicationMaintenanceDependencyParent,
+  type ApplicationDependencyResolution,
+  type ApplicationHistoricalDependencyResolution,
+  type ApplicationDependencyResolver
+} from './application-permission-port.js';

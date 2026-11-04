@@ -782,7 +782,9 @@ it('resumes paused admission atomically when a human sends another message', asy
   const first = await accept();
   if (first.outcome !== 'accepted') throw new Error('acceptance required');
   const scope = { tenantId: 'tenant-a' };
-  expect(await sessions.bumpStopEpoch(scope, first.sessionId, 0, after(1000), true)).toMatchObject({ outcome: 'bumped' });
+  expect(await sessions.bumpStopEpoch(scope, first.sessionId, 0, after(1000), true)).toMatchObject({
+    outcome: 'bumped'
+  });
   expect((await sessions.getSession(scope, first.sessionId))?.dispatchPaused).toBe(true);
   const next = await accept({ sessionId: first.sessionId, now: after(2000) });
   expect(next.outcome).toBe('accepted');
@@ -794,9 +796,32 @@ it('rejects repeatedly unclaimed delivery failures and lets the next input advan
   if (first.outcome !== 'accepted') throw new Error('acceptance required');
   const scope = { tenantId: 'tenant-a' };
   for (let attempt = 1; attempt <= 5; attempt++) {
-    expect(await admission.requeueIfUnclaimed(scope, first.sessionId, first.inputId, after(1000 + attempt), 'missing_service')).toBe(true);
-    if (attempt < 5) expect(await admission.claimNextQueued(scope, first.sessionId, 'unbound', 'request', after(1100 + attempt))).not.toBeNull();
+    expect(
+      await admission.requeueIfUnclaimed(
+        scope,
+        first.sessionId,
+        first.inputId,
+        after(1000 + attempt),
+        'missing_service'
+      )
+    ).toBe(true);
+    if (attempt < 5)
+      expect(
+        await admission.claimNextQueued(
+          scope,
+          first.sessionId,
+          'unbound',
+          'request',
+          after(1100 + attempt)
+        )
+      ).not.toBeNull();
   }
-  expect(await admission.getInput(scope, first.sessionId, first.inputId)).toMatchObject({ status: 'rejected', blockedReason: 'delivery_attempt_5:missing_service' });
-  expect(await accept({ sessionId: first.sessionId, now: after(2000) })).toMatchObject({ outcome: 'accepted', disposition: 'scheduled' });
+  expect(await admission.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+    status: 'rejected',
+    blockedReason: 'delivery_attempt_5:missing_service'
+  });
+  expect(await accept({ sessionId: first.sessionId, now: after(2000) })).toMatchObject({
+    outcome: 'accepted',
+    disposition: 'scheduled'
+  });
 });

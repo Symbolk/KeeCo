@@ -4,7 +4,7 @@ import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 import { localizedAssetField, meetingStatusLabel } from '@keeco/contracts';
 
 import { useTranslation } from 'react-i18next';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Mic,
   Pause,
@@ -40,7 +40,8 @@ import { meetingDetailSections, meetingTopicGroups } from './digest';
 import { nearbyMeetingAudio } from './audioEvidence';
 import { MeetingEvidence } from './MeetingEvidence';
 import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
-import { apiQuery } from '@keeco/shared/api';
+import { apiQuery, readAgentAttachmentBlob } from '@keeco/shared/api';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import './UnifiedMeeting.css';
 
@@ -130,7 +131,7 @@ export function MeetingControls({
           ) : (
             <Button
               size="small"
-              type="primary"
+              color="primary"
               disabled={m.busy || !!m.pendingAudio || m.pendingState}
               onClick={() => void m.start()}
             >
@@ -195,6 +196,11 @@ export function MeetingControls({
                   ? '会议转写需要流式语音服务'
                   : '尚未配置个人语音服务'}
           </span>
+          {m.speechModels.length > 0 && (
+            <Button size="small" disabled={m.busy} onClick={() => setSettingsOpen(true)}>
+              选择转写模型
+            </Button>
+          )}
           {onConfigureSpeech && m.speechConfiguration !== 'loading' ? (
             <Button size="small" disabled={m.busy} onClick={onConfigureSpeech}>
               配置语音
@@ -290,7 +296,7 @@ export function MeetingControls({
                 void m.stop('ended');
               }}
             >
-              确认结束
+              结束会议
             </Button>
           </>
         }
@@ -476,23 +482,36 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
 /** Actual processing receipts only; meeting conclusions stay in the workspace. */
 export function MeetingRecordPane({
   meeting: m,
-  embedded = false
+  embedded = false,
+  controls
 }: {
   meeting: UnifiedMeeting;
   embedded?: boolean;
+  controls?: ReactNode;
 }) {
-  return <MeetingRecordContent key={m.record?.id ?? 'pending'} meeting={m} embedded={embedded} />;
+  return (
+    <MeetingRecordContent
+      key={m.record ? `${m.record.sessionId}:${m.record.id}` : 'pending'}
+      meeting={m}
+      embedded={embedded}
+      controls={controls}
+    />
+  );
 }
 
 function MeetingRecordContent({
   meeting: m,
-  embedded
+  embedded,
+  controls
 }: {
   meeting: UnifiedMeeting;
   embedded: boolean;
+  controls?: ReactNode;
 }) {
   const tabId = useId();
-  const [tab, setTab] = useState<'notes' | 'transcript' | 'history'>('notes');
+  const [tab, setTab] = useState<'notes' | 'transcript' | 'history'>(
+    controls && !m.record?.digest && m.record?.status !== 'ended' ? 'transcript' : 'notes'
+  );
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const [actionOwner, setActionOwner] = useState<string>();
   const [selected, setSelected] = useState<number>();
@@ -541,6 +560,29 @@ function MeetingRecordContent({
   const audioIds = value?.audioIds ?? [];
   const audioIndex = Math.max(0, audioIds.indexOf(selectedAudio ?? ''));
   const audioId = audioIds[audioIndex];
+  const nativePlayback = hasMobileNativeCarrier();
+  const [audioReadAttempt, setAudioReadAttempt] = useState(0);
+  const [loadedAudio, setLoadedAudio] = useState<{ id: string; url: string }>();
+  useEffect(() => {
+    if (!nativePlayback || !audioId) return;
+    const controller = new AbortController();
+    let url: string | undefined;
+    setLoadedAudio(undefined);
+    setPlaybackError('');
+    void readAgentAttachmentBlob(audioId, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setLoadedAudio({ id: audioId, url });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPlaybackError('录音读取失败，请重试。');
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [nativePlayback, audioId, audioReadAttempt]);
   const audioSegment = value?.audioSegments?.find((item) => item.attachmentId === audioId);
   function selectTab(next: typeof tab) {
     if (next === 'history' && historyRevision === undefined)
@@ -713,14 +755,13 @@ function MeetingRecordContent({
     setExporting(true);
     setExportError('');
     try {
-      const { meeting } = value.revisions
-        ? { meeting: value }
-        : await apiQuery<{ meeting: SessionMeeting | null }>(
-            `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
-            { signal: abort.signal, query: { history: 1 } }
-          );
+      const { meeting } = await apiQuery<{ meeting: SessionMeeting | null }>(
+        `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
+        { signal: abort.signal, query: { history: 1 } }
+      );
       if (abort.signal.aborted) return;
-      if (!meeting || meeting.id !== value.id) throw new Error('会议记录已变化');
+      if (!meeting || meeting.id !== value.id || meeting.sessionId !== value.sessionId)
+        throw new Error('会议记录已变化');
       const url = URL.createObjectURL(
         new Blob([meetingMarkdown(meeting)], { type: 'text/markdown;charset=utf-8' })
       );
@@ -751,6 +792,7 @@ function MeetingRecordContent({
           </Button>
         </header>
       ) : null}
+      {controls}
       <div
         className="sess-meeting-tabs"
         role="tablist"
@@ -1040,7 +1082,8 @@ function MeetingRecordContent({
                 <Button
                   onClick={() => {
                     setPlaybackError('');
-                    audioPlayer.current?.load();
+                    if (nativePlayback) setAudioReadAttempt((attempt) => attempt + 1);
+                    else audioPlayer.current?.load();
                   }}
                 >
                   重试播放
@@ -1059,7 +1102,13 @@ function MeetingRecordContent({
               controls
               preload="metadata"
               aria-label={`会议录音回放 ${audioIndex + 1}`}
-              src={`/api/self/v1/agent-attachments/download?attachmentId=${encodeURIComponent(audioId)}`}
+              src={
+                nativePlayback
+                  ? loadedAudio?.id === audioId
+                    ? loadedAudio.url
+                    : undefined
+                  : `/api/self/v1/agent-attachments/download?attachmentId=${encodeURIComponent(audioId)}`
+              }
             />
           </div>
         ) : null}

@@ -35,7 +35,7 @@ function versionOf(value: unknown): Version | undefined {
 }
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
-  'accepts one retried HTTP submission, writes Office bytes once, recovers empty model output and reopens pinned artifacts after restart',
+  'accepts one retried HTTP submission, writes Office bytes once, surfaces empty model output and reopens pinned artifacts after restart',
   async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
@@ -65,7 +65,16 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         content: null,
         tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }]
       });
-      if (office && finish) {
+      const discover = body.tools?.find((entry) =>
+        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+      );
+      if ((!office || !finish) && discover) {
+        message = tool(
+          discover.function.name,
+          { names: ['session.office', 'agent.finish'] },
+          'discover-document-tools'
+        );
+      } else if (office && finish) {
         const receipts = body.messages.filter((entry) => entry.role === 'tool');
         const versions = receipts
           .map((entry) => versionOf(entry.content))
@@ -197,7 +206,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           providerId: connection.json().data.id,
           modelId: 'office-flow',
           upstreamModelId: 'fixture',
-          name: { zh: 'Office flow fixture' }
+          name: 'Office flow fixture'
         }
       });
       expect(model.statusCode, model.body).toBe(201);
@@ -218,6 +227,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const payload = {
         submissionToken: draft.json().submissionToken,
         kind: 'advance',
+        executionOptions: { approvalMode: 'full_access' },
         text: 'Create a text document, write Verified durable content., then finish.'
       };
       const accepted = await Promise.all(
@@ -240,7 +250,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             ).rows,
           { timeout: 20000, interval: 100 }
         )
-        .toEqual([{ status: 'succeeded', failure: null }]);
+        .toMatchObject([
+          {
+            status: 'failed',
+            failure: {
+              code: 'model_unavailable',
+              message: 'model provider finished without an answer or tool call'
+            }
+          }
+        ]);
       expect(
         (
           await pool.query('SELECT count(*)::int AS n FROM session_inputs WHERE session_id=$1', [
@@ -260,7 +278,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         ['succeeded', 1],
         ['succeeded', 1]
       ]);
-      expect(emptyResponses).toBeGreaterThanOrEqual(2);
+      expect(emptyResponses).toBe(1);
       const document = versionOf(officeCalls.at(-1)?.result)!;
       expect(document.version).toBe(2);
       const resourceId = `document:${document.documentId}`;
@@ -309,7 +327,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             ['session_office', 'session.office'].includes(tool.function.name)
           )
         )
-      ).toHaveLength(4);
+      ).toHaveLength(3);
       // Replaying the same client token after a process restart cannot create
       // another Run or replay either committed Office mutation.
       const replayed = await built.app.inject({
@@ -356,7 +374,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             ).rows,
           { timeout: 20000, interval: 100 }
         )
-        .toEqual([{ status: 'succeeded' }, { status: 'succeeded' }]);
+        .toEqual([{ status: 'failed' }, { status: 'succeeded' }]);
       expect(
         (
           await pool.query(
@@ -381,7 +399,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         url: contentUrl('v2'),
         headers: { cookie: strangerCookie, 'x-keeco-context': strangerId }
       });
-      expect(denied.statusCode).toBe(404);
+      expect(denied.statusCode).toBe(403);
       expect(denied.body).not.toContain('Verified durable content.');
     } finally {
       await built?.app.close();

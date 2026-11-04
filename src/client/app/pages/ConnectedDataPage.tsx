@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useDeferredValue, useState } from 'react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -36,7 +37,7 @@ export default function ConnectedDataPage() {
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState('');
   const query = useInfiniteQuery({
-    queryKey: ['connected-data', user?.accountId, user?.tenantId, filter],
+    queryKey: ['connected-data', authSubjectId(user), user?.tenantId, filter],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       apiGet<Sources>('/api/v1/data/sources', {
@@ -166,7 +167,7 @@ export default function ConnectedDataPage() {
                   {interfaceCopy('取消')}
                 </Button>
                 <Button
-                  type="text"
+                  type="primary"
                   danger
                   loading={remove.isPending}
                   onClick={() => remove.mutate(selected.id)}

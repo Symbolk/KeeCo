@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,8 +33,8 @@ async function world(provider: CaldavProvider = 'tencent-meeting') {
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
-  const actor = { accountId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
-  let current = actor.accountId;
+  const actor = await ensureTestLocalOwner(db);
+  let current = actor.ownerId;
   const fixture = caldavFixture(
     caldavProviders[provider].origin,
     `${caldavProviders[provider].label}例会`
@@ -42,15 +43,13 @@ async function world(provider: CaldavProvider = 'tencent-meeting') {
   const connections = new ConnectionsService({
     store,
     adapters: [createCaldavConnector(provider, api, () => new Date('2026-10-22T04:00:00Z'))],
-    resolveAccountId: async () => current
+    resolveOwnerId: async () => current
   });
   clean.push(async () => connections.close());
   const auth = createCaldavAuth(
-    { store, connections, actor: async () => ({ ...actor, accountId: current }) },
+    { store, connections, actor: async () => ({ ...actor, ownerId: current }) },
     provider
   );
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  await db.query('INSERT INTO identity_accounts VALUES(?)', [actor.accountId]);
   const agendaStore = await createSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
@@ -61,16 +60,16 @@ async function world(provider: CaldavProvider = 'tencent-meeting') {
     }
   });
   const connect = () =>
-    auth.connect(actor.accountId, { username: 'calendar-user', password: fixture.state.password });
+    auth.connect(actor.ownerId, { username: 'calendar-user', password: fixture.state.password });
   async function sync() {
     const { connectionId } = await connect();
     const source = await agenda.connectProviderCalendar(
-      actor.accountId,
+      actor.ownerId,
       provider,
       connectionId,
       fixture.calendarId
     );
-    await agenda.syncCalendar(actor.accountId, source.id);
+    await agenda.syncCalendar(actor.ownerId, source.id);
     return { connectionId, source };
   }
   return {
@@ -95,7 +94,7 @@ it.each(['tencent-meeting'] as const)(
   async (provider) => {
     const w = await world(provider),
       { source, connectionId } = await w.sync();
-    const snapshot = await w.agenda.snapshot(w.actor.accountId);
+    const snapshot = await w.agenda.snapshot(w.actor.ownerId);
     expect(snapshot.events).toHaveLength(3);
     expect(snapshot.events.filter((event) => !event.allDay)).toHaveLength(2);
     expect(new Set(snapshot.events.map((event) => event.id)).size).toBe(3);
@@ -108,54 +107,52 @@ it.each(['tencent-meeting'] as const)(
     );
     const initial = snapshot.events.find((event) => !event.allDay)!;
     const sessionId = newEntityId();
-    await w.agendaStore.saveEvent(w.actor.accountId, {
+    await w.agendaStore.saveEvent(w.actor.ownerId, {
       ...initial,
       meetingBinding: { sessionId, state: 'ready' }
     });
     w.state.moved = true;
-    await w.agenda.syncCalendar(w.actor.accountId, source.id);
-    const moved = (await w.agenda.snapshot(w.actor.accountId)).events.find(
+    await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+    const moved = (await w.agenda.snapshot(w.actor.ownerId)).events.find(
       (event) => event.id === initial.id
     )!;
     expect(moved.startsAt).not.toBe(initial.startsAt);
     expect(moved.meetingBinding?.sessionId).toBe(sessionId);
     w.state.cancelled = true;
-    await w.agenda.syncCalendar(w.actor.accountId, source.id);
-    const cancelled = (await w.agenda.snapshot(w.actor.accountId)).events.find(
+    await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+    const cancelled = (await w.agenda.snapshot(w.actor.ownerId)).events.find(
       (event) => event.id === initial.id
     )!;
     expect(cancelled.status).toBe('cancelled');
     expect(cancelled.meetingBinding?.sessionId).toBe(sessionId);
-    expect(await w.agenda.due(w.actor.accountId)).toEqual([]);
-    expect(JSON.stringify(await w.auth.status(w.actor.accountId))).not.toContain(w.state.password);
+    expect(await w.agenda.due(w.actor.ownerId)).toEqual([]);
+    expect(JSON.stringify(await w.auth.status(w.actor.ownerId))).not.toContain(w.state.password);
     const rows = await w.db.query('SELECT * FROM credential_records', []);
     expect(JSON.stringify(rows)).not.toContain(w.state.password);
     expect(w.state.calls.every((call) => ['PROPFIND', 'REPORT'].includes(call.method))).toBe(true);
-    expect((await w.auth.status(w.actor.accountId)).connections[0]?.id).toBe(connectionId);
+    expect((await w.auth.status(w.actor.ownerId)).connections[0]?.id).toBe(connectionId);
   }
 );
 it('renews the same verified principal in place, serializes retries and rejects a different principal', async () => {
   const w = await world();
   const results = await Promise.all([w.connect(), w.connect()]);
   expect(results[0]).toEqual(results[1]);
-  expect((await w.auth.status(w.actor.accountId)).connections).toHaveLength(1);
+  expect((await w.auth.status(w.actor.ownerId)).connections).toHaveLength(1);
   w.state.password = 'replacement-calendar-password';
   expect(await w.connect()).toEqual(results[0]);
   w.state.principal = '/principals/another/';
   await expect(w.connect()).rejects.toThrow();
-  expect((await w.auth.status(w.actor.accountId)).connections[0]?.id).toBe(
-    results[0]!.connectionId
-  );
+  expect((await w.auth.status(w.actor.ownerId)).connections[0]?.id).toBe(results[0]!.connectionId);
 });
 it.each(['report', 'partial', 'duplicate', 'unexpanded'])(
   'preserves the old snapshot when %s fails',
   async (failure) => {
     const w = await world(),
       { source } = await w.sync();
-    const before = (await w.agenda.snapshot(w.actor.accountId)).events;
+    const before = (await w.agenda.snapshot(w.actor.ownerId)).events;
     w.state.failure = failure;
-    await expect(w.agenda.syncCalendar(w.actor.accountId, source.id)).rejects.toThrow();
-    expect((await w.agenda.snapshot(w.actor.accountId)).events).toEqual(before);
+    await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow();
+    expect((await w.agenda.snapshot(w.actor.ownerId)).events).toEqual(before);
   }
 );
 it.each(['redirect', 'dtd', 'namespace'])(
@@ -165,45 +162,45 @@ it.each(['redirect', 'dtd', 'namespace'])(
     w.state.failure = failure;
     await expect(w.connect()).rejects.toThrow('腾讯会议日历读取失败');
     expect(w.state.calls).toHaveLength(1);
-    expect((await w.auth.status(w.actor.accountId)).connections).toEqual([]);
+    expect((await w.auth.status(w.actor.ownerId)).connections).toEqual([]);
   }
 );
 it('marks a proven password rejection expired, preserves transient failures and stops revoked or cross-account reads', async () => {
   const w = await world(),
     { connectionId, source } = await w.sync();
   w.state.failure = 'transient';
-  await expect(w.auth.calendars(w.actor.accountId, connectionId)).rejects.toThrow();
-  expect((await w.auth.status(w.actor.accountId)).connections[0]?.status).toBe('active');
+  await expect(w.auth.calendars(w.actor.ownerId, connectionId)).rejects.toThrow();
+  expect((await w.auth.status(w.actor.ownerId)).connections[0]?.status).toBe('active');
   w.state.failure = 'unauthorized';
-  await expect(w.auth.calendars(w.actor.accountId, connectionId)).rejects.toThrow();
-  expect((await w.auth.status(w.actor.accountId)).connections[0]?.status).toBe('expired');
-  expect(await w.agenda.due(w.actor.accountId)).toEqual([]);
+  await expect(w.auth.calendars(w.actor.ownerId, connectionId)).rejects.toThrow();
+  expect((await w.auth.status(w.actor.ownerId)).connections[0]?.status).toBe('expired');
+  expect(await w.agenda.due(w.actor.ownerId)).toEqual([]);
   w.state.failure = '';
   expect((await w.connect()).connectionId).toBe(connectionId);
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  await w.auth.disconnect(w.actor.accountId, connectionId);
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  await w.auth.disconnect(w.actor.ownerId, connectionId);
   const count = w.state.calls.length;
-  await expect(w.auth.calendars(w.actor.accountId, connectionId)).rejects.toThrow();
+  await expect(w.auth.calendars(w.actor.ownerId, connectionId)).rejects.toThrow();
   expect(w.state.calls).toHaveLength(count);
   w.changeAccount();
-  await expect(w.auth.status(w.actor.accountId)).rejects.toThrow();
+  await expect(w.auth.status(w.actor.ownerId)).rejects.toThrow();
 });
 it('does not infer cancellation from a missing CalDAV resource and restores the same entity', async () => {
   const w = await world(),
     { source } = await w.sync();
-  const before = (await w.agenda.snapshot(w.actor.accountId)).events;
+  const before = (await w.agenda.snapshot(w.actor.ownerId)).events;
   w.state.failure = 'empty';
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
   expect(
-    (await w.agenda.snapshot(w.actor.accountId)).events.every(
+    (await w.agenda.snapshot(w.actor.ownerId)).events.every(
       (event) => event.calendarMissing && event.status === 'scheduled'
     )
   ).toBe(true);
   w.state.failure = '';
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  expect(
-    (await w.agenda.snapshot(w.actor.accountId)).events.map((event) => event.id).sort()
-  ).toEqual(before.map((event) => event.id).sort());
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  expect((await w.agenda.snapshot(w.actor.ownerId)).events.map((event) => event.id).sort()).toEqual(
+    before.map((event) => event.id).sort()
+  );
 });
 it('rejects arbitrary calendar URLs before sending credentials', async () => {
   const w = await world(),
@@ -211,7 +208,7 @@ it('rejects arbitrary calendar URLs before sending credentials', async () => {
   const before = w.state.calls.length;
   await expect(
     w.auth.read(
-      w.actor.accountId,
+      w.actor.ownerId,
       connectionId,
       'https://evil.invalid/calendar/',
       '2026-10-22T00:00:00Z',

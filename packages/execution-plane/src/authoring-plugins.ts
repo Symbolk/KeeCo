@@ -22,7 +22,7 @@ export function createAuthoringPluginExecution(options: {
   store: RunStore;
   runs(): Promise<AgentRunService>;
   targets(): readonly ExecutionTarget[];
-  principal(actor: CreatorActor): ExecutionPrincipal;
+  principal(actor: CreatorActor): ExecutionPrincipal | Promise<ExecutionPrincipal>;
   authorize(actor: CreatorActor): Promise<void>;
   selections(actor: CreatorActor): Promise<SessionPluginSelection[]>;
   compose(
@@ -33,7 +33,7 @@ export function createAuthoringPluginExecution(options: {
 }): AuthoringExecutionPort {
   const resolve = async (actor: CreatorActor, selections: readonly SessionPluginSelection[]) => {
     await options.authorize(actor);
-    return (await options.compose(options.principal(actor), selections)).tools;
+    return (await options.compose(await options.principal(actor), selections)).tools;
   };
   const specs = (tools: readonly BoundTool[]): ModelToolSpec[] =>
     tools.map((tool) => {
@@ -93,7 +93,7 @@ export function createAuthoringPluginExecution(options: {
       await validate(actor, policy);
       const runs = await options.runs();
       const id = newEntityId();
-      const principal = options.principal(actor);
+      const principal = await options.principal(actor);
       const prepared = await runs.prepareSessionExecution(
         {
           idempotencyKey: id,

@@ -56,10 +56,15 @@ it('ignores previous windows and rereads older responses without asking users to
   await act(async () => requests[3]({ ...response(2001), version: 4, digest: 'latest' }));
   expect(result.current.sheet?.cells[0].value).toBe('第2001行');
   expect(result.current.error).toBeUndefined();
-  expect(invokeOffice).toHaveBeenLastCalledWith('inspect', {
-    documentId: 'd',
-    target: { sheetId: 's31', rowStart: 2001, columnStart: 1, rowCount: 50, columnCount: 20 }
-  });
+  expect(invokeOffice).toHaveBeenLastCalledWith(
+    'inspect',
+    {
+      documentId: 'd',
+      target: { sheetId: 's31', rowStart: 2001, columnStart: 1, rowCount: 50, columnCount: 20 }
+    },
+    undefined,
+    expect.any(AbortSignal)
+  );
 });
 
 it('never treats failed or partial reads as an editable empty sheet and retries read-only', async () => {

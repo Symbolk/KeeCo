@@ -1,3 +1,4 @@
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 /**
  * V90 — MCP tool schema dynamic change (handoff §21.3; §27 R11 item 8).
  * WRITTEN, NOT RUN — the unified verification phase executes these.
@@ -173,6 +174,10 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       entries: [],
       moduleResolver: stubResolver
     });
+    approveFixtureTools(
+      generation.internalContext(),
+      ...['whoami', 'echo'].map((name) => `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${name}`)
+    );
     const tools = generation.internalContext().tools;
     const makeRun = (row: typeof second): RunRecord => {
       const invocation = invocationFor(row, first.revision);
@@ -263,6 +268,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
     });
     try {
       const echoName = `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.echo`;
+      approveFixtureTools(generation.internalContext(), echoName);
       // The mirror registered on the real runtime and is model-visible.
       expect(tools.schemas().some((schema) => schema.name === echoName)).toBe(true);
       // Direct execution refuses: MCP tools/call dispatches only through the

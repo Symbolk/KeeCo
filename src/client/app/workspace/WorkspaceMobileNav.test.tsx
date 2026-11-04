@@ -78,6 +78,7 @@ it('offers concise navigation with settings and new conversation, without a draw
   show();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
+  expect(document.querySelector('a[href="/session/companion"]')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('模型')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '收起导航' }));
@@ -105,7 +106,7 @@ it('opens the requested destination when no matching surface is retained', () =>
 it('restores the matching plugin surface through the host', () => {
   show();
   fireEvent.click(screen.getByRole('link', { name: '能力' }));
-  expect(state.activate).toHaveBeenCalledWith('market', '/market/agents');
+  expect(state.activate).toHaveBeenCalledWith('market', '/market');
 });
 it('opens settings directly and gives guests the real login action', () => {
   show();
@@ -116,4 +117,11 @@ it('opens settings directly and gives guests the real login action', () => {
   show();
   fireEvent.click(screen.getByRole('button', { name: '登录' }));
   expect(state.login).toHaveBeenCalledWith('manual');
+});
+
+it('protects the current draft when starting a new conversation', () => {
+  state.guard.mockReturnValue(false);
+  show();
+  fireEvent.click(screen.getByRole('link', { name: '新会话' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/files');
 });

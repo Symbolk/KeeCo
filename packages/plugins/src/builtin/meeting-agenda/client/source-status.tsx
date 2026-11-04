@@ -19,7 +19,7 @@ export function AgendaSourceStatus({
   const reason =
     source.syncError ||
     (source.connection === 'disconnected'
-      ? interfaceCopy('连接已断开，请重新连接。')
+      ? interfaceCopy('日历来源不可用，请检查外部应用授权。')
       : source.connection === 'error'
         ? interfaceCopy('上次同步失败，请重试。')
         : !source.lastSyncedAt
@@ -29,7 +29,7 @@ export function AgendaSourceStatus({
     <>
       <ProductStatus domain="sync" value={state} description={syncing ? undefined : reason} />
       {source.lastSyncedAt && (
-        <time dateTime={source.lastSyncedAt}> · {time(source.lastSyncedAt)}</time>
+        <time dateTime={source.lastSyncedAt}>{time(source.lastSyncedAt)}</time>
       )}
     </>
   );

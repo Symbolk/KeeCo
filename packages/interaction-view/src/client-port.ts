@@ -6,7 +6,7 @@
  *
  * Scoping comes from the authenticated principal: construct one service per
  * (request) account — the object is cheap and holds no per-account state
- * beyond the bound accountId. Authority-derived facts the composition cannot
+ * beyond the bound subjectId. Authority-derived facts the composition cannot
  * derive from the ledger (surface revision from a live capture, fresh
  * observations after handback, view transport availability) enter through
  * explicit ports — nothing here invents them.
@@ -67,7 +67,7 @@ export interface ClientPortContext {
   navigateHistory?(resourceId: string, command: 'back' | 'forward' | 'reload'): Promise<void>;
 
   /** View facts for negotiation (transports, availability, grants, fence). */
-  viewFacts(resourceId: string, accountId: string): Promise<ViewFacts>;
+  viewFacts(resourceId: string, subjectId: string): Promise<ViewFacts>;
   /**
    * Use-boundary guard invoked before takeover hands a human the resource
    * (AGENTS.md 企业策略跟随具体资源及操作): a resource sealed to an enterprise
@@ -79,7 +79,7 @@ export interface ClientPortContext {
    * enterprise resource so it can be closed cleanly.
    */
   authorizeResourceUse?(input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }): Promise<{ allowed: true } | { refused: { code: string; message: string; recovery: string } }>;
   /**
@@ -105,7 +105,7 @@ export interface ClientPortContext {
    */
   openAttachment?(input: {
     attachmentId: string;
-    asAccountId: string;
+    asSubjectId: string;
   }): Promise<{ bytes: Uint8Array; mimeType: string } | { refused: 'not-found' | 'not-owner' }>;
   /** Proves this attachment belongs to this resource's current live frame ring. */
   frameAvailable?(resourceId: string, attachmentId: string): boolean;
@@ -143,7 +143,7 @@ export interface ClientPortServiceDeps {
   readonly control: ControlChannel;
   readonly context: ClientPortContext;
   /** The authenticated principal this service acts for. */
-  readonly accountId: string;
+  readonly subjectId: string;
 }
 
 /**
@@ -170,7 +170,7 @@ export class ClientPortService implements ClientPort {
       controlMode,
       controller:
         lease && lease.holder.kind === 'controller'
-          ? { accountId: lease.holder.accountId, since: lease.createdAt }
+          ? { subjectId: lease.holder.subjectId, since: lease.createdAt }
           : null,
       // Target tracking is an observation-layer concern (WP05+); the ledger
       // has no current-target truth to report yet — null is honest.
@@ -199,7 +199,7 @@ export class ClientPortService implements ClientPort {
       controlMode,
       controller:
         lease && lease.holder.kind === 'controller'
-          ? { accountId: lease.holder.accountId, since: lease.createdAt }
+          ? { subjectId: lease.holder.subjectId, since: lease.createdAt }
           : null,
       currentTarget: null,
       waitingOn:
@@ -239,13 +239,13 @@ export class ClientPortService implements ClientPort {
     const discoveryStatuses = RESOURCE_ACTIVE_SET;
     const rows =
       sessionId === undefined
-        ? await this.deps.store.listResourcesByOwner(this.deps.accountId, {
+        ? await this.deps.store.listResourcesByOwner(this.deps.subjectId, {
             statuses: discoveryStatuses,
             ...(kind === undefined ? {} : { kind })
           })
         : (
             await this.deps.store.listSessionResources({
-              ownerAccountId: this.deps.accountId,
+              ownerSubjectId: this.deps.subjectId,
               sessionId
             })
           ).filter(
@@ -295,7 +295,7 @@ export class ClientPortService implements ClientPort {
     const { resource } = await this.resourceAndLease(resourceId);
     const authorize = this.deps.context.authorizeResourceUse;
     if (authorize) {
-      const verdict = await authorize({ accountId: this.deps.accountId, resourceId });
+      const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
       if ('refused' in verdict)
         throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
           code: verdict.refused.code,
@@ -308,13 +308,13 @@ export class ClientPortService implements ClientPort {
       throw new ClientPortError('not_implemented', 'no attachment plane is wired for frames');
     if (!frameAvailable(resourceId, attachmentId))
       throw new ClientPortError('resource_not_found', 'no such live frame');
-    const opened = await open({ attachmentId, asAccountId: resource.ownerAccountId });
+    const opened = await open({ attachmentId, asSubjectId: resource.ownerSubjectId });
     if ('refused' in opened)
       throw new ClientPortError('resource_not_found', 'no such frame attachment');
     const current = await this.resourceAndLease(resourceId);
     if (current.resource.fence !== resource.fence || !frameAvailable(resourceId, attachmentId))
       throw new ClientPortError('resource_not_found', 'frame authority changed');
-    if (authorize && 'refused' in (await authorize({ accountId: this.deps.accountId, resourceId })))
+    if (authorize && 'refused' in (await authorize({ subjectId: this.deps.subjectId, resourceId })))
       throw new ClientPortError('resource_use_forbidden', 'resource authorization changed');
     return opened;
   }
@@ -366,7 +366,7 @@ export class ClientPortService implements ClientPort {
   }): Promise<ViewSession> {
     // Owner scoping first (A11): watch tickets are never issued cross-account.
     await this.resourceAndLease(input.resourceId);
-    const facts = await this.deps.context.viewFacts(input.resourceId, this.deps.accountId);
+    const facts = await this.deps.context.viewFacts(input.resourceId, this.deps.subjectId);
     const ttl = this.deps.context.ticketTtlMs ?? DEFAULT_TICKET_TTL_MS;
     const outcome = negotiateView({
       clientKind: input.clientKind,
@@ -375,7 +375,7 @@ export class ClientPortService implements ClientPort {
       wants: input.wants ?? [],
       issueTicket: (transport) => {
         const record = this.deps.gateway.issueTicket({
-          accountId: this.deps.accountId,
+          subjectId: this.deps.subjectId,
           resourceId: input.resourceId,
           audience: this.deps.context.audience ?? 'account',
           fence: facts.fence,
@@ -415,7 +415,7 @@ export class ClientPortService implements ClientPort {
     // granted, mirroring the tool face's call-stage refusal.
     const authorize = this.deps.context.authorizeResourceUse;
     if (authorize) {
-      const verdict = await authorize({ accountId: this.deps.accountId, resourceId });
+      const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
       if ('refused' in verdict)
         throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
           code: verdict.refused.code,
@@ -424,7 +424,7 @@ export class ClientPortService implements ClientPort {
     }
     const taken = await this.deps.leases.takeover({
       resourceId,
-      accountId: this.deps.accountId,
+      subjectId: this.deps.subjectId,
       ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
     });
     if (taken.status === 'refused') {
@@ -451,7 +451,7 @@ export class ClientPortService implements ClientPort {
     const { resource, lease } = await this.resourceAndLease(resourceId);
     if (!lease || lease.holder.kind !== 'controller')
       throw new ClientPortError('not_controller', 'no controller lease to hand back');
-    if (lease.holder.accountId !== this.deps.accountId)
+    if (lease.holder.subjectId !== this.deps.subjectId)
       throw new ClientPortError('not_controller', 'controller lease held by another account');
     const observe = this.deps.context.observeFresh;
     if (!observe)
@@ -537,7 +537,7 @@ export class ClientPortService implements ClientPort {
   ): Promise<import('@keeco/interaction-runtime').DeliveredFile[]> {
     const rows = await this.deps.store.deliveriesForCall({
       callId: deliveryId,
-      ownerAccountId: this.deps.accountId
+      ownerSubjectId: this.deps.subjectId
     });
     if (rows.length === 0)
       throw new ClientPortError('delivery_not_found', 'no delivered files for this delivery id');
@@ -562,7 +562,7 @@ export class ClientPortService implements ClientPort {
   > {
     if (resourceId !== undefined) await this.resourceAndLease(resourceId);
     const rows = await this.deps.store.listDeliveries({
-      ownerAccountId: this.deps.accountId,
+      ownerSubjectId: this.deps.subjectId,
       ...(resourceId === undefined ? {} : { resourceId })
     });
     return rows.map((row) => ({
@@ -637,7 +637,7 @@ export class ClientPortService implements ClientPort {
       await this.deps.store.recordAnnotation({
         annotationId: newEntityId(),
         resourceId,
-        ownerAccountId: resource.ownerAccountId,
+        ownerSubjectId: resource.ownerSubjectId,
         targetRef: mark.targetRef,
         observationId: mark.observationId,
         revision: mark.revision,
@@ -660,7 +660,7 @@ export class ClientPortService implements ClientPort {
   > {
     if (resourceId !== undefined) await this.resourceAndLease(resourceId);
     const rows = await this.deps.store.listAnnotations({
-      ownerAccountId: this.deps.accountId,
+      ownerSubjectId: this.deps.subjectId,
       ...(resourceId === undefined ? {} : { resourceId })
     });
     return rows.map((row) => ({ annotationId: row.id, ...row }));
@@ -676,7 +676,7 @@ export class ClientPortService implements ClientPort {
     const authorized = await this.deps.control.authorize(input.controllerToken);
     if ('refused' in authorized) return authorized;
     if (
-      authorized.token.accountId !== this.deps.accountId ||
+      authorized.token.subjectId !== this.deps.subjectId ||
       authorized.token.resourceId !== input.resourceId
     )
       return {
@@ -688,7 +688,7 @@ export class ClientPortService implements ClientPort {
       };
     const guard = await this.deps.context.authorizeResourceUse?.({
       resourceId: input.resourceId,
-      accountId: this.deps.accountId
+      subjectId: this.deps.subjectId
     });
     if (guard && 'refused' in guard)
       throw new ClientPortError('resource_use_forbidden', guard.refused.message);
@@ -703,13 +703,13 @@ export class ClientPortService implements ClientPort {
     const authorized = await this.deps.control.authorize(tokenRef);
     if (
       'refused' in authorized ||
-      authorized.token.accountId !== this.deps.accountId ||
+      authorized.token.subjectId !== this.deps.subjectId ||
       authorized.token.resourceId !== resourceId
     )
       throw new ClientPortError('not_controller', '此标签页的控制权已失效，请重新接管。');
     const guard = await this.deps.context.authorizeResourceUse?.({
       resourceId,
-      accountId: this.deps.accountId
+      subjectId: this.deps.subjectId
     });
     if (guard && 'refused' in guard)
       throw new ClientPortError('resource_use_forbidden', guard.refused.message);
@@ -721,7 +721,7 @@ export class ClientPortService implements ClientPort {
     const check = async () => {
       const verdict = await this.deps.context.authorizeResourceUse?.({
         resourceId,
-        accountId: this.deps.accountId
+        subjectId: this.deps.subjectId
       });
       if (verdict && 'refused' in verdict)
         throw new ClientPortError('resource_use_forbidden', verdict.refused.message);
@@ -776,7 +776,7 @@ export class ClientPortService implements ClientPort {
     const { lease } = await this.resourceAndLease(resourceId);
     const guarded = await this.deps.context.authorizeResourceUse?.({
       resourceId,
-      accountId: this.deps.accountId
+      subjectId: this.deps.subjectId
     });
     if (guarded && 'refused' in guarded)
       throw new ClientPortError('resource_use_forbidden', guarded.refused.message);
@@ -785,7 +785,7 @@ export class ClientPortService implements ClientPort {
       lease.status !== 'active' ||
       lease.deadlineAt <= new Date().toISOString() ||
       lease.holder.kind !== 'controller' ||
-      lease.holder.accountId !== this.deps.accountId
+      lease.holder.subjectId !== this.deps.subjectId
     )
       throw new ClientPortError('not_controller', 'this account holds no controller lease');
     if (
@@ -798,7 +798,7 @@ export class ClientPortService implements ClientPort {
       throw new ClientPortError('not_controller', 'controller lease expired');
     return this.deps.control.grantToken({
       leaseId: lease.id,
-      accountId: this.deps.accountId,
+      subjectId: this.deps.subjectId,
       resourceId,
       fence: Number(lease.fence)
     }).token;
@@ -811,7 +811,7 @@ export class ClientPortService implements ClientPort {
     const resource = await this.deps.store.getResource(resourceId);
     // A11 at the port boundary: a foreign account learns nothing — not even
     // existence. Same discipline as the attachment port's not-found refusal.
-    if (!resource || resource.ownerAccountId !== this.deps.accountId)
+    if (!resource || resource.ownerSubjectId !== this.deps.subjectId)
       throw new ClientPortError('resource_not_found', 'no such resource');
     const lease =
       (await this.deps.store.listActiveLeases()).find((row) => row.resourceId === resourceId) ??

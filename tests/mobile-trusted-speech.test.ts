@@ -1,3 +1,6 @@
+import { openMobileLocalIdentity } from '../apps/mobile/host/local-identity.js';
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
+import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,27 +9,25 @@ import { AsrEventQueue, type AsrStreamClient } from '@keeco/asr/portable';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 import { openTrustedSpeech } from '../apps/mobile/host/trusted-speech-entries.js';
-import type { TrustedAccountView } from '../apps/mobile/host/trusted-entries.js';
+import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 
 async function fixture() {
   const driver = MobileSqliteDriver.open(
     new NodeSqliteBinding(':memory:', new DatabaseSync(':memory:'))
   );
-  const accountId = newEntityId();
-  await driver.query('CREATE TABLE identity_accounts (id TEXT PRIMARY KEY)', []);
-  await driver.query('INSERT INTO identity_accounts(id) VALUES(?)', [accountId]);
-  let current: TrustedAccountView = {
-    accountId,
-    displayName: 'test',
-    email: '',
-    ownerUser: {
-      userId: newEntityId(),
-      tenantId: newEntityId(),
-      email: '',
-      displayName: 'test',
-      status: 'active',
-      roles: []
+  const owners = await openMobileLocalIdentity(driver, {
+    sessionTtlMs: 60000,
+    rememberMeTtlMs: 60000,
+    ...mobileTestOwnerOptions(newEntityId()),
+    crypto: {
+      sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
+      randomUrlSafeToken: () => randomBytes(32).toString('base64url')
     }
+  });
+  const owner = await owners.ensure();
+  let current: TrustedLocalOwnerView = {
+    ...(await owners.view(owner)),
+    scope: { tenantId: owner.tenantId, userId: owner.userId, status: 'active' }
   };
   const key = randomBytes(32);
   const secrets = {
@@ -75,7 +76,7 @@ async function fixture() {
     client,
     events,
     setAccount: () => {
-      current = { ...current, accountId: newEntityId() };
+      current = { ...current, ownerId: newEntityId() };
     }
   };
 }
@@ -94,7 +95,7 @@ it('persists personal speech preferences through the shared encrypted owner and 
     });
     expect(
       JSON.stringify(
-        (await f.driver.query('SELECT sealed_config FROM asr_account_preferences', [])).rows
+        (await f.driver.query('SELECT sealed_config FROM host_speech_preferences', [])).rows
       )
     ).not.toContain('test-only-secret');
     await f.host.dispose();

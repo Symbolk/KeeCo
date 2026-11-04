@@ -3,10 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 
 import { sha256Hex } from '../packages/contracts/src/sha256.js';
-import {
-  jsonDomainDeepEqual,
-  JsonDomainError
-} from '../packages/contracts/src/json-domain.js';
+import { jsonDomainDeepEqual, JsonDomainError } from '../packages/contracts/src/json-domain.js';
 import { decodeUtf8Bytes, createUtf8StreamDecoder } from '../packages/contracts/src/utf8.js';
 import { decodeBase64Text, encodeBase64Text } from '../packages/contracts/src/base64.js';
 
@@ -50,9 +47,7 @@ describe('portable sha256 parity with node:crypto', () => {
 
   it('produces the published digests (self-check of the corpus itself)', () => {
     // Known vector: SHA-256 of the empty string.
-    expect(sha256Hex('')).toBe(
-      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-    );
+    expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
   });
 });
 
@@ -69,16 +64,25 @@ describe('jsonDomainDeepEqual parity with util.isDeepStrictEqual (supported doma
     [42.5, 42.5],
     [undefined, undefined],
     [[], []],
-    [[1, 2, 3], [1, 2, 3]],
-    [[1, [2, [3, [4, []]]]], [1, [2, [3, [4, []]]]]], // nested arrays
+    [
+      [1, 2, 3],
+      [1, 2, 3]
+    ],
+    [
+      [1, [2, [3, [4, []]]]],
+      [1, [2, [3, [4, []]]]]
+    ], // nested arrays
     [[null], [null]],
     [[undefined], [undefined]],
     [{}, {}],
-    [{ a: 1, b: null }, { b: null, a: 1 }], // key order does not matter
+    [
+      { a: 1, b: null },
+      { b: null, a: 1 }
+    ], // key order does not matter
     [{ a: { b: { c: [1, { d: null }] } } }, { a: { b: { c: [1, { d: null }] } } }],
     [{ u: undefined }, { u: undefined }], // optional-field case these seams produce
     [Object.create(null), Object.create(null)], // same prototype root
-    [{ '引': '用' }, { '引': '用' }]
+    [{ 引: '用' }, { 引: '用' }]
   ];
   const unequalPairs: unknown[][] = [
     [null, {}], // null never matches an object (the R1 crash case)
@@ -92,9 +96,18 @@ describe('jsonDomainDeepEqual parity with util.isDeepStrictEqual (supported doma
     [undefined, null],
     [[], [0]],
     [[0], []],
-    [[1, 2, 3], [1, 2, 4]],
-    [[1, 2], [2, 1]],
-    [[1, [2]], [1, [3]]],
+    [
+      [1, 2, 3],
+      [1, 2, 4]
+    ],
+    [
+      [1, 2],
+      [2, 1]
+    ],
+    [
+      [1, [2]],
+      [1, [3]]
+    ],
     [{ a: 1 }, { a: 2 }],
     [{ a: 1 }, { b: 1 }],
     [{ a: 1 }, { a: 1, b: 2 }],
@@ -326,9 +339,7 @@ describe('decodeBase64Text parity with Buffer.from(text, "base64")', () => {
 
   it('is byte-identical to Node on every corpus entry', () => {
     for (const text of corpus) {
-      expect([...decodeBase64Text(text)]).toEqual([
-        ...Buffer.from(Buffer.from(text, 'base64'))
-      ]);
+      expect([...decodeBase64Text(text)]).toEqual([...Buffer.from(Buffer.from(text, 'base64'))]);
     }
   });
 

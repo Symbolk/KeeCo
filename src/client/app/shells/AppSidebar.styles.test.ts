@@ -7,9 +7,14 @@ const sidebarStyles = readStyles(resolve(__dirname, 'AppSidebar.css'));
 
 describe('AppSidebar compact layout', () => {
   it('opens as a floating pane that translates the content and blocks interaction', () => {
-    const compactLayout = postcss.parse(sidebarStyles).nodes
-      .filter((node) => node.type === 'atrule' && node.name === 'media' && node.params === '(max-width: 720px)')
-      .map((node) => node.toString()).join('\n');
+    const compactLayout = postcss
+      .parse(sidebarStyles)
+      .nodes.filter(
+        (node) =>
+          node.type === 'atrule' && node.name === 'media' && node.params === '(max-width: 720px)'
+      )
+      .map((node) => node.toString())
+      .join('\n');
 
     expect(compactLayout).toMatch(/position:\s*fixed/);
     expect(compactLayout).toMatch(
@@ -22,9 +27,11 @@ describe('AppSidebar compact layout', () => {
   });
 
   it('keeps the brand lockup and compact mark in the desktop sidebar chrome', () => {
-    const desktopLayout = postcss.parse(sidebarStyles).nodes
-      .filter((node) => node.type !== 'atrule' || node.name !== 'media')
-      .map((node) => node.toString()).join('\n');
+    const desktopLayout = postcss
+      .parse(sidebarStyles)
+      .nodes.filter((node) => node.type !== 'atrule' || node.name !== 'media')
+      .map((node) => node.toString())
+      .join('\n');
 
     expect(desktopLayout).toMatch(/\.app-app-sidebar-mark-well/);
     expect(desktopLayout).toMatch(/\.app-app-sidebar-mark/);

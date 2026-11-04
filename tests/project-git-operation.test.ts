@@ -183,7 +183,8 @@ it('detects todo metadata changes and reports actual state after an execution re
   const run = f.port.run;
   f.port.run = async (...args) => {
     const result = await run(...args);
-    if (args[0].includes('rebase') && args[0].includes('--continue')) throw new Error('response lost');
+    if (args[0].includes('rebase') && args[0].includes('--continue'))
+      throw new Error('response lost');
     return result;
   };
   expect(await f.act('continue')).toMatchObject({ state: 'unknown', review: { kind: null } });

@@ -18,14 +18,13 @@ afterEach(() => {
 });
 const catalogItem = (packageKey = 'keeco-data', sourceNamespace = 'keeco-data') =>
   ({
+    name: packageKey,
     abilities: [{ id: 'data.ingest', kind: 'tool' }],
     cordisDocument: { product: { packageKey, sourceNamespace } }
   }) as ExecutionPluginCatalogItemView;
 
 it('links only a unique exact capability owner, never a similar name or ambiguous catalog', () => {
-  expect(toolPluginHref('data.ingest', [catalogItem()])).toBe(
-    '/market/plugin?id=keeco-data&sourceId=keeco-data'
-  );
+  expect(toolPluginHref('data.ingest', [catalogItem()])).toBe('/market/plugins?search=keeco-data');
   expect(toolPluginHref('data.query', [catalogItem()])).toBeUndefined();
   expect(
     toolPluginHref('data.ingest', [catalogItem(), catalogItem('another', 'enterprise')])
@@ -94,7 +93,7 @@ it('keeps plugin navigation separate from disclosure and carries the session ret
   fireEvent.click(link);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.getByRole('status').textContent).toBe(
-    '/market/plugin?id=keeco-data&sourceId=keeco-data|/session/s1'
+    '/market/plugins?search=keeco-data|/session/s1'
   );
   client.clear();
 });

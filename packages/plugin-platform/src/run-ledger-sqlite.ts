@@ -263,9 +263,12 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       const context = (JSON.parse(row.input) as RunRecord['input']).sessionContext;
       const facts = (
         await this.database.query(
-          `SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id
+          `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS owner_id,
+ (SELECT h.owner_id FROM host_owner_legacy_accounts l JOIN host_owners h ON h.owner_id=l.owner_id
+  JOIN sessions s ON s.id=a.session_id AND s.tenant_id=h.tenant_id AND s.owner_id=h.owner_user_id
+  WHERE l.account_id=json_extract(i.authority_ceiling,'$.companionPolicy.accountId') AND h.owner_id=a.source_id) AS legacy_owner_id
  FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=?
- LEFT JOIN companion_settings c ON c.account_id=a.source_id
+ LEFT JOIN companion_settings c ON c.owner_id=a.source_id
  WHERE a.session_id=? AND a.source_kind='personal-companion'`,
           [context?.answeringInputSeq ?? context?.sourceInputSeq ?? -1, row.session_id]
         )
@@ -397,6 +400,64 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           canonicalIntent(message) === canonicalIntent(original)
       )
     );
+  }
+
+  /** Read-only proof from the native writer/correlation authority; never consults legacy calls. */
+  async readModelDispatch(
+    ownership: SessionOwnershipRecord,
+    callId: string
+  ): Promise<{
+    generation: number;
+    bindingDigest: string;
+    correlation: CallCorrelationRecord;
+  } | null> {
+    return this.database.coordinate(sqliteRunCoordinateKey(ownership.runId), async () => {
+      try {
+        await this.assertLiveHold(ownership);
+      } catch (error) {
+        if (error instanceof LateWriteError) return null;
+        throw error;
+      }
+      const run = await this.readRunSnapshot(ownership.runId);
+      const seal = (
+        await this.database.query(
+          "SELECT lease_generation,json_extract(binding,'$.closureDigest') AS binding_digest,json_extract(barrier,'$.active') AS barrier FROM agent_runs WHERE id=? AND execution_scope IS NULL",
+          [ownership.runId]
+        )
+      ).rows[0];
+      const row = await this.readCorrelation(ownership.runId, callId);
+      const input = parseJson<ModelDispatchInput>(row?.intent ?? null);
+      if (
+        !run ||
+        run.status !== 'running' ||
+        !seal ||
+        seal.barrier ||
+        typeof seal.binding_digest !== 'string' ||
+        !(await this.revalidateRun(ownership.runId)).ok ||
+        runDeadlineExceeded(
+          {
+            budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
+            input: run.input,
+            createdAt: new Date(run.created_at)
+          },
+          this.now()
+        ) ||
+        !row ||
+        row.kind !== 'model' ||
+        row.dispatch_state !== 'in-flight' ||
+        row.receipt_recorded_at ||
+        row.writer_fence !== ownership.writerFence ||
+        !validNativeModelEntry(input) ||
+        !(await this.modelBoundaryExists(ownership, callId, input))
+      )
+        return null;
+      await this.assertLiveHold(ownership);
+      return {
+        generation: Number(seal.lease_generation),
+        bindingDigest: seal.binding_digest,
+        correlation: this.toRecord(row)
+      };
+    });
   }
 
   // ---- model-input prepared-entry transitions ----
@@ -859,10 +920,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           [record.runId, record.writerFence]
         )
       ).rows[0] as { released_at: string | null; lease_expires_at: string | null } | undefined;
-      if (
-        !holdRow ||
-        holdRow.released_at !== null
-      )
+      if (!holdRow || holdRow.released_at !== null)
         throw new LateWriteError({
           runId: record.runId,
           callId: record.callId,
@@ -1007,7 +1065,10 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
    */
   async claimQueuedRun(
     record: SessionClaimInput,
-    options: { readonly leaseMs?: number } = {}
+    options: {
+      readonly leaseMs?: number;
+      readonly expectedExecution?: { readonly generation: number; readonly bindingDigest: string };
+    } = {}
   ): Promise<QueuedRunClaim> {
     return this.database.coordinate(sqliteRunCoordinateKey(record.runId), async () => {
       const now = this.now();
@@ -1017,11 +1078,24 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       // the single-process owner makes the per-run key sufficient.)
       const row = (
         await this.database.query(
-          'SELECT status, composition_publication_id FROM agent_runs WHERE id = ? AND execution_scope IS NULL',
+          "SELECT status, composition_publication_id, lease_generation, json_extract(binding,'$.closureDigest') AS binding_digest FROM agent_runs WHERE id = ? AND execution_scope IS NULL",
           [record.runId]
         )
-      ).rows[0] as { status: string; composition_publication_id: string | null } | undefined;
+      ).rows[0] as
+        | {
+            status: string;
+            composition_publication_id: string | null;
+            lease_generation: number | string;
+            binding_digest: string | null;
+          }
+        | undefined;
       if (!row) return { claimed: false, reason: 'not-found' } as QueuedRunClaim;
+      if (
+        options.expectedExecution &&
+        (Number(row.lease_generation) !== options.expectedExecution.generation ||
+          row.binding_digest !== options.expectedExecution.bindingDigest)
+      )
+        return { claimed: false, reason: 'binding-changed' };
       if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'canceled')
         return { claimed: false, reason: 'terminal' } as QueuedRunClaim;
       if (
@@ -1046,17 +1120,8 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         return { claimed: false, reason: 'already-advancing' } as QueuedRunClaim;
       // The writer claim inside the same critical section: a live foreign
       // fence refuses everything atomically (run transition included).
-      const statement = this.writerClaimStatement(record, options.leaseMs ?? this.leaseMs);
-      const claim = await this.database.transaction(statement);
-      const claimRow = claim[1]?.rows[0] as unknown as
-        { claimed: number; fence: string | null; lease_expires_at: string | null } | undefined;
-      if (!claimRow || !claimRow.claimed) {
-        return {
-          claimed: false,
-          reason: 'writer-conflict',
-          ...(claimRow?.fence != null ? { currentFence: claimRow.fence } : {})
-        } as QueuedRunClaim;
-      }
+      const fence = mintWriterFence('run');
+      const statement = this.writerClaimStatement(record, options.leaseMs ?? this.leaseMs, fence);
       let nextEventSeq = 0;
       if (row.status === 'pending') {
         const seq = (
@@ -1067,52 +1132,107 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         ).rows[0] as { event_seq: number };
         nextEventSeq = Number(seq.event_seq);
       }
-      await this.database.transaction([
-        {
-          // Dispatch fairness marker (the run's effective actor).
-          sql: `INSERT INTO resource_run_dispatch_fairness (actor, served_at)
+      let committed: Awaited<ReturnType<SqliteStoreDatabase['transaction']>>;
+      try {
+        committed = await this.database.transaction([
+          {
+            sql: "SELECT 1 FROM agent_runs WHERE id=? AND execution_scope IS NULL AND status=? AND lease_generation=? AND json_extract(binding,'$.closureDigest') IS ? AND composition_publication_id IS ?",
+            params: [
+              record.runId,
+              row.status,
+              Number(row.lease_generation),
+              row.binding_digest,
+              row.composition_publication_id
+            ],
+            expectRows: 1
+          },
+          ...statement,
+          {
+            sql: 'SELECT 1 FROM agent_session_mappings WHERE run_id=? AND runtime_session_id=? AND writer_fence=? AND released_at IS NULL',
+            params: [record.runId, record.runtimeSessionId, fence],
+            expectRows: 1
+          },
+          {
+            // Dispatch fairness marker (the run's effective actor).
+            sql: `INSERT INTO resource_run_dispatch_fairness (actor, served_at)
                 SELECT COALESCE(json_extract(binding, '$.principal.subject.id'),
                        json_extract(input, '$.principal.subject.id'), tenant_id), ?
                 FROM agent_runs WHERE id = ?
                 ON CONFLICT(actor) DO UPDATE SET served_at = excluded.served_at`,
-          params: [now.toISOString(), record.runId]
-        },
-        {
-          // The native claim is an execution attempt too. Its generation
-          // comes from this ledger section, never a fabricated constant.
-          sql: 'UPDATE agent_runs SET lease_generation = lease_generation + 1 WHERE id = ?',
-          params: [record.runId]
-        },
-        ...(row.status === 'pending'
-          ? [
-              {
-                sql: "UPDATE agent_runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'pending'",
-                params: [now.toISOString(), record.runId]
-              },
-              {
-                // Event parity with initializeRun: bridged starts are visible
-                // on the same monotonic run event tail the UI reads.
-                sql: "INSERT INTO agent_run_events (run_id, event_seq, event_id, type, occurred_at, payload) VALUES (?, ?, ?, 'run.started', ?, '{}')",
-                params: [
-                  record.runId,
-                  nextEventSeq,
-                  `${record.runId}:${nextEventSeq}`,
-                  now.toISOString()
-                ]
-              }
-            ]
-          : []),
-        {
-          // The dead holder's unsettled intents are unknowable, not
-          // retryable: demote them so settlement blocks (F02.6).
-          sql: "UPDATE agent_call_correlations SET dispatch_state = 'external-unknown' WHERE run_id = ? AND dispatch_state = 'in-flight' AND writer_fence IS NOT ?",
-          params: [record.runId, claimRow.fence]
-        }
-      ]);
+            params: [now.toISOString(), record.runId]
+          },
+          {
+            // The native claim is an execution attempt too. Its generation
+            // comes from this ledger section, never a fabricated constant.
+            sql: "UPDATE agent_runs SET lease_generation = lease_generation + 1 WHERE id = ? RETURNING lease_generation, json_extract(binding,'$.closureDigest') AS binding_digest",
+            params: [record.runId]
+          },
+          ...(row.status === 'pending'
+            ? [
+                {
+                  sql: "UPDATE agent_runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'pending'",
+                  params: [now.toISOString(), record.runId]
+                },
+                {
+                  // Event parity with initializeRun: bridged starts are visible
+                  // on the same monotonic run event tail the UI reads.
+                  sql: "INSERT INTO agent_run_events (run_id, event_seq, event_id, type, occurred_at, payload) VALUES (?, ?, ?, 'run.started', ?, '{}')",
+                  params: [
+                    record.runId,
+                    nextEventSeq,
+                    `${record.runId}:${nextEventSeq}`,
+                    now.toISOString()
+                  ]
+                }
+              ]
+            : []),
+          {
+            // The dead holder's unsettled intents are unknowable, not
+            // retryable: demote them so settlement blocks (F02.6).
+            sql: "UPDATE agent_call_correlations SET dispatch_state = 'external-unknown' WHERE run_id = ? AND dispatch_state = 'in-flight' AND writer_fence IS NOT ?",
+            params: [record.runId, fence]
+          }
+        ]);
+      } catch (error) {
+        if ((error as { code?: unknown })?.code !== 'sqlite_compare_and_swap_failed') throw error;
+        const current = (
+          await this.database.query(
+            "SELECT status,lease_generation,json_extract(binding,'$.closureDigest') AS binding_digest,composition_publication_id FROM agent_runs WHERE id=?",
+            [record.runId]
+          )
+        ).rows[0];
+        if (
+          !current ||
+          current.status !== row.status ||
+          Number(current.lease_generation) !== Number(row.lease_generation) ||
+          current.binding_digest !== row.binding_digest ||
+          current.composition_publication_id !== row.composition_publication_id
+        )
+          return { claimed: false, reason: 'binding-changed' };
+        const holder = await this.resolveRunForSession(record.runtimeSessionId);
+        return {
+          claimed: false,
+          reason: 'writer-conflict',
+          ...(holder ? { currentFence: holder.writerFence } : {})
+        };
+      }
+      const claimRow = committed[2]!.rows[0] as { fence: string; lease_expires_at: string };
+      const sealed = committed[5]!.rows[0] as {
+        lease_generation: number;
+        binding_digest: string | null;
+      };
       return {
         claimed: true,
         fence: claimRow.fence!,
         leaseExpiresAt: claimRow.lease_expires_at ?? now.toISOString(),
+        ...(sealed.binding_digest
+          ? {
+              executionSeal: {
+                generation: Number(sealed.lease_generation),
+                bindingDigest: sealed.binding_digest
+              }
+            }
+          : {}),
         transitioned: row.status === 'pending'
       };
     });
@@ -1129,9 +1249,9 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
    */
   private writerClaimStatement(
     record: SessionClaimInput,
-    leaseMs: number
+    leaseMs: number,
+    fence = mintWriterFence('run')
   ): { readonly sql: string; readonly params: SqliteValue[] }[] {
-    const fence = mintWriterFence('run');
     const now = this.now();
     return [
       {
@@ -1680,7 +1800,9 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       abandonUnresolved: true,
       writerFence: ownership.writerFence
     });
-    return result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost';
+    return (
+      result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost'
+    );
   }
 
   async settleBridgedRun(
@@ -1715,10 +1837,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             [runId, fallback.writerFence]
           )
         ).rows[0] as { released_at: string | null; lease_expires_at: string | null } | undefined;
-        if (
-          !holdRow ||
-          holdRow.released_at !== null
-        ) {
+        if (!holdRow || holdRow.released_at !== null) {
           return {
             settled: false,
             outcome: 'failed',
@@ -1740,7 +1859,10 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         )
       ).rows[0] as { dispatch_state: string } | undefined;
       const blocking = unsettled?.dispatch_state as 'in-flight' | 'external-unknown' | undefined;
-      const abandoning = fallback.forceFailure === true && fallback.abandonUnresolved === true && fallback.writerFence !== undefined;
+      const abandoning =
+        fallback.forceFailure === true &&
+        fallback.abandonUnresolved === true &&
+        fallback.writerFence !== undefined;
       if (blocking && (!abandoning || blocking === 'in-flight'))
         return { settled: false, outcome: 'failed', blocked: blocking } as BridgeRunSettlement;
       const pendingInputs = await this.database.query(

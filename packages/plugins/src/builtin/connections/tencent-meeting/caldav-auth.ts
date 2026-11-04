@@ -13,24 +13,24 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
   let closed = false;
   const failure = () =>
     Object.assign(new Error(`${label}日历连接不可用，请重新连接`), { statusCode: 409 });
-  async function actorFor(accountId: string) {
+  async function actorFor(ownerId: string) {
     const actor = await options.actor();
-    if (closed || !actor || actor.accountId !== accountId) throw failure();
+    if (closed || !actor || actor.ownerId !== ownerId) throw failure();
     return actor;
   }
   async function list(actor: Awaited<ReturnType<typeof actorFor>>) {
     return (await options.connections.listServices(actor.tenantId, actor.userId)).filter(
       (item) =>
         item.connectorId === connectorId &&
-        item.ownerAccountId === actor.accountId &&
+        item.ownerId === actor.ownerId &&
         item.status !== 'revoked'
     );
   }
   return {
-    async status(accountId: string) {
-      const actor = await actorFor(accountId),
+    async status(ownerId: string) {
+      const actor = await actorFor(ownerId),
         available = await list(actor);
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return {
         connections: available.map((item) => ({
           id: item.connectionId,
@@ -39,19 +39,19 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
         }))
       };
     },
-    async connect(accountId: string, input: unknown, connectionId?: string) {
+    async connect(ownerId: string, input: unknown, connectionId?: string) {
       const parsed = caldavLogin.safeParse(input);
       if (!parsed.success)
         throw Object.assign(new Error('请检查日历同步账号和密码'), { statusCode: 400 });
-      const actor = await actorFor(accountId);
+      const actor = await actorFor(ownerId);
       let id: string | undefined;
       // Shared encrypted-store lock serializes connect/retry for this account and provider.
       // An installed same-user connection survives a response loss and is renewed in place.
       await options.store.modifyRecord(
         actor.tenantId,
-        credentialKey(`meeting-agenda-${provider}`, accountId),
+        credentialKey(`meeting-agenda-${provider}`, ownerId),
         async () => {
-          await actorFor(accountId);
+          await actorFor(ownerId);
           const available = await list(actor);
           const previous = connectionId
             ? available.find((item) => item.connectionId === connectionId)
@@ -77,14 +77,14 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
               account: parsed.data
             });
           }
-          await actorFor(accountId);
+          await actorFor(ownerId);
           return { connectionId: id };
         }
       );
       return { connectionId: id! };
     },
-    async calendars(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async calendars(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       const result = await options.connections.invoke(
         actor.tenantId,
         actor.userId,
@@ -92,19 +92,19 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
         'list-calendars',
         {}
       );
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return z
         .object({ calendars: z.array(z.object({ id: z.string(), title: z.string() })).max(128) })
         .parse(result);
     },
     async read(
-      accountId: string,
+      ownerId: string,
       connectionId: string,
       calendarId: string,
       from: string,
       to: string
     ) {
-      const actor = await actorFor(accountId);
+      const actor = await actorFor(ownerId);
       const result = await options.connections.invoke(
         actor.tenantId,
         actor.userId,
@@ -112,7 +112,7 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
         'read-events',
         { calendarId, from, to }
       );
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return z
         .object({
           events: z.array(systemCalendarEvent).max(5000),
@@ -120,15 +120,15 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
         })
         .parse(result);
     },
-    async assertConnection(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async assertConnection(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       const item = (await list(actor)).find((entry) => entry.connectionId === connectionId);
       if (!item || item.status !== 'active' || !item.grantedOperations.includes('read-events'))
         throw failure();
-      await actorFor(accountId);
+      await actorFor(ownerId);
     },
-    async disconnect(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async disconnect(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       if (!(await list(actor)).some((item) => item.connectionId === connectionId)) throw failure();
       await options.connections.disconnect(actor.tenantId, actor.userId, connectionId);
     },

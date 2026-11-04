@@ -1,3 +1,4 @@
+import { prepareLocalRepositoryPush } from './helpers/local-repository-push.js';
 import { execFile, fork } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
@@ -18,7 +19,6 @@ import {
   repositoryTrackingRef,
   RepositoryPush,
   RepositoryPushStore,
-  repositoryPushSubmissionsTable,
   NativeRepositoryPushTransport,
   repositoryPushOutcome
 } from '@keeco/plugins/builtin/project-files';
@@ -335,15 +335,12 @@ it('runs the durable push engine through the actual isolated process transport w
     transport = await f.open();
   const db = await SqliteDatabase.open(join(f.root, 'push.sqlite'));
   cleanup.push(() => db.close());
-  const accountId = newEntityId(),
+  const { ownerId } = await prepareLocalRepositoryPush(db),
     projectId = newEntityId();
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [accountId]);
-  await db.query(repositoryPushSubmissionsTable);
   const engine = new RepositoryPush(
     projectId,
     f.input.repository,
-    { accountId, connectionId: newEntityId(), validate: f.input.validate },
+    { ownerId, connectionId: newEntityId(), validate: f.input.validate },
     f.input.source,
     transport,
     new RepositoryPushStore(db, 'sqlite')

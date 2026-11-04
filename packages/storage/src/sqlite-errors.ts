@@ -36,6 +36,8 @@ export type SqliteOwnerErrorCode =
   | 'sqlite_result_limit'
   /** An expectRows/changes guard failed inside a transaction — batch rolled back. */
   | 'sqlite_compare_and_swap_failed'
+  /** An enlisted host lifetime was revoked before the worker commit boundary. */
+  | 'sqlite_lifecycle_revoked'
   | 'sqlite_migration_checksum_mismatch'
   | 'sqlite_domain_schema_newer_than_runtime'
   | 'sqlite_domain_migration_gap'
@@ -66,6 +68,7 @@ const CODES: readonly SqliteOwnerErrorCode[] = [
   'sqlite_request_deadline',
   'sqlite_result_limit',
   'sqlite_compare_and_swap_failed',
+  'sqlite_lifecycle_revoked',
   'sqlite_migration_checksum_mismatch',
   'sqlite_domain_schema_newer_than_runtime',
   'sqlite_domain_migration_gap',

@@ -1,16 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { App, Button, Form, Input, Spin, Tag, type FormInstance } from '@keeco/components/basic';
-import {
-  Building2,
-  CheckCircle2,
-  KeyRound,
-  Lock,
-  LogOut,
-  Network,
-  ShieldCheck
-} from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { App, Button, Form, Input, Spin, type FormInstance } from '@keeco/components/basic';
+import { KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { authApi, localizedApiErrorMessage } from '../api';
@@ -33,8 +25,6 @@ interface PasswordChangeForm {
   confirmPassword: string;
 }
 
-type TransitionIntroMode = 'default' | 'password';
-
 export function LoginTransitionPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -56,8 +46,6 @@ export function LoginTransitionPage() {
   const needsPasswordChange = Boolean(passwordState || user?.passwordChangeRequired);
   const hasKnownCurrentPassword = Boolean(passwordState?.currentPassword);
   const isMissingPasswordSession = needsPasswordChange && status === 'unauthenticated';
-  const showPasswordGuidance = needsPasswordChange && !isMissingPasswordSession;
-  const introMode: TransitionIntroMode = showPasswordGuidance ? 'password' : 'default';
 
   useEffect(() => {
     if (!transition && status === 'authenticated' && user && !user.passwordChangeRequired) {
@@ -82,7 +70,8 @@ export function LoginTransitionPage() {
             mode: 'password' as const,
             tenantId: candidate.tenantId,
             email: selectionState.email,
-            surface: result.activeSurface ?? candidate.surface
+            surface: result.activeSurface ?? candidate.surface,
+            returnTo: selectionState.returnTo
           };
           setLoginTransitionState(nextState);
           setTransition(readLoginTransitionState());
@@ -90,7 +79,7 @@ export function LoginTransitionPage() {
           return;
         }
         clearLoginTransitionState();
-        window.location.replace(loginLandingPath());
+        window.location.replace(loginLandingPath([], selectionState.returnTo));
       } catch {
         window.location.replace(loginLandingPath());
       }
@@ -118,11 +107,15 @@ export function LoginTransitionPage() {
         currentPassword: currentPassword,
         newPassword: values.newPassword
       });
+      const refreshedUser = await refreshUser();
+      // Retain the transition while refreshing, so the authenticated-state
+      // effect cannot send the user home before the original destination.
       clearLoginTransitionState();
       setTransition(null);
-      const refreshedUser = await refreshUser();
       message.success(t('auth.changePasswordSuccess'));
-      window.location.replace(loginLandingPath(refreshedUser?.roles ?? []));
+      window.location.replace(
+        loginLandingPath(refreshedUser?.roles ?? [], passwordState?.returnTo)
+      );
     } catch (err) {
       fail(err, t('auth.changePasswordFailed'));
     } finally {
@@ -175,71 +168,12 @@ export function LoginTransitionPage() {
       </header>
 
       <main className="tm-transition-stage">
-        <TransitionIntroduction mode={introMode} t={t} />
-
         <section className="tm-transition-card" aria-live="polite">
-          <div className="tm-transition-card-head">
-            <ShieldCheck size={18} aria-hidden="true" />
-            <span>{t('auth.transitionCardTitle')}</span>
-          </div>
           {error && <div className="tm-transition-error">{error}</div>}
           {renderPanel()}
         </section>
       </main>
     </div>
-  );
-}
-
-function TransitionIntroduction({
-  mode,
-  t
-}: {
-  mode: TransitionIntroMode;
-  t: (key: string) => string;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (mode === 'password') {
-    return (
-      <section className="tm-transition-copy">
-        <Tag className="tm-transition-eyebrow">
-          <ShieldCheck size={15} />
-          {t('auth.passwordIntroEyebrow')}
-        </Tag>
-        <h1>
-          <span>{t('auth.passwordIntroTitleLead')}</span>
-          <span>{t('auth.passwordIntroTitleTrail')}</span>
-        </h1>
-        <p>{t('auth.passwordIntroSubtitle')}</p>
-        <div className="tm-transition-guidance">
-          <strong>{t('auth.passwordGuidanceTitle')}</strong>
-          <div className="tm-transition-checks" aria-label={t('auth.passwordGuidanceTitle')}>
-            <StepItem icon={<KeyRound size={18} />} label={t('auth.passwordGuidanceLength')} />
-            <StepItem icon={<ShieldCheck size={18} />} label={t('auth.passwordGuidanceGuessing')} />
-            <StepItem icon={<Lock size={18} />} label={t('auth.passwordGuidanceUnique')} />
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="tm-transition-copy">
-      <Tag className="tm-transition-eyebrow">
-        <ShieldCheck size={15} />
-        {t('auth.transitionEyebrow')}
-      </Tag>
-      <h1>
-        <span>{t('auth.transitionHeroTitleLead')}</span>
-        <span>{t('auth.transitionHeroTitleTrail')}</span>
-      </h1>
-      <p>{t('auth.transitionHeroSubtitle')}</p>
-      <div className="tm-transition-checks" aria-label={t('auth.transitionStatusLabel')}>
-        <StepItem icon={<CheckCircle2 size={18} />} label={t('auth.transitionStepIdentity')} />
-        <StepItem icon={<Building2 size={18} />} label={t('auth.transitionStepTenant')} />
-        <StepItem icon={<Network size={18} />} label={t('auth.transitionStepAccess')} />
-      </div>
-    </section>
   );
 }
 
@@ -264,10 +198,10 @@ function PasswordPanel({
     <div className="tm-transition-panel">
       <div className="tm-transition-panel-title">
         <KeyRound size={24} />
-        <span>
-          <strong>{t('auth.changePasswordTitle')}</strong>
+        <div>
+          <h1>{t('auth.changePasswordTitle')}</h1>
           <em>{t('auth.changePasswordDescription')}</em>
-        </span>
+        </div>
       </div>
 
       <Form<PasswordChangeForm>
@@ -289,6 +223,7 @@ function PasswordPanel({
         <Form.Item
           label={t('auth.newPassword')}
           name="newPassword"
+          extra={t('auth.newPasswordMin')}
           rules={[
             { required: true, message: t('auth.newPasswordRequired') },
             { min: 8, message: t('auth.newPasswordMin') }
@@ -335,10 +270,10 @@ function ExpiredPanel({ onBack, t }: { onBack: () => void; t: (key: string) => s
     <div className="tm-transition-panel">
       <div className="tm-transition-panel-title">
         <Lock size={24} />
-        <span>
-          <strong>{t('auth.transitionExpiredTitle')}</strong>
+        <div>
+          <h1>{t('auth.transitionExpiredTitle')}</h1>
           <em>{t('auth.transitionExpiredDescription')}</em>
-        </span>
+        </div>
       </div>
       <PrimaryActionButton block onClick={onBack}>
         {t('auth.transitionBackToLogin')}
@@ -355,16 +290,5 @@ function LoadingPanel({ t }: { t: (key: string) => string }) {
       <Spin />
       <span>{t('auth.signingIn')}</span>
     </div>
-  );
-}
-
-function StepItem({ icon, label }: { icon: ReactNode; label: string }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <span className="tm-transition-step">
-      {icon}
-      {label}
-    </span>
   );
 }

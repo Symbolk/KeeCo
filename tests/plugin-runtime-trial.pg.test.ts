@@ -1,3 +1,4 @@
+import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -37,6 +38,9 @@ suite('native first-party plugin trial (real module bytes, PG gate and Host)', (
     const root = await mkdtemp(join(tmpdir(), 'keeco-native-trial-'));
     close.push(() => rm(root, { recursive: true, force: true }));
     let bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'trial-owner' });
+    bootstrap.useInstallationServices(async (request) =>
+      nativeHostServices(request, 'trial', () => null)
+    );
     close.push(() => bootstrap.close());
     let lifecycle = createInstallationLifecycleSurface({
       pool,
@@ -111,6 +115,9 @@ suite('native first-party plugin trial (real module bytes, PG gate and Host)', (
       restart: async () => {
         await bootstrap.close();
         bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'trial-restarted' });
+        bootstrap.useInstallationServices(async (request) =>
+          nativeHostServices(request, 'trial', () => null)
+        );
         lifecycle = createInstallationLifecycleSurface({
           pool,
           bootstrap,
@@ -182,6 +189,9 @@ suite('native first-party plugin trial (real module bytes, PG gate and Host)', (
   it('a worker reconciles another process configure and disable and retires stale owner associations', async () => {
     const s = await setup();
     const bootstrap = new HarnessBootstrap({ role: 'worker', ownerId: 'trial-worker' });
+    bootstrap.useInstallationServices(async (request) =>
+      nativeHostServices(request, 'trial', () => null)
+    );
     close.push(() => bootstrap.close());
     const worker = createInstallationLifecycleSurface({
       pool: s.pool,

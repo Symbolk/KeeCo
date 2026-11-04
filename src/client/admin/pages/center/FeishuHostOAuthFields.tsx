@@ -70,7 +70,6 @@ export function FeishuHostOAuthFields({
     <div className="feishu-setup-flow">
       <SetupSection
         title={t('loginHostDetailPage.feishuCredentialsTitle')}
-        description={t('loginHostDetailPage.feishuCredentialsDescription')}
         extra={
           readiness.credentialsReady ? (
             <Tag color="success" icon={<CheckCircle2 size={13} />}>
@@ -383,12 +382,10 @@ export function FeishuHostOAuthFields({
 
 function SetupSection({
   title,
-  description,
   extra,
   children
 }: {
   title: string;
-  description?: string;
   extra?: ReactNode;
   children: ReactNode;
 }) {
@@ -398,7 +395,6 @@ function SetupSection({
         <h3>{title}</h3>
         {extra}
       </header>
-      {description && <p className="feishu-setup-description">{description}</p>}
       {children}
     </section>
   );

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Instrumented evidence against the REAL QuickJS realm executing the REAL
  * closed trusted bundle (assets/keeco/trusted-identity.js): initialize →
- * account.bootstrap → account.current, portability (a fresh engine over the
+ * owner.bootstrap → owner.current, portability (a fresh engine over the
  * same database restarts the SAME default account id), lifecycle
  * suspend/resume, close, and the deadline path (queued calls are skipped,
  * waiters resolve with host refusals — never fabricated results).
@@ -66,7 +66,7 @@ class TrustedEngineInstrumentedTest {
     }
 
     private fun bootstrap(host: TrustedHost): Map<*, *> {
-        val settlement = host.invoke("account.bootstrap", TrustedWire.write(mapOf("userAgent" to "keeco-test")))
+        val settlement = host.invoke("owner.bootstrap", TrustedWire.write(mapOf("userAgent" to "keeco-test")))
             .get(60, TimeUnit.SECONDS)
         assertTrue("bootstrap failed: ${settlement.failureCode} ${settlement.failureDetail}", settlement.ok)
         return settlement.result as Map<*, *>
@@ -123,7 +123,7 @@ class TrustedEngineInstrumentedTest {
                 val account = bootstrap(fixture.host)
                 assertNotNull(account["accountId"])
                 assertTrue((account["accountId"] as String).isNotEmpty())
-                val current = fixture.host.invoke("account.current", "null")
+                val current = fixture.host.invoke("owner.current", "null")
                     .get(60, TimeUnit.SECONDS)
                 assertTrue(current.ok)
                 assertEquals(account["accountId"], (current.result as Map<*, *>)["accountId"])
@@ -192,7 +192,7 @@ class TrustedEngineInstrumentedTest {
                 // deadline path with a fixed refusal detail, never a
                 // fabricated entry result.
                 val settlement = fixture.host.invoke(
-                    "account.bootstrap",
+                    "owner.bootstrap",
                     TrustedWire.write(mapOf("userAgent" to "keeco-test")),
                     deadlineMs = 1L
                 ).get(60, TimeUnit.SECONDS)
@@ -217,11 +217,11 @@ class TrustedEngineInstrumentedTest {
                 bootstrap(fixture.host)
                 fixture.host.suspendHost().get(60, TimeUnit.SECONDS)
                 // Suspended admission refuses new entry work honestly.
-                val suspended = fixture.host.invoke("account.current", "null").get(60, TimeUnit.SECONDS)
+                val suspended = fixture.host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
                 assertTrue(!suspended.ok)
                 assertEquals("trusted_admission_suspended", suspended.failureCode)
                 fixture.host.resumeHost().get(60, TimeUnit.SECONDS)
-                val resumed = fixture.host.invoke("account.current", "null").get(60, TimeUnit.SECONDS)
+                val resumed = fixture.host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
                 assertTrue(resumed.ok)
             } finally {
                 fixture.host.close().get(60, TimeUnit.SECONDS)
@@ -247,7 +247,7 @@ class TrustedEngineInstrumentedTest {
             try {
                 fixture.host.initialize().get(60, TimeUnit.SECONDS)
                 val settlement = fixture.host.invoke(
-                    "account.bootstrap",
+                    "owner.bootstrap",
                     TrustedWire.write(mapOf("userAgent" to 42))
                 ).get(60, TimeUnit.SECONDS)
                 assertTrue(!settlement.ok)

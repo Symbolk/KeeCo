@@ -820,7 +820,7 @@ it('shows the outline before template-based generation and keeps template source
     operation === 'render' ? rendered() : planned
   );
   render(<OfficePreviewSurface documentId="deck" name="模板报告.pptx" onClose={() => {}} />);
-  await screen.findByText('大纲已就绪，生成的页面会依次显示在这里。');
+  await screen.findByText('大纲已就绪，尚未生成页面。');
   expect(screen.queryByRole('button', { name: '第 1 页：封面' })).toBeNull();
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'render')).toBe(
     false

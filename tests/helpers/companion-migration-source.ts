@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './local-owner.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { defaultCompanionSettings } from '@keeco/contracts';
@@ -13,7 +14,7 @@ export async function migrationSource(
   deviceKey: string
 ) {
   const db = await SqliteDatabase.open(path);
-  const actor = { accountId, tenantId: newEntityId(), userId: newEntityId() },
+  const actor = await ensureTestLocalOwner(db),
     sessionId = newEntityId(),
     goalId = newEntityId(),
     connectionId = newEntityId();
@@ -31,13 +32,13 @@ export async function migrationSource(
     quota: { maxWakes: 5, maxElapsedMs: 900000 },
     continuationPolicy: { intervalMs: 60000, maxWakes: 5 },
     authorization: {
-      companionPolicy: { accountId, revision: 1 },
+      companionPolicy: { ownerId: actor.ownerId, revision: 1 },
       execution: { plugins: [], connectors: [], attachmentVersionIds: [] }
     }
   } as unknown as SessionGoalRecord;
   for (const sql of [
     'CREATE TABLE sessions(id TEXT,next_event_seq INTEGER,next_input_seq INTEGER)',
-    'CREATE TABLE companion_settings(account_id TEXT,revision INTEGER)',
+    'CREATE TABLE companion_settings(owner_id TEXT,revision INTEGER)',
     'CREATE TABLE session_goals(id TEXT,session_id TEXT,tenant_id TEXT,revision INTEGER,status TEXT,next_wake INTEGER,updated_at INTEGER)',
     'CREATE TABLE session_aliases(source_kind TEXT,source_id TEXT,session_id TEXT,tenant_id TEXT)',
     'CREATE TABLE session_events(session_id TEXT,type TEXT,payload TEXT)',
@@ -50,7 +51,7 @@ export async function migrationSource(
   ])
     await db.query(sql);
   await db.query('INSERT INTO sessions VALUES(?,0,0)', [sessionId]);
-  await db.query('INSERT INTO companion_settings VALUES(?,1)', [accountId]);
+  await db.query('INSERT INTO companion_settings VALUES(?,1)', [actor.ownerId]);
   await db.query("INSERT INTO session_goals VALUES(?,?,?,0,'active',?,?)", [
     goalId,
     sessionId,
@@ -59,7 +60,7 @@ export async function migrationSource(
     now.getTime()
   ]);
   await db.query("INSERT INTO session_aliases VALUES('personal-companion',?,?,?)", [
-    accountId,
+    actor.ownerId,
     sessionId,
     actor.tenantId
   ]);
@@ -72,7 +73,7 @@ export async function migrationSource(
     } as unknown as SqliteSessionStore,
     settings: {
       read: async () => ({
-        accountId,
+        ownerId: actor.ownerId,
         revision: 1,
         updatedAt: now.toISOString(),
         settings: { ...defaultCompanionSettings(), enabled: true, continuous: true }
@@ -85,7 +86,7 @@ export async function migrationSource(
       list: async () => [
         {
           id: connectionId,
-          localAccountId: accountId,
+          ownerId: actor.ownerId,
           accountId,
           state: 'connected',
           baseUrl: 'https://cloud.example.test',

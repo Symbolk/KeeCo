@@ -48,12 +48,11 @@ afterEach(() => {
 });
 
 describe('EnterpriseIntegrationPage responsibilities', () => {
-  it('renders one binding card per provider with intro copy and a bind action', () => {
+  it('renders each provider with its binding action', () => {
     renderPage();
 
     for (const provider of ['feishu', 'dingtalk', 'wecom']) {
       expect(screen.getByText(`settings.enterprise.providers.${provider}.short`)).toBeTruthy();
-      expect(screen.getByText(`settings.enterprise.providers.${provider}.intro`)).toBeTruthy();
     }
     expect(
       screen.getAllByText('settings.enterprise.providerBindNow').length

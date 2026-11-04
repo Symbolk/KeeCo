@@ -4,14 +4,27 @@ import { isMobileResultJson } from '@keeco/contracts/mobile-transfer';
 
 /** Re-read an authorized page with its owner's smaller limit so all returned
  * pagination metadata describes the contents actually delivered. */
-export async function boundedNativeSnapshot<Result>(load: (limit: number) => Promise<Result>, requestedLimit: number): Promise<Result> {
+export async function boundedNativeSnapshot<Result>(
+  load: (limit: number) => Promise<Result>,
+  requestedLimit: number
+): Promise<Result> {
   let limit = Math.min(Math.max(requestedLimit, 1), 1000);
   for (;;) {
     const result = await load(limit);
-    if (validateTrustedSettlement({ kind: 'completion', callId: 'x'.repeat(128), ok: true, result }).ok) return result;
-    if (limit > 1) { limit = Math.max(1, Math.floor(limit / 2)); continue; }
+    if (
+      validateTrustedSettlement({ kind: 'completion', callId: 'x'.repeat(128), ok: true, result })
+        .ok
+    )
+      return result;
+    if (limit > 1) {
+      limit = Math.max(1, Math.floor(limit / 2));
+      continue;
+    }
     if (isMobileResultJson(result)) return result;
-    throw new TrustedEntryFailure('trusted_entry_failed', 'session_snapshot_exceeds_native_transport_budget');
+    throw new TrustedEntryFailure(
+      'trusted_entry_failed',
+      'session_snapshot_exceeds_native_transport_budget'
+    );
   }
 }
 
@@ -35,9 +48,10 @@ export async function boundedNativeEventPage<Event extends { seq: string }, Fram
     const previews = input.previews.slice(0, previewCount);
     const result = {
       events,
-      cursor: eventCount < input.events.length
-        ? await input.cursorAt(Number(events[eventCount - 1]!.seq))
-        : input.cursor,
+      cursor:
+        eventCount < input.events.length
+          ? await input.cursorAt(Number(events[eventCount - 1]!.seq))
+          : input.cursor,
       resyncRequired: input.resyncRequired,
       policyRevision: input.policyRevision,
       previews,
@@ -47,15 +61,26 @@ export async function boundedNativeEventPage<Event extends { seq: string }, Fram
       previewsTruncated: input.previewsTruncated
     };
     // Reserve the maximum native correlation length; it is never a data ID.
-    if (validateTrustedSettlement({ kind: 'completion', callId: 'x'.repeat(128), ok: true, result }).ok)
+    if (
+      validateTrustedSettlement({ kind: 'completion', callId: 'x'.repeat(128), ok: true, result })
+        .ok
+    )
       return result;
-    if (previewCount > 0) { previewCount = Math.floor(previewCount / 2); continue; }
-    if (eventCount > 1) { eventCount = Math.max(1, Math.floor(eventCount / 2)); continue; }
+    if (previewCount > 0) {
+      previewCount = Math.floor(previewCount / 2);
+      continue;
+    }
+    if (eventCount > 1) {
+      eventCount = Math.max(1, Math.floor(eventCount / 2));
+      continue;
+    }
     // Complete legal large events use the shared result-transfer owner. The
     // event/cursor remain indivisible; nothing is acknowledged by a preview.
-    if (isMobileResultJson(result))
-      return result;
+    if (isMobileResultJson(result)) return result;
     // A single event beyond the independent logical budget is not acknowledged.
-    throw new TrustedEntryFailure('trusted_entry_failed', 'session_event_exceeds_native_transport_budget');
+    throw new TrustedEntryFailure(
+      'trusted_entry_failed',
+      'session_event_exceeds_native_transport_budget'
+    );
   }
 }

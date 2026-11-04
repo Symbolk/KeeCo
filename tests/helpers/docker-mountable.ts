@@ -19,7 +19,8 @@ export function mkDockerMountableDir(prefix: string): string {
   const mainCheckout = existsSync(resolve(worktreeMain, 'package.json'))
     ? worktreeMain
     : resolve('.');
-  const shared = resolve(mainCheckout, '.local/project-runtime');
+  const shared =
+    process.env.KEECO_TEST_DOCKER_MOUNT_ROOT ?? resolve(mainCheckout, '.local/project-runtime');
   mkdirSync(shared, { recursive: true });
   return mkdtempSync(resolve(shared, prefix + '-'));
 }

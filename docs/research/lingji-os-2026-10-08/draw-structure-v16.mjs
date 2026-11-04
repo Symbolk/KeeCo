@@ -4,14 +4,28 @@ import { fileURLToPath } from 'node:url';
 
 // A new revision of the editable vector source, not an edit of a raster image.
 const root = new URL('./', import.meta.url);
-const require = createRequire('/Users/zhpeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/');
+const require = createRequire(
+  '/Users/zhpeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/'
+);
 const { chromium } = require('playwright');
-const W = 3840, H = 2600, TOP = 0, X = 480, CW = 520, GAP = 24;
-const col = i => X + i * (CW + GAP);
-const span = n => n * CW + (n - 1) * GAP;
-const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const W = 3840,
+  H = 2600,
+  TOP = 0,
+  X = 480,
+  CW = 520,
+  GAP = 24;
+const col = (i) => X + i * (CW + GAP);
+const span = (n) => n * CW + (n - 1) * GAP;
+const esc = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 const C = {
-  ink: '#21354D', muted: '#5D6D7E', white: '#FFFFFF',
+  ink: '#21354D',
+  muted: '#5D6D7E',
+  white: '#FFFFFF',
   blue: { fill: '#FFFFFF', stroke: '#B9CEE5', strong: '#35679C', band: '#EAF1FA' },
   amber: { fill: '#FFFDFA', stroke: '#E3D1AF', strong: '#996D2E', band: '#F8F0E1' },
   green: { fill: '#F5FAF7', stroke: '#BED5C8', strong: '#407760', band: '#EAF4EE' },
@@ -20,18 +34,35 @@ const C = {
   rose: { fill: '#FFF9FA', stroke: '#E3C9D0', strong: '#9C6679', band: '#F7EBEF' }
 };
 const p = [];
-const text = (x, y, s, size = 32, opts = {}) => p.push(`<text x="${x}" y="${y}" font-size="${size}" font-weight="${opts.weight ?? 400}" text-anchor="${opts.anchor ?? 'middle'}" fill="${opts.color ?? C.ink}">${esc(s)}</text>`);
-const rect = (x, y, w, h, fill, stroke = 'none', r = 14, extra = '') => p.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2" ${extra}/>`);
-const path = (d, color, extra = '') => p.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="3" ${extra}/>`);
+const text = (x, y, s, size = 32, opts = {}) =>
+  p.push(
+    `<text x="${x}" y="${y}" font-size="${size}" font-weight="${opts.weight ?? 400}" text-anchor="${opts.anchor ?? 'middle'}" fill="${opts.color ?? C.ink}">${esc(s)}</text>`
+  );
+const rect = (x, y, w, h, fill, stroke = 'none', r = 14, extra = '') =>
+  p.push(
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2" ${extra}/>`
+  );
+const path = (d, color, extra = '') =>
+  p.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="3" ${extra}/>`);
 function group(id, x, y, w, h, fn, extra = '') {
-  p.push(`<g id="${id}" data-box="${x},${y},${w},${h}" ${extra}>`); fn(); p.push('</g>');
+  p.push(`<g id="${id}" data-box="${x},${y},${w},${h}" ${extra}>`);
+  fn();
+  p.push('</g>');
 }
 function card(id, x, y, w, h, title, body, pal, options = {}) {
   const ts = options.ts ?? 40;
-  group(id, x, y, w, h, () => {
-    rect(x, y, w, h, pal.fill, pal.stroke);
-    text(x + w / 2, y + h / 2 + ts * 0.35, title, ts, { weight: 600 });
-  }, options.grid !== undefined ? `data-grid="${options.grid}" data-column="${options.column}"` : '');
+  group(
+    id,
+    x,
+    y,
+    w,
+    h,
+    () => {
+      rect(x, y, w, h, pal.fill, pal.stroke);
+      text(x + w / 2, y + h / 2 + ts * 0.35, title, ts, { weight: 600 });
+    },
+    options.grid !== undefined ? `data-grid="${options.grid}" data-column="${options.column}"` : ''
+  );
 }
 function rail(id, y, h, titles, caption, pal) {
   group(id, 236, y, 220, h, () => {
@@ -41,17 +72,38 @@ function rail(id, y, h, titles, caption, pal) {
   });
 }
 function row(id, y, h, data, pal) {
-  data.forEach((d, i) => card(`${id}-${i}`, col(i), y, CW, h, d[0], d[1], pal, { grid: id, column: i }));
+  data.forEach((d, i) =>
+    card(`${id}-${i}`, col(i), y, CW, h, d[0], d[1], pal, { grid: id, column: i })
+  );
 }
 function deviceIcon(name, cx, cy) {
-  p.push(`<g transform="translate(${cx} ${cy})" fill="none" stroke="${C.amber.strong}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">`);
-  if (name === 'Web') p.push('<rect x="-30" y="-19" width="60" height="40" rx="4"/><path d="M-30,-7 H30 M-20,-13 H-18 M-10,-13 H-8 M0,-13 H2"/>');
-  if (name === 'Desktop') p.push('<rect x="-30" y="-22" width="60" height="38" rx="3"/><path d="M0,16 V24 M-16,24 H16"/>');
-  if (name === '手机') p.push('<rect x="-13" y="-25" width="26" height="50" rx="5"/><path d="M-5,-18 H5 M-4,18 H4"/>');
-  if (name === 'Pad') p.push('<rect x="-23" y="-25" width="46" height="50" rx="4"/><path d="M-5,18 H5"/>');
-  if (name === '车载设备') p.push('<path d="M-34,17 V2 L-23,-5 L-15,-20 H16 L24,-5 L34,2 V17 Z M-23,-5 H24 M-21,17 V23 M21,17 V23 M-24,7 H-15 M15,7 H24"/>');
-  if (name === '穿戴设备') p.push('<path d="M-9,-16 V-28 H9 V-16 M-9,16 V28 H9 V16"/><rect x="-17" y="-16" width="34" height="32" rx="7"/><path d="M0,-8 V1 L7,6"/>');
-  if (name === '……') p.push('<circle cx="-16" cy="0" r="3"/><circle cx="0" cy="0" r="3"/><circle cx="16" cy="0" r="3"/>');
+  p.push(
+    `<g transform="translate(${cx} ${cy})" fill="none" stroke="${C.amber.strong}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">`
+  );
+  if (name === 'Web')
+    p.push(
+      '<rect x="-30" y="-19" width="60" height="40" rx="4"/><path d="M-30,-7 H30 M-20,-13 H-18 M-10,-13 H-8 M0,-13 H2"/>'
+    );
+  if (name === 'Desktop')
+    p.push(
+      '<rect x="-30" y="-22" width="60" height="38" rx="3"/><path d="M0,16 V24 M-16,24 H16"/>'
+    );
+  if (name === '手机')
+    p.push('<rect x="-13" y="-25" width="26" height="50" rx="5"/><path d="M-5,-18 H5 M-4,18 H4"/>');
+  if (name === 'Pad')
+    p.push('<rect x="-23" y="-25" width="46" height="50" rx="4"/><path d="M-5,18 H5"/>');
+  if (name === '车载设备')
+    p.push(
+      '<path d="M-34,17 V2 L-23,-5 L-15,-20 H16 L24,-5 L34,2 V17 Z M-23,-5 H24 M-21,17 V23 M21,17 V23 M-24,7 H-15 M15,7 H24"/>'
+    );
+  if (name === '穿戴设备')
+    p.push(
+      '<path d="M-9,-16 V-28 H9 V-16 M-9,16 V28 H9 V16"/><rect x="-17" y="-16" width="34" height="32" rx="7"/><path d="M0,-8 V1 L7,6"/>'
+    );
+  if (name === '……')
+    p.push(
+      '<circle cx="-16" cy="0" r="3"/><circle cx="0" cy="0" r="3"/><circle cx="16" cy="0" r="3"/>'
+    );
   p.push('</g>');
 }
 
@@ -68,163 +120,282 @@ p.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewB
 <g font-family="PingFang SC, Noto Sans CJK SC, Microsoft YaHei, sans-serif">`);
 rect(0, 0, W, TOP + H, C.white, 'none', 0);
 
-
 // Two equal top-level groups share a baseline.
-rect(80, 40, 1816, 230, '#FFFCF6', C.amber.strong, 14, 'data-client-region="true" stroke-dasharray="18 12"');
-text(988, 95, '灵玑OS客户端形态', 44, {weight:600,color:C.amber.strong});
-const clientWidth=(1752-6*16)/7;
-['Web','Desktop','手机','Pad','车载设备','穿戴设备','……'].forEach((name,i)=>{
-  const x=112+i*(clientWidth+16);
-  group(`client-${i}`,x,120,clientWidth,122,()=>{
-    rect(x,120,clientWidth,122,C.white,C.amber.stroke);
-    deviceIcon(name,x+clientWidth/2,156);
-    text(x+clientWidth/2,222,name,34,{weight:500});
+rect(
+  80,
+  40,
+  1816,
+  230,
+  '#FFFCF6',
+  C.amber.strong,
+  14,
+  'data-client-region="true" stroke-dasharray="18 12"'
+);
+text(988, 95, '灵玑OS客户端形态', 44, { weight: 600, color: C.amber.strong });
+const clientWidth = (1752 - 6 * 16) / 7;
+['Web', 'Desktop', '手机', 'Pad', '车载设备', '穿戴设备', '……'].forEach((name, i) => {
+  const x = 112 + i * (clientWidth + 16);
+  group(`client-${i}`, x, 120, clientWidth, 122, () => {
+    rect(x, 120, clientWidth, 122, C.white, C.amber.stroke);
+    deviceIcon(name, x + clientWidth / 2, 156);
+    text(x + clientWidth / 2, 222, name, 34, { weight: 500 });
   });
 });
-rect(1944,40,1816,230,C.green.band,C.green.stroke,14,'data-applications-region="true"');
-text(2852,95,'通用智能体应用',44,{weight:600,color:C.green.strong});
-const appUnit=1688/5;
-let appX=1976;
-[['MiClaw',1],['CoClaw',1],['OpenClaw',1],['自建 Agent / 应用',1.5],['……',0.5]].forEach(([name,weight],i)=>{
-  const w=appUnit*weight;
-  card(`application-${i}`,appX,120,w,122,name,[],C.green,{ts:38});
-  appX+=w+16;
+rect(1944, 40, 1816, 230, C.green.band, C.green.stroke, 14, 'data-applications-region="true"');
+text(2852, 95, '通用智能体应用', 44, { weight: 600, color: C.green.strong });
+const appUnit = 1688 / 5;
+let appX = 1976;
+[
+  ['MiClaw', 1],
+  ['CoClaw', 1],
+  ['OpenClaw', 1],
+  ['自建 Agent / 应用', 1.5],
+  ['……', 0.5]
+].forEach(([name, weight], i) => {
+  const w = appUnit * weight;
+  card(`application-${i}`, appX, 120, w, 122, name, [], C.green, { ts: 38 });
+  appX += w + 16;
 });
 
-const lingjiShape='M40,508 H3800 V2390 H40 Z';
+const lingjiShape = 'M40,508 H3800 V2390 H40 Z';
 p.push(`<path d="${lingjiShape}" fill="#FDFCF9"/>`);
-rect(80,326,3680,150,C.blue.band,'none');
-text(268,416,'Agent Harness',42,{weight:600});
-row('harness', 352, 98, [
-  ['决策推进', ['规划 · 反思 · 停止判断']],
-  ['上下文策略', ['组装 · 压缩 · 记忆选择']],
-  ['工具与技能策略', ['选择 · 参数 · 结果解释']],
-  ['协作编排', ['角色 · 委派 · 结果汇总']],
-  ['领域流程', ['模板 · 业务逻辑 · 验收']],
-  ['恢复语义', ['会话 · 业务恢复 · 重试判断']]
-], C.blue);
+rect(80, 326, 3680, 150, C.blue.band, 'none');
+text(268, 416, 'Agent Harness', 42, { weight: 600 });
+row(
+  'harness',
+  352,
+  98,
+  [
+    ['决策推进', ['规划 · 反思 · 停止判断']],
+    ['上下文策略', ['组装 · 压缩 · 记忆选择']],
+    ['工具与技能策略', ['选择 · 参数 · 结果解释']],
+    ['协作编排', ['角色 · 委派 · 结果汇总']],
+    ['领域流程', ['模板 · 业务逻辑 · 验收']],
+    ['恢复语义', ['会话 · 业务恢复 · 重试判断']]
+  ],
+  C.blue
+);
 
 // A single provided-interface symbol serves the complete interface layer.
-rect(80,516,3680,344,'#F0F5FB',C.blue.stroke,18,'data-application-interface-layer="true"');
-p.push('<circle data-interface="provided" data-interface-name="application-layer" cx="1920" cy="494" r="12" fill="white" stroke="'+C.blue.strong+'" stroke-width="3"/>');
-path('M1920,506 V516',C.blue.strong);
-group('application-interface-layer-label',112,540,344,296,()=>{
-  rect(112,540,344,296,C.blue.band,'none',14);
-  text(284,670,'应用协议',42,{weight:600,color:C.blue.strong});
-  text(284,728,'接口层',42,{weight:600,color:C.blue.strong});
+rect(80, 516, 3680, 344, '#F0F5FB', C.blue.stroke, 18, 'data-application-interface-layer="true"');
+p.push(
+  '<circle data-interface="provided" data-interface-name="application-layer" cx="1920" cy="494" r="12" fill="white" stroke="' +
+    C.blue.strong +
+    '" stroke-width="3"/>'
+);
+path('M1920,506 V516', C.blue.strong);
+group('application-interface-layer-label', 112, 540, 344, 296, () => {
+  rect(112, 540, 344, 296, C.blue.band, 'none', 14);
+  text(284, 670, '应用协议', 42, { weight: 600, color: C.blue.strong });
+  text(284, 728, '接口层', 42, { weight: 600, color: C.blue.strong });
 });
-const interfaceRows=[
-  [['atomui','AtomUI'],['agent-ui','Agent-UI'],['agent-communication','智能体通信'],['task-session','任务与会话'],['model-inference','模型推理'],['tools-skills','工具与技能']],
-  [['memory-search','记忆与检索'],['workspace-artifact','工作区与产物'],['environment-device','环境与设备'],['identity-authorization','身份与授权'],['event-subscription','事件订阅'],['audit-usage','审计与用量']]
+const interfaceRows = [
+  [
+    ['atomui', 'AtomUI'],
+    ['agent-ui', 'Agent-UI'],
+    ['agent-communication', '智能体通信'],
+    ['task-session', '任务与会话'],
+    ['model-inference', '模型推理'],
+    ['tools-skills', '工具与技能']
+  ],
+  [
+    ['memory-search', '记忆与检索'],
+    ['workspace-artifact', '工作区与产物'],
+    ['environment-device', '环境与设备'],
+    ['identity-authorization', '身份与授权'],
+    ['event-subscription', '事件订阅'],
+    ['audit-usage', '审计与用量']
+  ]
 ];
-interfaceRows.forEach((items,ri)=>{
-  const y=548+ri*156;
-  items.forEach(([key,label],i)=>{
-    const x=col(i),cx=x+CW/2;
-    group('protocol-'+key,x,y,CW,128,()=>{
-      rect(x,y,CW,128,C.white,C.blue.stroke,14);
-      text(cx,y+64+14,label,40,{weight:600,color:ri===0&&i<2?C.blue.strong:C.ink});
-    },'data-grid="interfaces-'+ri+'" data-column="'+i+'" data-protocol-point="'+key+'"');
+interfaceRows.forEach((items, ri) => {
+  const y = 548 + ri * 156;
+  items.forEach(([key, label], i) => {
+    const x = col(i),
+      cx = x + CW / 2;
+    group(
+      'protocol-' + key,
+      x,
+      y,
+      CW,
+      128,
+      () => {
+        rect(x, y, CW, 128, C.white, C.blue.stroke, 14);
+        text(cx, y + 64 + 14, label, 40, {
+          weight: 600,
+          color: ri === 0 && i < 2 ? C.blue.strong : C.ink
+        });
+      },
+      'data-grid="interfaces-' + ri + '" data-column="' + i + '" data-protocol-point="' + key + '"'
+    );
   });
 });
 
-text(135,1402,'灵玑',52,{weight:600,color:C.amber.strong});
-text(135,1480,'OS',52,{weight:600,color:C.amber.strong});
-rect(X,890,span(4),1162,C.white,'#E8E0D3',18);
-rect(X+2,892,span(4)-4,78,C.amber.band,'none',16);
-text(X+span(4)/2,944,'共性基础服务',40,{weight:600,color:C.amber.strong});
+text(135, 1402, '灵玑', 52, { weight: 600, color: C.amber.strong });
+text(135, 1480, 'OS', 52, { weight: 600, color: C.amber.strong });
+rect(X, 890, span(4), 1162, C.white, '#E8E0D3', 18);
+rect(X + 2, 892, span(4) - 4, 78, C.amber.band, 'none', 16);
+text(X + span(4) / 2, 944, '共性基础服务', 40, { weight: 600, color: C.amber.strong });
 
-rail('runtime-label',1076,112,['运行与控制'],'',C.amber);
-row('runtime', 1076, 112, [
-  ['Agent 实例管理', ['注册 · 版本 · 生命周期', '启动 · 停止 · 健康检查']],
-  ['任务调度与唤醒', ['任务队列 · 并发控制', '定时触发 · 事件唤醒']],
-  ['执行状态与检查点', ['运行状态 · 状态快照', '持久化 · 恢复适配']],
-  ['消息与事件', ['Agent 寻址 · 消息投递', '订阅 · 路由 · 投递确认']]
-], C.amber);
-rail('information-label',1260,112,['数据与记忆'],'',C.violet);
-row('information', 1260, 112, [
-  ['会话存储', ['消息历史 · 附件引用', '会话归属 · 保留与清理']],
-  ['记忆服务', ['记忆读写 · 检索 · 遗忘', '来源 · 版本 · 作用范围']],
-  ['资源索引与检索', ['资源索引 · 检索接口', '权限过滤 · 来源引用']],
-  ['工作区与产物', ['文件 · 制品 · 资源引用', '版本 · 共享 · 保留策略']]
-], C.violet);
-rail('resources-label',1444,112,['资源与执行'],'',C.amber);
-row('resources', 1444, 112, [
-  ['模型访问网关', ['模型接入 · 推理请求', '限流 · 配额 · 用量计量']],
-  ['工具与技能服务', ['发现 · 装载 · 协议适配', '受控调用 · 结果回执']],
-  ['沙箱与执行环境', ['创建 · 挂载 · 快照 · 回收', '文件隔离 · 网络约束']],
-  ['设备与资源管理', ['本地 · 远端 · 设备接入', '资源分配 · 租约 · 回收']]
-], C.amber);
-rail('governance-label',1628,112,['安全与治理'],'',C.rose);
-row('governance', 1628, 112, [
-  ['身份与空间', ['用户 · Agent · 个人空间', '成员关系 · 资源归属']],
-  ['授权与委托', ['访问控制 · 最小权限', '人工授权 · 撤销 · 复验']],
-  ['凭据与数据保护', ['密钥托管 · 受控注入', '数据标记 · 出域策略']],
-  ['审计与可观测性', ['日志 · 指标 · Trace', '操作审计 · 用量 · 告警']]
-], C.rose);
-rail('engine-label',1812,112,['能力转化','引擎'],'',C.amber);
-row('engine', 1812, 112, [
-  ['存量业务系统', ['业务能力 · 业务流程', '接口 · 页面 · 操作入口']],
-  ['静态编译', ['接口描述 · 代码 · 元数据', '静态分析 · 编译生成']],
-  ['动态编译', ['运行态信息 · 交互行为', '动态解析 · 编译生成']],
-  ['Skill 封装', ['能力描述 · 调用封装', '参数 · 权限 · 依赖 · 用例']]
-], C.amber);
-path('M740,1812 V1796 H1828 V1809',C.amber.strong,'marker-end="url(#compile-arrow)"');
-path('M1284,1796 V1809',C.amber.strong,'marker-end="url(#compile-arrow)"');
-path('M1284,1924 V1944 H2372 V1927',C.amber.strong,'marker-end="url(#compile-arrow)"');
-path('M1828,1924 V1944',C.amber.strong);
+rail('runtime-label', 1076, 112, ['运行与控制'], '', C.amber);
+row(
+  'runtime',
+  1076,
+  112,
+  [
+    ['Agent 实例管理', ['注册 · 版本 · 生命周期', '启动 · 停止 · 健康检查']],
+    ['任务调度与唤醒', ['任务队列 · 并发控制', '定时触发 · 事件唤醒']],
+    ['执行状态与检查点', ['运行状态 · 状态快照', '持久化 · 恢复适配']],
+    ['消息与事件', ['Agent 寻址 · 消息投递', '订阅 · 路由 · 投递确认']]
+  ],
+  C.amber
+);
+rail('information-label', 1260, 112, ['数据与记忆'], '', C.violet);
+row(
+  'information',
+  1260,
+  112,
+  [
+    ['会话存储', ['消息历史 · 附件引用', '会话归属 · 保留与清理']],
+    ['记忆服务', ['记忆读写 · 检索 · 遗忘', '来源 · 版本 · 作用范围']],
+    ['资源索引与检索', ['资源索引 · 检索接口', '权限过滤 · 来源引用']],
+    ['工作区与产物', ['文件 · 制品 · 资源引用', '版本 · 共享 · 保留策略']]
+  ],
+  C.violet
+);
+rail('resources-label', 1444, 112, ['资源与执行'], '', C.amber);
+row(
+  'resources',
+  1444,
+  112,
+  [
+    ['模型访问网关', ['模型接入 · 推理请求', '限流 · 配额 · 用量计量']],
+    ['工具与技能服务', ['发现 · 装载 · 协议适配', '受控调用 · 结果回执']],
+    ['沙箱与执行环境', ['创建 · 挂载 · 快照 · 回收', '文件隔离 · 网络约束']],
+    ['设备与资源管理', ['本地 · 远端 · 设备接入', '资源分配 · 租约 · 回收']]
+  ],
+  C.amber
+);
+rail('governance-label', 1628, 112, ['安全与治理'], '', C.rose);
+row(
+  'governance',
+  1628,
+  112,
+  [
+    ['身份与空间', ['用户 · Agent · 个人空间', '成员关系 · 资源归属']],
+    ['授权与委托', ['访问控制 · 最小权限', '人工授权 · 撤销 · 复验']],
+    ['凭据与数据保护', ['密钥托管 · 受控注入', '数据标记 · 出域策略']],
+    ['审计与可观测性', ['日志 · 指标 · Trace', '操作审计 · 用量 · 告警']]
+  ],
+  C.rose
+);
+rail('engine-label', 1812, 112, ['能力转化', '引擎'], '', C.amber);
+row(
+  'engine',
+  1812,
+  112,
+  [
+    ['存量业务系统', ['业务能力 · 业务流程', '接口 · 页面 · 操作入口']],
+    ['静态编译', ['接口描述 · 代码 · 元数据', '静态分析 · 编译生成']],
+    ['动态编译', ['运行态信息 · 交互行为', '动态解析 · 编译生成']],
+    ['Skill 封装', ['能力描述 · 调用封装', '参数 · 权限 · 依赖 · 用例']]
+  ],
+  C.amber
+);
+path('M740,1812 V1796 H1828 V1809', C.amber.strong, 'marker-end="url(#compile-arrow)"');
+path('M1284,1796 V1809', C.amber.strong, 'marker-end="url(#compile-arrow)"');
+path('M1284,1924 V1944 H2372 V1927', C.amber.strong, 'marker-end="url(#compile-arrow)"');
+path('M1828,1924 V1944', C.amber.strong);
 
-rect(col(4),890,span(2),1162,C.green.fill,C.green.stroke,14);
-text(3188,954,'Skill 评测与 Hub',44,{weight:600,color:C.green.strong});
-const sx=2864,sw=760;
-card('skill-candidate',sx,1030,sw,204,'候选 Skill',[],C.green);
-card('skill-evaluation',sx,1398,sw,204,'Skill 评测平台',[],C.green);
-card('skill-hub',sx,1766,sw,204,'Skill Hub',[],C.green);
-path(`M${sx+sw/2},1252 V1378`,C.green.strong,'data-skill-flow="candidate-evaluation" marker-end="url(#skill-arrow)"');
-path(`M${sx+sw/2},1620 V1746`,C.green.strong,'data-skill-flow="evaluation-hub" marker-end="url(#skill-arrow)"');
-path(`M2632,1132 H${sx-8}`,C.green.strong,'data-skill-source="runtime" marker-end="url(#skill-arrow)"');
-text(2748,1100,'经验沉淀',34,{color:C.green.strong});
-text(3302,1324,'提交评测',34,{anchor:'start',color:C.green.strong});
-text(3302,1692,'通过后发布',34,{anchor:'start',color:C.green.strong});
-path(`M2632,1868 H2760 V1160 H${sx-8}`,C.green.strong,'data-skill-source="conversion" marker-end="url(#skill-arrow)"');
+rect(col(4), 890, span(2), 1162, C.green.fill, C.green.stroke, 14);
+text(3188, 954, 'Skill 评测与 Hub', 44, { weight: 600, color: C.green.strong });
+const sx = 2864,
+  sw = 760;
+card('skill-candidate', sx, 1030, sw, 204, '候选 Skill', [], C.green);
+card('skill-evaluation', sx, 1398, sw, 204, 'Skill 评测平台', [], C.green);
+card('skill-hub', sx, 1766, sw, 204, 'Skill Hub', [], C.green);
+path(
+  `M${sx + sw / 2},1252 V1378`,
+  C.green.strong,
+  'data-skill-flow="candidate-evaluation" marker-end="url(#skill-arrow)"'
+);
+path(
+  `M${sx + sw / 2},1620 V1746`,
+  C.green.strong,
+  'data-skill-flow="evaluation-hub" marker-end="url(#skill-arrow)"'
+);
+path(
+  `M2632,1132 H${sx - 8}`,
+  C.green.strong,
+  'data-skill-source="runtime" marker-end="url(#skill-arrow)"'
+);
+text(2748, 1100, '经验沉淀', 34, { color: C.green.strong });
+text(3302, 1324, '提交评测', 34, { anchor: 'start', color: C.green.strong });
+text(3302, 1692, '通过后发布', 34, { anchor: 'start', color: C.green.strong });
+path(
+  `M2632,1868 H2760 V1160 H${sx - 8}`,
+  C.green.strong,
+  'data-skill-source="conversion" marker-end="url(#skill-arrow)"'
+);
 
-rect(80,2110,3680,250,'#F1F4F7',C.slate.stroke,12);
-rail('os-adaptation-label',2128,214,['操作系统','适配层'],'',C.slate);
-const adapterWidth=(span(6)-4*GAP)/5;
-['Android','Linux','Windows','macOS','iOS'].forEach((name,i)=>{
-  const x=X+i*(adapterWidth+GAP);
-  card(`os-adapter-${i}`,x,2128,adapterWidth,82,name,[],C.slate,{ts:40});
-  path(`M${x+adapterWidth/2},2210 V2230`,C.slate.stroke);
+rect(80, 2110, 3680, 250, '#F1F4F7', C.slate.stroke, 12);
+rail('os-adaptation-label', 2128, 214, ['操作系统', '适配层'], '', C.slate);
+const adapterWidth = (span(6) - 4 * GAP) / 5;
+['Android', 'Linux', 'Windows', 'macOS', 'iOS'].forEach((name, i) => {
+  const x = X + i * (adapterWidth + GAP);
+  card(`os-adapter-${i}`, x, 2128, adapterWidth, 82, name, [], C.slate, { ts: 40 });
+  path(`M${x + adapterWidth / 2},2210 V2230`, C.slate.stroke);
 });
-path(`M${X},2230 H${X+span(6)}`,C.slate.stroke);
-for(let i=0;i<6;i++)path(`M${col(i)+CW/2},2230 V2252`,C.slate.stroke);
-row('os-adaptation', 2252, 82, [
-  ['进程与资源', ['执行实例 · 限额 · 租约']],
-  ['文件与存储', ['工作区 · 持久卷']],
-  ['网络与 IPC', ['连接 · 消息通道']],
-  ['设备与 I/O', ['设备句柄 · 受控操作']],
-  ['身份与权限', ['系统身份 · 权限映射']],
-  ['隔离与密钥', ['沙箱后端 · 密钥设施']]
-], C.slate);
-rect(80,2420,3680,150,C.slate.band,C.slate.strong);
-text(268,2512,'传统 OS',46,{weight:600});
-row('os', 2446, 98, [
-  ['进程与线程', ['创建 · 生命周期']],
-  ['CPU 调度', ['执行 · 时间片']],
-  ['内存管理', ['分配 · 保护']],
-  ['文件与存储', ['文件系统 · 持久化']],
-  ['网络与 IPC', ['连接 · 进程间通信']],
-  ['设备与系统保护', ['I/O · 权限 · 隔离']]
-], C.slate);
+path(`M${X},2230 H${X + span(6)}`, C.slate.stroke);
+for (let i = 0; i < 6; i++) path(`M${col(i) + CW / 2},2230 V2252`, C.slate.stroke);
+row(
+  'os-adaptation',
+  2252,
+  82,
+  [
+    ['进程与资源', ['执行实例 · 限额 · 租约']],
+    ['文件与存储', ['工作区 · 持久卷']],
+    ['网络与 IPC', ['连接 · 消息通道']],
+    ['设备与 I/O', ['设备句柄 · 受控操作']],
+    ['身份与权限', ['系统身份 · 权限映射']],
+    ['隔离与密钥', ['沙箱后端 · 密钥设施']]
+  ],
+  C.slate
+);
+rect(80, 2420, 3680, 150, C.slate.band, C.slate.strong);
+text(268, 2512, '传统 OS', 46, { weight: 600 });
+row(
+  'os',
+  2446,
+  98,
+  [
+    ['进程与线程', ['创建 · 生命周期']],
+    ['CPU 调度', ['执行 · 时间片']],
+    ['内存管理', ['分配 · 保护']],
+    ['文件与存储', ['文件系统 · 持久化']],
+    ['网络与 IPC', ['连接 · 进程间通信']],
+    ['设备与系统保护', ['I/O · 权限 · 隔离']]
+  ],
+  C.slate
+);
 
-p.push('<rect data-region="harness" x="80" y="326" width="3680" height="150" rx="10" fill="none" stroke="#8CAACB" stroke-width="2"/>');
-p.push('<rect data-region="os" x="80" y="2420" width="3680" height="150" rx="10" fill="none" stroke="#9AAABB" stroke-width="2"/>');
-p.push(`<path data-region="lingji" d="${lingjiShape}" fill="none" stroke="#C09A61" stroke-width="2" stroke-dasharray="18 12"/>`);
+p.push(
+  '<rect data-region="harness" x="80" y="326" width="3680" height="150" rx="10" fill="none" stroke="#8CAACB" stroke-width="2"/>'
+);
+p.push(
+  '<rect data-region="os" x="80" y="2420" width="3680" height="150" rx="10" fill="none" stroke="#9AAABB" stroke-width="2"/>'
+);
+p.push(
+  `<path data-region="lingji" d="${lingjiShape}" fill="none" stroke="#C09A61" stroke-width="2" stroke-dasharray="18 12"/>`
+);
 // The client interaction connection enters through the shared layer interface.
-path('M1908,494 H44 Q24,494 24,474 V175 Q24,155 44,155 H80',C.blue.strong,'data-client-connection="application-layer" stroke-linejoin="round"');
-rect(71,146,18,18,C.white,C.blue.strong,0,'data-client-port="application-layer"');
+path(
+  'M1908,494 H44 Q24,494 24,474 V175 Q24,155 44,155 H80',
+  C.blue.strong,
+  'data-client-connection="application-layer" stroke-linejoin="round"'
+);
+rect(71, 146, 18, 18, C.white, C.blue.strong, 0, 'data-client-port="application-layer"');
 p.push('<g transform="translate(62 326) rotate(-90)">');
-text(0,0,'界面渲染 · 交互事件',34,{color:C.blue.strong});
+text(0, 0, '界面渲染 · 交互事件', 34, { color: C.blue.strong });
 p.push('</g>');
 p.push('</g></svg>');
 const svg = p.join('\n');
@@ -233,7 +404,9 @@ await fs.writeFile(new URL('lingji-os-structure-v16.svg', root), svg);
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-  await page.setContent('<!doctype html><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style>' + svg);
+  await page.setContent(
+    '<!doctype html><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style>' + svg
+  );
   await page.evaluate(() => document.fonts.ready);
   const checks = await page.evaluate(() => {
     const overflows = [];
@@ -241,48 +414,149 @@ try {
       const [x, y, w, h] = g.dataset.box.split(',').map(Number);
       for (const t of g.querySelectorAll('text')) {
         const b = t.getBBox();
-        if (b.x < x+5 || b.x+b.width > x+w-5 || b.y < y+3 || b.y+b.height > y+h-3) {
-          overflows.push({ id: g.id, text: t.textContent, bounds: [b.x,b.y,b.width,b.height], box: [x,y,w,h] });
+        if (b.x < x + 5 || b.x + b.width > x + w - 5 || b.y < y + 3 || b.y + b.height > y + h - 3) {
+          overflows.push({
+            id: g.id,
+            text: t.textContent,
+            bounds: [b.x, b.y, b.width, b.height],
+            box: [x, y, w, h]
+          });
         }
       }
     }
-    const texts = [...document.querySelectorAll('svg text')].map(t => {
-      const box = t.getBBox(), matrix = t.getCTM();
+    const texts = [...document.querySelectorAll('svg text')].map((t) => {
+      const box = t.getBBox(),
+        matrix = t.getCTM();
       const a = new DOMPoint(box.x, box.y).matrixTransform(matrix);
       const z = new DOMPoint(box.x + box.width, box.y + box.height).matrixTransform(matrix);
-      return { text: t.textContent, b: { x: a.x, y: a.y, width: z.x-a.x, height: z.y-a.y } };
+      return { text: t.textContent, b: { x: a.x, y: a.y, width: z.x - a.x, height: z.y - a.y } };
     });
     const collisions = [];
-    for (let i=0;i<texts.length;i++) for(let j=i+1;j<texts.length;j++) {
-      const a=texts[i].b,b=texts[j].b;
-      if (Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>3 && Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>3) collisions.push([texts[i].text,texts[j].text]);
+    for (let i = 0; i < texts.length; i++)
+      for (let j = i + 1; j < texts.length; j++) {
+        const a = texts[i].b,
+          b = texts[j].b;
+        if (
+          Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 3 &&
+          Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 3
+        )
+          collisions.push([texts[i].text, texts[j].text]);
+      }
+    const grids = {};
+    for (const g of document.querySelectorAll('[data-grid]')) {
+      const [x, , w] = g.dataset.box.split(',').map(Number);
+      (grids[g.dataset.grid] ??= []).push({ column: Number(g.dataset.column), x, w });
     }
-    const grids={};
-    for(const g of document.querySelectorAll('[data-grid]')) {
-      const [x,,w]=g.dataset.box.split(',').map(Number);
-      (grids[g.dataset.grid]??=[]).push({column:Number(g.dataset.column),x,w});
+    const aligned = Object.values(grids).every((row) =>
+      row.every((c, i) => JSON.stringify(c) === JSON.stringify(grids.harness[i]))
+    );
+    const bounds = Object.fromEntries(
+      [...document.querySelectorAll('[data-region]')].map((r) => {
+        const b = r.getBBox();
+        return [r.dataset.region, [b.y, b.y + b.height]];
+      })
+    );
+    const inter = (a, b) => {
+      const lo = Math.max(a[0], b[0]),
+        hi = Math.min(a[1], b[1]);
+      return hi > lo ? [lo, hi] : null;
+    };
+    const smallText = [...document.querySelectorAll('svg text')]
+      .filter((t) => Number(t.getAttribute('font-size')) < 34)
+      .map((t) => t.textContent);
+    const connection = document.querySelector('[data-client-connection="application-layer"]');
+    const length = connection.getTotalLength(),
+      start = connection.getPointAtLength(0),
+      end = connection.getPointAtLength(length);
+    const atom = document.querySelector('[data-interface-name="application-layer"]');
+    const client = document.querySelector('[data-client-region]');
+    const connected =
+      Math.abs(start.x - (Number(atom.getAttribute('cx')) - Number(atom.getAttribute('r')))) <
+        0.1 &&
+      Math.abs(start.y - Number(atom.getAttribute('cy'))) < 0.1 &&
+      Math.abs(end.x - Number(client.getAttribute('x'))) < 0.1 &&
+      end.y > Number(client.getAttribute('y')) &&
+      end.y < Number(client.getAttribute('y')) + Number(client.getAttribute('height'));
+    const cardBoxes = [...document.querySelectorAll('[data-box]')].map((g) => ({
+      id: g.id,
+      box: g.dataset.box.split(',').map(Number)
+    }));
+    const crossed = new Set();
+    for (let d = 0; d <= length; d += 2) {
+      const point = connection.getPointAtLength(d);
+      for (const {
+        id,
+        box: [x, y, w, h]
+      } of cardBoxes) {
+        if (point.x > x + 2 && point.x < x + w - 2 && point.y > y + 2 && point.y < y + h - 2)
+          crossed.add(id);
+      }
     }
-    const aligned=Object.values(grids).every(row=>row.every((c,i)=>JSON.stringify(c)===JSON.stringify(grids.harness[i])));
-    const bounds=Object.fromEntries([...document.querySelectorAll('[data-region]')].map(r=>{const b=r.getBBox();return [r.dataset.region,[b.y,b.y+b.height]];}));
-    const inter=(a,b)=>{const lo=Math.max(a[0],b[0]),hi=Math.min(a[1],b[1]);return hi>lo?[lo,hi]:null;};
-    const smallText=[...document.querySelectorAll('svg text')].filter(t=>Number(t.getAttribute('font-size'))<34).map(t=>t.textContent);
-    const connection=document.querySelector('[data-client-connection="application-layer"]');
-    const length=connection.getTotalLength(), start=connection.getPointAtLength(0), end=connection.getPointAtLength(length);
-    const atom=document.querySelector('[data-interface-name="application-layer"]');
-    const client=document.querySelector('[data-client-region]');
-    const connected=Math.abs(start.x-(Number(atom.getAttribute('cx'))-Number(atom.getAttribute('r'))))<0.1 && Math.abs(start.y-Number(atom.getAttribute('cy')))<0.1 && Math.abs(end.x-Number(client.getAttribute('x')))<0.1 && end.y>Number(client.getAttribute('y')) && end.y<Number(client.getAttribute('y'))+Number(client.getAttribute('height'));
-    const cardBoxes=[...document.querySelectorAll('[data-box]')].map(g=>({id:g.id,box:g.dataset.box.split(',').map(Number)}));
-    const crossed=new Set();
-    for(let d=0;d<=length;d+=2){const point=connection.getPointAtLength(d);for(const {id,box:[x,y,w,h]} of cardBoxes){if(point.x>x+2&&point.x<x+w-2&&point.y>y+2&&point.y<y+h-2)crossed.add(id);}}
-    const interfacePoints=[...document.querySelectorAll('[data-protocol-point]')].map(g=>g.dataset.protocolPoint);
-    const hierarchyCorrect=interfacePoints.length===12 && document.querySelectorAll('[data-interface="provided"]').length===1 && document.querySelectorAll('[data-protocol-point] [data-interface]').length===0 && Boolean(document.querySelector('#protocol-atomui')) && Boolean(document.querySelector('#protocol-agent-ui')) && !document.querySelector('#interaction-interface') && !document.querySelector('#application-api-sdk') && !document.querySelector('#shared-application-contract');
-    return {interfaceSymbolCount:document.querySelectorAll('[data-interface="provided"]').length,hierarchyCorrect,interfacePoints,textCount:texts.length,overflows,collisions,aligned,grids,smallText,clientConnection:{connected,crossedCards:[...crossed]},upperOverlap:inter(bounds.harness,bounds.lingji),lowerOverlap:inter(bounds.os,bounds.lingji)};
+    const interfacePoints = [...document.querySelectorAll('[data-protocol-point]')].map(
+      (g) => g.dataset.protocolPoint
+    );
+    const hierarchyCorrect =
+      interfacePoints.length === 12 &&
+      document.querySelectorAll('[data-interface="provided"]').length === 1 &&
+      document.querySelectorAll('[data-protocol-point] [data-interface]').length === 0 &&
+      Boolean(document.querySelector('#protocol-atomui')) &&
+      Boolean(document.querySelector('#protocol-agent-ui')) &&
+      !document.querySelector('#interaction-interface') &&
+      !document.querySelector('#application-api-sdk') &&
+      !document.querySelector('#shared-application-contract');
+    return {
+      interfaceSymbolCount: document.querySelectorAll('[data-interface="provided"]').length,
+      hierarchyCorrect,
+      interfacePoints,
+      textCount: texts.length,
+      overflows,
+      collisions,
+      aligned,
+      grids,
+      smallText,
+      clientConnection: { connected, crossedCards: [...crossed] },
+      upperOverlap: inter(bounds.harness, bounds.lingji),
+      lowerOverlap: inter(bounds.os, bounds.lingji)
+    };
   });
-  await fs.writeFile(new URL('structure-v16-check.json',root),JSON.stringify(checks,null,2)+'\n');
-  if(!checks.hierarchyCorrect || checks.overflows.length || checks.collisions.length || !checks.aligned || checks.smallText.length || !checks.clientConnection.connected || checks.clientConnection.crossedCards.length) throw new Error(JSON.stringify(checks));
-  await page.screenshot({path:fileURLToPath(new URL('lingji-os-structure-v16.png',root)),fullPage:true});
-  await page.setViewportSize({width:1920,height:H/2});
-  await page.addStyleTag({content:`svg{width:1920px;height:${H/2}px}`});
-  await page.screenshot({path:fileURLToPath(new URL('lingji-os-structure-v16-preview.png',root)),fullPage:true});
-  console.log(JSON.stringify({output:fileURLToPath(root),interfaceSymbolCount:checks.interfaceSymbolCount,hierarchyCorrect:checks.hierarchyCorrect,interfacePoints:checks.interfacePoints,textCount:checks.textCount,overflows:checks.overflows.length,collisions:checks.collisions.length,aligned:checks.aligned,smallText:checks.smallText.length,clientConnection:checks.clientConnection}));
-} finally {await browser.close();}
+  await fs.writeFile(
+    new URL('structure-v16-check.json', root),
+    JSON.stringify(checks, null, 2) + '\n'
+  );
+  if (
+    !checks.hierarchyCorrect ||
+    checks.overflows.length ||
+    checks.collisions.length ||
+    !checks.aligned ||
+    checks.smallText.length ||
+    !checks.clientConnection.connected ||
+    checks.clientConnection.crossedCards.length
+  )
+    throw new Error(JSON.stringify(checks));
+  await page.screenshot({
+    path: fileURLToPath(new URL('lingji-os-structure-v16.png', root)),
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 1920, height: H / 2 });
+  await page.addStyleTag({ content: `svg{width:1920px;height:${H / 2}px}` });
+  await page.screenshot({
+    path: fileURLToPath(new URL('lingji-os-structure-v16-preview.png', root)),
+    fullPage: true
+  });
+  console.log(
+    JSON.stringify({
+      output: fileURLToPath(root),
+      interfaceSymbolCount: checks.interfaceSymbolCount,
+      hierarchyCorrect: checks.hierarchyCorrect,
+      interfacePoints: checks.interfacePoints,
+      textCount: checks.textCount,
+      overflows: checks.overflows.length,
+      collisions: checks.collisions.length,
+      aligned: checks.aligned,
+      smallText: checks.smallText.length,
+      clientConnection: checks.clientConnection
+    })
+  );
+} finally {
+  await browser.close();
+}

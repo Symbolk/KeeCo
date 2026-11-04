@@ -1,4 +1,7 @@
-import { requireDefaultAgentProtocolDeepEqual, requireDefaultAgentProtocolHash } from './platform-facilities.js';
+import {
+  requireDefaultAgentProtocolDeepEqual,
+  requireDefaultAgentProtocolHash
+} from './platform-facilities.js';
 import type { SessionToolEvidence } from './context-evidence.js';
 import { referenceRequestFacts, type AgentReferenceRequest } from './context-references.js';
 import type { ModelToolSpec } from './model.js';
@@ -195,7 +198,10 @@ export function assertHistoryAdoption(
     !adoption.strategy.version ||
     (adoption.containerDigest !== undefined &&
       !/^sha256:[a-f0-9]{64}$/.test(adoption.containerDigest)) ||
-    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(referenceRequestFacts(request), adoption.request) ||
+    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+      referenceRequestFacts(request),
+      adoption.request
+    ) ||
     !adoption.entries.length ||
     new Set(adoption.entries.map((entry) => entry.toolCallId)).size !== adoption.entries.length ||
     new Set(adoption.entries.map((entry) => entry.reference)).size !== adoption.entries.length ||

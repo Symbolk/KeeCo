@@ -10,6 +10,50 @@ import { zipFromParts } from '../../packages/plugins/src/builtin/office/kernel/s
 import { capture } from './host.js';
 import { testHost } from './host.js';
 
+test('bulk replacement visits every match beyond the search preview window', () => {
+  const source = openDocument(createPresentation('Replace'), testHost);
+  const title = source.model.slides[0]!.elements.find(
+    (element) => element.kind === 'shape' && element.capability === 'editableVerified'
+  )!;
+  const prepared = openDocument(
+    applyCommands(
+      source,
+      [
+        {
+          type: 'setTextBody',
+          elementId: title.elementId,
+          stylePolicy: 'inheritFirstRun',
+          paragraphs: [{ runs: [{ text: 'X '.repeat(101), fontSizeHundredths: 1200 }] }]
+        }
+      ],
+      testHost
+    ).output,
+    testHost
+  );
+  expect(searchDeckText(prepared.model, 'X', undefined, title.elementId).locations).toHaveLength(
+    100
+  );
+  const changed = applyCommands(
+    prepared,
+    [
+      {
+        type: 'replaceAllText',
+        find: 'X',
+        replacement: 'Y',
+        expectedMatches: 101,
+        elementId: title.elementId
+      }
+    ],
+    testHost
+  );
+  expect(changed.shortcutReceipts[0]).toMatchObject({ matches: 101 });
+  const text = inspectDocument(openDocument(changed.output, testHost)).slides[0]!.elements.find(
+    (element) => element.elementId === title.elementId
+  )!.text;
+  expect(text).toBe('Y '.repeat(101));
+  expect(searchDeckText(prepared.model, 'X', undefined, title.elementId).matchCount).toBe(101);
+});
+
 test('PPTX exact search and bulk replacement use the same non-overlapping positions', () => {
   const source = openDocument(createPresentation('Batch replacement'), testHost);
   const title = source.model.slides[0]!.elements.find(

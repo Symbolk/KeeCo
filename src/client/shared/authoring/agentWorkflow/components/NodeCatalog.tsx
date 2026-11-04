@@ -149,7 +149,7 @@ const SECURITY_RECIPE_MATERIAL: NodeMaterial = {
   key: UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
   kind: 'PluginCall',
   title: '授权 SDK',
-  description: '通过 UCP/DAP 决策、人工确认和最小 Grant 安全访问记忆',
+  description: '请求记忆访问权限，确认后读取获准内容',
   group: '安全',
   icon: ShieldCheck,
   searchAliases: ['ucp', 'dap', '授权', '安全', '隐私', 'grant'],
@@ -197,7 +197,7 @@ export function selectCanvasCatalogMaterials(
               disabledReason:
                 securityMaterial?.available === true
                   ? undefined
-                  : (securityMaterial?.unavailableReason ?? '正在检查 UCP/DAP 授权服务可用性')
+                  : (securityMaterial?.unavailableReason ?? '正在检查授权服务…')
             }
           : material
       )

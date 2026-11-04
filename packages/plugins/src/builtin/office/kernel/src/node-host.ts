@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { MAX_PART_BYTES, type KernelHost } from './host.js';
 import { OfficeError } from './protocol.js';
@@ -39,6 +40,9 @@ export function createNodeHost(options: NodeHostOptions = {}): KernelHost {
         );
       }
       return bytes;
+    },
+    themePackage(id) {
+      return new Uint8Array(readFileSync(new URL(`../themes/${id}.pptx`, import.meta.url)));
     }
   };
 }

@@ -394,6 +394,50 @@ describe('executeAgentPersonalUseFlow (T7 用于会话)', () => {
 });
 
 describe('buildPublishPluginProviderSelections', () => {
+  it('resolves the saved installed component, refuses ambiguous legacy bindings and never falls back', () => {
+    const plugin = {
+      installationHandle: 'first',
+      componentKey: 'tool',
+      pluginKey: 'tool',
+      definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+      projectionDigest: `sha256:${'2'.repeat(64)}`,
+      packageKey: 'tools',
+      packageVersion: '1',
+      displayName: 'Tool',
+      description: '',
+      policyReceiptDigest: `sha256:${'3'.repeat(64)}`,
+      interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
+      componentKind: 'mcp_server' as const,
+      protocol: 'mcp' as const,
+      operations: ['read']
+    };
+    const second = { ...plugin, installationHandle: 'second' };
+    const binding = { id: 'plugin-tool', pluginDependencyId: 'tool', operations: ['read'] };
+    const selected = {
+      pluginBindings: [
+        { ...binding, packageSource: { installationHandle: 'second', componentKey: 'tool' } }
+      ]
+    };
+    expect(
+      buildPublishPluginProviderSelections(selected, { plugins: [plugin, second], skills: [] })[0]
+        ?.package?.installationHandle
+    ).toBe('second');
+    expect(
+      buildPublishPluginProviderSelections(
+        { pluginBindings: [{ ...selected.pluginBindings[0]!, id: 'files' }] },
+        { plugins: [plugin, second], skills: [] }
+      )[0]?.package?.installationHandle
+    ).toBe('second');
+    expect(() =>
+      buildPublishPluginProviderSelections(
+        { pluginBindings: [binding] },
+        { plugins: [plugin, second], skills: [] }
+      )
+    ).toThrow(expect.objectContaining({ code: 'plugin_provider_ambiguous' }));
+    expect(() =>
+      buildPublishPluginProviderSelections(selected, { plugins: [plugin], skills: [] })
+    ).toThrow(expect.objectContaining({ code: 'plugin_provider_missing' }));
+  });
   const memoryBindingSpec = {
     pluginBindings: [
       {
@@ -402,43 +446,49 @@ describe('buildPublishPluginProviderSelections', () => {
         operations: ['recall_context']
       }
     ]
-  } as never;
+  };
 
-  it('pins the selected memory binding to its exact active Plugin component', () => {
-    expect(
-      buildPublishPluginProviderSelections(memoryBindingSpec, {
-        plugins: [
+  it.each(['plugin-memory', 'mcp-memory'])(
+    'pins %s to its exact active Plugin component',
+    (bindingId) => {
+      expect(
+        buildPublishPluginProviderSelections(
+          { pluginBindings: [{ ...memoryBindingSpec.pluginBindings[0]!, id: bindingId }] },
           {
-            installationHandle: 'platform-memory',
-            packageKey: 'memory-suite',
-            packageVersion: '1.0.0',
-            displayName: '记忆（KeeCoMem）',
-            description: '会话记忆',
-            projectionDigest: `sha256:${'1'.repeat(64)}`,
-            policyReceiptDigest: `sha256:${'3'.repeat(64)}`,
-            componentKey: 'memory',
-            componentKind: 'mcp_server',
-            pluginKey: 'memory',
-            definitionRevisionDigest: `sha256:${'2'.repeat(64)}`,
-            interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
-            operations: ['recall_context'],
-            protocol: 'mcp'
+            plugins: [
+              {
+                installationHandle: 'platform-memory',
+                packageKey: 'memory-suite',
+                packageVersion: '1.0.0',
+                displayName: '记忆（KeeCoMem）',
+                description: '会话记忆',
+                projectionDigest: `sha256:${'1'.repeat(64)}`,
+                policyReceiptDigest: `sha256:${'3'.repeat(64)}`,
+                componentKey: 'memory',
+                componentKind: 'mcp_server',
+                pluginKey: 'memory',
+                definitionRevisionDigest: `sha256:${'2'.repeat(64)}`,
+                interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
+                operations: ['recall_context'],
+                protocol: 'mcp'
+              }
+            ],
+            skills: []
           }
-        ],
-        skills: []
-      })
-    ).toEqual([
-      {
-        bindingId: 'plugin-memory',
-        package: {
-          installationHandle: 'platform-memory',
-          projectionDigest: `sha256:${'1'.repeat(64)}`,
-          componentKey: 'memory',
-          definitionRevisionDigest: `sha256:${'2'.repeat(64)}`
+        )
+      ).toEqual([
+        {
+          bindingId,
+          package: {
+            installationHandle: 'platform-memory',
+            projectionDigest: `sha256:${'1'.repeat(64)}`,
+            componentKey: 'memory',
+            definitionRevisionDigest: `sha256:${'2'.repeat(64)}`
+          }
         }
-      }
-    ]);
-  });
+      ]);
+    }
+  );
 
   it('stops before construction when a selected plugin has no publishable provider', () => {
     expect(() =>

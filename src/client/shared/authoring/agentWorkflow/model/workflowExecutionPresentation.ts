@@ -6,6 +6,7 @@ import type {
   WorkflowControlTokenView,
   WorkflowExecutionResultOutputView,
   WorkflowExecutionStatus,
+  WorkflowExecutionView,
   WorkflowNodeIOPreview,
   WorkflowNodeOverlayMetrics,
   WorkflowNodeRunView
@@ -222,8 +223,14 @@ const NODE_RUN_PRESENTATION: Record<string, WorkflowNodeRuntimePresentation> = {
 };
 
 export function workflowExecutionStatusPresentation(
-  status: string
+  status: string,
+  attention?: WorkflowExecutionView['attention']
 ): WorkflowExecutionStatusPresentation {
+  if (status === 'running' && attention) {
+    if (attention.actionable > 0) return { label: '等待我处理', color: 'warning' };
+    if (attention.approvals + attention.questions > 0)
+      return { label: '等待他人', color: 'processing' };
+  }
   return (
     EXECUTION_STATUS_PRESENTATION[status] ?? {
       label: '状态更新中',

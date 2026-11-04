@@ -27,6 +27,12 @@ export class ChannelCredentialSource implements CredentialStore {
     private readonly legacy: ChannelCredentialsReader | null
   ) {}
 
+  prepareRecord(tenantId: string, key: CredentialKey, payload: unknown) {
+    if (!this.records)
+      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    return this.records.prepareRecord(tenantId, key, payload);
+  }
+
   async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
     const stored = await this.sealed(() => this.records!.readRecord(tenantId, key), undefined);
     if (stored !== undefined) return stored;
@@ -81,6 +87,16 @@ export class ChannelCredentialSource implements CredentialStore {
       );
     }
     return this.records.deleteRecord(tenantId, key);
+  }
+
+  deleteRecordIf(
+    tenantId: string,
+    key: CredentialKey,
+    guard: () => Promise<boolean> | boolean
+  ): Promise<boolean> {
+    if (!this.records)
+      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    return this.records.deleteRecordIf(tenantId, key, guard);
   }
 
   async readSole(key: CredentialKey): Promise<OpenedCredential | undefined> {

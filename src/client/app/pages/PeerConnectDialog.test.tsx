@@ -179,3 +179,39 @@ it('discards a slow scanned-code preview after the user replaces the code', asyn
   expect((screen.getByLabelText('连接码') as HTMLTextAreaElement).value).toBe('new-code');
   expect(screen.getByRole('button', { name: '继续' })).toBeTruthy();
 });
+
+it('keeps the short remote code and offers service authorization before metadata can be resolved', async () => {
+  const { peerConnectionReference } = await import('@keeco/contracts');
+  const code = peerConnectionReference({
+    endpoint: 'https://service.example',
+    fingerprint: 'ab'.repeat(32),
+    secret: 'a'.repeat(43),
+    relay: {
+      invitationId: '019a1234-0000-7000-8000-000000000101',
+      deviceId: '019a1234-0000-7000-8000-000000000102',
+      ticket: 'b'.repeat(43)
+    }
+  });
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/preview')) throw new Error('请先连接服务');
+    if (url.endsWith('/remote-services')) return { services: [] };
+    return {};
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PeerConnectDialog
+        remoteAvailable
+        name="我的电脑"
+        initialCode={code}
+        onClose={closed}
+        onChanged={changed}
+      />
+    </QueryClientProvider>
+  );
+  await screen.findByRole('button', { name: '连接服务' });
+  expect((screen.getByLabelText('连接码') as HTMLTextAreaElement).value).toBe(code);
+  expect((screen.getByRole('button', { name: '继续' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(request.mock.calls.some(([url]) => url.endsWith('/remote-join'))).toBe(false);
+});

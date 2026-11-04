@@ -1,11 +1,16 @@
 import { permissionSource } from '@keeco/plugins/builtin/permissions';
-import { GenuiInteractions, type GenuiService } from '@keeco/plugins/builtin/interactions';
+import {
+  GenuiInteractions,
+  type GenuiService,
+  type GenuiConnectionInteractionsPort
+} from '@keeco/plugins/builtin/interactions';
 import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
 import {
+  connectionInteractionDecisionSchema,
   runEventsPageSchema,
   runPublicSchema,
   runSubmitSchema,
@@ -26,10 +31,13 @@ import type {
 import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
+  connectionInteractions?: GenuiConnectionInteractionsPort;
   /** A private transport adapter may reuse the already-bound original interaction owner. */
   bindInteractions?: boolean;
   capabilityPermissions?: CapabilityPermissions;
   genui?: GenuiService;
+  /** Shared interaction owner when this host does not mount the full Genui surface service. */
+  interactionOwner?: GenuiInteractions;
   service: Pick<AgentRunService, 'submit' | 'cancel' | 'rewind'>;
   store: RunStore;
   scope: RunScope;
@@ -443,7 +451,94 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     };
   });
 
-  const genuiInteractions = options.genui?.interactions ?? new GenuiInteractions();
+  const genuiInteractions =
+    options.interactionOwner ?? options.genui?.interactions ?? new GenuiInteractions();
+  if (options.connectionInteractions && options.bindInteractions !== false)
+    genuiInteractions.bind({ connection: options.connectionInteractions });
+  app.get('/api/v1/sessions/:sessionId/connection-requests', async (request, reply) => {
+    const { sessionId } = request.params as { sessionId: string };
+    const principal = principalOf?.(request);
+    if (principal?.subject.kind !== 'user')
+      return reply
+        .code(404)
+        .send({ error: { code: 'SESSION_NOT_FOUND', message: '会话不存在或无权访问' } });
+    if (!options.connectionInteractions)
+      return reply.code(503).send({
+        error: { code: 'CONNECTION_INTERACTIONS_UNAVAILABLE', message: '连接交互暂不可用' }
+      });
+    try {
+      const interactions = await genuiInteractions.listSessionConnections({ sessionId, principal });
+      return interactions
+        ? { interactions }
+        : reply
+            .code(404)
+            .send({ error: { code: 'SESSION_NOT_FOUND', message: '会话不存在或无权访问' } });
+    } catch {
+      return reply.code(503).send({
+        error: {
+          code: 'CONNECTION_INTERACTIONS_UNAVAILABLE',
+          message: '暂时无法读取连接请求，请重试'
+        }
+      });
+    }
+  });
+  app.get('/api/v1/runs/:runId/connection-requests', async (request, reply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
+      return reply
+        .code(404)
+        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    if (!options.connectionInteractions)
+      return reply.code(503).send({
+        error: { code: 'CONNECTION_INTERACTIONS_UNAVAILABLE', message: '连接交互暂不可用' }
+      });
+    try {
+      const interactions = await genuiInteractions.listConnections({ runId, principal });
+      return interactions
+        ? { interactions }
+        : reply
+            .code(404)
+            .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    } catch {
+      return reply.code(503).send({
+        error: {
+          code: 'CONNECTION_INTERACTIONS_UNAVAILABLE',
+          message: '暂时无法读取连接请求，请重试'
+        }
+      });
+    }
+  });
+  app.post('/api/v1/genui/runs/:runId/connection-requests/:requestId', async (request, reply) => {
+    const { runId, requestId } = request.params as { runId: string; requestId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
+      return reply
+        .code(404)
+        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    const parsed = connectionInteractionDecisionSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: { code: 'INVALID_CONNECTION_RESPONSE', message: '连接答复无效' } });
+    if (!options.connectionInteractions)
+      return reply.code(503).send({
+        error: { code: 'CONNECTION_INTERACTIONS_UNAVAILABLE', message: '连接交互暂不可用' }
+      });
+    const result = await genuiInteractions.decideConnection({
+      runId,
+      requestId,
+      principal,
+      ...parsed.data
+    });
+    return result.ok
+      ? result
+      : reply
+          .code(result.missing ? 404 : 409)
+          .send({ error: { code: 'CONNECTION_RESPONSE_REFUSED', message: result.reason } });
+  });
   app.get('/api/v1/runs/:runId/approvals/:callId/persistent-offer', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
     const run = await store.getRun(runId);
@@ -473,10 +568,24 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       record?.toolName ?? legacy!.capabilityId,
       args
     );
-    const authorized = offer && run.input.principal
-      ? await options.capabilityPermissions.allows(permissionSource(run.input.principal),offer,run,args) : false;
-    const executorName = offer ? (await options.capabilityPermissions.executors(permissionSource(run.input.principal!))).find((entry) => entry.key === offer.executorKey)?.name : undefined;
-    return { offer: offer ? {...offer,accountAuthorized: authorized,executorName} : null, offerDigest: offer ? permissionDigest(offer) : null };
+    const authorized =
+      offer && run.input.principal
+        ? await options.capabilityPermissions.allows(
+            permissionSource(run.input.principal),
+            offer,
+            run,
+            args
+          )
+        : false;
+    const executorName = offer
+      ? (
+          await options.capabilityPermissions.executors(permissionSource(run.input.principal!))
+        ).find((entry) => entry.key === offer.executorKey)?.name
+      : undefined;
+    return {
+      offer: offer ? { ...offer, accountAuthorized: authorized, executorName } : null,
+      offerDigest: offer ? permissionDigest(offer) : null
+    };
   });
   app.post('/api/v1/runs/:runId/approvals/:callId/remember', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
@@ -522,11 +631,14 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         )
           return { ok: false, missing: true, reason: 'not-found' };
         if (decision === 'rejected' && options.capabilityPermissions) {
-          try { await options.capabilityPermissions.reject(run,callId,requestDigest,principal); }
-          catch { return {ok:false,missing:false,reason:'permission_request_stale'}; }
+          try {
+            await options.capabilityPermissions.reject(run, callId, requestDigest, principal);
+          } catch {
+            return { ok: false, missing: false, reason: 'permission_request_stale' };
+          }
           kickExecution();
           await refreshApprovalActivity(run);
-          return {ok:true,result:{outcome:'decided'}};
+          return { ok: true, result: { outcome: 'decided' } };
         }
         if (options.bridgedApprovals) {
           const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(

@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Context } from '@keeco/cordis';
@@ -91,7 +92,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           );
           await expect(lane.resolveAgent!('other-tenant', agentIds[0]!)).rejects.toThrow();
           const actor = { tenantId: 'tenant', userId: 'owner' };
-          const apiFailure = await new PgDocumentStore(pool)
+          const apiFailure = await new PgDocumentStore(pool, testDocumentContent(pool))
             .readDocument(actor, 'missing-document', 0)
             .catch((error: unknown) => error);
           await expect(

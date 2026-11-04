@@ -2,11 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { SqliteConnectionCoreStore } from '@keeco/connections';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import type { DriverPatch } from '@keeco/agent-runtime';
+import { prepareToolInput, type DriverPatch } from '@keeco/agent-runtime';
 import { personalLocalRegistrations } from '@keeco/plugins';
 import type { DelegationOrderIdentity, DelegationOrderPayload } from '@keeco/session';
 import {
@@ -36,6 +38,7 @@ describe('A2 runs-ledger composition (admissionRuns)', () => {
     });
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
+      '@keeco/app-store',
       '@keeco/personal-local-runs',
       '@keeco/personal-local-sessions'
     ]);
@@ -45,6 +48,7 @@ describe('A2 runs-ledger composition (admissionRuns)', () => {
     const registrations = personalLocalRegistrations('/tmp/keeco.sqlite3');
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
+      '@keeco/app-store',
       '@keeco/personal-local-sessions'
     ]);
   });
@@ -68,6 +72,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
         '  level: silent',
         'identity:',
         '  mode: local-default',
+        '  cookieName: keeco_connection_host_isolated',
         '  localOrigin: http://127.0.0.1',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
@@ -100,7 +105,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
     // model-binding suite's pattern), so a second live host never collides
     // with the first one's storage registration.
     config.personal!.dataRoot = join(directory, `data-${runtimes.length}`);
-    const runtime = await startPersonalLocal(config, options);
+    const runtime = await startPersonalLocal(config, { hostKey: memoryVault(), ...options });
     runtimes.push(runtime);
     return runtime;
   };
@@ -230,35 +235,31 @@ describe('A2 runs-ledger boot (real entry)', () => {
       })
     ).toBe(true);
 
-    // No local actor yet: the run scope is unresolved, so the lazy seam
-    // refuses missing_service → the facade records a DURABLE rejection —
-    // the designed channel, never a queued fake accept.
-    const premature = await runtime.delegationTarget!.service.receiveOrder(
-      'tenant-no-actor-yet',
-      identity(),
-      order()
-    );
-    expect(premature).toMatchObject({
-      kind: 'rejected',
-      receipt: { state: 'rejected', rejectReason: 'execution_unavailable' }
-    });
+    // Without the device authority there is no recipient to attest a receipt.
+    await expect(
+      runtime.delegationTarget!.service.receiveOrder('tenant-no-actor-yet', identity(), order())
+    ).rejects.toMatchObject({ code: 'peer_local_unavailable' });
 
     // First bootstrap resolves the scope; the SAME order shape is accepted
     // into the REAL ledger (a run row, pending until a driver acts).
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'a2-runs-test'
     });
     // The admitted order resolves its binding at accept: the host's own
     // catalog must name an executable model (provider + route + sealed
     // credential through the same vault), exactly like the desktop host.
-    await seedCatalog(runtime, bootstrap.tenantId);
+    await runtime.runtime.context.peerConnections.service.ensureIdentity(
+      bootstrap.token,
+      'Isolated delegation device'
+    );
+    await seedCatalog(runtime, bootstrap.owner.tenantId);
     // A distinct funded reservation under the bootstrap tenant: reservation
     // ids are globally unique, so tenant one's row can never fund this order.
     expect(
       await runtime.delegationTarget!.budget.reserve({
         id: 'resv-boot',
-        tenantId: bootstrap.tenantId,
+        tenantId: bootstrap.owner.tenantId,
         bucket: 'delegation',
         limit: 10_000,
         amount: 100,
@@ -267,8 +268,8 @@ describe('A2 runs-ledger boot (real entry)', () => {
       })
     ).toBe(true);
     const accepted = await runtime.delegationTarget!.service.receiveOrder(
-      bootstrap.tenantId,
-      // A distinct order key: the premature rejection durably occupies
+      bootstrap.owner.tenantId,
+      // A distinct order key: the pre-bootstrap attempt names
       // del_e1 under ITS tenant, and this vertical must not lean on any
       // cross-tenant same-key edge.
       identity({ orderKey: 'delegation:del_e2', initiatorSeq: 8 }),
@@ -280,11 +281,17 @@ describe('A2 runs-ledger boot (real entry)', () => {
     const runId = accepted.receipt.runId!;
     const run = await runtime.runs!.store.getRun(runId);
     expect(run?.status).toBe('pending');
+    expect(run?.binding?.principal.localOwnerAuthentication).toMatchObject({
+      kind: 'local-owner',
+      ownerId: bootstrap.owner.ownerId,
+      deviceId: bootstrap.owner.deviceId
+    });
+    expect(run?.binding?.principal).not.toHaveProperty('accountAuthentication');
 
     // R01 through the composition: replaying the same identity answers the
     // SAME run — the order key is the ledger idempotency key.
     const replay = await runtime.delegationTarget!.service.receiveOrder(
-      bootstrap.tenantId,
+      bootstrap.owner.tenantId,
       identity({ orderKey: 'delegation:del_e2', initiatorSeq: 8 }),
       order({ budgetReference: 'resv-boot' })
     );
@@ -295,16 +302,356 @@ describe('A2 runs-ledger boot (real entry)', () => {
     await drive(runtime, runId, { status: 'running' });
     const output = JSON.stringify({ summary: 'quarterly done', pages: 3 });
     await drive(runtime, runId, { status: 'succeeded', output });
-    expect(await runtime.delegationTarget!.service.converge(bootstrap.tenantId, 10)).toEqual([
+    expect(await runtime.delegationTarget!.service.converge(bootstrap.owner.tenantId, 10)).toEqual([
       { orderKey: 'delegation:del_e2', outcome: 'settled' }
     ]);
     expect(
-      await runtime.delegationTarget!.service.readReceipt(bootstrap.tenantId, 'delegation:del_e2')
+      await runtime.delegationTarget!.service.readReceipt(
+        bootstrap.owner.tenantId,
+        'delegation:del_e2'
+      )
     ).toMatchObject({ state: 'completed' });
     expect(
-      await runtime.delegationTarget!.service.readResult(bootstrap.tenantId, 'delegation:del_e2')
+      await runtime.delegationTarget!.service.readResult(
+        bootstrap.owner.tenantId,
+        'delegation:del_e2'
+      )
     ).toEqual({ summary: 'quarterly done', pages: 3 });
   });
+
+  it('publishes the real connections UI owner and serves its authenticated Session requests', async () => {
+    const runtime = await boot({ admissionRuns: true });
+    const config = await loadConfig(join(directory, 'local.yaml'));
+    const bootstrap = await runtime.owners.bootstrap({
+      ip: '127.0.0.1',
+      userAgent: 'isolated-connection-interactions'
+    });
+    const headers = {
+      host: '127.0.0.1',
+      cookie: `${config.identity.cookieName}=${bootstrap.token}`
+    };
+    const empty = await runtime.app.inject({
+      url: `/api/v1/sessions/${newEntityId()}/connection-requests`,
+      headers
+    });
+    expect(empty.statusCode, empty.body).toBe(200);
+    const view = await runtime.app.inject({ url: '/api/v1/ui-plugins', headers });
+    expect(view.statusCode, view.body).toBe(200);
+    expect(view.json().bindings).toContainEqual(
+      expect.objectContaining({
+        pluginKey: 'keeco.connections',
+        version: '0.1.0',
+        active: true,
+        generation: expect.any(String)
+      })
+    );
+    const result = await runtime.app.inject({
+      url: `/api/v1/sessions/${newEntityId()}/connection-requests`,
+      headers
+    });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toEqual({ interactions: [] });
+  });
+
+  it('pauses the actual host native tool before dispatch and dismisses it through the authenticated API', async () => {
+    const runtime = await boot({ admissionRuns: true });
+    const config = await loadConfig(join(directory, 'local.yaml'));
+    const bootstrap = await runtime.owners.bootstrap({
+      ip: '127.0.0.1',
+      userAgent: 'isolated-native-wait'
+    });
+    const owner = bootstrap.owner;
+    const headers = {
+      host: '127.0.0.1',
+      cookie: `${config.identity.cookieName}=${bootstrap.token}`
+    };
+    await seedCatalog(runtime, owner.tenantId);
+    const facts = await (
+      await SqliteAuthorityCeilingSource.open(runtime.runtime.context.sqliteDatabase)
+    ).ceiling({
+      subject: { kind: 'local-owner', ownerId: owner.ownerId },
+      workspaceId: config.runtime.workspaceId
+    });
+    if (!facts.ok || !facts.facts.localOwnerAuthentication) throw new Error('Missing host proof');
+    const principal = {
+      tenantId: owner.tenantId,
+      workspaceId: config.runtime.workspaceId,
+      subject: { kind: 'user' as const, id: owner.userId },
+      source: 'trusted-local' as const,
+      delegatedBy: null,
+      localOwnerAuthentication: facts.facts.localOwnerAuthentication
+    };
+    const service = await runtime.runs!.agent();
+    if (!service) throw new Error('Missing runtime service');
+    const prepared = await service.prepareSessionExecution(
+      {
+        idempotencyKey: 'isolated-native-wait',
+        prompt: 'Inspect tool connection preparation',
+        tools: []
+      },
+      { principal, includeConnectionTools: true }
+    );
+    if (prepared.outcome !== 'resolved') throw new Error(prepared.reason);
+    const runId = newEntityId();
+    const submitted = await runtime.runs!.store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId: owner.tenantId,
+      workspaceId: config.runtime.workspaceId,
+      authority: config.runtime.authority,
+      idempotencyKey: runId,
+      idempotencyDigest: runId,
+      prompt: '',
+      tools: ['connector.http-request.get'],
+      budget: prepared.binding.budget,
+      binding: prepared.binding,
+      principal,
+      history: null,
+      executionKind: 'harness',
+      now: new Date()
+    });
+    const generation = runtime.runtime.harness.activeGeneration!;
+    const selected = await runtime.bridge!.orchestrator.selectOrCreate({
+      executionBinding: prepared.binding,
+      executionGeneration: submitted.run.leaseGeneration,
+      ownership: {
+        runId,
+        runtimeSessionId: newEntityId(),
+        tenantId: owner.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        conversationId: newEntityId(),
+        publicationId: generation.publicationId,
+        generationId: generation.id,
+        createdAt: new Date().toISOString()
+      },
+      agentOptions: { provider: 'not-invoked', model: 'not-invoked' },
+      resume: false
+    });
+    if (selected.path !== 'bridge') throw new Error(selected.reason);
+    const abort = new AbortController();
+    const tools = generation
+      .internalContext()
+      .get('tools') as import('@keeco/harness/runtime/tools').ToolRuntime;
+    const pending = tools.execute({
+      callId: 'isolated-connection-wait' as never,
+      name: 'connector.http-request.get',
+      arguments: { url: 'https://fixture.invalid/never-sent' },
+      agent: selected.run.agent,
+      signal: abort.signal
+    });
+    let finished: unknown;
+    void pending.then((result) => {
+      finished = result;
+    });
+    try {
+      await vi.waitFor(async () =>
+        expect(
+          await runtime.runs!.store.listConnectionRequests(runId),
+          JSON.stringify(finished)
+        ).toHaveLength(1)
+      );
+      const listing = await runtime.app.inject({
+        url: `/api/v1/runs/${runId}/connection-requests`,
+        headers
+      });
+      expect(listing.statusCode, listing.body).toBe(200);
+      const request = listing.json().interactions[0];
+      expect(request).toMatchObject({ runId, status: 'pending', ready: false });
+      expect(
+        (
+          await runtime.runtime.context.sqliteDatabase.query(
+            'SELECT call_id FROM agent_call_correlations WHERE run_id=?',
+            [runId]
+          )
+        ).rows
+      ).toEqual([]);
+      const response = await runtime.app.inject({
+        method: 'POST',
+        url: `/api/v1/genui/runs/${runId}/connection-requests/${request.id}`,
+        headers,
+        payload: {
+          requestDigest: request.requestDigest,
+          expectedRevision: request.revision,
+          response: { kind: 'dismissed' }
+        }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect((await pending).isError).toBe(true);
+      expect((await runtime.runs!.store.listConnectionRequests(runId))[0]?.status).toBe(
+        'dismissed'
+      );
+      const refused = (
+        await runtime.runtime.context.sqliteDatabase.query(
+          'SELECT intent,receipt FROM agent_call_correlations WHERE run_id=?',
+          [runId]
+        )
+      ).rows;
+      expect(refused).toHaveLength(1);
+      expect(JSON.parse(String(refused[0]!.intent))).toMatchObject({ notDispatched: true });
+      expect(JSON.parse(String(refused[0]!.receipt))).toMatchObject({ outcome: 'failed' });
+    } finally {
+      abort.abort();
+      await pending;
+    }
+  });
+
+  it.each(['absent', 'credentials-missing'] as const)(
+    'seals and dispatches native connector operations through the actual owner host (%s)',
+    async (connectionState) => {
+      const runtime = await boot({ admissionRuns: true });
+      const owner = await runtime.owners.current();
+      if (!owner) throw new Error('Expected real device owner');
+      await seedCatalog(runtime, owner.tenantId);
+      const workspaceId = (await loadConfig(join(directory, 'local.yaml'))).runtime.workspaceId;
+      const source = await SqliteAuthorityCeilingSource.open(
+        runtime.runtime.context.sqliteDatabase
+      );
+      const facts = await source.ceiling({
+        subject: { kind: 'local-owner', ownerId: owner.ownerId },
+        workspaceId
+      });
+      if (!facts.ok || !facts.facts.localOwnerAuthentication)
+        throw new Error('Missing owner proof');
+      const agent = await runtime.runs?.agent();
+      if (!agent) throw new Error('Missing actual run service');
+      const connectionId = newEntityId();
+      if (connectionState === 'credentials-missing') {
+        // Isolated storage fixture: a connection whose secret is unavailable
+        // must pass the actual owner/run authorization, then require reauth.
+        const core = new SqliteConnectionCoreStore(runtime.runtime.context.sqliteDatabase);
+        await core.insertConnection({
+          connectionId,
+          tenantId: owner.tenantId,
+          userId: owner.userId,
+          providerId: 'http-request',
+          providerAppId: null,
+          externalAccountId: null,
+          authMethod: 'secret-input',
+          grantedScopes: ['http.request'],
+          enabledOperations: [],
+          status: 'active',
+          credentialRevision: 1,
+          expiresAt: null
+        });
+      }
+      const result = await agent.prepareSessionExecution(
+        {
+          idempotencyKey: 'isolated-connector-inventory',
+          prompt: 'Inspect host capability admission',
+          tools: []
+        },
+        {
+          principal: {
+            tenantId: owner.tenantId,
+            workspaceId,
+            subject: { kind: 'user', id: owner.userId },
+            source: 'trusted-local',
+            delegatedBy: null,
+            localOwnerAuthentication: facts.facts.localOwnerAuthentication
+          },
+          includeConnectionTools: true
+        }
+      );
+      expect(result.outcome).toBe('resolved');
+      if (result.outcome !== 'resolved') throw new Error(result.reason);
+      expect(result.binding.principal.localOwnerAuthentication).toEqual(
+        facts.facts.localOwnerAuthentication
+      );
+      expect(result.binding.tools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            capability: 'connector.http-request.get',
+            connector: expect.objectContaining({ unbound: true })
+          })
+        ])
+      );
+      // Exercise the production dispatcher without starting a model driver. The
+      // isolated catalog above supplies admission metadata only; no model wire.
+      const run = await agent.openAuthoringToolSession({
+        id: newEntityId(),
+        taskId: newEntityId(),
+        ownerSessionId: newEntityId(),
+        binding: result.binding,
+        prompt: 'Verify native connector dispatch'
+      });
+      const capability = result.binding.tools.find(
+        (tool) => tool.capability === 'connector.http-request.get'
+      )!;
+      const created = await runtime.runs!.store.createCall({
+        runId: run.id,
+        callId: newEntityId(),
+        kind: 'tool',
+        capabilityId: capability.capability,
+        capabilityVersion: capability.capabilityVersion,
+        input: prepareToolInput(
+          {
+            toolCallId: 'isolated-http-read',
+            name: capability.capability,
+            arguments: JSON.stringify({ url: 'https://example.invalid/' })
+          },
+          0
+        ).input,
+        idempotencyKey: newEntityId(),
+        sideEffect: 'none',
+        deadlineAt: new Date(Date.now() + 30_000),
+        now: new Date()
+      });
+      expect(created.outcome).toBe('created');
+      if (created.outcome !== 'created') throw new Error('Missing connector call');
+      await agent.dispatchAll(1);
+      let call = (await runtime.runs!.store.listCalls(run.id)).find(
+        (call) => call.id === created.call.id
+      )!;
+      if (call.approval?.status === 'pending') {
+        expect(
+          (
+            await runtime.runs!.store.decideApproval({
+              runId: run.id,
+              callId: call.id,
+              requestDigest: call.approval.requestDigest,
+              decision: 'approved',
+              principal: result.binding.principal,
+              now: new Date()
+            })
+          ).outcome
+        ).toBe('decided');
+        await agent.dispatchAll(1);
+        call = (await runtime.runs!.store.listCalls(run.id)).find(
+          (call) => call.id === created.call.id
+        )!;
+      }
+      expect(call).toMatchObject({
+        status: 'failed',
+        error: {
+          code: connectionState === 'absent' ? 'connection_required' : 'connection_reauth'
+        }
+      });
+      const pin = await runtime.runs!.store.getRunConnection(run.id, 'http-request');
+      if (connectionState === 'absent') expect(pin).toBeNull();
+      else {
+        expect(pin).toEqual({ kind: 'local', connectionId });
+        const audits = (
+          await runtime.runtime.context.sqliteDatabase.query(
+            'SELECT effect,principal_kind,principal_id,payload FROM authorization_decisions WHERE resource_id=?',
+            [connectionId]
+          )
+        ).rows;
+        expect(audits.length).toBeGreaterThan(0);
+        for (const audit of audits) {
+          expect(audit).toMatchObject({
+            effect: 'allow',
+            principal_kind: 'agent-run',
+            principal_id: run.id
+          });
+          expect(JSON.parse(String(audit.payload))).toMatchObject({
+            initiatorKind: 'local-owner',
+            initiatorId: owner.ownerId,
+            callId: call.id
+          });
+        }
+      }
+    }
+  );
 
   it('keeps the A1 default delegation-less and ledger-less', async () => {
     const runtime = await boot();

@@ -13,7 +13,9 @@ it('awaits each disposer before releasing its dependency', async () => {
   const entered = deferred<void>();
   const release = deferred<void>();
   const events: string[] = [];
-  root.effect(() => () => { events.push('connection closed'); });
+  root.effect(() => () => {
+    events.push('connection closed');
+  });
   root.effect(() => async () => {
     events.push('flush started');
     entered.resolve();
@@ -32,10 +34,11 @@ it('retries failed disposers in reverse registration order', async () => {
   const root = new Context();
   let failing = true;
   const events: string[] = [];
-  for (const name of ['connection', 'writer']) root.effect(() => () => {
-    events.push(name);
-    if (failing) throw new Error(name);
-  });
+  for (const name of ['connection', 'writer'])
+    root.effect(() => () => {
+      events.push(name);
+      if (failing) throw new Error(name);
+    });
   await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
   failing = false;
   await root.fiber.dispose();

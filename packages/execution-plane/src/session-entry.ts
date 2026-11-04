@@ -165,6 +165,9 @@ export class BoundSessionEntry {
           ...(principal.accountAuthentication
             ? { accountAuthentication: principal.accountAuthentication }
             : {}),
+          ...(principal.localOwnerAuthentication
+            ? { localOwnerAuthentication: principal.localOwnerAuthentication }
+            : {}),
           entryBinding: input.binding,
           entryBudget: input.submission.budget
         }

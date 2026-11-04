@@ -21,6 +21,8 @@
  * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
 import { describe, expect, it } from 'vitest';
+import { sessionSubmissionRequestSchema } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import {
   buildExecutionBinding,
   type AgentRunService,
@@ -53,17 +55,20 @@ const actor: SessionActorRef = {
 class RecordingPort implements SessionExecutionPort {
   readonly prefetched: {
     agentId?: string | undefined;
-    agents?: readonly { agentId: string }[] | undefined;
+    agentInstallationId?: string | undefined;
+    agents?: readonly { agentId: string; installationId?: string }[] | undefined;
     executionOptions?: unknown;
   }[] = [];
 
   async preflight(input: {
     agentId?: string;
-    agents?: readonly { agentId: string }[];
+    agentInstallationId?: string;
+    agents?: readonly { agentId: string; installationId?: string }[];
     executionOptions?: unknown;
   }) {
     this.prefetched.push({
       agentId: input.agentId,
+      agentInstallationId: input.agentInstallationId,
       agents: input.agents,
       executionOptions: input.executionOptions
     });
@@ -93,7 +98,75 @@ async function draftToken(service: SessionService): Promise<string> {
   return credential.submissionToken;
 }
 
+describe('Session explicit installation request', () => {
+  it('requires a UUID v7 instance paired with an agent and preserves each selection', () => {
+    const installationId = newEntityId();
+    const base = { submissionToken: 'server-issued-test-token', kind: 'advance', text: 'Work' };
+    expect(
+      sessionSubmissionRequestSchema.parse({
+        ...base,
+        agentId: 'ag-writer',
+        agentInstallationId: installationId
+      })
+    ).toMatchObject({ agentInstallationId: installationId });
+    expect(
+      sessionSubmissionRequestSchema.parse({
+        ...base,
+        agents: [{ agentId: 'ag-writer', installationId }]
+      })
+    ).toMatchObject({ agents: [{ agentId: 'ag-writer', installationId }] });
+    expect(
+      sessionSubmissionRequestSchema.safeParse({ ...base, agentInstallationId: installationId })
+        .success
+    ).toBe(false);
+    expect(
+      sessionSubmissionRequestSchema.safeParse({
+        ...base,
+        agentId: 'ag-writer',
+        agentInstallationId: 'not-an-instance'
+      }).success
+    ).toBe(false);
+    expect(
+      sessionSubmissionRequestSchema.safeParse({
+        ...base,
+        agents: [
+          { agentId: 'ag-writer', installationId },
+          { agentId: 'ag-writer', installationId: newEntityId() }
+        ]
+      }).success
+    ).toBe(false);
+  });
+});
+
 describe('SessionService multi-agent admission (G1, in-memory twin)', () => {
+  it.each(['single', 'multiple'] as const)(
+    'preserves %s instance selection and rejects replay with a different instance',
+    async (mode) => {
+      const h = recordingHarness();
+      const token = await draftToken(h.service);
+      const installationId = newEntityId();
+      const choice = (id: string) =>
+        mode === 'single'
+          ? { agentId: 'ag-writer', agentInstallationId: id }
+          : { agents: [{ agentId: 'ag-writer', installationId: id }] };
+      const body = {
+        submissionToken: token,
+        text: 'same text',
+        kind: 'advance' as const,
+        ...choice(installationId)
+      };
+      const first = await h.service.submit(scope, actor, body);
+      expect(first.ok).toBe(true);
+      expect(h.port.prefetched[0]).toMatchObject(choice(installationId));
+      const replay = await h.service.submit(scope, actor, body);
+      expect(replay.ok).toBe(true);
+      if (first.ok && replay.ok) expect(replay.inputId).toBe(first.inputId);
+      expect(
+        await h.service.submit(scope, actor, { ...body, ...choice(newEntityId()) })
+      ).toMatchObject({ ok: false, code: 'submission_conflict' });
+    }
+  );
+
   it('steer with agents refuses as an execution-shape change', async () => {
     const h = recordingHarness();
     const token = await draftToken(h.service);
@@ -184,7 +257,7 @@ function recordingRuns() {
         agent: context.agent,
         existingBinding: context.existingBinding
       });
-      const agent = context.agent as { agentId: string } | undefined;
+      const agent = context.agent as { agentId: string; installationId: string } | undefined;
       return {
         outcome: 'resolved' as const,
         model: { identifier: 'model-x' },
@@ -198,7 +271,7 @@ function recordingRuns() {
           agent: agent
             ? {
                 agentId: agent.agentId,
-                installationId: `inst-${agent.agentId}`,
+                installationId: agent.installationId,
                 installationVersion: 1,
                 releaseId: 'release-1',
                 revisionId: 'revision-1',
@@ -253,7 +326,11 @@ function parentRunStub(fields: { parentRunId: string; sessionId: string; agentId
 function portHarness(options: {
   resolveAgent?: (
     tenantId: string,
-    agentId: string
+    agentId: string,
+    selection?: {
+      installationId?: string;
+      principal: import('@keeco/agent-runtime').ExecutionPrincipal;
+    }
   ) => Promise<{ agentId: string; installationId: string }>;
   parent?: RunRecord;
 }) {
@@ -274,6 +351,115 @@ function portHarness(options: {
 }
 
 describe('session run port agent gates (G1)', () => {
+  it('passes the selected instance and principal, refusing a resolver that ignores the selection', async () => {
+    const installationId = newEntityId();
+    const resolved: unknown[] = [];
+    const { port, calls } = portHarness({
+      resolveAgent: async (_tenant, agentId, selection) => {
+        resolved.push(selection);
+        return { agentId, installationId: selection?.installationId ?? 'legacy' };
+      }
+    });
+    const input = {
+      idempotencyKey: 'selected-instance',
+      prompt: 'p',
+      actor,
+      plugins: [],
+      agentId: 'ag-writer',
+      agentInstallationId: installationId
+    };
+    expect(await port.preflight(input)).toMatchObject({ ok: true });
+    expect(resolved).toEqual([
+      {
+        installationId,
+        principal: expect.objectContaining({
+          tenantId: TENANT,
+          subject: { kind: 'user', id: actor.id }
+        })
+      }
+    ]);
+    expect(calls[0]?.agent).toMatchObject({ installationId });
+    const ignored = portHarness({
+      resolveAgent: async (_tenant, agentId) => ({ agentId, installationId: 'wrong' })
+    });
+    expect(await ignored.port.preflight(input)).toMatchObject({
+      ok: false,
+      reason: 'agent_selection_unavailable'
+    });
+    expect(ignored.calls).toHaveLength(0);
+    expect(
+      await ignored.port.preflight({
+        idempotencyKey: 'multi-ignored-instance',
+        prompt: 'p',
+        actor,
+        plugins: [],
+        agents: [{ agentId: 'ag-writer', installationId }]
+      })
+    ).toMatchObject({ ok: false, reason: 'agent_selection_unavailable' });
+    expect(ignored.calls).toHaveLength(0);
+  });
+
+  it('delegation must preserve the recorded instance, including an attempted omission', async () => {
+    const installationId = newEntityId();
+    const parent = parentRunStub({ parentRunId: 'parent', sessionId: 'sess', agentId: null });
+    const { port, calls } = portHarness({
+      parent,
+      resolveAgent: async (_tenant, agentId, selection) => ({
+        agentId,
+        installationId: selection?.installationId ?? 'legacy'
+      })
+    });
+    const lane: SessionActorRef = {
+      type: 'agent',
+      id: actor.id,
+      authorityCeiling: { ...scope, agentSelection: [{ agentId: 'ag-writer', installationId }] }
+    };
+    const input = {
+      idempotencyKey: 'delegated-instance',
+      prompt: 'p',
+      actor: lane,
+      plugins: [],
+      sessionId: 'sess',
+      parentRunId: 'parent',
+      agentId: 'ag-writer'
+    };
+    for (const selection of [{}, { agentInstallationId: newEntityId() }]) {
+      expect(await port.preflight({ ...input, ...selection })).toMatchObject({
+        ok: false,
+        reason: 'agent_selection_unavailable'
+      });
+    }
+    expect(calls).toHaveLength(0);
+    expect(await port.preflight({ ...input, agentInstallationId: installationId })).toMatchObject({
+      ok: true
+    });
+    expect(calls[0]?.agent).toMatchObject({ installationId });
+  });
+
+  it('steer cannot silently use a different instance of the same agent', async () => {
+    const parent = parentRunStub({
+      parentRunId: 'target',
+      sessionId: 'sess',
+      agentId: 'ag-writer'
+    });
+    const { port, calls } = portHarness({
+      parent,
+      resolveAgent: async (_tenant, agentId) => ({ agentId, installationId: 'inst-ag' })
+    });
+    expect(
+      await port.preflight({
+        idempotencyKey: 'steer-instance',
+        prompt: 'p',
+        actor,
+        plugins: [],
+        targetRunId: 'target',
+        agentId: 'ag-writer',
+        agentInstallationId: newEntityId()
+      })
+    ).toMatchObject({ ok: false, reason: 'steer_cannot_change_agent' });
+    expect(calls).toHaveLength(0);
+  });
+
   const resolver = {
     resolveAgent: async (_tenantId: string, agentId: string) => ({
       agentId,
@@ -411,7 +597,8 @@ class FanoutLedger implements SessionExecutionPort {
   readonly preflights: {
     actorType: string;
     agentId?: string | undefined;
-    agents?: readonly { agentId: string }[] | undefined;
+    agentInstallationId?: string | undefined;
+    agents?: readonly { agentId: string; installationId?: string }[] | undefined;
     executionOptions?: unknown;
     parentRunId?: string | undefined;
   }[] = [];
@@ -421,18 +608,21 @@ class FanoutLedger implements SessionExecutionPort {
     parentRunId?: string | undefined;
   }[] = [];
   readonly refuseAgents = new Set<string>();
+  deferChildren = false;
   private readonly statuses = new Map<string, string>();
 
   async preflight(input: {
     actor: SessionActorRef;
     agentId?: string;
-    agents?: readonly { agentId: string }[];
+    agentInstallationId?: string;
+    agents?: readonly { agentId: string; installationId?: string }[];
     executionOptions?: unknown;
     parentRunId?: string;
   }) {
     this.preflights.push({
       actorType: input.actor.type,
       agentId: input.agentId,
+      agentInstallationId: input.agentInstallationId,
       agents: input.agents,
       executionOptions: input.executionOptions,
       parentRunId: input.parentRunId
@@ -445,12 +635,19 @@ class FanoutLedger implements SessionExecutionPort {
     return {
       ok: true as const,
       executionBinding: input.agentId
-        ? { agent: { agentId: input.agentId, installationId: `inst-${input.agentId}` } }
+        ? {
+            agent: {
+              agentId: input.agentId,
+              installationId: input.agentInstallationId ?? `inst-${input.agentId}`
+            }
+          }
         : { agent: null }
     };
   }
 
   async submitRun(input: { idempotencyKey: string; runRole?: string; parentRunId?: string }) {
+    if (input.runRole === 'child' && this.deferChildren)
+      return { outcome: 'deferred' as const, reason: 'isolated-dispatch-unavailable' };
     this.submissions.push({
       key: input.idempotencyKey,
       runRole: input.runRole,
@@ -526,7 +723,11 @@ function fanoutHarness(
 
 async function submitWithAgents(
   h: FanoutHarness,
-  agents: { agentId: string; executionOptions?: { approvalMode: 'full_access' } }[]
+  agents: {
+    agentId: string;
+    installationId?: string;
+    executionOptions?: { approvalMode: 'full_access' };
+  }[]
 ): Promise<{ inputId: string; sessionId: string }> {
   const credential = await h.service.createDraft(TENANT, actor);
   const result = await h.service.submit(scope, actor, {
@@ -540,6 +741,68 @@ async function submitWithAgents(
 }
 
 describe('SessionDelegation multi-agent fan-out (G1, in-memory twin)', () => {
+  it.each([false, true])(
+    'a rebuilt delegation service restores the selected instance and current refusal (revoked=%s)',
+    async (revoked) => {
+      const h = fanoutHarness({ inlineHook: true });
+      h.ledger.deferChildren = true;
+      const installationId = newEntityId();
+      const { sessionId } = await submitWithAgents(h, [{ agentId: 'ag-writer', installationId }]);
+      const pending = await h.store.listDelegations({ tenantId: TENANT }, sessionId);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({
+        state: 'pending',
+        childRunId: null,
+        authorityCeiling: { agentSelection: [{ agentId: 'ag-writer', installationId }] }
+      });
+      const before = h.ledger.submissions.length;
+      const callsBefore = h.ledger.preflights.length;
+      h.ledger.deferChildren = false;
+      if (revoked) h.ledger.refuseAgents.add('ag-writer');
+      const restarted = new SessionDelegation({
+        store: h.store,
+        delegations: h.store,
+        sessions: h.service,
+        execution: h.ledger
+      });
+      await restarted.dispatchPending({ tenantId: TENANT }, sessionId);
+      const rows = await h.store.listDelegations({ tenantId: TENANT }, sessionId);
+      expect(rows[0]?.state).toBe(revoked ? 'failed' : 'dispatched');
+      expect(h.ledger.submissions).toHaveLength(before + (revoked ? 0 : 1));
+      const restored = h.ledger.preflights.slice(callsBefore);
+      expect(restored).toHaveLength(1);
+      expect(restored[0]).toMatchObject({
+        agentId: 'ag-writer',
+        agentInstallationId: installationId
+      });
+      if (revoked) expect(rows[0]?.childRunId).toBeNull();
+      else expect(rows[0]?.childRunId).toBeTruthy();
+      await restarted.dispatchPending({ tenantId: TENANT }, sessionId);
+      expect(h.ledger.submissions).toHaveLength(before + (revoked ? 0 : 1));
+    }
+  );
+
+  it('retains the explicit instance through durable fanout and child dispatch revalidation', async () => {
+    const h = fanoutHarness({ inlineHook: true });
+    const installationId = newEntityId();
+    const { sessionId } = await submitWithAgents(h, [{ agentId: 'ag-writer', installationId }]);
+    const rows = await h.store.listDelegations({ tenantId: TENANT }, sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      state: 'dispatched',
+      authorityCeiling: {
+        agentSelection: [{ agentId: 'ag-writer', installationId }],
+        executionBinding: { agent: { installationId } }
+      }
+    });
+    const childPreflights = h.ledger.preflights.filter((entry) => entry.agentId === 'ag-writer');
+    expect(childPreflights.length).toBeGreaterThanOrEqual(2);
+    for (const entry of childPreflights) expect(entry.agentInstallationId).toBe(installationId);
+    const before = h.ledger.submissions.length;
+    await h.delegations.fanoutAgentSelections({ tenantId: TENANT }, sessionId);
+    expect(h.ledger.submissions).toHaveLength(before);
+  });
+
   it('creates one dispatched child per agent with narrowed ceilings; the mainline stays generic', async () => {
     const h = fanoutHarness({ inlineHook: true });
     const { inputId, sessionId } = await submitWithAgents(h, [

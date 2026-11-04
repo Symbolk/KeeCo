@@ -124,10 +124,23 @@ describe('remote delegation inbox (SQLite target)', () => {
     await inbox.initialize();
     const reopened = new SqliteDelegationInboxStore(database);
     await reopened.initialize();
-    expect(await reopened.getOrder('tenant-a', identity().orderKey)).toMatchObject({ state: 'received', runId: null, preparationWaiting: 'materials' });
+    expect(await reopened.getOrder('tenant-a', identity().orderKey)).toMatchObject({
+      state: 'received',
+      runId: null,
+      preparationWaiting: 'materials'
+    });
     await service.receiveCancel('tenant-a', identity().orderKey);
-    await reopened.recordPreparationWaiting('tenant-a', identity().orderKey, 'tools', new Date(nowMs));
-    expect(await reopened.getOrder('tenant-a', identity().orderKey)).toMatchObject({ state: 'cancel_barred', runId: null, preparationWaiting: null });
+    await reopened.recordPreparationWaiting(
+      'tenant-a',
+      identity().orderKey,
+      'tools',
+      new Date(nowMs)
+    );
+    expect(await reopened.getOrder('tenant-a', identity().orderKey)).toMatchObject({
+      state: 'cancel_barred',
+      runId: null,
+      preparationWaiting: null
+    });
   });
 
   it('accepts once and replays the SAME run for the same key and digest (R01)', async () => {

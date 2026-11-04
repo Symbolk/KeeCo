@@ -78,14 +78,14 @@ async function initialize(input) {
       }
     }
   );
-  const bootstrap = await host.accounts.localDefault({
+  const bootstrap = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-clone-crash'
   });
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_clone_crash=${bootstrap.login.token}`
+    cookie: `isolated_clone_crash=${bootstrap.token}`
   };
   if (phase !== 'resume') {
     const database = host.runtime.context.sqliteDatabase;

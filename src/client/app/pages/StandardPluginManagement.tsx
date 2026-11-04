@@ -1,13 +1,18 @@
+import { App, Button, Input, PrimaryActionButton, Select } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Button, Input, Select } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '../../shared/api/client';
-import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useAuth } from '../../shared/auth';
-import { pluginStatusLabels } from '../../shared/pluginMarket/statusLabels';
+import { queryKeys } from '../../shared/hooks/queryKeys';
+import {
+  standardPluginActionFailure,
+  standardPluginFailure
+} from '../../shared/pluginPresentation/standardFailure';
+import { pluginStatusLabels } from '../../shared/pluginPresentation/statusLabels';
 import './StandardPluginManagement.css';
 
 type Component = {
@@ -26,7 +31,13 @@ type Component = {
   };
 };
 type Snapshot = {
-  installation: { id: string; packageId: string; controlVersion: number; observedState: string };
+  installation: {
+    id: string;
+    packageId: string;
+    controlVersion: number;
+    observedState: string;
+    lastError?: string | null;
+  };
   revision: {
     packageId: string;
     packageKey: string;
@@ -52,17 +63,19 @@ type Approval = {
 /** The same installation and approval controls are used on every host. */
 export function StandardPluginManagement({
   packageKey,
-  packageId
+  packageId,
+  connectionOnly = false
 }: {
   packageKey: string;
   packageId?: string | undefined;
+  connectionOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
   const { modal } = App.useApp();
   const client = useQueryClient();
-  const key = ['standard-plugin-management', user?.accountId, packageKey];
+  const key = ['standard-plugin-management', authSubjectId(user), packageKey];
   const state = useQuery({
     queryKey: key,
     queryFn: async ({ signal }) => {
@@ -79,7 +92,9 @@ export function StandardPluginManagement({
     },
     refetchInterval: (query) =>
       query.state.status !== 'error' &&
-      query.state.data?.installations.some((row) => row.control.phase !== 'idle')
+      query.state.data?.installations.some((row) =>
+        ['activating', 'releasing'].includes(row.control.phase)
+      )
         ? 1500
         : false,
     retry: false
@@ -94,35 +109,37 @@ export function StandardPluginManagement({
     ),
     retry: false
   });
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: key });
-    await client.invalidateQueries({
-      queryKey: queryKeys.pluginMarket.catalog(user?.tenantId ?? '')
-    });
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
+    await client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
   };
   const action = async (
     row: Snapshot,
     kind: 'enable' | 'disable' | 'recover' | 'upgrade' | 'revoke'
   ) => {
+    if (busy || state.isError) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await apiCommand(`/api/v1/standard-plugins/installations/${row.installation.id}/${kind}`, {
         expectedControlVersion: row.installation.controlVersion,
         ...(kind === 'upgrade' ? { targetPackageId: packageId } : {})
       });
-      await refresh();
-    } catch {
-      setError('操作未完成。请刷新检查当前版本、连接授权及运行状态后重试。');
+    } catch (cause) {
+      setError({ id: row.installation.id, message: standardPluginActionFailure(cause) });
     } finally {
-      setBusy(false);
+      try {
+        await refresh();
+      } finally {
+        setBusy(false);
+      }
     }
   };
   if (state.isPending) return <p role="status">{interfaceCopy('正在读取插件安装和授权…')}</p>;
-  if (state.isError)
+  if (state.isError && !state.data)
     return (
       <p role="alert">
         {interfaceCopy('无法读取插件管理。')}
@@ -131,50 +148,99 @@ export function StandardPluginManagement({
         </Button>
       </p>
     );
-  if (!state.data.installations.length) return <p>{interfaceCopy('尚未安装此插件')}</p>;
+  if (!state.data.installations.length)
+    return <p>{interfaceCopy(connectionOnly ? '连接器已移除' : '尚未安装此插件')}</p>;
   return (
     <section className="standard-plugin-management" aria-label={interfaceCopy('插件安装管理')}>
-      <h2>
-        {state.data.installations.some((row) =>
-          row.revision.components.some((c) => c.kind === 'mcp-server')
-        )
-          ? interfaceCopy('安装与连接')
-          : interfaceCopy('安装与启停')}
-      </h2>
-      {error && <p role="alert">{error}</p>}
+      {!connectionOnly && (
+        <h2>
+          {state.data.installations.some((row) =>
+            row.revision.components.some((c) => c.kind === 'mcp-server')
+          )
+            ? interfaceCopy('安装与连接')
+            : interfaceCopy('安装与启停')}
+        </h2>
+      )}
+      {state.isError && (
+        <p role="alert">
+          {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}{' '}
+          <Button type="text" onClick={() => void state.refetch()}>
+            {interfaceCopy('刷新')}
+          </Button>
+        </p>
+      )}
       {state.data.installations
         .filter((row) => row.installation.observedState !== 'tombstoned')
         .map((row) => {
           const active = row.installation.observedState === 'active';
           const transitioning = row.control.phase !== 'idle';
+          const failed = ['activation_failed', 'release_failed'].includes(row.control.phase);
+          const approved = row.revision.components
+            .filter((c) => c.kind === 'mcp-server')
+            .every((c) =>
+              approvals.data?.data.some(
+                (a) =>
+                  a.installationId === row.installation.id &&
+                  a.componentId === c.id &&
+                  a.packageDigest === row.revision.digest &&
+                  a.status === 'approved'
+              )
+            );
+          const failure =
+            error?.id === row.installation.id
+              ? error.message
+              : row.installation.lastError
+                ? standardPluginFailure(row.installation.lastError)
+                : null;
           return (
             <article key={row.installation.id}>
-              <p>
-                {interfaceCopy('安装版本：')}
-                {row.revision.originalVersion ?? row.revision.digest} ·{' '}
-                {pluginStatusLabels[row.installation.observedState] ?? interfaceCopy('状态待确认')}
-              </p>
+              {!connectionOnly && (
+                <p>
+                  {interfaceCopy('安装版本：')}
+                  {row.revision.originalVersion ?? row.revision.digest} ·{' '}
+                  {pluginStatusLabels[row.installation.observedState] ??
+                    interfaceCopy('状态待确认')}
+                </p>
+              )}
+              {failure && <p role="alert">{failure}</p>}
               <Button
                 type="text"
                 disabled={
                   busy ||
+                  state.isError ||
                   transitioning ||
+                  (connectionOnly && !active && (!approved || approvals.isError)) ||
                   (!active && row.installation.observedState !== 'installed_disabled')
                 }
                 onClick={() => void action(row, active ? 'disable' : 'enable')}
               >
-                {active ? interfaceCopy('停用插件') : interfaceCopy('启用插件')}
+                {interfaceCopy(
+                  connectionOnly ? (active ? '断开' : '连接') : active ? '停用插件' : '启用插件'
+                )}
               </Button>
               {(row.installation.observedState === 'failed' || transitioning) && (
-                <Button type="text" disabled={busy} onClick={() => void action(row, 'recover')}>
-                  {interfaceCopy('恢复安装')}
+                <Button
+                  type="text"
+                  disabled={busy || state.isError}
+                  onClick={() => void action(row, 'recover')}
+                >
+                  {interfaceCopy(connectionOnly ? '重试连接准备' : '恢复安装')}
                 </Button>
+              )}
+              {failed && (
+                <p>
+                  {interfaceCopy(
+                    connectionOnly
+                      ? '重试会清理未完成的操作，之后可重新连接。'
+                      : '恢复安装会清理未完成的操作，不会自动启用插件。'
+                  )}
+                </p>
               )}
               {packageId && packageId !== row.installation.packageId && (
                 <>
                   <Button
                     type="text"
-                    disabled={busy || active || transitioning}
+                    disabled={busy || state.isError || active || transitioning}
                     onClick={() => void action(row, 'upgrade')}
                   >
                     {interfaceCopy('切换到此版本')}
@@ -187,20 +253,20 @@ export function StandardPluginManagement({
               {!row.revision.components.some((c) => c.kind === 'session-command') && (
                 <Button
                   type="text"
-                  disabled={busy || active || transitioning}
+                  disabled={busy || state.isError || active || transitioning}
                   onClick={() =>
                     modal.confirm({
-                      title: interfaceCopy('移除安装'),
+                      title: interfaceCopy(connectionOnly ? '移除连接器' : '移除安装'),
                       content: interfaceCopy(
                         '此插件将不再可用于新任务。已有任务的执行绑定不会替换。'
                       ),
-                      okText: interfaceCopy('移除安装'),
+                      okText: interfaceCopy(connectionOnly ? '移除连接器' : '移除安装'),
                       cancelText: interfaceCopy('取消'),
                       onOk: () => action(row, 'revoke')
                     })
                   }
                 >
-                  {interfaceCopy('移除安装')}
+                  {interfaceCopy(connectionOnly ? '移除连接器' : '移除安装')}
                 </Button>
               )}
               {row.revision.components
@@ -234,6 +300,7 @@ export function StandardPluginManagement({
                       snapshot={row}
                       approval={approval}
                       changed={refresh}
+                      connectionOnly={connectionOnly}
                     />
                   );
                 })}
@@ -251,12 +318,14 @@ function McpApprovalForm({
   component,
   snapshot,
   approval,
-  changed
+  changed,
+  connectionOnly = false
 }: {
   component: Component;
   snapshot: Snapshot;
   approval?: Approval | undefined;
   changed(): Promise<void>;
+  connectionOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -353,7 +422,7 @@ function McpApprovalForm({
       className="mcp-connection-form"
       aria-label={interfaceCopy('MCP 连接 {{v0}}', { v0: component.name })}
     >
-      <h2>{component.name}</h2>
+      {!connectionOnly && <h2>{component.name}</h2>}
       <p>
         {approval?.status === 'approved'
           ? interfaceCopy('连接已授权')
@@ -377,30 +446,32 @@ function McpApprovalForm({
           {interfaceCopy('启用后将以当前系统账号运行该版本的插件程序；插件数据在升级后保留。')}
         </p>
       )}
-      <dl className="plugin-connection-facts">
-        <div>
-          <dt>{interfaceCopy('可配置的凭据方式')}</dt>
-          <dd>
-            {stdio
-              ? interfaceCopy('环境变量')
-              : interfaceCopy('Bearer Token、API Key、自定义请求头')}
-          </dd>
-        </div>
-        <div>
-          <dt>{interfaceCopy('使用的凭据方式')}</dt>
-          <dd>
-            {approval?.status !== 'approved'
-              ? interfaceCopy('尚未授权')
-              : approval.credentialMethod
-                ? methodLabels[approval.credentialMethod]
-                : interfaceCopy('旧授权未记录凭据方式')}
-          </dd>
-        </div>
-        <div>
-          <dt>{interfaceCopy('允许的工具')}</dt>
-          <dd>{approval?.tools.join('、') || interfaceCopy('尚未授权')}</dd>
-        </div>
-      </dl>
+      {!connectionOnly && (
+        <dl className="plugin-connection-facts">
+          <div>
+            <dt>{interfaceCopy('可配置的凭据方式')}</dt>
+            <dd>
+              {stdio
+                ? interfaceCopy('环境变量')
+                : interfaceCopy('Bearer Token、API Key、自定义请求头')}
+            </dd>
+          </div>
+          <div>
+            <dt>{interfaceCopy('使用的凭据方式')}</dt>
+            <dd>
+              {approval?.status !== 'approved'
+                ? interfaceCopy('尚未授权')
+                : approval.credentialMethod
+                  ? methodLabels[approval.credentialMethod]
+                  : interfaceCopy('旧授权未记录凭据方式')}
+            </dd>
+          </div>
+          <div>
+            <dt>{interfaceCopy('允许的工具')}</dt>
+            <dd>{approval?.tools.join('、') || interfaceCopy('尚未授权')}</dd>
+          </div>
+        </dl>
+      )}
       <section className="plugin-connection-editor" aria-label={interfaceCopy('配置连接授权')}>
         <h3>{interfaceCopy('连接授权')}</h3>
         <fieldset disabled={busy || active}>
@@ -502,16 +573,21 @@ function McpApprovalForm({
         </fieldset>
         {error && <p role="alert">{error}</p>}
         {active && (
-          <p>{interfaceCopy('修改连接授权前请先停用插件；已有任务的绑定不会自动更换。')}</p>
+          <p>
+            {interfaceCopy(
+              connectionOnly
+                ? '修改授权前请先断开连接；已有任务的绑定不会自动更换。'
+                : '修改连接授权前请先停用插件；已有任务的绑定不会自动更换。'
+            )}
+          </p>
         )}
         <div className="mcp-connection-actions">
-          <Button
-            type="text"
+          <PrimaryActionButton
             disabled={busy || active || !list(tools).length || (!stdio && !list(addresses).length)}
             onClick={() => void run('approve')}
           >
             {interfaceCopy('保存连接授权')}
-          </Button>
+          </PrimaryActionButton>
           <Button
             type="text"
             disabled={busy || approval?.status !== 'approved'}

@@ -1585,7 +1585,7 @@ public final class KeeTrustedAbiEngine {
       var resultText = "null"
       if let result = object["result"] {
         // fragmentsAllowed: a settlement result may be a scalar or null
-        // (account.current's null session) — those are VALID results, not
+        // (owner.current's null session) — those are VALID results, not
         // decode failures.
         guard
           let serialized = try? JSONSerialization.data(

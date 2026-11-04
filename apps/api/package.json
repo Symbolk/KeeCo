@@ -74,6 +74,10 @@
     "@keeco/evaluation": "0.1.0",
     "@keeco/bench-skillsbench": "0.1.0",
     "@keeco/connections": "0.1.0",
-    "@keeco/browser-use-playwright": "0.1.0"
+    "@keeco/browser-use-playwright": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/app-store": "0.1.0",
+    "@napi-rs/canvas": "1.0.9",
+    "image-size": "2.0.4"
   }
 }

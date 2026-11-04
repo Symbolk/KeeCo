@@ -1,3 +1,4 @@
+import { assertExternalSkillTransition } from './external-source.js';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { SkillError } from './types.js';
@@ -86,6 +87,7 @@ const toSkill = (row: SkillRow): SkillRecord => ({
   latestOperations: row.latest_operations,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  creation: (row.creation_evidence as SkillRecord['creation']) ?? null,
   updatedAt: row.updated_at
 });
 
@@ -93,6 +95,8 @@ const toRevision = (row: RevisionRow): SkillRevisionRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
   skillId: row.skill_id,
+  nativeBuild: (row.native_build as SkillRevisionRecord['nativeBuild']) ?? null,
+  externalSource: (row.external_source as SkillRevisionRecord['externalSource']) ?? null,
   revisionNumber: Number(row.revision_number),
   status: row.status,
   manifest: row.manifest,
@@ -115,12 +119,19 @@ const toRevocation = (row: RevocationRow): SkillRevocationRecord => ({
 
 export class PgSkillStore implements SkillStore {
   constructor(private readonly pool: Pool) {}
+  readOnly(): Pick<SkillStore, 'getSkill' | 'getRevision' | 'listRevisions'> {
+    return {
+      getSkill: this.getSkill.bind(this),
+      getRevision: this.getRevision.bind(this),
+      listRevisions: this.listRevisions.bind(this)
+    };
+  }
 
   async createSkill(record: SkillRecord): Promise<'created' | 'conflict'> {
     const result = await this.pool.query(
       `INSERT INTO skills (id, tenant_id, key, name, description, status, latest_operations,
-         created_by, created_at, updated_at, i18n)
-       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8,$9,$9,$10::jsonb)
+         created_by, created_at, updated_at, i18n, creation_evidence)
+       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8,$9,$9,$10::jsonb,$11::jsonb)
        ON CONFLICT (tenant_id, key) DO NOTHING
        RETURNING id`,
       [
@@ -133,7 +144,8 @@ export class PgSkillStore implements SkillStore {
         JSON.stringify(record.latestOperations),
         record.createdBy,
         record.createdAt,
-        JSON.stringify(record.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
+        JSON.stringify(record.i18n ?? { defaultLocale: 'zh-CN', translations: {} }),
+        JSON.stringify(record.creation ?? null)
       ]
     );
     return result.rowCount === 1 ? 'created' : 'conflict';
@@ -279,7 +291,8 @@ export class PgSkillStore implements SkillStore {
     skillId: string;
     now: Date;
     make: (
-      revisionNumber: number
+      revisionNumber: number,
+      predecessorRevisionId: string | null
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
     expectedLatestRevisionId?: string | null;
@@ -334,11 +347,16 @@ export class PgSkillStore implements SkillStore {
         if (latest.rows[0]) return { revision: toRevision(latest.rows[0]), action: 'skipped' };
       }
       const revisionNumber = skill.latestRevisionNumber + 1;
-      const partial = input.make(revisionNumber);
+      const partial = input.make(revisionNumber, skill.latestRevisionId);
+      const previous = await client.query<RevisionRow>(
+        'SELECT * FROM skill_revisions WHERE tenant_id=$1 AND skill_id=$2',
+        [input.tenantId, input.skillId]
+      );
+      assertExternalSkillTransition(previous.rows.map(toRevision), partial);
       const inserted = await client.query<RevisionRow>(
         `INSERT INTO skill_revisions (id, tenant_id, skill_id, revision_number, status, manifest,
-           manifest_digest, source_digest, reason_codes, revoked, created_by, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12)
+           manifest_digest, source_digest, reason_codes, revoked, created_by, created_at, native_build, external_source)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12,$13::jsonb,$14::jsonb)
          RETURNING *`,
         [
           partial.id,
@@ -352,7 +370,9 @@ export class PgSkillStore implements SkillStore {
           JSON.stringify(partial.reasonCodes),
           partial.revoked,
           partial.createdBy,
-          partial.createdAt
+          partial.createdAt,
+          JSON.stringify(partial.nativeBuild ?? null),
+          JSON.stringify(partial.externalSource ?? null)
         ]
       );
       const revision = toRevision(inserted.rows[0]!);

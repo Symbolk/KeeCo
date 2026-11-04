@@ -1,5 +1,8 @@
+import { SqliteModelCatalogSources } from './source-sqlite.js';
+import { applyProviderPatch, applyModelPatch, applyRoutePatch } from './record-patches.js';
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { decodePreferenceName, encodePreferenceName } from './preference-name.js';
-import { mergeAssetLocalization, migrateAssetRecord } from '@keeco/contracts';
+import { migrateAssetRecord } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
@@ -21,7 +24,7 @@ import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch
  * per catalog model.
  *
  * Personal preferences are ACCOUNT-scoped. Account identity belongs to A02,
- * so it arrives through `CatalogAccountResolver` (an account-claim port)
+ * so it arrives through `CatalogOwnerResolver` (an account-claim port)
  * instead of this store reading identity tables it does not own. Without a
  * resolver, personal preference reads/writes fail closed.
  */
@@ -45,8 +48,8 @@ export interface CatalogSqlDatabase {
 }
 
 /** A02 identity authority: which verified account a (tenant,user) acts as. */
-export interface CatalogAccountResolver {
-  resolveAccountId(tenantId: string, userId: string): Promise<string | null>;
+export interface CatalogOwnerResolver {
+  resolveOwnerId(tenantId: string, userId: string): Promise<string | null>;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : String(value ?? ''));
@@ -117,84 +120,31 @@ const routeFromRow = (row: Record<string, unknown> | undefined): RouteRecord | n
   return json ? routeOf(json) : null;
 };
 
-/** Applies PG's patch contract: null means "no change" for COALESCE fields. */
-const applyProviderPatch = (record: ProviderRecord, patch: ProviderPatch): ProviderRecord => ({
-  ...record,
-  ...(patch.name !== undefined && patch.name !== null ? { name: patch.name } : {}),
-  ...(patch.baseUrl !== undefined && patch.baseUrl !== null ? { baseUrl: patch.baseUrl } : {}),
-  ...(patch.credentialRef !== undefined && patch.credentialRef !== null
-    ? { credentialRef: patch.credentialRef }
-    : {}),
-  ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
-  ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
-  ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
-  ...(patch.status !== undefined && patch.status !== null ? { status: patch.status } : {})
-});
-
-const applyModelPatch = (record: ModelRecord, patch: ModelPatch): ModelRecord => ({
-  ...record,
-  ...(patch.providerId !== undefined && patch.providerId !== null
-    ? { providerId: patch.providerId }
-    : {}),
-  ...(patch.modelId !== undefined && patch.modelId !== null ? { modelId: patch.modelId } : {}),
-  ...(patch.legacyModelIds !== undefined ? { legacyModelIds: [...patch.legacyModelIds] } : {}),
-  ...(patch.upstreamModelId !== undefined && patch.upstreamModelId !== null
-    ? { upstreamModelId: patch.upstreamModelId }
-    : {}),
-  ...(patch.upstreamModelName !== undefined && patch.upstreamModelName !== null
-    ? { upstreamModelName: patch.upstreamModelName }
-    : {}),
-  ...(patch.baseModelName !== undefined && patch.baseModelName !== null
-    ? { baseModelName: patch.baseModelName }
-    : {}),
-  ...mergeAssetLocalization(record, patch),
-
-  ...(patch.modelVendor !== undefined && patch.modelVendor !== null
-    ? { modelVendor: patch.modelVendor }
-    : {}),
-  ...(patch.modelTypes !== undefined ? { modelTypes: [...patch.modelTypes] } : {}),
-  ...(patch.modelFeatures !== undefined ? { modelFeatures: [...patch.modelFeatures] } : {}),
-  ...(patch.protocolCapabilities !== undefined
-    ? { protocolCapabilities: patch.protocolCapabilities }
-    : {}),
-  ...(patch.webSearchEnabled !== undefined ? { webSearchEnabled: patch.webSearchEnabled } : {}),
-  // Capacity: omitted preserves, explicit null restores "unknown" (PG parity).
-  ...(patch.contextLength !== undefined ? { contextLength: patch.contextLength } : {}),
-  ...(patch.maxOutputTokens !== undefined ? { maxOutputTokens: patch.maxOutputTokens } : {}),
-  ...(patch.modelSource !== undefined && patch.modelSource !== null
-    ? { modelSource: patch.modelSource }
-    : {}),
-  ...(patch.pricing !== undefined ? { pricing: patch.pricing } : {}),
-  ...(patch.status !== undefined && patch.status !== null ? { status: patch.status } : {})
-});
-
-const applyRoutePatch = (record: RouteRecord, patch: RoutePatch): RouteRecord => ({
-  ...record,
-  ...(patch.providerId !== undefined && patch.providerId !== null
-    ? { providerId: patch.providerId }
-    : {}),
-  ...(patch.upstreamModelId !== undefined && patch.upstreamModelId !== null
-    ? { upstreamModelId: patch.upstreamModelId }
-    : {}),
-  ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-  ...(patch.weight !== undefined ? { weight: patch.weight } : {}),
-  ...(patch.complianceTags !== undefined ? { complianceTags: [...patch.complianceTags] } : {}),
-  ...(patch.protocolCapabilities !== undefined
-    ? { protocolCapabilities: patch.protocolCapabilities }
-    : {}),
-  ...(patch.protocol !== undefined && patch.protocol !== null ? { protocol: patch.protocol } : {}),
-  ...(patch.status !== undefined && patch.status !== null ? { status: patch.status } : {})
-});
-
 type EntryEntity = 'provider' | 'model' | 'route' | 'grant' | 'protocol_check';
 
 export class SqliteModelCatalogStore implements ModelCatalogStore {
+  private get sources() {
+    return new SqliteModelCatalogSources(this.database, this);
+  }
+  commitAuthoredDescriptorChange: SqliteModelCatalogSources['commitAuthoredDescriptorChange'] = (
+    author,
+    changes
+  ) => this.sources.commitAuthoredDescriptorChange(author, changes);
+  getSourceEvidence: SqliteModelCatalogSources['getSourceEvidence'] = (...args) =>
+    this.sources.getSourceEvidence(...args);
+  listRouteSourceEvidence: SqliteModelCatalogSources['listRouteSourceEvidence'] = (...args) =>
+    this.sources.listRouteSourceEvidence(...args);
+  saveDescriptor: SqliteModelCatalogSources['saveDescriptor'] = (...args) =>
+    this.sources.saveDescriptor(...args);
+  getDescriptor: SqliteModelCatalogSources['getDescriptor'] = (...args) =>
+    this.sources.getDescriptor(...args);
   constructor(
     private readonly database: CatalogSqlDatabase,
-    private readonly accounts?: CatalogAccountResolver
+    private readonly accounts?: CatalogOwnerResolver
   ) {}
 
   async initialize(): Promise<void> {
+    await this.sources.initialize();
     await this.database.migrate('model-catalog', 1, [
       {
         sql: `CREATE TABLE IF NOT EXISTS model_catalog_entries (
@@ -866,23 +816,34 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
       .map(checkOf);
   }
 
+  private async migratePreferenceOwner() {
+    await migrateLocalOwnerTables(this.database, 'model_preferences', [
+      {
+        table: 'model_catalog_account_preferences',
+        legacyColumn: 'account_id',
+        ownerColumn: 'owner_id'
+      }
+    ]);
+  }
+
   async savePreference(
     input: Omit<ModelPreferenceRecord, 'updatedAt'>
   ): Promise<ModelPreferenceRecord> {
-    const accountId = await this.accounts?.resolveAccountId(input.tenantId, input.userId);
-    if (!accountId)
+    await this.migratePreferenceOwner();
+    const ownerId = await this.accounts?.resolveOwnerId(input.tenantId, input.userId);
+    if (!ownerId)
       throw new CatalogError('modelhub_unauthorized', 403, 'Account identity is unavailable');
     const updatedAt = new Date();
     await this.database.query(
       `INSERT INTO model_catalog_account_preferences
-         (account_id,default_model_id,default_model_name,updated_at)
+         (owner_id,default_model_id,default_model_name,updated_at)
        VALUES(?,?,?,?)
-       ON CONFLICT(account_id) DO UPDATE SET
+       ON CONFLICT(owner_id) DO UPDATE SET
          default_model_id=excluded.default_model_id,
          default_model_name=excluded.default_model_name,
          updated_at=excluded.updated_at`,
       [
-        accountId,
+        ownerId,
         input.defaultModelId,
         encodePreferenceName(input.defaultModelName),
         updatedAt.getTime()
@@ -897,12 +858,13 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
     userId: string,
     _modelScope: ModelPreferenceRecord['modelScope']
   ): Promise<ModelPreferenceRecord | null> {
-    const accountId = await this.accounts?.resolveAccountId(tenantId, userId);
-    if (!accountId) return null;
+    await this.migratePreferenceOwner();
+    const ownerId = await this.accounts?.resolveOwnerId(tenantId, userId);
+    if (!ownerId) return null;
     const result = await this.database.query(
       `SELECT default_model_id,default_model_name,updated_at
-       FROM model_catalog_account_preferences WHERE account_id=?`,
-      [accountId]
+       FROM model_catalog_account_preferences WHERE owner_id=?`,
+      [ownerId]
     );
     const row = result.rows[0];
     if (!row) return null;

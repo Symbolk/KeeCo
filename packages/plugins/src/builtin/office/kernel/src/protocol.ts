@@ -101,7 +101,7 @@ export interface InsertSlideCommand {
   afterSlideId?: string | undefined;
   clientRef: string;
   title?: string;
-  theme?: import('./templates.js').DeckTheme;
+  theme?: import('./templates.js').DeckTheme | import('./theme-ids.js').OfficeThemeId;
   layout?: import('./templates.js').SlideLayout;
   bullets?: string[];
 }
@@ -136,6 +136,8 @@ export interface InsertImageCommand {
   /** Owner-authorized platform asset id; image bytes never travel in commands. */
   assetId: string;
   name?: string;
+  /** When the box is omitted, refuse a free placement if this slide has no picture placeholder. */
+  requirePlaceholder?: boolean;
   xEmu?: number;
   yEmu?: number;
   cxEmu?: number;
@@ -157,10 +159,10 @@ export interface InsertChartCommand {
   title?: string;
   categories: string[];
   series: OfficeChartSeries[];
-  xEmu: number;
-  yEmu: number;
-  cxEmu: number;
-  cyEmu: number;
+  xEmu?: number;
+  yEmu?: number;
+  cxEmu?: number;
+  cyEmu?: number;
 }
 
 export interface SetChartDataCommand {
@@ -228,10 +230,10 @@ export interface InsertTableCommand {
   clientRef: string;
   rows: number;
   columns: number;
-  xEmu: number;
-  yEmu: number;
-  cxEmu: number;
-  cyEmu: number;
+  xEmu?: number;
+  yEmu?: number;
+  cxEmu?: number;
+  cyEmu?: number;
 }
 
 export interface ApplyThemeCommand {
@@ -267,6 +269,28 @@ export interface SetMasterBackgroundCommand {
   type: 'setMasterBackground';
   /** "#rrggbb", "transparent", or "inherit" to restore the theme default. */
   color: string;
+}
+
+export interface SetBrandMarkCommand {
+  type: 'setBrandMark';
+  /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
+  assetId: string;
+}
+
+export interface SetSlideLayoutCommand {
+  type: 'setSlideLayout';
+  slideId: string;
+  layout: string;
+}
+
+export interface RearrangeThemeCommand {
+  type: 'rearrangeTheme';
+  theme: string;
+  variant?: string;
+}
+
+export interface ConvertLegacyCommand {
+  type: 'convertLegacy';
 }
 
 export interface InsertTextBoxCommand {
@@ -307,6 +331,10 @@ export type DocumentCommand =
   | SetThemeColorsCommand
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
+  | SetBrandMarkCommand
+  | SetSlideLayoutCommand
+  | RearrangeThemeCommand
+  | ConvertLegacyCommand
   | InsertTextBoxCommand
   | DeleteElementCommand;
 
@@ -322,7 +350,7 @@ export const COMMAND_REGISTRY: Record<
   replaceAllText: {
     edit: true,
     description:
-      'Replace 1–100 exact non-overlapping occurrences across editable slide text, optionally within slideId or elementId. Requires the observed source version/digest and expectedMatches; preserves unaffected runs and rejects unsafe matches atomically.'
+      'Replace exact non-overlapping occurrences across editable slide text, optionally within slideId or elementId. Requires the observed source version/digest and expectedMatches; preserves unaffected runs and rejects unsafe matches atomically.'
   },
   replaceTextRange: {
     edit: true,
@@ -337,7 +365,7 @@ export const COMMAND_REGISTRY: Record<
   insertSlide: {
     edit: true,
     description:
-      'Insert a themed slide after an optional slideId. Fields: clientRef (required), title, afterSlideId, theme, layout, bullets. Capacities: cover 3, hero 4, agenda 6, bullets 6, columns 6, comparison 6, steps 4, timeline 5, metrics 4, matrix 4, dashboard 6, section 1, quote 1, table 5, end 1. A longer bullets list is stored as consecutive slides of that layout, in order.'
+      'Insert a themed slide after an optional slideId. Fields: clientRef (required), title, afterSlideId, theme, layout, bullets. layout must name a layout in the current document. Content that does not fit is refused and must not be dropped. generatepage does not paginate.'
   },
   duplicateSlide: {
     edit: true,
@@ -352,12 +380,12 @@ export const COMMAND_REGISTRY: Record<
   insertImage: {
     edit: true,
     description:
-      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Never send image bytes in tool JSON.'
+      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout picture placeholder, including its mask and crop. Set requirePlaceholder when a missing picture placeholder must be refused instead of a free placement. Never send image bytes in tool JSON.'
   },
   insertChart: {
     edit: true,
     description:
-      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, categories (1-12), series (1-6), and EMU geometry.'
+      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, categories (1-12), series (1-6), and EMU geometry. Omit the box to fill the slide layout chart placeholder.'
   },
   setChartData: {
     edit: true,
@@ -379,7 +407,7 @@ export const COMMAND_REGISTRY: Record<
   insertTable: {
     edit: true,
     description:
-      'Insert a native editable table. Fields: slideId, clientRef, rows (1-20), columns (1-10), xEmu/yEmu/cxEmu/cyEmu. Fill cells afterwards with setTableCell.'
+      'Insert a native editable table. Fields: slideId, clientRef, rows and columns (positive integers; capacity depends on cell geometry and XML resources), xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout table placeholder. Fill cells afterwards with setTableCell.'
   },
   applyTheme: {
     edit: true,
@@ -400,6 +428,26 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set the slide master background: '#rrggbb', 'transparent', or 'inherit' to restore the theme default. Slides without their own background follow the master."
+  },
+  setBrandMark: {
+    edit: true,
+    description:
+      'Place a PNG/JPEG brand mark on every slide master, replacing a previous mark with the same name. Field: assetId.'
+  },
+  setSlideLayout: {
+    edit: true,
+    description:
+      'Move one slide onto another named layout of the current theme. Fields: slideId, layout. Placeholder text stays; geometry follows the new layout. A filled picture, chart or table placeholder moves onto the new layout box, mask and crop. Shapes the new layout cannot host stay on the slide; their names are returned in allocatedIds.unmatched.'
+  },
+  rearrangeTheme: {
+    edit: true,
+    description:
+      'Replace the deck master, layouts and theme with one Office theme (briefing, launch, defense, civic, studio, plain). Fields: theme, optional variant from that theme. Placeholder text stays and inherits the new layout. Filled picture, chart and table placeholders move onto the new layout box, mask and crop. Free shapes stay on the slide; their names are returned in allocatedIds.unmatched. A brand mark on the previous master is not copied; apply the brand again after this command.'
+  },
+  convertLegacy: {
+    edit: true,
+    description:
+      'Map absolute Title and Body N shapes onto layout placeholders so a later rearrangeTheme can restack them. No fields. Text stays. Other shapes stay on the slide; mapped and kept names are returned in allocatedIds. Preview with render before transact.'
   },
   insertTextBox: {
     edit: true,

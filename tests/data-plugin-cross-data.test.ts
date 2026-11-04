@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,15 +33,15 @@ let db: SqliteDatabase,
   server: Server,
   data: UnifiedDataStore,
   documents: SqliteDocumentStore;
-const accountId = newEntityId(),
+const subjectId = newEntityId(),
   actor = {
     tenantId: newEntityId(),
-    userId: accountId,
+    userId: subjectId,
     admin: false,
     managementScope: 'own' as const
   };
 const inv: DataInvocation = {
-  accountId,
+  subjectId,
   installationId: newEntityId(),
   operationId: newEntityId(),
   releaseDigest: 'sha256:' + 'a'.repeat(64),
@@ -84,6 +85,7 @@ async function ingest(amounts?: string) {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-cross-data-'));
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  await ensureTestLocalOwner(db);
   authorized = true;
   missingUsage = false;
   overridePlan = null;
@@ -169,7 +171,7 @@ beforeEach(async () => {
     });
   const validate = async (context: DataInvocation) => {
     context.signal.throwIfAborted();
-    if (!authorized || context.accountId !== accountId)
+    if (!authorized || context.subjectId !== subjectId)
       throw new Error('data_authorization_denied');
   };
   const budget = await SqliteDataModelBudget.open(db);

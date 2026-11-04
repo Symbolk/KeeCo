@@ -26,14 +26,9 @@
  * real async-context facility (see `platform-facilities.ts`).
  */
 export { SqliteRunStore } from './store/sqlite.js';
-export {
-  RUN_STORE_SCHEMA_VERSION,
-  runStoreMigrateStatements
-} from './store/sqlite-schema.js';
+export { RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements } from './store/sqlite-schema.js';
 export type { SqliteSessionLedgerQueries } from './store/sqlite-session-ledger.js';
-export {
-  PgMirroringSessionLedgerQueries
-} from './store/sqlite-session-ledger.js';
+export { PgMirroringSessionLedgerQueries } from './store/sqlite-session-ledger.js';
 export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
 export {
   setDefaultAgentRuntimeHash,
@@ -88,3 +83,21 @@ export * from './context-budget.js';
 export * from './model-call-budget.js';
 export { validNativeReferenceRevision } from './native-reference-revision.js';
 export { directExternalCapability } from './execution/direct-external.js';
+
+export type { BindRunConnectionInput, RunConnectionSelection } from './run-connection-binding.js';
+
+export type { NativeToolDispatchSnapshot } from './native-tool-dispatch.js';
+
+export type {
+  RecordConnectionRequestInput,
+  RunConnectionRequestRecord,
+  RespondConnectionRequestInput,
+  ConnectionRequestResponse
+} from './connection-request.js';
+
+export type {
+  PreparedConnectionRequestObservation,
+  NativeConnectionChoice
+} from './connection-request.js';
+
+export { nativeToolPreparationQuery } from './connection-request.js';

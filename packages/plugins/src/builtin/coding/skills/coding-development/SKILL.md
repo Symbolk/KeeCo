@@ -3,11 +3,13 @@ name: coding-development
 description: 按文件版本实现和修复代码，使用真实测试及执行回执验证结果。
 metadata:
   version: 1.0.6
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码开发与验证","description":"按文件版本实现和修复代码，使用真实测试及执行回执验证结果。","tags.0":"开发"},"en":{"name":"Code
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码开发与验证","description":"按文件版本实现和修复代码，使用真实测试及执行回执验证结果。","tags.0":"开发"},"en":{"name":"Code
     development and verification","description":"Implement and repair versioned
     project files, then verify with real tests and execution
     receipts.","tags.0":"Development"}}}'
 ---
+
 # 代码开发与验证
 
 以用户要求的最终行为为准，在现有项目和会话中完成实现、验证与修正。发现当前可用的 project.files.*、project.process.run 和项目查询工具；不存在的工具不能凭技能文案调用。技能不提供额外授权，不绕过 Ask/Plan、审批、资源范围或执行环境限制。

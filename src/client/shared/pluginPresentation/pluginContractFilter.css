@@ -1,0 +1,19 @@
+.plugin-contract-tag,
+.plugin-contract-filter,
+.plugin-contract-filter__options {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.plugin-contract-tag {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.plugin-contract-filter__options {
+  overflow-x: auto;
+}
+.plugin-contract-tag > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

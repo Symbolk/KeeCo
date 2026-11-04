@@ -5,7 +5,9 @@ import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-pla
 export { hydrateSessionItems } from '@keeco/execution-plane';
 
 type MessageRun = NonNullable<Awaited<ReturnType<HydrationSources['runs']['getRun']>>>;
-type NativeMessageCall = Awaited<ReturnType<HydrationSources['ledger']['loadCorrelations']>>[number];
+type NativeMessageCall = Awaited<
+  ReturnType<HydrationSources['ledger']['loadCorrelations']>
+>[number];
 type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls']>>[number];
 
 /** Read this page's receipts and the sealed agent's public name, never model
@@ -36,6 +38,7 @@ export async function hydratePgSessionItems(
   const [runs, native, legacy] = await Promise.all([
     pool.query<MessageRun & { sessionId: string | null }>(
       `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.output, r.status, r.failure,
+       jsonb_build_object('graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb) AS binding,
        CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
          'agentId', r.binding#>>'{agent,agentId}',
          'name', COALESCE(NULLIF(a.canonical_spec#>>'{metadata,name}', ''), '智能体')

@@ -5,8 +5,14 @@
   background: transparent;
 }
 
-.pro-page-container--embedded.admin-page-container { padding: 20px 24px; }
-@media (max-width: 767px) { .pro-page-container--embedded.admin-page-container { padding: 16px; } }
+.pro-page-container--embedded.admin-page-container {
+  padding: var(--keeco-space-5) var(--keeco-space-6);
+}
+@media (max-width: 767px) {
+  .pro-page-container--embedded.admin-page-container {
+    padding: var(--keeco-space-4);
+  }
+}
 .pro-page-container--workspace.ant-pro-page-container {
   display: flex;
   flex-direction: column;
@@ -15,7 +21,13 @@
   min-height: 0;
   overflow: hidden;
 }
-.pro-page-container--workspace :is(.ant-pro-grid-content, .ant-pro-grid-content-children, .ant-pro-page-container-children-container, .ant-pro-page-container-children-content) {
+.pro-page-container--workspace
+  :is(
+    .ant-pro-grid-content,
+    .ant-pro-grid-content-children,
+    .ant-pro-page-container-children-container,
+    .ant-pro-page-container-children-content
+  ) {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -47,7 +59,7 @@
 
 .pro-page-container .ant-page-header {
   padding-inline: 0;
-  padding-block: 0 12px;
+  padding-block: 0 var(--keeco-space-3);
   background: transparent;
 }
 
@@ -56,9 +68,9 @@
 }
 
 .pro-page-container
-  .ant-page-header:not(:has(.ant-page-header-heading-extra *)):not(:has(.ant-tabs)):not(
-    :has(.ant-page-header-footer *)
-  ),
+  .ant-page-header:not(:has(.ant-page-header-heading-title)):not(
+    :has(.ant-page-header-heading-extra *)
+  ):not(:has(.ant-tabs)):not(:has(.ant-page-header-footer *)),
 .pro-page-container .ant-page-header-heading:empty,
 .pro-page-container .ant-page-header-heading-left:empty {
   display: none;
@@ -67,7 +79,7 @@
 .pro-page-container .ant-page-header-heading {
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   min-width: 0;
   max-width: 100%;
 }
@@ -108,4 +120,10 @@
   )
   :is(.ant-card-body, .ant-pro-card-body) {
   padding: 0;
+}
+
+.pro-page-container .ant-page-header-heading-title {
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
 }

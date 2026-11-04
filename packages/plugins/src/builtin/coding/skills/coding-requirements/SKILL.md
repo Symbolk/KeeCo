@@ -3,11 +3,13 @@ name: coding-requirements
 description: 从项目文件和用户目标整理需求、边界、实施步骤与验收条件。
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"编程需求分析","description":"从项目文件和用户目标整理需求、边界、实施步骤与验收条件。","tags.0":"开发"},"en":{"name":"Coding
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"编程需求分析","description":"从项目文件和用户目标整理需求、边界、实施步骤与验收条件。","tags.0":"开发"},"en":{"name":"Coding
     requirements","description":"Clarify goals, scope, implementation steps and
     acceptance criteria from project files and user
     requirements.","tags.0":"Development"}}}'
 ---
+
 # 编程需求分析
 
 在实现前弄清用户希望改变的实际行为，保留用户已给出的范围、纠正、限制和成功标准。小修复直接分析并推进；只有会改变结果或授权的缺项才提问，不用固定问卷阻塞工作。

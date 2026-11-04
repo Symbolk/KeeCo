@@ -59,6 +59,7 @@ export {
   type AgentRunStartInput,
   type BridgedAgentRun,
   type BridgeApprovals,
+  type BridgeToolPreparation,
   type DeliverStatus,
   type HoldState,
   type QueuedRunClaimErrorDetail,
@@ -171,7 +172,17 @@ export {
 } from './workflow-session.js';
 export * from './current-context.js';
 export type { GovernedHistoryProjection } from './models.js';
-export { sessionPluginAdapters, sessionPluginComposition, GraphSessionCompositions, type GraphSessionCompositionPort } from './session-plugins.js';
+export {
+  sessionPluginAdapters,
+  sessionPluginComposition,
+  GraphSessionCompositions,
+  type GraphSessionCompositionPort
+} from './session-plugins.js';
 export { createSqliteLedgerNativeRunResolver } from './native-tool-bridge.js';
 
-export { GraphWaitInteractions, type GraphWaitPersistence, type GraphWaitFacts, type GraphWaitState } from './graph-waits.js';
+export {
+  GraphWaitInteractions,
+  type GraphWaitPersistence,
+  type GraphWaitFacts,
+  type GraphWaitState
+} from './graph-waits.js';

@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import type { SessionPrincipal } from '../../apps/api/src/session-auth.js';
-import type { InteractionAccountDirectory } from '../../apps/api/src/interaction-compose.js';
+import type { InteractionIdentityDirectory } from '../../apps/api/src/interaction-compose.js';
 import { createTaskFlowStore } from '../../apps/api/src/interaction-task-flows.js';
 import { registerInteractionTaskFlowRoutes } from '../../apps/api/src/interaction-task-flow-routes.js';
 
@@ -35,7 +35,7 @@ const profile = {
 };
 
 interface DirectoryFixture {
-  directory: InteractionAccountDirectory;
+  directory: InteractionIdentityDirectory;
   /** session ids this directory resolves to each account; default null. */
   sessions: Map<string, string | null>;
   resolvable: boolean;
@@ -48,13 +48,14 @@ const makeDirectory = (fixture: Partial<DirectoryFixture> = {}): DirectoryFixtur
     ...fixture
   } as DirectoryFixture;
   state.directory = {
-    async accountOfAuthentication(auth) {
+    kind: 'account',
+    async subjectOfAuthentication(auth) {
       return auth.kind === 'account-session' ? (state.sessions.get(auth.sessionId) ?? null) : null;
     },
-    async accountOfUser() {
+    async subjectOfUser() {
       return null;
     },
-    async ownerContextOfAccount(accountId) {
+    async ownerContextOfSubject(accountId) {
       return state.resolvable && accountId === ACCOUNT
         ? { userId: ACCOUNT_USER, tenantId: TENANT }
         : null;

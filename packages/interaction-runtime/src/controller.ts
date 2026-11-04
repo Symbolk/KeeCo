@@ -47,7 +47,7 @@ export interface SubmitInput {
 
 /** Authority facts the execution plane supplies per dispatch (§8 envelope). */
 export interface DispatchContext {
-  accountId: string;
+  subjectId: string;
   policyRevision: string;
   grantRef: string;
 }
@@ -212,7 +212,7 @@ export class OperationController {
     return {
       invocationId: claim.operation.invocationId,
       operationId: claim.operation.id,
-      accountId: context.accountId,
+      subjectId: context.subjectId,
       runId: claim.operation.runId,
       binding: {
         resourceId: claim.resource.id,

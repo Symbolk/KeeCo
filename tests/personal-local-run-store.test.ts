@@ -537,7 +537,7 @@ describe('personal-local run store (SQLite owner)', () => {
       'SELECT version FROM keeco_schema_versions WHERE domain = ?',
       ['agent-runtime']
     );
-    expect(Number((versions.rows[0] as { version: number }).version)).toBe(1);
+    expect(Number((versions.rows[0] as { version: number }).version)).toBe(4);
   });
 });
 

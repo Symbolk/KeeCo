@@ -1,12 +1,10 @@
 import { SaveButton } from '@keeco/components/basic/Controls';
-import { App, Form, Input, InputNumber, Switch, Typography } from '@keeco/components/basic';
+import { App, Form, Input, InputNumber, Switch } from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { useGatewaySecurityPolicy, useUpdateGatewaySecurityPolicy } from '@keeco/shared/hooks';
 import { QueryState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
-
-const { Text, Paragraph } = Typography;
 
 interface SecurityPolicyForm {
   systemPrompt: string;
@@ -110,11 +108,6 @@ export default function GatewaySecurityPolicyPage() {
                 <Switch />
               </Form.Item>
             </Form>
-            <Paragraph type="secondary">
-              <Text type="secondary">
-                自定义 DLP/WAF 规则当前通过 API 配置；本页聚焦常用开关与系统提示。
-              </Text>
-            </Paragraph>
           </>
         )}
       </QueryState>

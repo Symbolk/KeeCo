@@ -11,12 +11,7 @@
         "rejection": "INACTIVE_EFFECT",
         "remainingEffects": 0
       },
-      "updateHooks": [
-        1,
-        2,
-        3,
-        4
-      ],
+      "updateHooks": [1, 2, 3, 4],
       "retainedEmptyEventKeys": 100,
       "doubleNext": {
         "calls": 2,
@@ -25,9 +20,7 @@
       "earlierNestedCleanupRanAfterLaterThrow": false,
       "disposalWhileCleanupPending": "still-pending-after-60ms",
       "updateDuringLoading": {
-        "applied": [
-          1
-        ],
+        "applied": [1],
         "finalConfig": {
           "value": 1
         }

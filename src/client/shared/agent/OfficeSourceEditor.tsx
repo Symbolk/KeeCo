@@ -369,7 +369,7 @@ export function OfficeSourceEditor({
         title={session.dirty ? interfaceCopy('保存 · Ctrl/⌘ S') : interfaceCopy('已保存')}
         onClick={() => void session.save()}
         disabled={locked || stale || !session.dirty}
-        type="primary"
+        color="primary"
       >
         <Save size={14} aria-hidden />
       </TextButton>

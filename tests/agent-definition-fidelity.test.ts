@@ -388,9 +388,10 @@ describePg('definition persistence (PostgreSQL)', () => {
         payload: { expectedVersion: 1, document }
       });
       expect(layout.statusCode, layout.body).toBe(200);
-      expect((await app.inject({ url: draft, headers: { cookie: other.cookie } })).statusCode).toBe(
-        404
-      );
+      const foreignDraft = await app.inject({ url: draft, headers: { cookie: other.cookie } });
+      expect(foreignDraft.statusCode, foreignDraft.body).toBe(403);
+      expect(foreignDraft.json().error.code).toBe('resource_denied');
+      expect(foreignDraft.json()).not.toHaveProperty('spec');
       saved.push({ draft, editor: `${editorBase}${query}`, spec: next });
     }
     await app.close();

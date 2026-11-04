@@ -6,7 +6,8 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
-if (process.argv.length !== 4) throw new Error('Usage: node application-check.mjs DSH_CHECKOUT OUTPUT_JSON');
+if (process.argv.length !== 4)
+  throw new Error('Usage: node application-check.mjs DSH_CHECKOUT OUTPUT_JSON');
 const source = resolve(process.argv[2]);
 const output = resolve(process.argv[3]);
 const scratch = await mkdtemp(join(tmpdir(), 'keeco-cordis-application-review-'));
@@ -18,14 +19,22 @@ try {
         "export { SqliteStorageBackend } from './packages/storage/storage-sqlite/src/index.ts'",
         "export { DomainImpl } from './packages/storage/storage-domain/src/domain.ts'",
         "export { openSingleUnit } from './packages/storage/storage-json/src/single-unit.ts'",
-        "export { CompressionLimiter } from './packages/attachment/attachment-local/src/compression-limiter.ts'",
+        "export { CompressionLimiter } from './packages/attachment/attachment-local/src/compression-limiter.ts'"
       ].join('\n'),
-      resolveDir: source, sourcefile: 'application-review.ts', loader: 'ts',
+      resolveDir: source,
+      sourcefile: 'application-review.ts',
+      loader: 'ts'
     },
     tsconfig: join(source, 'tsconfig.base.json'),
-    outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent',
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    logLevel: 'silent'
   });
-  const { SqliteStorageBackend, DomainImpl, openSingleUnit, CompressionLimiter } = await import(pathToFileURL(outfile));
+  const { SqliteStorageBackend, DomainImpl, openSingleUnit, CompressionLimiter } = await import(
+    pathToFileURL(outfile)
+  );
   const results = { node: process.version };
   const descriptor = { name: 'review', version: 1, tables: ['records'], hasGlobal: false };
   {
@@ -40,10 +49,15 @@ try {
           aSees: Object.keys((await a.loadAll()).tables.records),
           bSees: Object.keys((await b.loadAll()).tables.records),
           diskContains: Object.keys((await reader.loadAll()).tables.records),
-          diskBytes: Buffer.byteLength(await readFile(join(scratch, 'review.json'))),
+          diskBytes: Buffer.byteLength(await readFile(join(scratch, 'review.json')))
         };
-      } finally { await reader.close(); }
-    } finally { await a.close(); await b.close(); }
+      } finally {
+        await reader.close();
+      }
+    } finally {
+      await a.close();
+      await b.close();
+    }
   }
   {
     const path = join(scratch, 'isolated.sqlite');
@@ -55,35 +69,59 @@ try {
       const ub = await b.kv.open(descriptor);
       const context = { emit() {}, logger: { warn() {} } };
       const spec = { name: 'review', tables: { records: {} } };
-      const domain = async unit => {
+      const domain = async (unit) => {
         const loaded = await unit.loadAll();
-        const maps = new Map(Object.entries(loaded.tables).map(([name, records]) => [name, new Map(Object.entries(records))]));
+        const maps = new Map(
+          Object.entries(loaded.tables).map(([name, records]) => [
+            name,
+            new Map(Object.entries(records))
+          ])
+        );
         return new DomainImpl(context, spec, unit, maps, loaded.global, () => {});
       };
       const da = await domain(ua);
       const db = await domain(ub);
-      await da.table('records').update('counter', old => ({ value: old.value + 1 }));
+      await da.table('records').update('counter', (old) => ({ value: old.value + 1 }));
       const bReadAfterA = db.table('records').get('counter').value;
-      await db.table('records').update('counter', old => ({ value: old.value + 1 }));
-      results.sqliteIndependentDomains = { bReadAfterA, persistedAfterTwoIncrements: (await ua.loadAll()).tables.records.counter.value };
+      await db.table('records').update('counter', (old) => ({ value: old.value + 1 }));
+      results.sqliteIndependentDomains = {
+        bReadAfterA,
+        persistedAfterTwoIncrements: (await ua.loadAll()).tables.records.counter.value
+      };
       const blocker = new DatabaseSync(path);
       try {
         blocker.exec('BEGIN IMMEDIATE');
         const start = performance.now();
-        try { await ub.putRecord('records', 'locked', { value: 1 }); }
-        catch (error) { results.sqliteWriterContention = { message: error.message, code: error.code, elapsedMs: Math.round(performance.now() - start) }; }
+        try {
+          await ub.putRecord('records', 'locked', { value: 1 });
+        } catch (error) {
+          results.sqliteWriterContention = {
+            message: error.message,
+            code: error.code,
+            elapsedMs: Math.round(performance.now() - start)
+          };
+        }
         blocker.exec('ROLLBACK');
-      } finally { blocker.close(); }
+      } finally {
+        blocker.close();
+      }
       await da.close();
       await db.close();
-    } finally { await a.close(); await b.close(); }
+    } finally {
+      await a.close();
+      await b.close();
+    }
   }
   {
     const limiter = new CompressionLimiter(2);
     const gate = Promise.withResolvers();
     const tasks = Array.from({ length: 1000 }, () => limiter.run(() => gate.promise));
     await Promise.resolve();
-    results.compressionQueue = { submitted: 1000, active: limiter.active, queued: limiter.waiting.length };
+    results.compressionQueue = {
+      submitted: 1000,
+      active: limiter.active,
+      queued: limiter.waiting.length
+    };
     gate.resolve();
     await Promise.all(tasks);
     results.compressionQueue.remainingAfterDrain = limiter.waiting.length;

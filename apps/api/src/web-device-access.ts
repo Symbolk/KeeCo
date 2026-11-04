@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { accountConnectionCard } from '@keeco/contracts';
 import { z } from 'zod';
 import { isEntityId } from '@keeco/ids';
 import type { AccountIdentityStorePort, DeviceTrustPort, PgDeviceAccess } from '@keeco/identity';
@@ -77,6 +78,9 @@ export function registerWebDeviceAccess(
     const authorizationCode = `keeco-connect:${Buffer.from(JSON.stringify({ version: 1, origin, code: invitation.code })).toString('base64url')}`;
     return {
       authorizationCode,
+      ...(origin.startsWith('https://')
+        ? { qrCode: accountConnectionCard(origin, invitation.code) }
+        : {}),
       invitationId: invitation.invitationId,
       expiresAt: invitation.expiresAt,
       accountId: principal.authentication.accountId,

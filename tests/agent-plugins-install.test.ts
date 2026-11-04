@@ -394,9 +394,10 @@ describe('standard plugin durable installation boundary', () => {
     await expect(h.service.upgrade(actor, row.id, 1, next.packageId)).rejects.toMatchObject({
       code: 'cas_conflict'
     });
-    await expect(h.service.upgrade(actor, row.id, 2, next.packageId)).rejects.toThrow(
-      'close failed'
-    );
+    await expect(h.service.upgrade(actor, row.id, 2, next.packageId)).rejects.toMatchObject({
+      code: 'release_failed',
+      message: 'Plugin component operation failed'
+    });
     const pending = await h.service.inspect(actor, row.id);
     expect(pending.installation).toMatchObject({
       packageId: revision.packageId,
@@ -435,7 +436,10 @@ describe('standard plugin durable installation boundary', () => {
       const h = setup(undefined, owner);
       const { row } = await installed(h);
       await h.service.enable(actor, row.id, 1);
-      await expect(h.service.revoke(actor, row.id, 2, 'done')).rejects.toThrow('close failed');
+      await expect(h.service.revoke(actor, row.id, 2, 'done')).rejects.toMatchObject({
+        code: 'release_failed',
+        message: 'Plugin component operation failed'
+      });
       expect(closed).toBe(false);
       await handle.write('still open');
       failClose = false;

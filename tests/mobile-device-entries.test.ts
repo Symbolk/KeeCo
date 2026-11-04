@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import {
 } from '../packages/contracts/src/mobile-device.js';
 import { openTrustedDevice } from '../apps/mobile/host/trusted-device-entries.js';
 import { openTrustedAttachments } from '../apps/mobile/host/trusted-attachment-entries.js';
-import type { TrustedAccountView } from '../apps/mobile/host/trusted-entries.js';
+import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 import type { TrustedDeviceFacility } from '../apps/mobile/src/trusted-device.js';
 import { nativeBytes } from './helpers/mobile-artifact-native.js';
 
@@ -61,20 +62,16 @@ it('rejects arbitrary URLs, telephony control codes and unbounded device request
 it('isolates jobs by account, imports into the real artifact owner once, and exports only authorized bytes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-mobile-device-'));
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite3'));
-  const account: TrustedAccountView = {
-    accountId: newEntityId(),
-    displayName: 'default',
-    email: '',
-    ownerUser: {
-      tenantId: newEntityId(),
-      userId: newEntityId(),
-      status: 'active',
-      email: '',
-      displayName: 'default',
-      roles: []
-    }
+  const owner = await ensureTestLocalOwner(db);
+  const account: TrustedLocalOwnerView = {
+    kind: 'local-owner',
+    accountLinks: [],
+    ownerId: owner.ownerId,
+    deviceId: owner.deviceId,
+    deviceName: owner.deviceName,
+    scope: { tenantId: owner.tenantId, userId: owner.userId, status: 'active' }
   };
-  let current: TrustedAccountView | null = account;
+  let current: TrustedLocalOwnerView | null = account;
   let now = Date.now();
   // Protocol-only facility double. No model is involved and this is not native UI acceptance.
   const media = Buffer.alloc(90000, 42);
@@ -141,7 +138,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     });
     expect(calls).toHaveLength(0);
     let { id } = await call('device.start', { action: 'media.pick', input: {} });
-    current = { ...account, accountId: newEntityId() };
+    current = { ...account, ownerId: newEntityId() };
     expect(await call('device.poll', { id })).toMatchObject({ ok: false });
     expect(calls.filter((call) => call.operation === 'poll')).toHaveLength(0);
     current = account;
@@ -150,7 +147,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     expect(result.status).toBe('completed');
     expect(await call('device.poll', { id })).toEqual(result);
     expect(calls.filter((call) => call.operation === 'poll')).toHaveLength(1);
-    const actor = { tenantId: account.ownerUser!.tenantId, userId: account.ownerUser!.userId };
+    const actor = { tenantId: account.scope!.tenantId, userId: account.scope!.userId };
     expect((await artifacts.attachments.read(actor, String(result.attachmentId))).content).toEqual(
       new Uint8Array(media)
     );

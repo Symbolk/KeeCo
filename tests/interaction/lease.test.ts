@@ -32,7 +32,7 @@ describe('WP03 leases and surface exclusivity', () => {
   ) {
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: nodeId,
+      ownerSubjectId: nodeId,
       spec: makeSpec({ nodeId }),
       exclusivityKey
     });
@@ -159,7 +159,7 @@ describe('WP03 leases and surface exclusivity', () => {
     if ('refused' in agentLease) throw new Error(agentLease.refused);
     const takeover = await leases.takeover({
       resourceId: resource.id,
-      accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
       ttlMs: 60_000
     });
     expect(takeover.status).toBe('granted');
@@ -167,13 +167,13 @@ describe('WP03 leases and surface exclusivity', () => {
     expect(takeover.lease.mode).toBe('human');
     expect(takeover.lease.holder).toEqual({
       kind: 'controller',
-      accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81'
+      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81'
     });
     expect(takeover.revokedLeaseId).toBe(agentLease.id);
     // A second takeover while a human holds control is refused.
     const again = await leases.takeover({
       resourceId: resource.id,
-      accountId: '0192f6a1-2b3c-7d4e-8eae-b5c6d7e8f9ab',
+      subjectId: '0192f6a1-2b3c-7d4e-8eae-b5c6d7e8f9ab',
       ttlMs: 60_000
     });
     expect(again.status).toBe('refused');

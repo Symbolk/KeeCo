@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "name": "default-builtin",
+      "selected": "true",
+      "rows": 11,
+      "tabs": [
+        "浏览应用",
+        "已安装",
+        "全部",
+        "内置应用",
+        "系统应用",
+        "外部应用",
+        "智能体",
+        "技能",
+        "工作流",
+        "模型",
+        "插件"
+      ]
+    },
+    {
+      "name": "os-empty",
+      "url": "http://127.0.0.1:49642/market?category=os-app",
+      "rows": 0,
+      "initializeButtons": 0
+    },
+    {
+      "name": "mobile",
+      "scrollWidth": 390,
+      "viewport": 390
+    },
+    {
+      "name": "legacy-query",
+      "selected": "true",
+      "rows": 11
+    },
+    {
+      "name": "legacy-path",
+      "selected": "true"
+    },
+    {
+      "name": "builtin-detail",
+      "text": "类别\n内置应用\n发布者\nKeeCo\n版本\n2026.10.31.1\n支持平台\n桌面、Web"
+    },
+    {
+      "name": "feishu-preserved",
+      "capabilities": 5
+    },
+    {
+      "name": "api-compatibility",
+      "legacyStatus": 200,
+      "builtinStatus": 200,
+      "sameLegacyRecords": true,
+      "osStatus": 200,
+      "osBody": [],
+      "conflictStatus": 400
+    }
+  ],
+  "errors": []
+}

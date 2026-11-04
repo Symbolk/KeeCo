@@ -18,6 +18,28 @@ const scope: ReviewScope = {
   startCharacter: 2,
   endCharacter: 4
 };
+
+it('authorizes every command beyond 100 and still rejects an out-of-scope tail', () => {
+  const slideScope: ReviewScope = {
+    documentId: 'deck',
+    version: 1,
+    digest: 'a'.repeat(64),
+    format: 'pptx',
+    slideId: 'slide'
+  };
+  const commands = Array.from({ length: 101 }, () => ({
+    type: 'setNotes',
+    slideId: 'slide',
+    text: '备注'
+  }));
+  expect(scopesAuthorize([slideScope], 'deck', 'transact', commands)).toBe(true);
+  expect(
+    scopesAuthorize([slideScope], 'deck', 'transact', [
+      ...commands,
+      { type: 'setNotes', slideId: 'outside', text: '不得保存' }
+    ])
+  ).toBe(false);
+});
 const metadata = {
   protocolVersion: 1,
   secret: 'deck notes',

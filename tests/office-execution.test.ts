@@ -93,7 +93,7 @@ describe('Office through the sealed plugin execution target', () => {
     const { target, command } = world();
     const description = target.describeCapability('plugin.keeco-office')!.description;
     expect(description).toContain('do not repeat them in prose or report tables');
-    expect(description).toContain('Use layout "bullets"');
+    expect(description).toContain('Never drop content');
     const created = await target.execute(command('create', { title: '真实文字', format: 'pptx' }));
     expect(created.outcome).toBe('succeeded');
     const file = created.output!;
@@ -176,9 +176,11 @@ describe('Office through the sealed plugin execution target', () => {
       '第二项：文件内容已实际保存。'
     ]);
     expect(
-      (await store.readDocument({ tenantId: 'personal', userId: 'alice' }, documentId, 2)).content
-        .subarray(0, 2)
-        .toString()
+      Buffer.from(
+        (
+          await store.readDocument({ tenantId: 'personal', userId: 'alice' }, documentId, 2)
+        ).content.subarray(0, 2)
+      ).toString()
     ).toBe('PK');
   });
 
@@ -212,7 +214,7 @@ describe('Office through the sealed plugin execution target', () => {
       documentId,
       1
     );
-    expect(revision.content.subarray(0, 2).toString()).toBe('PK');
+    expect(Buffer.from(revision.content.subarray(0, 2)).toString()).toBe('PK');
   });
 
   it('replays a committed mutation across different attempts of one logical call and rejects changed input', async () => {

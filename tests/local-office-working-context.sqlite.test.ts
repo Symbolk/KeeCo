@@ -1,0 +1,448 @@
+// Real isolated SQLite ledgers and Session membership; no model execution.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  SqliteRunStore,
+  PgMirroringSessionLedgerQueries,
+  buildExecutionBinding
+} from '@keeco/agent-runtime';
+import { SqliteSessionStore } from '@keeco/session';
+import { SqliteDocumentStore, documentDigest, type DocumentConsumerGuard } from '@keeco/document';
+import {
+  createLocalOfficeWorkingResourceContributor,
+  localOfficeWorkingResourceSource
+} from '../apps/api/src/local-office-working-context.js';
+import { evidenceFixture } from './fixtures/session-evidence.js';
+
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const close of cleanups.splice(0).reverse()) await close();
+});
+
+async function world(kind: 'legacy' | 'harness') {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-office-working-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  cleanups.push(() => db.close());
+  const runs = await SqliteRunStore.open(db, { sessions: new PgMirroringSessionLedgerQueries(db) });
+  const sessions = new SqliteSessionStore(db, {
+    async bindSessionRun() {
+      throw new Error('This ledger projection fixture does not bind new runs');
+    }
+  });
+  await sessions.initialize();
+  const principal = {
+    tenantId: newEntityId(),
+    workspaceId: 'personal',
+    subject: { kind: 'user' as const, id: newEntityId() },
+    source: 'trusted-local' as const,
+    delegatedBy: null
+  };
+  const sessionId = newEntityId(),
+    runId = newEntityId();
+  await sessions.createSession({
+    sessionId,
+    tenantId: principal.tenantId,
+    workspaceId: 'personal',
+    ownerType: 'human',
+    ownerId: principal.subject.id,
+    title: 'Office',
+    now: new Date()
+  });
+  const binding = buildExecutionBinding({
+    principal,
+    agent: null,
+    model: null,
+    skills: [],
+    tools: [
+      { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+    ],
+    budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+    compilerVersion: 'test/v1',
+    targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+  });
+  const input = {
+    principal,
+    prompt: '',
+    sessionContext: {
+      sessionId,
+      sourceInputSeq: 0,
+      policyRevision: 0,
+      answeringInputSeq: null,
+      digest: 'original',
+      sections: []
+    }
+  };
+  await db.query(
+    `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,execution_kind,session_id,session_stop_epoch,run_role)
+    VALUES(?,?,'personal','test',?,?,'running',?,?,'{}','{}',1,'null','null',?,?,?, ?,0,'root')`,
+    [
+      runId,
+      principal.tenantId,
+      runId,
+      runId,
+      JSON.stringify(input),
+      JSON.stringify(binding),
+      new Date().toISOString(),
+      new Date().toISOString(),
+      kind,
+      sessionId
+    ]
+  );
+  await db.query('CREATE TABLE working_document_policy(enabled INTEGER)');
+  await db.query('INSERT INTO working_document_policy VALUES(1)');
+  const access: DocumentConsumerGuard = async (_actor, _operation, validate, action) =>
+    db.withCommitGuard(
+      [{ sql: 'SELECT 1 FROM working_document_policy WHERE enabled=1', expectRows: 1 }],
+      async () => {
+        await validate();
+        const value = await action();
+        await validate();
+        return value;
+      }
+    );
+  const source = localOfficeWorkingResourceSource(db, access);
+  const identity = (await runs.getWorkingIdentity(runId))!;
+  let counter = 0;
+  const insert = async (
+    value: Record<string, unknown>,
+    options: {
+      operation?: string;
+      outcome?: string;
+      documentId?: string;
+      otherLedger?: boolean;
+      isError?: boolean;
+      state?: string;
+    } = {}
+  ) => {
+    const id = newEntityId(),
+      at = new Date(Date.UTC(2026, 10, 2, 0, 0, ++counter)).toISOString();
+    const args = {
+      operation: options.operation ?? 'compose',
+      arguments: {
+        documentId: options.documentId ?? value.documentId,
+        plan: { text: 'PRIVATE_PLAN'.repeat(10000) }
+      }
+    };
+    if ((kind === 'legacy') !== !!options.otherLedger)
+      await db.query(
+        `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,input,generation,attempt_count,result,created_at,updated_at)
+      VALUES(?,?,?,'tool',?,'session.office',?,1,1,?,?,?)`,
+        [
+          id,
+          runId,
+          newEntityId(),
+          options.outcome ?? 'succeeded',
+          JSON.stringify(args),
+          JSON.stringify(value),
+          at,
+          at
+        ]
+      );
+    else
+      await db.query(
+        `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
+      VALUES(?,?,?,'session.office',?,'tool',?,?,?,?)`,
+        [
+          runId,
+          id,
+          newEntityId(),
+          options.state ?? 'completed',
+          at,
+          at,
+          JSON.stringify({ arguments: args }),
+          JSON.stringify({
+            outcome: options.outcome ?? 'succeeded',
+            result: { value, isError: options.isError ?? false }
+          })
+        ]
+      );
+    return id;
+  };
+  return { root, db, runs, access, source, identity, insert, binding, sessionId, runId, principal };
+}
+
+it.each(['legacy', 'harness'] as const)(
+  'projects only bounded successful %s receipts from the correct ledger',
+  async (kind) => {
+    const w = await world(kind);
+    const ids = Array.from({ length: 10 }, () => newEntityId());
+    const value = (documentId: string) => ({
+      documentId,
+      version: 1,
+      digest: 'a'.repeat(64),
+      metadata: { text: 'PRIVATE_BODY'.repeat(10000) }
+    });
+    for (const id of ids) await w.insert(value(id));
+    const latest = await w.insert({ ...value(ids[9]!), version: 2 });
+    await w.insert(value(newEntityId()), { otherLedger: true });
+    for (const operation of ['open', 'export', 'propose', 'undo'])
+      await w.insert(value(newEntityId()), { operation });
+    for (const field of ['proposalId', 'candidate', 'reviewScopes', 'status'])
+      await w.insert({ ...value(newEntityId()), [field]: null });
+    for (const version of [0, 1.5, 9007199254740992, '1', {}])
+      await w.insert({ ...value(newEntityId()), version });
+    await w.insert({ ...value(newEntityId()), digest: 'g'.repeat(64) });
+    await w.insert(value(newEntityId()), { documentId: newEntityId() });
+    await w.insert(value(newEntityId()), { outcome: 'failed' });
+    if (kind === 'harness') {
+      await w.insert(value(newEntityId()), { isError: true });
+      await w.insert(value(newEntityId()), { state: 'in-flight' });
+    }
+    const query = vi.spyOn(w.db, 'query');
+    const facts = (await w.source.read(w.identity))!;
+    expect(facts.totalResources).toBe(10);
+    expect(facts.resources).toHaveLength(8);
+    expect(facts.resources[0]).toMatchObject({ callId: latest, documentId: ids[9], version: 2 });
+    expect(JSON.stringify(facts)).not.toMatch(/PRIVATE_PLAN|PRIVATE_BODY/);
+    const projection =
+      query.mock.results[query.mock.calls.findIndex(([sql]) => sql.includes('WITH receipts AS'))]!;
+    const rows = (await projection.value).rows;
+    expect(rows).toHaveLength(8);
+    expect(rows[0]).not.toHaveProperty('value');
+    expect(rows[0]).not.toHaveProperty('input');
+    // Object key order is not an identity change.
+    const reversed = Object.fromEntries(Object.entries(w.principal).reverse());
+    await w.db.query('UPDATE agent_runs SET binding=? WHERE id=?', [
+      JSON.stringify({ ...w.binding, principal: reversed }),
+      w.runId
+    ]);
+    expect(await w.source.read(w.identity)).toEqual(facts);
+  }
+);
+
+it.each(['permission', 'membership', 'binding', 'status'] as const)(
+  'refuses %s revocation and recovers from original receipts',
+  async (boundary) => {
+    const w = await world('harness');
+    await w.insert({ documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) });
+    const original = await w.source.read(w.identity);
+    if (boundary === 'permission') await w.db.query('UPDATE working_document_policy SET enabled=0');
+    if (boundary === 'membership')
+      await w.db.query("UPDATE session_memberships SET status='removed' WHERE session_id=?", [
+        w.sessionId
+      ]);
+    if (boundary === 'binding')
+      await w.db.query('UPDATE agent_runs SET binding=? WHERE id=?', [
+        JSON.stringify({ ...w.binding, principal: { ...w.principal, source: 'untrusted' } }),
+        w.runId
+      ]);
+    if (boundary === 'status')
+      await w.db.query("UPDATE agent_runs SET status='succeeded' WHERE id=?", [w.runId]);
+    await expect(w.source.read(w.identity)).rejects.toThrow();
+    await w.db.query('UPDATE working_document_policy SET enabled=1');
+    await w.db.query("UPDATE session_memberships SET status='active' WHERE session_id=?", [
+      w.sessionId
+    ]);
+    await w.db.query("UPDATE agent_runs SET status='running',binding=? WHERE id=?", [
+      JSON.stringify(w.binding),
+      w.runId
+    ]);
+    expect(await w.source.read(w.identity)).toEqual(original);
+  }
+);
+
+it('does not demand document permission for an empty resource projection', async () => {
+  const w = await world('harness');
+  await w.db.query('UPDATE working_document_policy SET enabled=0');
+  expect(await w.source.read(w.identity)).toEqual({ totalResources: 0, resources: [] });
+});
+
+it('rebuilds the same bounded resources after closing and reopening the owner database', async () => {
+  const w = await world('harness');
+  await w.insert({ documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) });
+  const before = await w.source.read(w.identity);
+  await w.db.close();
+  const reopened = await SqliteDatabase.open(join(w.root, 'data.sqlite'));
+  cleanups.push(() => reopened.close());
+  const runs = await SqliteRunStore.open(reopened);
+  const identity = (await runs.getWorkingIdentity(w.runId))!;
+  const access: DocumentConsumerGuard = async (_actor, _operation, validate, action) =>
+    reopened.withCommitGuard(
+      [{ sql: 'SELECT 1 FROM working_document_policy WHERE enabled=1', expectRows: 1 }],
+      async () => {
+        await validate();
+        return action();
+      }
+    );
+  const source = localOfficeWorkingResourceSource(reopened, access);
+  expect(await source.read(identity)).toEqual(before);
+  await reopened.query('UPDATE working_document_policy SET enabled=0');
+  await expect(source.read(identity)).rejects.toThrow();
+  await reopened.query('UPDATE working_document_policy SET enabled=1');
+  expect(await source.read(identity)).toEqual(before);
+});
+
+it('does not contribute resources without the original Office execution binding', async () => {
+  const w = await world('harness');
+  await w.insert({ documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) });
+  await w.db.query('UPDATE agent_runs SET binding=? WHERE id=?', [
+    JSON.stringify({ ...w.binding, tools: [] }),
+    w.runId
+  ]);
+  expect(await w.source.read(w.identity)).toBeNull();
+});
+
+it('does not turn an original selected reference into full-document working metadata', async () => {
+  const w = await world('harness');
+  const documentId = newEntityId();
+  await w.insert({ documentId, version: 1, digest: 'a'.repeat(64) });
+  const reference = {
+    selection: {
+      documentId,
+      version: 1,
+      digest: 'a'.repeat(64),
+      format: 'text',
+      name: 'original.txt',
+      label: 'selected',
+      startCharacter: 0,
+      endCharacter: 2
+    },
+    annotations: [],
+    intent: 'analyze'
+  };
+  await w.db.query(
+    `INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,claim,created_at,updated_at)
+    VALUES(?,?,?,1,'human',?,?,'advance','{}',?,0,0)`,
+    [
+      newEntityId(),
+      w.sessionId,
+      w.principal.tenantId,
+      w.principal.subject.id,
+      JSON.stringify({ documentReferences: [reference] }),
+      JSON.stringify({ claimedByRun: w.runId })
+    ]
+  );
+  expect(await w.source.read(w.identity)).toBeNull();
+});
+
+it('rejects input drift after the last resource action', async () => {
+  const w = await world('harness');
+  await w.insert({ documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) });
+  const access: DocumentConsumerGuard = async (_actor, _operation, validate, action) => {
+    await validate();
+    const value = await action();
+    Object.assign(w.identity, { driverVersion: w.identity.driverVersion + 1 });
+    return value;
+  };
+  await expect(localOfficeWorkingResourceSource(w.db, access).read(w.identity)).rejects.toThrow(
+    'office_working_context_access_denied'
+  );
+});
+
+it('rejects cancellation and membership revocation during final resource consumption', async () => {
+  const w = await world('harness');
+  await w.insert({ documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) });
+  const controller = new AbortController();
+  const access: DocumentConsumerGuard = async (_actor, _operation, validate, action) => {
+    await validate();
+    const value = await action();
+    controller.abort(new Error('cancelled'));
+    return value;
+  };
+  await expect(
+    localOfficeWorkingResourceSource(w.db, access).read(w.identity, controller.signal)
+  ).rejects.toThrow('cancelled');
+  const revoked: DocumentConsumerGuard = async (_actor, _operation, validate, action) => {
+    await validate();
+    const value = await action();
+    await w.db.query("UPDATE session_memberships SET status='removed' WHERE session_id=?", [
+      w.sessionId
+    ]);
+    return value;
+  };
+  await expect(localOfficeWorkingResourceSource(w.db, revoked).read(w.identity)).rejects.toThrow();
+});
+
+it.each(
+  (['contribute', 'validate'] as const).flatMap((mode) =>
+    (['principal', 'scope', 'reference', 'sessionId', 'runId'] as const).map((field) => ({
+      mode,
+      field
+    }))
+  )
+)('rejects $field changes during the final $mode SQL fence', async ({ mode, field }) => {
+  const w = await world('harness');
+  const documents = new SqliteDocumentStore(w.db);
+  await documents.initialize();
+  const documentId = newEntityId(),
+    content = Buffer.from('Original document');
+  const digest = documentDigest(content);
+  await documents.commitBatch(
+    { tenantId: w.principal.tenantId, userId: w.principal.subject.id },
+    documentId,
+    {
+      expectedVersion: 0,
+      revision: {
+        id: documentId,
+        version: 1,
+        digest,
+        content,
+        format: 'text',
+        sourceName: 'original.txt'
+      },
+      proposals: [],
+      receipt: { key: 'original', digest, response: {} }
+    }
+  );
+  await w.insert({ documentId, version: 1, digest });
+  const history = (await evidenceFixture()).reader;
+  const contributor = createLocalOfficeWorkingResourceContributor({
+    db: w.db,
+    runs: w.runs,
+    documents,
+    documentAccess: w.access,
+    history
+  });
+  const request = {
+    runId: w.runId,
+    principal: structuredClone(w.principal),
+    scope: { tenantId: w.principal.tenantId, workspaceId: 'personal' },
+    sessionId: w.sessionId
+  };
+  const original = structuredClone(request);
+  const value = (await contributor.contribute(request))!;
+  expect(value).toContain(documentId);
+  let depth = 0,
+    taskFinished = false,
+    changed = false;
+  const interval = w.db.withReadConsumerGuard.bind(w.db);
+  const wrapper: typeof w.db.withReadConsumerGuard = async <T>(task: () => Promise<T>) => {
+    const outer = depth++ === 0;
+    try {
+      return await interval(async () => {
+        const result = await task();
+        if (outer) taskFinished = true;
+        return result;
+      });
+    } finally {
+      depth--;
+    }
+  };
+  const intervalSpy = vi.spyOn(w.db, 'withReadConsumerGuard').mockImplementation(wrapper);
+  const query = w.db.query.bind(w.db);
+  const querySpy = vi.spyOn(w.db, 'query').mockImplementation(async (...args) => {
+    if (taskFinished && args[0] === 'SELECT 1' && !changed) {
+      changed = true;
+      if (field === 'principal') request.principal.subject.id = newEntityId();
+      else if (field === 'scope') request.scope.workspaceId = 'changed';
+      else if (field === 'reference') Object.assign(request, { reference: { changed: true } });
+      else request[field] = newEntityId();
+      await Promise.resolve();
+    }
+    return query(...args);
+  });
+  const operation =
+    mode === 'contribute' ? contributor.contribute(request) : contributor.validate(request, value);
+  await expect(operation).rejects.toThrow();
+  expect(changed).toBe(true);
+  querySpy.mockRestore();
+  intervalSpy.mockRestore();
+  expect(await contributor.contribute(original)).toBe(value);
+  await contributor.validate(original, value);
+});

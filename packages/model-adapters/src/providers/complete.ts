@@ -1,5 +1,10 @@
 import type { ModelStreamDelta } from '@keeco/agent-protocol';
-import { classifyAbort, ProviderHttpError, providerError } from './errors.js';
+import {
+  classifyAbort,
+  ProviderHttpError,
+  ProviderOutputLimitError,
+  providerError
+} from './errors.js';
 import { postProvider } from './http.js';
 import { iterateSse, parseJsonData } from './sse.js';
 import type {
@@ -74,15 +79,33 @@ export async function completeProviderTurn(input: {
     { ...input.options, protocol: input.protocol },
     wire.body
   );
-  const posted = await postProvider({
-    inference: true,
-    url: wire.url,
-    headers: wire.headers,
-    body: wire.body,
-    timeoutMs: input.options.timeoutMs,
-    maxResponseBytes: input.options.maxResponseBytes,
-    request: input.request
-  });
+  const post = () =>
+    postProvider({
+      inference: true,
+      url: wire.url,
+      headers: wire.headers,
+      body: wire.body,
+      timeoutMs: input.options.timeoutMs,
+      maxResponseBytes: input.options.maxResponseBytes,
+      request: input.request
+    });
+  let posted: Awaited<ReturnType<typeof post>>;
+  try {
+    posted = await post();
+  } catch (error) {
+    // Only a structured pre-inference max_tokens rejection permits one retry.
+    // Never infer a limit from arbitrary errors, increase an allowance, replay
+    // an interrupted stream, or skip per-transmission authorization/accounting.
+    if (
+      !(error instanceof ProviderOutputLimitError) ||
+      !['openai.chat', 'ark.chat'].includes(input.protocol) ||
+      typeof wire.body.max_tokens !== 'number' ||
+      error.maximum >= wire.body.max_tokens
+    )
+      throw error;
+    wire.body = { ...wire.body, max_tokens: error.maximum };
+    posted = await post();
+  }
   if (posted.kind === 'json') {
     try {
       return input.parseJson(posted.body, wire.body);

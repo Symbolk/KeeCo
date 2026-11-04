@@ -1,5 +1,4 @@
 // Real Codex server, isolated home/socket and loopback model. Never touches user sessions or credentials.
-import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -94,7 +93,8 @@ try {
     const job = pending.get(msg.id);
     if (job) {
       pending.delete(msg.id);
-      msg.error ? job.reject(new Error(JSON.stringify(msg.error))) : job.resolve(msg.result);
+      if (msg.error) job.reject(new Error(JSON.stringify(msg.error)));
+      else job.resolve(msg.result);
     }
   });
   const rpc = (method, params = {}) =>
@@ -137,4 +137,13 @@ try {
   await rm(root, { recursive: true, force: true });
 }
 
-if (passed) console.log(JSON.stringify({ passed: true, cleaned: true, realCodex: true, activeToIdle: true, isolated: true }));
+if (passed)
+  console.log(
+    JSON.stringify({
+      passed: true,
+      cleaned: true,
+      realCodex: true,
+      activeToIdle: true,
+      isolated: true
+    })
+  );

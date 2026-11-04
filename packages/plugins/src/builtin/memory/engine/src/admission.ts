@@ -3,5 +3,7 @@ import { PortableCallGate } from './admission-portable.js';
 
 /** Node keeps the same async-chain admission semantics as before. */
 export class CallGate extends PortableCallGate {
-  constructor() { super(new AsyncLocalStorage<PortableCallGate>()); }
+  constructor() {
+    super(new AsyncLocalStorage<PortableCallGate>());
+  }
 }

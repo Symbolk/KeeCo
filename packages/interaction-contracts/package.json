@@ -13,6 +13,6 @@
     "dist"
   ],
   "dependencies": {
-    "zod": "4.6.5"
+    "@keeco/contracts": "0.1.0"
   }
 }

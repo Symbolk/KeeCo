@@ -8,7 +8,7 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
 import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
-import { createUserMessage } from '@keeco/harness/runtime/types';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 import { foldInputProcessing } from '@keeco/harness';
 import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
 import {
@@ -584,7 +584,17 @@ it('cancellation during a real tool call preserves its late receipt and never re
   });
   let signal: AbortSignal | undefined;
   let effects = 0;
-  h.generation.internalContext().tools.register({
+  const ctx = h.generation.internalContext();
+  ctx.provide('approval', {
+    check: async (execution) =>
+      execution.name === 'test.effect'
+        ? { kind: 'allow' as const }
+        : { kind: 'deny' as const, reason: 'outside cancellation fixture grant' },
+    request: async () => {
+      throw new Error('No approval interaction expected');
+    }
+  });
+  ctx.tools.register({
     name: 'test.effect',
     description: 'Test effect',
     sideEffect: 'external-unknown',
@@ -610,11 +620,12 @@ it('cancellation during a real tool call preserves its late receipt and never re
     const receipt = (await h.ledger.loadCorrelations(h.runId)).find(
       (row) => row.providerOrTool === 'test.effect'
     );
+    expect(receipt?.callId).toBe(`tool:${callId}`);
     expect(receipt?.dispatchState).toBe('external-unknown');
     expect(receipt?.receipt?.outcome).toBe('external-unknown');
     for (let replay = 0; replay < 3; replay++) {
       const result = await h.generation.internalContext().tools.execute({
-        callId: receipt!.callId as never,
+        callId: ToolCallId(callId),
         name: 'test.effect',
         arguments: {},
         agent: h.run.agent,

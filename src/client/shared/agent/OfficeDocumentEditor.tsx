@@ -16,8 +16,6 @@ import {
 } from '@keeco/components/basic';
 import {
   Check,
-  CloudUpload,
-  Share2,
   MoreHorizontal,
   ChevronDown,
   ChevronLeft,
@@ -43,6 +41,7 @@ import { useFileEditingState } from './FileEditingState';
 import { createClientCorrelationToken } from '../api/idempotency';
 import {
   downloadOfficeAttachment,
+  invokeOffice,
   isSourceDocumentFormat,
   resolveOfficeDocumentFormat,
   sameOfficeSelection,
@@ -79,7 +78,6 @@ import {
 } from './officeUI/surfaces';
 import './OfficeSuite.css';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { useOfficeSession, type OfficeSource } from './useOfficeSession';
 import { useOfficeViewState } from './officeViewState';
@@ -274,7 +272,7 @@ function OfficePptProposalReview({
           {!stale ? (
             <Button
               size="small"
-              type="primary"
+              color="primary"
               disabled={locked || dirty}
               loading={busy === 'confirm'}
               onClick={onConfirm}
@@ -385,7 +383,11 @@ export interface OfficeProposalReviewActions {
 
 export function OfficeDocumentEditor(props: Props) {
   const readOnly = useFileReadOnlyPresentation();
-  return readOnly ? <OfficeReadOnlyPreview {...props} /> : <EditableOfficeDocument {...props} />;
+  return readOnly ? (
+    <OfficeReadOnlyPreview {...props} allowDelivery />
+  ) : (
+    <EditableOfficeDocument {...props} />
+  );
 }
 
 function EditableOfficeDocument({
@@ -444,6 +446,8 @@ function EditableOfficeDocument({
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
   const [presenting, setPresenting] = useState(false);
   const [editingOutline, setEditingOutline] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState<string | null>(null);
+  const [templateSaving, setTemplateSaving] = useState(false);
   const generationProgress = useRef('');
   const [preview, setPreview] = useState<{ slideId: string; svg: string }>();
   const [renderError, setRenderError] = useState('');
@@ -472,12 +476,14 @@ function EditableOfficeDocument({
   }>();
   const [selectedTarget, setSelectedTarget] = useState<{
     version?: number;
+    digest?: string;
     value: Partial<OfficeSelection>;
   }>({ value: {} });
-  // Stable object IDs survive other edits in the document.
+  // A locator belongs to the content the user actually selected, including
+  // stable object IDs: edits may remove the object or change its text range.
   const selection = selectedTarget.value;
   const setSelection = (value: Partial<OfficeSelection>) =>
-    setSelectedTarget({ version: document?.version, value });
+    setSelectedTarget({ version: document?.version, digest: document?.digest, value });
   const requestedSelection = focusRequest?.selection;
   const staleFocusedSelection =
     document &&
@@ -566,7 +572,12 @@ function EditableOfficeDocument({
       typeof selection.startCharacter === 'number' &&
       typeof selection.endCharacter === 'number' &&
       selection.endCharacter > selection.startCharacter);
-  const target = sourceSelectionReady ? completeTarget(selection) : undefined;
+  const selectionBaselineReady =
+    selectedTarget.version === undefined
+      ? !staleFocusedSelection
+      : selectedTarget.version === document?.version && selectedTarget.digest === document?.digest;
+  const target =
+    sourceSelectionReady && selectionBaselineReady ? completeTarget(selection) : undefined;
   const pdfSourceReference =
     format === 'pdf' &&
     (Boolean(selection.region) || Boolean(selection.endCharacter) || inspect?.editable === false);
@@ -675,13 +686,23 @@ function EditableOfficeDocument({
   }, [registerCloseGuard, session.canLeave]);
   useEffect(() => {
     onSelection?.(dirty || locked ? undefined : target);
-  }, [document?.version, document?.documentId, selectedTarget, dirty, locked, slide?.slideId]);
+  }, [
+    document?.version,
+    document?.digest,
+    document?.documentId,
+    selectedTarget,
+    dirty,
+    locked,
+    slide?.slideId
+  ]);
   useEffect(() => () => onSelection?.(undefined), [onSelection]);
   useEffect(() => {
     const requested = currentFocusRequest?.selection;
     if (!requested || !document || requested.documentId !== document.documentId) return;
     if (requested.version !== document.version || requested.digest !== document.digest) {
-      setSelectedTarget({ version: document.version, value: {} });
+      // Keep the stale scope unavailable until the user selects again. Clearing
+      // it would make the AI action silently refer to the whole document.
+      setSelectedTarget({ version: requested.version, digest: requested.digest, value: requested });
       return;
     }
     if (requested.slideId) {
@@ -690,6 +711,7 @@ function EditableOfficeDocument({
     }
     setSelectedTarget({
       version: document.version,
+      digest: document.digest,
       value: {
         slideId: requested.slideId,
         elementId: requested.elementId,
@@ -798,6 +820,42 @@ function EditableOfficeDocument({
                 })
               : interfaceCopy('已采纳 AI 修改，可从顶部撤销')
       );
+      // Sealed review scopes prove what the user explicitly referenced. Only
+      // whole-document scopes can follow the accepted revision without moving
+      // or expanding a selection; narrower scopes require a new user selection.
+      const wholeDocumentScope = proposal.reviewScopes?.some((scope) =>
+        sameOfficeSelection(scope, {
+          documentId: document.documentId,
+          version: document.version,
+          digest: document.digest,
+          format
+        })
+      );
+      if (
+        wholeDocumentScope &&
+        !acceptedPatchIndexes &&
+        !acceptedCommandIndexes &&
+        (onRequestAgentEdit || onRequestAgentEdits)
+      ) {
+        const accepted = await session.prepareAgentReference();
+        if (
+          accepted &&
+          accepted.documentId === document.documentId &&
+          accepted.version > document.version
+        ) {
+          const reference: OfficeSelection = {
+            documentId: accepted.documentId,
+            version: accepted.version,
+            digest: accepted.digest,
+            format,
+            name: source.name,
+            attachmentId: source.attachmentId,
+            label: source.name
+          };
+          if (onRequestAgentEdit) onRequestAgentEdit(reference, []);
+          else onRequestAgentEdits?.([reference], []);
+        }
+      }
     }
     return confirmed;
   };
@@ -1088,6 +1146,20 @@ function EditableOfficeDocument({
       >
         {compactOffice ? null : interfaceCopy('下载')}
       </Button>
+      {document && (format === 'pptx' || format === 'docx' || format === 'xlsx') ? (
+        <Button
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('存为模板')}
+          title={dirty ? interfaceCopy('先保存文档') : interfaceCopy('存为模板')}
+          disabled={dirty || Boolean(busy) || locked}
+          onClick={() =>
+            setTemplateDraft((document.name || source.name).replace(/\.(pptx|docx|xlsx)$/i, ''))
+          }
+        >
+          {interfaceCopy('存为模板')}
+        </Button>
+      ) : null}
     </>
   );
   return (
@@ -1150,12 +1222,6 @@ function EditableOfficeDocument({
             {editingActions}
             {compactOffice ? (
               <>
-                <OfficePendingCommand
-                  label={interfaceCopy('上传到云端')}
-                  icon={CloudUpload}
-                  compact
-                />
-                <OfficePendingCommand label={interfaceCopy('分享文档')} icon={Share2} compact />
                 <OfficeToolbarPopover
                   trigger={(open) => (
                     <Button
@@ -1450,7 +1516,7 @@ function EditableOfficeDocument({
               </div>
             ) : format === 'pptx' && !slide && document.generation ? (
               <div className="office-preview-state" role="status">
-                <p>{interfaceCopy('大纲已就绪，生成的页面会依次显示在这里。')}</p>
+                <p>{interfaceCopy('大纲已就绪，尚未生成页面。')}</p>
                 <Button onClick={() => setEditingOutline(true)}>
                   {interfaceCopy('查看模板与大纲')}
                 </Button>
@@ -1779,6 +1845,51 @@ function EditableOfficeDocument({
           />
         </footer>
       ) : null}
+      <Modal
+        open={templateDraft !== null}
+        title={interfaceCopy('存为模板')}
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
+        rootClassName="office-float-modal"
+        destroyOnHidden
+        confirmLoading={templateSaving}
+        okButtonProps={{ disabled: !templateDraft?.trim() || templateSaving }}
+        onCancel={() => {
+          if (!templateSaving) setTemplateDraft(null);
+        }}
+        onOk={() => {
+          const name = templateDraft?.trim();
+          if (!name || !document || templateSaving) return;
+          setTemplateSaving(true);
+          void invokeOffice(
+            'savetemplate',
+            { name, format, kind: 'template', documentId: document.documentId },
+            createClientCorrelationToken()
+          )
+            .then(() => {
+              setTemplateDraft(null);
+              void message.success(interfaceCopy('已存为模板'));
+            })
+            .catch((error: unknown) => {
+              void message.error(
+                error instanceof Error && error.message
+                  ? error.message
+                  : interfaceCopy('没有存成模板')
+              );
+            })
+            .finally(() => setTemplateSaving(false));
+        }}
+      >
+        <label className="office-modification-annotation-editor">
+          <span>{interfaceCopy('名称')}</span>
+          <Input
+            aria-label={interfaceCopy('名称')}
+            value={templateDraft ?? ''}
+            maxLength={200}
+            onChange={(event) => setTemplateDraft(event.target.value)}
+          />
+        </label>
+      </Modal>
       <Modal
         open={Boolean(annotationEditor)}
         title={annotationEditor?.id ? interfaceCopy('编辑修改批注') : interfaceCopy('添加修改批注')}

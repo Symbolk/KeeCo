@@ -1,4 +1,7 @@
 import { App as ComponentsApp } from '@keeco/components/basic';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { workspaceNavEntries } from './workspaceNavEntries';
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { lazy, useEffect, useState } from 'react';
@@ -116,7 +119,11 @@ function HomeRoute() {
     <div />
   );
 }
+const queryClients: QueryClient[] = [];
 function setup(initial = '/', settingsRoutes?: RouteObject[]) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(['app-store', 'account:account', 'updates'], { itemIds: [] });
+  queryClients.push(queryClient);
   const routes: RouteObject[] = settingsRoutes ?? [
     { path: '/', element: <HomeRoute /> },
     { path: '/desktop', element: <div /> },
@@ -145,14 +152,17 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     { initialEntries: [initial] }
   );
   render(
-    <ComponentsApp>
-      <RouterProvider router={router} />
-    </ComponentsApp>
+    <QueryClientProvider client={queryClient}>
+      <ComponentsApp>
+        <RouterProvider router={router} />
+      </ComponentsApp>
+    </QueryClientProvider>
   );
   return router;
 }
 afterEach(() => {
   cleanup();
+  queryClients.splice(0).forEach((client) => client.clear());
   localStorage.clear();
   state.user = {
     id: 'user',
@@ -165,14 +175,20 @@ afterEach(() => {
 });
 
 describe('unified application shell', () => {
-  it('opens capability management directly from the rail', () => {
-    setup();
+  it('opens capability management from the rail menu', async () => {
+    const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     expect(
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(['会话', '文件与资料', '技能', '插件', '自动化任务', '能力与授权']);
+    ).toEqual(
+      workspaceNavEntries.filter(({ key }) => key !== 'capabilities').map(({ title }) => title)
+    );
+    fireEvent.click(within(rail).getByRole('button', { name: '能力' }));
+    const capabilities = await screen.findByRole('menu', { name: '能力分类' });
+    fireEvent.click(within(capabilities).getByRole('menuitem', { name: '内置应用' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/market/builtin-apps'));
     for (const name of ['记忆', '智能体中心', '系统设置'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
     expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
@@ -240,9 +256,8 @@ describe('unified application shell', () => {
     expect(router.state.location.state).toEqual({ newConversation: true });
   });
 
-  it('uses one global search for the rail and shortcut, without a second sidebar search', async () => {
+  it('opens one search dialog from the shortcut, global entry and conversation entry', async () => {
     setup();
-    expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
     expect(screen.getAllByRole('link', { name: '收起会话侧栏' })).toHaveLength(1);
     const history = screen.getByRole('navigation', { name: '会话历史' });
     expect(within(history).getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
@@ -253,6 +268,10 @@ describe('unified application shell', () => {
     fireEvent.click(screen.getByRole('button', { name: '搜索全部内容' }));
     expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
+    fireEvent.click(within(history).getByRole('button', { name: '搜索会话' }));
+    expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
   it('switches the entire right area and restores home navigation state on return', async () => {
@@ -260,7 +279,7 @@ describe('unified application shell', () => {
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const history = screen.getByRole('navigation', { name: '会话历史' });
     fireEvent.click(await within(history).findByRole('button', { name: '未归入项目' }));
-    for (const name of ['文件与资料', '自动化任务']) {
+    for (const name of [applicationCatalog.files.name, '自动化任务']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
         expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
@@ -426,7 +445,7 @@ describe('unified application shell', () => {
     });
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
-        name: '文件与资料'
+        name: applicationCatalog.files.name
       })
     );
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
@@ -464,7 +483,7 @@ describe('unified application shell', () => {
         ),
         children: [
           { path: '/settings', element: <Editor name="常规" /> },
-          { path: '/memory/personal', element: <LazyPage /> },
+          { path: '/notifications', element: <LazyPage /> },
           { path: '/profile', element: <Editor name="账号" /> }
         ]
       }
@@ -473,30 +492,30 @@ describe('unified application shell', () => {
     const nav = screen.getByRole('navigation', { name: '设置分类' });
     nav.scrollTop = 140;
     const search = screen.getByRole('searchbox', { name: '搜索设置' });
-    fireEvent.change(search, { target: { value: '记忆' } });
-    fireEvent.click(within(nav).getByRole('link', { name: '记忆' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/memory/personal'));
+    fireEvent.change(search, { target: { value: '通知' } });
+    fireEvent.click(within(nav).getByRole('link', { name: '通知' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'));
     await waitFor(() => expect(loadPage).toHaveBeenCalledOnce());
     expect(document.querySelector('.unified-loading')).toBeNull();
     expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     expect(nav.scrollTop).toBe(140);
-    expect((search as HTMLInputElement).value).toBe('记忆');
+    expect((search as HTMLInputElement).value).toBe('通知');
     await act(async () => {
-      finishLoading({ default: () => <Editor name="记忆" /> });
+      finishLoading({ default: () => <Editor name="通知" /> });
     });
-    const draft = await screen.findByLabelText('记忆草稿');
+    const draft = await screen.findByLabelText('通知草稿');
     fireEvent.change(draft, { target: { value: '尚未保存的内容' } });
-    fireEvent.click(within(nav).getByRole('link', { name: '记忆' }));
-    expect(await screen.findByLabelText('记忆草稿')).toBe(draft);
+    fireEvent.click(within(nav).getByRole('link', { name: '通知' }));
+    expect(await screen.findByLabelText('通知草稿')).toBe(draft);
     expect((draft as HTMLInputElement).value).toBe('尚未保存的内容');
     fireEvent.change(search, { target: { value: '' } });
-    fireEvent.click(within(nav).getByRole('link', { name: '账号与企业' }));
+    fireEvent.click(within(nav).getByRole('link', { name: '账号' }));
     await screen.findByLabelText('账号草稿');
     expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     await act(async () => {
       await router.navigate(-1);
     });
-    await screen.findByLabelText('记忆草稿');
+    await screen.findByLabelText('通知草稿');
     expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     expect(screen.queryByText('正在打开…')).toBeNull();
     expect(document.querySelectorAll('.settings-layout')).toHaveLength(1);
@@ -540,7 +559,9 @@ describe('unified application shell', () => {
   });
 
   it('assigns resources and historical management links to their authoritative applications', () => {
-    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe('highlights');
+    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe(
+      applicationForLocation({ pathname: '/files', search: '' }).id
+    );
     expect(
       applicationForLocation({ pathname: '/tenant/settings', search: '?section=appearance' }).id
     ).toBe(applicationForLocation({ pathname: '/settings', search: '' }).id);

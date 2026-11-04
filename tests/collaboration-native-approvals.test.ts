@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -33,6 +34,7 @@ for (const backend of ['memory', 'pg'] as const) {
     let store: CollaborationStore;
     let pool: Pool | undefined;
     let schema: string;
+    const databases: { pool: Pool; schema: string }[] = [];
     let runs: AgentRunService;
     let collab: CollaborationService;
     let effects: number;
@@ -83,9 +85,19 @@ for (const backend of ['memory', 'pg'] as const) {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('Missing test database');
         schema = `collab_approvals_${randomBytes(8).toString('hex')}`;
-        pool = createPool({ ...config.database, schema }, () => {});
-        await migrate(pool, resolve('migrations'), schema);
-        ledger = new PgRunStore(pool);
+        pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+        databases.push({ pool, schema });
+        // The retired outer projection uses its last historical schema. Native
+        // approvals and execution receipts use today's complete ledger schema.
+        await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+        const runtimeSchema = `approval_runtime_${randomBytes(8).toString('hex')}`;
+        const runtimePool = createPool(
+          boundedTestDatabase(config.database, runtimeSchema),
+          () => {}
+        );
+        databases.push({ pool: runtimePool, schema: runtimeSchema });
+        await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+        ledger = new PgRunStore(runtimePool);
         store = new PgCollaborationStore(pool);
       } else {
         ledger = new InMemoryRunStore();
@@ -95,11 +107,14 @@ for (const backend of ['memory', 'pg'] as const) {
     });
     afterEach(async () => {
       vi.restoreAllMocks();
-      if (pool) {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-        await pool.end();
-        pool = undefined;
+      for (const database of databases.splice(0).reverse()) {
+        try {
+          await dropTestSchema(database.pool, database.schema);
+        } finally {
+          await database.pool.end();
+        }
       }
+      pool = undefined;
     });
     async function waiting() {
       const space = await collab.createCollaboration({

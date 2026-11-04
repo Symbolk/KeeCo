@@ -9,8 +9,24 @@ import {
 } from '@keeco/plugins/builtin/sessions';
 
 /**
+ * Provenance of one piece of prompt content, in the US08 policy shapes: the
+ * deriving input's seq (null = unprovenanced, which fails closed under a
+ * history floor) and the audience the fact was addressed to. Session inputs
+ * and run outputs are members-visible input-derived facts — the original
+ * default of the item/context derivations, never a guessed role name.
+ */
+export interface SessionTitleSourceFact {
+  readonly inputSeq: number | null;
+  readonly audience: 'members' | 'editors' | 'owner';
+}
+
+/**
  * One short completion as the run's own user, on the run's own model, so
  * authorization, quota and metering are the user's — never a service identity.
+ * `sourceSessionId`/`sourceEvidence` are supplied by generate from the content
+ * the prompt ACTUALLY carries (every fallback input and the settled output):
+ * background authorization is proven against THIS source at the final
+ * dispatch seam, never fabricated by the caller.
  */
 export type SessionTitleModelCall = (input: {
   tenantId: string;
@@ -19,6 +35,11 @@ export type SessionTitleModelCall = (input: {
   instruction: string;
   prompt: string;
   signal: AbortSignal;
+  sourceSessionId: string;
+  sourceEvidence: {
+    readonly inputs: readonly SessionTitleSourceFact[];
+    readonly output: SessionTitleSourceFact | null;
+  };
 }) => Promise<string | null>;
 
 /** The settled-run facts a title needs; a subset of the scheduler's run facts. */
@@ -86,6 +107,22 @@ export class SessionTitleGeneration {
       store: Pick<SessionStore, 'getSession'>;
       admission: Pick<SessionAdmissionStore, 'listInputs'>;
       complete: SessionTitleModelCall;
+      /** Publication boundary (2026-11-01 root decision): after the model
+       * await, the host revalidates the ACTUAL source evidence with current
+       * read/source authority and runs the original rename commit inside the
+       * same guard intervals. Returning null (or any falsy-free refusal) is
+       * an honest no-title round; the callback owns no title engine and no
+       * persisted authorization. Absent = the original direct rename. */
+      publication?: (input: {
+        readonly scope: { readonly tenantId: string };
+        readonly sessionId: string;
+        readonly principalUserId: string;
+        readonly sourceEvidence: {
+          readonly inputs: readonly SessionTitleSourceFact[];
+          readonly output: SessionTitleSourceFact | null;
+        };
+        readonly commit: () => Promise<SessionTitleResult | null>;
+      }) => Promise<SessionTitleResult | null>;
       timeoutMs?: number;
       onError?: (sessionId: string, error: unknown) => void;
     }
@@ -138,6 +175,9 @@ export class SessionTitleGeneration {
     const session = await this.options.store.getSession(scope, sessionId);
     if (!session || session.lifecycle !== 'open' || session.title !== DEFAULT_SESSION_TITLE)
       return null;
+    // Source evidence for the dispatch guard: the turn the model input is
+    // actually built from, exactly as consumed below.
+    const sourceInputSeq = run.answeringInputSeq ?? run.sourceInputSeq;
     const inputs = run.inputText
       ? []
       : await this.options.admission.listInputs(scope, sessionId, {
@@ -149,6 +189,21 @@ export class SessionTitleGeneration {
       : inputs
           .map((input) => inputExcerptOf(input.content).excerpt?.trim())
           .filter((text): text is string => !!text);
+    // Provenance for EVERY content line the prompt below actually carries.
+    const sourceEvidence = {
+      inputs: run.inputText
+        ? [{ inputSeq: sourceInputSeq ?? null, audience: 'members' as const }]
+        : inputs.map((input) => ({
+            inputSeq: input.inputSeq as number | null,
+            audience: 'members' as const
+          })),
+      output: run.output?.trim()
+        ? {
+            inputSeq: run.answeringInputSeq ?? run.sourceInputSeq ?? null,
+            audience: 'members' as const
+          }
+        : null
+    };
     // close() can run during any of the reads above, before a controller exists.
     if (this.closed || !questions.length) return null;
     const lines = questions.map((text) => `User: ${excerpt(text)}`);
@@ -166,18 +221,17 @@ export class SessionTitleGeneration {
         signal: AbortSignal.any([
           controller.signal,
           AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-        ])
+        ]),
+        sourceSessionId: sessionId,
+        sourceEvidence
       });
     } finally {
       this.controllers.delete(controller);
     }
     const title = cleanGeneratedTitle(raw ?? '');
     if (!title || title === DEFAULT_SESSION_TITLE || this.closed) return null;
-    return this.options.titles.rename(
-      scope,
-      { type: 'human', id: run.principalUserId! },
-      sessionId,
-      {
+    const commit = () =>
+      this.options.titles.rename(scope, { type: 'human', id: run.principalUserId! }, sessionId, {
         title,
         source: 'auto',
         eventId: `generated:${run.runId}`,
@@ -185,8 +239,15 @@ export class SessionTitleGeneration {
         // answers. The title writer retries against the current revision and
         // checks the expected title on every attempt, protecting human edits.
         expectedTitle: DEFAULT_SESSION_TITLE
-      }
-    );
+      });
+    if (!this.options.publication) return commit();
+    return this.options.publication({
+      scope,
+      sessionId,
+      principalUserId: run.principalUserId!,
+      sourceEvidence,
+      commit
+    });
   }
 
   async close(): Promise<void> {

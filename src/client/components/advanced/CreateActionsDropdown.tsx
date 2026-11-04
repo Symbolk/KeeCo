@@ -77,7 +77,7 @@ export function CreateActionsDropdown({
         }
       }}
     >
-      <Button className={buttonClassName} type="primary" icon={<Plus size={14} />}>
+      <Button className={buttonClassName} color="primary" icon={<Plus size={14} />}>
         {label}
       </Button>
     </Dropdown>

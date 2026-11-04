@@ -20,6 +20,34 @@ export interface ResourceIdentity {
   members: ResourceIdentityMember[];
 }
 
+/** Read through the caller's existing transaction; no pool acquisition is owned here.
+ * This resolves a historical scope reference, not an authentication proof. */
+export async function readResourceUserAccount(
+  db: { query(sql: string, params: string[]): Promise<{ rows: Record<string, unknown>[] }> },
+  user: { id: string; tenantId: string },
+  lock = false
+): Promise<{ accountId: string; ownerUserId: string | null; authenticationMode: string } | null> {
+  const row = (
+    await db.query(
+      `SELECT a.id AS account_id,a.owner_user_id,a.authentication_mode FROM identity_accounts a
+       JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+       LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+       WHERE u.id=$1 AND u.tenant_id=$2 AND a.status='active'
+       AND (u.tenant_id='' OR (t.status='active' AND NOT t.sso_required))
+       ${lock ? 'FOR SHARE OF a' : ''}`,
+      [user.id, user.tenantId]
+    )
+  ).rows[0];
+  return row
+    ? {
+        accountId: String(row.account_id),
+        ownerUserId: row.owner_user_id == null ? null : String(row.owner_user_id),
+        authenticationMode: String(row.authentication_mode)
+      }
+    : null;
+}
+
 /** Verified account proof expands available grants, never the authority of a
  * resource. Enterprise authentication and membership are live resource facts. */
 export async function readResourceIdentity(
@@ -36,28 +64,13 @@ export async function readResourceIdentity(
     accountId = account.account_id;
     personal = expand = true;
   } else if (source.user) {
-    const row = (
-      await db.query<{
-        account_id: string;
-        owner_user_id: string | null;
-        authentication_mode: string;
-      }>(
-        `SELECT a.id AS account_id,a.owner_user_id,a.authentication_mode FROM identity_accounts a
-       JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
-       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-       LEFT JOIN identity_tenants t ON t.id=u.tenant_id
-       WHERE u.id=$1 AND u.tenant_id=$2 AND a.status='active'
-       AND (u.tenant_id='' OR (t.status='active' AND NOT t.sso_required))
-       ${lock ? 'FOR SHARE OF a' : ''}`,
-        [source.user.id, source.user.tenantId]
-      )
-    ).rows[0];
+    const row = await readResourceUserAccount(db, source.user, lock);
     if (!row) return null;
-    accountId = row.account_id;
-    personal = row.owner_user_id === source.user.id;
+    accountId = row.accountId;
+    personal = row.ownerUserId === source.user.id;
     // A sealed own-account subject may use grants from its account. An
     // enterprise credential must never become proof of an independent account.
-    expand = personal && row.authentication_mode === 'account';
+    expand = personal && row.authenticationMode === 'account';
   } else return null;
   if (lock)
     await db.query(

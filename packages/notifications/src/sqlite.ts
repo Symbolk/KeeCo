@@ -45,11 +45,13 @@ export class SqliteNotificationStore implements NotificationStore {
         sql: 'CREATE INDEX app_notifications_owner_created_idx ON app_notifications(tenant_id,user_id,created_at DESC,id DESC)'
       }
     ]);
-    await db.migrate('notification-system-delivery', 1, [{
-      sql: `CREATE TABLE notification_system_delivery (
+    await db.migrate('notification-system-delivery', 1, [
+      {
+        sql: `CREATE TABLE notification_system_delivery (
         notification_id TEXT PRIMARY KEY REFERENCES app_notifications(id) ON DELETE CASCADE,
         status TEXT NOT NULL CHECK(status IN ('shown','failed')), attempted_at TEXT NOT NULL)`
-    }]);
+      }
+    ]);
     return new SqliteNotificationStore(db);
   }
   async list(tenantId: string, userId: string, limit: number) {

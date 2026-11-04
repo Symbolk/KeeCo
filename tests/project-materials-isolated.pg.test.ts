@@ -1,3 +1,5 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { createDocumentContentStore } from '@keeco/document';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -17,7 +19,7 @@ describePg('project materials pinning, context index and cross-session search', 
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'materials_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-materials-'));
-    const database = { ...config.database, schema };
+    const database = boundedTestDatabase(config.database, schema);
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -78,7 +80,12 @@ describePg('project materials pinning, context index and cross-session search', 
           method: 'POST',
           url: '/api/v1/session-inputs',
           headers: owner.headers,
-          payload: { submissionToken: await credential(), projectId: project.id, text, kind: 'context' }
+          payload: {
+            submissionToken: await credential(),
+            projectId: project.id,
+            text,
+            kind: 'context'
+          }
         });
         expect(response.statusCode, response.body).toBe(200);
         return response.json().sessionId as string;
@@ -86,22 +93,31 @@ describePg('project materials pinning, context index and cross-session search', 
       const currentSession = await startSession('当前会话');
       const historySession = await startSession('历史调研');
 
-      const documents = new PgDocumentStore(pool);
+      const documents = new PgDocumentStore(
+        pool,
+        createDocumentContentStore({ directory, s3: null })
+      );
       const documentId = 'material-document-1';
       const v1 = Buffer.from('# 需求\n第一版内容：接口必须固定版本。');
       const v2 = Buffer.from('# 需求\n第二版内容：改成了按需读取。');
       async function commit(content: Buffer, key: string) {
-        await documents.transact(documentActor(owner), documentId, key, documentDigest(content), async (tx) => {
-          await tx.commit({
-            id: documentId,
-            version: tx.current().version + 1,
-            content,
-            digest: documentDigest(content),
-            format: 'markdown',
-            sourceName: '需求说明.md'
-          });
-          return null;
-        });
+        await documents.transact(
+          documentActor(owner),
+          documentId,
+          key,
+          documentDigest(content),
+          async (tx) => {
+            await tx.commit({
+              id: documentId,
+              version: tx.current().version + 1,
+              content,
+              digest: documentDigest(content),
+              format: 'markdown',
+              sourceName: '需求说明.md'
+            });
+            return null;
+          }
+        );
       }
       await commit(v1, 'rev-1');
 
@@ -143,9 +159,7 @@ describePg('project materials pinning, context index and cross-session search', 
       });
       // Same command key with different content is a conflict, not a silent re-pin.
       expect(
-        (
-          await add({ documentId: 'another-document', commandKey: 'add-once' })
-        ).statusCode
+        (await add({ documentId: 'another-document', commandKey: 'add-once' })).statusCode
       ).toBe(409);
       // Ownership: a second account cannot list or add into this project.
       expect(
@@ -156,9 +170,9 @@ describePg('project materials pinning, context index and cross-session search', 
           })
         ).statusCode
       ).toBe(403);
-      expect(
-        (await add({ documentId, commandKey: 'foreign' }, other.headers)).statusCode
-      ).toBe(403);
+      expect((await add({ documentId, commandKey: 'foreign' }, other.headers)).statusCode).toBe(
+        403
+      );
       // Unknown documents are refused before any row is written.
       expect((await add({ documentId: 'does-not-exist', commandKey: 'missing' })).statusCode).toBe(
         403
@@ -174,7 +188,13 @@ describePg('project materials pinning, context index and cross-session search', 
         description: '固定版本的资料引用',
         lifecycle: 'active',
         materials: [
-          { id: material.id, kind: 'document', title: '需求说明.md', pinnedVersion: 1, source: 'current' }
+          {
+            id: material.id,
+            kind: 'document',
+            title: '需求说明.md',
+            pinnedVersion: 1,
+            source: 'current'
+          }
         ]
       });
       expect(JSON.stringify(snapshot)).not.toContain('第一版内容');
@@ -243,13 +263,7 @@ describePg('project materials pinning, context index and cross-session search', 
           JSON.stringify({ detail: '私密备注：固定版本。' })
         ]
       );
-      const search = await searchProjectSessions(
-        pool,
-        owner.actor,
-        currentSession,
-        '50% 完成',
-        10
-      );
+      const search = await searchProjectSessions(pool, owner.actor, currentSession, '50% 完成', 10);
       expect(search).toMatchObject({ project: { id: project.id } });
       if (!search || 'unavailable' in search) throw new Error('Expected project search results');
       expect(search!.hits).toHaveLength(1);
@@ -283,9 +297,9 @@ describePg('project materials pinning, context index and cross-session search', 
           })
         ).json().materials[0]
       ).toMatchObject({ id: material.id, lifecycle: 'removed' });
-      expect(
-        (await projectContextSnapshot(pool, owner.actor, currentSession))!.materials
-      ).toEqual([]);
+      expect((await projectContextSnapshot(pool, owner.actor, currentSession))!.materials).toEqual(
+        []
+      );
       await expect(
         tools.readMaterial({
           actor: owner.actor,
@@ -351,7 +365,10 @@ describePg('project materials pinning, context index and cross-session search', 
         method: 'POST',
         url: '/api/v1/account/close',
         headers: owner.headers,
-        payload: { currentPassword: 'Isolated-material-password-123', confirmation: 'close-account' }
+        payload: {
+          currentPassword: 'Isolated-material-password-123',
+          confirmation: 'close-account'
+        }
       });
       expect(closed.statusCode, closed.body).toBe(200);
       for (const table of ['project_materials', 'project_material_commands'])

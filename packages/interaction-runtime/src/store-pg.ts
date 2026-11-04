@@ -58,7 +58,7 @@ export class PgInteractionStore implements InteractionStore {
     return {
       id: row.id,
       scope: { tenantId: row.tenant_id, workspaceId: row.workspace_id },
-      ownerAccountId: row.owner_account_id,
+      ownerSubjectId: row.owner_account_id,
       nodeId: row.node_id,
       kind: row.kind,
       exclusivityKey: row.exclusivity_key,
@@ -89,7 +89,7 @@ export class PgInteractionStore implements InteractionStore {
     const holder: LeaseHolder =
       row.holder_kind === 'run'
         ? { kind: 'run', runId: row.holder_run_id }
-        : { kind: 'controller', accountId: row.controller_account_id };
+        : { kind: 'controller', subjectId: row.controller_account_id };
     return {
       id: row.id,
       resourceId: row.resource_id,
@@ -146,7 +146,7 @@ export class PgInteractionStore implements InteractionStore {
   async openResource(input: {
     resourceId: string;
     scope: InteractionScope;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     nodeId: string;
     kind: 'browser' | 'computer';
     exclusivityKey: string | null;
@@ -166,7 +166,7 @@ export class PgInteractionStore implements InteractionStore {
           input.resourceId,
           input.scope.tenantId,
           input.scope.workspaceId,
-          input.ownerAccountId,
+          input.ownerSubjectId,
           input.nodeId,
           input.kind,
           input.exclusivityKey,
@@ -220,7 +220,7 @@ export class PgInteractionStore implements InteractionStore {
   }
 
   async listResourcesByOwner(
-    ownerAccountId: string,
+    ownerSubjectId: string,
     filter?: { kind?: InteractionKind; statuses?: readonly ResourceStatus[] }
   ): Promise<ResourceRecord[]> {
     const result = await this.pool.query(
@@ -230,7 +230,7 @@ export class PgInteractionStore implements InteractionStore {
          AND ($3::text[] IS NULL OR status = ANY($3))
        ORDER BY created_at DESC
        LIMIT 32`,
-      [ownerAccountId, filter?.kind ?? null, filter?.statuses ? [...filter.statuses] : null]
+      [ownerSubjectId, filter?.kind ?? null, filter?.statuses ? [...filter.statuses] : null]
     );
     return result.rows.map((row) => this.mapResource(row));
   }
@@ -490,7 +490,7 @@ export class PgInteractionStore implements InteractionStore {
           activation.id,
           input.holder.kind,
           input.holder.kind === 'run' ? input.holder.runId : null,
-          input.holder.kind === 'controller' ? input.holder.accountId : null,
+          input.holder.kind === 'controller' ? input.holder.subjectId : null,
           input.mode,
           resource.fence.toString(),
           new Date(input.now.getTime() + input.ttlMs),
@@ -1030,7 +1030,7 @@ export class PgInteractionStore implements InteractionStore {
     return {
       id: row.id,
       resourceId: row.resource_id,
-      ownerAccountId: row.owner_account_id,
+      ownerSubjectId: row.owner_account_id,
       targetRef: row.target_ref,
       observationId: row.observation_id,
       revision: Number(row.revision),
@@ -1045,7 +1045,7 @@ export class PgInteractionStore implements InteractionStore {
       id: row.id,
       callId: row.call_id,
       resourceId: row.resource_id,
-      ownerAccountId: row.owner_account_id,
+      ownerSubjectId: row.owner_account_id,
       attachmentId: row.attachment_id,
       filename: row.filename,
       byteSize: Number(row.byte_size),
@@ -1056,7 +1056,7 @@ export class PgInteractionStore implements InteractionStore {
   async recordAnnotation(input: {
     annotationId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     targetRef: string;
     observationId: string;
     revision: number;
@@ -1075,7 +1075,7 @@ export class PgInteractionStore implements InteractionStore {
         [
           input.annotationId,
           input.resourceId,
-          input.ownerAccountId,
+          input.ownerSubjectId,
           input.targetRef,
           input.observationId,
           input.revision,
@@ -1089,11 +1089,11 @@ export class PgInteractionStore implements InteractionStore {
   }
 
   async listAnnotations(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<TargetAnnotationRecord[]> {
-    const params: unknown[] = [input.ownerAccountId];
+    const params: unknown[] = [input.ownerSubjectId];
     let scope = '';
     if (input.resourceId !== undefined) {
       params.push(input.resourceId);
@@ -1113,7 +1113,7 @@ export class PgInteractionStore implements InteractionStore {
     deliveryId: string;
     callId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     attachmentId: string;
     filename: string;
     byteSize: number;
@@ -1134,7 +1134,7 @@ export class PgInteractionStore implements InteractionStore {
           input.deliveryId,
           input.callId,
           input.resourceId,
-          input.ownerAccountId,
+          input.ownerSubjectId,
           input.attachmentId,
           input.filename,
           input.byteSize,
@@ -1147,23 +1147,23 @@ export class PgInteractionStore implements InteractionStore {
 
   async deliveriesForCall(input: {
     callId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
   }): Promise<DeliveryRecord[]> {
     const result = await this.pool.query(
       `SELECT * FROM interaction_deliveries
        WHERE call_id = $1 AND owner_account_id = $2
        ORDER BY attachment_id`,
-      [input.callId, input.ownerAccountId]
+      [input.callId, input.ownerSubjectId]
     );
     return result.rows.map((row) => this.mapDelivery(row));
   }
 
   async listDeliveries(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<DeliveryRecord[]> {
-    const params: unknown[] = [input.ownerAccountId];
+    const params: unknown[] = [input.ownerSubjectId];
     let scope = '';
     if (input.resourceId !== undefined) {
       params.push(input.resourceId);
@@ -1182,7 +1182,7 @@ export class PgInteractionStore implements InteractionStore {
   async associateSessionResource(input: {
     sessionId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     now: Date;
   }): Promise<void> {
     // Idempotent per (session_id, resource_id); the first association
@@ -1192,12 +1192,12 @@ export class PgInteractionStore implements InteractionStore {
          (session_id, resource_id, owner_account_id, associated_at)
        VALUES ($1,$2,$3,$4)
        ON CONFLICT (session_id, resource_id) DO NOTHING`,
-      [input.sessionId, input.resourceId, input.ownerAccountId, input.now]
+      [input.sessionId, input.resourceId, input.ownerSubjectId, input.now]
     );
   }
 
   async listSessionResources(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     sessionId: string;
     limit?: number;
   }): Promise<ResourceRecord[]> {
@@ -1209,7 +1209,7 @@ export class PgInteractionStore implements InteractionStore {
         AND l.session_id = $2
        ORDER BY l.associated_at DESC
        LIMIT $3`,
-      [input.ownerAccountId, input.sessionId, input.limit ?? 32]
+      [input.ownerSubjectId, input.sessionId, input.limit ?? 32]
     );
     return result.rows.map((row) => this.mapResource(row));
   }

@@ -15,6 +15,29 @@ import {
 import type { ServiceAccountAuthority } from './service-accounts/port.js';
 import type { IdentityStore } from './store.js';
 import { operationAvailable, type OperationProfile } from './operation-policy.js';
+import { authorizationSnapshotDigest } from './authorization-evidence.js';
+import {
+  identityGovernanceAuthoritySchema,
+  identityGovernanceSnapshot,
+  verifyIdentityGovernanceEvidence,
+  type IdentityGovernanceAuthority,
+  type IdentityGovernanceReceipt
+} from './governance-evidence.js';
+
+/** Historical observation of the original directory; not a reusable grant. */
+function governanceObservation(
+  access: EffectiveAccess,
+  requiredPermission: string | null,
+  authority?: IdentityGovernanceAuthority
+) {
+  return {
+    schemaVersion: 1,
+    policyVersion: 'identity-role-governance-v1',
+    actorRoles: [...access.roles].sort(),
+    requiredPermission,
+    ...(authority ? { authority } : {})
+  };
+}
 
 /**
  * Effective-permission judgment and role-governance use cases (P01b), ported
@@ -489,44 +512,53 @@ export class IdentityAuthorizationService {
     permissionTemplate: string;
     ipAddress?: string | undefined;
     userAgent?: string | undefined;
-  }): Promise<void> {
+  }): Promise<IdentityGovernanceReceipt> {
+    input = structuredClone(input);
     this.assertOpen();
     return this.track(async () => {
       const { actor } = input;
       this.assertCustomRolesEnabled();
-      await this.withinTenantGovernance(actor, 'user.create', async (directory, tx) => {
-        if (!isTenantRoleTemplate(input.permissionTemplate)) {
-          throw new RoleAdministrationError(
-            'invalid',
-            'invalid_roles',
-            `invalid permission template: ${input.permissionTemplate}`
+      return this.withinTenantGovernance(
+        actor,
+        'user.create',
+        async (directory, tx, governance) => {
+          if (!isTenantRoleTemplate(input.permissionTemplate)) {
+            throw new RoleAdministrationError(
+              'invalid',
+              'invalid_roles',
+              `invalid permission template: ${input.permissionTemplate}`
+            );
+          }
+          await directory.defineTenantRole(
+            {
+              id: input.id,
+              tenantId: actor.tenantId,
+              name: input.name,
+              permissionTemplate: input.permissionTemplate,
+              status: 'active'
+            },
+            tx
+          );
+          return this.recordGovernance(
+            {
+              tenantId: actor.tenantId,
+              actorUserId: actor.userId,
+              action: 'identity.tenant_role.define',
+              resourceType: 'tenant_role',
+              resourceId: input.id,
+              ipAddress: input.ipAddress,
+              userAgent: input.userAgent,
+              payload: {
+                name: input.name,
+                permissionTemplate: input.permissionTemplate,
+                governance
+              },
+              at: this.now().toISOString()
+            },
+            tx
           );
         }
-        await directory.defineTenantRole(
-          {
-            id: input.id,
-            tenantId: actor.tenantId,
-            name: input.name,
-            permissionTemplate: input.permissionTemplate,
-            status: 'active'
-          },
-          tx
-        );
-        await this.audit!.record(
-          {
-            tenantId: actor.tenantId,
-            actorUserId: actor.userId,
-            action: 'identity.tenant_role.define',
-            resourceType: 'tenant_role',
-            resourceId: input.id,
-            ipAddress: input.ipAddress,
-            userAgent: input.userAgent,
-            payload: { name: input.name, permissionTemplate: input.permissionTemplate },
-            at: this.now().toISOString()
-          },
-          tx
-        );
-      });
+      );
     });
   }
 
@@ -538,37 +570,42 @@ export class IdentityAuthorizationService {
     scope: 'tenant' | 'team';
     ipAddress?: string | undefined;
     userAgent?: string | undefined;
-  }): Promise<void> {
+  }): Promise<IdentityGovernanceReceipt> {
+    input = structuredClone(input);
     this.assertOpen();
     return this.track(async () => {
       const { actor } = input;
       this.assertCustomRolesEnabled();
-      await this.withinTenantGovernance(actor, 'user.create', async (directory, tx) => {
-        await directory.assignTenantRole(
-          {
-            tenantId: actor.tenantId,
-            userId: input.userId,
-            roleId: input.roleId,
-            scope: input.scope,
-            status: 'active'
-          },
-          tx
-        );
-        await this.audit!.record(
-          {
-            tenantId: actor.tenantId,
-            actorUserId: actor.userId,
-            action: 'identity.tenant_role.assign',
-            resourceType: 'tenant_role',
-            resourceId: input.roleId,
-            ipAddress: input.ipAddress,
-            userAgent: input.userAgent,
-            payload: { userId: input.userId, scope: input.scope },
-            at: this.now().toISOString()
-          },
-          tx
-        );
-      });
+      return this.withinTenantGovernance(
+        actor,
+        'user.create',
+        async (directory, tx, governance) => {
+          await directory.assignTenantRole(
+            {
+              tenantId: actor.tenantId,
+              userId: input.userId,
+              roleId: input.roleId,
+              scope: input.scope,
+              status: 'active'
+            },
+            tx
+          );
+          return this.recordGovernance(
+            {
+              tenantId: actor.tenantId,
+              actorUserId: actor.userId,
+              action: 'identity.tenant_role.assign',
+              resourceType: 'tenant_role',
+              resourceId: input.roleId,
+              ipAddress: input.ipAddress,
+              userAgent: input.userAgent,
+              payload: { userId: input.userId, scope: input.scope, governance },
+              at: this.now().toISOString()
+            },
+            tx
+          );
+        }
+      );
     });
   }
 
@@ -593,8 +630,12 @@ export class IdentityAuthorizationService {
   private async withinTenantGovernance(
     actor: AuthorizationActor,
     permission: string,
-    work: (directory: RoleDirectoryStore, tx: DirectoryTx) => Promise<void>
-  ): Promise<void> {
+    work: (
+      directory: RoleDirectoryStore,
+      tx: DirectoryTx,
+      governance: ReturnType<typeof governanceObservation>
+    ) => Promise<IdentityGovernanceReceipt>
+  ): Promise<IdentityGovernanceReceipt> {
     this.assertManagementAvailable();
     if (!this.directory || !this.users || !this.transactor || !this.audit) {
       throw new RoleAdministrationError(
@@ -607,7 +648,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
     }
     const directory = this.directory;
-    await this.transactor.within(async (tx) => {
+    return this.transactor.within(async (tx) => {
       const locked = await directory.lockGovernanceSubject(actor.userId, tx);
       if (!locked) {
         throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
@@ -627,7 +668,14 @@ export class IdentityAuthorizationService {
           'Organization role administration is not available in this work context'
         );
       }
-      await work(directory, tx);
+      const authority = await this.governanceAuthority(actor, tx);
+      const receipt = await work(
+        directory,
+        tx,
+        governanceObservation(access, permission, authority)
+      );
+      await this.verifyGovernance(actor, access, tx, authority);
+      return receipt;
     });
   }
 
@@ -664,7 +712,8 @@ export class IdentityAuthorizationService {
     /** Optional transport facts for the persistent audit record. */
     ipAddress?: string | undefined;
     userAgent?: string | undefined;
-  }): Promise<void> {
+  }): Promise<IdentityGovernanceReceipt> {
+    input = structuredClone(input);
     this.assertOpen();
     this.assertManagementAvailable();
     return this.track(async () => {
@@ -691,7 +740,7 @@ export class IdentityAuthorizationService {
         payload: { roles: [...input.roles] },
         at: this.now().toISOString()
       };
-      await this.transactor.within(async (tx) => {
+      return this.transactor.within(async (tx) => {
         // Serialize against concurrent changes to the ACTOR row: the lock
         // holds until commit, so the subject facts and the authority read
         // below cannot be mooted by a racing suspension or revocation (PG:
@@ -704,7 +753,10 @@ export class IdentityAuthorizationService {
         if (!subject) {
           throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
         }
-        if (subject.status !== 'active') {
+        if (
+          subject.status !== 'active' ||
+          !(await this.users!.isAccountSubjectActive(subject.id))
+        ) {
           throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
         }
         // The actor's anchor is a membership fact from the store, not a claim.
@@ -746,8 +798,21 @@ export class IdentityAuthorizationService {
           throw new RoleAdministrationError('invalid', 'invalid_roles', 'Unknown role codes');
         }
         const roleIds = roleEntries.map((entry) => entry.id);
+        const authority = await this.governanceAuthority(actor, tx);
         await directory.replaceUserRoles({ tenantId, userId, roleIds, tx });
-        await this.audit!.record(entry, tx);
+        const receipt = await this.recordGovernance(
+          {
+            ...entry,
+            payload: {
+              ...entry.payload,
+              governance: governanceObservation(actorAccess, null, authority),
+              resolvedRoles: roleEntries.map(({ id, code, scope }) => ({ id, code, scope }))
+            }
+          },
+          tx
+        );
+        await this.verifyGovernance(actor, actorAccess, tx, authority);
+        return receipt;
       });
     });
   }
@@ -760,6 +825,60 @@ export class IdentityAuthorizationService {
     ) {
       throw new RoleAdministrationError('forbidden', 'forbidden', 'role.read is required');
     }
+  }
+
+  private async verifyGovernance(
+    actor: AuthorizationActor,
+    expected: EffectiveAccess,
+    tx: DirectoryTx,
+    expectedAuthority: IdentityGovernanceAuthority | undefined
+  ): Promise<void> {
+    const current = await this.actorAccess(actor);
+    const snapshot = (value: EffectiveAccess) => ({
+      roles: [...value.roles].sort(),
+      permissions: [...value.permissions].sort()
+    });
+    if (
+      authorizationSnapshotDigest(snapshot(current)) !==
+        authorizationSnapshotDigest(snapshot(expected)) ||
+      authorizationSnapshotDigest((await this.governanceAuthority(actor, tx)) ?? null) !==
+        authorizationSnapshotDigest(expectedAuthority ?? null)
+    )
+      throw new RoleAdministrationError(
+        'forbidden',
+        'governance_authority_changed',
+        'Governance authority changed'
+      );
+  }
+
+  private async governanceAuthority(actor: AuthorizationActor, tx: DirectoryTx) {
+    const read = this.directory!.governanceAuthority;
+    if (!read) return undefined;
+    return identityGovernanceAuthoritySchema.parse(
+      await read.call(this.directory, actor.tenantId, actor.userId, tx)
+    );
+  }
+
+  private async recordGovernance(
+    entry: IdentityAuditEntry,
+    tx: DirectoryTx
+  ): Promise<IdentityGovernanceReceipt> {
+    if (!identityGovernanceSnapshot(entry))
+      throw new RoleAdministrationError(
+        'unavailable',
+        'governance_evidence_mismatch',
+        'Governance evidence does not match the command'
+      );
+    const receipt = await this.audit!.record(structuredClone(entry), tx);
+    // Legacy writers have no stable evidence ID; never fabricate an approval reference.
+    if (!receipt || receipt.status === 'legacy-incomplete') return { status: 'legacy-incomplete' };
+    if (!verifyIdentityGovernanceEvidence(receipt.basis, entry))
+      throw new RoleAdministrationError(
+        'unavailable',
+        'governance_evidence_mismatch',
+        'Governance evidence does not match the command'
+      );
+    return structuredClone(receipt);
   }
 
   /**

@@ -1,3 +1,5 @@
+import { accountLinkViewSchema, type AccountLinkView } from '@keeco/contracts';
+import { createClientCorrelationToken } from './idempotency';
 import { mobileNativeControlResponse } from './mobileNativeControl';
 import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
 /**
@@ -36,7 +38,7 @@ import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
  *
  * What this module deliberately is NOT:
  * - Not a generic native fetch/SQL/eval proxy. Only the frozen operations
- *   `host.describe`, `account.bootstrap`, `account.current`, `session.list`,
+ *   `host.describe`, `owner.bootstrap`, `owner.current`, `session.list`,
  *   `session.create`, `session.history`, `session.draft.create`,
  *   `session.input.submit` (the CANONICAL submission body, verbatim),
  *   `session.submission.status`, `session.control`, `session.detail`,
@@ -67,19 +69,14 @@ import {
 /** Re-probe an un-ready host at most this often (readiness converges async). */
 const REPROBE_INTERVAL_MS = 500;
 
-/** The trusted engine's sanitized account view (TRUSTED-ABI.md §4, v1.0+). */
-interface NativeAccountView {
-  accountId: string;
-  displayName: string;
-  email: string;
-  ownerUser: {
-    userId: string;
-    tenantId: string;
-    email: string;
-    displayName: string;
-    status: string;
-    roles: string[];
-  } | null;
+/** Sanitized local-owner view received from the trusted host. */
+interface NativeOwnerView {
+  kind: 'local-owner';
+  ownerId: string;
+  deviceId: string;
+  deviceName: string;
+  accountLinks: readonly AccountLinkView[];
+  scope: { userId: string; tenantId: string; status: 'active' };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -206,66 +203,48 @@ function transportFailureResponse(path: string): Response {
   });
 }
 
-function readAccountView(raw: unknown): NativeAccountView | null {
-  if (!isObject(raw)) return null;
-  const accountId = raw['accountId'];
-  const displayName = raw['displayName'];
-  const email = raw['email'];
-  if (typeof accountId !== 'string' || typeof displayName !== 'string') return null;
-  const owner = raw['ownerUser'];
-  if (owner === null) {
-    return {
-      accountId,
-      displayName,
-      email: typeof email === 'string' ? email : '',
-      ownerUser: null
-    };
-  }
+function readOwnerView(raw: unknown): NativeOwnerView | null {
   if (
-    !isObject(owner) ||
-    typeof owner['userId'] !== 'string' ||
-    typeof owner['tenantId'] !== 'string' ||
-    typeof owner['email'] !== 'string' ||
-    typeof owner['displayName'] !== 'string' ||
-    typeof owner['status'] !== 'string' ||
-    !Array.isArray(owner['roles']) ||
-    !owner['roles'].every((role) => typeof role === 'string')
-  ) {
+    !isObject(raw) ||
+    raw['kind'] !== 'local-owner' ||
+    typeof raw['ownerId'] !== 'string' ||
+    !raw['ownerId'] ||
+    typeof raw['deviceId'] !== 'string' ||
+    !raw['deviceId'] ||
+    typeof raw['deviceName'] !== 'string'
+  )
     return null;
-  }
+  const scope = raw['scope'];
+  if (
+    !isObject(scope) ||
+    typeof scope['userId'] !== 'string' ||
+    !scope['userId'] ||
+    typeof scope['tenantId'] !== 'string' ||
+    !scope['tenantId'] ||
+    scope['status'] !== 'active'
+  )
+    return null;
+  const links = accountLinkViewSchema.array().safeParse(raw['accountLinks'] ?? []);
+  if (!links.success) return null;
   return {
-    accountId,
-    displayName,
-    email: typeof email === 'string' ? email : '',
-    ownerUser: {
-      userId: owner['userId'],
-      tenantId: owner['tenantId'],
-      email: owner['email'],
-      displayName: owner['displayName'],
-      status: owner['status'],
-      roles: owner['roles']
-    }
+    accountLinks: links.data,
+    kind: 'local-owner',
+    ownerId: raw['ownerId'],
+    deviceId: raw['deviceId'],
+    deviceName: raw['deviceName'],
+    scope: { userId: scope['userId'], tenantId: scope['tenantId'], status: 'active' }
   };
 }
 
-/**
- * The shared `/me` view derived ONLY from the trusted account view: the
- * owner-user row the identity authority itself reported. There is no role
- * synthesis and no fallback identity here; a missing owner projection is the
- * caller's typed unavailability, never a guessed user.
- */
-function meResponseFromAccount(view: NativeAccountView): Response | null {
-  const owner = view.ownerUser;
-  if (owner === null) return null;
+function meResponseFromOwner(view: NativeOwnerView): Response {
   return jsonResponse(200, {
     productSurface: 'application' as const,
-    accountId: view.accountId,
-    id: owner.userId,
-    tenantId: owner.tenantId,
-    email: owner.email,
-    displayName: owner.displayName,
-    status: owner.status,
-    roles: owner.roles,
+    kind: view.kind,
+    ownerId: view.ownerId,
+    deviceId: view.deviceId,
+    deviceName: view.deviceName,
+    scope: { tenantId: view.scope.tenantId, userId: view.scope.userId },
+    accountLinks: view.accountLinks,
     // The native container serves no webpage presence endpoint (the trusted
     // host is the authority there, same vocabulary as the local server's
     // LOCAL_UNAVAILABLE_FEATURES): report the login-presence heartbeat
@@ -717,8 +696,8 @@ function notFoundSessionResponse(): Response {
  *
  * Mapped paths (finite, each backed by a real trusted operation):
  *  - GET  /api/public/v1/auth-mode      → the honest posture of this host
- *  - POST /api/v1/auth/local-default    → trusted `account.bootstrap`
- *  - GET  /api/center/v1/me | /api/v1/me → trusted `account.current`
+ *  - POST /api/v1/auth/local-default    → trusted `owner.bootstrap`
+ *  - GET  /api/center/v1/me | /api/v1/me → trusted `owner.current`
  *  - GET  /api/v1/sessions              → trusted `session.list` (durable rows
  *    from the SAME SqliteSessionStore the desktop composition owns)
  *  - POST /api/v1/sessions              → trusted `session.create` (authorized,
@@ -776,7 +755,8 @@ export async function handleMobileNativeApiRequest(
   method: string,
   path: string,
   signal?: AbortSignal,
-  body?: unknown
+  body?: unknown,
+  headers?: HeadersInit
 ): Promise<Response | null> {
   if (!path.startsWith('/api/')) return null;
   // Abort semantics match fetch: an already-aborted caller never reaches the
@@ -893,23 +873,24 @@ export async function handleMobileNativeApiRequest(
       route === 'POST /api/v1/projects/session-pages'
         ? 'project.sessionPages'
         : route === 'GET /api/v1/projects'
-        ? 'project.list'
-        : route === 'POST /api/v1/projects'
-          ? 'project.create'
-          : method === 'GET' && projectRoute
-            ? projectRoute[2]
-              ? 'project.sessions'
-              : 'project.get'
-            : route === 'POST /api/v1/search/query' &&
-                isObject(body) &&
-                (body['category'] === 'sessions' || body['category'] === 'all')
-              ? 'session.search'
-              : null;
+          ? 'project.list'
+          : route === 'POST /api/v1/projects'
+            ? 'project.create'
+            : method === 'GET' && projectRoute
+              ? projectRoute[2]
+                ? 'project.sessions'
+                : 'project.get'
+              : route === 'POST /api/v1/search/query' &&
+                  isObject(body) &&
+                  (body['category'] === 'sessions' || body['category'] === 'all')
+                ? 'session.search'
+                : null;
     if (navigationOperation) {
       const payload =
         navigationOperation === 'project.list'
           ? null
-          : navigationOperation === 'project.create' || navigationOperation === 'project.sessionPages'
+          : navigationOperation === 'project.create' ||
+              navigationOperation === 'project.sessionPages'
             ? body
             : navigationOperation === 'session.search' && isObject(body)
               ? { query: body['query'], offset: body['offset'] ?? 0 }
@@ -926,25 +907,30 @@ export async function handleMobileNativeApiRequest(
       );
     }
     if (route === 'GET /api/public/v1/auth-mode') {
-      // This host's real posture: the trusted engine's identity bootstrap IS
-      // the local default (SqliteAccountIdentityStore.localDefault).
-      return jsonResponse(200, { mode: 'local-default' });
+      // The trusted host owns the installation identity.
+      return jsonResponse(200, { mode: 'local-host' });
     }
-    if (route === 'POST /api/v1/auth/local-default') {
-      const view = readAccountView(await bridge.request('account.bootstrap', null, options));
+    if (route === 'POST /api/v1/auth/local-host' || route === 'POST /api/v1/auth/local-default') {
+      const view = readOwnerView(await bridge.request('owner.bootstrap', null, options));
       if (view === null) return transportFailureResponse(path);
-      return jsonResponse(200, { accountId: view.accountId });
+      return jsonResponse(200, {
+        kind: view.kind,
+        ownerId: view.ownerId,
+        deviceId: view.deviceId,
+        deviceName: view.deviceName,
+        accountLinks: view.accountLinks
+      });
     }
     if (route === 'GET /api/center/v1/me' || route === 'GET /api/v1/me') {
-      const result = await bridge.request('account.current', null, options);
+      const result = await bridge.request('owner.current', null, options);
       if (result === null) {
         // No live session in the trusted host: an honest 401, the same wire
         // verdict an expired cookie produces on the web.
         return jsonResponse(401, { error: { code: 'unauthenticated', message: '没有有效会话' } });
       }
-      const view = readAccountView(result);
+      const view = readOwnerView(result);
       if (view === null) return transportFailureResponse(path);
-      const me = meResponseFromAccount(view);
+      const me = meResponseFromOwner(view);
       return me ?? runtimeNotReadyResponse(path);
     }
     if (route === 'POST /api/v1/sessions') {
@@ -1030,8 +1016,39 @@ export async function handleMobileNativeApiRequest(
     // → sessionApi): detail page, item timeline, the events stream, controls,
     // drafts, canonical submit and submission recovery.
     const segments = barePath.split('/').filter((segment) => segment.length > 0);
+    if (
+      method === 'POST' &&
+      segments.length === 7 &&
+      segments.slice(0, 4).join('/') === 'api/self/v1/plugins' &&
+      decodeURIComponent(segments[4]!) === 'deployment:keeco.office.office' &&
+      segments[5] === 'tools'
+    ) {
+      const operation = decodeURIComponent(segments[6]!);
+      if (!['capabilities', 'open', 'inspect', 'render', 'export'].includes(operation))
+        return jsonResponse(403, {
+          error: { code: 'office_read_only', message: '手机端只支持阅读、预览和导出。' }
+        });
+      if (!isObject(body) || !isObject(body.input))
+        return jsonResponse(400, { error: 'invalid_office_request' });
+      const result = await bridge.request(
+        'office.read',
+        {
+          operation,
+          input: body.input,
+          requestKey: new Headers(headers).get('Idempotency-Key') ?? createClientCorrelationToken()
+        },
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    }
+
     if (barePath === '/api/v1/meetings' && method === 'GET') {
-      const payload = Object.fromEntries(['after', 'projectId', 'from', 'until'].filter((key) => query.has(key)).map((key) => [key, query.get(key)]));
+      const payload = Object.fromEntries(
+        ['after', 'projectId', 'from', 'until']
+          .filter((key) => query.has(key))
+          .map((key) => [key, query.get(key)])
+      );
       const result = await bridge.request('meeting.list', payload, options);
       if (!isObject(result)) return transportFailureResponse(path);
       return entryRefusalResponse(result) ?? jsonResponse(200, result);
@@ -1052,7 +1069,9 @@ export async function handleMobileNativeApiRequest(
           sessionId: segments[3]!,
           ...(query.has('afterSource') ? { afterSource: query.get('afterSource') } : {}),
           ...(query.has('meetingId') ? { meetingId: query.get('meetingId') } : {}),
-          ...(method === 'GET' ? { history: ['1', 'true'].includes(query.get('history') ?? '') } : { command: body })
+          ...(method === 'GET'
+            ? { history: ['1', 'true'].includes(query.get('history') ?? '') }
+            : { command: body })
         },
         options
       );

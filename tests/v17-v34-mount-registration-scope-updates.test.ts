@@ -28,6 +28,7 @@
  * BOOTSTRAP candidate resource keys (prepare beside the serving generation,
  * committed-publication-guarded switch, retire through releaseGeneration).
  */
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,6 +220,7 @@ describe('V17 — 真实本地运行时插件（PackageStore → Resolver → Lo
         entries: [{ id: 'e-v17', name: '@v17/real-runtime-plugin' }],
         moduleResolver: resolver
       });
+      approveFixtureTools(generation.internalContext(), 'v17_real_tool');
       const tools = generation.internalContext().get('tools') as ToolRuntime;
       const signal = new AbortController().signal;
       try {

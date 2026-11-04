@@ -1,141 +1,107 @@
-import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
-import { LocalDocumentHandoff } from './local-document-handoff.js';
-import { LocalArtifactHandoff } from './local-artifact-handoff.js';
-import { LocalMemoryHandoff } from './local-memory-handoff.js';
-import { LocalSessionHandoff } from './local-session-handoff.js';
-import type { HandoffKind, LocalResourceHandoff } from './local-resource-handoff.js';
-import { PgSessionHandoff, readingPositionOf } from '@keeco/session';
-import { sessionContentReferences } from './local-peer-sync-content.js';
-import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
-import { createCompanionWebPush } from '@keeco/h2h';
-import { registerCompanionCloudGoals, COMPANION_CLOUD_GOAL_PATHS } from './companion-cloud-goals.js';
-import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
-import { unavailableHostFeatures } from './host-feature-availability.js';
-import { createSessionMeetingTaskTools } from '@keeco/execution-plane';
-import { createMeetingTaskPort } from './meeting-task.js';
-import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
-import { isPeerRelayPath, registerPeerRelayRoutes } from './peer-relay.js';
-import { PEER_RELAY_PROTOCOL } from '@keeco/connections';
-import { runtimeManagementEntries } from '@keeco/plugins/composition';
-import {
-  openRuntimePluginControls,
-  registerRuntimePluginManagement
-} from './runtime-plugin-management.js';
-import { registerUIPluginState } from './ui-plugin-state.js';
-import { memoryCallPlugin } from '@keeco/execution-plane';
-import { assetLocalization } from '@keeco/contracts';
-import { localizedAsset } from '@keeco/contracts';
-import { SessionCommandPlugins } from './session-command-plugins.js';
-import { createRequestedSessionCompaction } from './session-context-compaction.js';
-import { PgProjects } from '@keeco/plugins/builtin/sessions';
-import { registerRepositoryCloneRoutes } from './repository-clones.js';
-import { RepositorySubmissions } from '@keeco/connections';
-import {
-  createGoalModelBudgetResolver,
-  createGoalCompletionPreflight
-} from '@keeco/execution-plane';
-import { automaticCodingContextStrategy } from '@keeco/execution-plane';
-import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
-import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
-import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
-import { createSessionDocumentChangePort } from './session-document-changes.js';
-import { CatalogSpeechModels } from './speech-models.js';
-import { ManagementSessionService } from '@keeco/identity';
-import {
-  registerManagementCredentials,
-  managementRequestContext,
-  cloudOperationProfile
-} from './management-credentials.js';
-import {
-  createBusinessToolContributions,
-  mountBusinessCapabilities
-} from '@keeco/plugins/composition';
-import { createHumanInteractionLauncher } from './interaction-human-launch.js';
-import { reconcileNodeBusinessEffect } from './interaction-node-recovery.js';
-import { startComputerFrames } from './interaction-computer-frames.js';
-import { CapabilityPermissions } from '@keeco/execution-plane';
-import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
-import { effectiveApprovalMode } from '@keeco/agent-runtime';
-import { loginEventWriter } from './login-events.js';
-import { createSkillEvaluationComposition } from '@keeco/execution-plane';
-import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
-import { registerIntentRouterRoutes } from './intent-router.js';
-import { registerHtmlRenderer } from './html-renderer.js';
-import { createH2hPlugin, CompanionSettingsService } from '@keeco/h2h';
-import { PersistentCompanionSettings, registerCompanionSettingsRoutes, manualCompanionRuntime } from './companion-settings.js';
-import { createIntentRouterPlugin } from '@keeco/intent-router';
-import { registerGenuiRoutes } from './genui.js';
-import {
-  createGenuiPlugin,
-  PgGenuiStore,
-  type GenuiSurfacePort
-} from '@keeco/plugins/builtin/interactions';
-import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
-import { registerLoginDevices, deviceError } from './login-devices.js';
-import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
-import { resolveRequestResourceActor } from './resource-actor.js';
-import { enterpriseContextsOfAccount, readResourceIdentity } from '@keeco/identity';
-import { meetingProjection, createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
-import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
-import { mountSessionMeetings } from './session-meetings.js';
-import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
-import {
-  OptimizationRegistry,
-  createOptimizationRegistryPlugin
-} from '@keeco/optimization-runtime';
-import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
+import { webCompositionPatches } from './web-composition-patches.js';
+import { officeHistoryInputGuard } from './local-office-history-input.js';
+import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
+import { workingSetStrategy } from '@keeco/agent-context';
+import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
 import {
-  createPersonalOptimizationServices,
-  combineDevelopmentServices
-} from '@keeco/execution-plane';
+  ExecutionCapacityExceededError,
+  effectiveApprovalMode,
+  executionCapacity
+} from '@keeco/agent-runtime';
+import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
+import { ExternalContentScanner } from '@keeco/app-store';
+import type { AutomationHost } from '@keeco/automation';
+import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import {
-  creatorSessionOwnedTools,
-  optimizationSessionOwnedTools
-} from '@keeco/plugins/builtin/authoring';
-import { registerSessionOptimizationRoutes } from './session-optimizations.js';
-import { AgentSessionDebugAuthority, createDebugRunQuota } from '@keeco/execution-plane';
+  CHANNEL_PROVIDERS,
+  ChannelCredentialSource,
+  channelRegistryPlugin,
+  createChannelAdapterPlugin,
+  createChannelsPlugin,
+  createCredentialBackedChannelPlugin,
+  type ChannelProvider
+} from '@keeco/channels';
+import { verifyDriverInstallation } from '@keeco/computer-use-cua';
+import { PEER_RELAY_PROTOCOL, PgEgressAuditStore, RepositorySubmissions } from '@keeco/connections';
+import type { Principal } from '@keeco/contracts';
+import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
-import { createAgentCreatorPlugin } from '@keeco/agent-creator';
-import { createSkillCreatorPlugin } from '@keeco/skill-creator';
-import { createPersonalCreatorServices, retainBuiltinCreatorCode } from '@keeco/execution-plane';
-import { registerSessionCreatorRoutes } from './session-creators.js';
-import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
-import { createEmbeddingClient } from '@keeco/model-gateway';
-import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
-import { PgCoreMemoryProvider } from '@keeco/execution-plane';
-import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
-import { sessionActivityIsSettled } from './session-activity-read.js';
-import { SharedSessionPreviewHub } from './shared-session-preview.js';
-import { workingSetStrategy } from '@keeco/agent-context';
+import { createDocumentContentStore } from '@keeco/document';
 import {
-  PgDocumentCollaboration,
-  registerDocumentCollaborationRoutes
-} from './document-collaboration.js';
-import { registerInteractionRoutes } from './interaction-routes.js';
-import { registerInteractionTaskFlowRoutes } from './interaction-task-flow-routes.js';
-import { createTaskFlowStore } from './interaction-task-flows.js';
-import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from './interaction-ws.js';
+  AgentSessionDebugAuthority,
+  BoundSessionEntry,
+  CapabilityPermissions,
+  ConnectorConnectionInteractions,
+  ConnectorToolPreparation,
+  ConnectorToolTarget,
+  GraphSessionCompositions,
+  NativeAutomationExecution,
+  PgCoreMemoryProvider,
+  PgWorkflowRuntime,
+  SESSION_OFFICE_CAPABILITY,
+  SessionWorkflowProjection,
+  WorkflowAgentPinAuthority,
+  WorkflowTaskTarget,
+  assertExecutableGraphPlan,
+  automaticCodingContextStrategy,
+  combineDevelopmentServices,
+  compileSealedPlan,
+  connectionToolPins,
+  coreMemoryInputGuard,
+  createAgentCreationProvenanceReader,
+  createAgentDriverPlugin,
+  createAgentLoopPlugin,
+  createBudgetPlugin,
+  createConnectorRunAuthorityPlugin,
+  createCreatorNativeProvenanceReader,
+  createDebugRunQuota,
+  createExecutionScopedTarget,
+  createGoalCompletionPreflight,
+  createGoalModelBudgetResolver,
+  createLedgerNativeRunResolver,
+  createNativeAgentToolsPlugin,
+  createNativeRunCompaction,
+  createPersonalCreatorServices,
+  createPersonalOptimizationServices,
+  createPgRunToolApprovalPolicy,
+  createPgSessionApprovalPolicy,
+  createRunPrincipalReader,
+  createSandboxPlugin,
+  createSessionAutoCompaction,
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools,
+  createSessionOfficeTarget,
+  createSkillEvaluationComposition,
+  createWorkflowRunsPlugin,
+  graphRuntimeRequirements,
+  memoryCallPlugin,
+  nativeCurrentRunContext,
+  nativeReferenceRequest,
+  nativeSessionHistoryContext,
+  resolveSessionConnectors,
+  retainBuiltinCreatorCode,
+  retainBuiltinOptimizationCode,
+  scopedMemoryLineageGuard,
+  sessionPluginComposition,
+  websearchTenantAuthorization,
+  withCoreMemoryEvidence,
+  workflowBindingAuthority,
+  type SandboxLaneFacts,
+  type SandboxLaneResolver,
+  type WorkflowRunHost,
+  type WorkflowSessionProjection,
+  type WorkflowSubtaskPort
+} from '@keeco/execution-plane';
+import { CompanionSettingsService, createCompanionWebPush, createH2hPlugin } from '@keeco/h2h';
 import {
-  INTERACTION_NODE_PATH,
-  INTERACTION_NODE_PROTOCOL,
-  registerInteractionNodeRoute
-} from './interaction-node-ws.js';
-import {
-  INTERACTION_NODE_BROKER_PREFIX,
-  registerInteractionNodeBrokerRoute
-} from './interaction-node-broker.js';
-import {
-  registerInteractionNodeAdminRoutes,
-  revokePairedNodesOfDevice
-} from './interaction-node-admin.js';
-import { InteractionOpsHealth, registerInteractionOpsRoutes } from './interaction-ops.js';
-import { registerInteractionComputerUseStatusRoute } from './interaction-computer-use.js';
-import {
-  createEnterpriseAttachResolver,
-  registerInteractionEnterpriseAttachRoutes
-} from './interaction-enterprise.js';
-import { registerInteractionEnterpriseDeviceRoutes } from './interaction-enterprise-devices.js';
+  ManagementSessionService,
+  PgAuthorizationAuditStore,
+  enterpriseContextsOfAccount,
+  readResourceIdentity,
+  readResourceUserAccount
+} from '@keeco/identity';
+import { createIntentRouterPlugin } from '@keeco/intent-router';
 import {
   BrokerResultSink,
   BrokerStaging,
@@ -147,194 +113,225 @@ import {
   PgPairingStore
 } from '@keeco/interaction-node';
 import {
-  activationBinding,
   InMemoryInteractionStore,
   LeaseManager,
   PgEnterpriseAttachEndpointStore,
   PgInteractionStore,
   RecoveryService,
-  ResourceManager
+  ResourceManager,
+  activationBinding
 } from '@keeco/interaction-runtime';
 import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
+import { ModelDescriptorRevisionService, createEmbeddingClient } from '@keeco/model-gateway';
+import { builtinTemplateManifest } from '@keeco/office';
+import {
+  OptimizationRegistry,
+  createOptimizationRegistryPlugin
+} from '@keeco/optimization-runtime';
+import {
+  creatorSessionOwnedTools,
+  optimizationSessionOwnedTools
+} from '@keeco/plugins/builtin/authoring';
 import {
   BrowserFrameSource,
   BrowserHumanPort,
   CAPACITY_OCCUPYING_STATUSES,
   ProviderRegistry,
   ProviderRouter,
-  RemoteBrowserProvider
-} from '@keeco/plugins/builtin/browser';
-import { ProviderRegistry as ComputerProviderRegistry } from '@keeco/plugins/builtin/computer';
-import {
+  RemoteBrowserProvider,
   createBrowserUseCordisPlugin,
   defineBrowserUsePlugin
 } from '@keeco/plugins/builtin/browser';
+import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
 import {
+  ProviderRegistry as ComputerProviderRegistry,
   createComputerUseCordisPlugin,
   defineComputerUsePlugin
 } from '@keeco/plugins/builtin/computer';
-import { verifyDriverInstallation } from '@keeco/computer-use-cua';
 import {
-  ActiveBrowserResources,
-  browserCapabilityIds,
-  browserNativeToolSpecs,
-  BrowserToolTarget,
-  computerCapabilityIds,
-  computerNativeToolSpecs,
-  ComputerToolTarget,
-  createArtifactOwnedAttachmentPort,
-  createBrowserToolInvoker,
-  createComputerToolInvoker,
-  createLedgerAuthoritySource,
-  createInteractionPermissionBoundary,
-  createLedgerPreRunFacts,
-  createSessionResourceRehydrator,
-  type InteractionAccountDirectory
-} from './interaction-compose.js';
-import { createInteractionNotifier, withTakeoverNotification } from './interaction-notify.js';
-import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
-import { publishNativeRunObservation } from './cordis-native-events.js';
+  createFeishuProviderPlugin,
+  createFeishuAppAuthMethod
+} from '@keeco/plugins/builtin/connectors/feishu';
+import { createGiteeProviderPlugin } from '@keeco/plugins/builtin/connectors/gitee';
+import { createGithubProviderPlugin } from '@keeco/plugins/builtin/connectors/github';
 import {
-  resolveSessionPluginComposition,
-  resolveSealedSessionModule
-} from './cordis-session-binding.js';
-import { nativeHostServices } from './cordis-native-services.js';
-import { registerProjectRoutes } from './projects.js';
-import { registerConnectorRoutes } from './connectors.js';
-import { CordisNativeManagement } from './cordis-native-management.js';
-import { nativeExecutorResolver, ownedNativePlugin } from './cordis-native-executor.js';
+  PgGenuiStore,
+  createGenuiActionHandlers,
+  createGenuiPlugin,
+  type GenuiSurfacePort
+} from '@keeco/plugins/builtin/interactions';
 import {
+  createMeetingPlugin,
+  createPgMeetingStore,
+  meetingProjection
+} from '@keeco/plugins/builtin/meeting';
+import {
+  artifactTemplateBlobs,
   createDocumentOfficePlugin,
+  membershipVisibleTenants,
+  officeManagement,
+  officeProjection,
+  officeTemplateBytesRetained,
+  pgOfficeTemplateCatalog,
   type OfficeHost,
   type OfficePluginOptions
 } from '@keeco/plugins/builtin/office';
-import {
-  createBudgetPlugin,
-  createAgentLoopPlugin,
-  createPgSessionApprovalPolicy,
-  createPgRunToolApprovalPolicy,
-  createWorkflowRunsPlugin,
-  assertExecutableGraphPlan,
-  compileSealedPlan,
-  graphRuntimeRequirements,
-  PgWorkflowRuntime,
-  SessionWorkflowProjection,
-  WorkflowAgentPinAuthority,
-  WorkflowTaskTarget,
-  workflowBindingAuthority,
-  ConnectorToolTarget,
-  resolveSessionConnectors,
-  websearchTenantAuthorization,
-  type SandboxLaneFacts,
-  type SandboxLaneResolver,
-  type WorkflowRunHost,
-  type WorkflowSessionProjection,
-  type WorkflowSubtaskPort
-} from '@keeco/execution-plane';
-import {
-  CHANNEL_PROVIDERS,
-  channelRegistryPlugin,
-  ChannelCredentialSource,
-  createChannelAdapterPlugin,
-  createChannelsPlugin,
-  createCredentialBackedChannelPlugin,
-  type ChannelProvider
-} from '@keeco/channels';
-import type { AutomationHost } from '@keeco/automation';
+import { createPersonalTodosPlugin } from '@keeco/plugins/builtin/personal-todos';
+import { PgProjects } from '@keeco/plugins/builtin/sessions';
 import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/builtin/skills';
 import {
-  SESSION_OFFICE_CAPABILITY,
-  NativeAutomationExecution,
-  BoundSessionEntry,
-  createSessionOfficeTarget,
-  coreMemoryInputGuard,
-  withCoreMemoryEvidence,
-  nativeReferenceRequest,
-  nativeSessionHistoryContext,
-  createNativeRunCompaction,
-  nativeCurrentRunContext,
-  createSessionAutoCompaction,
-  createLedgerNativeRunResolver,
-  createAgentDriverPlugin,
-  createNativeAgentToolsPlugin,
-  createSandboxPlugin,
-  createExecutionScopedTarget
-} from '@keeco/execution-plane';
-import { registerWorkspaceSearchRoutes } from './workspace-search.js';
-import { ApiStartupCleanup } from './startup-cleanup.js';
+  AgentAppStoreSource,
+  ModelAppStoreSource,
+  SkillAppStoreSource,
+  appStoreRegistration,
+  authMethodRegistration,
+  createBusinessToolContributions,
+  mountBusinessCapabilities,
+  pluginKeyEnabled,
+  runtimeManagementEntries
+} from '@keeco/plugins/composition';
 import { createPgRateWindows } from '@keeco/quota';
+import { PgSessionHandoff, readingPositionOf } from '@keeco/session';
+import { createSkillCreatorPlugin } from '@keeco/skill-creator';
+import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
+import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
+import { pgAgentStoreAuthority } from './agent-store-authority.js';
+import { agentAuthoringPrincipal, agentStorePublisher } from './agent-store-publication.js';
+import { appStoreEnterpriseAuthorization } from './app-store-enterprise.js';
+import {
+  captureExternalPublicationAuthority,
+  externalArtifactCipher,
+  webExternalPublicationAuthority
+} from './app-store-external.js';
+import { registerAppStoreRoutes } from './app-store.js';
+import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
+import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
+import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
+import {
+  COMPANION_CLOUD_GOAL_PATHS,
+  registerCompanionCloudGoals
+} from './companion-cloud-goals.js';
+import {
+  PersistentCompanionSettings,
+  manualCompanionRuntime,
+  registerCompanionSettingsRoutes
+} from './companion-settings.js';
+import { registerConnectionsV1Routes } from './connections-v1.js';
+import { registerConnectorRoutes } from './connectors.js';
+import { registerCordisAdmission } from './cordis-admission.js';
+import { publishNativeRunObservation } from './cordis-native-events.js';
+import {
+  nativeExecutorResolver,
+  nativePluginKey,
+  ownedNativePlugin
+} from './cordis-native-executor.js';
+import { CordisNativeManagement } from './cordis-native-management.js';
+import { nativeHostServices } from './cordis-native-services.js';
+import {
+  resolveSealedSessionModule,
+  resolveSessionPluginComposition
+} from './cordis-session-binding.js';
+import {
+  PgDocumentCollaboration,
+  registerDocumentCollaborationRoutes
+} from './document-collaboration.js';
+import { registerGenuiRoutes } from './genui.js';
+import { unavailableHostFeatures } from './host-feature-availability.js';
+import { registerHtmlRenderer } from './html-renderer.js';
+import { registerIntentRouterRoutes } from './intent-router.js';
+import {
+  ActiveBrowserResources,
+  BrowserToolTarget,
+  ComputerToolTarget,
+  browserCapabilityIds,
+  browserNativeToolSpecs,
+  computerCapabilityIds,
+  computerNativeToolSpecs,
+  createArtifactOwnedAttachmentPort,
+  createBrowserToolInvoker,
+  createComputerToolInvoker,
+  createInteractionPermissionBoundary,
+  createLedgerAuthoritySource,
+  createLedgerPreRunFacts,
+  createSessionResourceRehydrator,
+  type InteractionIdentityDirectory
+} from './interaction-compose.js';
+import { startComputerFrames } from './interaction-computer-frames.js';
+import { registerInteractionComputerUseStatusRoute } from './interaction-computer-use.js';
+import { registerInteractionEnterpriseDeviceRoutes } from './interaction-enterprise-devices.js';
+import {
+  createEnterpriseAttachResolver,
+  registerInteractionEnterpriseAttachRoutes
+} from './interaction-enterprise.js';
+import { createHumanInteractionLauncher } from './interaction-human-launch.js';
+import {
+  registerInteractionNodeAdminRoutes,
+  revokePairedNodesOfDevice
+} from './interaction-node-admin.js';
+import {
+  INTERACTION_NODE_BROKER_PREFIX,
+  registerInteractionNodeBrokerRoute
+} from './interaction-node-broker.js';
+import { reconcileNodeBusinessEffect } from './interaction-node-recovery.js';
+import {
+  INTERACTION_NODE_PATH,
+  INTERACTION_NODE_PROTOCOL,
+  registerInteractionNodeRoute
+} from './interaction-node-ws.js';
+import { createInteractionNotifier, withTakeoverNotification } from './interaction-notify.js';
+import { InteractionOpsHealth, registerInteractionOpsRoutes } from './interaction-ops.js';
+import { registerInteractionRoutes } from './interaction-routes.js';
+import { registerInteractionTaskFlowRoutes } from './interaction-task-flow-routes.js';
+import { createTaskFlowStore } from './interaction-task-flows.js';
+import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from './interaction-ws.js';
+import { LocalArtifactHandoff } from './local-artifact-handoff.js';
+import { LocalDocumentHandoff } from './local-document-handoff.js';
+import { LocalMemoryHandoff } from './local-memory-handoff.js';
+import { sessionContentReferences } from './local-peer-sync-content.js';
+import type { HandoffKind, LocalResourceHandoff } from './local-resource-handoff.js';
+import { LocalSessionHandoff } from './local-session-handoff.js';
+import { deviceError, registerLoginDevices } from './login-devices.js';
+import { loginEventWriter } from './login-events.js';
+import {
+  cloudOperationProfile,
+  managementRequestContext,
+  registerManagementCredentials
+} from './management-credentials.js';
+import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
+import { createMeetingTaskPort } from './meeting-task.js';
+import { pgModelStoreAuthority } from './model-store-authority.js';
+import { registerModelStorePublication } from './model-store-publication.js';
+import { assertOfficeControlEnabled, followOfficeHost } from './office-host-follow.js';
+import { isPeerRelayPath, registerPeerRelayRoutes } from './peer-relay.js';
+import { registerProjectRoutes } from './projects.js';
+import { registerRepositoryCloneRoutes } from './repository-clones.js';
+import { resolveRequestResourceActor } from './resource-actor.js';
+import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
+import {
+  openRuntimePluginControls,
+  registerRuntimePluginManagement
+} from './runtime-plugin-management.js';
+import { sessionActivityIsSettled } from './session-activity-read.js';
+import { SessionCommandPlugins } from './session-command-plugins.js';
+import { createRequestedSessionCompaction } from './session-context-compaction.js';
+import { registerSessionCreatorRoutes } from './session-creators.js';
+import { createSessionDocumentChangePort } from './session-document-changes.js';
+import { mountSessionMeetings } from './session-meetings.js';
+import { registerSessionOptimizationRoutes } from './session-optimizations.js';
+import { SharedSessionPreviewHub } from './shared-session-preview.js';
+import { pgSkillStoreAuthority } from './skill-store-authority.js';
+import { registerSkillStorePublication } from './skill-store-publication.js';
+import { CatalogSpeechModels } from './speech-models.js';
+import { ApiStartupCleanup } from './startup-cleanup.js';
+import { registerUIPluginState } from './ui-plugin-state.js';
+import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
-import { PgBudgetReservations } from '@keeco/quota';
-import {
-  AccountClaimAuthorizer,
-  OrgSyncService,
-  PgAccountClaimProofs,
-  PgAccountClaimWrites,
-  PgAccountMergeStore,
-  PgAccountClaimMaterialStore,
-  PgHandoffGovernance,
-  PgIdentityExitFacts,
-  bindLoginDevice,
-  LoginDeviceError
-} from '@keeco/identity';
-import { orgSnapshotLoader } from './org-sync-source.js';
-import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
-import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
-import {
-  SkillImportService,
-  SkillPublicationService,
-  PgSkillPublicationStore,
-  PgSkillHubStore,
-  SkillHubAcquisitionService,
-  SkillHubClient,
-  SkillHubError,
-  type HubSourceConfig
-} from '@keeco/plugins/builtin/skills';
-import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
-import {
-  createGovernedDispatchModelClient,
-  createGovernedAdHocModelCall,
-  createGovernedNativeModelCall,
-  documentModelMediaReader,
-  documentModelOutputWriter,
-  createSessionAttachmentReader,
-  createSessionMediaOperations,
-  modelPublicationResolver,
-  skillPublicationResolver
-} from '@keeco/execution-plane';
-import {
-  ModelPublicationRevisionService,
-  PgClaimPreferencePort,
-  PgModelPublicationRevisionStore
-} from '@keeco/model-gateway';
-import { newEntityId } from '@keeco/ids';
-import { createServer } from 'node:http';
-import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
-import type { IncomingMessage } from 'node:http';
-import { existsSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { resolve, join } from 'node:path';
-import type { Duplex } from 'node:stream';
-import type { Fiber } from '@keeco/cordis';
-import Fastify, { LogController } from 'fastify';
 import helmet from '@fastify/helmet';
 import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
-import type { AppConfig } from '@keeco/config';
-import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
 import {
-  createPool,
-  databaseStatus,
-  releaseIdentity,
-  InMemoryObjectStore,
-  S3ObjectStore,
-  type ObjectStore
-} from '@keeco/storage';
-import {
-  isDriverState,
   AnthropicMessagesModelAdapter,
-  invocationOf,
   ExecutionPublicationService,
   InMemoryRunStore,
   LocalTrustedTarget,
@@ -343,156 +340,20 @@ import {
   PgRunStore,
   PgWorkingCheckpointStore,
   createRunHistoryReader,
+  invocationOf,
+  isDriverState,
   runMatchesComposition,
   type ModelClient,
   type RunSessionContext,
   type SkillUseRecorder
 } from '@keeco/agent-runtime';
 import {
-  assembleExecutionTargets,
-  catalogInvocationResolver,
-  catalogRouteRegistration,
-  createInstallationLifecycleSurface,
-  startMcpDshToolSync
-} from '@keeco/execution-plane';
-import {
-  AgentRunOrchestrator,
-  assembleModelClient,
-  bindTrustedInvocation,
-  boundModelToAgentOptions,
-  defineExecutorToolDefinitions,
-  defineNativeToolDefinitions,
-  defineNativeTargetToolDefinitions,
-  type NativeToolInvoker,
-  QueuedRunClaimError,
-  scanBridgeRecoverableRuns,
-  SessionAdvance,
-  SessionTitleGeneration,
-  PgSessionModelMessages,
-  SessionEvidenceReader,
-  officeEvidenceAuthorizer,
-  officeHistoryStrategy,
-  officeHistoryFactsStrategy,
-  officeHistoryInspectionStrategy,
-  officeRunEvidenceAuthorizer,
-  officeCurrentRunStrategy,
-  officeCombinedStrategy,
-  taskWorkingStateContributor,
-  createPgOfficeWorkingResourceContributor,
-  createPgTaskContinuationContributor,
-  pgProjectContextSource,
-  projectContextContributor,
-  pgProjectWorkspaceFactsSource,
-  projectWorkspaceContributor,
-  ProjectWorkspaceManager,
-  ProjectRepositories,
-  ProjectRepositoryClones,
-  createProjectToolsAccess,
-  currentLocationContributor,
-  createProjectFileToolsAccess,
-  createProjectProcessToolsAccess,
-  PgSessionArtifacts,
-  sessionModelDeltaToPreviewFrame,
-  recordSessionSkillAdoption,
-  recordSessionDecisions,
-  describeSessionSkills,
-  SessionScheduler,
-  type NativeAgentTools,
-  type SessionPreviewPort
-} from '@keeco/execution-plane';
-import {
-  PgRunLedgerPort,
-  PgHumanDecisions,
-  PgRunToolApprovalPort,
-  type BridgeRunSettlement
-} from '@keeco/plugin-platform';
-import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
-import {
-  ChannelBindingError,
-  ChannelBindingService,
-  DeviceSubjectAuthorizer,
-  EnterpriseCodeService,
-  IdentityAuthorizationService,
-  AccountParticipationService,
-  IdentityService,
-  LoginThrottle,
-  PgChannelEnterpriseTenantReader,
-  PgDeviceTrustStore,
-  PgExternalIdentityBindingRepository,
-  PgIdentityAuditWriter,
-  PgIdentityStore,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore,
-  PgServiceAccountStore,
-  ServiceAccountService,
-  resolveChannelActor,
-  INSTALLED_MCP_ACTION_PERMISSIONS,
-  STANDARD_ACTION_PERMISSIONS
-} from '@keeco/identity';
-import { SecretsBox } from '@keeco/secrets';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
-import {
-  createConnectionsPlugin,
-  createHttpRequestConnectorPlugin
-} from '@keeco/plugins/builtin/connections';
-import { createDeviceConnectorPlugin } from '@keeco/plugins/builtin/connections/devices';
-import {
-  GatewayKeyService,
-  GovernedGatewayKeyService,
-  ModelCatalogService,
-  PgGatewayApiKeyStore,
-  PgGatewayKeyAuditWriter,
-  PgGatewayKeyTransactor,
-  PgGovernedKeyStore,
-  PgModelCatalogStore,
-  ProviderCredentialResolver,
-  createProviderUsageLookup,
-  ProviderProbe,
-  TenantScopeModelAccessPolicy,
-  createAssemblyModelCapacity,
-  type CatalogActor,
-  type ModelCatalogStore,
-  type ModelPrincipal
-} from '@keeco/model-gateway';
-import { PgUsageOutboxStore, PgUsageStore, type UsagePricingResolver } from '@keeco/usage';
-import { createInMemoryRateWindows } from '@keeco/quota';
-import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
-import { PgSkillStore, SkillService, sha256Digest } from '@keeco/plugins/builtin/skills';
-import {
-  PgPluginPlatformStore,
-  PgPluginOwnerStore,
-  PluginPlatformError,
-  PluginPlatformService,
-  StandardPluginService,
-  archiveFromEntries,
-  createPgSessionPersistencePlugin,
-  type StandardAuthority
-} from '@keeco/plugin-platform';
-import {
-  InstalledMcpOwner,
-  PgInstalledMcpStore,
-  PgMcpIntentStore,
-  PgMcpInputDecisionStore,
-  createNodeProcessHost,
-  mcpRuntimeCapabilityStatement,
-  type InstalledMcpPolicy
-} from '@keeco/protocol-mcp';
-import {
   ArtifactService,
   FsBlobStore,
   PgArtifactMetaStore,
   S3ArtifactBlobStore
 } from '@keeco/artifacts';
-import {
-  createDocumentPlugin,
-  DocumentError,
-  HostTokenSigner,
-  PgDocumentStore,
-  type DocumentActor
-} from '@keeco/document';
-import { NotificationService, PgNotificationStore } from '@keeco/notifications';
-import { AsrService, AsrError, PgAsrStore } from '@keeco/asr';
-import { MonthlyBudgetService } from '@keeco/usage';
+import { AsrError, AsrService, PgAsrStore } from '@keeco/asr';
 import {
   ChannelError,
   ChannelHostTokenSigner,
@@ -516,131 +377,254 @@ import {
   type RunLauncher,
   type RunOutcomeReader
 } from '@keeco/channels';
-import { registerChannelRoutes } from './channels.js';
-import { SessionChannelConversationStarter } from './channel-conversations.js';
-import { SessionChannelRunLauncher } from './channel-launcher.js';
-import { createFeishuChannelAdapter } from './channels-feishu.js';
-import { createWecomChannelAdapter } from './channels-wecom.js';
-import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
-import { createWechatChannelAdapter } from './channels-wechat.js';
-import { createTelegramChannelAdapter } from './channels-telegram.js';
+import type { AppConfig } from '@keeco/config';
+import type { OwnerScopeRef } from '@keeco/contracts';
+import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
+import type { Fiber } from '@keeco/cordis';
+import {
+  DocumentError,
+  HostTokenSigner,
+  PgDocumentStore,
+  createDocumentPlugin,
+  type DocumentActor
+} from '@keeco/document';
+import {
+  AgentRunOrchestrator,
+  PgSessionArtifacts,
+  PgSessionModelMessages,
+  ProjectRepositories,
+  ProjectRepositoryClones,
+  ProjectWorkspaceManager,
+  QueuedRunClaimError,
+  SessionAdvance,
+  SessionEvidenceReader,
+  SessionScheduler,
+  SessionTitleGeneration,
+  assembleExecutionTargets,
+  assembleModelClient,
+  bindTrustedInvocation,
+  boundModelToAgentOptions,
+  catalogInvocationResolver,
+  catalogRouteRegistration,
+  createGovernedAdHocModelCall,
+  createGovernedDispatchModelClient,
+  createGovernedNativeModelCall,
+  createInstallationLifecycleSurface,
+  createPgOfficeWorkingResourceContributor,
+  createPgTaskContinuationContributor,
+  createProjectFileToolsAccess,
+  createProjectProcessToolsAccess,
+  createProjectToolsAccess,
+  createSessionAttachmentReader,
+  createSessionMediaOperations,
+  currentLocationContributor,
+  defineExecutorToolDefinitions,
+  defineNativeTargetToolDefinitions,
+  defineNativeToolDefinitions,
+  describeSessionSkills,
+  documentModelMediaReader,
+  documentModelOutputWriter,
+  modelPublicationResolver,
+  officeCombinedStrategy,
+  officeCurrentRunStrategy,
+  officeEvidenceAuthorizer,
+  officeHistoryFactsStrategy,
+  officeHistoryInspectionStrategy,
+  officeHistoryStrategy,
+  officeRunEvidenceAuthorizer,
+  pgProjectContextSource,
+  pgProjectWorkspaceFactsSource,
+  projectContextContributor,
+  projectWorkspaceContributor,
+  recordSessionDecisions,
+  recordSessionSkillAdoption,
+  scanBridgeRecoverableRuns,
+  sessionModelDeltaToPreviewFrame,
+  skillPublicationResolver,
+  startMcpDshToolSync,
+  taskWorkingStateContributor,
+  type NativeAgentTools,
+  type NativeToolInvoker,
+  type SessionPreviewPort
+} from '@keeco/execution-plane';
+import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
+import {
+  AccountClaimAuthorizer,
+  AccountParticipationService,
+  AccountPrincipalFacet,
+  ChannelBindingError,
+  ChannelBindingService,
+  DevicePrincipalFacet,
+  DeviceSubjectAuthorizer,
+  EnterpriseCodeService,
+  INSTALLED_MCP_ACTION_PERMISSIONS,
+  IdentityAuthorizationService,
+  IdentityService,
+  LoginDeviceError,
+  LoginThrottle,
+  OrgSyncService,
+  PgAccountClaimMaterialStore,
+  PgAccountClaimProofs,
+  PgAccountClaimWrites,
+  PgAccountMergeStore,
+  PgChannelEnterpriseTenantReader,
+  PgDeviceTrustStore,
+  PgExternalIdentityBindingRepository,
+  PgHandoffGovernance,
+  PgIdentityAuditWriter,
+  PgIdentityExitFacts,
+  PgIdentityStore,
+  PgIdentityTransactor,
+  PgRoleDirectoryStore,
+  PgServiceAccountStore,
+  STANDARD_ACTION_PERMISSIONS,
+  ServiceAccountService,
+  bindLoginDevice,
+  createAuthorizationPortPlugin,
+  createCompositePrincipalPlugin,
+  resolveChannelActor,
+  type DeviceCredentialAuthority
+} from '@keeco/identity';
+import { newEntityId } from '@keeco/ids';
+import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
+import {
+  GatewayKeyService,
+  GatewaySecurityPolicyService,
+  GovernedGatewayKeyService,
+  ModelCatalogService,
+  ModelPublicationRevisionService,
+  PgClaimPreferencePort,
+  PgGatewayApiKeyStore,
+  PgGatewayKeyAuditWriter,
+  PgGatewayKeyTransactor,
+  PgGovernedKeyStore,
+  PgModelCatalogStore,
+  PgModelPublicationRevisionStore,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  createAssemblyModelCapacity,
+  createProviderUsageLookup,
+  resolveDefaultModelIdentifier,
+  type CatalogActor,
+  type ModelCatalogStore,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
+import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import {
+  PgHumanDecisions,
+  PgPluginOwnerStore,
+  PgPluginPlatformStore,
+  PgRunLedgerPort,
+  PgRunToolApprovalPort,
+  PluginPlatformError,
+  PluginPlatformService,
+  StandardPluginService,
+  archiveFromEntries,
+  createPgSessionPersistencePlugin,
+  type BridgeRunSettlement,
+  type StandardAuthority
+} from '@keeco/plugin-platform';
+import {
+  ConnectionInvokeError,
+  PgConnectionCoreStore,
+  WEB_HOST_FACTS,
+  connectionsProjection,
+  createConnectionsPlugin,
+  createConnectionsToolsPlugin,
+  createDeviceCodeAuthMethod,
+  createEgressPlugin,
+  createHostFactsPlugin,
+  createMcpAuthMethod,
+  createOAuthPkceAuthMethod,
+  createSecretInputAuthMethod
+} from '@keeco/plugins/builtin/connections';
+import { createDeviceConnectorPlugin } from '@keeco/plugins/builtin/connections/devices';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/builtin/connectors/http-request';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
+import {
+  PgSkillHubStore,
+  PgSkillPublicationStore,
+  PgSkillStore,
+  SkillHubAcquisitionService,
+  SkillHubClient,
+  SkillHubError,
+  SkillImportService,
+  SkillPublicationService,
+  SkillService,
+  sha256Digest,
+  type HubSourceConfig
+} from '@keeco/plugins/builtin/skills';
+import {
+  InstalledMcpOwner,
+  PgInstalledMcpStore,
+  PgMcpInputDecisionStore,
+  PgMcpIntentStore,
+  createNodeProcessHost,
+  mcpRuntimeCapabilityStatement,
+  type InstalledMcpPolicy
+} from '@keeco/protocol-mcp';
+import { PgBudgetReservations, createInMemoryRateWindows } from '@keeco/quota';
+import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
+import { SecretsBox } from '@keeco/secrets';
+import {
+  InMemoryObjectStore,
+  S3ObjectStore,
+  createPool,
+  databaseStatus,
+  pgTransaction,
+  releaseIdentity,
+  type ObjectStore
+} from '@keeco/storage';
+import {
+  MonthlyBudgetService,
+  PgUsageOutboxStore,
+  PgUsageStore,
+  type UsagePricingResolver
+} from '@keeco/usage';
+import Fastify, { LogController } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import { createServer } from 'node:http';
+import { join, resolve } from 'node:path';
+import type { Duplex } from 'node:stream';
+import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
 import { RedisChannelBindingCodeStore } from './channel-binding-redis.js';
+import { SessionChannelConversationStarter } from './channel-conversations.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
+import { SessionChannelRunLauncher } from './channel-launcher.js';
+import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
+import { createFeishuChannelAdapter } from './channels-feishu.js';
+import { createTelegramChannelAdapter } from './channels-telegram.js';
+import { createWechatChannelAdapter } from './channels-wechat.js';
+import { createWecomChannelAdapter } from './channels-wecom.js';
+import { registerChannelRoutes } from './channels.js';
+import { CompanionNotifications } from './companion-notifications.js';
+import { registerCoreMemoryRoutes } from './core-memory.js';
+import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
-import { registerPluginToolRoutes, PluginToolFailure } from './plugin-tools.js';
-import { registerPluginRuntimeLifecycleRoutes } from './plugin-runtime-lifecycle.js';
 import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
-import { registerNotificationRoutes } from './notifications.js';
-import { CompanionNotifications } from './companion-notifications.js';
-import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
-import { registerCoreMemoryRoutes } from './core-memory.js';
-import { modelRoutingStore, mountModelRouting } from './model-routing.js';
-import { memoryChangeSourcePlugin } from './memory-changes.js';
-import { registerPersonalCompanionRoutes } from './personal-companion.js';
-import { registerSessionRecommendationRoutes } from './session-recommendations.js';
-import { registerHighlightsRoutes } from './highlights.js';
-import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
-import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
+import { registerHighlightsRoutes } from './highlights.js';
+import { memoryChangeSourcePlugin } from './memory-changes.js';
+import { modelRoutingStore, mountModelRouting } from './model-routing.js';
+import { registerNotificationRoutes, type NotificationRouteOptions } from './notifications.js';
+import { orgSnapshotLoader } from './org-sync-source.js';
+import { orgSyncSourceAuthority } from './org-sync-source-authority.js';
+import { registerPersonalCompanionRoutes } from './personal-companion.js';
+import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
+import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
+import { registerPluginRuntimeLifecycleRoutes } from './plugin-runtime-lifecycle.js';
+import { PluginToolFailure, registerPluginToolRoutes } from './plugin-tools.js';
+import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 
-import { registerSessionMemoryRoutes } from './session-memory.js';
-import { registerMatterHistoryRoutes } from './matter-history.js';
-import { registerKnowledgeRoutes } from './knowledge.js';
-import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
-import { registerEnterpriseAccess } from './enterprise-access.js';
-import { enterpriseModelAccessAllowed } from '@keeco/identity';
-import { registerLoginHostRoutes } from './login-hosts.js';
-import { registerOAuthAuthRoutes } from './oauth-auth.js';
-import { registerFeishuOAuthRoutes, readFeishuLoginConfig } from './feishu-oauth.js';
-import type { FastifyRequest } from 'fastify';
-import { registerTenantRoutes } from './tenants.js';
-import { registerSelfGatewayRoutes } from './self-gateway.js';
-import { registerGatewayRoutes } from './gateway.js';
-import { registerOpsRoutes } from './ops.js';
-import { registerRuntimeExecRoutes } from './runtime-executions.js';
-import { registerSandboxRoutes } from './sandboxes.js';
-import { registerAgentConvRoutes } from './agent-conversations.js';
-import { registerLongtailRoutes } from './longtail.js';
-import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
-import { registerAdminRoutes } from './admin-surfaces.js';
-import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
-import { registerAccountContextRoutes } from './account-contexts.js';
-import { registerTeamSpaceRoutes } from './team-spaces.js';
-import { registerAccountQuotaRoutes } from './account-quotas.js';
-import { registerResidualRoutes } from './residual.js';
 import {
-  AgentRuntimeSessionStore,
-  AgentRuntimeTrigger,
-  launchAgentRuntimeSession
-} from './agent-runtime-sessions.js';
-import { SessionNativeExecutionProjection } from './native-execution-session.js';
-import { SessionA2AProjection } from './a2a-session.js';
-import { registerSkillRoutes } from './skill.js';
-import { registerSkillHubRoutes } from './skill-hub.js';
-import { platform as skillHubHostPlatform } from 'node:os';
-import { PgHubContributionStore } from '@keeco/plugins/builtin/skills';
-import { registerAgentPluginRoutes } from './agent-plugins.js';
-import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
-import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
-import { registerSessionPluginRoutes } from './session-plugins.js';
-import { StandardSkillOwner } from './standard-skill-owner.js';
-import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
-import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
-import { cordisPluginCatalog } from './cordis-plugin-catalog.js';
-import { withSessionExecutions } from './cordis-plugin-views.js';
-import {
-  CordisNativeCatalog,
-  nativeTextExecutor,
-  cordisPluginAuthority
-} from './cordis-native-text.js';
-import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
-import { KNOWLEDGE_PERM_CONTENT_MANAGE } from '@keeco/plugins/builtin/knowledge';
-import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
-import { WorkManagement } from '@keeco/plugins/builtin/work-management';
-import {
+  createAutomationAccess,
   createAutomationCreatorPlugin,
-  createSessionAutomationTools,
-  createAutomationAccess
+  createSessionAutomationTools
 } from '@keeco/automation';
-import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
-import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/plugins/builtin/agents';
-import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
-import {
-  AgentLifecycleService,
-  NativeAgentBuildService,
-  CandidateConfigurationService,
-  CandidateEvidenceService,
-  CandidatePluginResolutionService,
-  AgentAdmissionService,
-  AgentPlatformError,
-  type AgentAuthoringAuthorization,
-  ConstructionService,
-  InProcessConstructionCoordinator,
-  InstallationConfigurationService,
-  WorkflowAuthorizationModeController,
-  WorkflowAuthoringService,
-  WorkflowDebugService,
-  WorkflowLifecycleService
-} from '@keeco/plugins/builtin/agents';
-import { acceptsHtml, isServicePath } from './ui.js';
-import { registerDocumentation } from './documentation.js';
-import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
-import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
-import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
-import { registerAuthRoutes } from './auth.js';
-import { registerLocalDefaultAuth } from './local-default-auth.js';
-import { createSessionGuard, readSessionToken } from './session-auth.js';
-import { registerHumanDecisionRoutes } from './human-decisions.js';
-import { enterpriseToolCapabilities } from './enterprise-resource-provenance.js';
-import { registerModelCatalogRoutes } from './model-catalog.js';
-import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
-import { registerAgentCenterRoutes } from './agent-center.js';
-import { registerAutomationRoutes } from './automations.js';
-import { registerUsageStatisticsRoutes } from './usage-statistics.js';
-import { registerTraceRoutes } from './traces.js';
-import { registerTelemetryRoutes } from './telemetry.js';
-import { registerBrandingRoutes } from './branding.js';
 import {
   BrandingService,
   PgBrandingAuditWriter,
@@ -649,160 +633,256 @@ import {
   PgBrandingTransactor
 } from '@keeco/branding';
 import {
-  PgTagStore,
-  PgTagsAuditWriter,
-  PgTagsTransactor,
-  PgTagUsageReader,
-  type TagsService
-} from '@keeco/tags';
-import { registerTagsRoutes } from './tags.js';
-import {
-  BoundCredentialCodec,
-  createWebSearchUsageAdapter,
-  PgPolicyStore,
-  PgWebSearchAudit,
-  type WebSearchService
-} from '@keeco/plugins/builtin/websearch';
-import { registerWebSearchRoutes } from './websearch.js';
-import {
-  composeConversionPorts,
   PgConversionAuditWriter,
   PgConversionStore,
   PgConversionTransactor,
+  composeConversionPorts,
   type ConversionService
 } from '@keeco/conversion';
-import { registerConversionRoutes } from './conversion.js';
+import { enterpriseModelAccessAllowed } from '@keeco/identity';
+import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
 import {
-  createIdentityPermissionPort,
-  registerIdentityAuthorizationRoutes
-} from './identity-authorization.js';
-import { registerServiceAccountRoutes } from './service-accounts.js';
-import { registerStandardPluginRoutes } from './standard-plugin-import.js';
-import { StandardMcpSession } from './standard-mcp-session.js';
-import {
-  MarketSourceRegistry,
-  PgSourcePolicyStore,
-  registerPluginMarketRoutes,
-  SourcePolicyService
-} from './plugin-market.js';
-import { registerPluginMarketCatalog } from './plugin-market-catalog.js';
-import { registerPluginMarketLifecycle } from './plugin-market-lifecycle.js';
-import { registerPluginOnlineConfiguration } from './plugin-online-configuration.js';
-import { registerPluginMarketOffers } from './plugin-market-offers.js';
-import { registerPluginCompositionPublicationRoutes } from './plugin-composition-publications.js';
-import {
-  prepareMountedPublishedApiAdmission,
-  type MountedPublishedApiAdmission
-} from './published-admission.js';
-import { trustedApiCodesFor } from './trusted-api-code.js';
-import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
-import {
+  PgCompositionPublicationStore,
   accountIdentityRegistration,
-  skillsRegistration,
   automationRegistration,
+  compositionArtifactVerifier,
   conversionRegistration,
+  cordisHost,
+  executionCompositionScope,
   governedGatewayKeysRegistration,
   memoryRegistration,
   officeRegistration,
   officeScopeBundle,
   openComposition,
-  executionCompositionScope,
-  compositionArtifactVerifier,
-  PgCompositionPublicationStore,
   resolveProfile,
-  cordisHost,
+  skillsRegistration,
   tagsRegistration,
   teamSpacesRegistration,
   webSearchRegistration,
   type LockedProfile
 } from '@keeco/plugins';
-import { registerA2APeersRoutes } from './a2a-peers.js';
-import { createMachineCredentialAuthority } from './protocol-authentication.js';
 import {
-  createA2AHttpHandler,
+  AgentAdmissionService,
+  AgentAuthoringService,
+  AgentLifecycleService,
+  AgentPlatformError,
+  CandidateConfigurationService,
+  CandidateEvidenceService,
+  CandidatePluginResolutionService,
+  ConstructionService,
+  InProcessConstructionCoordinator,
+  InstallationConfigurationService,
+  NativeAgentBuildService,
+  PgAgentPlatformStore,
+  WorkflowAuthoringService,
+  WorkflowAuthorizationModeController,
+  WorkflowDebugService,
+  WorkflowLifecycleService,
+  type AgentAuthoringAuthorization
+} from '@keeco/plugins/builtin/agents';
+import {
+  KNOWLEDGE_PERM_CONTENT_MANAGE,
+  createKnowledgeService
+} from '@keeco/plugins/builtin/knowledge';
+import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
+import { ResearchTools } from '@keeco/plugins/builtin/research';
+import { PgHubContributionStore } from '@keeco/plugins/builtin/skills';
+import {
+  BoundCredentialCodec,
+  PgPolicyStore,
+  PgWebSearchAudit,
+  createWebSearchUsageAdapter,
+  type WebSearchService
+} from '@keeco/plugins/builtin/websearch';
+import { WorkManagement } from '@keeco/plugins/builtin/work-management';
+import {
   PgA2APeerApprovalStore,
   PgA2APeerCredentialVault,
-  PgA2AProtocolStore
+  PgA2AProtocolStore,
+  createA2AHttpHandler
 } from '@keeco/protocol-a2a';
-import { registerGatewayAdminRoutes } from './gateway-admin.js';
-import { registerPluginPlatformRoutes } from './plugin-platform.js';
-import { registerArtifactRoutes } from './artifacts.js';
-import { registerReportRoutes } from './reports.js';
-import { ResearchTools } from '@keeco/plugins/builtin/research';
-import { PgFileCatalog, registerFileRoutes } from './files.js';
-import { registerAgentPlatformRoutes } from './agent-platform.js';
-import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
-import { registerAgentConstructionRoutes } from './agent-construction.js';
+import {
+  PgTagStore,
+  PgTagUsageReader,
+  PgTagsAuditWriter,
+  PgTagsTransactor,
+  type TagsService
+} from '@keeco/tags';
+import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
+import type { FastifyRequest } from 'fastify';
+import { platform as skillHubHostPlatform } from 'node:os';
+import { registerA2APeersRoutes } from './a2a-peers.js';
+import { SessionA2AProjection } from './a2a-session.js';
+import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
+import { registerAccountContextRoutes } from './account-contexts.js';
+import { registerAccountQuotaRoutes } from './account-quotas.js';
+import { registerAdminRoutes } from './admin-surfaces.js';
+import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
-import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
+import { registerAgentCenterRoutes } from './agent-center.js';
+import { registerAgentConstructionRoutes } from './agent-construction.js';
+import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
-import { registerWorkflowRoutes } from './workflows.js';
-import { pgWorkflowHost } from './workflow-host-pg.js';
+import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
+import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
+import { registerAgentPluginRoutes } from './agent-plugins.js';
 import {
-  createPluginTarget,
-  trustedPluginExecutorRegistry,
-  type PluginOperationExecutor
-} from './plugin-execution.js';
-import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
-import { registerAgentAttachmentRoutes } from './agent-attachments.js';
+  AgentRuntimeSessionStore,
+  AgentRuntimeTrigger,
+  launchAgentRuntimeSession
+} from './agent-runtime-sessions.js';
+import { registerArtifactRoutes } from './artifacts.js';
+import { registerAuthRoutes } from './auth.js';
+import { registerAutomationRoutes } from './automations.js';
+import { registerBrandingRoutes } from './branding.js';
+import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
+import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
+import { registerConversionRoutes } from './conversion.js';
 import {
-  createOfficePluginExecutorForHost,
-  createOfficePluginToolInvoker,
-  firstPartyOfficeAuthorizer,
-  officeAttachmentsFromDocumentHost,
-  officePluginGrantVerifier,
-  OFFICE_DEPLOYMENT_INSTALLATION,
-  officeHttpEnvelope,
-  type OfficeExecutorBinding
-} from './office-invoker.js';
-import { registerRunRoutes } from './runs.js';
+  CordisNativeCatalog,
+  cordisPluginAuthority,
+  nativeTextExecutor
+} from './cordis-native-text.js';
+import { cordisPluginCatalog } from './cordis-plugin-catalog.js';
+import { withSessionExecutions } from './cordis-plugin-views.js';
+import { registerDelegationViewRoutes } from './delegation-view.js';
+import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
+import { registerDocumentation } from './documentation.js';
+import { registerEnterpriseAccess } from './enterprise-access.js';
+import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
+import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
+import { enterpriseToolCapabilities } from './enterprise-resource-provenance.js';
 import {
+  accountAuthorityOf,
   agentPinAuthorityOf,
   artifactsSkillAccess,
   executionBindingPlugin,
   httpExecutionPrincipal,
   modelAuthorityOf,
-  skillAuthorityOf,
-  accountAuthorityOf,
   serviceAccountLivenessAuthorityOf,
+  skillAuthorityOf,
   type ExecutionBindingService
 } from './execution-binding.js';
+import { readFeishuLoginConfig, registerFeishuOAuthRoutes } from './feishu-oauth.js';
+import { PgFileCatalog, registerFileRoutes } from './files.js';
+import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
+import { registerGatewayAdminRoutes } from './gateway-admin.js';
+import { registerGatewayRoutes } from './gateway.js';
+import { registerHumanDecisionRoutes } from './human-decisions.js';
+import {
+  createIdentityPermissionPort,
+  registerIdentityAuthorizationRoutes
+} from './identity-authorization.js';
 import { registerImportRoutes } from './imports.js';
-import { registerDelegationViewRoutes } from './delegation-view.js';
+import { registerKnowledgeRoutes } from './knowledge.js';
+import { registerLoginHostRoutes } from './login-hosts.js';
+import { registerLongtailRoutes } from './longtail.js';
+import { registerMatterHistoryRoutes } from './matter-history.js';
+import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
+import { registerModelCatalogRoutes } from './model-catalog.js';
+import { SessionNativeExecutionProjection } from './native-execution-session.js';
+import { registerOAuthAuthRoutes } from './oauth-auth.js';
+import {
+  OFFICE_DEPLOYMENT_INSTALLATION,
+  createOfficePluginExecutorForHost,
+  createOfficePluginToolInvoker,
+  firstPartyOfficeAuthorizer,
+  officeAttachmentsFromDocumentHost,
+  officeHttpEnvelope,
+  officePluginGrantVerifier,
+  type OfficeExecutorBinding
+} from './office-invoker.js';
+import { registerOfficeTemplateRoutes } from './office-template-routes.js';
+import { registerOpsRoutes } from './ops.js';
+import { registerPluginCompositionPublicationRoutes } from './plugin-composition-publications.js';
+import {
+  createPluginTarget,
+  trustedPluginExecutorRegistry,
+  type PluginOperationExecutor
+} from './plugin-execution.js';
+import { registerPluginOnlineConfiguration } from './plugin-online-configuration.js';
+import { registerPluginPlatformRoutes } from './plugin-platform.js';
+import { createMachineCredentialAuthority } from './protocol-authentication.js';
+import {
+  prepareMountedPublishedApiAdmission,
+  type MountedPublishedApiAdmission
+} from './published-admission.js';
+import { registerReportRoutes } from './reports.js';
+import { registerResidualRoutes } from './residual.js';
+import { registerRunRoutes } from './runs.js';
+import { registerRuntimeExecRoutes } from './runtime-executions.js';
+import { registerManagedAuthMode } from './runtime-identity.js';
+import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
+import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
+import { registerSandboxRoutes } from './sandboxes.js';
+import { registerSelfGatewayRoutes } from './self-gateway.js';
+import { registerServiceAccountRoutes } from './service-accounts.js';
+import { createSessionGuard, readSessionToken } from './session-auth.js';
+import { registerSessionMemoryRoutes } from './session-memory.js';
+import { registerSessionPluginRoutes } from './session-plugins.js';
+import { registerSkillHubRoutes } from './skill-hub.js';
+import { registerSkillRoutes } from './skill.js';
+import { StandardMcpSession } from './standard-mcp-session.js';
+import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import { StandardSkillOwner } from './standard-skill-owner.js';
+import { registerTagsRoutes } from './tags.js';
+import { registerTeamSpaceRoutes } from './team-spaces.js';
+import { registerTelemetryRoutes } from './telemetry.js';
+import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
+import { registerTenantRoutes } from './tenants.js';
+import { registerTraceRoutes } from './traces.js';
+import { trustedApiCodesFor } from './trusted-api-code.js';
+import { acceptsHtml, isServicePath } from './ui.js';
+import { registerUsageStatisticsRoutes } from './usage-statistics.js';
+import { registerWebSearchRoutes } from './websearch.js';
+import { pgWorkflowHost } from './workflow-host-pg.js';
+import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
+import { registerWorkflowRoutes } from './workflows.js';
 // EC-06b cloud composition (P1 repair, 2026-10-18): the target-side
 // delegation transport and the connection-transport family authenticate by
 // their OWN presented proofs — device credentials judged by A02's authority,
 // never a cookie preempting them.
-import { registerDelegationTransportRoutes } from './delegation-transport.js';
-import { registerConnectionTransportRoutes } from './connection-transport.js';
-import { createIdentityClaimView } from './identity-claim-view.js';
 import {
-  SecretsBoxOutboundSealer,
-  registerOutboundEnrollmentRoutes
-} from './outbound-enrollment.js';
-import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
+  PgSessionResourceAuthority,
+  createRunExitFactsPort,
+  createSessionAgentResolver,
+  createSessionKnowledgePort,
+  createSessionSteerDelivery,
+  type RunFacts
+} from '@keeco/execution-plane';
+import { PgDeviceAccess } from '@keeco/identity';
 import {
-  PgSessionAdmission,
-  PgSessionResourceStore,
-  PgSessionStore,
+  AccountClaimExecutor,
+  CloudExitService,
+  PgAccountClaimStore,
+  // EC-06b cloud TARGET side (A04's PG twins, W5-N1): the durable inbox, the
+  // remote facade with the R16/R24 budget seam, and the PG execution binding
+  // that executes an inbound order under a PROVEN subject — never a
+  // fabricated one and never the host's default scope.
+  PgDelegationInboxStore,
   // EC-06 target-side delegation (W5, 附则 #7-E §三): the PG twins of the
   // initiator outbox/usage ledgers over migration 0275 — the cloud
   // composition's OWN durable order memory, never a second ledger beside
   // the desktop's SQLite one.
   PgDelegationOutboxStore,
   PgDelegationUsageStore,
-  // EC-06b cloud TARGET side (A04's PG twins, W5-N1): the durable inbox, the
-  // remote facade with the R16/R24 budget seam, and the PG execution binding
-  // that executes an inbound order under a PROVEN subject — never a
-  // fabricated one and never the host's default scope.
-  PgDelegationInboxStore,
+  PgHandoffStore,
+  PgSessionAdmission,
+  PgSessionResourceStore,
+  PgSessionStore,
+  // N5 cloud selection authority (A03's PG store over migration 0279).
+  PgSyncSelectionAuthority,
+  // EC-05 sync transport (C batch, interfaces.md §9.2): PG-isomorphic stores
+  // and the domain adapters for the cloud side of selective sync.
+  PgSyncStateStore,
   RemoteDelegationService,
-  createPgDelegationExecution,
-  contentVisible,
-  SessionDelivery,
+  SessionContextService,
   SessionDelegation,
   SessionDelegationPump,
+  SessionDelivery,
   SessionEventReader,
   SessionFork,
   SessionGoalContinuation,
@@ -810,29 +890,22 @@ import {
   SessionParticipants,
   SessionResources,
   SessionService,
-  SessionContextService,
   SessionTitles,
-  firstInputTextOf,
-  createSessionCallProvenance,
-  reconcileSessionDocumentVersions,
-  createSessionForkContextReader,
-  type SessionStore,
-  createArtifactExportChannel,
-  createDocumentVersionPropagation,
-  // EC-05 sync transport (C batch, interfaces.md §9.2): PG-isomorphic stores
-  // and the domain adapters for the cloud side of selective sync.
-  PgSyncStateStore,
-  PgHandoffStore,
-  PgAccountClaimStore,
-  AccountClaimExecutor,
-  SyncAccountClaimPort,
-  CloudExitService,
   SqlCloudExitFacts,
+  SyncAccountClaimPort,
   buildSyncDomains,
   cloudDocumentPresence,
   cloudModelResources,
   cloudSyncHorizon,
+  contentVisible,
+  createArtifactExportChannel,
+  createDocumentVersionPropagation,
+  createPgDelegationExecution,
+  createSessionCallProvenance,
+  createSessionForkContextReader,
   createSyncRuntime,
+  firstInputTextOf,
+  reconcileSessionDocumentVersions,
   // EC-06b cloud anchor (A03's neutral module, A01 wiring): the target's run
   // subject comes from the order's own tenant-local session facts — never
   // from wire fields, never from a host default.
@@ -840,28 +913,31 @@ import {
   // EC-05c G3: a host with no local epoch authority derives its fence belief
   // from the SAME handoff record page the verdict reads.
   storeDerivedSelf,
-  // N5 cloud selection authority (A03's PG store over migration 0279).
-  PgSyncSelectionAuthority,
+  type SessionStore,
   type SyncDomainPort,
   type SyncResourceKind,
   type SyncSelection
 } from '@keeco/plugins/builtin/sessions';
+import { registerConnectionTransportRoutes } from './connection-transport.js';
+import { registerDelegationTransportRoutes } from './delegation-transport.js';
+import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
+import { createIdentityClaimView } from './identity-claim-view.js';
+import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import {
-  PgSessionResourceAuthority,
-  createRunExitFactsPort,
-  type RunFacts,
-  createSessionSteerDelivery
-} from '@keeco/execution-plane';
+  SecretsBoxOutboundSealer,
+  registerOutboundEnrollmentRoutes
+} from './outbound-enrollment.js';
+import { registerManagementSessionMonitor } from './management-session-monitor.js';
+import { registerSessionEventRoutes } from './session-events.js';
+import { registerSessionFeedbackRoutes } from './session-feedback.js';
+import { registerSessionGoalRoutes } from './session-goals.js';
+import { hydratePgSessionItems } from './session-item-hydration.js';
+import { registerSessionMemberRoutes } from './session-members.js';
+import { registerSessionSkillRoutes } from './session-skills.js';
+import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
-import { registerSessionFeedbackRoutes } from './session-feedback.js';
-import { createSessionKnowledgePort, createSessionAgentResolver } from '@keeco/execution-plane';
-import { registerSessionEventRoutes } from './session-events.js';
-import { hydratePgSessionItems } from './session-item-hydration.js';
-import { registerSessionSurfaceRoutes } from './session-surfaces.js';
-import { registerSessionGoalRoutes } from './session-goals.js';
-import { registerSessionSkillRoutes } from './session-skills.js';
-import { registerSessionMemberRoutes } from './session-members.js';
+import { registerWebDeviceAccess } from './web-device-access.js';
 
 function createProductionChannelAdapter(
   provider: ChannelProvider,
@@ -959,7 +1035,7 @@ async function buildAppCore(
   const runtime = await createPlatformRuntime(
     config.monitor.capacity,
     config.runtime.context,
-    config.composition.api
+    webCompositionPatches(config)
   );
   startupCleanup.ownRuntime(() => runtime.close());
   const composition = runtime.composition;
@@ -1076,6 +1152,81 @@ async function buildAppCore(
         ...(accountIdentity ? { accounts: accountIdentity } : {})
       })
     : null;
+  // 2026-10-30 设计 §4.1：主体服务（仅 Web）。账号 facet 解析会话，
+  // 设备 facet 解析云端设备通道的 Bearer 凭据（§7.5）；设备信任库在
+  // 后文装配，这里经惰性引用接线——装配完成前解析不出设备主体（fail-closed）。
+  const deviceTrustForPrincipal: { current: DeviceCredentialAuthority | null } = { current: null };
+  if (sessionGuard && identity && accountParticipation) {
+    const accountFacet = new AccountPrincipalFacet(
+      async (facts) => {
+        const cookie = facts.headers['cookie'];
+        const token = readSessionToken(
+          Array.isArray(cookie) ? cookie.join(';') : cookie,
+          config.identity.cookieName
+        );
+        if (!token) return null;
+        const principal = await sessionGuard!.resolve(token).catch(() => null);
+        if (!principal?.accountId || !principal.session) return null;
+        return {
+          accountId: principal.accountId,
+          tenantId: principal.user.tenantId,
+          userId: principal.user.id,
+          sessionId: String(principal.session.id ?? '')
+        };
+      },
+      {
+        profile: async (accountId) => {
+          const row = pool
+            ? (
+                await pool.query<{ display_name: string | null; email: string | null }>(
+                  `SELECT u.display_name,u.email FROM identity_accounts a
+                     JOIN identity_users u ON u.id=a.owner_user_id
+                     WHERE a.id=$1 AND a.status='active' LIMIT 1`,
+                  [accountId]
+                )
+              ).rows[0]
+            : undefined;
+          return {
+            displayName: row?.display_name ?? '账号用户',
+            email: row?.email ?? null
+          };
+        },
+        memberships: async (accountId) => {
+          if (!pool) return [];
+          const rows = await pool.query<{
+            tenant_id: string;
+            tenant_name: string | null;
+            role: string | null;
+          }>(
+            `SELECT u.tenant_id,t.name AS tenant_name,COALESCE(u.roles->>0,'member') AS role
+                 FROM identity_account_memberships m
+                 JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id
+                 JOIN identity_tenants t ON t.id=u.tenant_id
+                 WHERE m.account_id=$1 AND m.status='linked' AND u.status='active' AND t.status='active'`,
+            [accountId]
+          );
+          return rows.rows.map((row) => ({
+            tenantId: String(row.tenant_id),
+            tenantName: row.tenant_name ?? String(row.tenant_id),
+            role: row.role ?? 'member',
+            state: 'active' as const
+          }));
+        }
+      }
+    );
+    await composition.mount({
+      name: '@keeco/identity/principal',
+      plugin: createCompositePrincipalPlugin([
+        accountFacet,
+        new DevicePrincipalFacet({
+          resolveDevicePrincipal: (input) =>
+            deviceTrustForPrincipal.current
+              ? deviceTrustForPrincipal.current.resolveDevicePrincipal(input)
+              : Promise.resolve(null)
+        })
+      ])
+    });
+  }
   /**
    * Business prefixes that require a session once identity is active. Auth,
    * login-config, health and system status stay public; the /me family does
@@ -1083,6 +1234,7 @@ async function buildAppCore(
    * covers models/providers/routes/grants without catching unrelated paths.
    */
   const PROTECTED_API_PREFIXES = [
+    '/api/v1/app-store',
     '/api/v1/ui-plugins',
     '/api/v1/projects',
     '/api/v1/personal-companion',
@@ -1095,6 +1247,7 @@ async function buildAppCore(
     '/api/v1/team-spaces',
     '/api/v1/sessions',
     '/api/v1/session-aliases',
+    '/api/v1/session-attention',
     // EC-06 delegation read surface (W5): both faces resolve their tenant
     // from `request.sessionPrincipal`, so they must run AFTER the auth hook
     // has attached it. Note `/api/v1/delegation-orders` (the target-side
@@ -1150,7 +1303,6 @@ async function buildAppCore(
     '/api/v1/users',
     '/api/v1/standard-plugins',
     '/api/v1/a2a-peers',
-    '/api/v1/plugin-market',
     '/api/self/v1/plugin',
     '/api/v1/settings/enterprise-auth',
     '/api/v1/settings/enterprise-access',
@@ -1220,6 +1372,7 @@ async function buildAppCore(
     '/api/self/v1/quota',
     '/api/self/v1/account-quotas',
     '/api/self/v1/workflows',
+    '/api/self/v1/workflow-installations',
     '/api/self/v1/workspace',
     '/api/v1/observability',
     '/api/center/v1/observability',
@@ -1238,6 +1391,7 @@ async function buildAppCore(
     '/api/self/v1/agent-attachments',
     '/api/v1/agent-attachments',
     '/api/self/v1/notifications',
+    '/api/v1/notifications',
     '/api/center/v1/settings/asr',
     '/api/v1/memory',
     '/api/v1/search',
@@ -1523,6 +1677,9 @@ async function buildAppCore(
           actor: 'api'
         })
       : null;
+  const installedToolDefinition: {
+    current?: (id: string) => import('@keeco/agent-runtime').ToolCapability | null;
+  } = {};
   if (installationLifecycle) {
     runtime.harness.useInstallationServices(async (request) => {
       const row = await pool!.query<{ tenant_id: string }>(
@@ -1530,10 +1687,28 @@ async function buildAppCore(
         [request.installationId]
       );
       if (!row.rows[0]) throw new Error('installation services require a live installation');
+      const tenantId = row.rows[0].tenant_id;
+      const installationId = request.installationId!;
+      const name = 'plugin.' + nativePluginKey(installationId);
       return nativeHostServices(
         request,
-        row.rows[0].tenant_id,
-        () => catalogGovernedClient.current
+        tenantId,
+        () => catalogGovernedClient.current,
+        () =>
+          runtime.harness.capabilityCatalog.registerInstallation(name, () => {
+            const generation = runtime.harness.installationGeneration(installationId);
+            if (!generation || generation.publicationId !== request.publicationId) return undefined;
+            const definition = installedToolDefinition.current?.(name);
+            return definition?.inputSchema
+              ? {
+                  name,
+                  description: definition.description ?? name,
+                  parameters: definition.inputSchema,
+                  sideEffect: definition.sideEffect,
+                  catalogScope: { tenantId }
+                }
+              : undefined;
+          })
       );
     });
     // Startup recovery (§10.6, R05): settle what no one else is working.
@@ -1699,9 +1874,28 @@ async function buildAppCore(
     }
   });
   startupCleanup.borrow('graph-session-compositions', () => graphSessionCompositions.close());
+  const runActorActive = async (principal: import('@keeco/agent-runtime').ExecutionPrincipal) =>
+    Boolean(
+      pool &&
+      principal.accountAuthentication &&
+      (await readResourceIdentity(pool, {
+        account: principal.accountAuthentication,
+        user: { id: principal.subject.id, tenantId: principal.tenantId }
+      }))
+    );
+  const preparedConnectorAuthority: {
+    current?: ReturnType<typeof createConnectorRunAuthorityPlugin>;
+  } = {};
+  const connectorPreparation = new ConnectorToolPreparation({
+    store: runStore,
+    invocation: () => preparedConnectorAuthority.current?.invocationOf() ?? null,
+    principalOf: async (runId) =>
+      (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
+  });
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
       ? new AgentRunOrchestrator({
+          preparation: connectorPreparation,
           executionSlots: executionCapacity(
             config.runtime.authority,
             config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
@@ -1761,8 +1955,9 @@ async function buildAppCore(
           binding: import('@keeco/agent-runtime').ExecutionBinding | null;
           composition_publication_id: string | null;
           execution_kind: string | null;
+          lease_generation: string | number;
         }>(
-          'SELECT tenant_id, input, binding, composition_publication_id, execution_kind FROM agent_runs WHERE id = $1',
+          'SELECT tenant_id, input, binding, composition_publication_id, execution_kind, lease_generation FROM agent_runs WHERE id = $1',
           [run.id]
         );
         const facts = row.rows[0];
@@ -1843,7 +2038,7 @@ async function buildAppCore(
           | readonly {
               revisionId: string;
               text: string;
-              sourceTrust?: 'hub';
+              sourceTrust?: 'hub' | 'external';
             }[]
           | null = null;
         if (pinnedSkills.length > 0 || facts.binding?.agent) {
@@ -1884,6 +2079,7 @@ async function buildAppCore(
           selection = await apiRunOrchestrator.selectOrCreate(
             {
               agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
+              executionGeneration: Number(facts.lease_generation),
               ...(facts.binding ? { executionBinding: facts.binding } : {}),
               ...(facts.input?.sessionContext
                 ? {
@@ -1971,9 +2167,12 @@ async function buildAppCore(
               });
               if (!verdict.settled) {
                 if (verdict.blocked === 'run-not-running') return;
-                throw Object.assign(new Error(
-                  `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-                ), { code: verdict.blocked });
+                throw Object.assign(
+                  new Error(
+                    `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
+                  ),
+                  { code: verdict.blocked }
+                );
               }
             }
           );
@@ -2132,8 +2331,15 @@ async function buildAppCore(
           ? new FsBlobStore(config.artifacts.directory)
           : null;
   const artifacts =
-    artifactMeta !== null && blobStore !== null
-      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits)
+    pool && artifactMeta !== null && blobStore !== null
+      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
+          retained: async (fact) =>
+            (await externalArtifactRetainer?.retained(fact)) === true ||
+            officeTemplateBytesRetained(
+              async (sql, params) => (await pool.query(sql, params as never[])).rows,
+              fact
+            )
+        })
       : null;
   const skills = pool
     ? new SkillService(
@@ -2183,6 +2389,24 @@ async function buildAppCore(
           audit: identityAudit
         })
       : null;
+  if (pool) {
+    await composition.mount(
+      appStoreRegistration({
+        pool,
+        ...(accountParticipation && resourceAuthorization
+          ? {
+              adapters: {
+                enterprise: appStoreEnterpriseAuthorization(
+                  accountParticipation,
+                  resourceAuthorization
+                )
+              }
+            }
+          : {})
+      })
+    );
+  }
+  const externalArtifactRetainer = runtime.context.get('appStore')?.externalStore;
   // Private plugin resources use live account ownership. Shared resources
   // still require directory permission and the independent management ceiling.
   const standardAuthority: StandardAuthority | null = resourceAuthorization
@@ -2404,6 +2628,34 @@ async function buildAppCore(
   const agentPlatformStore = pool ? new PgAgentPlatformStore(pool) : null;
   const skillPublications =
     pool && skills ? new SkillPublicationService(skills, new PgSkillPublicationStore(pool)) : null;
+  const modelSourceAuthority =
+    pool && accountParticipation
+      ? pgModelStoreAuthority(pool, accountParticipation, (scope, permission) =>
+          hasTenantPermission({ id: scope.userId, tenantId: scope.tenantId }, permission)
+        )
+      : null;
+  const modelDescriptors = catalogStore ? new ModelDescriptorRevisionService(catalogStore) : null;
+  const modelStoreSource =
+    modelDescriptors && modelSourceAuthority
+      ? new ModelAppStoreSource(
+          runtime.context.appStore.catalog,
+          modelDescriptors,
+          modelSourceAuthority
+        )
+      : null;
+  if (modelStoreSource) runtime.context.appStore.attachModelSource(modelStoreSource);
+  const skillStoreSource =
+    pool && skills && skillPublications
+      ? new SkillAppStoreSource(
+          runtime.context.appStore.catalog,
+          skills,
+          skillPublications,
+          pgSkillStoreAuthority(pool, authorizeSkill)
+        )
+      : null;
+  if (skillStoreSource) {
+    runtime.context.appStore.attachSkillSource(skillStoreSource);
+  }
   // Skill Hub (community / linkee.ac.cn, 2026-10-01 §7): the hub is a skill
   // SOURCE adapter, never a second registry. YAML carries only origins,
   // timeouts and caps; per-tenant API keys are sealed through the SecretsBox
@@ -2569,6 +2821,20 @@ async function buildAppCore(
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'agent.manage')
     );
   };
+  const agentStoreSource =
+    agentPlatformStore && pool && runtime.context.appStore
+      ? new AgentAppStoreSource(
+          runtime.context.appStore.catalog,
+          agentPlatformStore,
+          pgAgentStoreAuthority(pool, authorizeAgentAuthoring),
+          {
+            verifyDependency: (...args) => runtime.context.appStore.verifySkillDependency(...args),
+            verifyInstalledDependency: (...args) =>
+              runtime.context.appStore.verifyInstalledSkillDependency(...args)
+          }
+        )
+      : null;
+  if (agentStoreSource) runtime.context.appStore.attachAgentSource(agentStoreSource);
   const nativeAgentBuild = agentPlatformStore
     ? new NativeAgentBuildService(agentPlatformStore, authorizeAgentAuthoring)
     : null;
@@ -2579,7 +2845,9 @@ async function buildAppCore(
   const documentFiber = pool
     ? await composition.mount({
         name: '@keeco/document',
-        plugin: createDocumentPlugin(new PgDocumentStore(pool))
+        plugin: createDocumentPlugin(
+          new PgDocumentStore(pool, createDocumentContentStore(config.artifacts))
+        )
       })
     : null;
   const documentPluginHost = documentFiber ? runtime.context.document : null;
@@ -2774,6 +3042,34 @@ async function buildAppCore(
           // it; unwired (no session block yet) is a no-op.
           onHumanVersionCommitted: (commit) =>
             officeVersionPropagation ? officeVersionPropagation(commit) : Promise.resolve(),
+          ...(pool && artifacts
+            ? {
+                templates: pgOfficeTemplateCatalog(
+                  async (sql, params) => (await pool.query(sql, params as never[])).rows,
+                  artifactTemplateBlobs(artifacts),
+                  membershipVisibleTenants(
+                    async (sql, params) => (await pool.query(sql, params as never[])).rows
+                  ),
+                  builtinTemplateManifest,
+                  async (action) => {
+                    const client = await pool.connect();
+                    try {
+                      await client.query('BEGIN');
+                      const result = await action(
+                        async (sql, params) => (await client.query(sql, params as never[])).rows
+                      );
+                      await client.query('COMMIT');
+                      return result;
+                    } catch (error) {
+                      await client.query('ROLLBACK');
+                      throw error;
+                    } finally {
+                      client.release();
+                    }
+                  }
+                )
+              }
+            : {}),
           installationAuthorizer: firstPartyOfficeAuthorizer({
             installations: [OFFICE_DEPLOYMENT_INSTALLATION],
             installationPrefixes: ['session:'],
@@ -2793,11 +3089,29 @@ async function buildAppCore(
         }
       : null;
   if (officePluginOptions) {
-    officeFiber = await composition.mount({
-      name: '@keeco/plugins/builtin/office',
-      plugin: createDocumentOfficePlugin(officePluginOptions)
+    const officePlugin = createDocumentOfficePlugin({
+      ...officePluginOptions,
+      ...(skills && artifacts ? { skills, skillArtifacts: artifacts } : {})
     });
-    officeHost = runtime.context.office;
+    const officeEntry = {
+      name: '@keeco/plugins/builtin/office',
+      projection: runtimePluginControls
+        ? { ...officeProjection, management: officeManagement }
+        : officeProjection,
+      plugin: officePlugin
+    };
+    officeFiber = await composition.mount(
+      runtimePluginControls
+        ? runtimePluginControls.registration('keeco.office', officeEntry)
+        : officeEntry
+    );
+    officeHost = followOfficeHost(() => {
+      try {
+        return runtime.context.office ?? null;
+      } catch {
+        return null;
+      }
+    });
     officeRuntime = createOfficePluginExecutorForHost(officeHost);
     localTrustedExecutors.push(officeRuntime.executor);
   }
@@ -3738,6 +4052,7 @@ async function buildAppCore(
         message: `${event.scope} ${event.capabilityId}${event.message ? `: ${event.message}` : ''}`
       })
   });
+  installedToolDefinition.current = (id) => pluginTarget.describeCapability?.(id) ?? null;
   // B03: the live plugin capability projection the candidate-resolution
   // routes verify against — the SAME registry authority dispatch resolves
   // through, so a resolution can never name an operation the live view
@@ -3769,7 +4084,8 @@ async function buildAppCore(
           invoke: async (context, operation, body, key, report) => {
             // A Collaboration call owns its own Cordis scope. The root Office
             // mount above remains solely for existing Agent/HTTP contracts.
-            const scope = runtime.context.isolate('office');
+            await assertOfficeControlEnabled(runtimePluginControls);
+            const scope = runtime.context.isolate('office').isolate('officeSkills');
             const officeComposition = openComposition(
               scope,
               resolveProfile([officeScopeBundle], cordisHost, config.composition.office).entries
@@ -3860,6 +4176,7 @@ async function buildAppCore(
     });
     creatorServices = createPersonalCreatorServices({
       pool,
+      creationProofActive: runActorActive,
       registry: creatorRegistry,
       optimizers: optimizationRegistry,
       ...(skillEvaluation ? { evaluation: skillEvaluation.service } : {}),
@@ -3910,6 +4227,26 @@ async function buildAppCore(
     }
   }
   const businessPermissions = pool ? new CapabilityPermissions(pool) : null;
+  const notificationPolicy: NonNullable<NotificationRouteOptions['withReadPolicy']> = async (
+    request,
+    capability,
+    action
+  ) => {
+    if (!pool || !businessPermissions) throw new Error('notification_policy_unavailable');
+    const auth = request.sessionPrincipal?.accountAuthentication;
+    if (!auth) throw Object.assign(new Error('notification_account_required'), { statusCode: 403 });
+    const owner = { kind: 'account' as const, id: auth.accountId };
+    const { item } = await runtime.context.appStore.nativeSource.initializeKey(
+      owner,
+      'notifications'
+    );
+    return pgTransaction(pool, (client) =>
+      businessPermissions.withApplicationPolicyOn(auth, capability, client, action, {
+        accountId: auth.accountId,
+        itemId: item.id
+      })
+    );
+  };
   const businessModules =
     pool && businessPermissions
       ? await mountBusinessCapabilities({
@@ -3937,7 +4274,20 @@ async function buildAppCore(
       contributions: createBusinessToolContributions({
         services: businessModules?.tools ?? [],
         ...(pool && businessPermissions
-          ? { authoring: { pool, permissions: businessPermissions } }
+          ? {
+              authoring: {
+                pool,
+                permissions: businessPermissions,
+                creation: createAgentCreationProvenanceReader({
+                  store: runStore,
+                  principalOf: createRunPrincipalReader({
+                    store: runStore,
+                    hostAuthority: 'account',
+                    proofActive: runActorActive
+                  })
+                })
+              }
+            }
           : {}),
         research: {
           service: researchTools,
@@ -3949,6 +4299,14 @@ async function buildAppCore(
         ...(creatorServices
           ? {
               creator: {
+                creation: createCreatorNativeProvenanceReader({
+                  store: runStore,
+                  principalOf: createRunPrincipalReader({
+                    store: runStore,
+                    hostAuthority: 'account',
+                    proofActive: runActorActive
+                  })
+                }),
                 registry: creatorRegistry,
                 service: () => creatorServices!.service,
                 catalog: (actor) => creatorServices!.catalog(actor)
@@ -4175,46 +4533,176 @@ async function buildAppCore(
         secretsBox ? { outboundSealer: new SecretsBoxOutboundSealer(secretsBox) } : {}
       )
     : null;
-  const cloudNodeId = pool && deviceTrust ? await new PgDeviceAccess(pool,deviceTrust).instanceId() : null;
+  // 主体服务里的设备 facet 从这里取信任库（§7.5 云端设备通道）。
+  if (deviceTrust) deviceTrustForPrincipal.current = deviceTrust;
+  const cloudNodeId =
+    pool && deviceTrust ? await new PgDeviceAccess(pool, deviceTrust).instanceId() : null;
   const cloudHandoffStore = pool ? new PgHandoffStore(pool) : null;
   const cloudHandoffGovernance = pool ? new PgHandoffGovernance(pool) : null;
-  const cloudResourceHandoffs = new Map<HandoffKind,LocalResourceHandoff>();
+  const cloudResourceHandoffs = new Map<HandoffKind, LocalResourceHandoff>();
   if (pool && cloudHandoffStore && cloudHandoffGovernance && cloudNodeId) {
-    const common = {store:cloudHandoffStore,nodeId:()=>cloudNodeId,governance:cloudHandoffGovernance};
-    if (documentStore?.authorityHandoff) cloudResourceHandoffs.set('document',new LocalDocumentHandoff({...common,documents:documentStore}));
-    if (artifacts?.authorityHandoff) cloudResourceHandoffs.set('artifact',new LocalArtifactHandoff({...common,artifacts}));
-    if (coreMemory) cloudResourceHandoffs.set('memory',new LocalMemoryHandoff({...common,
-      core:()=>coreMemory.core,bindAccess:check=>coreMemory.bindHandoffAccess(check),
-      actor:async (actor, source)=>{
-        if (!source && !actor) return null;
-        const identity = await readResourceIdentity(pool,source ?? {user:{id:actor!.userId,tenantId:actor!.tenantId}});
-        if (!identity?.personal || !identity.accountId) return null;
-        const owner = (await pool.query<{id:string;tenant_id:string}>(
-          `SELECT u.id,u.tenant_id FROM identity_accounts a
+    const common = {
+      store: cloudHandoffStore,
+      nodeId: () => cloudNodeId,
+      governance: cloudHandoffGovernance
+    };
+    if (documentStore?.authorityHandoff)
+      cloudResourceHandoffs.set(
+        'document',
+        new LocalDocumentHandoff({ ...common, documents: documentStore })
+      );
+    if (artifacts?.authorityHandoff)
+      cloudResourceHandoffs.set('artifact', new LocalArtifactHandoff({ ...common, artifacts }));
+    if (coreMemory)
+      cloudResourceHandoffs.set(
+        'memory',
+        new LocalMemoryHandoff({
+          ...common,
+          core: () => coreMemory.core,
+          bindAccess: (check) => coreMemory.bindHandoffAccess(check),
+          actor: async (actor, source) => {
+            if (!source && !actor) return null;
+            const identity = await readResourceIdentity(
+              pool,
+              source ?? { user: { id: actor!.userId, tenantId: actor!.tenantId } }
+            );
+            if (!identity?.personal || !identity.accountId) return null;
+            const owner = (
+              await pool.query<{ id: string; tenant_id: string }>(
+                `SELECT u.id,u.tenant_id FROM identity_accounts a
            JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
            JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'
-           WHERE a.id=$1 AND a.status='active'`, [identity.accountId]
-        )).rows[0];
-        if (!owner || !identity.members.some(member=>member.id===owner.id && member.tenant_id===owner.tenant_id)) return null;
-        if (actor && (actor.userId!==owner.id || actor.tenantId!==owner.tenant_id)) return null;
-        return {userId:owner.id,tenantId:owner.tenant_id,accountId:identity.accountId};
-      }
-    }));
+           WHERE a.id=$1 AND a.status='active'`,
+                [identity.accountId]
+              )
+            ).rows[0];
+            if (
+              !owner ||
+              !identity.members.some(
+                (member) => member.id === owner.id && member.tenant_id === owner.tenant_id
+              )
+            )
+              return null;
+            if (actor && (actor.userId !== owner.id || actor.tenantId !== owner.tenant_id))
+              return null;
+            return { userId: owner.id, tenantId: owner.tenant_id, accountId: identity.accountId };
+          }
+        })
+      );
   }
+  // §7.5.3 设备归属映射：device 主体 → 它代表的账号归属（目录核验，
+  // 失败即 null，绝不猜）。调用面、默认评估器与远端路由共用同一映射。
+  const deviceOwnerScopeOf = async (
+    principal: Principal & { kind: 'device' }
+  ): Promise<OwnerScopeRef | null> => {
+    if (!pool || principal.onBehalfOf.kind !== 'account') return null;
+    const rows = (
+      await pool
+        .query<{ tenant_id: string; user_id: string }>(
+          `SELECT u.tenant_id,u.id AS user_id FROM identity_accounts a
+           JOIN identity_users u ON u.id=a.owner_user_id
+           WHERE a.id=$1 AND a.status='active' LIMIT 1`,
+          [principal.onBehalfOf.accountId]
+        )
+        .catch(() => null)
+    )?.rows;
+    const row = rows?.[0];
+    return row ? { tenantId: String(row.tenant_id), userId: String(row.user_id) } : null;
+  };
   if (credentialStore) {
+    // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
+    // 平台事实 + 出站网关先于连接条目挂载；连接条目按新模型取核心存储。
     await composition.mount({
-      name: '@keeco/plugins/builtin/connections',
-      plugin: createConnectionsPlugin({
-        resolveAccountId: async (tenantId, userId) =>
-          pool
-            ? ((await readResourceIdentity(pool, { user: { id: userId, tenantId } }))?.accountId ??
-              null)
-            : null
+      name: '@keeco/identity/authorization',
+      plugin: createAuthorizationPortPlugin({
+        hostAuthority: 'account',
+        auditRequired: true,
+        auditSink: (entry) => {
+          if (!pool) throw new Error('authorization_audit_unavailable');
+          return new PgAuthorizationAuditStore(pool).append(entry);
+        }
       })
     });
     await composition.mount({
-      name: '@keeco/plugins/builtin/connections/http-request',
-      plugin: createHttpRequestConnectorPlugin()
+      name: '@keeco/connections/host-facts',
+      plugin: createHostFactsPlugin(WEB_HOST_FACTS)
+    });
+    await composition.mount({
+      name: '@keeco/connections/egress',
+      plugin: createEgressPlugin({
+        auditRequired: true,
+        auditSink: (entry) => {
+          if (!pool) throw new Error('egress_audit_unavailable');
+          return new PgEgressAuditStore(pool).append(entry);
+        }
+      })
+    });
+    const connectionCoreStore = pool ? new PgConnectionCoreStore(pool, dbSchema) : null;
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections',
+      projection: connectionsProjection,
+      plugin: createConnectionsPlugin({
+        resolveAccountId: async (tenantId, userId, reader) =>
+          reader || pool
+            ? ((await readResourceUserAccount(reader ?? pool!, { id: userId, tenantId }))
+                ?.accountId ?? null)
+            : null,
+        // 授权引擎与调用面（§4.4/§4.6）：缺数据库时如实地不可用，不降级。
+        ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
+        egress: runtime.context.egress,
+        hostFacts: WEB_HOST_FACTS,
+        authorization: runtime.context.authorization,
+        evaluatorPort: runtime.context.authorization,
+        deviceScope: pool ? { ownerScopeOf: deviceOwnerScopeOf } : null
+      })
+    });
+    // 认证方式（§12）：授权流程只在面向用户的宿主上发起；CLI 是桌面能力。
+    await composition.mount(
+      authMethodRegistration(
+        '@keeco/connections/auth-device-code',
+        createDeviceCodeAuthMethod(),
+        runtimePluginControls
+      )
+    );
+    await composition.mount(
+      authMethodRegistration(
+        '@keeco/connections/auth-oauth-pkce',
+        createOAuthPkceAuthMethod(),
+        runtimePluginControls
+      )
+    );
+    await composition.mount(
+      authMethodRegistration(
+        '@keeco/connections/auth-client-credentials',
+        createFeishuAppAuthMethod(),
+        runtimePluginControls
+      )
+    );
+    await composition.mount(
+      authMethodRegistration(
+        '@keeco/connections/auth-secret-input',
+        createSecretInputAuthMethod(),
+        runtimePluginControls
+      )
+    );
+    await composition.mount(
+      authMethodRegistration(
+        '@keeco/connections/auth-mcp',
+        createMcpAuthMethod(),
+        runtimePluginControls
+      )
+    );
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connectors/http-request/connector',
+      plugin: createHttpRequestProviderPlugin()
+    });
+    // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
+    await composition.mount({
+      name: '@keeco/connections/tools',
+      plugin: createConnectionsToolsPlugin({
+        registry: () => runtime.context.connections?.registry ?? null,
+        host: () => WEB_HOST_FACTS
+      })
     });
   }
   // The device connector reads live Cordis state through the SAME port; it
@@ -4253,6 +4741,7 @@ async function buildAppCore(
           directory: config.projects.workspacesDirectory,
           image: config.projects.sandboxImage,
           authorityReader: (db) => ({
+            database: { query: (sql, params) => db.query(sql, [...params]) },
             resolveAccountId: async (tenantId, userId) =>
               (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ??
               null,
@@ -4274,24 +4763,52 @@ async function buildAppCore(
         : {})
     };
     await composition.mount({
-      name: '@keeco/plugins/builtin/connections/github',
-      plugin: createGitHubConnectorPlugin({
+      name: '@keeco/plugins/builtin/connectors/github/provider',
+      plugin: createGithubProviderPlugin({
         ...options.repositoryHosting?.github,
         ...repositoryOptions
       })
     });
     await composition.mount({
-      name: '@keeco/plugins/builtin/connections/gitee',
-      plugin: createGiteeConnectorPlugin({
+      name: '@keeco/plugins/builtin/connectors/gitee/provider',
+      plugin: createGiteeProviderPlugin({
         ...options.repositoryHosting?.gitee,
         ...repositoryOptions
       })
     });
+    // 设计 §9：飞书提供方在 Web 也可用（企业应用走 oauth-pkce）；
+    // Web 没有旧飞书连接插件，这里用完整条目（适配器 + 提供方）。
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connectors/feishu/provider',
+      plugin: createFeishuProviderPlugin()
+    });
   }
   const connectionService = credentialStore ? runtime.context.connections.service : null;
+  const connectorRunAuthority = createConnectorRunAuthorityPlugin({
+    store: runStore,
+    hostAuthority: 'account',
+    proofActive: runActorActive
+  });
+  if (credentialStore)
+    await composition.mount({
+      name: '@keeco/execution-plane/connector-run-authority',
+      plugin: connectorRunAuthority.plugin
+    });
+  preparedConnectorAuthority.current = connectorRunAuthority;
+  const connectionInteractions = apiRunLedger
+    ? new ConnectorConnectionInteractions({
+        store: runStore,
+        ledger: apiRunLedger,
+        invocation: connectorRunAuthority.invocationOf,
+        principalOf: connectorRunAuthority.principalOf,
+        actorActive: runActorActive
+      })
+    : undefined;
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
-    connections: () => connectionService
+    connections: () => connectionService,
+    connectionInvocation: connectorRunAuthority.invocationOf,
+    connectionPrincipalOf: (facts) => connectorRunAuthority.principalOf(facts.runId)
   });
   // WP07: the browser.* ledger target mounts under the SAME condition the
   // interaction block later composes the provider (config + database +
@@ -4406,6 +4923,11 @@ async function buildAppCore(
         principal: import('@keeco/agent-runtime').ExecutionPrincipal,
         selections: readonly import('@keeco/contracts').SessionConnectorSelection[]
       ) => resolveSessionConnectors(() => connectionService, principal, selections),
+      // §7.4.1：注册表里的连接器操作以未绑定引脚进入自由运行代次。
+      connectionTools: () =>
+        Promise.resolve(
+          connectionToolPins(runtime.context.connections?.registry ?? null, WEB_HOST_FACTS)
+        ),
       account: accountAuthorityOf(identity, pool),
       agents: agentLifecycle
         ? agentPinAuthorityOf(
@@ -4421,6 +4943,16 @@ async function buildAppCore(
           ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
           : null,
       skills: skills ? skillAuthorityOf(skills) : null,
+      ...(pool
+        ? {
+            pluginEnabled: (pluginKey: string) =>
+              pluginKeyEnabled(
+                async (sql, values) => (await pool.query(sql, [...values])).rows,
+                config.runtime.workspaceId,
+                pluginKey
+              )
+          }
+        : {}),
       skillUses: skillHubUseRecorder,
       plugins:
         pluginPlatform && nativeTextOptions
@@ -4983,6 +5515,10 @@ async function buildAppCore(
     requestTimeout: 15000,
     keepAliveTimeout: 5000
   });
+  registerCordisAdmission(app, () => [
+    ...runtime.healthIssues(),
+    ...composition.healthIssues(accountIdentityFiber ? ['keeco-account-identity'] : [])
+  ]);
   if (projectRepositories) app.addHook('preClose', () => projectRepositories.dispose());
   if (projectRepositoryClones) app.addHook('preClose', () => projectRepositoryClones.dispose());
   const streams = new Set<() => void>();
@@ -5247,7 +5783,11 @@ async function buildAppCore(
       runtimePluginControls!.registration(
         'keeco.automation',
         automationRegistration({
-          authorize: createAutomationAccess({ lifecycle: agentLifecycle, resolver: executionBinding, workspaceId: config.runtime.workspaceId }).checkExecution,
+          authorize: createAutomationAccess({
+            lifecycle: agentLifecycle,
+            resolver: executionBinding,
+            workspaceId: config.runtime.workspaceId
+          }).checkExecution,
           pool,
           execution: new NativeAutomationExecution({
             sessionEntry: () => boundSessionEntryRef.current,
@@ -5421,15 +5961,9 @@ async function buildAppCore(
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
-  registerLocalDefaultAuth(app, {
-    mode: config.identity.mode,
-    host: config.server.host,
-    origin:
-      config.identity.localOrigin ??
-      `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
-    accounts: accountIdentity,
-    cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
-  });
+  registerManagedAuthMode(app);
+  if (config.identity.mode === 'local-default')
+    app.log.warn('identity.mode is deprecated and ignored; Web uses cloud account authentication.');
   // Late-bound by the interaction-node composition far below (browserUse):
   // the node authority does not exist yet at this point of assembly, and a
   // no-browserUse deployment leaves this null — blocking a device then has
@@ -5475,7 +6009,11 @@ async function buildAppCore(
   });
   app.addHook('preHandler', async (request, reply) => {
     const scope = managementRequestContext.getStore()?.scope;
-    if (scope?.tenantId && request.sessionPrincipal?.user.tenantId !== scope.tenantId)
+    if (
+      scope?.tenantId &&
+      !/^\/api\/v1\/app-store(?:\/|$)/.test(request.url.split('?')[0]!) &&
+      request.sessionPrincipal?.user.tenantId !== scope.tenantId
+    )
       return reply
         .code(403)
         .send({ error: { code: 'management_scope_mismatch', message: '管理范围不匹配。' } });
@@ -5543,7 +6081,12 @@ async function buildAppCore(
       request.headers.upgrade?.toLowerCase() === 'websocket'
     )
       return;
-    if (request.method === 'POST' && [...DEVICE_RESOURCE_PATHS,...COMPANION_CLOUD_GOAL_PATHS,...CLOUD_PEER_SESSION_PATHS].some((path) => path === pathname))
+    if (
+      request.method === 'POST' &&
+      [...DEVICE_RESOURCE_PATHS, ...COMPANION_CLOUD_GOAL_PATHS, ...CLOUD_PEER_SESSION_PATHS].some(
+        (path) => path === pathname
+      )
+    )
       return;
     // G4 claim material consume (ruling a01-ruling-a02-g4-g5 §一): the
     // desktop verifies a material over the SAME 03b outbound credential
@@ -5570,6 +6113,43 @@ async function buildAppCore(
       return;
     const principal = await sessionGuard.require(request, reply);
     if (principal) request.sessionPrincipal = principal;
+  });
+  if (artifacts && accountParticipation && resourceAuthorization && managementSessionService) {
+    const currentStore = runtime.context.get('appStore');
+    if (currentStore) {
+      const authorize = webExternalPublicationAuthority(
+        accountParticipation,
+        resourceAuthorization,
+        managementSessionService
+      );
+      currentStore.attachExternalPublication(
+        artifacts,
+        config.appStoreScanner ? new ExternalContentScanner(config.appStoreScanner) : undefined,
+        {
+          ...(secretsBox ? { cipher: externalArtifactCipher(secretsBox) } : {}),
+          authorize: (owner, proof) =>
+            runtime.context.get('appStore') === currentStore
+              ? authorize(owner, proof)
+              : Promise.resolve(false)
+        }
+      );
+    }
+  }
+  registerAppStoreRoutes(app, {
+    externalAuthority: (request, owner) =>
+      captureExternalPublicationAuthority(
+        request,
+        owner,
+        (accountId) =>
+          accountParticipation?.ownerContextOfAccount(accountId) ?? Promise.resolve(null)
+      ),
+    external: () => runtime.context.get('appStore')?.externalPublication,
+    service: () => runtime.context.appStore?.management,
+    initialize: async (owner) => {
+      const source = runtime.context.appStore?.nativeSource;
+      if (!source) throw new Error('app_store_unavailable');
+      return source.initialize(owner);
+    }
   });
   app.addHook('onSend', async (_request, reply, payload) => {
     if (String(reply.getHeader('content-type')).startsWith('text/html'))
@@ -6183,6 +6763,7 @@ async function buildAppCore(
 
     if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
     const peerRunRoutes: import('./runs.js').RunRoutesOptions = {
+      ...(connectionInteractions ? { connectionInteractions } : {}),
       ...(pool
         ? {
             capabilityPermissions: new CapabilityPermissions(
@@ -6222,7 +6803,7 @@ async function buildAppCore(
       principalOf: (request) =>
         request.sessionPrincipal ? httpExecutionPrincipal(request.sessionPrincipal, scope) : null
     };
-      registerRunRoutes(app, peerRunRoutes);
+    registerRunRoutes(app, peerRunRoutes);
     registerImportRoutes(app, {
       store: importStore,
       monitor,
@@ -6304,7 +6885,14 @@ async function buildAppCore(
     } = { current: null };
     if (pool) {
       const unifiedSessionStore = new PgSessionStore(pool);
-      await mountPgMeetingAgenda({ app, pool, context: runtime.context, mount: (entry) => composition.mount(entry), sessions: unifiedSessionStore, workspaceId: scope.workspaceId });
+      await mountPgMeetingAgenda({
+        app,
+        pool,
+        context: runtime.context,
+        mount: (entry) => composition.mount(entry),
+        sessions: unifiedSessionStore,
+        workspaceId: scope.workspaceId
+      });
       await composition.mount({
         name: '@keeco/plugins/builtin/meeting',
         projection: meetingProjection,
@@ -6329,7 +6917,9 @@ async function buildAppCore(
           tasks: createMeetingTaskPort({
             service: () => unifiedSessions,
             ledger: () => apiRunLedger!,
-            get admission() { return unifiedSessionAdmission; },
+            get admission() {
+              return unifiedSessionAdmission;
+            },
             runs: () => runStore,
             workspaceId: scope.workspaceId,
             ceiling: async (actor) => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
@@ -6371,7 +6961,11 @@ async function buildAppCore(
       // the same AgentRunService adapter, so there is no second engine and
       // no divergent run facts between direct advance and delegation.
       const sessionResourceStore = new PgSessionResourceStore(pool);
-      const sessionResourceAuthority = new PgSessionResourceAuthority(pool, artifacts);
+      const sessionResourceAuthority = new PgSessionResourceAuthority(
+        pool,
+        artifacts,
+        createDocumentContentStore(config.artifacts)
+      );
       const sessionSurfaceResources = new SessionResources({
         store: unifiedSessionStore,
         resources: sessionResourceStore,
@@ -6384,9 +6978,19 @@ async function buildAppCore(
         ? new SessionEvidenceReader({
             store: unifiedSessionStore,
             messages: sessionMessages,
-            authorizeSources: withCoreMemoryEvidence(
-              officeEvidenceAuthorizer(pool, documentStore),
-              () => coreMemory,
+            authorizeSources: withOfficeHistoryEvidence(
+              withCoreMemoryEvidence(
+                officeEvidenceAuthorizer(
+                  pool,
+                  documentStore,
+                  undefined,
+                  undefined,
+                  runStore,
+                  documentAttachments?.metadata.bind(documentAttachments)
+                ),
+                () => coreMemory,
+                { runs: runStore, reader: () => sessionEvidence }
+              ),
               { runs: runStore, reader: () => sessionEvidence }
             )
           })
@@ -6401,6 +7005,16 @@ async function buildAppCore(
             )
           ),
         'core-memory-input'
+      );
+      runtime.context.effect(
+        () =>
+          runtime.agentContext.addInputGuard(
+            officeHistoryInputGuard(runStore, () => sessionEvidence, {
+              runs: runStore,
+              reader: () => sessionEvidence
+            })
+          ),
+        'office-history-input'
       );
       runtime.context.effect(
         () => runtime.agentContext.addStrategy(automaticCodingContextStrategy(runStore)),
@@ -6533,6 +7147,11 @@ async function buildAppCore(
               defaultModel: (actor) => modelCatalog.defaultPreferenceView(actor)
             })
           : undefined;
+      const validateMaintenanceSources: import('@keeco/execution-plane').SessionMaintenanceSourceValidator =
+        async (request, signal) => {
+          if (!sessionEvidence) throw new Error('session_maintenance_source_unavailable');
+          await sessionEvidence.validateMaintenance(request, signal);
+        };
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         ...(modelRouting
           ? {
@@ -6548,7 +7167,8 @@ async function buildAppCore(
               autoCompaction: createSessionAutoCompaction(
                 sessionModelCall,
                 assemblyModelCapacity,
-                pool
+                pool,
+                validateMaintenanceSources
               )
             }
           : {}),
@@ -6709,7 +7329,9 @@ async function buildAppCore(
               ? {
                   modelIdentifier: run.binding.model.identifier,
                   modelEnterpriseProvided: run.binding.model.enterpriseProvided === true,
-                  ...(run.binding.model.modelOrigin ? { modelOrigin: run.binding.model.modelOrigin } : {}),
+                  ...(run.binding.model.modelOrigin
+                    ? { modelOrigin: run.binding.model.modelOrigin }
+                    : {}),
                   modelName: run.binding.model.upstreamModelId
                 }
               : {}),
@@ -6830,35 +7452,63 @@ async function buildAppCore(
         }
       });
       if (cloudHandoffStore && cloudHandoffGovernance && cloudNodeId) {
-        const resources = new PgSessionHandoff(pool,unifiedSessionStore,{
-          workspaceId:scope.workspaceId,nodeId:()=>cloudNodeId,
-          assertRunsStopped:async(actor,id)=>{
-            if (!(runStore instanceof PgRunStore)) throw new Error('session_handoff_execution_unavailable');
-            await runStore.assertSessionAuthorityHandoffReady(actor.tenantId,id);
+        const resources = new PgSessionHandoff(pool, unifiedSessionStore, {
+          workspaceId: scope.workspaceId,
+          nodeId: () => cloudNodeId,
+          assertRunsStopped: async (actor, id) => {
+            if (!(runStore instanceof PgRunStore))
+              throw new Error('session_handoff_execution_unavailable');
+            await runStore.assertSessionAuthorityHandoffReady(actor.tenantId, id);
           },
-          capture:async(actor,id)=>{
-            const session = await unifiedSessionStore.getSession(actor,id);
-            const members = await unifiedSessionStore.listMemberships(actor,id);
-            const position = session && readingPositionOf(session,members,'human',actor.userId);
+          capture: async (actor, id) => {
+            const session = await unifiedSessionStore.getSession(actor, id);
+            const members = await unifiedSessionStore.listMemberships(actor, id);
+            const position = session && readingPositionOf(session, members, 'human', actor.userId);
             if (!position || !session) throw new Error('session_handoff_not_owned');
-            const snapshot = await sessionContext.buildSnapshot(actor,id,{position});
-            const content = await sessionContentReferences(snapshot.sections,attachment=>{
+            const snapshot = await sessionContext.buildSnapshot(actor, id, { position });
+            const content = await sessionContentReferences(snapshot.sections, (attachment) => {
               if (!documentAttachments) throw new Error('session_handoff_material_unavailable');
-              return documentAttachments.metadata(actor,attachment);
+              return documentAttachments.metadata(actor, attachment);
             });
-            return {version:1,resourceKind:'session',resourceId:id,revision:Math.max(1,session.nextEventSeq),title:session.title,
-              contentRefs:content.contentRefs,context:content.sections.map(section=>({role:section.role,text:section.text,inputId:null,
-                ...(section.attachmentVersionIds?.length ? {attachmentVersionIds:[...section.attachmentVersionIds]} : {})}))};
+            return {
+              version: 1,
+              resourceKind: 'session',
+              resourceId: id,
+              revision: Math.max(1, session.nextEventSeq),
+              title: session.title,
+              contentRefs: content.contentRefs,
+              context: content.sections.map((section) => ({
+                role: section.role,
+                text: section.text,
+                inputId: null,
+                ...(section.attachmentVersionIds?.length
+                  ? { attachmentVersionIds: [...section.attachmentVersionIds] }
+                  : {})
+              }))
+            };
           },
-          assertMaterials:async(actor,refs)=>{
+          assertMaterials: async (actor, refs) => {
             for (const ref of refs) {
-              const record = await artifacts?.get(actor.tenantId,ref.resourceId);
-              if (!record || record.createdBy!==actor.userId || record.status!=='available' || record.digest!==ref.digest)
+              const record = await artifacts?.get(actor.tenantId, ref.resourceId);
+              if (
+                !record ||
+                record.createdBy !== actor.userId ||
+                record.status !== 'available' ||
+                record.digest !== ref.digest
+              )
                 throw new Error('session_handoff_material_unavailable');
             }
           }
         });
-        cloudResourceHandoffs.set('session',new LocalSessionHandoff({store:cloudHandoffStore,sessions:resources,nodeId:()=>cloudNodeId,governance:cloudHandoffGovernance}));
+        cloudResourceHandoffs.set(
+          'session',
+          new LocalSessionHandoff({
+            store: cloudHandoffStore,
+            sessions: resources,
+            nodeId: () => cloudNodeId,
+            governance: cloudHandoffGovernance
+          })
+        );
       }
       // Phase 3 execution environment: an operator-opted-in local directory
       // materializing project file trees for controlled commands and git. When
@@ -6872,13 +7522,18 @@ async function buildAppCore(
         unifiedSessions,
         runtime.context.h2h,
         {
-          canStartGreeting: async (actor, request) => modelCatalog
-            ? (await modelCatalog.defaultPreferenceView({
-                ...actor, admin: false,
-                ...(request.sessionPrincipal?.accountAuthentication
-                  ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
-              })).available
-            : options.modelClient !== undefined || provider !== null
+          canStartGreeting: async (actor, request) =>
+            modelCatalog
+              ? (
+                  await modelCatalog.defaultPreferenceView({
+                    ...actor,
+                    admin: false,
+                    ...(request.sessionPrincipal?.accountAuthentication
+                      ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+                      : {})
+                  })
+                ).available
+              : options.modelClient !== undefined || provider !== null
         }
       );
       const peerSessionRoutes: import('./sessions.js').SessionRouteOptions = {
@@ -6920,7 +7575,12 @@ async function buildAppCore(
                 admission: unifiedSessionAdmission,
                 context: sessionContext,
                 workspaceId: scope.workspaceId,
-                compact: createSessionAutoCompaction(sessionModelCall, assemblyModelCapacity, pool)
+                compact: createSessionAutoCompaction(
+                  sessionModelCall,
+                  assemblyModelCapacity,
+                  pool,
+                  validateMaintenanceSources
+                )
               })
             }
           : {}),
@@ -6940,9 +7600,11 @@ async function buildAppCore(
       registerRunningAgentRoutes(app, {
         service: RunningAgents.postgres(pool),
         workspaceId: scope.workspaceId,
-        actor: request => {
+        actor: (request) => {
           const principal = request.sessionPrincipal;
-          return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
         }
       });
       // US06 read side: one reader/projection for the whole process, bound to
@@ -6968,6 +7630,8 @@ async function buildAppCore(
           connections: connectionService,
           projects: new PgProjects(pool),
           readToken: readConnectionToken,
+          // 新连接面（§6）接管 GET /api/v1/connections 并并入旧行。
+          omitListRoute: true,
           resolveActor: (request) => {
             const principal = request.sessionPrincipal;
             return principal
@@ -6977,6 +7641,113 @@ async function buildAppCore(
         });
         if (projectRepositoryClones)
           registerRepositoryCloneRoutes(app, connectionService, projectRepositoryClones, 'project');
+      }
+      // 2026-10-30 设计 §6：新连接面。主体由 §4.1 统一主体服务逐请求解析
+      // （会话守卫之上的账号主体）；principal 缺席时路由自行 401。
+      {
+        const isLoopbackAddress = (address: string | undefined): boolean =>
+          address === '127.0.0.1' ||
+          address === '::1' ||
+          address === '::ffff:127.0.0.1' ||
+          address === undefined;
+        const principalService = runtime.context.principal ?? null;
+        const connectionsV1Principal = (request: FastifyRequest): Principal | null => {
+          const cached = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+          if (cached !== undefined) return cached;
+          return null;
+        };
+        if (principalService) {
+          app.addHook('onRequest', async (request: FastifyRequest) => {
+            const facts = {
+              url: request.url,
+              method: request.method,
+              headers: request.headers,
+              loopback: isLoopbackAddress(request.socket.remoteAddress),
+              trustedHostChannel: null,
+              remoteAddress: request.socket.remoteAddress ?? null
+            };
+            const resolved = await principalService.resolve(facts).catch(() => null);
+            (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
+          });
+        }
+        registerConnectionsV1Routes(app, {
+          connections: runtime.context.connections ?? null,
+          principalOf: connectionsV1Principal,
+          // §7.5 远端调用面：device 主体（云端设备通道）代表已关联账号
+          // 使用企业共享连接。路由入口先做 workspace.access 判定，再经
+          // 统一调用面（设备归属映射）执行；凭据核验已在主体解析完成。
+          ...(() => {
+            const host = runtime.context.connections ?? null;
+            if (!pool || !identityStore || !userAuthorization || !host?.invocation)
+              return { remoteFace: null };
+            return {
+              remoteFace: {
+                listFor: async (devicePrincipal: Principal & { kind: 'device' }) => {
+                  const scope = await deviceOwnerScopeOf(devicePrincipal);
+                  if (!scope) return [];
+                  const rows = await host.listConnectionsFor(scope);
+                  return rows
+                    .filter((row) => row.status === 'active')
+                    .map((row) => ({
+                      connectionId: row.connectionId,
+                      providerId: row.providerId,
+                      label: row.providerId
+                    }));
+                },
+                invoke: async (
+                  devicePrincipal: Principal & { kind: 'device' },
+                  input: {
+                    connectorId: string;
+                    connectionId: string;
+                    operationId: string;
+                    operationVersion?: string;
+                    input: unknown;
+                  }
+                ) => {
+                  const scope = await deviceOwnerScopeOf(devicePrincipal);
+                  if (!scope)
+                    throw new ConnectionInvokeError(
+                      'connection_forbidden',
+                      '设备代表的账号没有可判定的归属用户'
+                    );
+                  const verdict = await userAuthorization.authorize({
+                    subjectId: scope.userId,
+                    scope: { kind: 'tenant', tenantId: scope.tenantId },
+                    permission: 'workspace.access'
+                  });
+                  if (!verdict.allowed)
+                    throw new ConnectionInvokeError(
+                      'authorization_refused',
+                      `设备通道被拒绝（${verdict.reason}）`
+                    );
+                  return host.invocation!.invoke({
+                    scope,
+                    connectorId: input.connectorId,
+                    connectionId: input.connectionId,
+                    principal: devicePrincipal,
+                    operationId: input.operationId,
+                    input: input.input,
+                    call: {
+                      runId: 'remote',
+                      callId: newEntityId(),
+                      ...(input.operationVersion
+                        ? { operationVersion: input.operationVersion }
+                        : {})
+                    }
+                  });
+                }
+              }
+            };
+          })(),
+          ...(connectionService
+            ? {
+                legacyList: async (scope) => {
+                  const rows = await connectionService.listServices(scope.tenantId, scope.userId);
+                  return rows as unknown as Record<string, unknown>[];
+                }
+              }
+            : {})
+        });
       }
       const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
       await runtime.context.plugin({
@@ -6989,6 +7760,28 @@ async function buildAppCore(
         inject: ['memory']
       });
       const peerEventRoutes: import('./session-events.js').SessionEventRouteOptions = {
+        ...(connectionInteractions
+          ? {
+              connectionRequests: {
+                interactions: connectionInteractions,
+                principalOf: (request, actor) => {
+                  const proof = request.sessionPrincipal?.accountAuthentication;
+                  // actor comes from authenticated resourceActors plus visible Session membership.
+                  // The interaction owner rechecks this same account proof against the resource user.
+                  return proof
+                    ? httpExecutionPrincipal(
+                        {
+                          user: { tenantId: actor.tenantId, id: actor.userId },
+                          accountAuthentication: proof
+                        },
+                        scope
+                      )
+                    : null;
+                }
+              }
+            }
+          : {}),
+        workspaceId: config.runtime.workspaceId,
         memoryCalls: () => runtime.context.get('memoryCalls'),
         store: unifiedSessionStore,
         reader: sessionEventReader,
@@ -7035,10 +7828,21 @@ async function buildAppCore(
         }
       };
       registerSessionEventRoutes(app, peerEventRoutes);
-      if (deviceTrust && accountIdentity) await registerCloudPeerSessions(app, {
-        pool, devices: deviceTrust, sessions: peerSessionRoutes, events: peerEventRoutes, runs: peerRunRoutes,
-        account: async request => (await accountIdentity.resolve(readSessionToken(request.headers.cookie, config.identity.cookieName) ?? ''))?.authentication ?? null
-      });
+      registerManagementSessionMonitor(app, { pool, workspaceId: config.runtime.workspaceId, store: unifiedSessionStore, permits: hasTenantPermission });
+      if (deviceTrust && accountIdentity)
+        await registerCloudPeerSessions(app, {
+          pool,
+          devices: deviceTrust,
+          sessions: peerSessionRoutes,
+          events: peerEventRoutes,
+          runs: peerRunRoutes,
+          account: async (request) =>
+            (
+              await accountIdentity.resolve(
+                readSessionToken(request.headers.cookie, config.identity.cookieName) ?? ''
+              )
+            )?.authentication ?? null
+        });
       // US06 goal lane: the PG store is both the session store and the
       // goal/projection store — one object, one set of tables.
       sessionGoalContinuation = new SessionGoalContinuation({
@@ -7046,9 +7850,11 @@ async function buildAppCore(
         goals: unifiedSessionStore,
         sessions: unifiedSessions,
         canWake: (goal) => !config.companionWorkerAuthority || !goal.authorization?.companionPolicy,
-        capturePolicy: (scope, actor, sessionId) => runtime.context.h2h.execution.captureGoal(
-          { tenantId: scope.tenantId, userId: actor.id }, sessionId
-        )
+        capturePolicy: (scope, actor, sessionId) =>
+          runtime.context.h2h.execution.captureGoal(
+            { tenantId: scope.tenantId, userId: actor.id },
+            sessionId
+          )
       });
       // US08+US11 composition: membership/fork/delegation over the SAME
       // store + admission. These routes are the TARGET membership write path
@@ -7268,39 +8074,67 @@ async function buildAppCore(
       // only — it never blocks a reply and stops with the app.
       const highlightsService = pool ? new PgHighlights(pool) : null;
       if (pool) {
-        const companionSettingsService = new CompanionSettingsService(PersistentCompanionSettings.postgres(pool), manualCompanionRuntime({
+        const companionSettingsService = new CompanionSettingsService(
+          PersistentCompanionSettings.postgres(pool),
+          manualCompanionRuntime({
             inAppNotifications: Boolean(companionNotifications),
             systemNotifications: async () => Boolean(companionPush),
-            available:async()=>Boolean(modelCatalog && nativeAgentTools),
-            model:async(accountId,selection)=>{
-              if(!modelCatalog) return null;
-              const owner=(await pool.query("SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1 AND a.status='active' AND u.status='active'",[accountId])).rows[0];
-              if(!owner) return null;
-              const actor=await routingActor(owner.tenant_id,owner.id);
-              if(actor.accountId!==accountId) return null;
-              const id=selection.mode==='fixed'?selection.modelId:(await modelCatalog.defaultPreferenceView(actor)).effectiveModelId;
-              if(!id) return null;
-              return (await modelCatalog.listModelsForUser(actor,'execution','language')).some(row=>row.id===id || row.modelId===id)?id:null;
+            available: async () => Boolean(modelCatalog && nativeAgentTools),
+            model: async (accountId, selection) => {
+              if (!modelCatalog) return null;
+              const owner = (
+                await pool.query(
+                  "SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1 AND a.status='active' AND u.status='active'",
+                  [accountId]
+                )
+              ).rows[0];
+              if (!owner) return null;
+              const actor = await routingActor(owner.tenant_id, owner.id);
+              if (actor.accountId !== accountId) return null;
+              const id =
+                selection.mode === 'fixed'
+                  ? selection.modelId
+                  : (await modelCatalog.defaultPreferenceView(actor)).effectiveModelId;
+              if (!id) return null;
+              return (await modelCatalog.listModelsForUser(actor, 'execution', 'language')).some(
+                (row) => row.id === id || row.modelId === id
+              )
+                ? id
+                : null;
             }
-          }));
+          })
+        );
         registerCompanionSettingsRoutes(app, {
           service: companionSettingsService,
-      cloudGoalHosting: Boolean(config.companionWorkerAuthority),
-          accountId: (request) => request.sessionPrincipal?.accountId
+          cloudGoalHosting: Boolean(config.companionWorkerAuthority),
+          subjectId: (request) => request.sessionPrincipal?.accountId
         });
-        if (deviceTrust && config.companionWorkerAuthority) registerCompanionCloudGoals(app, {
-          pool, devices:deviceTrust, h2h:runtime.context.h2h, settings:companionSettingsService,
-          sessions:unifiedSessions, goals:sessionGoalContinuation, store:unifiedSessionStore,
-          workspaceId:config.runtime.workspaceId, workerAuthority:config.companionWorkerAuthority
-        });
+        if (deviceTrust && config.companionWorkerAuthority)
+          registerCompanionCloudGoals(app, {
+            pool,
+            devices: deviceTrust,
+            h2h: runtime.context.h2h,
+            settings: companionSettingsService,
+            sessions: unifiedSessions,
+            goals: sessionGoalContinuation,
+            store: unifiedSessionStore,
+            workspaceId: config.runtime.workspaceId,
+            workerAuthority: config.companionWorkerAuthority
+          });
       }
-      if (pool)
+      if (pool) {
+        const todoService = PersonalTodos.postgres(pool);
+        await runtime.composition.mount({
+          name: '@keeco/plugins/builtin/personal-todos',
+          plugin: createPersonalTodosPlugin(todoService)
+        });
         registerPersonalTodoRoutes(app, {
-          service: PersonalTodos.postgres(pool),
-          accountId: (request) =>
+          service: todoService,
+          subjectId: (request) =>
             request.accountPrincipal?.authentication.accountId ??
             request.sessionPrincipal?.accountId
         });
+      }
       const highlightsDiscovery =
         highlightsService && pool
           ? new HighlightsDiscovery(pool, highlightsService, {
@@ -7482,7 +8316,21 @@ async function buildAppCore(
         titles: sessionTitles,
         ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
         ...(documentStore
-          ? { officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentStore, runStore) }
+          ? {
+              officeRunEvidence: officeRunEvidenceAuthorizer(
+                pool,
+                documentStore,
+                runStore,
+                officeEvidenceAuthorizer(
+                  pool,
+                  documentStore,
+                  undefined,
+                  undefined,
+                  runStore,
+                  documentAttachments?.metadata.bind(documentAttachments)
+                )
+              )
+            }
           : {}),
         // Phase 2 material tools: pinned reads + cross-session search, both
         // rechecking owner access per call. Without the document authority the
@@ -7535,7 +8383,11 @@ async function buildAppCore(
               delivery: (() => {
                 // One byte authority shared by manifest verification,
                 // downloads and the export channel — a single digest truth.
-                const sessionResourceAuthority = new PgSessionResourceAuthority(pool, artifacts);
+                const sessionResourceAuthority = new PgSessionResourceAuthority(
+                  pool,
+                  artifacts,
+                  createDocumentContentStore(config.artifacts)
+                );
                 sessionDeliveryRecovery = new SessionDelivery({
                   store: unifiedSessionStore,
                   deliveries: sessionResourceStore,
@@ -7929,9 +8781,19 @@ async function buildAppCore(
               });
               registerResidualRoutes(app, {
                 pool,
-                ...(workflowAuthoring && workflowLifecycle ? { workflowCatalog: { service: workflowAuthoring, lifecycle: workflowLifecycle } } : {}),
+                ...(workflowAuthoring && workflowLifecycle
+                  ? {
+                      workflowCatalog: { service: workflowAuthoring, lifecycle: workflowLifecycle }
+                    }
+                  : {}),
                 ...(secretsBox
-                  ? { orgSync: new OrgSyncService(pool, orgSnapshotLoader(pool, secretsBox)) }
+                  ? {
+                      orgSync: new OrgSyncService(
+                        pool,
+                        orgSnapshotLoader(pool, secretsBox),
+                        orgSyncSourceAuthority
+                      )
+                    }
                   : {}),
                 ...(skills ? { skillImports: new SkillImportService(skills) } : {}),
                 resolveActor: (request) => {
@@ -7965,6 +8827,17 @@ async function buildAppCore(
     }
     registerAuthRoutes(app, {
       unavailableFeatures: () => unavailableHostFeatures(app),
+      // §6 GET /api/v1/me 附带统一主体视图（PrincipalView）。
+      unifiedPrincipalView: async (request: FastifyRequest) => {
+        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null;
+        const service = runtime.context.principal ?? null;
+        if (!principal || !service) return null;
+        try {
+          return await service.view(principal);
+        } catch {
+          return null;
+        }
+      },
       ...(pool ? { writeLoginEvent: loginEventWriter(pool) } : {}),
       ...(pool
         ? {
@@ -8015,8 +8888,29 @@ async function buildAppCore(
     // is resolved only from the session principal set by the auth hook —
     // every catalog path sits behind a PROTECTED_API_PREFIXES entry.
     if (modelCatalog) {
+      if (modelStoreSource && modelDescriptors && modelSourceAuthority)
+        registerModelStorePublication(app, {
+          source: modelStoreSource,
+          descriptors: modelDescriptors,
+          authority: modelSourceAuthority,
+          services: runtime.context.appStore,
+          current: () => runtime.context.appStore,
+          actor: async (request) => {
+            const p = request.sessionPrincipal;
+            if (!p) throw new Error('Authenticated model actor required');
+            return {
+              tenantId: p.user.tenantId,
+              userId: p.user.id,
+              ...(p.accountAuthentication
+                ? { accountAuthentication: p.accountAuthentication }
+                : {}),
+              admin: await isCatalogAdmin(p.user)
+            };
+          }
+        });
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
+        ...(modelSourceAuthority ? { sourceAuthor: modelSourceAuthority.author } : {}),
         ...(sessionModelCall
           ? {
               checkModel: async (actor: CatalogActor, identifier: string, signal: AbortSignal) => {
@@ -8275,7 +9169,7 @@ async function buildAppCore(
     if (standardPlugins) {
       registerStandardPluginRoutes(app, {
         service: standardPlugins,
-        ...(pool ? { marketPool: pool } : {}),
+        isMcpOwnedReady: (id) => installedMcp?.isOwnedReady(id) ?? false,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
@@ -8661,45 +9555,11 @@ async function buildAppCore(
       }
     }
     if (pool) {
-      registerPluginMarketRoutes(app, {
-        service: new SourcePolicyService(new MarketSourceRegistry(), new PgSourcePolicyStore(pool)),
-        authorize: (actor) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'tenant.manage'),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-      const authorizeMarket = async (
-        actor: { tenantId: string; userId: string },
-        permission: string
-      ) => {
-        if (
-          [
-            'workspace.access',
-            'agent.manage',
-            'plugin.read',
-            'plugin.import',
-            'plugin.manage',
-            'plugin.recover'
-          ].includes(permission) &&
-          (await accountParticipation?.ownsResourceCatalog(actor, { personalOnly: true }))
-        )
-          return true;
-        return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
-      };
-      const resolveMarketActor = (request: {
+      const resolvePluginActor = (request: {
         sessionPrincipal?: { user: { tenantId: string; id: string } } | null;
       }): { tenantId: string; userId: string } | null => {
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
-      };
-      const marketOptions = {
-        pool,
-        authorize: authorizeMarket,
-        resolveActor: resolveMarketActor
       };
       registerPluginOnlineConfiguration(app, {
         config,
@@ -8707,56 +9567,7 @@ async function buildAppCore(
         writableCredentials: config.secrets?.masterKey ? sealedCredentials : null,
         authorize: (actor, permission) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: resolveMarketActor
-      });
-      registerPluginMarketCatalog(app, {
-        ...marketOptions,
-        cordis: readCordisCatalog,
-        standard: standardPlugins,
-        bundled: async (actor) =>
-          bundledPluginCatalog(
-            composition.snapshot(),
-            channelCredentialsReader && !options.channelAdapters
-              ? await unavailableBundledChannels(channelCredentialsReader, actor.tenantId)
-              : new Set()
-          )
-      });
-      registerPluginMarketOffers(app, marketOptions);
-      registerPluginMarketLifecycle(app, {
-        ...marketOptions,
-        cordis: readCordisCatalog,
-        standard: standardPlugins,
-        isOwnedReady: (resourceId) =>
-          (installedMcp?.isOwnedReady(resourceId) ?? false) ||
-          commandPlugins.isOwnedReady(resourceId),
-        ...(standardSkillOwner
-          ? {
-              isSkillReady: (tenantId: string, revisionId: string) =>
-                standardSkillOwner.isRevisionReady(tenantId, revisionId)
-            }
-          : {}),
-        // Cordis-native install/configure/uninstall through the existing
-        // installation service — absent without the lifecycle surface and
-        // the native routes then answer not-configured instead of faking.
-        nativeManagement,
-        // The native Cordis face carries the same double gate the catalog's
-        // installability projection applies (agent.manage AND plugin.manage).
-        // The hook is optional and fails closed — without this wiring every
-        // native install answers 403 regardless of the actor's roles.
-        authorizeNative: async (request) => {
-          const actor = resolveMarketActor(request);
-          if (!actor) return false;
-          return (
-            (await hasTenantPermission(
-              { id: actor.userId, tenantId: actor.tenantId },
-              'agent.manage'
-            )) &&
-            (await hasTenantPermission(
-              { id: actor.userId, tenantId: actor.tenantId },
-              'plugin.manage'
-            ))
-          );
-        }
+        resolveActor: resolvePluginActor
       });
       // Composition release control plane. Publishing requires the live API
       // admission owner, so in non-published (development) mode the routes
@@ -8766,7 +9577,7 @@ async function buildAppCore(
         artifacts,
         authorize: (actor, permission) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: resolveMarketActor,
+        resolveActor: resolvePluginActor,
         admissionOwnerFor: async (compositionScope, publicationId) =>
           (await publishedAdmission?.ownerFor(compositionScope, publicationId)) ?? null
       });
@@ -8781,14 +9592,30 @@ async function buildAppCore(
             plugin: createCodingPlugin(skills)
           })
         : null;
-      const automationSkills = skills ? await runtime.composition.mount({ name: '@keeco/automation/skills', plugin: createAutomationSkillsPlugin(skills) }) : null;
+      const automationSkills = skills
+        ? await runtime.composition.mount({
+            name: '@keeco/automation/skills',
+            plugin: createAutomationSkillsPlugin(skills)
+          })
+        : null;
+      if (skillStoreSource && skills)
+        registerSkillStorePublication(
+          app,
+          skills,
+          skillStoreSource,
+          runtime.context.appStore,
+          () => runtime.context.appStore
+        );
       registerSkillRoutes(app, {
+        authoringPrincipal: agentAuthoringPrincipal,
         ...(coding
           ? {
               prepareCatalog: async (tenantId: string) => {
                 await coding.ctx.codingSkills.ensure(tenantId);
                 await automationSkills?.ctx.automationSkills.ensure(tenantId);
                 await runtime.context.meetingSkills.ensure(tenantId);
+                if (officePluginOptions && skills && artifacts)
+                  await runtime.context.officeSkills.ensure(tenantId);
               }
             }
           : {}),
@@ -8842,6 +9669,9 @@ async function buildAppCore(
       });
       // Workspace cross-entity search over the pool (honest 503 without one).
       registerWorkspaceSearchRoutes(app, {
+        withNotificationRead: (request, action) =>
+          notificationPolicy(request, 'notifications.read', action),
+        contentStore: createDocumentContentStore(config.artifacts),
         pool,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -9148,7 +9978,10 @@ async function buildAppCore(
       });
     }
     registerFileRoutes(app, {
-      catalog: pool && artifacts ? new PgFileCatalog(pool) : null,
+      catalog:
+        pool && artifacts
+          ? new PgFileCatalog(pool, createDocumentContentStore(config.artifacts))
+          : null,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
         if (!principal) throw new Error('File route reached without a session principal');
@@ -9190,7 +10023,14 @@ async function buildAppCore(
     // recheck, legacy-subject compat resolution and the attachment-plane
     // owner-context conversion all live behind it, fail-closed. Absent
     // without a database, which keeps the stack provider-less (honest).
-    const interactionAccountDirectory: InteractionAccountDirectory | null = accountParticipation;
+    const interactionAccountDirectory: InteractionIdentityDirectory | null = accountParticipation
+      ? {
+          kind: 'account',
+          subjectOfAuthentication: (auth) => accountParticipation.accountOfAuthentication(auth),
+          subjectOfUser: (id) => accountParticipation.accountOfUser(id),
+          ownerContextOfSubject: (id) => accountParticipation.ownerContextOfAccount(id)
+        }
+      : null;
     // One attachment port shared by the browser driver (uploads/downloads)
     // and the frame source (captures) — same owner-scoped admission path for
     // all families. WP08: the computer family's observation images ride the
@@ -9613,7 +10453,7 @@ async function buildAppCore(
               const resource = await interactionStore.getResource(entry.resourceId);
               if (resource) {
                 await interactionNotifier.notifyQuarantined({
-                  ownerAccountId: resource.ownerAccountId,
+                  ownerSubjectId: resource.ownerSubjectId,
                   resourceId: entry.resourceId,
                   leftovers: entry.leftovers
                 });
@@ -9667,7 +10507,7 @@ async function buildAppCore(
           useGuard: (input) => browserUsePlugin.service.resourceUseGuard(input)
         })
       : null;
-    const resourceUseGuard = async (input: { accountId: string; resourceId: string }) => {
+    const resourceUseGuard = async (input: { subjectId: string; resourceId: string }) => {
       const resource = await interactionStore.getResource(input.resourceId);
       if (resource?.launchSpec.kind === 'computer' && computerUsePlugin)
         return computerUsePlugin.service.resourceUseGuard(input);
@@ -9721,7 +10561,7 @@ async function buildAppCore(
         attachments: interactionAttachments,
         hub: interactionHub,
         authorize: async (accountId, resourceId) =>
-          !('refused' in (await resourceUseGuard({ accountId, resourceId }))),
+          !('refused' in (await resourceUseGuard({ subjectId: accountId, resourceId }))),
         onError: () => app.log.warn('Computer Use live capture failed')
       });
       app.addHook('onClose', stopFrames);
@@ -9773,7 +10613,7 @@ async function buildAppCore(
           leases: interactionLeases,
           gateway: interactionGateway,
           control: interactionControl,
-          accountId,
+          subjectId: accountId,
           context: {
             closeResource: async (resourceId) => {
               const resource = await interactionStore.getResource(resourceId);
@@ -9839,7 +10679,7 @@ async function buildAppCore(
             // switch must keep working so a revoked resource closes cleanly).
             ...(interactionHuman
               ? {
-                  authorizeResourceUse: (input: { accountId: string; resourceId: string }) =>
+                  authorizeResourceUse: (input: { subjectId: string; resourceId: string }) =>
                     resourceUseGuard(input)
                 }
               : {}),
@@ -9859,7 +10699,7 @@ async function buildAppCore(
                     ? {
                         frameAvailable: (resourceId: string, attachmentId: string) =>
                           interactionHub.ring(resourceId)?.hasDataRef(attachmentId) ?? false,
-                        openAttachment: (input: { attachmentId: string; asAccountId: string }) =>
+                        openAttachment: (input: { attachmentId: string; asSubjectId: string }) =>
                           interactionAttachments.open(input)
                       }
                     : {}),
@@ -9943,14 +10783,14 @@ async function buildAppCore(
         // WP09 文件接收: delivered files persist as owner-scoped delivery
         // rows keyed by the dispatch call id — receiveFiles lists them for
         // form-independent clients without riding the session transcript.
-        recordDeliveries: async ({ callId, resourceId, ownerAccountId, files }) => {
+        recordDeliveries: async ({ callId, resourceId, ownerSubjectId, files }) => {
           const now = new Date();
           for (const file of files) {
             await interactionStore.recordDelivery({
               deliveryId: newEntityId(),
               callId,
               resourceId,
-              ownerAccountId,
+              ownerSubjectId,
               attachmentId: file.attachmentId,
               filename: file.filename,
               byteSize: file.byteSize,
@@ -9963,11 +10803,11 @@ async function buildAppCore(
         // makes the link durable and queryable per session, so the session
         // pane lists ITS browsers instead of every owner resource, and a page
         // refresh or API restart does not lose the relationship.
-        recordSessionResource: async ({ sessionId, resourceId, ownerAccountId }) => {
+        recordSessionResource: async ({ sessionId, resourceId, ownerSubjectId }) => {
           await interactionStore.associateSessionResource({
             sessionId,
             resourceId,
-            ownerAccountId,
+            ownerSubjectId,
             now: new Date()
           });
         },
@@ -10026,11 +10866,11 @@ async function buildAppCore(
         invoke: computerUsePlugin.invoke,
         activeResources: interactionActiveComputerResources,
         directory: interactionAccountDirectory,
-        recordSessionResource: async ({ sessionId, resourceId, ownerAccountId }) => {
+        recordSessionResource: async ({ sessionId, resourceId, ownerSubjectId }) => {
           await interactionStore.associateSessionResource({
             sessionId,
             resourceId,
-            ownerAccountId,
+            ownerSubjectId,
             now: new Date()
           });
         },
@@ -10085,6 +10925,9 @@ async function buildAppCore(
             }
           : (textToolInvoker ?? officeInvoker)
     });
+    registerOfficeTemplateRoutes(app, {
+      office: () => (officeHost && !officeHost.released ? officeHost : undefined)
+    });
     // Upload/detail/text and execution use the same owner-scoped Office
     // parser. Without this wire, binary uploads remain pending forever even
     // though the runtime can already extract their text.
@@ -10096,12 +10939,15 @@ async function buildAppCore(
     });
     // Notifications (P15 batch 1): owner-scoped list + mark-read; the legacy
     // module has no public create route (Create is an internal module port).
-    if (notifications) {
+    if (notifications && pool && businessPermissions) {
       registerNotificationRoutes(app, {
         service: notifications,
+        withReadPolicy: notificationPolicy,
         ...(companionPush ? { push: companionPush } : {}),
-        pushActor: request => {
-          const auth = request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
+        pushActor: (request) => {
+          const auth =
+            request.accountPrincipal?.authentication ??
+            request.sessionPrincipal?.accountAuthentication;
           return auth ? { accountId: auth.accountId, sessionId: auth.sessionId } : null;
         },
         resolveActor: (request) => {
@@ -10201,6 +11047,7 @@ async function buildAppCore(
     if (agentPlatform) {
       registerAgentPlatformRoutes(app, {
         service: agentPlatform,
+        creationPrincipalOf: agentAuthoringPrincipal,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -10216,6 +11063,17 @@ async function buildAppCore(
       registerAgentLifecycleRoutes(app, {
         lifecycle: agentLifecycle,
         admission: agentAdmission,
+        ...(agentStoreSource && agentPlatformStore
+          ? {
+              publish: agentStorePublisher(
+                agentStoreSource,
+                agentPlatformStore,
+                agentLifecycle,
+                runtime.context.appStore,
+                () => runtime.context.appStore
+              )
+            }
+          : {}),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -10389,12 +11247,10 @@ async function buildAppCore(
       // Workflow candidate plugin resolutions: the same resolution authority
       // the agent surface uses, with the live-capability check so a
       // resolution can never name an operation the live generation lacks.
-      // Authorization is tenant-permission only here — stricter than the
-      // agent surface's creator fallback, never wider.
+      // The creator can configure their own candidate within their authorized workspace.
       if (candidatePluginResolutions) {
         registerWorkflowPluginResolutionRoutes(app, {
           resolutions: candidatePluginResolutions,
-          pool,
           liveCapabilityOf: livePluginCapabilityOf,
           resolveActor: async (request) => {
             const principal = request.sessionPrincipal;
@@ -10405,8 +11261,22 @@ async function buildAppCore(
               userId: principal.user.id
             };
           },
-          authorize: async (actor, permission) =>
-            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+          authorize: async (actor, permission, resource) => {
+            const user = { id: actor.userId, tenantId: actor.tenantId };
+            const candidate = resource.candidateId
+              ? await agentPlatformStore!.getWorkflowCandidate(actor.tenantId, resource.candidateId)
+              : null;
+            if (!candidate || (resource.workflowId && resource.workflowId !== candidate.workflowId))
+              return false;
+            if (await hasTenantPermission(user, permission)) return true;
+            const workflow = await agentPlatformStore!.getWorkflow(
+              actor.tenantId,
+              candidate.workflowId
+            );
+            return (
+              workflow?.createdBy === actor.userId && hasTenantPermission(user, 'workspace.access')
+            );
+          }
         });
       }
     }
@@ -10447,7 +11317,11 @@ async function buildAppCore(
     });
     const peerRelay =
       pool && deviceTrust
-        ? registerPeerRelayRoutes(app, new PgDeviceAccess(pool, deviceTrust), config.peerRelay?.stunServers)
+        ? registerPeerRelayRoutes(
+            app,
+            new PgDeviceAccess(pool, deviceTrust),
+            config.peerRelay?.stunServers
+          )
         : undefined;
     app.get('/api/v1/account/devices/presence', { websocket: true }, (socket) => {
       let alive = true;
@@ -10514,10 +11388,12 @@ async function buildAppCore(
       ...(interactionHuman
         ? {
             verifyResourceUse: (accountId: string, resourceId: string) =>
-              resourceUseGuard({ accountId, resourceId }).then((verdict) => !('refused' in verdict))
+              resourceUseGuard({ subjectId: accountId, resourceId }).then(
+                (verdict) => !('refused' in verdict)
+              )
           }
         : {}),
-      resolveAccountId: (request) => {
+      resolveSubjectId: (request) => {
         const principal = request.raw.sessionPrincipal;
         if (!principal)
           throw new Error('Interaction view route reached without a session principal');
@@ -11020,9 +11896,6 @@ async function buildAppCore(
     throw error;
   }
 }
-import { registerWebDeviceAccess } from './web-device-access.js';
-import { PgDeviceAccess } from '@keeco/identity';
-import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
 
-import { registerWebDeviceAuthorization } from './web-device-authorization.js';
 import { loadRepositoryOAuthFile } from './repository-authorization.js';
+import { registerWebDeviceAuthorization } from './web-device-authorization.js';

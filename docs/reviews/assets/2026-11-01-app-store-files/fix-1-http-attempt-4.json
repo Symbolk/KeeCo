@@ -1,0 +1,20 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "pid": 71843,
+  "isolated": true,
+  "checkpointOnly": true,
+  "fixRound": 1,
+  "browserExecuted": false,
+  "modelInvocations": false,
+  "checks": [
+    "cold_actual_host_direct_catalog_and_original_document_creation",
+    "actual_multipart_import_and_both_aliases_read_original_bytes",
+    "both_enumeration_routes_deny_list_while_known_id_reads_remain_authorized",
+    "read_denial_covers_aliases_and_copy_while_rename_returns_minimal_receipt",
+    "manage_denial_preserves_reads_and_separately_authorized_session_import",
+    "import_denial_enforced_on_both_aliases_without_unintended_catalog_records"
+  ],
+  "itemId": "01a19416-87a3-7580-88df-7c34dc39e91e",
+  "version": "2026.11.01.2",
+  "passed": true
+}

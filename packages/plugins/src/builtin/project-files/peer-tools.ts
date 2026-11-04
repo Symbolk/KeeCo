@@ -112,7 +112,7 @@ export function peerFileNativeTools(
           effective.throwIfAborted();
           const current = await authorize(run, definition.id, args, ctx.callId);
           if (
-            current.accountId !== actor.accountId ||
+            current.ownerId !== actor.ownerId ||
             current.tenantId !== actor.tenantId ||
             current.userId !== actor.userId
           )

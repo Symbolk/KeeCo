@@ -148,6 +148,53 @@ describe('AuthProvider', () => {
     expect(bootstrap).toHaveBeenCalledOnce();
   });
 
+  it('bootstraps a local owner without exposing account fields or opening account presence', async () => {
+    vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
+    const view = {
+      kind: 'local-owner' as const,
+      ownerId: 'owner-from-host',
+      deviceId: 'device-from-host',
+      deviceName: '我的电脑',
+      accountLinks: []
+    };
+    const bootstrap = vi.spyOn(authApi, 'localHost').mockResolvedValue(view);
+    const legacyBootstrap = vi.spyOn(authApi, 'localDefault');
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue({
+      ...view,
+      scope: { tenantId: 'local-scope', userId: 'internal-user' },
+      productSurface: 'application',
+      unavailableFeatures: []
+    });
+    const socket = vi.fn();
+    vi.stubGlobal('WebSocket', socket);
+    function Identity() {
+      return <output aria-label="主体">{JSON.stringify(useAuth().user)}</output>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <Identity />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getByLabelText('主体').textContent).toContain('local-owner'));
+    const user = JSON.parse(screen.getByLabelText('主体').textContent!);
+    expect(user).toMatchObject({
+      kind: 'local-owner',
+      ownerId: view.ownerId,
+      id: 'internal-user',
+      roles: []
+    });
+    expect(user).not.toHaveProperty('accountId');
+    expect(user.name).toBe('');
+    expect(user.email).toBe('');
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(legacyBootstrap).not.toHaveBeenCalled();
+    expect(socket).not.toHaveBeenCalled();
+    client.clear();
+  });
+
   it('does not fall back to default when managed authentication is unavailable', async () => {
     const bootstrap = vi.spyOn(authApi, 'localDefault');
     vi.spyOn(authApi, 'meCenter').mockRejectedValue(new Error('Authentication unavailable'));

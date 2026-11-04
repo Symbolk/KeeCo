@@ -123,7 +123,7 @@ const PROTOCOL_DETAILS: Record<ModelProtocol, { label: string; endpoint: string;
   'ark.chat': {
     label: 'Ark Chat Completions',
     endpoint: '/chat/completions',
-    note: '相对 BaseURL；Ark 连接地址需包含版本路径（如 /api/v3），由网关 Eino 出口车道翻译执行'
+    note: '相对 BaseURL；Ark 连接地址需包含版本路径（如 /api/v3）'
   }
 };
 
@@ -1145,7 +1145,7 @@ function ProtocolCheckPanel({
                   </div>
                   <Button
                     size="small"
-                    type="primary"
+                    color="primary"
                     icon={<RefreshCw size={13} />}
                     disabled={provider.status !== 'active'}
                     loading={checkingProtocol === protocol}

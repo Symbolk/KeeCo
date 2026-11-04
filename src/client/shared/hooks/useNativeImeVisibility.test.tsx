@@ -47,7 +47,14 @@ describe('useNativeImeVisibility', () => {
       for (const listener of [...listeners]) listener(event);
     };
     await act(async () => {
-      emit({ kind: 'event', key: 'nb-1', channel: 'nbc-1', cursor: 'c1', done: false, event: null });
+      emit({
+        kind: 'event',
+        key: 'nb-1',
+        channel: 'nbc-1',
+        cursor: 'c1',
+        done: false,
+        event: null
+      });
       emit({ kind: 'navigation.back', requestId: 'nbk-1', issuedAt: Date.now() });
       emit({ kind: 'ime.visibility', open: true });
       emit({ kind: 'ime.visibility' }); // malformed: no boolean open

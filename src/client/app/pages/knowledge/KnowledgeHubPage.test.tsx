@@ -243,7 +243,6 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getByText('删除知识库')).toBeTruthy();
 
     fireEvent.click(screen.getByText('检索测试'));
-    expect(screen.getByText('输入问题，查看这个知识库实际召回的切片与相似度。')).toBeTruthy();
     expect(screen.getByPlaceholderText('例如：退货需要哪些材料？')).toBeTruthy();
     expect(screen.getByRole('heading', { name: '输入问题开始检索' })).toBeTruthy();
   });

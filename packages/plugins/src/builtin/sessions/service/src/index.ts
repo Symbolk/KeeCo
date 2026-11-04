@@ -126,7 +126,12 @@ export * from './project-executions.js';
 
 export * from './delegation-command-sqlite.js';
 
-export { SqliteSessionHandoff, sessionHandoffSnapshot, type SessionHandoffDependencies, type SessionAuthorityHandoffPort } from './authority-handoff-sqlite.js';
+export {
+  SqliteSessionHandoff,
+  sessionHandoffSnapshot,
+  type SessionHandoffDependencies,
+  type SessionAuthorityHandoffPort
+} from './authority-handoff-sqlite.js';
 
 export * from './peer-access-sqlite.js';
 

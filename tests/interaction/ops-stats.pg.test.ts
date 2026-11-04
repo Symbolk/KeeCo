@@ -32,7 +32,7 @@ describeInteractionPg('WP12 step 5 pg: tenant ops aggregates', () => {
     const resources = new ResourceManager({ store, provider });
     const result = await resources.provision({
       scope: { ...testScope(), tenantId, workspaceId: newEntityId() },
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       spec: makeSpec({ nodeId }),
       exclusivityKey: null
     });

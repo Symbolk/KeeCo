@@ -14,6 +14,8 @@ interface ArtifactRow extends QueryResultRow {
   digest: string | null;
   status: ArtifactRecord['status'];
   failure_reason: string | null;
+  recovery_policy: ArtifactRecord['recoveryPolicy'] | null;
+  personal_source: ArtifactRecord['personalSource'] | null;
   blob_key: string | null;
   created_by: string;
   created_at: Date;
@@ -30,6 +32,8 @@ const toRecord = (row: ArtifactRow): ArtifactRecord => ({
   digest: row.digest,
   status: row.status,
   failureReason: row.failure_reason,
+  ...(row.recovery_policy ? { recoveryPolicy: row.recovery_policy } : {}),
+  ...(row.personal_source ? { personalSource: row.personal_source } : {}),
   blobKey: row.blob_key,
   createdBy: row.created_by,
   createdAt: row.created_at,
@@ -38,11 +42,14 @@ const toRecord = (row: ArtifactRow): ArtifactRecord => ({
 });
 
 export class PgArtifactMetaStore implements ArtifactMetaStore {
-  private get queryOwner(): Pool | PoolClient { return this.scoped ? this.pool : pgExecutor(this.pool as Pool); }
+  private get queryOwner(): Pool | PoolClient {
+    return this.scoped ? this.pool : pgExecutor(this.pool as Pool);
+  }
   readonly authorityHandoff = createPgArtifactHandoff({
     query: () => this.queryOwner,
-    transaction: work => this.scoped ? work(this.pool as PoolClient) : pgTransaction(this.pool as Pool, work),
-    bindAccess: check => {
+    transaction: (work) =>
+      this.scoped ? work(this.pool as PoolClient) : pgTransaction(this.pool as Pool, work),
+    bindAccess: (check) => {
       if (this.connectionState.access) throw new Error('artifact_authority_already_bound');
       this.connectionState.access = check;
     }
@@ -60,7 +67,10 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   constructor(
     private readonly pool: Pool | PoolClient,
     private readonly scoped = false,
-    private readonly connectionState: { broken: boolean; access?: Parameters<ArtifactHandoffMetadata['bindAccess']>[0] | undefined } = { broken: false }
+    private readonly connectionState: {
+      broken: boolean;
+      access?: Parameters<ArtifactHandoffMetadata['bindAccess']>[0] | undefined;
+    } = { broken: false }
   ) {}
   async findLiveBlob(digest: string): Promise<string | null> {
     const result = await this.queryOwner.query<{ blob_key: string }>(
@@ -73,7 +83,9 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
     const client = this.scoped ? (this.pool as PoolClient) : await (this.pool as Pool).connect();
     let locked = false;
-    const state = this.scoped ? this.connectionState : { broken: false, access: this.connectionState.access };
+    const state = this.scoped
+      ? this.connectionState
+      : { broken: false, access: this.connectionState.access };
     try {
       await client.query(
         "SELECT pg_advisory_lock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
@@ -113,8 +125,8 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       // the lagging window's bound is only provable when the stamp and the
       // read horizon share one clock.
       `INSERT INTO artifacts (id, tenant_id, name, media_type, size_bytes, digest, status,
-         failure_reason, blob_key, idempotency_key, created_by, created_at, updated_at, deleted_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13)
+         failure_reason, blob_key, idempotency_key, created_by, created_at, updated_at, deleted_at, recovery_policy, personal_source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13,$14,$15)
        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
        RETURNING *`,
       [
@@ -134,7 +146,9 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
         // `now()`; keeping the application clock out of the parameter list
         // makes that the only clock value bound to the row (S16).
         record.createdAt.toISOString(),
-        record.deletedAt
+        record.deletedAt,
+        record.recoveryPolicy ?? null,
+        record.personalSource ?? null
       ]
     );
     return result.rows[0] ? toRecord(result.rows[0]) : null;
@@ -146,12 +160,15 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       [tenantId, id]
     );
     const record = result.rows[0] ? toRecord(result.rows[0]) : null;
-    if (record) await this.connectionState.access?.({tenantId,userId:record.createdBy},id,false);
+    if (record)
+      await this.connectionState.access?.({ tenantId, userId: record.createdBy }, id, false);
     return record;
   }
 
   async findById(id: string): Promise<ArtifactRecord | null> {
-    const result = await this.queryOwner.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [id]);
+    const result = await this.queryOwner.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [
+      id
+    ]);
     return result.rows[0] ? toRecord(result.rows[0]) : null;
   }
 
@@ -213,8 +230,9 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     // database clock (S16).
     _now: Date
   ): Promise<boolean> {
-    const current = await this.get(tenantId,id);
-    if (current) await this.connectionState.access?.({tenantId,userId:current.createdBy},id,true);
+    const current = await this.get(tenantId, id);
+    if (current)
+      await this.connectionState.access?.({ tenantId, userId: current.createdBy }, id, true);
     const sets: string[] = ['status=$3', 'updated_at=now()'];
     const values: unknown[] = [tenantId, id, patch.status];
     const push = (column: string, value: unknown): void => {

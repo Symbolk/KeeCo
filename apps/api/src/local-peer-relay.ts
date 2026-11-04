@@ -14,14 +14,15 @@ import {
 } from '@keeco/identity';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import {
+  peerConnectionReference,
+  type PeerConnectionReference,
   PeerRemoteInviteSchema,
   PeerRemoteJoinSchema,
   PeerRemoteInvitationSchema,
   type PeerNetworkService
 } from '@keeco/contracts';
-import { encodeBase64Text, decodeBase64Text } from '@keeco/contracts/base64';
-import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
-import { readPeerCertificate } from '@keeco/connections';
+import { encodeBase64Text } from '@keeco/contracts/base64';
+import { readPeerCertificate, peerTlsRequest } from '@keeco/connections';
 import { z } from 'zod';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 
@@ -68,6 +69,8 @@ export function createPeerConnectivityPlugin(
 
 /** Device connection plugin lifecycle; original identity stores own consent and credentials. */
 export class LocalPeerRelay implements PeerAlternateTransport {
+  private readonly invitationSockets = new Set<Duplex>();
+  private readonly resolvingConnections = new Map<string, number>();
   private readonly clients = new Map<string, { client: PeerRelayClient; signature: string }>();
   private readonly streams = new Set<{
     socket: Duplex;
@@ -95,8 +98,8 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         now: await this.deps.peer.trust.time()
       };
     return {
-      pairs: await this.deps.peer.trust.pairsForAccount(local.accountId),
-      links: await this.deps.links.list(local.accountId),
+      pairs: await this.deps.peer.trust.pairsForOwner(local.ownerId),
+      links: await this.deps.links.list(local.ownerId),
       now: await this.deps.peer.trust.time()
     };
   }
@@ -131,7 +134,8 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         ) &&
         !routes.some(
           (r) =>
-            r.pair.id === stream.pairId && (r.pair.state === 'paired' || stream.controlOnly) &&
+            r.pair.id === stream.pairId &&
+            (r.pair.state === 'paired' || stream.controlOnly) &&
             r.route.connectionId === stream.connectionId &&
             r.route.remoteDeviceId === stream.remoteDeviceId
         )
@@ -143,7 +147,10 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         c.state === 'connected' &&
         c.instanceId &&
         c.deviceId &&
-        (routes.some((r) => r.route.connectionId === c.id && r.route.instanceId === c.instanceId) ||
+        ((this.resolvingConnections.get(c.id) ?? 0) > 0 ||
+          routes.some(
+            (r) => r.route.connectionId === c.id && r.route.instanceId === c.instanceId
+          ) ||
           windows.some((w) => w.connectionId === c.id && w.instanceId === c.instanceId) ||
           facts.pairs.some(
             (p) =>
@@ -176,7 +183,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
               instanceId: connection.instanceId!,
               deviceId: connection.deviceId!,
               credential: async () => {
-                const live = (await this.deps.links.list(connection.localAccountId)).find(
+                const live = (await this.deps.links.list(connection.ownerId)).find(
                   (c) => c.id === connection.id
                 );
                 if (
@@ -197,7 +204,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
               if (bootstrap) {
                 const validWindow = async () => {
                   if (this.closed) return undefined;
-                  const live = (await this.deps.links.list(connection.localAccountId)).find(
+                  const live = (await this.deps.links.list(connection.ownerId)).find(
                     (c) => c.id === connection.id
                   );
                   if (
@@ -235,7 +242,8 @@ export class LocalPeerRelay implements PeerAlternateTransport {
               const current = await this.facts();
               const pair = current.pairs.find(
                 (p) =>
-                  (p.state === 'paired' || (controlOnly && this.revocationWindow(p, current.now))) &&
+                  (p.state === 'paired' ||
+                    (controlOnly && this.revocationWindow(p, current.now))) &&
                   p.relayRoutes?.some(
                     (r) =>
                       r.connectionId === connection.id &&
@@ -258,8 +266,8 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     );
   }
   private async service(token: string, connectionId: string) {
-    const { accountId } = await this.deps.peer.trust.session(token);
-    const connection = (await this.deps.links.list(accountId)).find((c) => c.id === connectionId);
+    const { ownerId } = await this.deps.peer.trust.session(token);
+    const connection = (await this.deps.links.list(ownerId)).find((c) => c.id === connectionId);
     if (
       !connection ||
       connection.state !== 'connected' ||
@@ -270,9 +278,87 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     await verifyConnectionInstance(connection);
     return { ...connection, deviceId: connection.deviceId, instanceId: connection.instanceId };
   }
+  async resolveInvitation(
+    token: string,
+    reference: PeerConnectionReference,
+    connectionId?: string
+  ): Promise<unknown> {
+    if (
+      this.closed ||
+      [...this.resolvingConnections.values()].reduce((sum, count) => sum + count, 0) >= 8
+    )
+      throw new PeerTrustError('peer_service_unavailable', 503);
+    if (!reference.relay) throw new PeerTrustError('peer_invitation_invalid', 400);
+    const { ownerId } = await this.deps.peer.trust.session(token);
+    const candidate =
+      connectionId ??
+      (await this.deps.links.list(ownerId)).find(
+        (c) => c.state === 'connected' && c.baseUrl === reference.endpoint
+      )?.id;
+    if (!candidate) throw new PeerTrustError('peer_remote_service_required', 409);
+    const connection = await this.service(token, candidate);
+    if (connection.baseUrl !== reference.endpoint)
+      throw new PeerTrustError('peer_remote_service_mismatch', 409);
+    const local = await this.deps.peer.ensureIdentity(token);
+    const keys = await this.deps.peer.trust.key(local.deviceId);
+    if (
+      this.closed ||
+      [...this.resolvingConnections.values()].reduce((sum, count) => sum + count, 0) >= 8
+    )
+      throw new PeerTrustError('peer_service_unavailable', 503);
+    this.resolvingConnections.set(
+      connection.id,
+      (this.resolvingConnections.get(connection.id) ?? 0) + 1
+    );
+    let socket: Duplex | undefined;
+    try {
+      // A pre-existing refresh may have read its route set before this preview started.
+      await this.refresh();
+      await this.refresh();
+      const client = this.clients.get(connection.id)?.client;
+      if (!client) throw new PeerTrustError('peer_relay_unavailable', 503);
+      await client.start();
+      if (!client.bootstrapSupported) throw new PeerTrustError('peer_remote_upgrade_required', 409);
+      socket = await client.connect(reference.relay.deviceId, {
+        invitationId: reference.relay.invitationId,
+        ticket: reference.relay.ticket
+      });
+      if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
+      this.invitationSockets.add(socket);
+      const value = PeerRemoteInvitationSchema.parse(
+        await peerTlsRequest({
+          endpoint: 'https://127.0.0.1:1',
+          socket,
+          certificate: local.certificate,
+          privateKey: keys.privateKey,
+          peerFingerprint: reference.fingerprint,
+          path: '/v1/pair/invitation',
+          body: { secret: reference.secret, ticket: reference.relay.ticket }
+        })
+      );
+      const live = await this.service(token, candidate);
+      if (
+        live.instanceId !== connection.instanceId ||
+        value.relay.instanceId !== live.instanceId ||
+        value.relay.baseUrl !== live.baseUrl
+      )
+        throw new PeerTrustError('peer_remote_service_mismatch', 409);
+      return value;
+    } finally {
+      if (socket) {
+        this.invitationSockets.delete(socket);
+        socket.destroy();
+      }
+      const count = (this.resolvingConnections.get(connection.id) ?? 1) - 1;
+      if (count) this.resolvingConnections.set(connection.id, count);
+      else this.resolvingConnections.delete(connection.id);
+      await this.refresh();
+    }
+  }
+
   async command(token: string, action: string, input: unknown): Promise<unknown> {
     if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
-    const { accountId } = await this.deps.peer.trust.session(token);
+    const { ownerId } = await this.deps.peer.trust.session(token);
     if (action === 'remote-configure') {
       const parsed = z
         .strictObject({
@@ -299,25 +385,46 @@ export class LocalPeerRelay implements PeerAlternateTransport {
           Date.parse(await this.deps.peer.trust.time()) + request.ttlSeconds * 1000
         ).toISOString()
       };
-      let policy: { mode: 'direct-preferred' | 'relay-only'; interfaceName?: string; stun?: [string, number] } = { mode: request.mode };
+      let policy: {
+        mode: 'direct-preferred' | 'relay-only';
+        interfaceName?: string;
+        stun?: [string, number];
+      } = { mode: request.mode };
       if (request.mode === 'direct-preferred') {
         const interfaceName = this.deps.peer.directInterface();
         // Learn the operator's service only over the original authenticated connection.
         // Starting a control socket is covered by the already approved connection service.
         const existing = this.clients.get(connection.id)?.client;
-        const current = existing ?? new PeerRelayClient({ baseUrl: connection.baseUrl,
-          instanceId: connection.instanceId, deviceId: connection.deviceId, credential: async () => {
-            const proof = await this.deps.credentials.outboundCredentialOf(connection.targetScope);
-            if (proof?.kind !== 'ok') throw new PeerTrustError('peer_relay_credential_unavailable');
-            return proof.deviceKey;
-          } }, async () => {});
+        const current =
+          existing ??
+          new PeerRelayClient(
+            {
+              baseUrl: connection.baseUrl,
+              instanceId: connection.instanceId,
+              deviceId: connection.deviceId,
+              credential: async () => {
+                const proof = await this.deps.credentials.outboundCredentialOf(
+                  connection.targetScope
+                );
+                if (proof?.kind !== 'ok')
+                  throw new PeerTrustError('peer_relay_credential_unavailable');
+                return proof.deviceKey;
+              }
+            },
+            async () => {}
+          );
         let server: string | undefined;
         try {
           await current.start();
-          if (!current.controlSupported) throw new PeerTrustError('peer_remote_upgrade_required', 409);
+          if (!current.controlSupported)
+            throw new PeerTrustError('peer_remote_upgrade_required', 409);
           server = current.stunServers[0];
-        } finally { if (!existing) current.close(); }
-        const stun = server ? [...await resolvePeerStun(server)] as [string, number] : undefined;
+        } finally {
+          if (!existing) current.close();
+        }
+        const stun = server
+          ? ([...(await resolvePeerStun(server))] as [string, number])
+          : undefined;
         policy = { mode: request.mode, interfaceName, ...(stun ? { stun } : {}) };
       }
       await this.deps.peer.trust.configureNetworkOffer(token, request.pairingId, offer, policy);
@@ -358,7 +465,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     if (action === 'remote-services') {
       if (!z.strictObject({}).safeParse(input).success)
         throw new PeerTrustError('peer_request_invalid', 400);
-      const services: PeerNetworkService[] = (await this.deps.links.list(accountId))
+      const services: PeerNetworkService[] = (await this.deps.links.list(ownerId))
         .filter((c) => c.state === 'connected' && c.instanceId && c.deviceId)
         .map((c) => ({
           id: c.id,
@@ -396,6 +503,16 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         throw new PeerTrustError('peer_relay_unavailable', 503);
       }
       return {
+        qrCode: peerConnectionReference({
+          endpoint: invitation.relay.baseUrl,
+          fingerprint: readPeerCertificate(invitation.certificate).fingerprint,
+          secret: invitation.secret,
+          relay: {
+            invitationId: invitation.invitationId,
+            deviceId: invitation.relay.deviceId,
+            ticket: invitation.relay.ticket
+          }
+        }),
         code: encodeBase64Text(new TextEncoder().encode(JSON.stringify(invitation)))
           .replaceAll('+', '-')
           .replaceAll('/', '_')
@@ -406,12 +523,11 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     if (action === 'remote-join') {
       const parsed = PeerRemoteJoinSchema.safeParse(input);
       if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
-      let value: unknown;
-      try {
-        value = JSON.parse(decodeUtf8Bytes(decodeBase64Text(parsed.data.code)));
-      } catch {
-        throw new PeerTrustError('peer_invitation_invalid', 400);
-      }
+      const value = await this.deps.peer.resolveInvitationCode(
+        token,
+        parsed.data.code,
+        parsed.data.connectionId
+      );
       const decoded = PeerRemoteInvitationSchema.safeParse(value);
       if (!decoded.success) throw new PeerTrustError('peer_invitation_invalid', 400);
       const invitation = decoded.data;
@@ -446,7 +562,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     if (!local || local.expiresAt <= (await this.deps.peer.trust.time())) return { offer: null };
     const device = await this.deps.peer.trust.hostDevice();
     if (!device) return { offer: null };
-    const link = (await this.deps.links.list(device.accountId)).find(
+    const link = (await this.deps.links.list(device.ownerId)).find(
       (c) =>
         c.id === local.connectionId &&
         c.instanceId === local.instanceId &&
@@ -508,12 +624,20 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     if (this.closed) socket.destroy();
   }
   private revocationWindow(pair: PeerPair, now: string): boolean {
-    return pair.state === 'revoked' && !!pair.updatedAt && Date.parse(pair.updatedAt) + 600000 > Date.parse(now);
+    return (
+      pair.state === 'revoked' &&
+      !!pair.updatedAt &&
+      Date.parse(pair.updatedAt) + 600000 > Date.parse(now)
+    );
   }
   async connect(pair: PeerPair, controlOnly = false): Promise<Duplex> {
     await this.refresh();
     const facts = await this.facts();
-    const live = facts.pairs.find((p) => p.id === pair.id && (p.state === 'paired' || (controlOnly && this.revocationWindow(p, facts.now))));
+    const live = facts.pairs.find(
+      (p) =>
+        p.id === pair.id &&
+        (p.state === 'paired' || (controlOnly && this.revocationWindow(p, facts.now)))
+    );
     for (const route of live?.relayRoutes ?? []) {
       if (route.expiresAt <= facts.now) continue;
       const entry = this.clients.get(route.connectionId);
@@ -531,6 +655,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
   }
   async close(): Promise<void> {
     this.closed = true;
+    for (const socket of this.invitationSockets) socket.destroy();
     clearInterval(this.timer);
     for (const entry of this.clients.values()) entry.client.close();
     await this.refreshWork;

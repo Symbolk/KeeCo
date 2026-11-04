@@ -1,9 +1,11 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteAccountIdentityStore } from '@keeco/identity';
 import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { CompanionNotifications } from '../apps/api/src/companion-notifications.js';
@@ -12,50 +14,52 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function fixture() {
+async function fixture(legacy = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-companion-notices-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const path = join(root, 'state.sqlite');
   let db = await SqliteDatabase.open(path);
   cleanup.push(() => db.close());
+  let legacyAccountId: string | undefined;
+  if (legacy) {
+    const accounts = await SqliteAccountIdentityStore.open(db, {
+      sessionTtlMs: 60_000,
+      rememberMeTtlMs: 60_000
+    });
+    const login = await accounts.localDefault({ ip: null, userAgent: null });
+    legacyAccountId = login.login.principal.authentication.accountId;
+  }
+  const { tenantId, userId, ownerId, deviceId } = await ensureTestLocalOwner(db);
   for (const sql of [
-    'CREATE TABLE identity_users(id TEXT PRIMARY KEY,tenant_id TEXT,status TEXT)',
     'CREATE TABLE sessions(id TEXT PRIMARY KEY,tenant_id TEXT,owner_id TEXT,lifecycle TEXT)',
     'CREATE TABLE session_aliases(session_id TEXT,tenant_id TEXT,source_kind TEXT,source_id TEXT)',
-    'CREATE TABLE companion_settings(account_id TEXT PRIMARY KEY,settings TEXT)',
+    'CREATE TABLE companion_settings(owner_id TEXT PRIMARY KEY,settings TEXT)',
     'CREATE TABLE session_goals(id TEXT PRIMARY KEY,tenant_id TEXT,session_id TEXT,revision INTEGER,status TEXT,objective TEXT,authorization TEXT,attention TEXT,completion TEXT)',
     'CREATE TABLE session_questions(question_id TEXT PRIMARY KEY,tenant_id TEXT,session_id TEXT,status TEXT,question TEXT,asked_by_run TEXT)',
     'CREATE TABLE agent_runs(id TEXT PRIMARY KEY,tenant_id TEXT,session_id TEXT,status TEXT,input TEXT)',
     'CREATE TABLE session_inputs(tenant_id TEXT,session_id TEXT,input_seq INTEGER,authority_ceiling TEXT,kind TEXT,status TEXT)'
   ])
     await db.query(sql);
-  const tenantId = newEntityId(),
-    userId = newEntityId(),
-    accountId = newEntityId(),
-    sessionId = newEntityId(),
+  const sessionId = newEntityId(),
     goalId = newEntityId();
   const settings = defaultCompanionSettings();
   settings.enabled = true;
   settings.continuous = true;
   settings.notifications.channels = ['in-app'];
-  await db.query("INSERT INTO identity_users VALUES(?,?,'active')", [userId, tenantId]);
   await db.query("INSERT INTO sessions VALUES(?,?,?,'open')", [sessionId, tenantId, userId]);
   await db.query("INSERT INTO session_aliases VALUES(?,?,'personal-companion',?)", [
     sessionId,
     tenantId,
-    accountId
+    ownerId
   ]);
-  await db.query('INSERT INTO companion_settings VALUES(?,?)', [
-    accountId,
-    JSON.stringify(settings)
-  ]);
+  await db.query('INSERT INTO companion_settings VALUES(?,?)', [ownerId, JSON.stringify(settings)]);
   await db.query("INSERT INTO session_goals VALUES(?,?,?,1,'paused','检查项目',?,?,NULL)", [
     goalId,
     tenantId,
     sessionId,
     JSON.stringify({
       principalId: userId,
-      companionPolicy: { accountId, revision: 1, continuous: true }
+      companionPolicy: { ownerId, revision: 1, continuous: true }
     }),
     JSON.stringify({
       kind: 'execution_failed',
@@ -66,14 +70,23 @@ async function fixture() {
   const readable = vi.fn(async () => true),
     onError = vi.fn();
   let service = new NotificationService(await SqliteNotificationStore.open(db));
+  let managed = NotificationService.managed(
+    await SqliteNotificationStore.open(db),
+    async () => {
+      throw new Error('notification_access_denied');
+    },
+    async () => {
+      await db.query('SELECT id FROM app_notifications LIMIT 0');
+    }
+  );
   const publisher = (
     now = new Date('2026-10-25T12:00:00Z'),
     system?: import('@keeco/contracts').CompanionNotificationHost
   ) =>
     CompanionNotifications.sqlite(db, {
-      notifications: service,
+      notifications: managed.producer,
       ...(system
-        ? { system: { ...system, actor: async () => ({ tenantId, userId, accountId }) } }
+        ? { system: { ...system, actor: async () => ({ tenantId, userId, ownerId }) } }
         : {}),
       readable,
       onError,
@@ -83,13 +96,26 @@ async function fixture() {
     db: () => db,
     tenantId,
     userId,
-    accountId,
+    ownerId,
+    legacyAccountId,
     sessionId,
     goalId,
     settings,
     readable,
     onError,
     publisher,
+    managed: () => managed.service,
+    deniedConsumer: () =>
+      managed.service.forInvocation({
+        kind: 'human',
+        principal: {
+          kind: 'local-owner',
+          ownerId,
+          deviceId,
+          scope: { tenantId, userId },
+          proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
+        }
+      }),
     list: () => service.list(tenantId, userId, 20),
     mark: (id: string) => service.markRead(tenantId, userId, id),
     save: () => db.query('UPDATE companion_settings SET settings=?', [JSON.stringify(settings)]),
@@ -97,6 +123,16 @@ async function fixture() {
       await db.close();
       db = await SqliteDatabase.open(path);
       service = new NotificationService(await SqliteNotificationStore.open(db));
+      managed.service.dispose();
+      managed = NotificationService.managed(
+        await SqliteNotificationStore.open(db),
+        async () => {
+          throw new Error('notification_access_denied');
+        },
+        async () => {
+          await db.query('SELECT id FROM app_notifications LIMIT 0');
+        }
+      );
     }
   };
 }
@@ -107,7 +143,7 @@ it('deduplicates across concurrent publishers and restart, preserving unread/rea
   expect(items.data).toHaveLength(1);
   expect(items.unreadCount).toBe(1);
   expect(items.data[0]).toMatchObject({
-    title: '考拉执行失败',
+    title: 'KeeCo执行失败',
     actionRoute: `/session/${f.sessionId}?panel=goals`
   });
   const read = await f.mark(items.data[0]!.id);
@@ -123,6 +159,29 @@ it('deduplicates across concurrent publishers and restart, preserving unread/rea
     code: 'notification_not_found'
   });
   expect(f.onError).not.toHaveBeenCalled();
+  await expect(f.managed().list(f.tenantId, f.userId, 20)).rejects.toThrow();
+  await expect(f.managed().markRead(f.tenantId, f.userId, read.id)).rejects.toThrow();
+  await expect(
+    f.managed().create({
+      tenantId: f.tenantId,
+      userId: f.userId,
+      title: 'untrusted',
+      body: '',
+      level: 'info',
+      actionLabel: '',
+      actionRoute: ''
+    })
+  ).rejects.toThrow();
+  // Producer retained the real event even though consumer admission always denies.
+  expect((await f.list()).data).toHaveLength(1);
+  await expect(f.deniedConsumer().list(f.tenantId, f.userId, 20)).rejects.toThrow(
+    'notification_access_denied'
+  );
+  await expect(f.deniedConsumer().markRead(f.tenantId, f.userId, read.id)).rejects.toThrow(
+    'notification_access_denied'
+  );
+  await f.publisher().pump();
+  expect((await f.list()).data).toHaveLength(1);
 });
 it('defers quiet hours, drops resolved attention, and honors opt-out and fresh audience authorization', async () => {
   const f = await fixture();
@@ -149,7 +208,7 @@ it('defers quiet hours, drops resolved attention, and honors opt-out and fresh a
   expect((await f.list()).data).toEqual([]);
   f.readable.mockResolvedValue(true);
   await f.publisher().pump();
-  expect((await f.list()).data[0]?.title).toBe('考拉已报告完成');
+  expect((await f.list()).data[0]?.title).toBe('KeeCo已报告完成');
   expect(f.onError).not.toHaveBeenCalled();
 });
 it('notifies only an unresolved question from a companion goal run and delays budget notices until the run settles', async () => {
@@ -170,7 +229,7 @@ it('notifies only an unresolved question from a companion goal run and delays bu
     f.sessionId,
     JSON.stringify({
       goalContinuation: { goalId: f.goalId },
-      companionPolicy: { accountId: f.accountId }
+      companionPolicy: { ownerId: f.ownerId }
     })
   ]);
   await f
@@ -182,7 +241,7 @@ it('notifies only an unresolved question from a companion goal run and delays bu
       runId
     ]);
   await f.publisher().pump();
-  expect((await f.list()).data.map((n) => n.title)).toEqual(['考拉正在等待你的答复']);
+  expect((await f.list()).data.map((n) => n.title)).toEqual(['KeeCo正在等待你的答复']);
   await f.db().query("UPDATE session_questions SET status='answered'");
   await f.db().query("UPDATE agent_runs SET status='succeeded'");
   await f.publisher().pump();
@@ -193,6 +252,54 @@ it('notifies only an unresolved question from a companion goal run and delays bu
   expect((await f.list()).data[0]?.title).toBe('持续目标已达到预算限制');
   expect(f.onError).not.toHaveBeenCalled();
 });
+
+it.each(['mapped', 'foreign', 'mixed'] as const)(
+  'resolves historical question policy only through the verified session owner (%s)',
+  async (kind) => {
+    const f = await fixture(true);
+    const stamp = {
+      accountId: kind === 'foreign' ? newEntityId() : f.legacyAccountId!,
+      ...(kind === 'mixed' ? { ownerId: f.ownerId } : {})
+    };
+    const evidence = JSON.stringify({
+      goalContinuation: { goalId: f.goalId },
+      companionPolicy: stamp
+    });
+    const runId = newEntityId();
+    await f.db().query("UPDATE session_goals SET status='active',attention=NULL");
+    await f
+      .db()
+      .query("INSERT INTO agent_runs VALUES(?,?,?,'running',?)", [
+        runId,
+        f.tenantId,
+        f.sessionId,
+        JSON.stringify({ sessionContext: { answeringInputSeq: 2 } })
+      ]);
+    await f
+      .db()
+      .query("INSERT INTO session_inputs VALUES(?,?,2,?,'advance','runtime_received')", [
+        f.tenantId,
+        f.sessionId,
+        evidence
+      ]);
+    await f
+      .db()
+      .query("INSERT INTO session_questions VALUES(?,?,?,'asked','请确认下一步',?)", [
+        newEntityId(),
+        f.tenantId,
+        f.sessionId,
+        runId
+      ]);
+    await f.reopen();
+    await f.publisher().pump();
+    expect((await f.list()).data).toHaveLength(kind === 'mapped' ? 1 : 0);
+    expect(
+      (await f.db().query('SELECT authority_ceiling FROM session_inputs')).rows[0]
+        ?.authority_ceiling
+    ).toBe(evidence);
+    expect(f.onError).not.toHaveBeenCalled();
+  }
+);
 
 it('persists actual native display receipts, preserves pending failures and clears when muted', async () => {
   const f = await fixture();
@@ -259,7 +366,7 @@ it('imports legacy desktop pause once, preserves execution and other accounts, a
   const otherAccount = newEntityId();
   await f
     .db()
-    .query('INSERT INTO companion_settings(account_id,settings) VALUES(?,?)', [
+    .query('INSERT INTO companion_settings(owner_id,settings) VALUES(?,?)', [
       otherAccount,
       JSON.stringify(f.settings)
     ]);
@@ -279,15 +386,14 @@ it('imports legacy desktop pause once, preserves execution and other accounts, a
   });
   const system = { available: async () => false, sync: host.sync.bind(host) };
   await f.publisher(undefined, system).pump();
-  const row = (
-    await f.db().query('SELECT * FROM companion_settings WHERE account_id=?', [f.accountId])
-  ).rows[0]!;
+  const row = (await f.db().query('SELECT * FROM companion_settings WHERE owner_id=?', [f.ownerId]))
+    .rows[0]!;
   expect(JSON.parse(String(row.settings)).notifications.paused).toBe(true);
   expect(row.revision).toBe(8);
   expect(row.execution_revision).toBe(3);
   expect(legacyQuiet).toBe(true); // Host clears only after a later persisted policy acknowledgement.
   const other = (
-    await f.db().query('SELECT * FROM companion_settings WHERE account_id=?', [otherAccount])
+    await f.db().query('SELECT * FROM companion_settings WHERE owner_id=?', [otherAccount])
   ).rows[0]!;
   expect(JSON.parse(String(other.settings)).notifications.paused).toBe(false);
   expect(other.revision).toBe(7);
@@ -303,11 +409,8 @@ it('imports legacy desktop pause once, preserves execution and other accounts, a
   await f.publisher(undefined, system).pump();
   expect((await f.list()).data).toHaveLength(1);
   expect(
-    (
-      await f
-        .db()
-        .query('SELECT revision FROM companion_settings WHERE account_id=?', [f.accountId])
-    ).rows[0]!.revision
+    (await f.db().query('SELECT revision FROM companion_settings WHERE owner_id=?', [f.ownerId]))
+      .rows[0]!.revision
   ).toBe(8);
   host.dispose();
 });

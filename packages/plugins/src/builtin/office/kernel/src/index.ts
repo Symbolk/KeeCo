@@ -19,6 +19,7 @@ export {
   verifyUnmodifiedExport
 } from './document.js';
 export type { InspectView } from './document.js';
+export { isTemplateStylePart, templateStyleDigests } from './style-parts.js';
 export { zipFromParts, parseZip, readPartBytes, writeZip, replaceZipParts } from './zip.js';
 export {
   parseXml,
@@ -30,13 +31,53 @@ export {
 } from './xml.js';
 export type { XmlElement, XmlNode } from './xml.js';
 export type { KernelHost } from './host.js';
+export { assertOfficeControlBudget, MAX_OFFICE_CONTROL_BYTES } from './resource-budget.js';
 export { layoutOverflow } from './model.js';
 export { createPresentation } from './create.js';
+export {
+  deckFromTheme,
+  layoutGeometry,
+  listThemeLayouts,
+  themeOverviewDeck
+} from './theme-slide.js';
+export {
+  OFFICE_THEME_IDS,
+  OFFICE_THEME_TABLE_STYLE,
+  isOfficeThemeId,
+  officeChartStyle,
+  OFFICE_THEMES,
+  THEME_LAYOUTS,
+  convertLegacySlide,
+  officeThemePackage,
+  presentationWithSlide,
+  rearrangeTheme,
+  recolorOfficeTheme,
+  recolorStoredPart,
+  storedPart
+} from './theme-package.js';
+export {
+  OFFICE_THEME_SCENES,
+  OFFICE_THEME_VARIANTS,
+  isThemeVariant,
+  legacyThemeTarget,
+  paintBrandDocxChrome,
+  paintBrandDocxStyles,
+  paintBrandFontNames,
+  paintBrandThemeXml,
+  paintBrandXlsxStyles,
+  paintThemeXml,
+  recolorDocxChrome,
+  recolorDocxStyles,
+  recolorXlsxStyles,
+  themeVariantColors
+} from './theme-variants.js';
+export type { ThemeColors, ThemeVariant } from './theme-variants.js';
+export type { OfficeThemeId, ThemeLayoutName } from './theme-package.js';
 export { composeDeck, composePageBody } from './compose.js';
 export type { DeckPlan, SlideSpec } from './compose.js';
 export { diagnoseLayout } from './layout.js';
 export { displayList, renderSvg } from './render.js';
-export { COMMAND_REGISTRY } from './protocol.js';
+export { COMMAND_REGISTRY, OFFICE_CHART_KINDS } from './protocol.js';
 export { DECK_THEMES, SLIDE_LAYOUTS } from './templates.js';
 export { standardizeCommands } from './standardize-commands.js';
 export type { DeckTheme, SlideLayout } from './templates.js';

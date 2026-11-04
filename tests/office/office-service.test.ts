@@ -1,3 +1,6 @@
+import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import { randomBytes } from 'node:crypto';
+import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
 import { describe, expect, test, afterAll } from 'vitest';
 import { InMemoryDocumentStore } from '../../packages/document/src/memory.js';
 import { officeDocumentId, documentDigest } from '@keeco/document';
@@ -19,9 +22,103 @@ import { PNG } from 'pngjs';
 import { deflateRawSync } from 'node:zlib';
 import { parseZip, writeZip } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
 import { newEntityId, isEntityId } from '@keeco/ids';
+import type { GenerationState } from '../../packages/plugins/src/builtin/office/service/src/generation.js';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
 const other: DocumentActor = { tenantId: 'tenant', userId: 'mallory' };
+
+test('exports only the exact current whole-document review and rejects stale or partial reviews', async () => {
+  const { service, attachments } = makeService();
+  const current = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'docx', title: 'Export review' }),
+    'review-export-create'
+  )) as { documentId: string; version: number; digest: string };
+  const scope: ReviewScope = { ...current, format: 'docx' };
+  const run = (reviews: ReviewScope[], key: string) =>
+    service.invokeWithReviews(
+      humanContext(),
+      reviews,
+      'export',
+      JSON.stringify({ documentId: current.documentId }),
+      key
+    );
+  const exported = (await run([scope], 'review-export')) as {
+    attachmentId: string;
+    digest: string;
+  };
+  expect(exported.digest).toBe(current.digest);
+  expect(attachments.published.get(exported.attachmentId)).toBeDefined();
+  await expect(
+    run([{ ...scope, documentId: 'another-document' }, scope], 'multiple-references-export')
+  ).resolves.toMatchObject({ attachmentId: exported.attachmentId });
+  await expect(run([{ ...scope, blockId: 'p1' }], 'partial-export')).rejects.toMatchObject({
+    code: 'review_scope_denied'
+  });
+  await service.invoke(
+    actor,
+    'transact',
+    JSON.stringify({
+      documentId: current.documentId,
+      baseVersion: current.version,
+      baseDigest: current.digest,
+      commands: [{ type: 'setTextBody', blockId: 'p1', text: 'new revision' }]
+    }),
+    'advance-export-review'
+  );
+  await expect(run([scope], 'stale-export')).rejects.toMatchObject({ code: 'review_scope_denied' });
+  await expect(run([scope], 'review-export')).rejects.toMatchObject({
+    code: 'review_scope_denied'
+  });
+  expect(attachments.published.size).toBe(1);
+});
+
+test('refuses a cached export when the reviewed head changes after the initial scope check', async () => {
+  const { service, store, attachments } = makeService();
+  const current = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'docx', title: 'Concurrent export' }),
+    'concurrent-export-create'
+  )) as { documentId: string; version: number; digest: string };
+  const scopes: ReviewScope[] = [
+    { ...current, documentId: 'another-document', format: 'docx' },
+    { ...current, format: 'docx' }
+  ];
+  const exportReviewed = () =>
+    service.invokeWithReviews(
+      humanContext(),
+      scopes,
+      'export',
+      JSON.stringify({ documentId: current.documentId }),
+      'concurrent-export'
+    );
+  await exportReviewed();
+  const readDocument = store.readDocument.bind(store);
+  let advance = true;
+  store.readDocument = async (...args) => {
+    const observed = await readDocument(...args);
+    if (advance) {
+      advance = false;
+      await service.invoke(
+        actor,
+        'transact',
+        JSON.stringify({
+          documentId: current.documentId,
+          baseVersion: current.version,
+          baseDigest: current.digest,
+          commands: [{ type: 'setTextBody', blockId: 'p1', text: 'Changed before cached replay' }]
+        }),
+        'concurrent-export-advance'
+      );
+    }
+    return observed;
+  };
+  await expect(exportReviewed()).rejects.toMatchObject({ code: 'review_scope_denied' });
+  expect((await readDocument(actor, current.documentId, 0)).version).toBe(current.version + 1);
+  expect(attachments.published.size).toBe(1);
+});
 
 const liveServices: OfficeService[] = [];
 afterAll(async () => {
@@ -212,8 +309,8 @@ describe('16 operations over the Document authority', () => {
       required: ['type', 'rows', 'columns'],
       additionalProperties: false,
       properties: {
-        rows: { type: 'integer', minimum: 1, maximum: 20 },
-        columns: { type: 'integer', minimum: 1, maximum: 10 }
+        rows: { type: 'integer', minimum: 1 },
+        columns: { type: 'integer', minimum: 1 }
       }
     });
     expect(docx?.commandSchemas?.setTextBody).toMatchObject({
@@ -221,8 +318,38 @@ describe('16 operations over the Document authority', () => {
       additionalProperties: false
     });
     expect(docx?.tableWorkflow).toContain('Inspect the saved revision');
+    const xlsx = caps.formatCapabilities.find((entry) => entry.format === 'xlsx');
+    expect(xlsx?.commandSchemas?.setTable).toMatchObject({
+      required: ['type', 'sheetId', 'range'],
+      additionalProperties: false
+    });
+    expect(xlsx?.commandSchemas?.insertChart).toMatchObject({
+      required: ['type', 'sheetId', 'range'],
+      properties: { chartType: { enum: ['column', 'bar', 'line', 'pie'] } }
+    });
     expect(caps.themes).toHaveProperty('business');
     expect(caps.layouts).toContain('cover');
+  });
+
+  test('a presentation without a chosen theme uses the shipped briefing cover', async () => {
+    const { service, store } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: '未选主题', format: 'pptx' }),
+      'create-briefing-default'
+    )) as {
+      documentId: string;
+      metadata: { slides: Array<{ elements: Array<{ text?: string }> }> };
+    };
+    const texts = created.metadata.slides
+      .flatMap((slide) => slide.elements.map((element) => element.text ?? ''))
+      .join('\n');
+    expect(texts).toContain('未选主题');
+    const saved = await store.readDocument(actor, created.documentId, 1);
+    const xml = new TextDecoder().decode(saved.content);
+    expect(xml).toContain('name="cover"');
+    expect(xml).toContain('PingFang SC');
   });
 
   test('create/open replay is idempotent through the store receipt', async () => {
@@ -280,7 +407,7 @@ describe('16 operations over the Document authority', () => {
     await expect(
       remounted.service.invoke(actor, 'create', JSON.stringify({ title: '不同输入' }), key)
     ).rejects.toMatchObject({ code: 'idempotency_conflict' });
-    expect((await context.store.readDocument(actor, id, 0)).content).toEqual(content);
+    expect(Buffer.from((await context.store.readDocument(actor, id, 0)).content)).toEqual(content);
   });
 
   test('reopens a historical attachment document without reimporting over human changes', async () => {
@@ -383,6 +510,48 @@ describe('16 operations over the Document authority', () => {
     expect(context.attachments.published.get(render.preview.attachmentId)?.length).toBe(
       render.preview.sizeBytes
     );
+    const choice = makeService();
+    const cover = (await choice.service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ theme: 'briefing', title: '季度结论' }),
+      ''
+    )) as {
+      documentId?: string;
+      theme: string;
+      title: string;
+      metadata: { svg: string };
+      preview: { attachmentId: string; mediaType: string };
+    };
+    expect(cover.documentId).toBeUndefined();
+    expect(cover.theme).toBe('briefing');
+    expect(cover.title).toBe('季度结论');
+    expect(cover.metadata.svg).toContain('季度结论');
+    expect(cover.preview.mediaType).toBe('image/svg+xml');
+    expect(isEntityId(cover.preview.attachmentId)).toBe(true);
+    const again = (await choice.service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ theme: 'briefing', title: '季度结论' }),
+      ''
+    )) as { preview: { attachmentId: string } };
+    expect(again.preview.attachmentId).toBe(cover.preview.attachmentId);
+    await expect(
+      choice.service.invoke(
+        actor,
+        'render',
+        JSON.stringify({ theme: 'briefing', format: 'docx', title: '季度结论' }),
+        ''
+      )
+    ).rejects.toMatchObject({ message: '选主题的预览只提供演示文稿。' });
+    await expect(
+      choice.service.invoke(
+        actor,
+        'render',
+        JSON.stringify({ theme: 'missing', title: '季度结论' }),
+        ''
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
     // The same holds with an explicit slideId (the PG integration path).
     const targeted = (await context.service.invoke(
       actor,
@@ -401,6 +570,64 @@ describe('16 operations over the Document authority', () => {
         ''
       )
     ).rejects.toMatchObject({ code: 'target_missing' });
+  });
+
+  test('a layout preview accepts a command array and names placeholders that stay', async () => {
+    const context = makeService();
+    const created = (await context.service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: '季度总结', format: 'pptx', theme: 'briefing' }),
+      'layout-preview-create'
+    )) as { documentId: string; version: number; digest: string };
+    const slideId = await firstSlideId({
+      service: context.service,
+      documentId: created.documentId
+    });
+    const inserted = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'insertSlide',
+            clientRef: 'page',
+            title: '副题页',
+            layout: 'cover',
+            bullets: ['副题'],
+            afterSlideId: slideId
+          }
+        ]
+      }),
+      'layout-preview-insert'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { allocatedIds?: Record<string, string> };
+    };
+    const pageId = inserted.metadata.allocatedIds?.page;
+    expect(pageId).toBeTruthy();
+    const preview = (await context.service.invoke(
+      actor,
+      'render',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: inserted.version,
+        baseDigest: inserted.digest,
+        slideId: pageId,
+        commands: [{ type: 'setSlideLayout', slideId: pageId, layout: 'section' }]
+      }),
+      ''
+    )) as {
+      version: number;
+      metadata: { svg: string; allocatedIds?: { unmatched?: string } };
+    };
+    expect(preview.version).toBe(inserted.version);
+    expect(preview.metadata.svg).toMatch(/<svg/);
+    expect(preview.metadata.allocatedIds?.unmatched).toBe('Body 1');
   });
 
   test('transact applies a batch atomically and bumps version/digest', async () => {
@@ -1737,18 +1964,29 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
 });
 
 describe('input budgets and authorized image assets', () => {
-  test('opening an attachment above 20 MiB is refused', async () => {
+  test('opens and exports an authorized Office attachment above 20 MiB without losing bytes', async () => {
     const context = makeService();
-    const huge = new Uint8Array(20 * 1024 * 1024 + 1);
+    const huge = new OoxmlPackage(deckBytes()).replaceParts({
+      'custom/preserved.bin': randomBytes(21 * 1024 * 1024)
+    });
     await context.attachments.publish(actor, 'att-huge', 'huge.pptx', huge);
-    await expect(
-      context.service.invoke(
-        actor,
-        'open',
-        JSON.stringify({ attachmentId: 'att-huge' }),
-        'open-huge'
+    const opened = (await context.service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'att-huge' }),
+      'open-huge'
+    )) as { documentId: string; version: number };
+    const exported = (await context.service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: opened.documentId, targetVersion: opened.version }),
+      'export-huge'
+    )) as { attachmentId: string };
+    expect(
+      Buffer.from(context.attachments.published.get(exported.attachmentId)!).equals(
+        Buffer.from(huge)
       )
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    ).toBe(true);
   });
 
   test('a control body above 1 MiB is refused', async () => {
@@ -1812,6 +2050,315 @@ describe('input budgets and authorized image assets', () => {
 });
 
 describe('generation state machine', () => {
+  test.each([
+    {
+      layout: 'agenda',
+      bullets: [
+        '什么是 AgentOS',
+        '核心概念与生命周期',
+        '系统架构与核心组件',
+        '工具编排与能力体系',
+        '记忆与上下文管理',
+        '多 Agent 协作',
+        '安全与治理',
+        '趋势与展望'
+      ]
+    },
+    { layout: 'bullets', bullets: ['智能体运行环境与资源治理'] },
+    { layout: 'columns', bullets: ['预算 | 120 | 万元'] },
+    { layout: 'quote', bullets: ['谢谢观看'] }
+  ])(
+    'generatepage commits $layout content as exactly one page through the compute worker',
+    async ({ layout, bullets }) => {
+      const context = await createdDeck();
+      const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+        context.service.invoke(
+          actor,
+          operation,
+          JSON.stringify({ documentId: context.documentId, ...args }),
+          key
+        );
+      await invoke(
+        'startgeneration',
+        {
+          outline: {
+            title: '排版验收',
+            designMode: 'newTheme',
+            theme: 'tech',
+            replaceExisting: true,
+            pages: [{ title: '正文', purpose: '保留全部内容', layout }]
+          }
+        },
+        'start'
+      );
+      const result = (await invoke(
+        'generatepage',
+        { pageIndex: 1, plan: { slides: [{ bullets }] } },
+        'generate'
+      )) as { metadata: { generation: GenerationState } };
+      expect(result.metadata.generation).toMatchObject({ completedPages: 1, status: 'completed' });
+      const view = await inspectView(context);
+      expect(view.metadata.slides).toHaveLength(1);
+      const saved = JSON.stringify(view.metadata.slides);
+      for (const bullet of bullets)
+        for (const part of bullet.split('|').map((value) => value.trim()))
+          expect(saved).toContain(part);
+    }
+  );
+
+  test.each([false, true])(
+    'rejects actual text overflow without advancing or corrupting the page, replacing=%s',
+    async (replacing) => {
+      const context = await createdDeck();
+      const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+        context.service.invoke(
+          actor,
+          operation,
+          JSON.stringify({ documentId: context.documentId, ...args }),
+          key
+        );
+      await invoke(
+        'startgeneration',
+        {
+          outline: {
+            title: '固定页数',
+            designMode: 'newTheme',
+            theme: 'tech',
+            replaceExisting: true,
+            pages: [{ title: '结束', purpose: '总结', layout: 'cover' }]
+          }
+        },
+        'single-page-outline'
+      );
+      if (replacing)
+        await invoke(
+          'generatepage',
+          { pageIndex: 1, plan: { slides: [{ bullets: ['原正文'] }] } },
+          'initial-page'
+        );
+      const before = await inspectView(context);
+      await expect(
+        invoke(
+          'generatepage',
+          {
+            pageIndex: 1,
+            plan: { slides: [{ bullets: ['第一段', '第二段', '第三段'] }] }
+          },
+          'overflow-page'
+        )
+      ).rejects.toThrow(/占位符放不下这段内容/);
+      const rejected = await inspectView(context);
+      expect(rejected.version).toBe(before.version);
+      expect(rejected.digest).toBe(before.digest);
+      expect(rejected.metadata.slides).toEqual(before.metadata.slides);
+      const retried = (await invoke(
+        'generatepage',
+        {
+          pageIndex: 1,
+          plan: { slides: [{ bullets: ['第一段；第二段；第三段'] }] }
+        },
+        'corrected-page'
+      )) as { metadata: { generation: GenerationState } };
+      expect(retried.metadata.generation).toMatchObject({ completedPages: 1, status: 'completed' });
+      const saved = await inspectView(context);
+      expect(saved.metadata.slides).toHaveLength(1);
+      expect(JSON.stringify(saved.metadata.slides)).toContain('第一段；第二段；第三段');
+    }
+  );
+
+  test.each(['section', 'end'])(
+    'refuses body text on a title-only layout without saving: %s',
+    async (layout) => {
+      const context = await createdDeck();
+      const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+        context.service.invoke(
+          actor,
+          operation,
+          JSON.stringify({ documentId: context.documentId, ...args }),
+          key
+        );
+      await invoke(
+        'startgeneration',
+        {
+          outline: {
+            title: '只有标题',
+            designMode: 'newTheme',
+            theme: 'tech',
+            replaceExisting: true,
+            pages: [{ title: '分隔', purpose: '不放正文', layout }]
+          }
+        },
+        'title-only'
+      );
+      const before = await inspectView(context);
+      await expect(
+        invoke(
+          'generatepage',
+          { pageIndex: 1, plan: { slides: [{ bullets: ['这段不能塞进标题页'] }] } },
+          'title-only-body'
+        )
+      ).rejects.toThrow(/正文占位符不够/);
+      const after = await inspectView(context);
+      expect(after.version).toBe(before.version);
+      expect(after.digest).toBe(before.digest);
+    }
+  );
+
+  test.each([
+    { pages: [{ title: '封面', purpose: '介绍', layout: 'cover' }] },
+    { theme: 'tech', pages: [{ title: '封面', purpose: '介绍' }] },
+    { designMode: 'newTheme', theme: 'unknown', pages: [{ title: '封面', purpose: '介绍' }] },
+    { designMode: 'newTheme', pages: [{ title: '封面', purpose: '介绍', layout: 'title' }] }
+  ])('rejects unusable outline before saving: %j', async (fields) => {
+    const context = await createdDeck();
+    await expect(
+      context.service.invoke(
+        actor,
+        'startgeneration',
+        JSON.stringify({
+          documentId: context.documentId,
+          outline: { title: '测试', ...fields }
+        }),
+        'invalid-outline'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    const after = await inspectView(context);
+    expect(after.version).toBe(context.version);
+    expect(after.digest).toBe(context.digest);
+  });
+
+  test('corrects and persists the mode before generation, resumes after restart and exports actual pages', async () => {
+    const context = await createdDeck();
+    const templateSlideId = await firstSlideId(context);
+    const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+      context.service.invoke(
+        actor,
+        operation,
+        JSON.stringify({ documentId: context.documentId, ...args }),
+        key
+      );
+    const started = (await invoke(
+      'startgeneration',
+      {
+        outline: { title: '旧设计', pages: [{ title: '旧封面', purpose: '介绍', templateSlideId }] }
+      },
+      'start-template'
+    )) as { metadata: { generation: GenerationState } };
+    expect(started.metadata.generation.designMode).toBe('preserveTemplate');
+    await expect(
+      invoke(
+        'generatepage',
+        { plan: { designMode: 'newTheme', theme: 'tech', slides: [{ layout: 'cover' }] } },
+        'wrong-level'
+      )
+    ).rejects.toThrow(/office.updateoutline/);
+    const outline = {
+      title: '新设计',
+      designMode: 'newTheme',
+      theme: 'tech',
+      replaceExisting: true,
+      pages: [
+        { title: '封面', purpose: '介绍', layout: 'cover' },
+        { title: '实施', purpose: '行动', layout: 'bullets' }
+      ]
+    };
+    const corrected = (await invoke('updateoutline', { outline }, 'correct-mode')) as {
+      metadata: { generation: GenerationState };
+    };
+    expect(corrected.metadata.generation).toMatchObject({
+      id: started.metadata.generation.id,
+      title: '新设计',
+      designMode: 'newTheme',
+      theme: 'tech',
+      replaceExisting: true,
+      completedPages: 0
+    });
+    await expect(invoke('startgeneration', { outline }, 'duplicate-start')).rejects.toThrow(
+      /office.updateoutline/
+    );
+    const revived = makeService(context.store);
+    for (const pageIndex of [1, 2]) {
+      const result = (await revived.service.invoke(
+        actor,
+        'generatepage',
+        JSON.stringify({
+          documentId: context.documentId,
+          generationId: corrected.metadata.generation.id,
+          pageIndex,
+          plan: { slides: [{ bullets: [`第${pageIndex}页实际内容`] }] }
+        }),
+        `corrected-page-${pageIndex}`
+      )) as { metadata: { generation: GenerationState } };
+      expect(result.metadata.generation.completedPages).toBe(pageIndex);
+      if (pageIndex === 2) expect(result.metadata.generation.status).toBe('completed');
+    }
+    const inspected = await inspectView({ ...context, service: revived.service });
+    expect(inspected.metadata.slides).toHaveLength(2);
+    await revived.service.invoke(
+      actor,
+      'export',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: inspected.version,
+        baseDigest: inspected.digest
+      }),
+      'corrected-export'
+    );
+    const bytes = [...revived.attachments.published.values()][0]!;
+    expect(bytes).toBeDefined();
+    expect(JSON.stringify(inspected.metadata.slides)).toContain('第2页实际内容');
+  });
+
+  test('updating pending pages preserves generated receipts and disallows changing the saved design', async () => {
+    const context = await startedGeneration();
+    const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+      context.service.invoke(
+        actor,
+        operation,
+        JSON.stringify({ documentId: context.documentId, ...args }),
+        key
+      );
+    const first = (await invoke(
+      'generatepage',
+      { plan: { slides: [{ bullets: ['已保存'] }] } },
+      'first'
+    )) as { metadata: { generation: GenerationState } };
+    const state = first.metadata.generation;
+    const pages = state.pages.map(({ title, purpose, layout }) => ({ title, purpose, layout }));
+    pages[1]!.purpose = '更新待生成页';
+    const updated = (await invoke(
+      'updateoutline',
+      { outline: { title: state.title, pages } },
+      'pending-update'
+    )) as { metadata: { generation: GenerationState } };
+    expect(updated.metadata.generation.pages[0]).toEqual(state.pages[0]);
+    expect(updated.metadata.generation).toMatchObject({
+      completedPages: 1,
+      status: 'generating',
+      designMode: 'newTheme',
+      theme: 'business'
+    });
+    for (const change of [
+      { theme: 'tech' },
+      { replaceExisting: true },
+      { designMode: 'preserveTemplate' }
+    ]) {
+      await expect(
+        invoke(
+          'updateoutline',
+          { outline: { title: state.title, pages, ...change } },
+          JSON.stringify(change)
+        )
+      ).rejects.toMatchObject({ code: 'invalid_request' });
+    }
+    await expect(
+      invoke('updateoutline', { outline: { title: state.title, pages: [] } }, 'remove-complete')
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    expect((await inspectView(context)).version).toBe(
+      (updated as unknown as { version: number }).version
+    );
+  });
+
   async function startedGeneration(): Promise<{
     service: OfficeService;
     store: InMemoryDocumentStore;

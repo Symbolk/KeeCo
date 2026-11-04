@@ -1,9 +1,9 @@
 import { withCapabilityApprovalPolicy } from './capability-approval-policy.js';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { CapabilityPermissions, permissionSource } from './capability-permissions.js';
+import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import type { Pool } from 'pg';
-import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
+import type { ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { isMutation } from '@keeco/plugins/builtin/office';
 import { isOfficeOperation } from '@keeco/plugins/builtin/office';
 import { authorizeSessionOffice } from './collaboration-office.js';
@@ -17,7 +17,11 @@ const OFFICE_TOOLS: readonly string[] = [
 ];
 
 /** Proposal confirmation is the human's review step; it is never waived. */
-const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set(['confirm']);
+const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
+  'confirm',
+  'confirmtemplate',
+  'revoketemplate'
+]);
 
 /**
  * New session state: `create` makes a document, `open` brings an upload into
@@ -37,8 +41,8 @@ export interface SessionApprovalPolicyOptions {
   /** Host-owned plugin contributions for private session drafts and their
    * candidate tests. This must never include publication or external writes. */
   sessionOwnedTools?: () => readonly string[];
-  /** Whether the latest persisted revision was written by this session's AI. */
-  createdInSession(input: {
+  /** Historical compatibility hook; latest-writer provenance no longer grants approval. */
+  createdInSession?(input: {
     runId: string;
     tenantId: string;
     documentId: string;
@@ -47,9 +51,8 @@ export interface SessionApprovalPolicyOptions {
 
 /**
  * Approval follows what the user can lose, not how the tool is labelled:
- * documents the agent created in this session, its plan and its questions are
- * the session's own state. Edits to uploaded or external documents, the
- * network and every other effectful tool still ask under both asking modes.
+ * bookkeeping remains session-owned; document edits require an explicit
+ * selection or a task scope checked by the capability authority.
  */
 export function createSessionApprovalPolicy(
   options: SessionApprovalPolicyOptions
@@ -62,6 +65,7 @@ export function createSessionApprovalPolicy(
       const operation = args['operation'];
       if (typeof operation !== 'string' || !isOfficeOperation(operation)) return null;
       if (HUMAN_ONLY_OPERATIONS.has(operation)) return 'confirmation-required';
+      if (mode === 'always_ask' && operation !== 'capabilities') return null;
       if (SESSION_ENTRY_OPERATIONS.has(operation) || !isMutation(operation)) return 'session-owned';
       const inner = args['arguments'];
       const documentId =
@@ -82,9 +86,9 @@ export function createSessionApprovalPolicy(
         )
           return 'session-owned';
       }
-      return (await options.createdInSession({ runId, tenantId, documentId }))
-        ? 'session-owned'
-        : null;
+      // A latest write in this Session is not task consent. The capability
+      // authority checks the bounded creation receipt and uninterrupted versions.
+      return null;
     }
   };
 }
@@ -122,37 +126,6 @@ export function createPgSessionApprovalPolicy(
             scope.intent === 'edit' && scope.version === baseVersion && scope.digest === baseDigest
         )
       );
-    },
-    async createdInSession({ runId, tenantId, documentId }) {
-      const found = await pool.query(
-        `WITH latest AS (
-           SELECT version, content_digest FROM document_revisions
-           WHERE tenant_id=$2 AND document_id=$4 ORDER BY version DESC LIMIT 1
-         ), receipts AS (
-           SELECT origin.session_id, c.result
-           FROM agent_runs origin JOIN agent_calls c ON c.run_id=origin.id
-           WHERE origin.tenant_id=$2 AND c.kind='tool' AND c.status='succeeded'
-             AND c.capability_id=ANY($3::text[])
-             AND c.input->>'operation' IN ('create','transact','compose','undo')
-           UNION ALL
-           SELECT origin.session_id,
-             COALESCE(c.receipt->'result'->'value', c.receipt->'result') AS result
-           FROM agent_runs origin JOIN agent_call_correlations c ON c.run_id=origin.id
-           WHERE origin.tenant_id=$2 AND c.kind='tool' AND c.dispatch_state='completed'
-             AND COALESCE(c.intent->'executionPin'->>'capability', c.provider_or_tool)=ANY($3::text[])
-             AND c.receipt->>'outcome'='succeeded'
-             AND COALESCE(c.intent->'executionPin'->>'operation', c.intent->'arguments'->>'operation')
-                 IN ('create','transact','compose','undo')
-         ) SELECT 1 FROM agent_runs current JOIN receipts ON receipts.session_id=current.session_id
-           CROSS JOIN latest
-          WHERE current.id=$1 AND current.tenant_id=$2 AND current.session_id IS NOT NULL
-            AND receipts.result->>'documentId'=$4
-            AND receipts.result->>'version'=latest.version::text
-            AND replace(receipts.result->>'digest','sha256:','')=latest.content_digest
-          LIMIT 1`,
-        [runId, tenantId, OFFICE_TOOLS, documentId]
-      );
-      return found.rowCount !== null && found.rowCount > 0;
     }
   });
   const permissions = new CapabilityPermissions(pool, catalog);

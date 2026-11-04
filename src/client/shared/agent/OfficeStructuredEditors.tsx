@@ -9,6 +9,7 @@ import {
 } from '@keeco/components/advanced/OfficeWordText';
 import {
   applyWordFormatChange,
+  wordParagraphStyle,
   type WordFormatChange
 } from '@keeco/components/advanced/OfficeWordStyle';
 import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
@@ -1529,13 +1530,9 @@ export function OfficeTextEditor({
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
             textDecoration:
               style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
-            textAlign: style.align as CSSProperties['textAlign'],
+            ...wordParagraphStyle(style),
             color: style.textColor as string | undefined,
-            fontFamily: wordFontFamily(style),
-            lineHeight: style.lineSpacingPercent ? style.lineSpacingPercent / 100 : undefined,
-            textIndent: style.firstLineChars ? `${style.firstLineChars}em` : undefined,
-            marginTop: style.spaceBeforePt ? `${style.spaceBeforePt}pt` : undefined,
-            marginBottom: style.spaceAfterPt ? `${style.spaceAfterPt}pt` : undefined
+            fontFamily: wordFontFamily(style)
           }}
           disabled={textLocked || Boolean(block.truncated) || block.editable === false}
           value={text}

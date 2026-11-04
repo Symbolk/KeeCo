@@ -44,9 +44,11 @@ it('opens the native file selection from the shared menu without changing the dr
   const selectFiles = vi.fn();
   render(view({ value: '保留草稿', onFilesSelected: vi.fn(), onSelectFiles: selectFiles }));
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('option', { name: /附件/ }));
+  fireEvent.click(screen.getByRole('option', { name: '文件' }));
   expect(selectFiles).toHaveBeenCalledOnce();
-  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe('保留草稿');
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留草稿'
+  );
   expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
 });
 
@@ -102,12 +104,92 @@ it('keeps task selection in the extension menu and preserves the mobile draft', 
   expect(screen.queryByRole('group', { name: '会话上下文' })).toBeNull();
   expect(screen.queryByRole('button', { name: '任务方式：执行' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('option', { name: /计划/ }));
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(changeMode).toHaveBeenCalledWith('plan');
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '保留这份草稿'
   );
   expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+});
+
+it('retains the input focus and caret when opening the touch menu, with keyboard entry and dismissal', () => {
+  render(view({ value: '保留草稿', onFilesSelected: vi.fn() }));
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  act(() => input.focus());
+  input.setSelectionRange(1, 3);
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(document.activeElement).toBe(input);
+  expect(fireEvent.mouseDown(screen.getByRole('option', { name: '照片' }))).toBe(false);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: '相机' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(input.value).toBe('保留草稿');
+});
+
+it('uses distinct camera, native photos and file actions and respects picker busy state', () => {
+  const upload = vi.fn();
+  const photos = vi.fn();
+  const files = vi.fn();
+  const { container, rerender } = render(
+    view({ onFilesSelected: upload, onSelectPhotos: photos, onSelectFiles: files })
+  );
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  const camera = container.querySelector<HTMLInputElement>('input[capture="environment"]')!;
+  const clickCamera = vi.spyOn(camera, 'click');
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '相机' }));
+  expect(clickCamera).toHaveBeenCalledOnce();
+  const picture = new File(['image'], 'camera.jpg', { type: 'image/jpeg' });
+  fireEvent.change(camera, { target: { files: [picture] } });
+  expect(upload).toHaveBeenCalledWith([picture]);
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '照片' }));
+  expect(photos).toHaveBeenCalledOnce();
+  expect(files).not.toHaveBeenCalled();
+  rerender(view({ onFilesSelected: upload, attachmentPickerBusy: true }));
+  open();
+  for (const name of ['相机', '照片', '文件'])
+    expect((screen.getByRole('option', { name }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('uses task controls without a command catalog and exposes unavailable capabilities honestly', () => {
+  const mode = vi.fn(),
+    goal = vi.fn(),
+    plugins = vi.fn();
+  const props = {
+    ...base,
+    value: '原草稿',
+    taskMode: { value: 'plan' as const, onChange: mode, goal: { active: false, onSelect: goal } }
+  };
+  const { rerender } = render(
+    <App>
+      <AgentInputComposer {...props} />
+    </App>
+  );
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  open();
+  expect(
+    (screen.getByRole('option', { name: /插件.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
+  expect(mode).toHaveBeenCalledWith('execute');
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '追求目标' }));
+  expect(goal).toHaveBeenCalledOnce();
+  rerender(
+    <App>
+      <AgentInputComposer {...props} pluginControl={{ count: 0, onOpen: plugins }} />
+    </App>
+  );
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '插件' }));
+  expect(plugins).toHaveBeenCalledOnce();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '原草稿'
+  );
 });
 
 it('bounds multiline mobile drafts to three readable rows without losing content', () => {
@@ -201,11 +283,10 @@ it('does not add empty options for stop-only workflow debugging', () => {
   expect(screen.getByRole('button', { name: '停止当前执行' })).toBeTruthy();
 });
 
-it('opens the actual permission chooser from the mobile Add menu', async () => {
+it('retains the permission chooser in the mobile input toolbar', async () => {
   const onPermissionChange = vi.fn();
   render(view({ onPermissionChange, value: '保留草稿' }));
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('option', { name: /权限/ }));
+  fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
   expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
   expect(onPermissionChange).not.toHaveBeenCalled();
   expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();

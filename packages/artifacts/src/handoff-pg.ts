@@ -52,8 +52,8 @@ export function createPgArtifactHandoff(deps: {
       const r = row.record as ArtifactRecord;
       return [
         {
-          sql: `INSERT INTO artifacts(id,tenant_id,name,media_type,size_bytes,digest,status,blob_key,created_by,created_at,updated_at)
-          SELECT $1,$2,$3,$4,$5,$6,'available',$7,$8,$9,$10 WHERE EXISTS
+          sql: `INSERT INTO artifacts(id,tenant_id,name,media_type,size_bytes,digest,status,blob_key,created_by,created_at,updated_at,personal_source)
+          SELECT $1,$2,$3,$4,$5,$6,'available',$7,$8,$9,$10,$12 WHERE EXISTS
           (SELECT 1 FROM artifacts WHERE tenant_id=$2 AND id=$11 AND created_by=$8 AND status='available' AND blob_key=$7 AND digest=$6 AND size_bytes=$5) RETURNING id`,
           params: [
             id,
@@ -66,7 +66,8 @@ export function createPgArtifactHandoff(deps: {
             actor.userId,
             new Date(r.createdAt).toISOString(),
             new Date(r.updatedAt).toISOString(),
-            String(row.publication_id)
+            String(row.publication_id),
+            r.personalSource ?? null
           ],
           expectRows: 1
         },

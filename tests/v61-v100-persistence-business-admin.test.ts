@@ -19,6 +19,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
@@ -543,11 +545,23 @@ describe('V66/V69 — drain admission closes; an unreleased lease never passes a
 });
 
 describe('V81–V100: business and admin surfaces (static preconditions)', () => {
-  it('V99 — the retired AGENTS.md is not resurrected; validate uses structural identity', async () => {
-    expect(existsSync('AGENTS.md')).toBe(false);
+  it('V99 — migrate-data identifies a checkout from its workspace structure', async () => {
     const { assertCheckoutRoot } = await import('../scripts/migrate-data/lib/validate.js');
     expect(() => assertCheckoutRoot(resolve('.'))).not.toThrow();
-    expect(() => assertCheckoutRoot('/tmp')).toThrow(/does not look like KeeCo/);
+    const root = await mkdtemp(resolve(tmpdir(), 'keeco-checkout-'));
+    try {
+      await writeFile(resolve(root, 'AGENTS.md'), 'Workspace instructions');
+      expect(() => assertCheckoutRoot(root)).toThrow(/no package.json/);
+      await Promise.all([
+        writeFile(resolve(root, 'package.json'), '{"name":"keeco"}'),
+        mkdir(resolve(root, 'apps')),
+        mkdir(resolve(root, 'packages'))
+      ]);
+      await rm(resolve(root, 'AGENTS.md'));
+      expect(() => assertCheckoutRoot(root)).not.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('V100 — MCP resources/prompts are explicitly unsupported, never fake tools', async () => {

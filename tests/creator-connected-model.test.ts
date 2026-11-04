@@ -207,14 +207,14 @@ it(
         report.model = real.model.name;
       }
       host = await startPersonalLocal(config, options);
-      const login = await host.accounts.localDefault({
+      const login = await host.owners.bootstrap({
         ip: '127.0.0.1',
         userAgent: 'isolated-creator'
       });
       const headers = {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `${cookieName}=${login.login.token}`
+        cookie: `${cookieName}=${login.token}`
       };
       const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
         const response = await host!.app.inject({
@@ -226,12 +226,12 @@ it(
         expect(response.statusCode, response.body).toBe(status);
         return response.json();
       };
-      const me = await call('GET', '/api/v1/me');
+      const owner = login.owner;
       const db = host.runtime.context.sqliteDatabase;
       const sealer = new SecretsAccessOutboundSealer(host.secrets!);
       const links = new SqliteAccountConnections(db, sealer);
       const connection = await links.begin({
-        localAccountId: me.accountId,
+        ownerId: owner.ownerId,
         accountId: remoteAccount,
         deviceId: newEntityId(),
         baseUrl: 'https://creator.example',
@@ -255,12 +255,7 @@ it(
       await call('POST', '/api/self/v1/models/default', { defaultModelId: identifier });
       const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
         .capabilities;
-      const required = [
-        'agent.capabilities',
-        'skill_creator_catalog',
-        'skill_creator_create',
-        'skill_creator_test'
-      ];
+      const required = ['skill_creator_catalog', 'skill_creator_create', 'skill_creator_test'];
       const enabled = capabilities.filter((item: { id: string }) => required.includes(item.id));
       expect(enabled).toHaveLength(required.length);
       await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -309,7 +304,7 @@ it(
         .creations[0];
       expect(JSON.stringify(catalogReceipt)).toContain(identifier);
       expect(
-        await host.runtime.context.personalLocalModelCatalog.catalog.listModels(me.tenantId)
+        await host.runtime.context.personalLocalModelCatalog.catalog.listModels(owner.tenantId)
       ).toEqual([]);
       expect(candidateCalls).toBe(0);
       await host.close();
@@ -355,11 +350,15 @@ it(
         credentials: await SqliteDeviceTrustStore.open(currentDb, {
           outboundSealer: currentSealer
         }),
-        actor: async () => ({ tenantId: me.tenantId, userId: me.id, accountId: me.accountId }),
+        actor: async () => ({
+          tenantId: owner.tenantId,
+          userId: owner.userId,
+          ownerId: owner.ownerId
+        }),
         fetchImpl
       });
       const adapter = connectedAuthoringModels(connected, undefined);
-      const actor = { tenantId: me.tenantId, userId: me.id, sessionId: turn.sessionId };
+      const actor = { tenantId: owner.tenantId, userId: owner.userId, sessionId: turn.sessionId };
       const pin = await adapter.models.capture(actor, identifier);
       capacity++;
       await expect(adapter.models.resolve(actor, identifier, pin.revisionDigest)).rejects.toThrow(

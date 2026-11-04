@@ -141,9 +141,9 @@ export function ProfileAccountClaim() {
                     <Alert
                       type="warning"
                       title={interfaceCopy('保留云端账号 {{v0}}', { v0: plan.to.accountId })}
-                      description={`本机账号将退役，本机会话、文件和考拉设置保留，不自动上传；考拉任务将暂停，重新启用前需核验授权。待处理引用共 ${plan.steps.length} 项。此操作需要你明确确认。`}
+                      description={`本机账号将退役，本机会话、文件和常驻会话设置保留，不自动上传；常驻会话任务将暂停，重新启用前需核验授权。待处理引用共 ${plan.steps.length} 项。此操作需要你明确确认。`}
                     />
-                    <Button type="text" loading={busy} onClick={() => void run('execute')}>
+                    <Button type="primary" loading={busy} onClick={() => void run('execute')}>
                       {interfaceCopy('确认保留此云端账号')}
                     </Button>
                   </>

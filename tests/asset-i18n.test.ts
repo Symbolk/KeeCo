@@ -1,14 +1,14 @@
-import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
+  assetI18nSchema,
   assetLocalization,
+  assetSearchText,
   localizedAsset,
   localizedAssetField,
   mergeAssetLocalization,
-  assetSearchText,
-  assetI18nSchema,
-  normalizeAssetI18n,
-  migrateToolDisplay
+  migrateToolDisplay,
+  normalizeAssetI18n
 } from '../packages/contracts/src/asset-localization.js';
 
 const asset = {
@@ -104,11 +104,9 @@ describe('unified asset i18n', () => {
   });
 });
 
-it('keeps standard plugin fields intact through catalog and installed projections', async () => {
+it('keeps standard plugin fields intact through installed component display', async () => {
   const { ASSET_I18N_NAMESPACE } = await import('../packages/contracts/src/asset-localization.js');
-  const { standardMarketRelease } =
-    await import('../apps/api/src/standard-market-catalog-projection.js');
-  const { standardMarketPackage } = await import('../apps/api/src/plugin-market-standard.js');
+  const { standardPluginDisplay } = await import('../apps/api/src/standard-plugin-display.js');
   const manifest = {
     name: asset.name,
     description: asset.description,
@@ -127,42 +125,11 @@ it('keeps standard plugin fields intact through catalog and installed projection
     assets: [],
     createdAt: '2026-10-24T00:00:00Z'
   };
-  const release = standardMarketRelease(revision);
+  const release = standardPluginDisplay(revision);
   const product = release.display.product as typeof asset;
   expect(product.name).toBe('file-tools');
   expect(localizedAssetField(product, 'summary', 'en')).toBe('中文说明');
-  const snapshot = {
-    revision,
-    installation: {
-      id: 'installation',
-      tenantId: 'owner',
-      packageId: 'package',
-      scopeKind: 'tenant' as const,
-      scopeId: null,
-      desiredState: 'enabled' as const,
-      observedState: 'active' as const,
-      controlVersion: 1,
-      idempotencyKey: 'install',
-      activatedAt: null,
-      revokedAt: null,
-      revokeReason: null,
-      lastError: null,
-      createdAt: revision.createdAt,
-      updatedAt: revision.createdAt
-    },
-    control: {
-      installationId: 'installation',
-      tenantId: 'owner',
-      phase: 'idle' as const,
-      operationId: null,
-      operation: null,
-      targetPackageId: null,
-      acquisitions: [],
-      reason: null
-    }
-  };
-  const installed = standardMarketPackage(snapshot, () => true);
-  expect(localizedAsset(installed, 'en').name).toBe('File tools');
+
   expect(manifest.name).toBe('file-tools');
 });
 

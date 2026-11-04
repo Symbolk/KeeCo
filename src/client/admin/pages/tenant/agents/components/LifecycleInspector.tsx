@@ -56,9 +56,6 @@ export function LifecycleEvidencePanel({
             生成可发布版本
           </Button>
         </Empty>
-        <Paragraph type="secondary">
-          完成一次版本生成后，可以在这里运行验证、查看结果并确认是否可以发布。
-        </Paragraph>
       </div>
     );
   }
@@ -134,6 +131,7 @@ export function LifecycleEvidencePanel({
           运行验证
         </Button>
         <Button
+          variant="outlined"
           icon={<PackageCheck size={15} />}
           disabled={!status?.admissible}
           loading={requestAdmission.isPending}
@@ -231,12 +229,6 @@ export function LifecycleDeploymentPanel({
 
   return (
     <div className="agent-workbench-inspector-body agent-lifecycle-deployment-panel">
-      <Alert
-        type="info"
-        showIcon
-        title="发布经过验证的版本"
-        description="先发布到测试、灰度或正式渠道。需要开放使用时，再前往“发布与安装”完成安装。"
-      />
       <Space wrap>
         <Button
           type="primary"
@@ -246,7 +238,9 @@ export function LifecycleDeploymentPanel({
         >
           发布版本
         </Button>
-        <Button onClick={onOpenDistribution}>前往发布与安装</Button>
+        <Button type="link" onClick={onOpenDistribution}>
+          前往发布与安装
+        </Button>
       </Space>
       {loadError ? (
         <Alert

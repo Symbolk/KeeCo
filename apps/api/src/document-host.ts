@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   DocumentError,
-  MAX_DOCUMENT_BYTES,
+  documentByteBudget,
+  assertDocumentResources,
+  DocumentResourceError,
   codeArtifactId,
   documentDigest,
   grantFromWire,
@@ -126,7 +128,9 @@ function writeHostError(reply: FastifyReply, error: unknown, status = 0): void {
   } else if (resolved === 403) {
     code = 'forbidden';
   }
-  void reply.code(resolved).send({ code });
+  void reply
+    .code(resolved)
+    .send({ code, ...(error instanceof DocumentResourceError ? { message: error.message } : {}) });
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -512,14 +516,14 @@ function attachmentWireJson(attachment: {
 
 function documentWireJson(document: {
   version: number;
-  content: Buffer;
+  content: Uint8Array;
   digest: string;
   format: string;
   sourceName: string;
 }): Record<string, unknown> {
   const wire: Record<string, unknown> = {
     version: document.version,
-    content: document.content.toString('base64'),
+    content: Buffer.from(document.content).toString('base64'),
     digest: document.digest
   };
   if (document.format !== '') wire['format'] = document.format;
@@ -531,7 +535,7 @@ function proposalWireJson(proposal: {
   id: string;
   baseVersion: number;
   digest: string;
-  content: Buffer;
+  content: Uint8Array;
   metadata: unknown;
   status: string;
 }): Record<string, unknown> {
@@ -539,7 +543,7 @@ function proposalWireJson(proposal: {
     id: proposal.id,
     baseVersion: proposal.baseVersion,
     digest: proposal.digest,
-    content: proposal.content.toString('base64'),
+    content: Buffer.from(proposal.content).toString('base64'),
     metadata: proposal.metadata,
     status: proposal.status
   };
@@ -716,34 +720,38 @@ export function registerDocumentHostRoutes(
         }
       });
 
-      scope.post('/attachments', { bodyLimit: MAX_DOCUMENT_BYTES * 2 }, async (request, reply) => {
-        const claims = await hostClaims(request, reply);
-        if (claims === null) return;
-        const input = parseAttachmentWire(request.body);
-        const idempotencyHeader = request.headers['idempotency-key'];
-        if (
-          input === null ||
-          !validId(input.id) ||
-          input.name === '' ||
-          input.mediaType === '' ||
-          input.content.length === 0 ||
-          input.content.length > MAX_DOCUMENT_BYTES ||
-          idempotencyHeader !== input.id ||
-          claims.grants.length !== 0 ||
-          claims.invocation.publishAttachmentId !== input.id
-        ) {
-          writeHostError(reply, INVALID);
-          return;
+      scope.post(
+        '/attachments',
+        { bodyLimit: documentByteBudget() * 2 },
+        async (request, reply) => {
+          const claims = await hostClaims(request, reply);
+          if (claims === null) return;
+          const input = parseAttachmentWire(request.body);
+          const idempotencyHeader = request.headers['idempotency-key'];
+          if (
+            input === null ||
+            !validId(input.id) ||
+            input.name === '' ||
+            input.mediaType === '' ||
+            input.content.length === 0 ||
+            idempotencyHeader !== input.id ||
+            claims.grants.length !== 0 ||
+            claims.invocation.publishAttachmentId !== input.id
+          ) {
+            writeHostError(reply, INVALID);
+            return;
+          }
+          try {
+            assertDocumentResources(input.content.length, '附件发布');
+            const published = await attachments.publish(claims.actor, input);
+            await reply.send(
+              attachmentWireJson({ ...published, id: published.artifactId ?? published.id })
+            );
+          } catch (error) {
+            writeHostError(reply, error);
+          }
         }
-        try {
-          const published = await attachments.publish(claims.actor, input);
-          await reply.send(
-            attachmentWireJson({ ...published, id: published.artifactId ?? published.id })
-          );
-        } catch (error) {
-          writeHostError(reply, error);
-        }
-      });
+      );
 
       scope.post('/invocations/verify', { bodyLimit: 32 * 1024 }, async (request, reply) => {
         const claims = await hostClaims(request, reply);
@@ -810,7 +818,7 @@ export function registerDocumentHostRoutes(
         await reply.send(response);
       });
 
-      scope.post('/artifacts', { bodyLimit: MAX_DOCUMENT_BYTES * 2 }, async (request, reply) => {
+      scope.post('/artifacts', { bodyLimit: documentByteBudget() * 2 }, async (request, reply) => {
         const claims = await hostClaims(request, reply);
         if (claims === null) return;
         const identifier = codeArtifactId(claims);
@@ -833,7 +841,6 @@ export function registerDocumentHostRoutes(
           input.name.includes('\r') ||
           input.name.includes('\n') ||
           input.content.length === 0 ||
-          input.content.length > MAX_DOCUMENT_BYTES ||
           !validCodeArchive(input.content)
         ) {
           writeHostError(reply, INVALID);
@@ -993,7 +1000,7 @@ export function registerDocumentHostRoutes(
 
       scope.post(
         '/documents/:documentID/commit',
-        { bodyLimit: MAX_DOCUMENT_BYTES * 3 },
+        { bodyLimit: documentByteBudget() * 3 },
         async (request, reply) => {
           const narrowed = await documentClaims(request, reply);
           if (narrowed === null) return;
@@ -1055,7 +1062,7 @@ export function registerDocumentHostRoutes(
 
       scope.post(
         '/documents/:documentID/preview',
-        { bodyLimit: MAX_DOCUMENT_BYTES * 2 },
+        { bodyLimit: documentByteBudget() * 2 },
         async (request, reply) => {
           const narrowed = await documentClaims(request, reply);
           if (narrowed === null) return;
@@ -1081,8 +1088,7 @@ export function registerDocumentHostRoutes(
             version < 1 ||
             input.version !== version ||
             input.digest !== digest ||
-            input.content.length === 0 ||
-            input.content.length > MAX_DOCUMENT_BYTES
+            input.content.length === 0
           ) {
             writeHostError(reply, INVALID);
             return;

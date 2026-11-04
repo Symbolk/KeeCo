@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SessionAttachment } from './SessionAttachment';
+import { SessionAttachment, SessionAttachmentPreview } from './SessionAttachment';
 import { FileOpenProvider } from '../workspace/FileOpenContext';
 const api = vi.hoisted(() => ({ read: vi.fn(), blob: vi.fn(), download: vi.fn() }));
 vi.mock('../../shared/api/agentAttachments', () => ({
@@ -36,6 +36,37 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('Session attachment preview', () => {
+  it('keeps pending input in its preview dialog even inside a file workspace', async () => {
+    const openFile = vi.fn(() => true);
+    const onClose = vi.fn();
+    api.blob.mockResolvedValue(new Blob(['image bytes']));
+    render(
+      <FileOpenProvider openFile={openFile}>
+        <SessionAttachmentPreview
+          purpose="input"
+          attachment={{
+            id: 'input-image',
+            name: 'input.png',
+            mediaType: 'image/png',
+            sizeBytes: 11,
+            contentDigest: 'a'.repeat(64),
+            extractedCharacters: 0,
+            truncated: false,
+            createdAt: '2026-10-31T00:00:00Z',
+            status: 'ready'
+          }}
+          onClose={onClose}
+        />
+      </FileOpenProvider>
+    );
+    expect(await screen.findByRole('img', { name: 'input.png' })).toBeTruthy();
+    expect(openFile).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /下载|转发|相册/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Close|关闭/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(api.download).not.toHaveBeenCalled();
+  });
   it('opens the existing Office surface with the server-returned attachment identity', async () => {
     api.read.mockResolvedValue({
       id: 'attachment-1',
@@ -100,7 +131,7 @@ describe('Session attachment preview', () => {
     expect(await screen.findByText(/文件超过当前预览大小限制/)).toBeTruthy();
     expect(api.blob).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
-    expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png');
+    await waitFor(() => expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png'));
   });
   it('does not invent a filename or expose a preview after an unauthorized read', async () => {
     api.read.mockRejectedValue(new Error('403'));

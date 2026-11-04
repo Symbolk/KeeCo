@@ -139,11 +139,21 @@ evaluated source): the dispatch script drains `__keecoTakeAsyncEvents()` and
 forwards the batch to the sink. Event grammar (closed):
 
 ```ts
-{ kind: 'timer', id }
-{ kind: 'http_headers', jobId, status, headers }   // exactly once, first
-{ kind: 'http_chunk', jobId, b }                   // answers exactly one read()
-{ kind: 'http_end', jobId }                        // exactly one terminal event
-{ kind: 'http_error', jobId, code }                //   (end XOR error)
+{
+  kind: ('timer', id);
+}
+{
+  kind: ('http_headers', jobId, status, headers);
+} // exactly once, first
+{
+  kind: ('http_chunk', jobId, b);
+} // answers exactly one read()
+{
+  kind: ('http_end', jobId);
+} // exactly one terminal event
+{
+  kind: ('http_error', jobId, code);
+} //   (end XOR error)
 ```
 
 `b` is a BYTE STRING (code unit `i` IS byte `i`) so a 16 KiB chunk stays
@@ -247,6 +257,7 @@ TERMINATES the known waiter of a malformed settlement with an
 outcome-unknown refusal (never a silent drop); the engine never duplicates a
 settlement and never claims delivery — if the sink THROWS, the call is
 recorded `outcome_unknown` and surfaced in `sinkFailures()`.
+
 - **Failure codes** (closed set): `trusted_abi_incompatible`,
   `trusted_payload_invalid`, `trusted_not_initialized`,
   `trusted_entry_unknown`, `trusted_admission_suspended`,
@@ -303,20 +314,20 @@ recorded `outcome_unknown` and surfaced in `sinkFailures()`.
 
 ## 4. Entries (1.0)
 
-| name | payload | result |
-| --- | --- | --- |
-| `account.bootstrap` | `null`, `undefined`, or `{ userAgent?: string }` — anything else refuses `trusted_payload_invalid` | `{ accountId, displayName, email, ownerUser }` |
-| `account.current` | `null` | `{ accountId, displayName, email, ownerUser }` or `null` |
-| `account.connection.list` (phase 5d) | `null` | `{ mode: 'local', connections: […] }` (the shared flow's own view) or a typed refusal |
-| `account.connection.authorization.start` | `{ origin: 1..2048 }` exactly | `{ state: 'pending', userCode, expiresAt, verificationUrl }` or a typed refusal |
-| `account.connection.authorization.status` | `null` | `{ state: 'idle' \| 'pending' \| 'connected' \| … }` or a typed refusal |
-| `account.connection.authorization.cancel` | `null` | `{ state: 'canceled' \| 'idle' \| 'connected' }` or a typed refusal |
-| `account.connection.preview` | `{ authorizationCode: 1..4096, confirmAccountId?: 1..256 }` | the previewed enterprise facts, or `400 invalid_authorization` / typed refusal |
-| `account.connection.connect` | same as preview | `{ connected: true, accountId }` or a typed refusal |
-| `account.connection.revoke` | `{ connectionId: 1..128 }` exactly | `{ state: 'revoked' }`, `{ state: 'revocation_pending' }` or a typed refusal |
-| `model.catalog` (phase 5d) | `null` or `{ view?, operation? }` (the desktop models-route query vocabulary; unrecognized/absent defaults to the route's own) | `{ models: […] }` (authorized catalog rows + connected enterprise rows under the route's merge condition) or a typed refusal |
-| `model.default.get` (phase 5d) | `null` | the UserDefaultModel view (`{ defaultModelId, effectiveModelId, displayName, available }` — the authority's live verdict) or a typed refusal |
-| `model.default.save` (phase 5d) | `{ defaultModelId: 1..256 }` exactly | the RELOADED UserDefaultModel view (what the next dispatch consumes) or a typed refusal |
+| name                                      | payload                                                                                                                        | result                                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account.bootstrap`                       | `null`, `undefined`, or `{ userAgent?: string }` — anything else refuses `trusted_payload_invalid`                             | `{ accountId, displayName, email, ownerUser }`                                                                                               |
+| `account.current`                         | `null`                                                                                                                         | `{ accountId, displayName, email, ownerUser }` or `null`                                                                                     |
+| `account.connection.list` (phase 5d)      | `null`                                                                                                                         | `{ mode: 'local', connections: […] }` (the shared flow's own view) or a typed refusal                                                        |
+| `account.connection.authorization.start`  | `{ origin: 1..2048 }` exactly                                                                                                  | `{ state: 'pending', userCode, expiresAt, verificationUrl }` or a typed refusal                                                              |
+| `account.connection.authorization.status` | `null`                                                                                                                         | `{ state: 'idle' \| 'pending' \| 'connected' \| … }` or a typed refusal                                                                      |
+| `account.connection.authorization.cancel` | `null`                                                                                                                         | `{ state: 'canceled' \| 'idle' \| 'connected' }` or a typed refusal                                                                          |
+| `account.connection.preview`              | `{ authorizationCode: 1..4096, confirmAccountId?: 1..256 }`                                                                    | the previewed enterprise facts, or `400 invalid_authorization` / typed refusal                                                               |
+| `account.connection.connect`              | same as preview                                                                                                                | `{ connected: true, accountId }` or a typed refusal                                                                                          |
+| `account.connection.revoke`               | `{ connectionId: 1..128 }` exactly                                                                                             | `{ state: 'revoked' }`, `{ state: 'revocation_pending' }` or a typed refusal                                                                 |
+| `model.catalog` (phase 5d)                | `null` or `{ view?, operation? }` (the desktop models-route query vocabulary; unrecognized/absent defaults to the route's own) | `{ models: […] }` (authorized catalog rows + connected enterprise rows under the route's merge condition) or a typed refusal                 |
+| `model.default.get` (phase 5d)            | `null`                                                                                                                         | the UserDefaultModel view (`{ defaultModelId, effectiveModelId, displayName, available }` — the authority's live verdict) or a typed refusal |
+| `model.default.save` (phase 5d)           | `{ defaultModelId: 1..256 }` exactly                                                                                           | the RELOADED UserDefaultModel view (what the next dispatch consumes) or a typed refusal                                                      |
 
 `account.bootstrap` is **once per engine instance**: the first call creates
 the one default account and its session; CONCURRENT calls join that single
@@ -363,7 +374,7 @@ Semantics:
 
 - Every entry revalidates the LIVE local account first — no live session
   answers the typed `401 unauthenticated` refusal (`{ ok: false, code,
-  status, message }` as the entry's OWN result, the same envelope the session
+status, message }` as the entry's OWN result, the same envelope the session
   verdicts use, mapped by the transport to the desktop status codes; it is
   never a generic `trusted_entry_failed` throw).
 - Mutating actions serialize on the driver's `coordinate('account-connection')`
@@ -371,10 +382,10 @@ Semantics:
   the desktop HTTP layer's `coordinate`) owns the ordering. `list` is a pure
   read of committed rows and does not coordinate.
 - The error ladder is the desktop routes' verbatim: `409
-  device_authorization_not_completed` for start/status/cancel failures, `400
-  invalid_authorization` for a body the schema refuses, `409
-  connection_not_completed` for preview/connect, the `404 not_found` / `409
-  revocation_proof_unavailable` / pending / revoked revoke ladder. The
+device_authorization_not_completed` for start/status/cancel failures, `400
+invalid_authorization` for a body the schema refuses, `409
+connection_not_completed` for preview/connect, the `404 not_found` / `409
+revocation_proof_unavailable` / pending / revoked revoke ladder. The
   desktop registrar's same-origin (403) check has no mobile counterpart:
   the bridge is same-process, not a browser origin.
 - Remote calls run on the realm standard surface's `fetch` (installed at
@@ -499,3 +510,32 @@ and the [interconnection report](../../docs/reviews/2026-10-25-device-interconne
 The VM tests above verify shared source and ABI behavior only. Native evidence
 is separately listed in section 6; a successful bundle build or skipped native
 test is never counted as a native pass.
+
+## 可选 Android 设备执行设施
+
+`TrustedFacilities.deviceExecution` 是可选字段，不提升主 ABI 1.0 的最低要求；既有 Android 与 iOS 宿主可继续省略。独立设施 ABI 当前为 1，描述不匹配、宿主缺失、非 Android/shell 后端或应用授权权威未装配时，仅设备执行不可用。已接上原应用声明权威和人的可信调用入口；第二步加入真实 Kotlin/Shizuku Binder/UserService 的只读实现。屏幕操作仍不可用，只读授权/查询/自有服务失联重连/撤权后拒绝已通过一台专用实机；产品 UI 未交付，性能/后台停止仍未验收。
+
+- `describe()` 返回有界 JSON；`submit()` 仅提交并立即返回临时递增 handle，不能阻塞等待原生完成。事件必须晚于 submit 返回，handle 在同 incarnation 内不复用。
+- `subscribe()` 属于独立有界事件通道，不替换原 HTTP/timer pump。第二步原生只读队列有界，HTTP/timer 和设备事件分别投递；真实停止确认仍待实机验证。
+- 单消息 UTF-8 最大 64 KiB，最多 8 个在途请求；通用操作契约包括 open/observe/act/close 与 human-observe/human-act；第二步 Android 实际只接受独立只读 query 请求，不接受 shell、脚本或二进制路径。
+- 原 ResourceManager 将自己已创建的 activation binding 传给 Provider.open 和原生设施。原生不得生成业务实体 ID；回执必须引用相同绑定。
+- 仍以原运行、资源、租约、应用声明和权限记录为权威；智能体 Android 调用必须走 assertApplicationCall，无映射即拒绝；人的直接调用用原 assertApplicationPolicy 和 ControlChannel 人类租约。原生授权和 native description 不产生 KeeCo 授权。
+- 取消只请求停止；超时、提交异常、unknown/interrupted 或不匹配回执保留清理债务，拒绝后续业务派发。只有匹配的关闭确认可清理对应记录；本轮未验证真实停止。
+
+- 人的可信入口为 `device.execution.describe/open/observe/act/close`。输入只接受应用包名、资源引用、观察预算、动作和非实体请求标记；不接受 owner/run/lease/fence/grant 声明。`human-*` envelope 明确 `actor: human` 且无 runId，实体 ID 由可信宿主分配。
+- 移动端复用原 `SqliteApplicationPermissionDeclarations`、商店目录/安装/准备记录和现有 CapabilityPermissions。只装载设备应用的随包描述；有效安装按固定版本读取，不以商店发布状态作运行依赖。安全撤销仍阻断。声明仍校验原 native-call writer fence、真实 Run 和安装 scope；当前尚不向 Harness 注册设备操作执行工具，原生调用工具闭环属于后续阶段。
+- 主显示器在派发 open 之前通过原资源状态与同驱动互斥检查；60 s 人类租约到期拒绝新输入。直接操作使用最新 10 s 内的观察并复核观察引用/变换；真实前台包、OS 用户、显示器变更等检查仍须由后续原生实现验收。
+- 元数据进入原附件所有权检查后才可返回。人类执行意图、operation/invocation、回执或 unknown 记入原资源事件；不记录原始文本或按键。重复 requestKey 不重发动作，当前返回 already_submitted；完整产品回执呈现待后续 UI。
+- 暂停释放人类租约和原生句柄；恢复只在同一所有者、有效安装、服务代次及确认清理后重建适配器，必须重新打开/观察，不重放输入。未知清理或服务代次变化保持不可用。第二步已实现只读 Binder 死亡后的拒绝和显式重新连接；真正有限后台与动作级停止/恢复仍在第 4 步。
+- 移动 SQL 驱动缺少真实异步源读取上下文/事务消费保护时，该类能力明确拒绝，不用全局变量模拟 AsyncLocalStorage。纯设备声明和只读准备探测不需要此上下文；桌面原 Node 适配器继续提供原保护。
+
+### 第二步只读扩展
+
+- 可选 `control(status | request-permission | disconnect | suspend)`：只返回有界缓存状态；Binder 检查在专用工作线程。`suspend` 仅供宿主生命周期，保留未完成的显式授权请求；公开 disconnect 撤销该请求。OS 授权回调、恢复和实际绑定检查同一请求，不能由旧回调重新开始。
+- 公开人的入口增加 `device.execution.status`、`device.execution.permission.request`、`device.execution.query`、`device.execution.disconnect`；query 只接受 `{kind:'system-info'}` 或 `{kind:'package-info',packages:[...]}`，没有 user/owner/grant/shell 字段。
+- 原生 submit 请求为 `{operation:'query',incarnation,timeoutMs,query}`；timeoutMs 最多 5000，最多 16 个去重包名，请求最大 8 KiB、结果最大 32 KiB。字段和返回包顺序按共享 schema 检查；结果经过原应用权威复核后才发布。handle/nonce/request code 均为协议标识，不是业务实体 ID。
+- 描述的 `readQueries` 独立于屏幕能力 `capabilities.available`。当前屏幕 available=false、actions=[]；OS 未授权、非前台、失联、不支持时 readQueries=false。原生 SDK 固定 13.1.5，准入 Android SDK >=30 / Shizuku API >=13 / UID 2000 / user 0；不加载 root/Sui 路径。
+- `computer.query` 复用原应用权限域与 owner/安装/声明权威，新随包修订 `.2` 不修改 `.1`，已有固定旧安装不能直接调用新增权限。直接人的查询不制造 Run；未来智能体接入仍须原 native-call 声明与授权，本轮没有注册 Agent 查询工具。
+- Binder death、撤权、暂停和期限到达使旧结果失效；SDK 的授权缓存不作为派发/返回依据，使用官方服务 AIDL 重新检查。取消只抑制本轮结果，无法证明 Binder 已物理停止。
+- 解绑异常或队列拒绝保留原服务 release ledger，status 显示 cleanupPending；不能新绑定，close 重试原句柄。宿主只有在 ledger 清空且工作线程终止后才通过释放门禁。disconnect 的 `stopConfirmed` 始终 false，不能当作后台停止确认。
+- 实际设备、ROM 包可见性、OS 对话框、后台与性能验收见 [过程记录](../../docs/reviews/2026-11-02-shizuku-integration-assessment.md)，构建和协议测试不代表这些项目通过。

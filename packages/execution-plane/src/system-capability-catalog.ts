@@ -34,9 +34,12 @@ export interface SystemCapability extends Omit<AssetLocalization, 'description'>
   registered: boolean;
   unavailableReason?: string;
 }
-export type SystemCapabilitySource = () => readonly SystemCapability[];
+/** An optional ID requests only that current capability; sources may return a
+ * superset for compatibility. Consumers still select the exact ID. */
+export type SystemCapabilitySource = (id?: string) => readonly SystemCapability[];
 
 function domainOf(id: string, provider?: string): string {
+  if (/^agenda\.events\./.test(id)) return '日程';
   if (provider === '会话管理') return '会话管理';
   if (/^(agent_creator|agent_optimize|agent-authoring|agent\.catalog)/.test(id)) return '智能体';
   if (/^(skill|skills-admin)/.test(id)) return '技能';
@@ -81,18 +84,18 @@ export class SystemCapabilityCatalog {
       id: tool.name,
       registered: true,
       ...capabilityPresentation(tool.name, tool.display),
-      ...capabilityLocalization(
-        tool.name,
-        tool.display,
-        localizedAssetField(capabilityPresentation(tool.name, tool.display), 'description')
-      ),
+      ...capabilityLocalization(tool.name, tool.display),
       ...(provider ? { provider: { ...provider } } : {}),
       domain: domainOf(tool.name, localizedAssetField(tool.display, 'provider')),
       capability: tool.executionPin?.capability ?? tool.name,
       ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}),
       ...(tool.catalogScope ? { tenantId: tool.catalogScope.tenantId } : {}),
       sideEffect: tool.sideEffect ?? 'external-unknown',
-      risk: operationRisk({ id: tool.name, ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}), sideEffect: tool.sideEffect ?? 'external-unknown' }),
+      risk: operationRisk({
+        id: tool.name,
+        ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}),
+        sideEffect: tool.sideEffect ?? 'external-unknown'
+      }),
       schema: structuredClone(tool.parameters),
       ...(mcpVariants(tool)
         ? {
@@ -150,23 +153,46 @@ export class SystemCapabilityCatalog {
       this.registrations.delete(token);
     };
   }
-  list = (): readonly SystemCapability[] => {
+  private readonly installed = new Map<string, Set<() => CatalogToolDefinition | undefined>>();
+  /** Installation-owned tools live in a separate generation from the process runtime. */
+  registerInstallation(name: string, read: () => CatalogToolDefinition | undefined) {
+    const sources = this.installed.get(name) ?? new Set();
+    sources.add(read);
+    this.installed.set(name, sources);
+    return () => {
+      sources.delete(read);
+      if (!sources.size) this.installed.delete(name);
+    };
+  }
+  list = (id?: string): readonly SystemCapability[] => {
     const rows = new Map<string, SystemCapability>();
     const live = this.runtimeTools?.();
     // When a runtime exists it alone determines callable availability. Static
     // declarations retain disabled rows; scoped/private tools are not promoted.
-    const declared = [...this.registrations.values()].flat().map((entry) =>
-      live && entry.registered
-        ? {
-            ...entry,
-            registered: false,
-            unavailableReason: '提供这项能力的插件尚未加载或已停止。'
-          }
-        : entry
-    );
+    const declared = [...this.registrations.values()]
+      .flat()
+      .filter((entry) => id === undefined || entry.id === id)
+      .map((entry) =>
+        live && entry.registered
+          ? {
+              ...entry,
+              registered: false,
+              unavailableReason: '提供这项能力的插件尚未加载或已停止。'
+            }
+          : entry
+      );
     const entries = [
       ...declared,
-      ...(live?.filter((tool) => tool.executionPin).map((tool) => this.project(tool)) ?? [])
+      ...[...(id === undefined ? this.installed.values() : [this.installed.get(id) ?? []])].flatMap(
+        (sources) =>
+          [...sources].flatMap((read) => {
+            const tool = read();
+            return tool?.catalogScope ? [this.project(tool)] : [];
+          })
+      ),
+      ...(live
+        ?.filter((tool) => tool.executionPin && (id === undefined || tool.name === id))
+        .map((tool) => this.project(tool)) ?? [])
     ];
     for (const entry of entries) {
       // Ambiguous registrations are not an authority to call or grant anything.

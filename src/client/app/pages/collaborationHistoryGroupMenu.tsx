@@ -39,8 +39,11 @@ export function CollaborationHistoryGroupMenu({
         selectedKeys: [value],
         items: GROUP_OPTIONS.map((option) => ({
           key: option.key,
-          icon: value === option.key ? <Check size={14} aria-hidden /> : undefined,
-          label: option.label
+          label: option.label,
+          extra:
+            value === option.key ? (
+              <Check size={14} aria-hidden className="keeco-menu-check" />
+            ) : undefined
         })),
         onClick: ({ key }) => {
           if (key === 'time' || key === 'participation') onChange(key);

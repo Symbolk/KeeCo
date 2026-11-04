@@ -1,3 +1,4 @@
+import type { DocumentContentStore, DocumentContentReference } from './content-store.js';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { createPgDocumentHandoff } from './handoff-pg.js';
 import { createHash } from 'node:crypto';
@@ -35,6 +36,7 @@ import { identityAliases, existingIdentity } from './identity-aliases.js';
 interface RevisionRow extends QueryResultRow {
   version: string;
   content: Buffer;
+  content_ref: DocumentContentReference | null;
   content_digest: string;
   format: string;
   source_name: string;
@@ -45,6 +47,7 @@ interface ProposalRow extends QueryResultRow {
   base_version: string;
   proposal_digest: string;
   content: Buffer;
+  content_ref: DocumentContentReference | null;
   metadata: unknown;
   status: ProposalStatus;
 }
@@ -110,14 +113,31 @@ interface Querier {
   query: Pool['query'];
 }
 
+function requireContent(store: DocumentContentStore | undefined): DocumentContentStore {
+  if (!store)
+    throw new DocumentError('document_invalid', 'document: file storage is not configured');
+  return store;
+}
+async function contentBytes(
+  store: DocumentContentStore | undefined,
+  actor: DocumentActor,
+  id: string,
+  row: { content: Buffer; content_ref: DocumentContentReference | null }
+): Promise<Buffer> {
+  return row.content_ref
+    ? Buffer.from(await requireContent(store).get(actor, id, row.content_ref))
+    : row.content;
+}
+
 async function readRevision(
   q: Querier,
   actor: DocumentActor,
   documentId: string,
-  version: number
+  version: number,
+  contentStore?: DocumentContentStore
 ): Promise<DocumentRevision> {
   const result = await q.query<RevisionRow>(
-    `SELECT version, content, content_digest, format, source_name
+    `SELECT version, content, content_ref, content_digest, format, source_name
        FROM document_revisions
       WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3
         AND ($4::bigint = 0 OR version = $4)
@@ -126,7 +146,10 @@ async function readRevision(
   );
   const row = result.rows[0];
   if (!row) throw new DocumentError('document_not_found', 'document: not found');
-  const document = toRevision(documentId, row);
+  const document = toRevision(documentId, {
+    ...row,
+    content: await contentBytes(contentStore, actor, documentId, row)
+  });
   if (!validDocumentRevision(document))
     throw new DocumentError('document_invalid', 'document: invalid request');
   return document;
@@ -136,33 +159,39 @@ async function readProposalRow(
   q: Querier,
   actor: DocumentActor,
   documentId: string,
-  proposalId: string
+  proposalId: string,
+  contentStore?: DocumentContentStore
 ): Promise<DocumentProposal> {
   const result = await q.query<ProposalRow>(
-    `SELECT proposal_id, base_version, proposal_digest, content, metadata, status
+    `SELECT proposal_id, base_version, proposal_digest, content, content_ref, metadata, status
        FROM document_proposals
       WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3 AND proposal_id = $4`,
     [actor.tenantId, actor.userId, documentId, proposalId]
   );
   const row = result.rows[0];
   if (!row) throw new DocumentError('document_not_found', 'document: not found');
-  return toProposal(row);
+  return toProposal({ ...row, content: await contentBytes(contentStore, actor, documentId, row) });
 }
 
 async function listProposalRows(
   q: Querier,
   actor: DocumentActor,
-  documentId: string
+  documentId: string,
+  contentStore?: DocumentContentStore
 ): Promise<DocumentProposal[]> {
   const result = await q.query<ProposalRow>(
-    `SELECT proposal_id, base_version, proposal_digest, content, metadata, status
+    `SELECT proposal_id, base_version, proposal_digest, content, content_ref, metadata, status
        FROM document_proposals
       WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3
       ORDER BY (status = 'pending') DESC, base_version DESC, proposal_id
       LIMIT 50`,
     [actor.tenantId, actor.userId, documentId]
   );
-  return result.rows.map(toProposal);
+  return Promise.all(
+    result.rows.map(async (row) =>
+      toProposal({ ...row, content: await contentBytes(contentStore, actor, documentId, row) })
+    )
+  );
 }
 
 class PgDocumentTransaction implements DocumentTransaction {
@@ -170,7 +199,8 @@ class PgDocumentTransaction implements DocumentTransaction {
     protected readonly q: Querier,
     protected readonly actor: DocumentActor,
     protected readonly documentId: string,
-    protected currentRevision: DocumentRevision
+    protected currentRevision: DocumentRevision,
+    protected readonly contentStore?: DocumentContentStore
   ) {}
 
   current(): DocumentRevision {
@@ -178,7 +208,7 @@ class PgDocumentTransaction implements DocumentTransaction {
   }
 
   revision(version: number): Promise<DocumentRevision> {
-    return readRevision(this.q, this.actor, this.documentId, version);
+    return readRevision(this.q, this.actor, this.documentId, version, this.contentStore);
   }
 
   async commit(document: DocumentRevision): Promise<void> {
@@ -197,14 +227,16 @@ class PgDocumentTransaction implements DocumentTransaction {
       throw new DocumentError('document_version_conflict', 'document: version conflict');
     await this.q.query(
       `INSERT INTO document_revisions
-         (tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name)
+         (tenant_id, owner_user_id, document_id, version, content_ref, content_digest, format, source_name)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [
         this.actor.tenantId,
         this.actor.userId,
         next.id,
         next.version,
-        next.content,
+        JSON.stringify(
+          await requireContent(this.contentStore).put(this.actor, this.documentId, next.content)
+        ),
         next.digest,
         next.format,
         next.sourceName
@@ -214,11 +246,11 @@ class PgDocumentTransaction implements DocumentTransaction {
   }
 
   proposal(id: string): Promise<DocumentProposal> {
-    return readProposalRow(this.q, this.actor, this.documentId, id);
+    return readProposalRow(this.q, this.actor, this.documentId, id, this.contentStore);
   }
 
   proposals(): Promise<DocumentProposal[]> {
-    return listProposalRows(this.q, this.actor, this.documentId);
+    return listProposalRows(this.q, this.actor, this.documentId, this.contentStore);
   }
 
   async saveProposal(proposal: DocumentProposal): Promise<void> {
@@ -226,7 +258,7 @@ class PgDocumentTransaction implements DocumentTransaction {
       await this.q.query(
         `INSERT INTO document_proposals
            (tenant_id, owner_user_id, document_id, proposal_id, base_version,
-            proposal_digest, content, metadata, status)
+            proposal_digest, content_ref, metadata, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           this.actor.tenantId,
@@ -235,7 +267,13 @@ class PgDocumentTransaction implements DocumentTransaction {
           proposal.id,
           proposal.baseVersion,
           proposal.digest,
-          proposal.content,
+          JSON.stringify(
+            await requireContent(this.contentStore).put(
+              this.actor,
+              this.documentId,
+              proposal.content
+            )
+          ),
           JSON.stringify(proposal.metadata),
           proposal.status
         ]
@@ -294,26 +332,75 @@ const ZERO_REVISION = (documentId: string): DocumentRevision => ({
 });
 
 export class PgDocumentStore implements DocumentStore {
-  constructor(private readonly pool: Pool) {}
-  private authorityAccess: ((actor: DocumentActor, id: string, write: boolean) => Promise<void>) | undefined;
+  constructor(
+    private readonly pool: Pool,
+    private readonly contentStore?: DocumentContentStore
+  ) {}
+  private authorityAccess:
+    ((actor: DocumentActor, id: string, write: boolean) => Promise<void>) | undefined;
   readonly authorityHandoff = createPgDocumentHandoff({
     executor: () => pgExecutor(this.pool),
-    coordinate: (actor, id, work) => this.withinTransaction(async client => {
-      await client.query('SELECT pg_advisory_xact_lock($1)',[lockKey(actor,id)]);
-      return work();
-    }),
-    bindAccess: check => {
+    contentStore: () => requireContent(this.contentStore),
+    coordinate: (actor, id, work) =>
+      this.withinTransaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock($1)', [lockKey(actor, id)]);
+        return work();
+      }),
+    bindAccess: (check) => {
       if (this.authorityAccess) throw new Error('document_authority_already_bound');
       this.authorityAccess = check;
     },
-    checkAccess: (actor,id,write) => this.authorityAccess?.(actor,id,write) ?? Promise.resolve()
+    checkAccess: (actor, id, write) => this.authorityAccess?.(actor, id, write) ?? Promise.resolve()
   });
+
+  /** Copy, verify, then atomically replace legacy bytea with references. Safe to resume. */
+  async migrateInlineContent(actor: DocumentActor, documentId: string): Promise<void> {
+    if (!validActor(actor) || !validId(documentId))
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    await this.withinTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [lockKey(actor, documentId)]);
+      await this.authorityAccess?.(actor, documentId, true);
+      await this.externalizeLegacy(client, actor, documentId);
+    });
+  }
+  private async externalizeLegacy(
+    client: Querier,
+    actor: DocumentActor,
+    id: string
+  ): Promise<void> {
+    for (const [table, identity] of [
+      ['document_revisions', 'version'],
+      ['document_proposals', 'proposal_id']
+    ] as const) {
+      const parameters = [actor.tenantId, actor.userId, id];
+      const rows = await client.query(
+        `SELECT ${identity} FROM ${table} WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND content IS NOT NULL`,
+        parameters
+      );
+      for (const row of rows.rows) {
+        const selected = await client.query(
+          `SELECT content FROM ${table} WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND ${identity}=$4 AND content IS NOT NULL`,
+          [...parameters, row[identity]]
+        );
+        if (!selected.rows[0]) continue;
+        const ref = await requireContent(this.contentStore).put(
+          actor,
+          id,
+          selected.rows[0].content as Buffer
+        );
+        await client.query(
+          `UPDATE ${table} SET content=NULL,content_ref=$5 WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND ${identity}=$4 AND content IS NOT NULL`,
+          [...parameters, row[identity], JSON.stringify(ref)]
+        );
+      }
+    }
+  }
 
   /** Legacy CheckReady: read-only schema probe; missing migrations must fail. */
   async checkReady(): Promise<void> {
     await pgExecutor(this.pool).query(`SELECT
-      EXISTS(SELECT tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name FROM document_revisions WHERE false),
-      EXISTS(SELECT tenant_id, owner_user_id, document_id, proposal_id, base_version, proposal_digest, content, metadata, status FROM document_proposals WHERE false),
+      EXISTS(SELECT tenant_id, owner_user_id, document_id, version, content, content_ref, content_digest, format, source_name FROM document_revisions WHERE false),
+      EXISTS(SELECT tenant_id, owner_user_id, document_id, proposal_id, base_version, proposal_digest, content, content_ref, metadata, status FROM document_proposals WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, request_key, request_digest, response FROM document_receipts WHERE false)`);
     await pgExecutor(this.pool).query(
       'SELECT tenant_id, owner_user_id, alias_digest, document_id FROM document_identity_bindings WHERE false'
@@ -357,7 +444,7 @@ export class PgDocumentStore implements DocumentStore {
   }
 
   private async withinTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return pgTransaction(this.pool,fn);
+    return pgTransaction(this.pool, fn);
   }
 
   async transact(
@@ -365,7 +452,8 @@ export class PgDocumentStore implements DocumentStore {
     documentId: string,
     key: string,
     digest: string,
-    fn: (tx: DocumentTransaction) => Promise<unknown>
+    fn: (tx: DocumentTransaction) => Promise<unknown>,
+    signal?: AbortSignal
   ): Promise<unknown> {
     if (!validActor(actor) || documentId === '')
       throw new DocumentError('document_invalid', 'document: invalid request');
@@ -373,19 +461,26 @@ export class PgDocumentStore implements DocumentStore {
       await this.authorityAccess?.(actor, documentId, false);
       // Legacy observe: read-only calls must not take the advisory lock or
       // hold a transaction while the kernel renders.
-      const current = await readRevision(pgExecutor(this.pool), actor, documentId, 0).catch(
-        (error: unknown) => {
-          if (error instanceof DocumentError && error.code === 'document_not_found') return null;
-          throw error;
-        }
-      );
+      const current = await readRevision(
+        pgExecutor(this.pool),
+        actor,
+        documentId,
+        0,
+        this.contentStore
+      ).catch((error: unknown) => {
+        if (error instanceof DocumentError && error.code === 'document_not_found') return null;
+        throw error;
+      });
       const tx = new PgObserveTransaction(
         this.pool,
         actor,
         documentId,
-        current ?? ZERO_REVISION(documentId)
+        current ?? ZERO_REVISION(documentId),
+        this.contentStore
       );
+      signal?.throwIfAborted();
       const reply = await fn(tx);
+      signal?.throwIfAborted();
       assertJsonSerializable(reply);
       return reply;
     }
@@ -406,24 +501,31 @@ export class PgDocumentStore implements DocumentStore {
           );
         return priorRow.response as unknown;
       }
-      const current = await readRevision(client, actor, documentId, 0).catch((error: unknown) => {
-        if (error instanceof DocumentError && error.code === 'document_not_found') return null;
-        throw error;
-      });
+      const current = await readRevision(client, actor, documentId, 0, this.contentStore).catch(
+        (error: unknown) => {
+          if (error instanceof DocumentError && error.code === 'document_not_found') return null;
+          throw error;
+        }
+      );
       const tx = new PgDocumentTransaction(
         client,
         actor,
         documentId,
-        current ?? ZERO_REVISION(documentId)
+        current ?? ZERO_REVISION(documentId),
+        this.contentStore
       );
+      signal?.throwIfAborted();
       const reply = await fn(tx);
+      signal?.throwIfAborted();
       assertJsonSerializable(reply);
+      await this.externalizeLegacy(client, actor, documentId);
       await client.query(
         `INSERT INTO document_receipts
            (tenant_id, owner_user_id, document_id, request_key, request_digest, response)
          VALUES ($1,$2,$3,$4,$5,$6)`,
         [actor.tenantId, actor.userId, documentId, key, digest, JSON.stringify(reply)]
       );
+      signal?.throwIfAborted();
       return reply;
     });
   }
@@ -436,7 +538,7 @@ export class PgDocumentStore implements DocumentStore {
     if (!validActor(actor) || !validId(documentId) || version < 0)
       throw new DocumentError('document_invalid', 'document: invalid request');
     await this.authorityAccess?.(actor, documentId, false);
-    return readRevision(pgExecutor(this.pool), actor, documentId, version);
+    return readRevision(pgExecutor(this.pool), actor, documentId, version, this.contentStore);
   }
 
   async readProposal(
@@ -447,14 +549,14 @@ export class PgDocumentStore implements DocumentStore {
     if (!validActor(actor) || !validId(documentId) || !validId(proposalId))
       throw new DocumentError('document_invalid', 'document: invalid request');
     await this.authorityAccess?.(actor, documentId, false);
-    return readProposalRow(pgExecutor(this.pool), actor, documentId, proposalId);
+    return readProposalRow(pgExecutor(this.pool), actor, documentId, proposalId, this.contentStore);
   }
 
   async listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
     if (!validActor(actor) || !validId(documentId))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
     await this.authorityAccess?.(actor, documentId, false);
-    return listProposalRows(pgExecutor(this.pool), actor, documentId);
+    return listProposalRows(pgExecutor(this.pool), actor, documentId, this.contentStore);
   }
 
   async readReceipt(
@@ -522,7 +624,8 @@ export class PgDocumentStore implements DocumentStore {
       )
     )
       throw new DocumentError('document_invalid', 'document: invalid request');
-    for (const id of new Set(references.map(r => r.documentId))) await this.authorityAccess?.(actor,id,false);
+    for (const id of new Set(references.map((r) => r.documentId)))
+      await this.authorityAccess?.(actor, id, false);
     const metadata: DocumentRevisionMetadata[] = [];
     for (let offset = 0; offset < references.length; offset += 256) {
       const batch = references.slice(offset, offset + 256);
@@ -572,7 +675,7 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentRevisionMetadata[]> {
     if (!validActor(actor) || documentIds.some((id) => !validId(id)))
       throw new DocumentError('document_invalid', 'document: invalid request');
-    for (const id of new Set(documentIds)) await this.authorityAccess?.(actor,id,false);
+    for (const id of new Set(documentIds)) await this.authorityAccess?.(actor, id, false);
     const metadata: DocumentRevisionMetadata[] = [];
     for (let offset = 0; offset < documentIds.length; offset += 256) {
       const batch = documentIds.slice(offset, offset + 256);
@@ -641,15 +744,18 @@ export class PgDocumentStore implements DocumentStore {
           );
         return { receipt: toReceipt(request.receipt.key, priorRow), replayed: true };
       }
-      const current = await readRevision(client, actor, documentId, 0).catch((error: unknown) => {
-        if (error instanceof DocumentError && error.code === 'document_not_found') return null;
-        throw error;
-      });
+      const current = await readRevision(client, actor, documentId, 0, this.contentStore).catch(
+        (error: unknown) => {
+          if (error instanceof DocumentError && error.code === 'document_not_found') return null;
+          throw error;
+        }
+      );
       const tx = new PgDocumentTransaction(
         client,
         actor,
         documentId,
-        current ?? ZERO_REVISION(documentId)
+        current ?? ZERO_REVISION(documentId),
+        this.contentStore
       );
       if (tx.current().version !== request.expectedVersion)
         throw new DocumentError('document_version_conflict', 'document: version conflict');
@@ -668,42 +774,33 @@ export class PgDocumentStore implements DocumentStore {
                 (request.revision === null || proposal.baseVersion !== request.revision.version))
             )
               throw new DocumentError('document_version_conflict', 'document: version conflict');
-            await client.query(
-              `INSERT INTO document_proposals
-                 (tenant_id, owner_user_id, document_id, proposal_id, base_version,
-                  proposal_digest, content, metadata, status)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-              [
-                actor.tenantId,
-                actor.userId,
-                documentId,
-                proposal.id,
-                proposal.baseVersion,
-                proposal.digest,
-                proposal.content,
-                JSON.stringify(proposal.metadata),
-                proposal.status
-              ]
-            );
+            await tx.saveProposal(proposal);
           } else {
-            const result = await client.query(
-              `UPDATE document_proposals SET status = $9
-                WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3
-                  AND proposal_id = $4 AND base_version = $5 AND proposal_digest = $6
-                  AND content = $7 AND metadata = $8 AND status = 'pending'`,
+            const existing = await tx.proposal(proposal.id);
+            if (
+              existing.status !== 'pending' ||
+              existing.baseVersion !== proposal.baseVersion ||
+              existing.digest !== proposal.digest ||
+              !Buffer.from(existing.content).equals(proposal.content)
+            )
+              throw new DocumentError('document_version_conflict', 'document: version conflict');
+            // PostgreSQL JSONB equality is independent of object-key order.
+            const updated = await client.query(
+              `UPDATE document_proposals SET status=$5
+               WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND proposal_id=$4
+                 AND status='pending' AND metadata=$6::jsonb AND base_version=$7 AND proposal_digest=$8`,
               [
                 actor.tenantId,
                 actor.userId,
                 documentId,
                 proposal.id,
-                proposal.baseVersion,
-                proposal.digest,
-                proposal.content,
+                proposal.status,
                 JSON.stringify(proposal.metadata),
-                proposal.status
+                proposal.baseVersion,
+                proposal.digest
               ]
             );
-            if (result.rowCount !== 1)
+            if (updated.rowCount !== 1)
               throw new DocumentError('document_version_conflict', 'document: version conflict');
           }
         } catch (error) {
@@ -728,6 +825,7 @@ export class PgDocumentStore implements DocumentStore {
       } catch (error) {
         databaseMutationError(error);
       }
+      await this.externalizeLegacy(client, actor, documentId);
       return { receipt: request.receipt, replayed: false };
     });
   }

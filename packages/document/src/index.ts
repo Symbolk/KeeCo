@@ -1,3 +1,4 @@
+import './node-resources.js';
 export * from './types.js';
 export * from './store.js';
 export * from './host-token.js';
@@ -20,3 +21,15 @@ export {
   MAX_DOCUMENT_HANDOFF_BYTES,
   type DocumentHandoffSnapshot
 } from './handoff.js';
+
+export {
+  DocumentContentStore,
+  createDocumentContentStore,
+  type DocumentContentReference
+} from './content-store.js';
+
+export {
+  documentByteBudget,
+  assertDocumentResources,
+  DocumentResourceError
+} from './resource-budget.js';

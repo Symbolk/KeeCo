@@ -1,3 +1,4 @@
+/* global document, innerHeight, innerWidth, localStorage, window */
 // Presentation-only browser checks. All /api requests are intercepted; no business database is accessed.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';

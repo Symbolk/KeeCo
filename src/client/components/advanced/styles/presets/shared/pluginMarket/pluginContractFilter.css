@@ -1,9 +1,0 @@
-/* Component-owned appearance for the shared/pluginMarket/pluginContractFilter.css host. Page CSS contains layout only. */
-
-.plugin-contract-filter button {
-  flex: 0 0 auto;
-  min-height: 28px;
-}
-.plugin-contract-filter button .plugin-contract-tag > span:last-child {
-  max-width: 150px;
-}

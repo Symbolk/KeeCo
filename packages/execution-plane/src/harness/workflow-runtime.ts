@@ -365,6 +365,7 @@ function releaseSpecView(spec: WorkflowSpec): InstalledReleaseView['spec'] {
     pluginBindings: spec.pluginBindings.map((binding) => ({
       id: binding.id,
       pluginDependencyId: binding.pluginDependencyId,
+      ...(binding.packageSource ? { packageSource: { ...binding.packageSource } } : {}),
       operations: [...binding.operations]
     })),
     dependencyRequirements: spec.dependencyRequirements.map((dep) => ({
@@ -392,6 +393,7 @@ async function workflowPluginPins(
         `Binding ${binding.id} lacks a sealed provider resolution`
       );
     return {
+      bindingId: pin.bindingId,
       dependencyId: pin.dependencyId,
       pluginKey: pin.pluginKey,
       resolutionDigest: pin.resolutionDigest,
@@ -433,10 +435,17 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     }
   ) {}
 
-  async resolveInstalledRelease(input: {
-    tenantId: string;
-    agentId: string;
-  }): Promise<InstalledReleaseView> {
+  async resolveInstalledRelease(
+    input: Parameters<AgentPinAuthority['resolveInstalledRelease']>[0]
+  ): Promise<InstalledReleaseView> {
+    if (input.pinned?.storeInstallation) {
+      if (!this.deps.installedAgents)
+        throw new WorkflowAuthorityError(
+          'agent_installation_not_found',
+          'Installed Agent authority unavailable'
+        );
+      return this.deps.installedAgents.resolveInstalledRelease(input);
+    }
     if (
       this.deps.installedAgents &&
       (await this.deps.store.getInstallation(input.tenantId, input.agentId))
@@ -445,12 +454,29 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     const debug = await this.deps.store.getWorkflowDebugRevision(input.tenantId, input.agentId);
     if (debug) return this.resolveDebug(debug);
     const runtime = await this.deps.store.getWorkflowRuntimeRevision(input.tenantId, input.agentId);
+    if (!runtime && input.installationId && this.deps.installedAgents)
+      return this.deps.installedAgents.resolveInstalledRelease(input);
     if (!runtime)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
         'The sealed workflow runtime revision is unavailable'
       );
     return this.productionView(runtime);
+  }
+
+  async withBindingCommitGuard<T>(
+    principal: ExecutionPrincipal,
+    pin: import('@keeco/agent-runtime').BoundAgent,
+    task: () => Promise<T>,
+    options?: { newAdmission: boolean }
+  ): Promise<T> {
+    if (!pin.storeInstallation) return task();
+    if (!this.deps.installedAgents?.withBindingCommitGuard)
+      throw new WorkflowAuthorityError(
+        'agent_installation_not_found',
+        'Installed Agent commit guard unavailable'
+      );
+    return this.deps.installedAgents.withBindingCommitGuard(principal, pin, task, options);
   }
 
   private async resolveDebug(
@@ -1157,6 +1183,9 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         ? await this.options.agentPins.resolveInstalledRelease({
             tenantId: run.tenantId,
             agentId: run.binding.agent.agentId,
+            installationId: run.binding.agent.installationId,
+            principal: run.binding.principal,
+            pinned: run.binding.agent,
             workflowPins: run.binding.tools.flatMap((tool) =>
               tool.workflow ? [tool.workflow] : []
             )
@@ -1217,6 +1246,9 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
       const view = await this.options.agentPins.resolveInstalledRelease({
         tenantId: run.tenantId,
         agentId: run.binding.agent.agentId,
+        installationId: run.binding.agent.installationId,
+        principal: run.binding.principal,
+        pinned: run.binding.agent,
         workflowPins: run.binding.tools.flatMap((tool) => (tool.workflow ? [tool.workflow] : []))
       });
       resolutionDigest = await this.artifacts.agentPluginDigest({
@@ -1325,6 +1357,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         sideEffect: 'external-unknown',
         deadlineAt: null,
         input:
+          tool.plugin?.provider?.protocol === 'mcp' ||
           tool.capability === `plugin.native-${tool.plugin!.installationId}`
             ? { operation: plugin.operation, arguments: args }
             : { ...args, operation: plugin.operation }
@@ -2048,6 +2081,11 @@ export class WorkflowRuntime {
       status: 'failed',
       failureCode: `${code}:${message}`.slice(0, 512)
     });
+  }
+
+  /** Human attention is a current interaction projection, not another execution state. */
+  attention(tenantId: string, userId: string, executionIds: string[]) {
+    return this.graph.interactions.attention(tenantId, userId, executionIds);
   }
 
   /** Observation projection for B09 — real ledger facts only. */

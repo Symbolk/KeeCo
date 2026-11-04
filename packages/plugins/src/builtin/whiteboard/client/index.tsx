@@ -15,6 +15,7 @@ import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 import type { WhiteboardEditorProps } from './Editor';
+import type { WhiteboardLibraryPosition } from './library';
 export type { WhiteboardEditorProps } from './Editor';
 
 declare module '@keeco/cordis' {
@@ -81,10 +82,15 @@ class WhiteboardBoundary extends Component<{ children: ReactNode }, { error?: st
   }
 }
 export function WhiteboardSurface(props: WhiteboardEditorProps) {
+  const libraryPosition = useRef<WhiteboardLibraryPosition>({ pages: 1, scrollTop: 0 });
   return (
     <WhiteboardBoundary key={props.boardId ?? 'library'}>
       <Suspense fallback={<p role="status">正在加载白板…</p>}>
-        <Editor key={props.boardId ?? 'library'} {...props} />
+        <Editor
+          key={props.boardId ?? 'library'}
+          {...props}
+          libraryPosition={props.libraryPosition ?? libraryPosition}
+        />
       </Suspense>
     </WhiteboardBoundary>
   );
@@ -133,8 +139,8 @@ export function WhiteboardDialog({
         presentation="dialog"
         registerGuard={registerGuard}
         onOpen={(id) => setCurrentId(id)}
-        onAsk={(text, files) => {
-          onAsk(text, files);
+        onAsk={(text, files, attachmentIds) => {
+          onAsk(text, files, attachmentIds);
           onClose();
         }}
       />

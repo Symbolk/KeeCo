@@ -1,15 +1,15 @@
 // Real authorized model -> native KeeCo session -> Browser Use -> packaged Skill -> Creator.
 // The target is the production KeeCo application running on an isolated database, not an HTML fixture.
+import { configSchema } from '@keeco/config';
+import type { BusinessWorkflowView } from '@keeco/contracts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer as socketServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createServer } from 'vite';
 import { chromium } from 'playwright';
-import { configSchema } from '@keeco/config';
-import type { BusinessWorkflowView } from '@keeco/contracts';
+import { createServer } from 'vite';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 
@@ -93,14 +93,14 @@ try {
       }
     }
   );
-  const boot = await host.accounts.localDefault({
+  const boot = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'business-agentic-acceptance'
   });
   const headers = {
     host: `127.0.0.1:${port}`,
     origin,
-    cookie: `${cookieName}=${boot.login.token}`
+    cookie: `${cookieName}=${boot.token}`
   };
   async function api(method: 'GET' | 'POST', url: string, payload?: object) {
     const response = await host!.app.inject({
@@ -182,7 +182,7 @@ try {
     })
   ).project;
   const draft = await api('POST', '/api/v1/session-drafts', {});
-  const task = `请将 ${origin}/market/plugins 中查看“办公文档”插件名称和说明的操作做成可复用的 KeeCo 技能，保存为私有草稿，不发布。本次只读浏览，不安装、卸载或配置插件。关联项目是当前应用真实源码目录，可以读取 MarketPage.tsx 和 MarketPage.css 辅助理解。由你使用插件内置 Skill 引导，通过 Browser Use 探索实际页面、结合源码分析、编译并实际验证后保存产物；不要编写替代页面，不要伪造业务结果。任务无需额外参数。缺少支持时如实说明并保留证据。`;
+  const task = `请将 ${origin}/market/plugins 中查看“办公文档”插件名称和说明的操作做成可复用的 KeeCo 技能，保存为私有草稿，不发布。本次只读浏览，不安装、卸载或配置插件。关联项目是当前应用真实源码目录，可以读取 AppStorePage.tsx 和 AppStorePage.css 辅助理解。由你使用插件内置 Skill 引导，通过 Browser Use 探索实际页面、结合源码分析、编译并实际验证后保存产物；不要编写替代页面，不要伪造业务结果。任务无需额外参数。缺少支持时如实说明并保留证据。`;
   const turn = await api('POST', '/api/v1/session-inputs', {
     submissionToken: draft.submissionToken,
     kind: 'advance',
@@ -192,7 +192,7 @@ try {
   report.sessionId = turn.sessionId;
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  await context.addCookies([{ name: cookieName, value: boot.login.token, url: origin }]);
+  await context.addCookies([{ name: cookieName, value: boot.token, url: origin }]);
   const page = await context.newPage();
   const pageErrors: string[] = [];
   report.pageErrors = pageErrors;

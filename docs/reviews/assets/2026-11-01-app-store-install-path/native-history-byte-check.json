@@ -1,0 +1,79 @@
+{
+  "comparison": "pre-UI3B source output versus current retained history",
+  "beforeFileSha": "2993ec1b2656595aa40780ed12457db77744ab6394e903910d8e0f6f8ccee59d",
+  "currentFileSha": "1afa363718a46a92733dae147a4839f98083a6f15a3394abc2adebe1207fe292",
+  "rows": [
+    {
+      "key": "agenda",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "meeting",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "sessions",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "todos",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "documents",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "files",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "data",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "whiteboard",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "projects",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "directory",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "notifications",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    },
+    {
+      "key": "feishu",
+      "revision": "2026.10.31.1",
+      "artifactBytesEqual": true,
+      "fullDescriptionEqual": true
+    }
+  ]
+}

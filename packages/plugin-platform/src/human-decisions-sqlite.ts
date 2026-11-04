@@ -1,3 +1,9 @@
+import {
+  migrateLocalOwnerTables,
+  personalDataOwnerId,
+  type PersonalDataOwner
+} from '@keeco/identity/portable';
+import type { SqliteDriverPort } from '@keeco/storage/driver';
 import type { RunStore, RunRecord, SqliteStoreDatabase } from '@keeco/agent-runtime';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import {
@@ -17,20 +23,39 @@ const defaults: HumanDecisionPreferences = {
   revision: 0
 };
 type Row = Record<string, unknown>;
-export interface HumanDecisionActor {
-  accountId: string;
+export type HumanDecisionActor = PersonalDataOwner & {
   tenantId: string;
   userId: string;
-}
+};
 
 /** Durable human inbox and response outbox. The session journal owns execution/application. */
 export class HumanDecisions {
   readonly provider: HumanDecisionProvider;
+  private readonly db: SqliteStoreDatabase;
   constructor(
-    private readonly db: SqliteStoreDatabase,
+    private readonly rawDb: SqliteStoreDatabase & Partial<Pick<SqliteDriverPort, 'migrate'>>,
     private readonly runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
-    private readonly now = () => new Date()
+    private readonly now = () => new Date(),
+    private readonly ownership: 'local-owner' | 'account' = 'local-owner'
   ) {
+    const column = ownership === 'local-owner' ? 'owner_id' : 'account_id';
+    const translate = (sql: string) => sql.replace(/\bsubject_id\b/g, column);
+    const result = (r: import('@keeco/storage/driver').SqliteDriverResult) => ({
+      ...r,
+      rows: r.rows.map((row) => {
+        if (!(column in row)) return row;
+        const { [column]: id, ...rest } = row;
+        return { ...rest, subject_id: id! };
+      })
+    });
+    this.db = {
+      query: async (sql, params) => result(await rawDb.query(translate(sql), params)),
+      transaction: async (statements) =>
+        (await rawDb.transaction(statements.map((s) => ({ ...s, sql: translate(s.sql) })))).map(
+          result
+        ),
+      coordinate: (key, work) => rawDb.coordinate(key, work)
+    };
     this.provider = {
       id: 'keeco.human-decisions',
       version: '1',
@@ -40,7 +65,7 @@ export class HumanDecisions {
   }
 
   async initialize(): Promise<void> {
-    await this.db.transaction([
+    await this.rawDb.transaction([
       {
         sql: `CREATE TABLE IF NOT EXISTS automatic_decision_history (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, account_id TEXT NOT NULL, point TEXT NOT NULL, choice TEXT, status TEXT NOT NULL, requested_at TEXT NOT NULL)`
       },
@@ -68,15 +93,55 @@ export class HumanDecisions {
         sql: 'CREATE INDEX IF NOT EXISTS human_decision_session ON human_decision_requests(session_id,requested_at)'
       }
     ]);
+    if (!this.rawDb.migrate) throw new Error('decision_owner_migration_unavailable');
+    await migrateLocalOwnerTables(
+      {
+        query: this.rawDb.query.bind(this.rawDb),
+        coordinate: this.rawDb.coordinate.bind(this.rawDb),
+        migrate: this.rawDb.migrate.bind(this.rawDb)
+      },
+      'human_decisions',
+      [
+        {
+          table: 'automatic_decision_history',
+          legacyColumn: 'account_id',
+          ownerColumn: 'owner_id'
+        },
+        {
+          table: 'account_decision_preferences',
+          legacyColumn: 'account_id',
+          ownerColumn: 'owner_id'
+        },
+        { table: 'human_decision_requests', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+      ]
+    );
+    await this.rawDb.migrate('human-decision-owner-answers', 1, [
+      {
+        sql: `UPDATE human_decision_requests SET answered_by=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=answered_by) WHERE answered_by IN (SELECT account_id FROM host_owner_legacy_accounts)`
+      }
+    ]);
   }
 
-  private async accountFor(tenantId: string, userId: string): Promise<string> {
+  private async subjectFor(tenantId: string, userId: string): Promise<string> {
+    if (this.ownership === 'local-owner') {
+      const row = (
+        await this.rawDb.query(
+          `SELECT h.owner_id FROM host_owners h
+        JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+        JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+        WHERE h.tenant_id=? AND h.owner_user_id=?`,
+          [tenantId, userId]
+        )
+      ).rows[0];
+      if (!row) throw new Error('decision_owner_unavailable');
+      return String(row.owner_id);
+    }
     const rows = (
       await this.db.query(
         `SELECT DISTINCT a.id FROM identity_accounts a
       JOIN identity_users u ON u.id=? AND u.tenant_id=? AND u.status='active'
       WHERE a.status='active' AND (a.owner_user_id=u.id OR EXISTS
-        (SELECT 1 FROM identity_account_memberships m WHERE m.account_id=a.id AND m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'))`,
+        (SELECT 1 FROM identity_account_memberships m WHERE m.subject_id=a.id AND m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'))`,
         [userId, tenantId]
       )
     ).rows;
@@ -84,7 +149,7 @@ export class HumanDecisions {
     return String(rows[0]!.id);
   }
 
-  private async activeRun(runId: string, accountId?: string): Promise<RunRecord> {
+  private async activeRun(runId: string, subjectId?: string): Promise<RunRecord> {
     const run = await this.runs.getRun(runId);
     if (
       !run ||
@@ -92,8 +157,8 @@ export class HumanDecisions {
       run.input.principal?.subject.kind !== 'user'
     )
       throw new Error('decision_run_unavailable');
-    const owner = await this.accountFor(run.tenantId, run.input.principal.subject.id);
-    if (accountId && owner !== accountId) throw new Error('decision_not_found');
+    const owner = await this.subjectFor(run.tenantId, run.input.principal.subject.id);
+    if (subjectId && owner !== subjectId) throw new Error('decision_not_found');
     if (run.input.sessionContext && !(await this.runs.revalidateSessionRun?.(runId))?.ok)
       throw new Error('decision_authorization_revoked');
     return run;
@@ -104,7 +169,7 @@ export class HumanDecisions {
     actor: HumanDecisionActor,
     ownerOnly = false
   ): Promise<void> {
-    if ((await this.accountFor(actor.tenantId, actor.userId)) !== actor.accountId)
+    if ((await this.subjectFor(actor.tenantId, actor.userId)) !== personalDataOwnerId(actor))
       throw new Error('decision_not_found');
     const row = (
       await this.db.query(
@@ -123,23 +188,24 @@ export class HumanDecisions {
         sessionId
       ])
     ).rows[0];
-    const session = (
-      await this.db.query(
-        "SELECT tenant_id, owner_id FROM sessions WHERE id=? AND owner_type='human'",
-        [sessionId]
-      )
-    ).rows[0];
+    const session = // Session owner_id is the human user reference, not a decision subject column.
+      (
+        await this.rawDb.query(
+          "SELECT tenant_id, owner_id FROM sessions WHERE id=? AND owner_type='human'",
+          [sessionId]
+        )
+      ).rows[0];
     if (session) {
-      const accountId = await this.accountFor(String(session.tenant_id), String(session.owner_id));
+      const subjectId = await this.subjectFor(String(session.tenant_id), String(session.owner_id));
       const saved = (
         await this.db.query(
-          'SELECT account_id FROM account_decision_preferences WHERE account_id=?',
-          [accountId]
+          'SELECT subject_id FROM account_decision_preferences WHERE subject_id=?',
+          [subjectId]
         )
       ).rows[0];
       // An explicit account setting governs future tasks in existing sessions too.
       // Historical per-session rows remain intact; already sealed runs keep their binding.
-      if (saved || !row) return this.accountPreferences(accountId);
+      if (saved || !row) return this.accountPreferences(subjectId);
     }
     return row
       ? {
@@ -150,10 +216,10 @@ export class HumanDecisions {
       : { ...defaults };
   }
 
-  async accountPreferences(accountId: string): Promise<HumanDecisionPreferences> {
+  async accountPreferences(subjectId: string): Promise<HumanDecisionPreferences> {
     const row = (
-      await this.db.query('SELECT * FROM account_decision_preferences WHERE account_id=?', [
-        accountId
+      await this.db.query('SELECT * FROM account_decision_preferences WHERE subject_id=?', [
+        subjectId
       ])
     ).rows[0];
     return row
@@ -166,31 +232,34 @@ export class HumanDecisions {
   }
 
   async readAccountPreferences(actor: HumanDecisionActor): Promise<HumanDecisionPreferences> {
-    if ((await this.accountFor(actor.tenantId, actor.userId)) !== actor.accountId)
+    if ((await this.subjectFor(actor.tenantId, actor.userId)) !== personalDataOwnerId(actor))
       throw new Error('decision_not_found');
-    return this.accountPreferences(actor.accountId);
+    return this.accountPreferences(personalDataOwnerId(actor));
   }
 
   async setAccountPreferences(
     actor: HumanDecisionActor,
     input: HumanDecisionPreferences
   ): Promise<HumanDecisionPreferences> {
-    return this.db.coordinate(`account-decision-preferences:${actor.accountId}`, async () => {
-      const current = await this.readAccountPreferences(actor);
-      if (current.revision !== input.revision) throw new Error('decision_revision_conflict');
-      if (
-        ![input.completion, input.recovery].every(
-          (mode) => mode === 'automatic' || mode === 'human'
+    return this.db.coordinate(
+      `account-decision-preferences:${personalDataOwnerId(actor)}`,
+      async () => {
+        const current = await this.readAccountPreferences(actor);
+        if (current.revision !== input.revision) throw new Error('decision_revision_conflict');
+        if (
+          ![input.completion, input.recovery].every(
+            (mode) => mode === 'automatic' || mode === 'human'
+          )
         )
-      )
-        throw new Error('decision_invalid_policy');
-      const next = { ...input, revision: current.revision + 1 };
-      await this.db.query(
-        'INSERT INTO account_decision_preferences VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET completion=excluded.completion,recovery=excluded.recovery,revision=excluded.revision',
-        [actor.accountId, next.completion, next.recovery, next.revision]
-      );
-      return next;
-    });
+          throw new Error('decision_invalid_policy');
+        const next = { ...input, revision: current.revision + 1 };
+        await this.db.query(
+          'INSERT INTO account_decision_preferences VALUES (?,?,?,?) ON CONFLICT(subject_id) DO UPDATE SET completion=excluded.completion,recovery=excluded.recovery,revision=excluded.revision',
+          [personalDataOwnerId(actor), next.completion, next.recovery, next.revision]
+        );
+        return next;
+      }
+    );
   }
 
   async setPreferences(
@@ -198,32 +267,35 @@ export class HumanDecisions {
     actor: HumanDecisionActor,
     input: HumanDecisionPreferences
   ): Promise<HumanDecisionPreferences> {
-    return this.db.coordinate(`account-decision-preferences:${actor.accountId}`, async () => {
-      await this.authorizeSession(sessionId, actor, true);
-      if (
-        (
-          await this.db.query(
-            'SELECT account_id FROM account_decision_preferences WHERE account_id=?',
-            [actor.accountId]
+    return this.db.coordinate(
+      `account-decision-preferences:${personalDataOwnerId(actor)}`,
+      async () => {
+        await this.authorizeSession(sessionId, actor, true);
+        if (
+          (
+            await this.db.query(
+              'SELECT subject_id FROM account_decision_preferences WHERE subject_id=?',
+              [personalDataOwnerId(actor)]
+            )
+          ).rows.length
+        ) {
+          throw new Error('decision_account_policy_active');
+        }
+        const current = await this.preferences(sessionId);
+        if (current.revision !== input.revision) throw new Error('decision_revision_conflict');
+        if (
+          ![input.completion, input.recovery].every(
+            (mode) => mode === 'human' || mode === 'automatic'
           )
-        ).rows.length
-      ) {
-        throw new Error('decision_account_policy_active');
-      }
-      const current = await this.preferences(sessionId);
-      if (current.revision !== input.revision) throw new Error('decision_revision_conflict');
-      if (
-        ![input.completion, input.recovery].every(
-          (mode) => mode === 'human' || mode === 'automatic'
         )
-      )
-        throw new Error('decision_invalid_policy');
-      await this.db.query(
-        `INSERT INTO human_decision_preferences VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET completion=excluded.completion,recovery=excluded.recovery,revision=excluded.revision`,
-        [sessionId, input.completion, input.recovery, current.revision + 1]
-      );
-      return { ...input, revision: current.revision + 1 };
-    });
+          throw new Error('decision_invalid_policy');
+        await this.db.query(
+          `INSERT INTO human_decision_preferences VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET completion=excluded.completion,recovery=excluded.recovery,revision=excluded.revision`,
+          [sessionId, input.completion, input.recovery, current.revision + 1]
+        );
+        return { ...input, revision: current.revision + 1 };
+      }
+    );
   }
 
   async setup(agent: Agent, runId: string): Promise<void> {
@@ -275,7 +347,7 @@ export class HumanDecisions {
     const runId = String(mapping.run_id);
     return this.db.coordinate(sqliteRunCoordinateKey(runId), async () => {
       const run = await this.activeRun(runId);
-      const accountId = await this.accountFor(run.tenantId, run.input.principal!.subject.id);
+      const subjectId = await this.subjectFor(run.tenantId, run.input.principal!.subject.id);
       const digest = decisionRequestDigest(input.request, input.binding);
       let row = (
         await this.db.query('SELECT * FROM human_decision_requests WHERE id=?', [input.decisionId])
@@ -285,14 +357,14 @@ export class HumanDecisions {
         input.signal.throwIfAborted();
         await this.db.query(
           `INSERT INTO human_decision_requests
-          (id,run_id,runtime_session_id,session_id,account_id,point,digest,request_json,candidates,input_seq,status,requested_at,expires_at)
+          (id,run_id,runtime_session_id,session_id,subject_id,point,digest,request_json,candidates,input_seq,status,requested_at,expires_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?)`,
           [
             input.decisionId,
             runId,
             input.sessionId,
             run.input.sessionContext?.sessionId ?? null,
-            accountId,
+            subjectId,
             input.request.point,
             digest,
             JSON.stringify(input.request),
@@ -310,7 +382,7 @@ export class HumanDecisions {
       }
       if (
         row.digest !== digest ||
-        row.account_id !== accountId ||
+        row.subject_id !== subjectId ||
         row.runtime_session_id !== input.sessionId
       )
         throw new Error('decision_request_conflict');
@@ -324,7 +396,12 @@ export class HumanDecisions {
         return {
           status: 'resolved',
           choice: String(row.choice),
-          respondent: { accountId: String(row.answered_by), answeredAt: String(row.answered_at) }
+          respondent: {
+            ...(this.ownership === 'local-owner'
+              ? { ownerId: String(row.answered_by) }
+              : { accountId: String(row.answered_by) }),
+            answeredAt: String(row.answered_at)
+          }
         };
       // The core converts an elapsed pending deadline into an expired outcome.
       return { status: 'pending', reason: 'human_review', expiresAt: String(row.expires_at) };
@@ -336,8 +413,8 @@ export class HumanDecisions {
     await this.expire();
     const rows = (
       await this.db.query(
-        'SELECT * FROM human_decision_requests WHERE session_id=? AND account_id=? ORDER BY requested_at DESC LIMIT 50',
-        [sessionId, actor.accountId]
+        'SELECT * FROM human_decision_requests WHERE session_id=? AND subject_id=? ORDER BY requested_at DESC LIMIT 50',
+        [sessionId, personalDataOwnerId(actor)]
       )
     ).rows;
     return rows.map((row) => this.view(row));
@@ -400,8 +477,8 @@ export class HumanDecisions {
     await this.authorizeSession(sessionId, actor);
     const found = (
       await this.db.query(
-        'SELECT run_id FROM human_decision_requests WHERE id=? AND session_id=? AND account_id=?',
-        [id, sessionId, actor.accountId]
+        'SELECT run_id FROM human_decision_requests WHERE id=? AND session_id=? AND subject_id=?',
+        [id, sessionId, personalDataOwnerId(actor)]
       )
     ).rows[0];
     if (!found) throw new Error('decision_not_found');
@@ -415,11 +492,11 @@ export class HumanDecisions {
       )
         throw new Error('decision_request_conflict');
       if (['answered', 'consumed'].includes(String(row.status))) {
-        if (row.choice === input.choice && row.answered_by === actor.accountId)
+        if (row.choice === input.choice && row.answered_by === personalDataOwnerId(actor))
           return { runId, duplicate: true };
         throw new Error('decision_answer_conflict');
       }
-      await this.activeRun(runId, actor.accountId);
+      await this.activeRun(runId, personalDataOwnerId(actor));
       if (row.status !== 'pending' || String(row.expires_at) <= this.now().toISOString())
         throw new Error('decision_expired');
       if (Number(row.input_seq) !== (await this.inputSeq(runId)))
@@ -427,16 +504,16 @@ export class HumanDecisions {
       const updated = await this.db.query(
         `UPDATE human_decision_requests SET status='answered',choice=?,answered_by=?,answered_at=?
         WHERE id=? AND status='pending' AND expires_at>? AND input_seq=(SELECT COALESCE(MAX(input_seq),0) FROM agent_run_inputs WHERE run_id=human_decision_requests.run_id)
-        AND EXISTS (SELECT 1 FROM identity_accounts WHERE id=? AND status='active')
+        AND EXISTS (${this.ownership === 'local-owner' ? `SELECT 1 FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active' JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active' WHERE h.owner_id=?` : `SELECT 1 FROM identity_accounts WHERE id=? AND status='active'`})
         AND EXISTS (SELECT 1 FROM agent_runs r JOIN sessions s ON s.id=r.session_id WHERE r.id=human_decision_requests.run_id
           AND r.status='running' AND s.lifecycle='open' AND s.stop_epoch=r.session_stop_epoch)`,
         [
           input.choice,
-          actor.accountId,
+          personalDataOwnerId(actor),
           this.now().toISOString(),
           id,
           this.now().toISOString(),
-          actor.accountId
+          personalDataOwnerId(actor)
         ]
       );
       if (updated.changes !== 1) throw new Error('decision_revision_conflict');
@@ -451,8 +528,8 @@ export class HumanDecisions {
     await this.authorizeSession(sessionId, actor);
     const rows = (
       await this.db.query(
-        'SELECT * FROM automatic_decision_history WHERE session_id=? AND account_id=? ORDER BY requested_at DESC LIMIT 50',
-        [sessionId, actor.accountId]
+        'SELECT * FROM automatic_decision_history WHERE session_id=? AND subject_id=? ORDER BY requested_at DESC LIMIT 50',
+        [sessionId, personalDataOwnerId(actor)]
       )
     ).rows;
     return rows.map((row) => ({
@@ -477,14 +554,14 @@ export class HumanDecisions {
       ).rows[0];
       const run = mapping ? await this.runs.getRun(String(mapping.run_id)) : null;
       if (run?.input.sessionContext && run.input.principal?.subject.kind === 'user') {
-        const accountId = await this.accountFor(run.tenantId, run.input.principal.subject.id);
+        const subjectId = await this.subjectFor(run.tenantId, run.input.principal.subject.id);
         await this.db.transaction(
           automatic.map((record) => ({
             sql: 'INSERT INTO automatic_decision_history VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET choice=excluded.choice,status=excluded.status',
             params: [
               record.id,
               run.input.sessionContext!.sessionId,
-              accountId,
+              subjectId,
               record.request.point,
               record.applied?.choice ??
                 (record.outcome?.status === 'resolved' ? record.outcome.choice : null),

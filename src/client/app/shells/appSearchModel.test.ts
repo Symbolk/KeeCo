@@ -23,8 +23,8 @@ describe('appSearchModel', () => {
     expect(appCollaborationSearchHref('collaboration-1', new URLSearchParams('id=agent-9'))).toBe(
       '/agent?id=agent-9&cid=collaboration-1'
     );
-    expect(appSkillSearchHref('skill-1')).toBe('/market/skill?id=skill-1');
-    expect(appPluginSearchHref('plugin-1')).toBe('/market/plugin?id=plugin-1');
+    expect(appSkillSearchHref('skill-1')).toBe('/market/skills?search=skill-1');
+    expect(appPluginSearchHref('plugin-1')).toBe('/market?category=plugin&item=plugin-1');
   });
 
   it('filters, limits, and groups results by kind', () => {

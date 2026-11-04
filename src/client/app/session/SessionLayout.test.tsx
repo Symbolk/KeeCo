@@ -11,12 +11,18 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import { ApiError } from '@keeco/shared/api';
 import {
   resetNativeRouteBackBaselineForTest,
   useNativeBackIntentController
 } from '../../shared/hooks/useNativeBackIntent';
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
-const historyData = vi.hoisted(() => ({ title: '测试会话', reads: 0 }));
+const historyData = vi.hoisted(() => ({
+  title: '测试会话',
+  personalCompanion: false,
+  reads: 0,
+  error: null as Error | null
+}));
 vi.mock('./useRemoteSessionGroups', () => ({
   useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
 }));
@@ -31,13 +37,23 @@ vi.mock('@keeco/shared/auth', () => ({
 vi.mock('./sessionApi', () => ({
   listSessions: async () => {
     historyData.reads++;
+    if (historyData.error) throw historyData.error;
     return {
-    sessions: [{ id: 'one', title: historyData.title, updatedAt: '2026-10-04', lifecycle: 'open' }]
+      sessions: [
+        {
+          id: 'one',
+          title: historyData.title,
+          personalCompanion: historyData.personalCompanion,
+          updatedAt: '2026-10-04',
+          lifecycle: 'open'
+        }
+      ]
     };
   }
 }));
 function Content() {
-  const { toggleHistory, openProjectFiles, setProjectFilesOpener } = useOutletContext<SessionLayoutContext>();
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
+    useOutletContext<SessionLayoutContext>();
   const [project, setProject] = useState('');
   useEffect(() => {
     setProjectFilesOpener?.((_id, name) => setProject(name));
@@ -46,7 +62,11 @@ function Content() {
   return (
     <>
       <button onClick={() => openProjectFiles?.('project', '代码项目')}>浏览项目文件</button>
-      {project && <div role="tabpanel" aria-label="项目文件">{project}</div>}
+      {project && (
+        <div role="tabpanel" aria-label="项目文件">
+          {project}
+        </div>
+      )}
       <button onClick={toggleHistory}>打开历史</button>
       <textarea
         aria-label="局部编辑器"
@@ -60,9 +80,9 @@ function Content() {
     </>
   );
 }
-function Fixture() {
+function Fixture({ initialEntry = '/session' }: { initialEntry?: string } = {}) {
   return (
-    <MemoryRouter initialEntries={['/session']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route element={<SessionLayout />}>
           <Route path="/session" element={<Content />} />
@@ -83,11 +103,36 @@ afterEach(() => {
   appearance.style = 'ios';
   appearance.compact = true;
   historyData.title = '测试会话';
+  historyData.personalCompanion = false;
   historyData.reads = 0;
+  historyData.error = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   backHarness.calls = [];
   backHarness.listeners = [];
+});
+
+it('removes protected history on denial and restores it after a successful reload', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByText('测试会话');
+  historyData.error = new ApiError(403, 'forbidden');
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('历史记录读取失败');
+  expect(screen.queryByText('测试会话')).toBeNull();
+  historyData.error = null;
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('测试会话');
+});
+
+it('retains authorized history through a transient network failure', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByText('测试会话');
+  historyData.error = new ApiError(503, 'unavailable');
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('历史记录读取失败');
+  expect(screen.getByText('测试会话')).toBeTruthy();
 });
 
 /** Fake native carrier driving the REAL back-intent receive path. */
@@ -138,7 +183,9 @@ it('reconciles a background generated title without remounting the editor', asyn
   const input = screen.getByRole('textbox', { name: '局部编辑器' }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '未发送草稿' } });
   historyData.title = '季度复盘计划';
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
   expect(screen.getByRole('link', { name: '季度复盘计划' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
@@ -156,12 +203,20 @@ it('uses the mounted session title notification without polling its placeholder'
   vi.useFakeTimers();
   appearance.compact = false;
   historyData.title = '新的会话';
-  render(<MemoryRouter initialEntries={['/session/one']}><Routes>
-    <Route element={<SessionLayout />}><Route path="/session/:id" element={<ActiveContent />} /></Route>
-  </Routes></MemoryRouter>);
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route path="/session/:id" element={<ActiveContent />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
   await act(async () => {});
   const reads = historyData.reads;
-  await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(45_000);
+  });
   expect(historyData.reads).toBe(reads);
   historyData.title = '来自事件的标题';
   fireEvent.click(screen.getByRole('button', { name: '更新导航' }));
@@ -219,9 +274,7 @@ it.each(['ios', 'android'])(
     // The compact panel is the shared drawer overlay; its own collapse button
     // (the same single history content) closes it.
     fireEvent.click(screen.getByRole('button', { name: '收起会话历史' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
   }
 );
 it('closes the desktop sidebar when the viewport becomes compact', async () => {
@@ -233,6 +286,47 @@ it('closes the desktop sidebar when the viewport becomes compact', async () => {
   appearance.compact = true;
   await act(async () => rerender(<Fixture />));
   expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+});
+
+it('moves focus out before hiding the compact navigation and restores its trigger', async () => {
+  const { container } = render(<Fixture />);
+  const trigger = screen.getByRole('button', { name: '打开历史' });
+  // Browsers remove focus when the main region becomes inert; jsdom does not.
+  const main = container.querySelector<HTMLElement>('.sess-main')!;
+  const setMainAttribute = main.setAttribute.bind(main);
+  vi.spyOn(main, 'setAttribute').mockImplementation((name, value) => {
+    if (
+      name === 'inert' &&
+      document.activeElement instanceof HTMLElement &&
+      main.contains(document.activeElement)
+    )
+      document.activeElement.blur();
+    setMainAttribute(name, value);
+  });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const sidebar = container.querySelector<HTMLElement>('.workspace-mobile-sidebar')!;
+  const link = await within(sidebar).findByRole('link', { name: '测试会话' });
+  link.focus();
+  let hidFocusedDescendant = false;
+  const setAttribute = sidebar.setAttribute.bind(sidebar);
+  vi.spyOn(sidebar, 'setAttribute').mockImplementation((name, value) => {
+    if (name === 'aria-hidden' && value === 'true')
+      hidFocusedDescendant = sidebar.contains(document.activeElement);
+    setAttribute(name, value);
+  });
+  fireEvent.keyDown(link, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(hidFocusedDescendant).toBe(false);
+});
+
+it('opens the existing project navigation for the application entry on compact screens', async () => {
+  render(<Fixture initialEntry="/session?navigation=projects" />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  expect(within(history).getByRole('region', { name: '项目' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
 });
 
 it('hardware back closes the compact history drawer through its own owner', async () => {
@@ -252,9 +346,7 @@ it('hardware back closes the compact history drawer through its own owner', asyn
   });
   // The drawer closed through the same setHistoryOpen its close affordance
   // uses, and the typed reply reported the press consumed.
-  await waitFor(() =>
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
-  );
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
   expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
   expect(backHarness.calls[0]?.payload).toEqual({
@@ -466,4 +558,20 @@ describe('hardware route back (real browser history authority)', () => {
     await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(true));
     await waitFor(() => expect(currentPath()).toBe('/session'));
   });
+});
+
+it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {
+  appearance.compact = false;
+  historyData.personalCompanion = true;
+  historyData.title = '考拉';
+  const { container } = render(<Fixture initialEntry="/session/one" />);
+  const entry = await screen.findByRole('link', { name: 'KeeCo' });
+  expect(entry.getAttribute('href')).toBe('/session/one');
+  expect(container.querySelector('a[href="/session/companion"]')).toBeNull();
+  expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/session');
+  historyData.title = '我的长期计划';
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect((await screen.findByRole('link', { name: '我的长期计划' })).getAttribute('href')).toBe(
+    '/session/one'
+  );
 });

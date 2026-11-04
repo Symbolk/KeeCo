@@ -94,7 +94,9 @@ export const queryKeys = {
     ] as const,
     plugins: ['tenant', 'agentLifecycle', 'plugins'] as const,
     selfPlugins: ['self', 'agentLifecycle', 'plugins'] as const,
+    mcpTools: ['self', 'agentLifecycle', 'mcpTools'] as const,
     selfWorkflows: ['self', 'workflows'] as const,
+    workflowInstallations: ['self', 'workflow-installations'] as const,
     workflow: (workflowId: string) =>
       ['tenant', 'agentLifecycle', 'workflows', workflowId] as const,
     workflowDraft: (workflowId: string) =>
@@ -160,36 +162,6 @@ export const queryKeys = {
   tenantSkills: {
     skills: ['tenant', 'skills'] as const,
     skillRevisions: (revisionId: string) => ['tenant', 'skills', 'revisions', revisionId] as const
-  },
-  pluginMarket: {
-    all: (tenantId: string) => ['tenant', tenantId, 'pluginMarket'] as const,
-    packages: (tenantId: string) => ['tenant', tenantId, 'pluginMarket', 'packages'] as const,
-    configuration: (target: unknown) => ['pluginConfiguration', target] as const,
-    catalog: (tenantId: string) => ['tenant', tenantId, 'pluginMarket', 'catalog'] as const,
-    catalogEntry: (tenantId: string, sourceNamespace: string, packageKey: string) =>
-      [
-        'tenant',
-        tenantId,
-        'pluginMarket',
-        'catalog',
-        'entry',
-        sourceNamespace,
-        packageKey
-      ] as const,
-    community: (tenantId: string, query: string) =>
-      ['tenant', tenantId, 'pluginMarket', 'community', query] as const,
-    sources: (tenantId: string) => ['tenant', tenantId, 'pluginMarket', 'sources'] as const,
-    contracts: (tenantId: string) => ['tenant', tenantId, 'pluginMarket', 'contracts'] as const,
-    offers: (tenantId: string, filters: unknown, cursor?: string) =>
-      ['tenant', tenantId, 'pluginMarket', 'offers', filters, cursor ?? 'first'] as const,
-    offer: (tenantId: string, offerId: string, revisionId: string, digest: string) =>
-      ['tenant', tenantId, 'pluginMarket', 'offer', offerId, revisionId, digest] as const,
-    policy: (tenantId: string, subject: unknown, policy?: unknown) =>
-      ['tenant', tenantId, 'pluginMarket', 'policy', subject, policy ?? 'current'] as const,
-    selection: (tenantId: string, subject: unknown, selection?: unknown) =>
-      ['tenant', tenantId, 'pluginMarket', 'selection', subject, selection ?? 'current'] as const,
-    preview: (tenantId: string, subject: unknown, policy: unknown) =>
-      ['tenant', tenantId, 'pluginMarket', 'preview', subject, policy] as const
   },
   selfSkills: {
     skills: ['self', 'skills'] as const,

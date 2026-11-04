@@ -168,7 +168,7 @@ beforeAll(async () => {
       providerId: created.json().data.id,
       modelId: `isolated-${modelIds.length}`,
       upstreamModelId: 'isolated',
-      name: { zh: name },
+      name: name,
       protocol: 'openai.chat',
       pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
     });
@@ -192,6 +192,14 @@ beforeAll(async () => {
     'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
     [memberId, accountId, tenantId]
   );
+  const profile = await web('/api/v1/me');
+  expect(profile.statusCode, profile.body).toBe(200);
+  expect(profile.json().principal.memberships).toContainEqual({
+    tenantId,
+    tenantName: '隔离验收企业',
+    role: 'tenant_admin',
+    state: 'active'
+  });
   // Isolated fixture only. Real management config references existing enterprise models.
   await world.pool.query('UPDATE model_providers SET tenant_id=$1,owner_user_id=NULL WHERE id=$2', [
     tenantId,
@@ -241,11 +249,11 @@ beforeAll(async () => {
       staticRoot: resolve('dist/client')
     }
   );
-  const login = await local.accounts.localDefault({
+  const login = await local.owners.bootstrap({
     ip: null,
     userAgent: 'Isolated enterprise desktop'
   });
-  localCookie = `isolated_enterprise_loop=${login.login.token}`;
+  localCookie = `isolated_enterprise_loop=${login.token}`;
   await connectDesktop();
 }, 60_000);
 afterAll(async () => {
@@ -301,7 +309,7 @@ it('keeps personal models usable and does not treat old client consent as an adm
     providerId: personalProvider.json().data.id,
     modelId: 'personal-model',
     upstreamModelId: 'personal-model',
-    name: { zh: '个人模型' },
+    name: '个人模型',
     protocol: 'openai.chat'
   });
   expect(personal.statusCode, personal.body).toBe(201);

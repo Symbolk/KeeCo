@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAssetDisplay } from '../assetLocalization';
 /**
  * TanStack Query hooks per resource (H2). Each resource exposes a query hook
@@ -9,8 +10,8 @@ import { useAssetDisplay } from '../assetLocalization';
  * (already wired in main.tsx).
  */
 import {
-  useMutation,
   useInfiniteQuery,
+  useMutation,
   useQueries,
   useQuery,
   useQueryClient,
@@ -21,7 +22,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AccountQuota,
-  ActivatePluginRequest,
   AgentAttachmentView,
   AgentCatalogView,
   AgentConversation,
@@ -37,8 +37,8 @@ import type {
   AnswerWorkflowQuestionRequest,
   ApiError,
   APIKeyGovernanceView,
+  AppNotificationReadReceipt,
   AppNotificationsResponse,
-  AppNotificationView,
   AuditEntry,
   AuditQueryParams,
   AuthorizedModel,
@@ -77,7 +77,6 @@ import type {
   DiscoverProviderModelsResponse,
   EnterpriseAuthProvider,
   EnterpriseAuthSettings,
-  ExactOfferRef,
   ExchangeRate,
   ExecutionPluginCatalogView,
   ExternalIdentityListResponse,
@@ -98,8 +97,6 @@ import type {
   HostOAuthProvider,
   HostOAuthSettings,
   ImportProviderBillRequest,
-  InstalledPluginPackage,
-  InstallPluginRequest,
   ListResponse,
   LoginEventDTO,
   LoginEventQuery,
@@ -143,15 +140,6 @@ import type {
   OrgSyncResult,
   OrgSyncStrategy,
   PlatformEnterpriseOAuthSettings,
-  PluginActivationLeaseControl,
-  PluginCatalogFilters,
-  PluginCatalogPage,
-  PluginConfigurationTarget,
-  PluginConfigurationValidation,
-  PluginConfigurationView,
-  PluginConfigurationWrite,
-  PluginLifecycleOperation,
-  PluginOfferDetail,
   ProtocolRouteGraph,
   ProtocolRouteGraphVerifyResult,
   ProtocolSpecView,
@@ -171,7 +159,6 @@ import type {
   ReviseCollaborationPluginsRequest,
   ReviseCollaborationPluginsResult,
   ReviseExecutionPluginsRequest,
-  RevokePluginActivationRequest,
   RevokeTenantSkillRevisionRequest,
   RoleGovernanceView,
   RotateTenantAPIKeyRequest,
@@ -283,8 +270,6 @@ import {
   observabilityApi,
   opsApi,
   platformModelSpecsApi,
-  pluginConfigurationsApi,
-  pluginMarketApi,
   providersApi,
   quotaApi,
   runtimeExecutionsApi,
@@ -343,7 +328,6 @@ export * from './agentLifecycle';
 export * from './automation';
 export * from './conversion';
 export * from './knowledge';
-export * from './pluginCatalogPreview';
 export { queryKeys } from './queryKeys';
 export * from './skillHub';
 
@@ -597,11 +581,13 @@ export function useRuntimeExecutionPages(params?: {
   const items = useMemo(() => {
     const seen = new Set<string>();
     return (
-      query.data?.pages.flatMap((page) => page.items).filter((item) => {
-        if (seen.has(item.id)) return false;
-        seen.add(item.id);
-        return true;
-      }) ?? []
+      query.data?.pages
+        .flatMap((page) => page.items)
+        .filter((item) => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        }) ?? []
     );
   }, [query.data]);
   return { ...query, items };
@@ -1973,217 +1959,6 @@ export function useStandardPackageSkills(options?: QueryOpts<StandardPackageSkil
   });
 }
 
-export function usePluginMarketOffers(
-  filters: PluginCatalogFilters = {},
-  options?: QueryOpts<PluginCatalogPage>
-) {
-  return useQuery<PluginCatalogPage, ApiError>({
-    queryKey: queryKeys.pluginMarket.offers('active', filters, filters.cursor),
-    queryFn: ({ signal }) => pluginMarketApi.listOffers(filters, signal),
-    ...options
-  });
-}
-
-export function usePluginMarketOffer(
-  tenantId: string,
-  reference: ExactOfferRef | undefined,
-  options?: QueryOpts<PluginOfferDetail>
-) {
-  return useQuery<PluginOfferDetail, ApiError>({
-    queryKey: queryKeys.pluginMarket.offer(
-      tenantId,
-      reference?.offerId ?? 'none',
-      reference?.revisionId ?? 'none',
-      reference?.digest ?? 'none'
-    ),
-    queryFn: ({ signal }) => pluginMarketApi.getOffer(reference!, signal),
-    ...options,
-    enabled:
-      (options?.enabled ?? true) &&
-      Boolean(tenantId && reference?.offerId && reference?.revisionId && reference?.digest)
-  });
-}
-
-export function useInstalledPluginPackages(
-  tenantId: string,
-  options?: QueryOpts<InstalledPluginPackage[]>
-) {
-  return useQuery<InstalledPluginPackage[], ApiError>({
-    queryKey: queryKeys.pluginMarket.packages(tenantId),
-    queryFn: async ({ signal }) => unwrap(await pluginMarketApi.listPackages(100, signal)),
-    ...options,
-    enabled: (options?.enabled ?? true) && Boolean(tenantId)
-  });
-}
-
-export function useInstallPluginPackage(
-  tenantId: string,
-  options?: UseMutationOptions<
-    PluginLifecycleOperation,
-    ApiError,
-    { request: InstallPluginRequest; idempotencyKey: string }
-  >
-) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ request, idempotencyKey }) =>
-      pluginMarketApi.installPackage(request, idempotencyKey),
-    ...options,
-    onSuccess: (...args) => {
-      void qc.invalidateQueries({ queryKey: queryKeys.pluginMarket.all(tenantId) });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useActivatePluginPackage(
-  tenantId: string,
-  options?: UseMutationOptions<
-    PluginLifecycleOperation,
-    ApiError,
-    { request: ActivatePluginRequest; idempotencyKey: string }
-  >
-) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ request, idempotencyKey }) =>
-      pluginMarketApi.activatePackage(request, idempotencyKey),
-    ...options,
-    onSuccess: (...args) => {
-      void qc.invalidateQueries({ queryKey: queryKeys.pluginMarket.all(tenantId) });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useRevokePluginActivation(
-  tenantId: string,
-  options?: UseMutationOptions<
-    PluginActivationLeaseControl,
-    ApiError,
-    RevokePluginActivationRequest
-  >
-) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (request) => pluginMarketApi.revokeActivation(request),
-    ...options,
-    onSuccess: (...args) => {
-      void qc.invalidateQueries({ queryKey: queryKeys.pluginMarket.all(tenantId) });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-function pluginConfigurationTargetReady(target: PluginConfigurationTarget) {
-  return Boolean(
-    target.pluginKey &&
-    (target.scope === 'self'
-      ? target.installationHandle || target.packageKey
-      : target.tenantId && target.installationHandle)
-  );
-}
-
-function invalidatePluginConfiguration(
-  queryClient: QueryClient,
-  target: PluginConfigurationTarget
-) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarket.configuration(target) });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.collaborationPluginCatalog.current });
-  if (target.tenantId) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarket.all(target.tenantId) });
-  }
-}
-
-export function usePluginConfiguration(
-  target: PluginConfigurationTarget,
-  options?: QueryOpts<PluginConfigurationView>
-) {
-  return useQuery<PluginConfigurationView, ApiError>({
-    queryKey: queryKeys.pluginMarket.configuration(target),
-    queryFn: ({ signal }) => pluginConfigurationsApi.get(target, signal),
-    ...options,
-    enabled: (options?.enabled ?? true) && pluginConfigurationTargetReady(target)
-  });
-}
-
-export function useValidatePluginConfiguration(
-  target: PluginConfigurationTarget,
-  options?: UseMutationOptions<
-    PluginConfigurationValidation,
-    ApiError,
-    { values: Record<string, unknown>; idempotencyKey: string }
-  >
-) {
-  return useMutation({
-    mutationFn: ({ values, idempotencyKey }) =>
-      pluginConfigurationsApi.validate(target, values, idempotencyKey),
-    ...options,
-    gcTime: 0
-  });
-}
-
-export function useSavePluginConfiguration(
-  target: PluginConfigurationTarget,
-  options?: UseMutationOptions<PluginConfigurationView, ApiError, PluginConfigurationWrite>
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (write) => pluginConfigurationsApi.upsert(target, write),
-    ...options,
-    gcTime: 0,
-    onSuccess: (...args) => {
-      invalidatePluginConfiguration(queryClient, target);
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-type PluginConfigurationLifecycleMutation = {
-  expectedControlVersion: number;
-  idempotencyKey: string;
-};
-
-export function useDisablePluginConfiguration(
-  target: PluginConfigurationTarget,
-  options?: UseMutationOptions<
-    PluginConfigurationView,
-    ApiError,
-    PluginConfigurationLifecycleMutation
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ expectedControlVersion, idempotencyKey }) =>
-      pluginConfigurationsApi.disable(target, expectedControlVersion, idempotencyKey),
-    ...options,
-    onSuccess: (...args) => {
-      invalidatePluginConfiguration(queryClient, target);
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useDeletePluginConfiguration(
-  target: PluginConfigurationTarget,
-  options?: UseMutationOptions<
-    PluginConfigurationView,
-    ApiError,
-    PluginConfigurationLifecycleMutation
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ expectedControlVersion, idempotencyKey }) =>
-      pluginConfigurationsApi.delete(target, expectedControlVersion, idempotencyKey),
-    ...options,
-    onSuccess: (...args) => {
-      invalidatePluginConfiguration(queryClient, target);
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
 export function useSelfSkill(id: string | undefined, options?: QueryOpts<TenantSkillView>) {
   const displayAsset = useAssetDisplay();
   return useQuery<TenantSkillView, ApiError>({
@@ -2400,20 +2175,22 @@ export function useAppNotifications(
   params?: { limit?: number },
   options?: QueryOpts<AppNotificationsResponse>
 ) {
+  const { user, status } = useAuth();
   return useQuery<AppNotificationsResponse, ApiError>({
-    queryKey: queryKeys.notifications.list(params),
+    queryKey: [...queryKeys.notifications.all, user?.kind, authSubjectId(user), params ?? 'latest'],
     queryFn: () => notificationsApi.list(params),
     staleTime: 30_000,
     refetchInterval: 15_000,
-    ...options
+    ...options,
+    enabled: status === 'authenticated' && !!authSubjectId(user) ? options?.enabled : false
   });
 }
 
 export function useMarkAppNotificationRead(
-  options?: UseMutationOptions<AppNotificationView, ApiError, string>
+  options?: UseMutationOptions<AppNotificationReadReceipt, ApiError, string>
 ) {
   const qc = useQueryClient();
-  return useMutation<AppNotificationView, ApiError, string>({
+  return useMutation<AppNotificationReadReceipt, ApiError, string>({
     mutationFn: (id) => notificationsApi.markRead(id),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.notifications.all });
@@ -4739,7 +4516,7 @@ export function useSetCatalogDefault() {
 export function useAccountQuotas(options?: QueryOpts<AccountQuota[]>) {
   const { user } = useAuth();
   return useQuery<AccountQuota[], ApiError>({
-    queryKey: ['quota', 'account', user?.accountId ?? user?.id],
+    queryKey: ['quota', 'account', authSubjectId(user)],
     queryFn: async () => (await quotaApi.account()).data,
     ...options
   });

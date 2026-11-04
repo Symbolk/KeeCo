@@ -117,12 +117,14 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
         {
           name: 'network-policy',
           status: 'ok',
-          detail: 'Egress is denied except the loopback tool transport; declared-egress specs are refused.'
+          detail:
+            'Egress is denied except the loopback tool transport; declared-egress specs are refused.'
         },
         {
           name: 'cleanup',
           status: 'ok',
-          detail: 'Untrusted calls kill the host tree and remove the scratch directory before the receipt; cancel and timeout both await containment.'
+          detail:
+            'Untrusted calls kill the host tree and remove the scratch directory before the receipt; cancel and timeout both await containment.'
         }
       ],
       capabilities: laneTools()

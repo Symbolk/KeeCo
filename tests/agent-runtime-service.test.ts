@@ -361,7 +361,9 @@ function serviceContract(
       await service.submit({
         idempotencyKey: 'unknown-0001',
         prompt: 'touch the outside',
-        tools: ['test.side-effects']
+        tools: ['test.side-effects'],
+        // This case tests lease recovery after admission, not pending approval.
+        approvalMode: 'full_access'
       });
       // Execute only the model call; the tool claim then stalls past its lease.
       await service.dispatchAll(1);
@@ -457,7 +459,9 @@ function serviceContract(
       const submitted = await service.submit({
         idempotencyKey: 'untrusted-0001',
         prompt: 'x',
-        tools: ['ecosystem.plugin-x']
+        tools: ['ecosystem.plugin-x'],
+        // Full access must still refuse an untrusted execution target.
+        approvalMode: 'full_access'
       });
       await service.dispatchAll();
       const run = await handle.store.getRun(runOf(submitted).id);

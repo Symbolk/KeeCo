@@ -172,6 +172,7 @@ export function SandboxManifestGrantsTab({
           <Col xs={24} md={8}>
             <Form.Item label=" ">
               <Button
+                type="primary"
                 disabled={disabled || !upgradeReleaseId || upgradeGrant.isPending}
                 loading={upgradeGrant.isPending}
                 onClick={confirmUpgrade}

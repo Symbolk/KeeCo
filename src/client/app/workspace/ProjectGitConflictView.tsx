@@ -128,7 +128,7 @@ export function ProjectGitConflictView({
           {interfaceCopy('编辑结果')}
         </Button>
         <Button
-          type="primary"
+          color="primary"
           icon={<Check size={15} />}
           loading={busy}
           disabled={!review?.canResolve || (review.hasMarkers && !markers)}

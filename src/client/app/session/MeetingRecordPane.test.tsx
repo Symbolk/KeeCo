@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { emptyMeetingDraft } from '@keeco/contracts';
-import { MeetingRecordPane, MeetingControls } from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
+import {
+  MeetingRecordPane,
+  MeetingControls
+} from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import { meetingMarkdown } from '../../../../packages/plugins/src/builtin/meeting/client/markdown';
 import { nearbyMeetingAudio } from '../../../../packages/plugins/src/builtin/meeting/client/audioEvidence';
@@ -192,6 +195,32 @@ it('keeps a long meeting to one player, stops the previous segment, and preserve
     true
   );
   expect(play).not.toHaveBeenCalled();
+});
+
+it('plays the selected phone attachment through the native transport and releases its URL', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  const read = vi
+    .spyOn(api, 'readAgentAttachmentBlob')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(new Blob(['segment'], { type: 'audio/mp4' }));
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:segment');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  try {
+    const m = meeting();
+    m.record!.audioIds = ['saved-audio'];
+    const view = render(<MeetingRecordPane meeting={m} embedded />);
+    fireEvent.click(await screen.findByRole('button', { name: '重试播放' }));
+    const player = screen.getByLabelText('会议录音回放 1');
+    await waitFor(() => expect(player.getAttribute('src')).toBe('blob:segment'));
+    expect(read).toHaveBeenCalledWith('saved-audio', expect.any(AbortSignal));
+    view.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:segment');
+  } finally {
+    read.mockRestore();
+    create.mockRestore();
+    revoke.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('resets the active tab and audio selection when opening another meeting', async () => {
@@ -413,7 +442,8 @@ it('groups cited points by topic and shows only live recent discussion', async (
 });
 
 it('keeps full transcript opt-in while the recording strip updates its short caption', async () => {
-  const { MeetingTranscript } = await import('../../../../packages/plugins/src/builtin/meeting/client/surfaces');
+  const { MeetingTranscript } =
+    await import('../../../../packages/plugins/src/builtin/meeting/client/surfaces');
   const m = meeting();
   m.recording = true;
   m.interim = '新的发言正在识别';
@@ -525,4 +555,57 @@ it('keeps keyboard tab focus after returning from a cited transcript', async () 
   fireEvent.keyDown(transcript, { key: 'Home' });
   expect(notes.getAttribute('aria-selected')).toBe('true');
   expect(document.activeElement).toBe(notes);
+});
+
+it('revalidates cached meeting exports and preserves content on denied read for retry', async () => {
+  const m = meeting();
+  m.record!.revisions = [];
+  const read = vi
+    .spyOn(api, 'apiQuery')
+    .mockRejectedValueOnce(new Error('permission_denied'))
+    .mockResolvedValueOnce({ meeting: m.record });
+  const create = vi.fn().mockReturnValue('blob:meeting');
+  Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('button', { name: '导出' }));
+  expect(await screen.findByText('导出失败，请重试。')).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  expect(screen.getByText('调查配置失败')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '导出' }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith(
+    '/api/v1/sessions/session/meeting',
+    expect.objectContaining({ query: { history: 1 } })
+  );
+  read.mockRestore();
+  click.mockRestore();
+});
+
+it('aborts an in-flight export when the meeting changes and never downloads the old response', async () => {
+  const m = meeting();
+  let finish!: (value: unknown) => void;
+  let signal!: AbortSignal;
+  const read = vi.spyOn(api, 'apiQuery').mockImplementation((_url, options) => {
+    signal = options!.signal!;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  const create = vi.fn().mockReturnValue('blob:meeting');
+  Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+  const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('button', { name: '导出' }));
+  const next = meeting();
+  next.record!.id = 'another-meeting';
+  next.record!.sessionId = 'another-session';
+  rerender(<MeetingRecordPane meeting={next} embedded />);
+  expect(signal.aborted).toBe(true);
+  finish({ meeting: m.record });
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '导出' }) as HTMLButtonElement).disabled).toBe(false)
+  );
+  expect(create).not.toHaveBeenCalled();
+  read.mockRestore();
 });

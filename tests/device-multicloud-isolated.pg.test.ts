@@ -35,14 +35,14 @@ it('keeps two real cloud issuers and independent accounts separate through the o
         }
       }
     );
-    const boot = await local.accounts.localDefault({
+    const boot = await local.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-multicloud'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_multicloud=${boot.login.token}`
+      cookie: `isolated_multicloud=${boot.token}`
     };
     const instances: string[] = [],
       accounts: string[] = [];
@@ -87,11 +87,9 @@ it('keeps two real cloud issuers and independent accounts separate through the o
       'available'
     ]);
     const rows = await local.runtime.context.sqliteDatabase.query(
-      'SELECT local_account_id,remote_account_id,instance_id,target_scope FROM identity_account_connections ORDER BY created_at'
+      'SELECT owner_id,remote_account_id,instance_id,target_scope FROM identity_account_connections ORDER BY created_at'
     );
-    expect(
-      rows.rows.every((r) => r.local_account_id === boot.login.principal.authentication.accountId)
-    ).toBe(true);
+    expect(rows.rows.every((r) => r.owner_id === boot.owner.ownerId)).toBe(true);
     expect(rows.rows.map((r) => r.instance_id)).toEqual(instances);
     const credentials = await local.runtime.context.sqliteDatabase.query(
       'SELECT target_scope,device_key FROM identity_outbound_target_credentials ORDER BY target_scope'
@@ -110,9 +108,9 @@ it('keeps two real cloud issuers and independent accounts separate through the o
       ['unavailable', 'available']
     );
     expect(
-      (await local.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-multicloud' }))
-        .login.principal.authentication.accountId
-    ).toBe(boot.login.principal.authentication.accountId);
+      (await local.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-multicloud' })).owner
+        .ownerId
+    ).toBe(boot.owner.ownerId);
   } finally {
     await local?.close();
     for (const cloud of clouds.reverse()) await cloud.close();

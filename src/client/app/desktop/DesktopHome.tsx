@@ -1,3 +1,5 @@
+import { sessionTitle } from '../session/sessionTitle';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -14,7 +16,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { OfficePreviewProvider } from '../../shared/agent/OfficePreview';
+import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
+import { readOpenOfficeDocument } from '../../shared/agent/openOfficeDocument';
 import { useMeetingComposerContribution } from '@keeco/plugins/builtin/meeting/client';
 import SessionComposerAdapter, {
   type SessionComposerSurface
@@ -84,7 +87,7 @@ export default function DesktopHome(props: DesktopHomeProps) {
   useTranslation();
   const { user } = useAuth();
   return (
-    <OfficePreviewProvider key={user?.accountId ?? user?.id ?? 'guest'}>
+    <OfficePreviewProvider key={authSubjectId(user) ?? user?.id ?? 'guest'}>
       <HomeSession {...props} />
     </OfficePreviewProvider>
   );
@@ -102,18 +105,41 @@ function HomeSession(props: DesktopHomeProps) {
   const [drawingPrefill, setDrawingPrefill] = useState<{
     text: string;
     files?: File[];
+    attachmentIds?: string[];
     key: string;
   }>();
   const drawingSequence = useRef(0);
+  useEffect(() => {
+    const request = location.state?.whiteboardPrefill;
+    if (!request || typeof request.text !== 'string') return;
+    setDrawingPrefill({ ...request, key: `whiteboard-route-${++drawingSequence.current}` });
+    const state = { ...location.state };
+    delete state.whiteboardPrefill;
+    void navigate(location.pathname + location.search, { replace: true, state });
+  }, [location.pathname, location.search, location.state, navigate]);
   const whiteboard = useWhiteboardCommands({
     enabled: Boolean(user),
-    scope: (user?.accountId ?? user?.id ?? 'guest') + ':new',
+    scope: (authSubjectId(user) ?? user?.id ?? 'guest') + ':new',
     onOpen: (board) => {
       setDrawingError('');
       setDrawing(board);
     },
     onError: setDrawingError
   });
+  const office = useOfficePreview();
+  const openedDocument = useRef<string | null>(null);
+  useEffect(() => {
+    const file = readOpenOfficeDocument(location.state);
+    if (!file || openedDocument.current === file.documentId) return;
+    openedDocument.current = file.documentId;
+    const rest = { ...(location.state as Record<string, unknown>) };
+    delete rest.openOfficeDocument;
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: rest }
+    );
+    void office.openOfficePreview(file);
+  }, [location.pathname, location.search, location.state, navigate, office.openOfficePreview]);
   const [generation, setGeneration] = useState(0);
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
@@ -121,6 +147,11 @@ function HomeSession(props: DesktopHomeProps) {
   return (
     <>
       <SessionComposerAdapter
+        promptForModelSetup={
+          !props.background &&
+          !props.composerHidden &&
+          !new URLSearchParams(location.search).has('homeDevice')
+        }
         contributions={[meetingContribution]}
         key={generation}
         scope="new"
@@ -151,8 +182,13 @@ function HomeSession(props: DesktopHomeProps) {
         <WhiteboardDialog
           boardId={drawing.id}
           onClose={() => setDrawing(undefined)}
-          onAsk={(text, files) =>
-            setDrawingPrefill({ text, files, key: `whiteboard-use-${++drawingSequence.current}` })
+          onAsk={(text, files, attachmentIds) =>
+            setDrawingPrefill({
+              text,
+              files,
+              attachmentIds,
+              key: `whiteboard-use-${++drawingSequence.current}`
+            })
           }
         />
       )}
@@ -215,9 +251,10 @@ function DesktopHomeShell({
     retry: false
   });
   const recentSessions =
-    (sharedRecent?.sessions ?? recent.data?.sessions)
-      ?.filter((session) => !session.personalCompanion)
-      .slice(0, mobile && unified ? 3 : unified ? 12 : 4) ?? [];
+    (sharedRecent?.sessions ?? recent.data?.sessions)?.slice(
+      0,
+      mobile && unified ? 3 : unified ? 12 : 4
+    ) ?? [];
   const recentError = sharedRecent?.error ?? (!sharedRecent ? recent.error : undefined);
   const recentLoading = sharedRecent ? sharedRecent.loading : recent.isPending;
   useEffect(() => {
@@ -383,9 +420,7 @@ function DesktopHomeShell({
             <li key={session.id}>
               <Link to={`/session/${encodeURIComponent(session.id)}`}>
                 <MessageSquare size={16} aria-hidden="true" />
-                <span className="os-recent-session-title">
-                  {session.title.trim() || interfaceCopy('未命名会话')}
-                </span>
+                <span className="os-recent-session-title">{sessionTitle(session)}</span>
                 {session.updatedAt && (
                   <time dateTime={session.updatedAt}>
                     {new Date(session.updatedAt).toLocaleDateString(interfaceLocale(), {

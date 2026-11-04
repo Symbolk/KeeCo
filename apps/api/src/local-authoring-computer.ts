@@ -66,7 +66,7 @@ app.run()
 let active = false;
 export function createLocalAuthoringComputer(options: {
   authorize: AuthoringExecutionPort['validate'];
-  accountId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
+  subjectId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
   driver?: AuthoringComputerDriver;
 }): AuthoringExecutionPort {
   const driver = options.driver ?? installedDriver();
@@ -125,7 +125,7 @@ export function createLocalAuthoringComputer(options: {
       let closed = false;
       const store = new InMemoryInteractionStore();
       let service: ComputerUseService | undefined;
-      let accountId: string | undefined;
+      let subjectId: string | undefined;
       const closeChild = async () => {
         if (child?.pid && child.exitCode === null && child.signalCode === null) {
           const exited = new Promise<void>((resolve) => child!.once('exit', () => resolve()));
@@ -137,7 +137,7 @@ export function createLocalAuthoringComputer(options: {
         closed = true;
         try {
           const results = await Promise.allSettled(
-            (accountId ? await store.listResourcesByOwner(accountId) : [])
+            (subjectId ? await store.listResourcesByOwner(subjectId) : [])
               .filter((resource) => resource.status !== 'closed')
               .map(async (resource) => {
                 const result = await service?.stop({
@@ -160,7 +160,7 @@ export function createLocalAuthoringComputer(options: {
         }
       };
       try {
-        accountId = await options.accountId(input.actor);
+        subjectId = await options.subjectId(input.actor);
         root = await mkdtemp(join(tmpdir(), 'keeco-authoring-computer-'));
         bundle = join(root, 'AuthoringFixture.app');
         const appRef = `com.keeco.authoring.${newEntityId()}`;
@@ -189,7 +189,7 @@ export function createLocalAuthoringComputer(options: {
             if (closed) throw new Error('authoring_environment_closed');
             await options.authorize(input.actor, input.policy);
             return {
-              facts: { accountId: accountId!, grantRef, policyRevision, selection: {} },
+              facts: { subjectId: subjectId!, grantRef, policyRevision, selection: {} },
               epoch: policyRevision
             };
           },
@@ -226,7 +226,7 @@ export function createLocalAuthoringComputer(options: {
           appRef,
           context: {
             scope: { tenantId: input.actor.tenantId, workspaceId: newEntityId() },
-            run: { runId, accountId, grantRef, policyRevision }
+            run: { runId, subjectId, grantRef, policyRevision }
           },
           close
         };

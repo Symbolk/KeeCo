@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteAccountClaimProofs,
   SqliteAccountIdentityStore,
-  SqliteCatalogAccountResolver,
+  SqliteCatalogOwnerResolver,
   SqliteHandoffGovernance,
   SqliteIdentityAuditWriter,
   SqliteIdentityTransactor,
@@ -17,7 +18,7 @@ import {
 
 /**
  * Identity-owned sync-plane ports (EC-05): the account resolver behind
- * A03's CatalogAccountResolver, handoff governance, material policy, and the
+ * A03's CatalogOwnerResolver, handoff governance, material policy, and the
  * provenSameHuman claim judgment. Sources only, never executed during
  * development; one temporary owner database per test.
  *
@@ -41,7 +42,7 @@ async function openAuthority() {
     rememberMeTtlMs: 30 * 60_000,
     now: () => clock
   });
-  const resolver = await SqliteCatalogAccountResolver.open(db);
+  const resolver = await SqliteCatalogOwnerResolver.open(db);
   const governance = await SqliteHandoffGovernance.open(db);
   const material = await SqliteMaterialPolicy.open(db, { now: () => clock });
   const claimProofs = await SqliteAccountClaimProofs.open(db, {
@@ -69,56 +70,41 @@ async function openAuthority() {
   };
 }
 
-describe('data: personal local catalog account resolver', () => {
-  it('resolves the verified account for (tenant,user) and nothing else (I19)', async () => {
+describe('data: personal local catalog owner resolver', () => {
+  it('resolves only the verified host scope and creates no account', async () => {
     const ctx = await openAuthority();
     try {
-      const login = await ctx.accounts.localDefault(metadata());
-      const accountId = login.login.principal.authentication.accountId;
-      const user = (
-        await ctx.db.query('SELECT id,tenant_id FROM identity_users WHERE status=?', ['active'])
-      ).rows[0];
-      if (!user) throw new Error('Expected local owner user');
-      expect(
-        await ctx.resolver.resolveAccountId(String(user['tenant_id']), String(user['id']))
-      ).toBe(accountId);
-      // Wrong tenant or unknown user: no account, never a guess.
-      expect(await ctx.resolver.resolveAccountId(newEntityId(), String(user['id']))).toBeNull();
-      expect(
-        await ctx.resolver.resolveAccountId(String(user['tenant_id']), newEntityId())
-      ).toBeNull();
+      const owner = await ensureTestLocalOwner(ctx.db);
+      expect(await ctx.resolver.resolveOwnerId(owner.tenantId, owner.userId)).toBe(owner.ownerId);
+      expect(await ctx.resolver.resolveOwnerId(newEntityId(), owner.userId)).toBeNull();
+      expect(await ctx.resolver.resolveOwnerId(owner.tenantId, newEntityId())).toBeNull();
+      expect((await ctx.db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
     } finally {
       await ctx.cleanup();
     }
   });
 
-  it('walks the merge history so merged ids resolve to the survivor (I19)', async () => {
+  it('migrates the legacy scope without returning its old account as the owner', async () => {
     const ctx = await openAuthority();
     try {
       const login = await ctx.accounts.localDefault(metadata());
-      const oldAccountId = login.login.principal.authentication.accountId;
-      const user = (
-        await ctx.db.query('SELECT id,tenant_id FROM identity_users WHERE status=?', ['active'])
-      ).rows[0];
-      if (!user) throw new Error('Expected local owner user');
-      const survivorId = newEntityId();
-      await ctx.db.transaction([
-        {
-          sql: "INSERT INTO identity_accounts(id,authentication_mode,status,created_at) VALUES (?,'account','active',?)",
-          params: [survivorId, '2026-10-17T10:00:00.000Z']
-        },
-        {
-          sql: "UPDATE identity_accounts SET status='merged' WHERE id=?",
-          params: [oldAccountId]
-        },
-        {
-          sql: 'INSERT INTO identity_account_id_history(old_account_id,new_account_id,plan_id,merged_at) VALUES (?,?,?,?)',
-          params: [oldAccountId, survivorId, newEntityId(), '2026-10-17T10:01:00.000Z']
-        }
-      ]);
+      const accountId = login.login.principal.authentication.accountId;
+      const user = await ctx.accounts.ownerUser(accountId);
+      if (!user) throw new Error('Expected legacy owner');
+      expect(await ctx.resolver.resolveOwnerId(user.tenantId, user.userId)).toBeNull();
+      const owner = await ensureTestLocalOwner(ctx.db);
+      expect(owner.tenantId).toBe(user.tenantId);
+      expect(owner.userId).toBe(user.userId);
+      expect(owner.ownerId).not.toBe(accountId);
+      expect(await ctx.resolver.resolveOwnerId(user.tenantId, user.userId)).toBe(owner.ownerId);
       expect(
-        await ctx.resolver.resolveAccountId(String(user['tenant_id']), String(user['id']))
-      ).toBe(survivorId);
+        (
+          await ctx.db.query('SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?', [
+            accountId
+          ])
+        ).rows[0]?.owner_id
+      ).toBe(owner.ownerId);
+      expect((await ensureTestLocalOwner(ctx.db)).ownerId).toBe(owner.ownerId);
     } finally {
       await ctx.cleanup();
     }
@@ -189,7 +175,7 @@ describe('data: personal local material policy', () => {
   it('allows personal fixed-copy transfers for verified creators only (I08)', async () => {
     const ctx = await openAuthority();
     try {
-      const login = await ctx.accounts.localDefault(metadata());
+      const login = await ensureTestLocalOwner(ctx.db);
       const user = (await ctx.db.query('SELECT id FROM identity_users WHERE status=?', ['active']))
         .rows[0];
       if (!user) throw new Error('Expected local owner user');
@@ -465,6 +451,7 @@ describe('data: personal local governance under revocation and forged payloads (
           .rows[0]!['owner_user_id']
       );
 
+      await ensureTestLocalOwner(ctx.db);
       // A manifest CLAIMING revision 999 does not move the authority's
       // verdict: the decision reports the computed count, not the import.
       const forged = await ctx.governance.verify({

@@ -86,6 +86,8 @@ class TrustedHost private constructor(
 
     @Volatile
     private var suspended = false
+    @Volatile private var deviceWindow = false
+    private val deviceContinuations = setOf("device.execution.status", "device.execution.observe", "device.execution.act", "device.execution.close")
 
     @Volatile
     private var closedState = 0 // 0 = live, 1 = close in progress, 2 = closed
@@ -260,7 +262,7 @@ class TrustedHost private constructor(
         val execution = Execution()
         var fatalAtAdmission: String? = null
         val admitted = synchronized(admissionLock) {
-            if (suspended || closedState != 0) {
+            if (suspended || (deviceWindow && entry !in deviceContinuations) || closedState != 0) {
                 false
             } else {
                 // The fatal gate is re-checked INSIDE the admission critical
@@ -306,11 +308,11 @@ class TrustedHost private constructor(
                     )
                 )
             }
-            val code = if (suspended) "trusted_admission_suspended" else "trusted_already_closed"
+            val code = if (suspended || deviceWindow) "trusted_admission_suspended" else "trusted_already_closed"
             return CompletableFuture.completedFuture(
                 hostRefusal(
                     callId,
-                    if (suspended) {
+                    if (suspended || deviceWindow) {
                         "the host is suspended; new trusted calls are refused until resume"
                     } else {
                         "the host is closing; no new trusted calls are admitted"
@@ -374,8 +376,21 @@ class TrustedHost private constructor(
      */
     fun suspendHost(): CompletableFuture<Unit> {
         suspended = true
+        deviceWindow = false
         return serialized { engine.suspendEngine(); Unit }
     }
+
+    fun enterDeviceWindow(): CompletableFuture<Unit> {
+        check(!suspended && closedState == 0)
+        deviceWindow = true
+        return serialized {
+            try { engine.enterDeviceWindow() }
+            catch (error: Exception) { suspended = true; throw error }
+            Unit
+        }
+    }
+
+    val isDeviceWindow: Boolean get() = deviceWindow
 
     /**
      * Resume clears the admission gate only AFTER the engine actually
@@ -383,8 +398,9 @@ class TrustedHost private constructor(
      */
     fun resumeHost(): CompletableFuture<Unit> =
         serialized {
-            engine.resumeEngine()
+            if (deviceWindow) engine.leaveDeviceWindow() else engine.resumeEngine()
             suspended = false
+            deviceWindow = false
             Unit
         }
 

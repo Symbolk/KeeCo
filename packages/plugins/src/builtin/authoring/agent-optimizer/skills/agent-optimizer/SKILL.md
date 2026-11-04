@@ -4,7 +4,8 @@ description: 评测并改进智能体配置与指令，保留权限边界，由�
 compatibility: KeeCo Cordis 宿主及当前账号已授权的创建或优化工具
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"智能体优化","description":"评测并改进智能体配置与指令，保留权限边界，由用户确认采用。","tags.0":"能力创建"},"en":{"name":"Agent
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"智能体优化","description":"评测并改进智能体配置与指令，保留权限边界，由用户确认采用。","tags.0":"能力创建"},"en":{"name":"Agent
     optimization","description":"Evaluate and improve agent configuration and
     instructions within existing permissions; adoption requires user
     confirmation.","tags.0":"Capability authoring"}}}'

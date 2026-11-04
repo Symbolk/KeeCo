@@ -117,7 +117,7 @@ export class MeetingAudioJournal {
     readonly scope: string,
     private readonly store: MeetingAudioStore,
     private readonly ports: {
-      upload(blob: Blob): Promise<string>;
+      upload(blob: Blob, source: Pick<PendingMeetingAudio, 'captureId'>): Promise<string>;
       bind(value: PendingMeetingAudio & { attachmentId: string }): Promise<void>;
     }
   ) {}
@@ -173,19 +173,20 @@ export class MeetingAudioJournal {
       if (row.blockedReason) continue;
       if (!recover && !row.complete) continue;
       try {
-      if (!row.attachmentId) {
-        row.attachmentId = await this.ports.upload(row.blob);
-        // Keep receipt in memory too if the durable store itself is unavailable.
-        this.memory.set(row.key, row);
-        await this.store.put(row).catch(() => {
-          /* Keep the receipt in memory; still try the authoritative binding. */
-        });
-      }
-      await this.ports.bind({ ...row, attachmentId: row.attachmentId });
-      await this.store.remove(row.key);
-      this.memory.delete(row.key);
+        if (!row.attachmentId) {
+          row.attachmentId = await this.ports.upload(row.blob, { captureId: row.captureId });
+          // Keep receipt in memory too if the durable store itself is unavailable.
+          this.memory.set(row.key, row);
+          await this.store.put(row).catch(() => {
+            /* Keep the receipt in memory; still try the authoritative binding. */
+          });
+        }
+        await this.ports.bind({ ...row, attachmentId: row.attachmentId });
+        await this.store.remove(row.key);
+        this.memory.delete(row.key);
       } catch (cause) {
-        if (![400, 403, 404, 409].includes(Number((cause as { status?: number })?.status))) throw cause;
+        if (![400, 403, 404, 409].includes(Number((cause as { status?: number })?.status)))
+          throw cause;
         row.blockedReason = cause instanceof Error ? cause.message : '录音片段未保存';
         this.memory.set(row.key, row);
         await this.store.put(row);
@@ -194,7 +195,7 @@ export class MeetingAudioJournal {
   }
 
   async discard(key: string) {
-    const row = (await this.pending()).find(item => item.key === key);
+    const row = (await this.pending()).find((item) => item.key === key);
     if (!row?.blockedReason) throw new Error('只能丢弃已拒绝保存的录音片段');
     await this.store.remove(key);
     this.memory.delete(key);

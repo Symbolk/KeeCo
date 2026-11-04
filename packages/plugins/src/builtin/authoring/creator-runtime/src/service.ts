@@ -5,8 +5,14 @@ import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/
 import { newEntityId } from '@keeco/ids';
 import { CreatorRegistry, creatorDigest } from './registry.js';
 import {
+  assertCreatorCreationActor,
+  captureCreatorCreation,
+  type CreatorCreationContext
+} from './creation-evidence.js';
+import {
   CreatorError,
   creatorRepairBudget,
+  creatorActorIdentity,
   type CreatorOptimizationPort,
   type CreatorActor,
   type CreatorArtifact,
@@ -47,6 +53,12 @@ const actorOf = (job: CreatorJob): CreatorActor => ({
   userId: job.userId,
   sessionId: job.sessionId,
   ...(job.modelOrigin ? { modelOrigin: structuredClone(job.modelOrigin) } : {})
+});
+
+// Persist only the pre-existing actor fields; never spread a host's extra proof or callback.
+const actorRecord = (actor: CreatorActor): CreatorActor => ({
+  ...creatorActorIdentity(actor),
+  ...(actor.modelOrigin ? { modelOrigin: structuredClone(actor.modelOrigin) } : {})
 });
 
 function dependencies(job: CreatorJob, artifact: CreatorArtifact): CreatorArtifact[] {
@@ -216,6 +228,7 @@ export class CreatorService {
           });
           const draft = await domain.recoverDraft({
             actor,
+            ...(job.creation ? { creation: structuredClone(job.creation) } : {}),
             operationKey: step.operationKey,
             content: intent.content,
             dependencies: closure,
@@ -312,8 +325,12 @@ export class CreatorService {
     input: Record<string, unknown>,
     requestKey: string,
     signal?: AbortSignal,
-    sourceInputSeq?: number
+    sourceInputSeq?: number,
+    creation?: CreatorCreationContext
   ): Promise<CreatorJob> {
+    actor = actorRecord(actor);
+    input = structuredClone(input);
+    await creation?.assertCurrent();
     await this.options.authorize(actor, 'create');
     if (sourceInputSeq !== undefined) {
       const jobs = await this.options.store.list(actor);
@@ -331,6 +348,7 @@ export class CreatorService {
       const intake = exact ?? pending[0];
       if (intake)
         return this.locked(actor, intake.id, async (job, save) => {
+          if (creation) await assertCreatorCreationActor(job, creation);
           await this.available(job);
           const parsed = this.options.registry
             .resolve(job.capability, job.pins[job.capability]!)
@@ -359,8 +377,8 @@ export class CreatorService {
       .resolve(command.capability, command.pin)
       .schema.parse(input);
     const time = this.now().toISOString();
-    const job = await this.options.store.create({
-      ...actor,
+    const proposed: CreatorJob = {
+      ...actorRecord(actor),
       id: newEntityId(),
       command: commandName,
       capability: command.capability,
@@ -376,7 +394,9 @@ export class CreatorService {
       artifacts: [],
       createdAt: time,
       updatedAt: time
-    });
+    };
+    if (creation) proposed.creation = await captureCreatorCreation(proposed, creation);
+    const job = await this.options.store.create(proposed);
     return this.locked(actor, job.id, async (current, save) => {
       if (current.state !== 'drafting' && current.state !== 'failed')
         return structuredClone(current);
@@ -404,8 +424,12 @@ export class CreatorService {
   async acceptCommand(
     actor: CreatorActor,
     source: { inputId: string; inputSeq: number; text: string },
-    bound?: CreatorCommandBinding
+    bound?: CreatorCommandBinding,
+    creation?: CreatorCreationContext
   ): Promise<CreatorJob | null> {
+    actor = actorRecord(actor);
+    source = structuredClone(source);
+    bound = bound ? structuredClone(bound) : undefined;
     const command = bound ?? this.bindCommand(source.text);
     if (!command) return null;
     if (command.textDigest !== creatorDigest(source.text))
@@ -414,8 +438,8 @@ export class CreatorService {
     this.options.registry.resolve(command.capability, command.pins[command.capability]!);
     await this.options.authorize(actor, 'create');
     const time = this.now().toISOString();
-    return this.options.store.create({
-      ...actor,
+    const proposed: CreatorJob = {
+      ...actorRecord(actor),
       id: newEntityId(),
       command: command.name,
       capability: command.capability,
@@ -441,7 +465,9 @@ export class CreatorService {
       artifacts: [],
       createdAt: time,
       updatedAt: time
-    });
+    };
+    if (creation) proposed.creation = await captureCreatorCreation(proposed, creation);
+    return this.options.store.create(proposed);
   }
 
   /** Human-only continuation: settled cancellation, same drafts, fresh confirmation. */
@@ -638,6 +664,7 @@ export class CreatorService {
         const operationKey = `${job.id}:${job.generation}:draft:${input.key}`;
         const draftInput = {
           actor,
+          ...(job.creation ? { creation: structuredClone(job.creation) } : {}),
           operationKey,
           content: input.content,
           dependencies: input.dependencies.map((key) =>
@@ -711,6 +738,7 @@ export class CreatorService {
       throw new CreatorError('creator_automatic_revision_unavailable');
     const input = {
       actor: actorOf(job),
+      ...(job.creation ? { creation: structuredClone(job.creation) } : {}),
       operationKey: `${operationId}:draft`,
       content,
       dependencies: deps,

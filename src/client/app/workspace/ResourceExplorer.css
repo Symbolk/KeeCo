@@ -455,6 +455,32 @@
   padding: 16px 32px 48px;
 }
 @media (max-width: 640px) {
+  .resource-explorer[data-presentation='catalog']:not(.is-compact) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar {
+    padding: 8px 16px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line, #dbe1ef);
+    background: transparent;
+  }
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar button {
+    padding-inline: 0;
+    min-height: 44px;
+  }
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar button span {
+    display: inline;
+  }
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar button svg,
+  .resource-explorer[data-presentation='catalog'] .resource-sidebar-title {
+    display: none;
+  }
   .resource-explorer[data-presentation='catalog'] .resource-main {
     padding-top: 8px;
   }

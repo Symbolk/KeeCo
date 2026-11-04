@@ -448,7 +448,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     for (const download of driver.downloadQueue) {
       const outcome = await stageDownload({
         download,
-        ownerAccountId: envelope.accountId,
+        ownerSubjectId: envelope.subjectId,
         runId: envelope.runId,
         attachments: this.options.attachments
       });
@@ -496,7 +496,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     return stageUpload(
       {
         attachmentId: input.attachmentId,
-        asAccountId: envelope.accountId,
+        asSubjectId: envelope.subjectId,
         attachments: this.options.attachments
       },
       async (path) => {

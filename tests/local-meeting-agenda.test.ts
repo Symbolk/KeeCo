@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
-it('keeps the plugin project and meeting session in native ownership across retries, rename, restart and archive', async () => {
+it('keeps the builtin agenda project and manual event in native ownership across retries, rename, restart and archive', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-project-'));
   const key = randomBytes(32);
   let runtime: PersonalLocalRuntime | undefined;
@@ -26,6 +26,8 @@ it('keeps the plugin project and meeting session in native ownership across retr
         logging: { level: 'silent' }
       }),
       {
+        admissionRuns: true,
+        userTerminalHome: join(root, 'home'),
         hostKey: {
           id: 'isolated-agenda-key',
           state: async () => 'available',
@@ -38,14 +40,14 @@ it('keeps the plugin project and meeting session in native ownership across retr
         }
       }
     );
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-agenda'
     });
     headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_agenda_project=${bootstrap.login.token}`
+      cookie: `isolated_agenda_project=${bootstrap.token}`
     };
   };
   const get = (url: string) => runtime!.app.inject({ url, headers });
@@ -57,24 +59,20 @@ it('keeps the plugin project and meeting session in native ownership across retr
     // Full strict Cordis composition must resolve both peer dependencies before agenda starts.
     expect(runtime!.runtime.context.peerConnections.service).toBeDefined();
     expect(runtime!.runtime.context.deviceDiscovery.service).toBeDefined();
-    const discovery = await command({ action: 'discover-calendars' });
-    expect(discovery.statusCode, discovery.body).toBe(200);
-    expect(discovery.json().calendars).toEqual([]);
-    expect(discovery.json().providers.map((item: { provider: string }) => item.provider)).toEqual([
-      'feishu',
-      'tencent-meeting'
-    ]);
-    expect((await command({ action: 'authorize-outlook' })).statusCode).toBe(400);
-    expect((await get('/api/v1/meeting-agenda/system-calendars')).statusCode).toBe(404);
-
+    await expect.poll(async () => (await get('/api/v1/meeting-agenda')).statusCode).toBe(200);
+    expect((await command({ action: 'discover-calendars' })).statusCode).toBe(503);
+    expect(
+      (await command({ action: 'create-source', provider: 'feishu', label: '日历' })).statusCode
+    ).toBe(503);
     expect((await command({ action: 'connect-calendars', calendars: [] })).statusCode).toBe(400);
+    expect((await get('/api/v1/meeting-agenda/system-calendars')).statusCode).toBe(404);
     expect(
       (
         await runtime!.app.inject({
           method: 'POST',
           url: '/api/v1/meeting-agenda',
           headers: { ...headers, origin: 'https://untrusted.invalid' },
-          payload: { action: 'discover-calendars' }
+          payload: { action: 'open-project' }
         })
       ).statusCode
     ).toBe(403);
@@ -96,35 +94,19 @@ it('keeps the plugin project and meeting session in native ownership across retr
     expect(new Set(opened.map((response) => response.json().projectId)).size).toBe(1);
     expect(projectId).not.toBe(unrelated.json().project.id);
     expect(projectId).toMatch(/^[0-9a-f-]{14}7[0-9a-f-]{21}$/);
-    const source = (
-      await command({ action: 'create-source', provider: 'feishu', label: '日历' })
-    ).json().source;
-    const imported = await command({
-      action: 'import',
-      sourceId: source.id,
+    const created = await command({
+      action: 'create-personal-event',
+      commandKey: 'project-event',
       event: {
-        externalId: 'calendar-occurrence',
         title: '方案评审',
-        text: 'https://vc.feishu.cn/j/abc',
-        revisionAt: new Date(Date.now() - 1000).toISOString()
+        startsAt: '2026-12-01T10:00:00+08:00',
+        endsAt: '2026-12-01T11:00:00+08:00'
       }
     });
-    expect(imported.statusCode, imported.body).toBe(200);
-    const eventId = imported.json().event.id;
-    const prepared = await Promise.all(
-      Array.from({ length: 4 }, () => command({ action: 'prepare-meeting', eventId }))
-    );
-    for (const response of prepared) expect(response.statusCode, response.body).toBe(200);
-    const sessionId = prepared[0]!.json().sessionId;
-    expect(new Set(prepared.map((response) => response.json().sessionId)).size).toBe(1);
-    expect(
-      (await get(`/api/v1/projects/${projectId}/sessions`))
-        .json()
-        .sessions.map((s: { id: string }) => s.id)
-    ).toEqual([sessionId]);
-    expect(
-      (await get(`/api/v1/projects/${unrelated.json().project.id}/sessions`)).json().sessions
-    ).toEqual([]);
+    expect(created.statusCode, created.body).toBe(200);
+    const eventId = created.json().event.id;
+    expect((await command({ action: 'prepare-meeting', eventId })).statusCode).toBe(503);
+    expect((await get(`/api/v1/projects/${projectId}/sessions`)).json().sessions).toEqual([]);
     const project = (await get(`/api/v1/projects/${projectId}`)).json().project;
     const rename = await post(`/api/v1/projects/${projectId}/update`, {
       expectedRevision: project.revision,
@@ -137,22 +119,9 @@ it('keeps the plugin project and meeting session in native ownership across retr
     runtime = undefined;
     await boot();
     expect((await command({ action: 'open-project' })).json().projectId).toBe(projectId);
-    expect((await command({ action: 'prepare-meeting', eventId })).json().sessionId).toBe(
-      sessionId
-    );
+    expect((await get('/api/v1/meeting-agenda')).json().events[0].id).toBe(eventId);
     expect((await get(`/api/v1/projects/${projectId}`)).json().project.name).toBe('我的日程');
-    expect((await get(`/api/v1/meeting-agenda/sessions/${sessionId}`)).json().event.id).toBe(
-      eventId
-    );
-    expect(
-      (await command({ action: 'launch-meeting', eventId, sessionId: unrelated.json().project.id }))
-        .statusCode
-    ).toBe(409);
-    for (let index = 0; index < 2; index++)
-      expect((await command({ action: 'launch-meeting', eventId, sessionId })).statusCode).toBe(
-        200
-      );
-    expect(launches).toEqual(['https://vc.feishu.cn/j/abc']);
+    expect(launches).toEqual([]);
     const current = (await get(`/api/v1/projects/${projectId}`)).json().project;
     expect(
       (
@@ -165,9 +134,8 @@ it('keeps the plugin project and meeting session in native ownership across retr
       ).statusCode
     ).toBe(200);
     expect((await command({ action: 'open-project' })).statusCode).toBe(409);
-    expect((await command({ action: 'prepare-meeting', eventId })).statusCode).toBe(409);
-    expect((await command({ action: 'launch-meeting', eventId, sessionId })).statusCode).toBe(409);
-    expect(launches).toHaveLength(1);
+    expect((await command({ action: 'prepare-meeting', eventId })).statusCode).toBe(503);
+    expect(launches).toHaveLength(0);
   } finally {
     await runtime?.close();
     await rm(root, { recursive: true, force: true });

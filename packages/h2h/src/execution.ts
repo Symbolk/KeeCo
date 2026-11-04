@@ -1,4 +1,9 @@
 import {
+  personalDataOwnerRef,
+  personalDataOwnerId,
+  type PersonalDataOwner
+} from '@keeco/identity/portable';
+import {
   companionSettingsSchema,
   defaultCompanionSettings,
   h2hAllows,
@@ -12,14 +17,14 @@ import {
 } from '@keeco/session';
 import type { ExecutionPrincipal, RunRecord } from '@keeco/agent-runtime';
 
-export interface CompanionPolicyStamp {
-  accountId: string;
+export type CompanionPolicyStamp = PersonalDataOwner & {
   revision: number;
   continuous?: true;
-}
+};
 export interface CompanionPolicyReader {
   read(accountId: string): Promise<CompanionSettingsRecord>;
   inputPolicy(sessionId: string, inputSeq: number): Promise<unknown>;
+  resolveLegacyPolicy?(sessionId: string, stamp: unknown): Promise<unknown>;
 }
 
 /** Admission and native effect checks share this policy; neither grants resource access. */
@@ -36,9 +41,9 @@ export class CompanionExecution {
   async prepare(principal: ExecutionPrincipal, sessionId: string, continuous = false) {
     const actor = this.actor(principal);
     if (!(await this.sessions.read(actor, sessionId))) throw new Error('companion_denied');
-    const accountId = await this.sessions.accountOf(actor);
-    if (!accountId) throw new Error('companion_denied');
-    const record = await this.store.read(accountId);
+    const owner = await this.sessions.ownerOf(actor);
+    if (!owner) throw new Error('companion_denied');
+    const record = await this.store.read(personalDataOwnerId(owner));
     if (!record.settings.enabled) return null;
     if (continuous && !record.settings.continuous)
       throw new Error('companion_continuation_disabled');
@@ -51,7 +56,7 @@ export class CompanionExecution {
       throw new Error('companion_policy_not_supported');
     return {
       stamp: {
-        accountId,
+        ...personalDataOwnerRef(owner),
         revision: record.executionRevision ?? record.revision,
         ...(continuous ? { continuous: true as const } : {})
       },
@@ -61,6 +66,11 @@ export class CompanionExecution {
     };
   }
   async validate(principal: ExecutionPrincipal, sessionId: string, stamp: unknown) {
+    // Historical input/run evidence stays byte-for-byte intact. Only the local
+    // adapter may resolve an archived account through its verified owner map.
+    stamp = this.store.resolveLegacyPolicy
+      ? await this.store.resolveLegacyPolicy(sessionId, stamp)
+      : stamp;
     const continuous =
       !!stamp && typeof stamp === 'object' && 'continuous' in stamp && stamp.continuous === true;
     const current = await this.prepare(principal, sessionId, continuous);
@@ -68,9 +78,11 @@ export class CompanionExecution {
       !current ||
       !stamp ||
       typeof stamp !== 'object' ||
-      !('accountId' in stamp) ||
+      'accountId' in stamp === 'ownerId' in stamp ||
       !('revision' in stamp) ||
-      stamp.accountId !== current.stamp.accountId ||
+      ('ownerId' in current.stamp
+        ? !('ownerId' in stamp) || stamp.ownerId !== current.stamp.ownerId
+        : !('accountId' in stamp) || stamp.accountId !== current.stamp.accountId) ||
       stamp.revision !== current.stamp.revision
     )
       throw new Error('companion_policy_changed');
@@ -98,7 +110,7 @@ export class CompanionExecution {
     } catch {
       throw new SessionError(
         'goal_authorization_required',
-        '请先在考拉设置中启用任务执行和持续推进，再创建或恢复目标。'
+        '请先在常驻会话设置中启用任务执行和持续推进，再创建或恢复目标。'
       );
     }
   }
@@ -124,25 +136,54 @@ export class CompanionExecution {
 
 /** Queries are adapter-owned; workers and HTTP hosts read the same persisted policy. */
 export function companionPolicyReader(
-  query: (sql: string, values: (string | number)[]) => Promise<Record<string, unknown>[]>
+  query: (sql: string, values: (string | number)[]) => Promise<Record<string, unknown>[]>,
+  ownership: 'account' | 'local-owner' = 'account'
 ): CompanionPolicyReader {
   return {
+    async resolveLegacyPolicy(sessionId, stamp) {
+      if (
+        ownership !== 'local-owner' ||
+        !stamp ||
+        typeof stamp !== 'object' ||
+        !('accountId' in stamp) ||
+        typeof stamp.accountId !== 'string' ||
+        'ownerId' in stamp
+      )
+        return stamp;
+      const rows = await query(
+        `SELECT h.owner_id FROM host_owner_legacy_accounts l
+        JOIN host_owners h ON h.owner_id=l.owner_id
+        JOIN sessions s ON s.tenant_id=h.tenant_id AND s.owner_id=h.owner_user_id
+        JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
+          AND a.source_kind='personal-companion' AND a.source_id=h.owner_id
+        WHERE l.account_id=? AND s.id=?`,
+        [stamp.accountId, sessionId]
+      );
+      if (rows.length !== 1) return stamp;
+      const { accountId: _legacyAccountId, ...policy } = stamp;
+      return { ...policy, ownerId: String(rows[0]!['owner_id']) };
+    },
     async read(accountId) {
       const row = (
         await query(
-          'SELECT revision,execution_revision,settings,updated_at FROM companion_settings WHERE account_id=?',
+          `SELECT revision,execution_revision,settings,updated_at FROM companion_settings WHERE ${ownership === 'local-owner' ? 'owner_id' : 'account_id'}=?`,
           [accountId]
         )
       )[0];
       return row
         ? {
-            accountId,
+            ...(ownership === 'local-owner' ? { ownerId: accountId } : { accountId }),
             revision: Number(row['revision']),
             executionRevision: Number(row['execution_revision'] ?? row['revision']),
             updatedAt: String(row['updated_at']),
             settings: companionSettingsSchema.parse(JSON.parse(String(row['settings'])))
           }
-        : { accountId, revision: 0, updatedAt: null, settings: defaultCompanionSettings() };
+        : {
+            ...(ownership === 'local-owner' ? { ownerId: accountId } : { accountId }),
+            revision: 0,
+            updatedAt: null,
+            settings: defaultCompanionSettings()
+          };
     },
     async inputPolicy(sessionId, inputSeq) {
       const row = (

@@ -32,13 +32,22 @@ vi.mock('./projectApi', () => ({
   announceProjectsChanged: api.changed,
   projectHref: (id: string) => '/session?project=' + id
 }));
-vi.mock('./projectSessionQueries', async original => ({
+vi.mock('./projectSessionQueries', async (original) => ({
   ...(await original<typeof import('./projectSessionQueries')>()),
   readProjectSessionPage: async (query: { projectIds: string[] }) => {
     const supplied = await api.pages(query);
     if (supplied) return supplied;
-    const pages = await Promise.all(query.projectIds.map(async projectId => ({ projectId, ...(await api.sessions(projectId)) })));
-    return { ok: true, sessions: pages.flatMap(page => page.sessions.map((session: object) => ({ ...session, projectId: page.projectId }))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+    const pages = await Promise.all(
+      query.projectIds.map(async (projectId) => ({ projectId, ...(await api.sessions(projectId)) }))
+    );
+    return {
+      ok: true,
+      sessions: pages
+        .flatMap((page) =>
+          page.sessions.map((session: object) => ({ ...session, projectId: page.projectId }))
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    };
   }
 }));
 vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail }));
@@ -317,9 +326,34 @@ it('opens mobile projects in place and keeps the authoritative new-session desti
 it('keeps an incomplete page available for explicit retry and appends without losing earlier rows', async () => {
   api.list.mockResolvedValue({ available: true, projects: [projects[0]] });
   const cursor = { id: 'cursor', updatedAt: '2026-10-29T01:00:00Z' };
-  api.pages.mockResolvedValueOnce({ ok: true, sessions: [{ id: 'first', projectId: 'a', title: '第一条会话', lifecycle: 'open', revision: 1, updatedAt: cursor.updatedAt }], nextCursor: cursor });
+  api.pages.mockResolvedValueOnce({
+    ok: true,
+    sessions: [
+      {
+        id: 'first',
+        projectId: 'a',
+        title: '第一条会话',
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: cursor.updatedAt
+      }
+    ],
+    nextCursor: cursor
+  });
   api.pages.mockRejectedValueOnce(new Error('临时读取失败'));
-  api.pages.mockResolvedValueOnce({ ok: true, sessions: [{ id: 'last', projectId: 'a', title: '后续会话', lifecycle: 'open', revision: 1, updatedAt: cursor.updatedAt }] });
+  api.pages.mockResolvedValueOnce({
+    ok: true,
+    sessions: [
+      {
+        id: 'last',
+        projectId: 'a',
+        title: '后续会话',
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: cursor.updatedAt
+      }
+    ]
+  });
   nav();
   await screen.findByRole('link', { name: '第一条会话' });
   fireEvent.click(screen.getByRole('button', { name: '显示更多会话' }));
@@ -328,6 +362,9 @@ it('keeps an incomplete page available for explicit retry and appends without lo
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByRole('link', { name: '后续会话' });
   expect(screen.getByRole('link', { name: '第一条会话' })).toBeTruthy();
-  expect(api.pages.mock.calls.slice(1).map(call => call[0])).toEqual([{ projectIds: ['a'], before: cursor }, { projectIds: ['a'], before: cursor }]);
+  expect(api.pages.mock.calls.slice(1).map((call) => call[0])).toEqual([
+    { projectIds: ['a'], before: cursor },
+    { projectIds: ['a'], before: cursor }
+  ]);
   expect(screen.queryByRole('button', { name: '显示更多会话' })).toBeNull();
 });

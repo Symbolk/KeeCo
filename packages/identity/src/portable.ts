@@ -64,14 +64,8 @@ export {
 // facility to the same OutboundCredentialSealer contract); this package owns
 // no key material. Every module here is Node-free (device-trust.js's only pg
 // adjacency is a TYPE import from login-devices.js, erased at compile).
-export {
-  SqliteAccountConnections,
-  type AccountConnection
-} from './account-connections-sqlite.js';
-export {
-  SqliteDeviceTrustStore,
-  type SqliteDeviceTrustOptions
-} from './device-trust-sqlite.js';
+export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
+export { SqliteDeviceTrustStore, type SqliteDeviceTrustOptions } from './device-trust-sqlite.js';
 export {
   DeviceTrustError,
   PAIRING_PURPOSES,
@@ -92,3 +86,11 @@ export * from './peer-trust.js';
 export { SqlitePeerTrustStore } from './peer-trust-sqlite.js';
 export { SqlitePeerAuthorizationStore } from './peer-authorization-sqlite.js';
 export { SqliteAuthorityCeilingSource } from './authority-ceiling.js';
+export * from './local-owner-store.js';
+export * from './local-owner-migration.js';
+
+export {
+  personalDataOwnerId,
+  personalDataOwnerRef,
+  type PersonalDataOwner
+} from './personal-data-owner.js';

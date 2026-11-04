@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { webcrypto } from 'node:crypto';
@@ -83,6 +83,23 @@ it('uses the same attachment authority without Node globals, preserving owner, i
     const reread = await owner.read(actor, published.artifactId!);
     expect(Array.from(reread.content)).toEqual(Array.from(attachment.content));
     expect(Buffer.isBuffer(reread.content)).toBe(false);
+    const stored = await db.query('SELECT blob_key FROM artifacts WHERE id=?', [
+      published.artifactId!
+    ]);
+    const path = join(root, 'bytes', String(stored.rows[0]!.blob_key));
+    for (const damaged of [new Uint8Array([26, 69, 223, 163, 42, 6]), new Uint8Array([26])]) {
+      try {
+        await writeFile(path, damaged);
+        await expect(owner.read(actor, published.artifactId!)).rejects.toMatchObject({
+          code: 'artifact_digest_mismatch'
+        });
+      } finally {
+        await writeFile(path, attachment.content);
+      }
+    }
+    expect(Array.from((await owner.read(actor, published.artifactId!)).content)).toEqual(
+      Array.from(attachment.content)
+    );
   } finally {
     await db?.close();
     await rm(root, { recursive: true, force: true });

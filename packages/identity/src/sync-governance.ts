@@ -4,7 +4,7 @@ import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 
 /**
  * Identity-owned facts and policy for the sync plane (EC-05). A03's sync
- * module defines the consuming ports (`CatalogAccountResolver`,
+ * module defines the consuming ports (`CatalogOwnerResolver`,
  * `HandoffGovernancePort`, `MaterialPolicyPort`, the `provenSameHuman` claim
  * input); identity cannot import that module (packages never depend on the
  * plugin composition), so every shape below is the NEUTRAL structural
@@ -78,9 +78,6 @@ export interface AccountClaimProofPort {
   }): Promise<ClaimProofVerification>;
 }
 
-/** How far an account-id history chain may walk (parity with the merge port). */
-const ACCOUNT_HISTORY_HOP_LIMIT = 16;
-
 /**
  * Shared identity-fact reads for the four ports: tenant policy facts and the
  * (tenant, user) → account resolution every one of them needs.
@@ -101,42 +98,18 @@ class IdentityFacts {
     };
   }
 
-  /**
-   * Which verified account a (tenant, user) acts as: an active user, an
-   * active linked membership, an account row — then the merge-history chain
-   * to the surviving account when that row was merged (I19: historical ids
-   * never dangle). Null otherwise; never a guess.
-   */
-  async resolveAccountId(tenantId: string, userId: string): Promise<string | null> {
+  /** Resolve the creator through the host authority, never an account alias. */
+  async resolveOwnerId(tenantId: string, userId: string): Promise<string | null> {
     const row = (
       await this.db.query(
-        `SELECT a.id AS account_id,a.status AS status
-         FROM identity_users u
-         JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-         JOIN identity_accounts a ON a.id=m.account_id
-         WHERE u.id=? AND u.tenant_id=? AND u.status='active'`,
-        [userId, tenantId]
+        `SELECT h.owner_id FROM host_owners h
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE h.tenant_id=? AND h.owner_user_id=?`,
+        [tenantId, userId]
       )
     ).rows[0];
-    if (!row) return null;
-    let accountId = String(row['account_id']);
-    let status = String(row['status']);
-    for (let hop = 0; hop < ACCOUNT_HISTORY_HOP_LIMIT && status === 'merged'; hop += 1) {
-      const next = (
-        await this.db.query(
-          'SELECT new_account_id FROM identity_account_id_history WHERE old_account_id=?',
-          [accountId]
-        )
-      ).rows[0];
-      if (!next) return null;
-      accountId = String(next['new_account_id']);
-      const survivor = (
-        await this.db.query('SELECT status FROM identity_accounts WHERE id=?', [accountId])
-      ).rows[0];
-      if (!survivor) return null;
-      status = String(survivor['status']);
-    }
-    return status === 'active' ? accountId : null;
+    return row ? String(row.owner_id) : null;
   }
 
   /**
@@ -158,20 +131,27 @@ class IdentityFacts {
 }
 
 /**
- * A03 `CatalogAccountResolver` (personal model-catalog preferences are
- * account-scoped). Without a resolution the catalog fails closed
+ * A03 `CatalogOwnerResolver` (personal model-catalog preferences are
+ * host-owner-scoped). Without a resolution the catalog fails closed
  * (`modelhub_unauthorized`); this adapter is that resolution.
  */
-export class SqliteCatalogAccountResolver {
-  private constructor(private readonly facts: IdentityFacts) {}
-
-  static async open(db: SqliteOwnerDatabase): Promise<SqliteCatalogAccountResolver> {
+export class SqliteCatalogOwnerResolver {
+  private constructor(private readonly db: SqliteOwnerDatabase) {}
+  static async open(db: SqliteOwnerDatabase): Promise<SqliteCatalogOwnerResolver> {
     await applyIdentitySqliteMigrations(db);
-    return new SqliteCatalogAccountResolver(new IdentityFacts(db));
+    return new SqliteCatalogOwnerResolver(db);
   }
-
-  resolveAccountId(tenantId: string, userId: string): Promise<string | null> {
-    return this.facts.resolveAccountId(tenantId, userId);
+  async resolveOwnerId(tenantId: string, userId: string): Promise<string | null> {
+    const row = (
+      await this.db.query(
+        `SELECT h.owner_id FROM host_owners h
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE h.tenant_id=? AND h.owner_user_id=?`,
+        [tenantId, userId]
+      )
+    ).rows[0];
+    return row ? String(row.owner_id) : null;
   }
 }
 
@@ -284,7 +264,7 @@ export class PgHandoffGovernance {
  * A03 `MaterialPolicyPort` — the source policy for EC-05a single material
  * transfers. Policy:
  * - unknown/suspended tenant → deny; unresolved creator (no active verified
- *   account for the (tenant, user)) → deny: bytes never move under an
+ *   host owner for the (tenant, user)) → deny: bytes never move under an
  *   identity the authority cannot confirm;
  * - nonsense retention windows (unparseable or already past) → deny;
  * - personal tenant → allow as `fixed-copy`: EC-05a moves bytes, never
@@ -314,13 +294,13 @@ export class SqliteMaterialPolicy {
     const tenant = await this.facts.tenantKind(descriptor.tenantId);
     if (!tenant) return deny('unknown_tenant');
     if (tenant.status === 'suspended') return deny('tenant_suspended');
-    const account = await this.facts.resolveAccountId(descriptor.tenantId, descriptor.createdBy);
-    if (!account) return deny('creator_unresolved');
+    if (tenant.kind === 'organization') return deny('enterprise_authority');
+    const owner = await this.facts.resolveOwnerId(descriptor.tenantId, descriptor.createdBy);
+    if (!owner) return deny('creator_unresolved');
     const until = Date.parse(descriptor.retentionUntil);
     if (!Number.isFinite(until) || until <= this.now().getTime()) {
       return deny('invalid_retention');
     }
-    if (tenant.kind === 'organization') return deny('enterprise_authority');
     return { allowed: true, disposition: 'fixed-copy' };
   }
 }

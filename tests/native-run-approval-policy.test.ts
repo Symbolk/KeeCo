@@ -54,7 +54,11 @@ class Approvals implements RunToolApprovalPort {
     this.rows.set(input.callId, record);
     return { outcome: 'recorded' as const, record };
   }
-  async awaitApproval(_runId: string, callId: string, signal: AbortSignal) {
+  async awaitApproval(
+    _runId: string,
+    callId: string,
+    signal: AbortSignal
+  ): ReturnType<RunToolApprovalPort['awaitApproval']> {
     if (!this.decision && !signal.aborted)
       await new Promise<void>((resolve) => {
         const finish = () => {
@@ -226,7 +230,12 @@ function mcp(h: Fixture, readOnly = false) {
     componentId: 'server',
     controlVersion: 1,
     tools: [
-      { name: 'write', description: 'Write', inputSchema: { type: 'object', properties: {} },...(readOnly ? {annotations:{readOnlyHint:true}} : {}) }
+      {
+        name: 'write',
+        description: 'Write',
+        inputSchema: { type: 'object', properties: {} },
+        ...(readOnly ? { annotations: { readOnlyHint: true } } : {})
+      }
     ]
   };
   const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
@@ -285,6 +294,23 @@ function mcp(h: Fixture, readOnly = false) {
 }
 
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
+  it('reports expiry with a distinct code and recovery guidance without executing the tool', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h);
+      vi.spyOn(h.port, 'awaitApproval').mockResolvedValue('expired');
+      const result = await h.execute(tool.name);
+      expect(tool.body).not.toHaveBeenCalled();
+      expect(result.isError).toBe(true);
+      if (!result.isError) throw new Error('Expected approval expiry');
+      expect(result.error).toMatchObject({ info: { code: 'TOOL_APPROVAL_EXPIRED' } });
+      expect(result.error.message).toContain('等待已超时');
+      expect(result.error.message).toContain('重新申请审批');
+    } finally {
+      await h.close();
+    }
+  });
+
   it('uses a persisted override on subsequent calls and restores strict mode without restarting the run', async () => {
     const h = await fixture('on_demand');
     try {
@@ -591,25 +617,37 @@ it.each(['always_ask', 'on_demand', 'full_access'] as const)(
 it('allows a declared read-only MCP operation on demand while unknown MCP effects still ask', async () => {
   const h = await fixture('on_demand');
   try {
-    const tool = mcp(h,true);
+    const tool = mcp(h, true);
     expect((await h.execute(tool.name)).isError).toBe(false);
     expect(h.port.rows.size).toBe(0);
     expect(tool.body).toHaveBeenCalledTimes(1);
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 it('keeps enterprise mandatory confirmation even with delegation and full access', async () => {
-  const h = await fixture('full_access',true,{
-    offer: async () => ({capability:'knowledge.search',title:'检索知识',executorKey:'builtin:assistant',scope:{kind:'resources',contextIds:['personal']},scopeLabel:'enterprise resource',canRemember:false,requiresConfirmation:true}),
-    allows:async () => true
+  const h = await fixture('full_access', true, {
+    offer: async () => ({
+      capability: 'knowledge.search',
+      title: '检索知识',
+      executorKey: 'builtin:assistant',
+      scope: { kind: 'resources', contextIds: ['personal'] },
+      scopeLabel: 'enterprise resource',
+      canRemember: false,
+      requiresConfirmation: true
+    }),
+    allows: async () => true
   });
   try {
-    const tool = native(h,'none','knowledge.search');
+    const tool = native(h, 'none', 'knowledge.search');
     const pending = h.execute(tool.name);
-    await until(() => h.port.rows.size===1);
+    await until(() => h.port.rows.size === 1);
     expect(tool.body).not.toHaveBeenCalled();
     h.port.decide('approved');
     expect((await pending).isError).toBe(false);
     expect(tool.body).toHaveBeenCalledTimes(1);
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });

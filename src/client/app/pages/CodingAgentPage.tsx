@@ -461,7 +461,6 @@ function CodingAgentConfig({
       <section className="coding-agent-usage-panel">
         <div>
           <strong>{interfaceCopy('本结算周期 Coding Agent 用量')}</strong>
-          <p>{interfaceCopy('按 Coding Agent 用途单独聚合，Token 与费用可独立核算。')}</p>
         </div>
         {usageLoading ? (
           <div className="coding-agent-usage-skeleton" aria-busy="true" role="status">
@@ -668,7 +667,7 @@ function CodexModelCompatibilityAlert({
         type="warning"
         title={interfaceCopy('当前没有可用于 Codex 的模型')}
         description={interfaceCopy(
-          'Codex 要求目标协议 openai.responses 同时具备 native 边与对应协议通道。仅有 pass 翻译或缺少通道的模型不会上架。请联系管理员配置协议路由图与供应商通道。'
+          '请联系管理员配置支持 OpenAI Responses API 的模型服务，然后重试。'
         )}
       />
     );
@@ -681,9 +680,7 @@ function CodexModelCompatibilityAlert({
       title={interfaceCopy('当前可用于 Codex 的模型')}
       description={
         <div>
-          <div>
-            {interfaceCopy('请把下面的真实模型 ID 填入 Codex 配置，不要填写模型展示名称：')}
-          </div>
+          <div>{interfaceCopy('请将下列模型 ID 填入 Codex 配置，不能使用展示名称：')}</div>
           <div className="coding-agent-doc-model-list">
             {models.map((model) => (
               <div key={model.modelId}>
@@ -724,7 +721,7 @@ function ClaudeModelCompatibilityAlert({
         type="warning"
         title={interfaceCopy('当前没有可用于 Claude Code 的模型')}
         description={interfaceCopy(
-          'Claude Code 要求目标协议 anthropic.messages 同时具备 native 边与对应协议通道。请联系管理员配置协议路由图与供应商通道。'
+          '请联系管理员配置支持 Anthropic Messages API 的模型服务，然后重试。'
         )}
       />
     );
@@ -737,7 +734,7 @@ function ClaudeModelCompatibilityAlert({
       title={interfaceCopy('当前可用于 Claude Code 的模型')}
       description={
         <div>
-          <div>{interfaceCopy('请把下面的真实模型 ID 填入 Claude Code 配置：')}</div>
+          <div>{interfaceCopy('请将下列模型 ID 填入 Claude Code 配置：')}</div>
           <div className="coding-agent-doc-model-list">
             {models.map((model) => (
               <div key={model.modelId}>

@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   CatalogError,
   SqliteModelCatalogStore,
-  type CatalogAccountResolver,
+  type CatalogOwnerResolver,
   type ModelRecord,
   type ProviderRecord,
   type RouteRecord
@@ -87,6 +88,7 @@ const route = (
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-model-catalog-'));
   database = await SqliteDatabase.open(join(directory, 'catalog.db'));
+  await ensureTestLocalOwner(database);
   store = new SqliteModelCatalogStore(database);
   await store.initialize();
 });
@@ -351,10 +353,10 @@ describe('personal preferences', () => {
     expect(await store.getPreference(tenant, 'user-1', 'personal')).toBeNull();
   });
 
-  it('stores preferences by the verified account, not the raw user id', async () => {
-    const accounts: CatalogAccountResolver = {
-      resolveAccountId: async (_tenantId, userId) =>
-        userId === 'user-1' ? 'account-1' : userId === 'user-1-alt' ? 'account-1' : null
+  it('stores preferences by the verified owner, not the raw user id', async () => {
+    const accounts: CatalogOwnerResolver = {
+      resolveOwnerId: async (_tenantId, userId) =>
+        userId === 'user-1' ? 'owner-1' : userId === 'user-1-alt' ? 'owner-1' : null
     };
     const resolved = new SqliteModelCatalogStore(database, accounts);
     const saved = await resolved.savePreference({
@@ -365,12 +367,12 @@ describe('personal preferences', () => {
       defaultModelName: 'Acme Large'
     });
     expect(saved).toMatchObject({ modelScope: 'personal', defaultModelId: 'm1' });
-    // A second device signed into the same account reads the same preference.
+    // An explicitly resolved alias reads the same local owner preference.
     expect(await resolved.getPreference(tenant, 'user-1-alt', 'personal')).toMatchObject({
       defaultModelId: 'm1',
       defaultModelName: 'Acme Large'
     });
-    // An unresolvable identity gets nothing, never another account's row.
+    // An unresolvable identity gets nothing, never another owner's row.
     expect(await resolved.getPreference(tenant, 'ghost', 'personal')).toBeNull();
     const failure = await resolved
       .savePreference({

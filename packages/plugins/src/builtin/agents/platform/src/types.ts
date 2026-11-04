@@ -9,6 +9,13 @@
  */
 
 export type AgentPlatformErrorCode =
+  | 'agent_creation_identity_invalid'
+  | 'agent_creation_evidence_invalid'
+  | 'agent_source_evidence_invalid'
+  | 'agent_derivation_forbidden'
+  | 'agent_service_license_invalid'
+  | 'agent_service_license_forbidden'
+  | 'agent_service_license_conflict'
   | 'agent_not_found'
   | 'agent_draft_not_found'
   | 'agent_editor_document_not_found'
@@ -32,6 +39,10 @@ export type AgentPlatformErrorCode =
   | 'agent_validation_expired'
   | 'agent_approval_unverified'
   | 'workflow_not_found'
+  | 'workflow_installation_not_found'
+  | 'workflow_installation_conflict'
+  | 'workflow_installation_removed'
+  | 'workflow_installation_not_authorized'
   | 'workflow_draft_not_found'
   | 'workflow_editor_document_not_found'
   | 'workflow_revision_not_found'
@@ -167,6 +178,8 @@ export interface AgentDraftRecord {
   readonly updatedBy: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /** Owned by the draft store; undefined denotes historical missing source tracking. */
+  readonly sourceEvidence?: import('./source-evidence.js').AgentDraftSourceEvidence;
 }
 
 export interface EditorNodeView {

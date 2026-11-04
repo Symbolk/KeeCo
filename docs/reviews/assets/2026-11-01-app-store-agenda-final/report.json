@@ -1,0 +1,40 @@
+{
+  "passed": true,
+  "isolated": true,
+  "modelInvocations": false,
+  "agentExecutionVerified": false,
+  "checks": [
+    {
+      "name": "builtin-direct-ready-with-merged-permissions"
+    },
+    {
+      "name": "permission-allow-and-revoke-persisted",
+      "actualAgentCall": false
+    },
+    {
+      "name": "manual-create-retry-refresh",
+      "sameRequestKey": true,
+      "eventCount": 1,
+      "projectUrl": "http://127.0.0.1:49645/session?project=01a19343-f56a-74af-aba9-03687981b83d"
+    },
+    {
+      "name": "narrow-keyboard-focus",
+      "width": 390,
+      "scrollWidth": 390
+    },
+    {
+      "name": "application-policy-context-without-executor-or-install-commands",
+      "paths": [
+        "/api/v1/app-store/items/01a19343-ac91-74b0-ba54-015844f57d12/permissions/mode",
+        "/api/v1/app-store/items/01a19343-ac91-74b0-ba54-015844f57d12/permissions/mode",
+        "/api/v1/app-store/items/01a19343-ac91-74b0-ba54-015844f57d12/permissions/mode",
+        "/api/v1/app-store/installations/01a19343-aec9-753d-9eaf-ff743cd5466f/open"
+      ]
+    },
+    {
+      "name": "same-store-service-restart",
+      "wholeProcessRestart": false
+    }
+  ],
+  "pageErrors": []
+}

@@ -167,7 +167,7 @@ export function registerInteractionOpsRoutes(app: FastifyInstance, options: Inte
           kind: resource.kind,
           status: resource.status,
           statusReason: resource.statusReason,
-          ownerAccountId: resource.ownerAccountId,
+          ownerAccountId: resource.ownerSubjectId,
           workspaceId: resource.scope.workspaceId,
           createdAt: resource.createdAt,
           updatedAt: resource.updatedAt

@@ -545,18 +545,18 @@
 .profile-quota-balances {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
-  margin: 8px 0;
+  gap: var(--keeco-space-3) var(--keeco-space-6);
+  margin: var(--keeco-space-2) 0;
 }
 .profile-quota-balances > div {
   display: grid;
-  gap: 5px;
-  color: var(--app-muted);
-  font-size: 12px;
+  gap: var(--keeco-space-1);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .profile-quota-balances strong {
-  color: var(--app-heading);
-  font-size: 13px;
+  color: var(--tlaic-color-text-heading);
+  font-size: var(--keeco-font-label);
 }
 .profile-quota-line {
   display: grid;

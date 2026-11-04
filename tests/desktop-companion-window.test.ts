@@ -266,8 +266,8 @@ it('uses a native menu outside renderer bounds and returns only the selected act
   const menu: Menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
   expect(menu.items.map((item) => [item.id, item.label])).toEqual([
     ['open', '打开会话'],
-    ['settings', '考拉设置'],
-    ['hide', '隐藏考拉']
+    ['settings', '常驻会话设置'],
+    ['hide', '隐藏KeeCo']
   ]);
   expect(menu.popup).toHaveBeenCalledWith(expect.objectContaining({ window: controller.window }));
   const settled = vi.fn();

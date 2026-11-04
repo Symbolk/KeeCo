@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
+import { z } from 'zod';
 import type { SecretsBox } from '@keeco/secrets';
 import { OrgSyncError, type OrgSnapshot } from '@keeco/identity';
+import { captureOrgSyncSource } from './org-sync-source-authority.js';
 
 /** Read-only provider adapters. No configurable URL can receive provider credentials. */
 export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
@@ -9,56 +11,29 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
     provider: 'feishu' | 'dingtalk',
     loginHostname?: string
   ): Promise<OrgSnapshot> => {
-    const result = await pool.query<{
-      client_id: string;
-      client_secret_sealed: string;
-      corp_id: string;
-      tenant_name: string;
-    }>(
-      `SELECT e.client_id,e.client_secret_sealed,e.corp_id,t.name AS tenant_name FROM enterprise_auth_settings e JOIN identity_tenants t ON t.id=e.tenant_id WHERE e.tenant_id=$1 AND e.provider=$2 AND e.enabled=true`,
-      [tenantId, provider]
-    );
-    const settings = result.rows[0];
-    if (!settings?.corp_id)
+    if (provider === 'dingtalk')
       throw new OrgSyncError(
-        'org_provider_unavailable',
-        '请先在企业集成中启用并绑定飞书或钉钉企业标识。',
+        'org_source_verification_unavailable',
+        '钉钉组织来源验证尚不可用，暂时无法同步组织目录。',
         503
       );
-    let credentials = settings;
-    let secretPurpose = 'enterprise-auth-secret';
-    // The enterprise binding remains mandatory. Only an entirely absent
-    // tenant credential inherits the enabled, operator-managed Feishu app.
-    if (provider === 'feishu' && !settings.client_id && !settings.client_secret_sealed) {
-      let hostname = '';
-      try {
-        hostname = new URL(`http://${loginHostname ?? ''}`).hostname.toLowerCase();
-      } catch {
-        /* unavailable */
-      }
-      const platform = await pool.query<{
-        client_id: string;
-        client_secret_sealed: string;
-        corp_id: string;
-      }>(
-        `SELECT o.client_id,o.client_secret_sealed FROM platform_login_hosts h JOIN platform_oauth_settings o ON o.host_id=h.id WHERE h.hostname=$1 AND h.feishu_enabled=true AND o.provider='feishu' AND o.enabled=true`,
-        [hostname]
-      );
-      if (platform.rows[0]) {
-        credentials = { ...settings, ...platform.rows[0] };
-        secretPurpose = 'platform-oauth-secret';
-      }
-    }
-    if (!credentials.client_id || !credentials.client_secret_sealed)
-      throw new OrgSyncError(
-        'org_provider_unavailable',
-        '当前登录域名未配置可用的飞书应用凭据，请在平台登录 Host 配置中启用并填写 App ID 和 App Secret；企业独立凭据必须完整。',
-        503
-      );
+    // Capture once before requesting the provider token. A later configuration
+    // read must never bless a response produced with older credentials.
+    const captured = await captureOrgSyncSource(pool, {
+      tenantId,
+      provider,
+      ...(loginHostname === undefined ? {} : { loginHostname })
+    });
+    const settings = {
+      corp_id: captured.externalOrgId,
+      tenant_name: captured.tenantName,
+      client_id: captured.credentials.clientId
+    };
     const secret = secrets.decrypt(
-      credentials.client_secret_sealed,
-      new TextEncoder().encode(secretPurpose)
+      captured.credentials.clientSecretSealed,
+      new TextEncoder().encode(captured.credentials.purpose)
     );
+    let verifiedExternalOrgId: string | undefined;
     const signal = AbortSignal.timeout(60000);
     let requests = 0;
     const call = async (
@@ -105,11 +80,39 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
     if (provider === 'feishu') {
       const auth = await call(
         'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
-        { app_id: credentials.client_id, app_secret: secret }
+        { app_id: settings.client_id, app_secret: secret }
       );
       const token = auth['tenant_access_token'];
       if (typeof token !== 'string')
         throw new OrgSyncError('org_provider_unavailable', 'Provider token unavailable', 503);
+      // Both enterprise credentials and the login Host fallback must prove the
+      // configured enterprise with this exact token before any directory read.
+      // tenant/query takes no target tenant parameter; corp_id is not proof.
+      let tenantKey: string;
+      try {
+        const tenant = z
+          .object({
+            code: z.literal(0),
+            data: z.object({ tenant: z.object({ tenant_key: z.string().min(1) }) })
+          })
+          .parse(
+            await call('https://open.feishu.cn/open-apis/tenant/v2/tenant/query', undefined, token)
+          );
+        tenantKey = tenant.data.tenant.tenant_key;
+      } catch {
+        throw new OrgSyncError(
+          'org_tenant_unverified',
+          '无法核验飞书应用所属企业。请为实际使用的应用开通并发布“读取所属企业信息”权限（tenant:tenant:readonly），确认企业绑定后重试。',
+          503
+        );
+      }
+      if (tenantKey !== settings.corp_id)
+        throw new OrgSyncError(
+          'org_tenant_mismatch',
+          '飞书应用所属企业与当前企业绑定不一致，请核对应用凭据和企业标识后重试。',
+          503
+        );
+      verifiedExternalOrgId = tenantKey;
       snapshot.departments.push({
         id: '0',
         name: settings.tenant_name || settings.corp_id,
@@ -223,67 +226,11 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
           page = data.has_more ? data.page_token! : '';
         } while (page);
       }
-    } else {
-      const auth = await call(
-        `https://oapi.dingtalk.com/gettoken?appkey=${encodeURIComponent(settings.client_id)}&appsecret=${encodeURIComponent(secret)}`
-      );
-      const token = auth['access_token'];
-      if (typeof token !== 'string')
-        throw new OrgSyncError('org_provider_unavailable', 'Provider token unavailable', 503);
-      const rpc = (path: string, body: unknown) =>
-        call(`https://oapi.dingtalk.com${path}?access_token=${encodeURIComponent(token)}`, body);
-      snapshot.departments.push({
-        id: '1',
-        name: settings.tenant_name || settings.corp_id,
-        parentId: null
-      });
-      for (let index = 0; index < snapshot.departments.length; index++) {
-        const department = snapshot.departments[index]!;
-        const children = (
-          await rpc('/topapi/v2/department/listsub', { dept_id: Number(department.id) })
-        )['result'];
-        if (!Array.isArray(children))
-          throw new OrgSyncError('invalid_snapshot', 'Provider departments missing', 503);
-        for (const item of children as { dept_id: number; name: string; parent_id: number }[]) {
-          if (snapshot.departments.some((d) => d.id === String(item.dept_id)))
-            throw new OrgSyncError('invalid_snapshot', 'Provider department cycle', 503);
-          snapshot.departments.push({
-            id: String(item.dept_id),
-            name: item.name,
-            parentId: String(item.parent_id)
-          });
-        }
-        let cursor = 0;
-        for (;;) {
-          const data = (
-            await rpc('/topapi/v2/user/list', { dept_id: Number(department.id), cursor, size: 100 })
-          )['result'] as {
-            list?: { userid: string; email?: string; org_email?: string; name: string }[];
-            has_more?: boolean;
-            next_cursor?: number;
-          };
-          if (!data || !Array.isArray(data.list))
-            throw new OrgSyncError('invalid_snapshot', 'Provider users missing', 503);
-          for (const item of data.list) {
-            const user = users.get(item.userid) ?? {
-              id: item.userid,
-              email: item.org_email || item.email || '',
-              name: item.name,
-              departmentIds: []
-            };
-            if (!user.departmentIds.includes(department.id)) user.departmentIds.push(department.id);
-            users.set(item.userid, user);
-          }
-          if (!data.has_more) break;
-          if (data.next_cursor === undefined || data.next_cursor === cursor)
-            throw new OrgSyncError('invalid_snapshot', 'Provider pagination did not advance', 503);
-          cursor = data.next_cursor;
-        }
-      }
     }
     snapshot.departments.sort((a, b) => a.id.localeCompare(b.id));
     snapshot.users = [...users.values()].sort((a, b) => a.id.localeCompare(b.id));
     for (const user of snapshot.users) user.departmentIds.sort();
+    if (verifiedExternalOrgId) snapshot.sourceProof = captured.complete(verifiedExternalOrgId);
     return snapshot;
   };
 }

@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { candidateWithSource } from './candidate-source.js';
 import { createHash } from 'node:crypto';
 import { adapterForKind, type SourceAdapter } from './construction-sources.js';
 import {
@@ -783,7 +784,10 @@ export class ConstructionService {
       updatedAt: now
     };
     try {
-      await this.store.saveDraft(updatedDraft, execution.input.baseDraftVersion);
+      await this.store.saveDraft(updatedDraft, execution.input.baseDraftVersion, {
+        runId: execution.run.id,
+        fenceToken: execution.fenceToken
+      });
     } catch (error) {
       if (error instanceof AgentPlatformError && error.code === 'agent_version_conflict') {
         await this.blockDraftConflict(execution, outputDigest, now);
@@ -803,26 +807,39 @@ export class ConstructionService {
       agent.boundWorkflowId,
       normalizedSpec
     );
-    const candidateDigest = authorityDigest(canonical.digest, bindings);
-    let candidate = await this.store.findCandidateByDigest(
-      execution.run.tenantId,
-      execution.run.agentId,
-      candidateDigest
-    );
-    if (!candidate) {
-      candidate = {
+    const capturedDraft = await this.store.getDraft(execution.run.tenantId, execution.run.agentId);
+    if (
+      !capturedDraft ||
+      capturedDraft.version !== updatedDraft.version ||
+      capturedDraft.digest !== canonical.digest
+    ) {
+      await this.blockDraftConflict(execution, outputDigest, now);
+      return { draftDrift: true };
+    }
+    const proposed = candidateWithSource(
+      {
         id: newCandidateId(),
         tenantId: execution.run.tenantId,
         agentId: execution.run.agentId,
         canonicalSpec: normalizedSpec,
         behaviorDigest: canonical.digest,
-        candidateDigest,
+        candidateDigest: authorityDigest(canonical.digest, bindings),
         compilerVersion: canonical.compilerVersion,
         requiredSuites: requiredValidationSuites(normalizedSpec),
         createdBy: execution.input.createdBy,
         createdAt: now
-      };
-      await this.store.insertCandidate(candidate);
+      },
+      capturedDraft,
+      [...bindings]
+    );
+    let candidate = await this.store.findCandidateByDigest(
+      execution.run.tenantId,
+      execution.run.agentId,
+      proposed.candidateDigest
+    );
+    if (!candidate) {
+      candidate = proposed;
+      await this.store.insertCandidate(candidate, capturedDraft.version);
     }
     await this.store.insertCandidateSourceBinding({
       tenantId: execution.run.tenantId,
@@ -939,6 +956,7 @@ export class ConstructionService {
       if (
         error.code === 'construction_invalid' ||
         error.code === 'construction_source_invalid' ||
+        error.code === 'agent_source_evidence_invalid' ||
         error.code === 'construction_candidate_ineligible'
       ) {
         await this.completePermanent(execution, 'construction_output_invalid', outputDigest);

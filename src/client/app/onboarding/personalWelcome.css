@@ -99,14 +99,6 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.personal-welcome-footer {
-  display: flex;
-  justify-content: center;
-  margin-top: 24px;
-}
-.personal-welcome-footer {
-  color: var(--welcome-muted);
-}
 .personal-welcome-success {
   display: inline-flex;
   align-items: center;
@@ -184,17 +176,6 @@
   margin: 0;
   color: var(--welcome-error);
 }
-.personal-welcome-resource-facts {
-  padding: 12px 8px;
-  border-block: 1px solid var(--welcome-line);
-  color: var(--welcome-muted);
-}
-.personal-welcome-resource-facts p {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 12px 0;
-}
 .personal-welcome-instructions {
   list-style: none;
   counter-reset: connect-step;
@@ -263,9 +244,6 @@
   .personal-welcome-choice-action {
     font-size: 16px;
     padding-top: 22px;
-  }
-  .personal-welcome-footer {
-    margin-top: 18px;
   }
 }
 @media (max-width: 360px) {

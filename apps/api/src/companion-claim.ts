@@ -80,9 +80,15 @@ export class CompanionClaim {
         throw new Error('claim_routing_conflict');
       // Remote execution receipts remain bound to their proven account. They cannot be
       // reassigned by renaming the local owner during a later account claim.
-      if (tables.has('companion_goal_exports') && (await this.db.query(
-        'SELECT 1 FROM companion_goal_exports WHERE account_id=? LIMIT 1',[from]
-      )).rows.length) throw new Error('companion_claim_cloud_goal_conflict');
+      if (
+        tables.has('companion_goal_exports') &&
+        (
+          await this.db.query('SELECT 1 FROM companion_goal_exports WHERE account_id=? LIMIT 1', [
+            from
+          ])
+        ).rows.length
+      )
+        throw new Error('companion_claim_cloud_goal_conflict');
       if (preview) return;
       const now = new Date().toISOString();
       await this.db.transaction([

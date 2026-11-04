@@ -72,12 +72,11 @@ describe('NotificationsPage', () => {
 
     expect(screen.getByRole('main', { name: '通知中心' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '通知中心' })).toBeTruthy();
-    expect(screen.getByText('1 条最近通知')).toBeTruthy();
     expect(screen.getByText('协作已完成')).toBeTruthy();
     expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
   });
 
-  it('marks a translated invite read and navigates without any legacy join', async () => {
+  it('opens a translated invite independently of read-state writes and without any legacy join', async () => {
     const markRead = vi.fn().mockResolvedValue({});
     sharedMock.useMarkAppNotificationRead.mockReturnValue({ mutateAsync: markRead });
     sharedMock.useAppNotifications.mockReturnValue({
@@ -122,7 +121,7 @@ describe('NotificationsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '加入' }));
     await waitFor(() => expect(screen.getByText('landing')).toBeTruthy());
-    expect(markRead).toHaveBeenCalledWith('invite-1');
+    expect(markRead).not.toHaveBeenCalled();
     expect(join).not.toHaveBeenCalled();
   });
   it('keeps loaded notifications visible during refresh and offers retry on failure', () => {
@@ -174,7 +173,7 @@ describe('NotificationsPage', () => {
         </AntdApp>
       </MemoryRouter>
     );
-    const button = screen.getByRole('button', { name: '打开' });
+    const button = screen.getByRole('button', { name: '标记已读' });
     fireEvent.click(button);
     fireEvent.click(button);
     expect(markRead).toHaveBeenCalledOnce();
@@ -182,8 +181,44 @@ describe('NotificationsPage', () => {
     await screen.findByRole('alert');
     expect(screen.queryByText('destination')).toBeNull();
     await waitFor(() => expect(button.getAttribute('aria-busy')).not.toBe('true'));
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: '打开' }));
     await screen.findByText('destination');
-    expect(markRead).toHaveBeenCalledTimes(2);
+    expect(markRead).toHaveBeenCalledTimes(1);
   });
+  it('marks notifications without actions and keeps their content visible', async () => {
+    const markRead = vi.fn().mockResolvedValue({
+      id: 'notification-1',
+      readAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z'
+    });
+    sharedMock.useMarkAppNotificationRead.mockReturnValue({ mutateAsync: markRead });
+    render(
+      <MemoryRouter>
+        <AntdApp>
+          <NotificationsPage />
+        </AntdApp>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '标记已读' }));
+    await waitFor(() => expect(markRead).toHaveBeenCalledWith('notification-1'));
+    expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
+  });
+  it.each(['https://example.com', '//example.com', '/\\example.com', 'javascript:alert(1)'])(
+    'does not offer unsafe action route %s',
+    (actionRoute) => {
+      Object.assign(sharedMock.useAppNotifications().data.data[0], {
+        actionLabel: '打开',
+        actionRoute
+      });
+      render(
+        <MemoryRouter>
+          <AntdApp>
+            <NotificationsPage />
+          </AntdApp>
+        </MemoryRouter>
+      );
+      expect(screen.queryByRole('button', { name: '打开' })).toBeNull();
+      expect(screen.getByRole('button', { name: '标记已读' })).toBeTruthy();
+    }
+  );
 });

@@ -231,3 +231,19 @@ describe('desktop-style file browser', () => {
     await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files'));
   });
 });
+
+it('keeps the original files workspace while requesting the document filter', async () => {
+  render(
+    <MemoryRouter initialEntries={['/files?type=document&layout=list']}>
+      <BrowserHarness />
+    </MemoryRouter>
+  );
+  await screen.findByRole('navigation', { name: '工作空间位置' });
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/files',
+      expect.objectContaining({ query: expect.objectContaining({ type: 'document' }) })
+    )
+  );
+  expect(screen.getByRole('button', { name: '新建文档' })).toBeTruthy();
+});

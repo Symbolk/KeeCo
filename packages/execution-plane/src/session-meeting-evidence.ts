@@ -1,3 +1,4 @@
+import { personalDataOwnerId, personalDataOwnerRef } from '@keeco/identity/portable';
 import type { SessionRuntimeHost } from '@keeco/plugins/builtin/sessions';
 import type {
   MeetingActor,
@@ -64,10 +65,10 @@ export function createSessionMeetingEvidenceReader(
     signal?.throwIfAborted();
     await permissions.assertCall(run, 'session.meeting.read', query, callId);
     const source = permissionSource(principal);
-    const { accountId } = await permissions.identity(source);
+    const owner = personalDataOwnerRef(await permissions.identity(source));
     const result = await read(
       {
-        accountId,
+        ...owner,
         tenantId: principal.tenantId,
         userId: principal.subject.id,
         ...(principal.accountAuthentication
@@ -79,7 +80,7 @@ export function createSessionMeetingEvidenceReader(
     );
     signal?.throwIfAborted();
     await permissions.assertCall(run, 'session.meeting.read', query, callId);
-    if ((await permissions.identity(source)).accountId !== accountId)
+    if (personalDataOwnerId(await permissions.identity(source)) !== personalDataOwnerId(owner))
       throw new Error('meeting_account_authority_changed');
     return result;
   };
@@ -88,7 +89,12 @@ export function createSessionMeetingEvidenceReader(
 /** Native meeting tools use the same per-call authorization as the existing read tool. */
 export function createSessionMeetingTaskTools(
   permissions: CapabilityPermissions,
-  resolve: () => Pick<import('@keeco/plugins/builtin/meeting').MeetingService, 'next' | 'update'>
+  resolve: () => Pick<import('@keeco/plugins/builtin/meeting').MeetingService, 'next' | 'update'>,
+  nativeGuard?: (
+    run: RunRecord,
+    input: Record<string, unknown>,
+    native: import('@keeco/contracts').NativeToolDispatchReference | undefined
+  ) => Promise<{ withCommitGuard<T>(action: () => Promise<T>): Promise<T> }>
 ): NonNullable<SessionRuntimeHost['meetingTask']> {
   const authorize = async (
     run: RunRecord,
@@ -101,11 +107,11 @@ export function createSessionMeetingTaskTools(
     if (!principal || principal.subject.kind !== 'user' || !sessionId)
       throw new Error('meeting_session_authority_required');
     await permissions.assertCall(run, tool, input, callId);
-    const { accountId } = await permissions.identity(permissionSource(principal));
+    const owner = personalDataOwnerRef(await permissions.identity(permissionSource(principal)));
     return {
       sessionId,
       actor: {
-        accountId,
+        ...owner,
         tenantId: principal.tenantId,
         userId: principal.subject.id,
         ...(principal.accountAuthentication
@@ -121,21 +127,34 @@ export function createSessionMeetingTaskTools(
       const revalidate = async () => {
         signal.throwIfAborted();
         const current = await authorize(run, 'session.meeting.next', input, callId);
-        if (current.actor.accountId !== actor.accountId)
+        if (personalDataOwnerId(current.actor) !== personalDataOwnerId(actor))
           throw new Error('meeting_account_authority_changed');
       };
       const result = await resolve().next(actor, sessionId, after, signal, revalidate, run.id);
       await revalidate();
       return result;
     },
-    async update(run, input, signal, callId) {
+    async update(run, input, signal, callId, native) {
       signal.throwIfAborted();
       const { actor, sessionId } = await authorize(run, 'session.meeting.update', input, callId);
-      return resolve().update(actor, sessionId, input, {
+      const guard = await nativeGuard?.(run, input, native);
+      const revalidate = async () => {
+        signal.throwIfAborted();
+        const current = await authorize(run, 'session.meeting.update', input, callId);
+        if (personalDataOwnerId(current.actor) !== personalDataOwnerId(actor))
+          throw new Error('meeting_account_authority_changed');
+      };
+      const result = await resolve().update(actor, sessionId, input, {
         runId: run.id,
         callId,
-        modelId: run.binding?.model?.identifier ?? 'unknown'
+        modelId: run.binding?.model?.identifier ?? 'unknown',
+        revalidate,
+        ...(guard
+          ? { withCommitGuard: <T>(action: () => Promise<T>) => guard.withCommitGuard(action) }
+          : {})
       });
+      await revalidate();
+      return result;
     }
   };
 }

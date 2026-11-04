@@ -1,4 +1,5 @@
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { z } from 'zod';
 import type { CoreMemoryPort } from '@keeco/memory';
 
@@ -44,7 +45,7 @@ export class CoreMemoryHost extends Service {
   }
 }
 
-export function createMemoryPlugin(deps: MemoryPluginDeps): Plugin.Object<MemoryConfig> {
+export function createMemoryPlugin(deps: MemoryPluginDeps): PluginObject<MemoryConfig> {
   return {
     name: KEECO_MEM_PLUGIN_NAME,
     session: {

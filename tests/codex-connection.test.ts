@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,6 +39,7 @@ async function world(model = '') {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
+  const owner = await ensureTestLocalOwner(db);
   const store = await openExternalAgentStore(db);
   const launches: Parameters<CodexRpcFactory>[0][] = [];
   const factory: CodexRpcFactory = (launch) => {
@@ -68,7 +70,7 @@ async function world(model = '') {
   cleanup.push(() => connection.close());
   const controller = new AbortController();
   const input = {
-    accountId: newEntityId(),
+    ownerId: owner.ownerId,
     sessionId: newEntityId(),
     runId: newEntityId(),
     callId: 'call-1',
@@ -159,7 +161,7 @@ it('refuses changed arguments or account ownership on the same dispatch identity
   await expect(w.connection.run({ ...w.input, prompt: 'different' })).rejects.toThrow(
     'call_conflict'
   );
-  await expect(w.connection.run({ ...w.input, accountId: newEntityId() })).rejects.toThrow(
+  await expect(w.connection.run({ ...w.input, ownerId: newEntityId() })).rejects.toThrow(
     'call_conflict'
   );
 });
@@ -239,7 +241,7 @@ it('reconciles only known owned turn references and never resends the task', asy
   });
   expect((await w.connection.run(w.input)).output).toBe('reconciled result');
   expect(w.launches).toHaveLength(2);
-  expect(await w.connection.reconcile({ ...w.input, accountId: newEntityId() })).toMatchObject({
+  expect(await w.connection.reconcile({ ...w.input, ownerId: newEntityId() })).toMatchObject({
     checked: 0
   });
   expect(w.launches).toHaveLength(2);
@@ -254,7 +256,7 @@ it('ties contributed tools and live connections to the Cordis fiber', async () =
       store: w.store,
       factory: w.factory,
       runs: { getRun: async () => null },
-      authority: { authorize: async () => w.input.accountId }
+      authority: { authorize: async () => w.input.ownerId }
     })
   );
   await fiber;
@@ -302,7 +304,7 @@ it('refuses a plugin call whose session grant has been revoked before reaching t
     binding,
     input: { principal, sessionContext: { sessionId: w.input.sessionId } }
   } as unknown as import('@keeco/agent-runtime').RunRecord;
-  const authority = { authorize: vi.fn(async () => w.input.accountId) };
+  const authority = { authorize: vi.fn(async () => w.input.ownerId) };
   let permitted = false;
   const ctx = new Context();
   const fiber = ctx.plugin(
@@ -343,7 +345,7 @@ it('refuses a plugin call whose session grant has been revoked before reaching t
 it('refuses symlinked session workspaces before launching', async () => {
   const w = await world();
   const { mkdir } = await import('node:fs/promises');
-  const parent = join(w.config.workspaceRoot, w.input.accountId);
+  const parent = join(w.config.workspaceRoot, w.input.ownerId);
   await mkdir(parent, { recursive: true });
   await symlink(w.root, join(parent, w.input.sessionId));
   await expect(w.connection.run(w.input)).rejects.toThrow('symlink_refused');
@@ -363,11 +365,15 @@ it('persists stable presentation identities, does not duplicate completed dispat
   const presented = vi.fn(async () => {});
   await w.connection.run({ ...w.input, present: presented });
   const first = await w.store.activities(w.input.sessionId);
-  expect(first).toHaveLength(1);
-  expect(first[0]?.id).toMatch(
+  expect(first).toHaveLength(2);
+  expect(first.filter((item) => item.value.kind === 'turn')).toMatchObject([
+    { value: { status: 'succeeded' } }
+  ]);
+  const message = first.find((item) => item.value.kind === 'message')!;
+  expect(message.id).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   );
-  expect(first[0]?.value).toMatchObject({
+  expect(message.value).toMatchObject({
     kind: 'message',
     status: 'succeeded',
     text: 'isolated result'
@@ -375,8 +381,8 @@ it('persists stable presentation identities, does not duplicate completed dispat
   await w.connection.run({ ...w.input, present: presented });
   expect(await w.store.activities(w.input.sessionId)).toEqual(first);
   expect(await w.store.activities(newEntityId())).toEqual([]);
-  const pending = await w.store.saveActivity(w.input.sessionId, first[0]!.externalCallId, {
-    ...first[0]!.value,
+  const pending = await w.store.saveActivity(w.input.sessionId, message.externalCallId, {
+    ...message.value,
     itemRef: 'unfinished',
     kind: 'tool',
     status: 'running',

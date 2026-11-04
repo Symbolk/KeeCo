@@ -1,0 +1,27 @@
+.workspace-capability-menu {
+  display: grid;
+  min-width: 144px;
+  gap: 2px;
+}
+.workspace-capability-menu a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--ant-color-text);
+  text-decoration: none;
+}
+.workspace-capability-menu a:hover,
+.workspace-capability-menu a[aria-current='page'] {
+  color: var(--ant-color-primary);
+}
+.workspace-capability-menu a[aria-current='page'] span {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.workspace-capability-menu a:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}

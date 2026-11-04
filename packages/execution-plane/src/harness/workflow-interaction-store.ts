@@ -69,6 +69,11 @@ export interface WorkflowEffectResolution {
   resolved_by: string;
   created_at: Date;
 }
+export interface WorkflowExecutionAttention {
+  approvals: number;
+  questions: number;
+  actionable: number;
+}
 /** Persistence/CAS only. No adapter decides approval policy or accepts an external receipt. */
 export interface WorkflowInteractionStore extends GraphWaitPersistence {
   execution(tenantId: string, executionId: string): Promise<{ runId: string } | null>;
@@ -86,6 +91,13 @@ export interface WorkflowInteractionStore extends GraphWaitPersistence {
     expected: WorkflowEffectRecord,
     resolution: WorkflowEffectResolution
   ): Promise<boolean>;
+  /** Current unexpired human waits for owned executions, read in one bounded batch. */
+  pendingHumanWaits(
+    tenantId: string,
+    userId: string,
+    executionIds: string[],
+    now: Date
+  ): Promise<WorkflowWaitRecord[]>;
   observe(
     tenantId: string,
     runId: string,

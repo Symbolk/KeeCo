@@ -6,6 +6,7 @@ import {
   isGraphAgentSpec,
   NATIVE_ARTIFACT_DEPENDENCY,
   type AgentAuthoringService,
+  type AgentCreationJobContext,
   type AgentLifecycleService,
   type AgentAdmissionService,
   type NativeAgentBuildService,
@@ -41,6 +42,11 @@ export interface CreatorAgentDomainOptions {
   admission: AgentAdmissionService;
   plugins: CandidatePluginResolutionService;
   authorize(actor: CreatorActor): Promise<void>;
+  /** Host reads the original persisted task and its admitted draft intent. */
+  creationOrigin?(
+    input: CreatorDraftInput,
+    mode: 'create' | 'recover'
+  ): Promise<AgentCreationJobContext>;
   resources: {
     /** Resolve only resources the principal can use; capture exact installed versions. */
     resolve(actor: CreatorActor, content: CreatorAgentContent): Promise<CreatorAgentResources>;
@@ -107,6 +113,27 @@ function mapPublished(spec: GraphAgentSpec, dependencies: CreatorArtifact[]): Gr
 /** Reuses authoring → native construction → dependency resolution → server
  * admission → personal activation. Draft candidates never mint releases. */
 export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): CreatorDomain {
+  const creationOrigin = async (input: CreatorDraftInput, mode: 'create' | 'recover') => {
+    if (!input.creation) return undefined;
+    if (!options.creationOrigin) throw new CreatorError('creator_creation_origin_unavailable');
+    return options.creationOrigin(input, mode);
+  };
+  const verifyCreation = async (
+    input: CreatorDraftInput,
+    agentId: string,
+    origin: AgentCreationJobContext
+  ) => {
+    const root = await options.agents.getCreationEvidence(input.actor.tenantId, agentId);
+    if (
+      !root ||
+      root.schemaVersion !== 3 ||
+      creatorDigest(root.source) !== creatorDigest(origin.source) ||
+      creatorDigest({ scope: root.scope, creator: root.creator, deviceId: root.deviceId }) !==
+        creatorDigest(origin.subject)
+    )
+      throw new CreatorError('creator_creation_evidence_invalid');
+    await origin.assertCurrent();
+  };
   const owned = async (actor: CreatorActor, id: string) => {
     await options.authorize(actor);
     const agent = await options.agents.getAgent(actor.tenantId, id);
@@ -171,6 +198,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
   const prepareDraft = async (input: CreatorDraftInput): Promise<Authoring> => {
     await options.authorize(input.actor);
     const content = contentSchema.parse(input.content);
+    assertSourceSelection(input, content);
     // The existing personal native publication lane cannot activate a bound
     // workflow. Preserve its limitation explicitly instead of dropping it.
     if (content.workflowId) throw new CreatorError('creator_workflow_publication_unavailable');
@@ -216,8 +244,36 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
             : `creator-${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey }).slice(7, 47)}`)
     )
       throw new CreatorError('creator_authoring_context_changed');
+    assertSourceSelection(input, authoring.content);
     return authoring;
   };
+  function assertSourceSelection(input: CreatorDraftInput, content: CreatorAgentContent) {
+    if (content.sourceCandidate && content.target)
+      throw new CreatorError(
+        'creator_source_target_conflict',
+        'An upstream reference applies to a new derived agent, not a target edit'
+      );
+    if (
+      input.previous &&
+      creatorDigest(context(input.previous).content.sourceCandidate ?? null) !==
+        creatorDigest(content.sourceCandidate ?? null)
+    )
+      throw new CreatorError('creator_source_changed');
+  }
+  function verifySource(
+    draft: Awaited<ReturnType<AgentAuthoringService['getDraft']>>,
+    content: CreatorAgentContent
+  ) {
+    if (
+      content.sourceCandidate &&
+      !draft.sourceEvidence?.derivations?.some(
+        (source) =>
+          source.candidateId === content.sourceCandidate!.id &&
+          source.candidateDigest === content.sourceCandidate!.digest
+      )
+    )
+      throw new CreatorError('creator_source_changed');
+  }
   return {
     prepareDraft,
     async validateRetainedDraft({ actor, candidate, content, dependencies }) {
@@ -262,7 +318,12 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
               `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
             );
       if (!agent) return undefined;
+      if (!input.previous && !authoring.content.target) {
+        const origin = await creationOrigin(input, 'recover');
+        if (origin) await verifyCreation(input, agent.id, origin);
+      }
       const draft = await owned(input.actor, agent.id);
+      verifySource(draft, authoring.content);
       const spec = creatorAgentSpec(authoring);
       if (draft.digest !== canonicalizeSpec(spec).digest) return undefined;
       return reference(spec, agent.id, draft.version, authoring);
@@ -289,19 +350,31 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
         return reference(spec, saved.agentId, saved.version, authoring);
       }
       if (!input.previous) {
-        const { agent } = await options.agents.createAgent({
-          tenantId: input.actor.tenantId,
-          actor: input.actor.userId,
-          name: localizedAsset(authoring.content, 'zh-CN').name,
-          spec,
-          idempotencyKey: `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
-        });
+        const origin = await creationOrigin(input, 'create');
+        const { agent } = await options.agents.createAgent(
+          {
+            tenantId: input.actor.tenantId,
+            actor: input.actor.userId,
+            name: localizedAsset(authoring.content, 'zh-CN').name,
+            ...(authoring.content.sourceCandidate
+              ? { sourceCandidate: authoring.content.sourceCandidate }
+              : {}),
+            spec,
+            idempotencyKey: `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
+          },
+          undefined,
+          undefined,
+          origin
+        );
+        if (origin) await verifyCreation(input, agent.id, origin);
         const draft = await owned(input.actor, agent.id);
+        verifySource(draft, authoring.content);
         if (draft.digest !== canonicalizeSpec(spec).digest)
           throw new CreatorError('creator_draft_changed');
         return reference(spec, agent.id, draft.version, authoring);
       }
       const current = await owned(input.actor, input.previous.entityId);
+      verifySource(current, authoring.content);
       if (current.digest === canonicalizeSpec(spec).digest)
         return reference(spec, current.agentId, current.version, authoring);
       if (

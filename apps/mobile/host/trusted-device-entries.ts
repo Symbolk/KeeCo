@@ -12,13 +12,13 @@ import {
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import type { RunRecord } from '@keeco/agent-runtime/portable';
 import type { TrustedDeviceFacility } from '../src/trusted-device.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { openTrustedAttachments } from './trusted-attachment-entries.js';
 
 const LIMIT = 16 * 1024 * 1024;
 const TTL = 5 * 60 * 1000;
-type Actor = { accountId: string; tenantId: string; userId: string };
+type Actor = { ownerId: string; tenantId: string; userId: string };
 type Job = {
   native: number;
   actor: Actor;
@@ -31,7 +31,7 @@ type Job = {
 export function openTrustedDevice(
   facility: TrustedDeviceFacility,
   attachments: Awaited<ReturnType<typeof openTrustedAttachments>>['attachments'],
-  resolve: () => Promise<TrustedAccountView | null>,
+  resolve: () => Promise<TrustedLocalOwnerView | null>,
   now: () => number = Date.now,
   authorizeTool?: (
     run: RunRecord,
@@ -52,18 +52,18 @@ export function openTrustedDevice(
   };
   const actor = async (): Promise<Actor> => {
     const account = await resolve();
-    if (closed || !account?.ownerUser || account.ownerUser.status !== 'active')
+    if (closed || !account?.scope || account.scope.status !== 'active')
       throw new Error('device_account_unavailable');
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId
+      ownerId: account.ownerId,
+      tenantId: account.scope.tenantId,
+      userId: account.scope.userId
     };
   };
   const check = async (expected: Actor) => {
     const live = await actor();
     if (
-      live.accountId !== expected.accountId ||
+      live.ownerId !== expected.ownerId ||
       live.tenantId !== expected.tenantId ||
       live.userId !== expected.userId
     )
@@ -99,7 +99,7 @@ export function openTrustedDevice(
     };
     jobs.set(id, job);
     try {
-      if (action === 'photo.save' || action === 'file.export') {
+      if (action === 'photo.save' || action === 'file.export' || action === 'file.share') {
         const { attachmentId } = mobileDeviceActions['photo.save'].parse(input);
         const { metadata, reader } = await attachments.openReader(owner, attachmentId);
         try {
@@ -123,7 +123,12 @@ export function openTrustedDevice(
           native('present', {
             id: job.native,
             mediaType: metadata.mediaType,
-            name: metadata.name.replace(/[\/\\\x00-\x1f]/gu, '_').slice(0, 180)
+            name: [...metadata.name]
+              .map((char) =>
+                char === '/' || char === '\\' || char.charCodeAt(0) < 32 ? '_' : char
+              )
+              .join('')
+              .slice(0, 180)
           });
         } finally {
           await reader.close();

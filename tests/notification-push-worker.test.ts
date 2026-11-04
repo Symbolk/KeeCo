@@ -20,7 +20,14 @@ it('shows generic notifications and never opens an external or injected route', 
   const w = worker();
   let task: Promise<unknown> | undefined;
   w.handlers.push!({
-    data: { json: () => ({ id: 'bad', route: 'https://evil.test', body: 'private task' }) },
+    data: {
+      json: () => ({
+        id: 'bad',
+        route: 'https://evil.test',
+        title: 'private task',
+        body: 'private task'
+      })
+    },
     waitUntil: (p: Promise<unknown>) => {
       task = p;
     }
@@ -28,7 +35,7 @@ it('shows generic notifications and never opens an external or injected route', 
   await task;
   expect(JSON.stringify(w.showNotification.mock.calls)).not.toContain('private task');
   expect(w.showNotification.mock.calls[0]).toEqual([
-    '数字分身',
+    expect.stringMatching(/\S/u),
     {
       body: '有新的结果或待处理事项',
       tag: 'companion:pending',

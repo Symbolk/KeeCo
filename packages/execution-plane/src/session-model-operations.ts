@@ -25,7 +25,8 @@ export interface SessionMediaRequest {
 /** Host entry for normal agents: exact operation routing, owned input files, durable output files. */
 export function createSessionMediaOperations(
   call: NativeModelCall,
-  attachments: DocumentAttachments
+  attachments: DocumentAttachments,
+  validateInput?: (run: RunRecord, input: SessionMediaRequest) => Promise<void>
 ) {
   const read = documentModelMediaReader(attachments);
   const write = documentModelOutputWriter(attachments);
@@ -34,10 +35,17 @@ export function createSessionMediaOperations(
     input: SessionMediaRequest,
     signal?: AbortSignal
   ): Promise<Record<string, unknown>> => {
+    await validateInput?.(run, input);
     const principal = run.input.principal;
     if (!principal || principal.subject.kind !== 'user')
       throw new Error('model_operation_user_required');
-    const actor = { tenantId: principal.tenantId, userId: principal.subject.id, ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}) };
+    const actor = {
+      tenantId: principal.tenantId,
+      userId: principal.subject.id,
+      ...(principal.accountAuthentication
+        ? { accountAuthentication: principal.accountAuthentication }
+        : {})
+    };
     if (input.parameters['stream'] === true) throw new Error('model_tool_requires_settled_output');
     const multipart = [
       'openai.images.edits',
@@ -78,7 +86,9 @@ export function createSessionMediaOperations(
         body,
         ...(signal ? { signal } : {}),
         validateInput: async (currentSignal) => {
+          await validateInput?.(run, input);
           for (const file of references) await read(actor, file, currentSignal);
+          await validateInput?.(run, input);
         }
       }
     });

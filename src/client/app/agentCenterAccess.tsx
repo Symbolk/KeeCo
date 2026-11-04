@@ -46,7 +46,7 @@ export function AgentAccessUnavailable({
       status="error"
       tone="error"
       actions={
-        <Button type="primary" loading={loading} onClick={onRetry}>
+        <Button variant="outlined" loading={loading} onClick={onRetry}>
           {t('pages.agentCenterAccess.recheck')}
         </Button>
       }
@@ -72,7 +72,6 @@ export function AgentAccessLoading({
       className="agent-access-loading"
       agentName={agentName || continuation?.agentName || '智能体'}
       title={copy.title}
-      description={copy.description}
       busy
       currentStep={continuation ? 2 : undefined}
       status="process"
@@ -87,18 +86,15 @@ function resolveAgentEntryLoadingCopy(
   switch (phase) {
     case 'runtime':
       return {
-        title: t('pages.agentCenterAccess.checkingRuntime'),
-        description: t('pages.agentCenterAccess.checkingRuntimeDescription')
+        title: t('pages.agentCenterAccess.checkingRuntime')
       };
     case 'connecting':
       return {
-        title: t('pages.agentCenterAccess.connectingEntry'),
-        description: t('pages.agentCenterAccess.connectingEntryDescription')
+        title: t('pages.agentCenterAccess.connectingEntry')
       };
     case 'access':
       return {
-        title: t('pages.agentCenterAccess.checkingAccess'),
-        description: t('pages.agentCenterAccess.checkingAccessDescription')
+        title: t('pages.agentCenterAccess.checkingAccess')
       };
   }
 }

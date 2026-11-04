@@ -20,7 +20,12 @@ export class PortableSessionTools implements ExecutionTarget {
   constructor(
     private readonly store: RunStore,
     private readonly tools: readonly BuiltinToolContribution[],
-    private readonly authorize: (run: RunRecord, tool: string, args: Record<string, unknown>, callId: string) => Promise<void>
+    private readonly authorize: (
+      run: RunRecord,
+      tool: string,
+      args: Record<string, unknown>,
+      callId: string
+    ) => Promise<void>
   ) {}
   canExecute(id: string) {
     return this.tools.some((tool) => tool.id === id);
@@ -48,14 +53,26 @@ export class PortableSessionTools implements ExecutionTarget {
     input: Record<string, unknown>,
     original: RunRecord,
     signal = new AbortController().signal,
-    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[] }
+    dispatch?: {
+      readonly callId: string;
+      readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
+    }
   ): Promise<Record<string, unknown>> {
     signal.throwIfAborted();
     const run = await this.store.getRun(original.id);
     const tool = this.tools.find((candidate) => candidate.id === id);
-    if (!run || run.status !== 'running' || run.barrier.active || !run.binding ||
-        run.binding.closureDigest !== original.binding?.closureDigest ||
-        !run.binding.tools.some((pin) => pin.capability === id && pin.capabilityVersion === '1.0.0') || !tool || !dispatch)
+    if (
+      !run ||
+      run.status !== 'running' ||
+      run.barrier.active ||
+      !run.binding ||
+      run.binding.closureDigest !== original.binding?.closureDigest ||
+      !run.binding.tools.some(
+        (pin) => pin.capability === id && pin.capabilityVersion === '1.0.0'
+      ) ||
+      !tool ||
+      !dispatch
+    )
       throw new Error('native_tool_dispatch_unavailable');
     if (run.input.sessionContext && !(await this.store.revalidateSessionRun?.(run.id))?.ok)
       throw new Error('session_authorization_revoked');
@@ -94,15 +111,27 @@ export class PortableSessionTools implements ExecutionTarget {
         effectReport: { sideEffect: tool.sideEffect ?? 'none', completed: true }
       };
     } catch (error) {
-      const externalUnknown = error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN';
+      const externalUnknown =
+        error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN';
       return {
         ...base,
-        outcome: externalUnknown ? 'external-unknown' : runtime?.signal?.aborted ? 'canceled' : 'failed',
+        outcome: externalUnknown
+          ? 'external-unknown'
+          : runtime?.signal?.aborted
+            ? 'canceled'
+            : 'failed',
         error: {
-          code: externalUnknown ? 'EXTERNAL_UNKNOWN' : error instanceof z.ZodError ? 'invalid_tool_input' : 'native_tool_failed',
+          code: externalUnknown
+            ? 'EXTERNAL_UNKNOWN'
+            : error instanceof z.ZodError
+              ? 'invalid_tool_input'
+              : 'native_tool_failed',
           message: error instanceof Error ? error.message : '工具执行失败。'
         },
-        effectReport: { sideEffect: externalUnknown ? 'external-unknown' : 'none', completed: false }
+        effectReport: {
+          sideEffect: externalUnknown ? 'external-unknown' : 'none',
+          completed: false
+        }
       };
     }
   }

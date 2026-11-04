@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
@@ -26,7 +27,8 @@ it('commits PostgreSQL original-ID document authority with the original history 
         '0026_document_authority.sql',
         '0257_document_identity_bindings.sql',
         '0274_sync_authority.sql',
-        '0320_resource_handoff_owners.sql'
+        '0320_resource_handoff_owners.sql',
+        '0337_document_content_references.sql'
       ])
         await pool.query(await readFile(`migrations/${migration}`, 'utf8'));
       const owner = {
@@ -37,7 +39,7 @@ it('commits PostgreSQL original-ID document authority with the original history 
         grantId: newEntityId()
       };
       const nodeId = newEntityId();
-      const documents = new PgDocumentStore(pool);
+      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
       const store = new PgHandoffStore(pool);
       const governance = {
         verify: async ({ tenantId }: { tenantId: string }) => ({
@@ -146,7 +148,7 @@ it('commits PostgreSQL original-ID document authority with the original history 
       ).replayed
     ).toBe(true);
     await write(b, 'target', 3);
-    const restored = new PgDocumentStore(a.pool);
+    const restored = new PgDocumentStore(a.pool, testDocumentContent(a.pool));
     new LocalDocumentHandoff({
       store: new PgHandoffStore(a.pool),
       documents: restored,

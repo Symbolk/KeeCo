@@ -18,6 +18,7 @@
   ],
   "dependencies": {
     "@keeco/contracts": "0.1.0",
+    "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "pg": "8.23.0",
     "@keeco/agent-protocol": "0.1.0"

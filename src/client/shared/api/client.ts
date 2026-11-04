@@ -1,3 +1,4 @@
+import { agentManagementOperation } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { credentialAudienceFor, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
 import { CLIENT_APP_HEADER, getClientApp, type ClientApp } from './clientApp';
@@ -11,11 +12,11 @@ import { withRequestDeadline } from './requestDeadline';
 export const TENANT_CONTEXT_QUERY = 'tenantId';
 
 let localSessionRecovery: Promise<Response> | undefined;
-function restoreLocalSession(): Promise<Response> {
+function restoreLocalSession(mode: string | null): Promise<Response> {
   // Only the trusted local pre-handler advertises this recovery. Share one
   // bootstrap across simultaneous expired requests; never use it for managed login.
   localSessionRecovery ??= withRequestDeadline(undefined, 15000, (signal) =>
-    fetch('/api/v1/auth/local-default', {
+    fetch(mode === 'local-host' ? '/api/v1/auth/local-host' : '/api/v1/auth/local-default', {
       signal,
       method: 'POST',
       credentials: 'include',
@@ -50,6 +51,8 @@ export interface RequestOptions extends Omit<
   rawBody?: BodyInit;
   /** Query parameters, appended to the path. */
   query?: Record<string, string | number | boolean | string[] | undefined | null>;
+  /** Principal-owned APIs must not inherit a management route's tenant context. */
+  inheritTenantScope?: boolean;
   /**
    * Skip the Authorization header (login is the only unauthenticated call).
    * Defaults to false — every other call carries the session token.
@@ -187,6 +190,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     body,
     rawBody,
     query,
+    inheritTenantScope = true,
     unauthenticated,
     tolerate401,
     clientApp,
@@ -197,10 +201,21 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   } = options;
   const method = explicitMethod ?? (body !== undefined || rawBody !== undefined ? 'POST' : 'GET');
   let tenantScope: string | null = null;
-  if (!unauthenticated) {
+  if (!unauthenticated && inheritTenantScope) {
     tenantScope = getActiveTenantScope();
   }
   const scopedQuery = { ...query };
+  if (
+    tenantScope &&
+    typeof window !== 'undefined' &&
+    window.location.pathname.startsWith('/tenant/') &&
+    query?.scope !== 'own' &&
+    scopedQuery.enterpriseId == null &&
+    agentManagementOperation(path) &&
+    credentialAudienceFor(path, tenantScope) === 'management'
+  ) {
+    scopedQuery.enterpriseId = tenantScope;
+  }
   // Tenant context rides only EXPLICIT GET reads — the pre-seam semantics.
   // An implicit GET (no method, no body) on /api/self or /api/center must not
   // start carrying tenantId just because the transport seam now runs first.
@@ -234,7 +249,8 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       ? serializedBody === undefined
         ? undefined
         : JSON.parse(serializedBody)
-      : rawBody
+      : rawBody,
+    headers
   );
   if (nativeResponse) {
     // Same 401 observation as the fetch path: an honest 401 from the trusted
@@ -257,7 +273,8 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       Accept: 'application/json',
       // Presentation label only; independent credentials establish authority.
       [CLIENT_APP_HEADER]: clientApp ?? getClientApp(),
-      'X-KeeCo-Credential-Audience': query?.scope === 'own' ? 'use' : credentialAudienceFor(path),
+      'X-KeeCo-Credential-Audience':
+        query?.scope === 'own' ? 'use' : credentialAudienceFor(path, scopedQuery.enterpriseId),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...headers
     }
@@ -280,9 +297,10 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       !unauthenticated &&
       !tolerate401 &&
       path !== '/api/v1/auth/local-default' &&
+      path !== '/api/v1/auth/local-host' &&
       !(typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream)
     ) {
-      const recovered = await restoreLocalSession();
+      const recovered = await restoreLocalSession(res.headers.get('x-keeco-local-auth'));
       init.signal?.throwIfAborted();
       // This particular 401 was returned before the business handler ran.
       // Replay once with the same body/idempotency key, never a failed model call.

@@ -96,6 +96,12 @@
   }
 }
 
+.keeco-menu-check {
+  display: block;
+  flex: none;
+  color: var(--tlaic-color-text-body, var(--ant-color-text));
+}
+
 .keeco-outline-button.ant-btn {
   width: 100%;
   justify-content: flex-start;

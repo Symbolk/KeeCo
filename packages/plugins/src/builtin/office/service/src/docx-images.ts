@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { packagePath as posix } from './package-path.js';
 import {
   attr,
   directChildren,
@@ -8,7 +8,7 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
-import { validateImage } from './images.js';
+import { validateImage } from './image-platform.js';
 import { editableWordImage } from './docx-image-edit.js';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

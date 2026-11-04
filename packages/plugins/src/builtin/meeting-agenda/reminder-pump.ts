@@ -1,12 +1,16 @@
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
-import type { AgendaService } from './service.js';
+import type { AgendaInvocation, AgendaService } from './service.js';
 
 export interface AgendaReminderPort {
   account: () => Promise<string | null>;
   sync: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
 }
 /** One in-flight synchronization, scoped to the installed Cordis plugin lifetime. */
-export function startAgendaReminderPump(service: AgendaService, port: AgendaReminderPort) {
+export function startAgendaReminderPump(
+  service: AgendaService,
+  port: AgendaReminderPort,
+  invocation?: () => Promise<AgendaInvocation>
+) {
   let stopped = false;
   let disposal: Promise<void> | undefined;
   let flight: Promise<void> | undefined;
@@ -15,6 +19,11 @@ export function startAgendaReminderPump(service: AgendaService, port: AgendaRemi
       () => {},
       () => {}
     );
+  const requireCurrent = async (accountId: string) => {
+    if (stopped) throw new Error('agenda_reminder_pump_stopped');
+    const current = await port.account();
+    if (stopped || current !== accountId) throw new Error('agenda_reminder_owner_changed');
+  };
   function tick(): Promise<void> {
     if (stopped) return Promise.resolve();
     if (flight) return flight;
@@ -25,7 +34,23 @@ export function startAgendaReminderPump(service: AgendaService, port: AgendaRemi
           await clear();
           return;
         }
-        await service.syncReminders(accountId, port.sync);
+        const current = invocation ? service.forInvocation(await invocation()) : service;
+        await requireCurrent(accountId);
+        await current.syncReminders(
+          accountId,
+          async (batch) => {
+            // Cleanup must remain possible after stop or loss of the active owner.
+            if (batch.accountId === null) return port.sync(batch);
+            if (batch.accountId !== accountId) throw new Error('agenda_reminder_owner_changed');
+            await requireCurrent(accountId);
+            const receipt = await port.sync(batch);
+            // A send already handed to the OS cannot be recalled here. Drain it,
+            // then reject a stale acknowledgement and let the original cleanup run.
+            await requireCurrent(accountId);
+            return receipt;
+          },
+          () => requireCurrent(accountId)
+        );
       } catch {
         await clear();
       }

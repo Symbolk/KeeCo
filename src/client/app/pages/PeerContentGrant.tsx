@@ -115,7 +115,7 @@ export function PeerContentGrant({
           )}
         </p>
         <Button
-          type="text"
+          type="primary"
           loading={busy}
           disabled={!projectId || !listing.data || listing.isFetching || listing.isError}
           onClick={async () => {

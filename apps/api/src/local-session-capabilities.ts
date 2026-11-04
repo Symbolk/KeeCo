@@ -1,3 +1,5 @@
+import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -5,6 +7,8 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { DocumentStore } from '@keeco/document';
 import {
   SessionResources,
+  readingPositionOf,
+  contentVisible,
   SessionDelivery,
   createArtifactExportChannel,
   type SessionDeliveryStore,
@@ -54,7 +58,9 @@ export async function openLocalSessionCapabilities(options: {
   execution: SessionExecutionPort;
   artifacts: ArtifactService;
   documents?: DocumentStore;
+  documentAccess: import('@keeco/document').DocumentConsumerGuard;
   workspaceId: string;
+  authorityCeiling: import('./sessions.js').SessionAuthorityCeilingProvider;
   budgetReservations?: import('@keeco/quota').BudgetReservationStore;
   remote?: import('@keeco/session').SessionRemoteDelegationPort;
   kick(): void;
@@ -68,11 +74,23 @@ export async function openLocalSessionCapabilities(options: {
   await fiber;
   app.addHook('onClose', () => fiber.dispose());
   const surfaces = await SqliteGenuiStore.open(db);
-  const authority = new SessionResourceAuthority({
-    artifacts: options.artifacts,
-    ...(options.documents ? { documents: new DocumentStoreRevisionSource(options.documents) } : {})
+  const authority = new SessionResourceAuthority(
+    {
+      artifacts: options.artifacts,
+      ...(options.documents
+        ? { documents: new DocumentStoreRevisionSource(options.documents, true) }
+        : {})
+    },
+    options.documentAccess
+  );
+  // Internal receipt verification consumes exact stored facts, never document bytes.
+  const receiptAuthority = new SessionResourceAuthority({
+    ...(options.documents
+      ? { documents: new DocumentStoreRevisionSource(options.documents, true) }
+      : {})
   });
   const delivery = new SessionDelivery({
+    withAccess: localSessionDeliveryAccess(db),
     store,
     deliveries: options.resourceStore,
     authority,
@@ -82,6 +100,12 @@ export async function openLocalSessionCapabilities(options: {
         createArtifactExportChannel({
           authority,
           artifacts: {
+            retryRetiredPublication: async (input) => {
+              const { record } = await options.artifacts.retryRetiredPublication(input);
+              if (record.digest === null || record.status !== 'available')
+                throw new Error('delivery_artifact_unavailable');
+              return { record: { id: record.id, digest: record.digest, status: record.status } };
+            },
             put: async (input) => {
               const { record } = await options.artifacts.put(input);
               if (record.digest === null || record.status !== 'available')
@@ -108,10 +132,11 @@ export async function openLocalSessionCapabilities(options: {
   });
   const fork = new SessionFork({ store });
   const goals = new SessionGoalContinuation({
-    store, goals: store, sessions: options.sessions,
-    capturePolicy: (scope, actor, sessionId) => context.h2h.execution.captureGoal(
-      { tenantId: scope.tenantId, userId: actor.id }, sessionId
-    )
+    store,
+    goals: store,
+    sessions: options.sessions,
+    capturePolicy: (scope, actor, sessionId) =>
+      context.h2h.execution.captureGoal({ tenantId: scope.tenantId, userId: actor.id }, sessionId)
   });
   const pump = new SessionDelegationPump({
     delegations,
@@ -154,6 +179,118 @@ export async function openLocalSessionCapabilities(options: {
       resources,
       fork,
       delivery: () => delivery,
+      documentAccess: async (action, phase, work) => {
+        const token = action.idempotencyKey.startsWith('surface-action:')
+          ? action.idempotencyKey.slice('surface-action:'.length)
+          : '';
+        const validate = async () => {
+          if (!token || action.actor.type !== 'human')
+            throw new Error('document_surface_human_required');
+          const scope = { tenantId: action.tenantId },
+            surface = await surfaces.getSurface(scope, action.surfaceId),
+            intent = await surfaces.getActionIntent(scope, token);
+          const session = await store.getSession(scope, action.sessionId),
+            members = await store.listMemberships(scope, action.sessionId);
+          const position = session
+            ? readingPositionOf(session, members, 'human', action.actor.id)
+            : null;
+          const admitted = surface?.actions.find(
+            (entry) => entry.actionToken === token && entry.actionKey === action.actionKey
+          );
+          if (
+            !surface ||
+            surface.sessionId !== action.sessionId ||
+            !admitted ||
+            !intent ||
+            intent.sessionId !== action.sessionId ||
+            intent.surfaceId !== action.surfaceId ||
+            intent.actionKey !== action.actionKey ||
+            !isDeepStrictEqual(intent.draftParams, {
+              actor: action.actor,
+              params: action.params
+            }) ||
+            !position ||
+            !contentVisible(
+              position,
+              surface.audience ?? 'members',
+              surface.sourceInputSeq ?? null
+            ) ||
+            (phase === 'commit' &&
+              (session?.lifecycle !== 'open' ||
+                new Date(admitted.expiresAt).getTime() <= Date.now()))
+          )
+            throw new Error('document_surface_authorization_changed');
+        };
+        await validate();
+        const [session, membership, surface, intent] = await Promise.all([
+          db.query(
+            'SELECT policy_revision,stop_epoch,lifecycle FROM sessions WHERE tenant_id=? AND id=?',
+            [action.tenantId, action.sessionId]
+          ),
+          db.query(
+            "SELECT policy_revision,role,status,history_from_input_seq FROM session_memberships WHERE tenant_id=? AND session_id=? AND principal_type='human' AND principal_id=?",
+            [action.tenantId, action.sessionId, action.actor.id]
+          ),
+          db.query('SELECT facts FROM session_surfaces WHERE tenant_id=? AND surface_id=?', [
+            action.tenantId,
+            action.surfaceId
+          ]),
+          db.query(
+            'SELECT fingerprint FROM surface_action_executions WHERE tenant_id=? AND action_token=?',
+            [action.tenantId, token]
+          )
+        ]);
+        const s = session.rows[0],
+          m = membership.rows[0],
+          f = surface.rows[0],
+          i = intent.rows[0];
+        if (!s || !m || !f || !i) throw new Error('document_surface_proof_required');
+        return db.withCommitGuard(
+          [
+            {
+              sql: 'SELECT id FROM sessions WHERE tenant_id=? AND id=? AND policy_revision=? AND stop_epoch=? AND lifecycle=?',
+              params: [
+                action.tenantId,
+                action.sessionId,
+                Number(s.policy_revision),
+                Number(s.stop_epoch),
+                String(s.lifecycle)
+              ],
+              expectRows: 1
+            },
+            {
+              sql: "SELECT id FROM session_memberships WHERE tenant_id=? AND session_id=? AND principal_type='human' AND principal_id=? AND policy_revision=? AND role=? AND status=? AND history_from_input_seq IS ?",
+              params: [
+                action.tenantId,
+                action.sessionId,
+                action.actor.id,
+                Number(m.policy_revision),
+                String(m.role),
+                String(m.status),
+                m.history_from_input_seq === null ? null : Number(m.history_from_input_seq)
+              ],
+              expectRows: 1
+            },
+            {
+              sql: 'SELECT surface_id FROM session_surfaces WHERE tenant_id=? AND surface_id=? AND facts=?',
+              params: [action.tenantId, action.surfaceId, String(f.facts)],
+              expectRows: 1
+            },
+            {
+              sql: 'SELECT action_token FROM surface_action_executions WHERE tenant_id=? AND action_token=? AND fingerprint=?',
+              params: [action.tenantId, token, String(i.fingerprint)],
+              expectRows: 1
+            }
+          ],
+          () =>
+            options.documentAccess(
+              { tenantId: action.tenantId, userId: action.actor.id },
+              'edit',
+              validate,
+              work
+            )
+        );
+      },
       ...(options.documents
         ? { documents: createSessionDocumentChangePort(options.documents) }
         : {}),
@@ -173,6 +310,7 @@ export async function openLocalSessionCapabilities(options: {
   registerSessionSurfaceRoutes(app, { resources, delivery, workspaceId, resolveActor });
   registerSessionGoalRoutes(app, {
     goals,
+    authorityCeiling: options.authorityCeiling,
     ...(options.budgetReservations ? { budgetReservations: options.budgetReservations } : {}),
     admission: options.admission,
     workspaceId,
@@ -189,7 +327,11 @@ export async function openLocalSessionCapabilities(options: {
     delivery,
     delegations,
     genui,
-    artifacts: new SessionArtifacts(resources, authority, new SqliteOfficeCallEvidenceSource(db)),
+    artifacts: new SessionArtifacts(
+      resources,
+      { describe: (input) => receiptAuthority.describe(input) },
+      new SqliteOfficeCallEvidenceSource(db)
+    ),
     async recover() {
       await pump.pump();
       await goals.wakeDue(50);

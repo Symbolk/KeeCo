@@ -1,3 +1,4 @@
+import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -23,7 +24,7 @@ export function SessionProjectMenu({
   session,
   children
 }: {
-  session: { id: string; title: string; projectId?: string | null };
+  session: { id: string; title: string; personalCompanion?: boolean; projectId?: string | null };
   children: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -39,11 +40,17 @@ export function SessionProjectMenu({
         label: pins.ids.includes(session.id) ? interfaceCopy('取消置顶') : interfaceCopy('置顶会话')
       },
       { key: 'rename', label: interfaceCopy('重命名会话') },
-      {
-        key: 'choose',
-        label: session.projectId ? interfaceCopy('移动到其他项目') : interfaceCopy('添加到项目')
-      },
-      ...(session.projectId ? [{ key: 'remove', label: interfaceCopy('移出项目') }] : [])
+      ...(!session.personalCompanion
+        ? [
+            {
+              key: 'choose',
+              label: session.projectId
+                ? interfaceCopy('移动到其他项目')
+                : interfaceCopy('添加到项目')
+            },
+            ...(session.projectId ? [{ key: 'remove', label: interfaceCopy('移出项目') }] : [])
+          ]
+        : [])
     ],
     onClick: ({ key }: { key: string }) => {
       setMenuOpen(false);
@@ -67,10 +74,10 @@ export function SessionProjectMenu({
       >
         <SidebarRow
           className="sess-history-row"
-          draggable={!!pins.identity}
-          onPointerDown={drag.onPointerDown}
+          draggable={!!pins.identity && !session.personalCompanion}
+          onPointerDown={session.personalCompanion ? undefined : drag.onPointerDown}
           onDragStart={(event) => {
-            if (drag.isPointerDragging()) {
+            if (session.personalCompanion || drag.isPointerDragging()) {
               event.preventDefault();
               return;
             }
@@ -103,7 +110,7 @@ export function SessionProjectMenu({
               htmlType="button"
               className="sess-icon-button sess-history-more"
               aria-label={interfaceCopy('{{v0}} 的更多操作', {
-                v0: session.title || interfaceCopy('未命名会话')
+                v0: sessionTitle(session)
               })}
               aria-haspopup="menu"
               aria-expanded={!!menuOpen}
@@ -137,7 +144,7 @@ export function SessionProjectDialog({
   onClose,
   onChanged
 }: {
-  session: { id: string; title: string; projectId?: string | null };
+  session: { id: string; title: string; personalCompanion?: boolean; projectId?: string | null };
   remove: boolean;
   onClose: () => void;
   onChanged?: () => void;
@@ -203,7 +210,7 @@ export function SessionProjectDialog({
         keyboard={!busy}
         cancelButtonProps={{ disabled: busy }}
       >
-        <p className="sess-muted">{session.title || interfaceCopy('未命名会话')}</p>
+        <p className="sess-muted">{sessionTitle(session)}</p>
         {session.projectId ? (
           <p className="sess-muted">
             {interfaceCopy('当前项目：')}

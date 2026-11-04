@@ -40,7 +40,6 @@
     },
     "actionKindList": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 7,
       "items": { "$ref": "#/$defs/actionKind" }
     }
@@ -75,14 +74,12 @@
     },
     "observationModes": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 3,
       "items": { "$ref": "#/$defs/observationMode" }
     },
     "actions": { "$ref": "#/$defs/actionKindList" },
     "executionModes": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 2,
       "items": { "$ref": "#/$defs/executionMode" }
     },
@@ -95,7 +92,7 @@
         "required": ["appRef", "actions"],
         "properties": {
           "appRef": { "$ref": "#/$defs/externalToken" },
-          "actions": { "$ref": "#/$defs/actionKindList" }
+          "actions": { "$ref": "#/$defs/actionKindList", "minItems": 1 }
         }
       }
     },
@@ -115,7 +112,6 @@
     },
     "inputModalities": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 4,
       "items": { "$ref": "#/$defs/inputModality" }
     },

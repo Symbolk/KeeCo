@@ -437,7 +437,10 @@ export class MemoryRunLedger implements RunLedgerPort {
    */
   async claimQueuedRun(
     record: SessionClaimInput,
-    options?: { readonly leaseMs?: number }
+    options?: {
+      readonly leaseMs?: number;
+      readonly expectedExecution?: { readonly generation: number; readonly bindingDigest: string };
+    }
   ): Promise<QueuedRunClaim> {
     const leaseMs = options?.leaseMs ?? 30_000;
     const run = this.runs.get(record.runId);
@@ -496,6 +499,14 @@ export class MemoryRunLedger implements RunLedgerPort {
       claimed: true,
       fence,
       leaseExpiresAt: new Date(leaseExpiresAt).toISOString(),
+      ...(options?.expectedExecution
+        ? {
+            executionSeal: {
+              ...options.expectedExecution,
+              generation: options.expectedExecution.generation + 1
+            }
+          }
+        : {}),
       transitioned
     };
   }

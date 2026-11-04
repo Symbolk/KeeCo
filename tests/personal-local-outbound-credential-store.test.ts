@@ -223,6 +223,7 @@ describe('data: personal local outbound credential registry', () => {
 
       ctx.advance(90_000);
       const rotated = await ctx.trust.rotateOutboundCredential({
+        expected: first,
         targetScope: 'cloud:tenant-x',
         deviceKey: 'outbound-key-2',
         generation: 2,
@@ -279,7 +280,7 @@ describe('data: personal local outbound credential registry', () => {
   it('answers unavailable past the hard deadline but keeps the row for rotation (H14)', async () => {
     const ctx = await openAuthority();
     try {
-      await ctx.trust.recordOutboundCredential(
+      const expected = await ctx.trust.recordOutboundCredential(
         remoteConsume('device:expiring', {
           expiresAt: new Date(ctx.now().getTime() + 60_000).toISOString()
         })
@@ -307,6 +308,7 @@ describe('data: personal local outbound credential registry', () => {
 
       // Rotation recovers the enrollment to a live credential.
       await ctx.trust.rotateOutboundCredential({
+        expected,
         targetScope: 'device:expiring',
         deviceKey: 'outbound-key-2',
         generation: 2
@@ -372,6 +374,7 @@ describe('data: personal local outbound credential registry', () => {
     try {
       await expect(
         ctx.trust.rotateOutboundCredential({
+          expected: undefined!,
           targetScope: 'device:never-paired',
           deviceKey: 'k',
           generation: 2
@@ -381,6 +384,7 @@ describe('data: personal local outbound credential registry', () => {
       await ctx.trust.recordOutboundCredential(remoteConsume('device:first'));
       await expect(
         ctx.trust.rotateOutboundCredential({
+          expected: undefined!,
           targetScope: 'device:second',
           deviceKey: 'k',
           generation: 2
@@ -634,10 +638,10 @@ describe('data: personal local outbound credential registry', () => {
     }
   });
 
-  it('refuses a tampered sealed row and recovers the enrollment by rotation', async () => {
+  it('refuses rotation of a tampered sealed row and requires a verified reenrollment', async () => {
     const ctx = await openAuthority();
     try {
-      await ctx.trust.recordOutboundCredential(remoteConsume('device:tampered'));
+      const expected = await ctx.trust.recordOutboundCredential(remoteConsume('device:tampered'));
       await ctx.db.query(
         "UPDATE identity_outbound_target_credentials SET device_key=? WHERE target_scope='device:tampered'",
         ['tampered-blob-not-a-ciphertext']
@@ -648,15 +652,20 @@ describe('data: personal local outbound credential registry', () => {
         code: 'OUTBOUND_CREDENTIAL_UNREADABLE',
         statusCode: 409
       });
-      // Rotation is the documented recovery window: it writes a fresh sealed
-      // row without needing to read the dead one.
+      // A rotation cannot prove which enrollment owns an unreadable old key.
       await expect(
         ctx.trust.rotateOutboundCredential({
+          expected,
           targetScope: 'device:tampered',
           deviceKey: 'outbound-key-2',
           generation: 2
         })
-      ).resolves.toMatchObject({ deviceKey: 'outbound-key-2' });
+      ).rejects.toMatchObject({ code: 'OUTBOUND_CREDENTIAL_UNREADABLE' });
+      await ctx.trust.recordOutboundCredential({
+        ...remoteConsume('device:tampered'),
+        deviceKey: 'outbound-key-2',
+        generation: 2
+      });
       await expect(ctx.trust.outboundCredentialOf('device:tampered')).resolves.toMatchObject({
         kind: 'ok',
         deviceKey: 'outbound-key-2',

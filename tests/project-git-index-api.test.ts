@@ -40,14 +40,14 @@ it('stages through the authenticated local API, rejects stale/foreign requests a
   };
   const runtime = await startPersonalLocal(config, options);
   try {
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-tree-api'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_tree_api=${bootstrap.login.token}`
+      cookie: `isolated_tree_api=${bootstrap.token}`
     };
     const post = (url: string, payload: object) =>
       runtime.app.inject({ method: 'POST', url, payload, headers });

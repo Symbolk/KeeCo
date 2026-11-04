@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, readFile } from 'node:fs/promises';
@@ -9,11 +10,12 @@ import { UserTerminalService } from '@keeco/plugins/builtin/user-terminal';
 import type { UserTerminalFrame } from '@keeco/contracts';
 describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
   let root: string, db: SqliteDatabase, service: UserTerminalService, shell: string;
-  const actor = { accountId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
+  const actor = { ownerId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
   let allowed = true;
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-terminal-test-')));
     db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+    Object.assign(actor, await ensureTestLocalOwner(db));
     service = new UserTerminalService({
       db,
       homeDirectory: root,
@@ -73,7 +75,7 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     expect(frame.frame?.data).toContain('终端验收_OK');
     expect((await read(info.id, frame.sequence)).frame).toBeNull();
     await expect(
-      service.operate({ ...actor, accountId: newEntityId() }, info.id, { action: 'read' })
+      service.operate({ ...actor, ownerId: newEntityId() }, info.id, { action: 'read' })
     ).rejects.toMatchObject({ status: 404 });
     const next = await attach(info.id, true);
     await expect(

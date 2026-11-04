@@ -4,7 +4,8 @@ description: 组合技能与已授权资源，创建、测试智能体并提交�
 compatibility: KeeCo Cordis 宿主及当前账号已授权的创建或优化工具
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"智能体创建","description":"组合技能与已授权资源，创建、测试智能体并提交发布确认。","tags.0":"能力创建"},"en":{"name":"Agent
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"智能体创建","description":"组合技能与已授权资源，创建、测试智能体并提交发布确认。","tags.0":"能力创建"},"en":{"name":"Agent
     creation","description":"Combine skills and authorized resources to create
     and test agents, then prepare publication for
     confirmation.","tags.0":"Capability authoring"}}}'

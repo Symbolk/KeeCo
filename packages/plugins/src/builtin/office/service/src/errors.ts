@@ -37,6 +37,14 @@ export class OfficeArgumentError extends OfficeServiceError {
   }
 }
 
+/** Resource-owner diagnostics contain measured sizes/capacity, never credentials. */
+export class OfficeResourceError extends OfficeServiceError {
+  constructor(message: string) {
+    super('compute_unavailable', message);
+    this.name = 'OfficeResourceError';
+  }
+}
+
 /** A kernel failure reported by the compute worker with its original code. */
 export class KernelComputeError extends Error {
   constructor(
@@ -72,6 +80,8 @@ export const operationUnsupported = (operation: string, format: string): OfficeS
 /** Legacy mcpserver errorCode table for kernel error codes. */
 export function mapKernelCode(code: string, message: string): OfficeServiceError {
   switch (code) {
+    case 'resourceBudget':
+      return new OfficeResourceError(message);
     case 'operationInvalid':
     case 'commandInvalid':
     case 'textPreconditionFailed':
@@ -100,6 +110,8 @@ export function mapKernelCode(code: string, message: string): OfficeServiceError
  *  map in mixed test runs. */
 export function mapDomainError(error: unknown): never {
   if (error instanceof OfficeServiceError) throw error;
+  if (error instanceof Error && error.name === 'DocumentResourceError')
+    throw new OfficeResourceError(error.message);
   if (
     typeof error === 'object' &&
     error !== null &&
@@ -131,7 +143,8 @@ export function mapDomainError(error: unknown): never {
   if (
     typeof error === 'object' &&
     error !== null &&
-    (error as { name?: string }).name === 'GenerationError' &&
+    ((error as { name?: string }).name === 'GenerationError' ||
+      (error as { name?: string }).name === 'OfficeError') &&
     typeof (error as { code?: unknown }).code === 'string'
   )
     throw mapKernelCode((error as { code: string }).code, (error as Error).message);

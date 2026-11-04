@@ -1,3 +1,5 @@
+import type { SkillExternalSource } from './external-source.js';
+import type { SkillCreationEvidence, SkillNativeBuild } from './native-authoring.js';
 import type { AssetLocalization, AssetText } from '@keeco/contracts';
 /**
  * Skills domain records (P11 batch 2): mirrors the legacy skills domain
@@ -62,6 +64,7 @@ export interface SkillRecord extends Omit<AssetLocalization, 'name' | 'descripti
   name: AssetText;
   description: AssetText;
   status: SkillStatus;
+  creation?: SkillCreationEvidence | null;
   latestRevisionId: string | null;
   latestRevisionNumber: number;
   latestRevisionDigest: string | null;
@@ -74,6 +77,8 @@ export interface SkillRecord extends Omit<AssetLocalization, 'name' | 'descripti
 }
 
 export interface SkillRevisionRecord {
+  externalSource?: SkillExternalSource | null;
+  nativeBuild?: SkillNativeBuild | null;
   id: string;
   tenantId: string;
   skillId: string;

@@ -217,6 +217,8 @@ describe('authorized provider input counting', () => {
     expect(generation.temperature).toBe(0.4);
     delete generation.temperature;
     delete generation.stream;
+    delete generation.max_output_tokens;
+    expect(f.requests[0]!.body).not.toHaveProperty('max_output_tokens');
     expect(f.requests[0]!.body).toEqual(generation);
   });
   it.each(['openai.responses', 'anthropic.messages'] as const)(
@@ -237,6 +239,9 @@ describe('authorized provider input counting', () => {
       const comparable = { ...generation.body };
       delete comparable.stream;
       delete comparable.max_tokens;
+      delete comparable.max_output_tokens;
+      expect(count.body).not.toHaveProperty('max_tokens');
+      expect(count.body).not.toHaveProperty('max_output_tokens');
       expect(count.body).toEqual(comparable);
       expect(count.body).not.toHaveProperty('contextPack');
       expect(count.body).not.toHaveProperty('callBudget');

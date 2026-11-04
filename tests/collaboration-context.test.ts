@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -60,6 +61,7 @@ for (const backend of ['memory', 'pg'] as const) {
     let collab: CollaborationService;
     let pool: Pool | undefined;
     let schema: string;
+    const databases: { pool: Pool; schema: string }[] = [];
     let requests: ModelGenerateRequest[];
     let effects: number;
     function compose() {
@@ -76,7 +78,11 @@ for (const backend of ['memory', 'pg'] as const) {
               id: 'recording-fixture',
               async generate(request) {
                 const recorded = { ...request };
+                // Record the protocol payload, not live cancellation/dispatch hooks.
+                // The unmodified request still reaches the adapter below.
                 delete recorded.signal;
+                delete recorded.beforeDispatch;
+                delete recorded.onDelta;
                 requests.push(structuredClone(recorded));
                 return echo.generate(request);
               }
@@ -115,9 +121,24 @@ for (const backend of ['memory', 'pg'] as const) {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('Missing database');
         schema = `context_${randomBytes(8).toString('hex')}`;
-        pool = createPool({ ...config.database, schema }, () => {});
-        await migrate(pool, resolve('migrations'), schema);
-        ledger = new PgRunStore(pool);
+        pool = createPool(
+          { ...boundedTestDatabase(config.database, schema), maxConnections: 5 },
+          () => {}
+        );
+        databases.push({ pool, schema });
+        // The historical product writer ended at 0203. Its context history is
+        // tested at 0202; current retirement remains covered separately.
+        await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+        // The current execution ledger needs the full schema. Product history
+        // and run dispatch do not share a SQL transaction in this fixture.
+        const runtimeSchema = `context_runtime_${randomBytes(8).toString('hex')}`;
+        const runtimePool = createPool(
+          boundedTestDatabase(config.database, runtimeSchema),
+          () => {}
+        );
+        databases.push({ pool: runtimePool, schema: runtimeSchema });
+        await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+        ledger = new PgRunStore(runtimePool);
         store = new PgCollaborationStore(pool);
       } else {
         ledger = new InMemoryRunStore();
@@ -127,11 +148,14 @@ for (const backend of ['memory', 'pg'] as const) {
     });
     afterEach(async () => {
       vi.restoreAllMocks();
-      if (pool) {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-        await pool.end();
-        pool = undefined;
+      for (const database of databases.splice(0).reverse()) {
+        try {
+          await dropTestSchema(database.pool, database.schema);
+        } finally {
+          await database.pool.end();
+        }
       }
+      pool = undefined;
     });
     async function seeded() {
       const space = await collab.createCollaboration({

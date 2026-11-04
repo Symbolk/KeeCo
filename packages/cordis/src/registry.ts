@@ -101,22 +101,10 @@ export type Plugin<T = any> = Plugin.Function<T> | Plugin.Constructor<T> | Plugi
 export namespace Plugin {
   /** Shared metadata understood by the plugin registry and related tooling. */
   export interface Base<T = any> {
-    /** A scoped entrypoint of this plugin. It is an ordinary Cordis plugin:
-     * it may contribute services, hooks, context or tools. The host loads it
-     * through the same Loader as other composition entries. */
-    session?: {
-      readonly plugin: Plugin;
-      /** Optional governed tool grants; not the identity or admission gate. */
-      readonly capabilities?: readonly string[];
-      readonly config?: unknown;
-    };
     /** Display name used for fiber diagnostics and logger names. */
     name?: string;
     /** Standard-schema validator applied to config before the plugin starts. */
     Config?: StandardSchemaV1<any, T>;
-    /** Public JSON Schema for configuration forms. Never include instance secrets.
-     * Config remains the authoritative runtime validator. */
-    ConfigSchema?: Readonly<Record<string, unknown>>;
     /** Services the plugin requires; it only loads while all are available. */
     inject?: Inject;
     /** Service name(s) the plugin provides (read by `Service` and by loaders). */

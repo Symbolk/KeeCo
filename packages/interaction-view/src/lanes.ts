@@ -54,7 +54,7 @@ export interface ViewLaneDeps {
   /** Throttle window for the use re-check (default 2000ms — bounded staleness). */
   readonly useRecheckIntervalMs?: number;
   /** The authenticated account this session acts for (never from the wire). */
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly sink: LaneSink;
   now?(): number;
 }
@@ -189,7 +189,7 @@ export class ViewLaneSession {
     const currentFence = await this.deps.fenceOf(message.resourceId);
     const admitted = this.deps.gateway.admit({
       ticketRef: message.ticketRef,
-      accountId: this.deps.accountId,
+      subjectId: this.deps.subjectId,
       resourceId: message.resourceId,
       now: this.now(),
       currentFence

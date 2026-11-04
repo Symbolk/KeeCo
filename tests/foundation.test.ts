@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { monitorSnapshotSchema, systemStatusSchema } from '@keeco/contracts';
 import { buildApp } from '../apps/api/src/app.js';
 import { createPlatformRuntime } from '../apps/api/src/runtime.js';
 import { acceptsHtml } from '../apps/api/src/ui.js';
+import { accountWorld } from './helpers/account-world.js';
 import { workerCommand } from '../apps/cli/src/worker.js';
 
 const config = () => configSchema.parse({ logging: { level: 'silent' } });
@@ -305,20 +307,32 @@ describe('API and lifecycle', () => {
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().error.code).toBe('NOT_FOUND');
   });
-  it('keeps liveness separate from failed database readiness', async () => {
+  it('refuses to start when its configured database is unreachable', async () => {
     const settings = config();
     settings.database = {
       connectionString: 'postgresql://unused:unused@127.0.0.1:1/unavailable',
       schema: 'keeco',
       maxConnections: 1
     };
-    const { app } = await buildApp(settings);
-    cleanup.push(() => app.close());
-    expect((await app.inject('/health/live')).statusCode).toBe(200);
-    const readiness = await app.inject('/health/ready');
-    expect(readiness.statusCode).toBe(503);
-    expect(readiness.json()).toEqual({ ready: false, database: 'unavailable' });
+    await expect(buildApp(settings)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
+  it.skipIf(!existsSync('.local/test-database.yaml'))(
+    'stays live while its database schema needs repair and becomes ready again after recovery',
+    async () => {
+      const { app, pool } = await accountWorld(cleanup, 'foundation_readiness');
+      expect((await app.inject('/health/ready')).statusCode).toBe(200);
+      await pool.query('ALTER TABLE keeco_metadata RENAME TO qualification_metadata_backup');
+      try {
+        expect((await app.inject('/health/live')).statusCode).toBe(200);
+        const readiness = await app.inject('/health/ready');
+        expect(readiness.statusCode).toBe(503);
+        expect(readiness.json()).toMatchObject({ ready: false, database: 'migration-required' });
+      } finally {
+        await pool.query('ALTER TABLE qualification_metadata_backup RENAME TO keeco_metadata');
+      }
+      expect((await app.inject('/health/ready')).statusCode).toBe(200);
+    }
+  );
   it('closes live SSE subscriptions before shutting down runtime', async () => {
     const { app, monitor, runtime } = await buildApp(config());
     cleanup.push(() => app.close());

@@ -22,3 +22,15 @@ docs/site/content
 src/client/shared/ui/resourceDocument/upstream.generated.css
 # Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat
 tests/fixtures/protocols
+# Frozen design history (docs/plans/README.md); not reformatted.
+docs/archive
+# Local agent snapshots/cache, not deliverable source.
+.superpowers/sdd
+.impeccable/hook.cache.json
+# Generated native carrier assets; format their source before rebuilding.
+apps/mobile/android/app/src/main/assets/public
+apps/mobile/android/app/src/main/assets/capacitor.config.json
+apps/mobile/android/app/src/main/assets/capacitor.plugins.json
+apps/mobile/android/app/src/main/assets/keeco/trusted-identity.js
+apps/mobile/android/app/src/main/assets/keeco/manifest.json
+apps/mobile/ios/App/Generated

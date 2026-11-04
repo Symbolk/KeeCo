@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,9 +23,7 @@ it('hands the original artifact identity to an independent account with atomic a
       await store.initialize();
       const nodeId = newEntityId();
       const owner = {
-        tenantId: newEntityId(),
-        userId: newEntityId(),
-        accountId: newEntityId(),
+        ...(await ensureTestLocalOwner(db)),
         pairingId: newEntityId(),
         grantId: newEntityId()
       };

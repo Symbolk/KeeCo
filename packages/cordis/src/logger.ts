@@ -21,8 +21,8 @@ export type Formatter = (value: any, exporter: Exporter, message: Message) => an
 /** Numeric severity used when exporters decide whether to emit a message. */
 export const enum LoggerLevel {
   ERROR = 0,
-  INFO = 1,
-  WARN = 2,
+  WARN = 1,
+  INFO = 2,
   DEBUG = 3
 }
 
@@ -34,6 +34,8 @@ export interface Message {
   type: LoggerType;
   level: number;
   args: any[];
+  /** Already rendered diagnostic snapshot; never interpret its placeholders again. */
+  formatted?: string;
   fiber?: WeakRef<Fiber>;
 }
 
@@ -43,7 +45,16 @@ export interface Exporter {
   maxLength?: number;
   levels?: Record<string, number>;
   formatters?: Record<string, Formatter>;
-  export(message: Message): void;
+  export(message: Message): void | Promise<void>;
+}
+
+/** Host opt-in process sink. Core contexts remain free of implicit process output. */
+export function createConsoleExporter(): Exporter {
+  return {
+    export(message) {
+      console[message.type](`[cordis:${message.name}] ${Logger.safeFormat(message)}`);
+    }
+  };
 }
 
 /** Built-in placeholder formatters used by `Logger.format()`. */
@@ -81,6 +92,15 @@ function isAggregateError(error: any): error is Error & { errors: Error[] } {
 
 /** Logger facade for one named subsystem. */
 export class Logger {
+  /** Bounded diagnostic text; cyclic objects and failing formatters cannot break cleanup. */
+  static safeFormat(message: Message, maxLength = 10240): string {
+    try {
+      return Logger.format({ maxLength, export: () => undefined }, message).slice(0, maxLength);
+    } catch {
+      return '[unformattable log record]';
+    }
+  }
+
   static color(exporter: Exporter, code: number, value: any, decoration = '') {
     if (!exporter.colors) return '' + value;
     return `\u001b[3${code < 8 ? code : '8;5;' + code}${exporter.colors >= 2 ? decoration : ''}m${value}\u001b[0m`;
@@ -97,6 +117,7 @@ export class Logger {
   }
 
   static format(exporter: Exporter, message: Message): string {
+    if (message.formatted !== undefined) return message.formatted;
     const args = message.args.slice();
     if (args[0] instanceof Error) {
       args[0] = args[0].stack || args[0].message;
@@ -164,8 +185,23 @@ export class Logger {
           this.level ??
           LoggerLevel.INFO;
         if (targetLevel < level) continue;
+        if (this.service._exporting.has(exporter)) continue;
         const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args };
-        exporter.export(message);
+        try {
+          this.service._exporting.add(exporter);
+          const result = exporter.export(message);
+          if (result && typeof result.then === 'function') {
+            void Promise.resolve(result).catch(() => {
+              this.service.exporterErrors++;
+            });
+          }
+        } catch {
+          // Logging is observational: one broken sink must not prevent the
+          // remaining sinks from receiving a record or interrupt teardown.
+          this.service.exporterErrors++;
+        } finally {
+          this.service._exporting.delete(exporter);
+        }
       }
     };
   }
@@ -201,13 +237,56 @@ export interface LoggerService extends Record<LoggerType, LoggerMethod> {
  * directly to log with the current fiber-derived name.
  */
 export class LoggerService {
-  bufferSize = 1000;
-  buffer: Message[] = [];
+  private _bufferSize = 1000;
+  private _buffer: Message[] = [];
+  private _bufferHead = 0;
+  /** Number of sink failures; logging never recursively logs its own failures. */
+  exporterErrors = 0;
   ctx!: Context;
+
+  get bufferSize() {
+    return this._bufferSize;
+  }
+
+  set bufferSize(size: number) {
+    if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('Invalid logger buffer size');
+    const retained = size ? this.buffer.slice(-size) : [];
+    this._bufferSize = size;
+    this._buffer = retained;
+    this._bufferHead = 0;
+  }
+
+  /** Chronological snapshot. Diagnostic retention never determines lifecycle success. */
+  get buffer(): Message[] {
+    return this._buffer.slice(this._bufferHead).concat(this._buffer.slice(0, this._bufferHead));
+  }
+
+  private _record(message: Message) {
+    if (!this._bufferSize) return;
+    // Retain bounded text, not plugin-owned objects or Error causes.
+    const formatted = Logger.safeFormat(message);
+    const snapshot = { ...message, args: [formatted], formatted };
+    if (this._buffer.length < this._bufferSize) {
+      this._buffer.push(snapshot);
+    } else {
+      this._buffer[this._bufferHead] = snapshot;
+      this._bufferHead = (this._bufferHead + 1) % this._bufferSize;
+    }
+  }
 
   _snMessage = 0;
   _snExporter = 0;
   exporters = new Map<number, Exporter>();
+  _exporting = new Set<Exporter>();
+  private _loggerCache = new WeakMap<
+    Context,
+    {
+      name: string;
+      level: number | undefined;
+      fiber: Fiber;
+      logger: Logger;
+    }
+  >();
 
   constructor(ctx: Context) {
     const tracker: Tracker = {
@@ -226,10 +305,7 @@ export class LoggerService {
     self.exporter({
       colors: 3,
       export: (message) => {
-        self.buffer.push(message);
-        if (self.buffer.length > self.bufferSize) {
-          self.buffer = self.buffer.slice(-self.bufferSize);
-        }
+        self._record(message);
       }
     });
 
@@ -267,7 +343,11 @@ export class LoggerService {
     const fiber = ((this.ctx as any)[symbols.shadow] ?? this.ctx).fiber;
     name ??= config.name;
     name ??= hyphenate(fiber.name);
-    return new Logger(
+    const cached = this._loggerCache.get(this.ctx);
+    if (cached?.name === name && cached.level === config.level && cached.fiber === fiber) {
+      return cached.logger;
+    }
+    const logger = new Logger(
       {
         name,
         level: config.level,
@@ -275,6 +355,8 @@ export class LoggerService {
       },
       this
     );
+    this._loggerCache.set(this.ctx, { name, level: config.level, fiber, logger });
+    return logger;
   }
 
   static {

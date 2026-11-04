@@ -3,15 +3,30 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ReactNode } from 'react';
 import { useContext } from 'react';
 import { AuthContext } from './AuthContext';
+import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
 import { readHostBridge } from '../host/hostBridge';
+
+function isMobileBrowser() {
+  if (typeof navigator === 'undefined') return false;
+  const hints = (
+    navigator as Navigator & { userAgentData?: { mobile?: boolean; platform?: string } }
+  ).userAgentData;
+  // iPadOS can advertise a Mac even when requesting a desktop site.
+  return (
+    hints?.mobile === true ||
+    /android|ios|ipados/i.test(hints?.platform ?? '') ||
+    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform))
+  );
+}
 
 /** Presentation boundary only. Resource permissions and server authorization
  * remain mandatory. Neither roles nor persisted menu preferences select it. */
 export function hasManagementSurface(
   user: { productSurface?: 'application' | 'web' } | null | undefined,
-  desktopHost = readHostBridge() !== null
+  nativeHost = readHostBridge() !== null || readNativeBridgeCarrier(globalThis) !== null
 ): boolean {
-  return !desktopHost && user?.productSurface === 'web';
+  return !nativeHost && user?.productSurface === 'web' && !isMobileBrowser();
 }
 
 export function useManagementSurface(): boolean {

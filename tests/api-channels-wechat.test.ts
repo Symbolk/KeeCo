@@ -43,7 +43,7 @@ describePg(
 
       const cipher = wechatEncrypt(AES_KEY, INNER_TEXT, APP_ID);
       const envelope = `<xml><ToUserName><![CDATA[gh]]></ToUserName><Encrypt><![CDATA[${cipher}]]></Encrypt></xml>`;
-      const query = `timestamp=1700000001&nonce=n0nce38&signature=${wechatSignature(TOKEN, '1700000001', 'n0nce38', cipher)}`;
+      const query = `timestamp=1700000001&nonce=n0nce38&msg_signature=${wechatSignature(TOKEN, '1700000001', 'n0nce38', cipher)}`;
 
       // Unconfigured: the registered adapter fails closed.
       const unconfigured = await built.app.inject({
@@ -67,12 +67,12 @@ describePg(
         [APP_ID, AES_KEY, TOKEN]
       );
 
-      // URL verification: decrypted echostr echoed as text/plain.
-      const echoCipher = wechatEncrypt(AES_KEY, 'echo_p19_batch38', APP_ID);
-      const echoSig = wechatSignature(TOKEN, '1700000002', 'n0nce38e', echoCipher);
+      // The official-account URL challenge is echoed unchanged after signature verification.
+      const echo = 'echo_p19_batch38';
+      const echoSig = wechatSignature(TOKEN, '1700000002', 'n0nce38e', '');
       const verify = await built.app.inject({
         method: 'GET',
-        url: `/integrations/events?provider=wechat&echostr=${encodeURIComponent(echoCipher)}&timestamp=1700000002&nonce=n0nce38e&signature=${echoSig}`
+        url: `/integrations/events?provider=wechat&echostr=${encodeURIComponent(echo)}&timestamp=1700000002&nonce=n0nce38e&signature=${echoSig}`
       });
       expect(verify.statusCode).toBe(200);
       expect(verify.body).toBe('echo_p19_batch38');
@@ -80,11 +80,27 @@ describePg(
       // Bad signature: 401 before any decrypt side effect.
       const bad = await built.app.inject({
         method: 'POST',
-        url: `/integrations/wechat/events?timestamp=1700000001&nonce=n0nce38&signature=${'0'.repeat(40)}`,
+        url: `/integrations/wechat/events?timestamp=1700000001&nonce=n0nce38&msg_signature=${'0'.repeat(40)}`,
         headers: { 'content-type': 'application/xml' },
         payload: envelope
       });
       expect(bad.statusCode).toBe(401);
+
+      const unsigned = await built.app.inject({
+        method: 'POST',
+        url: '/integrations/wechat/events',
+        headers: { 'content-type': 'application/xml' },
+        payload: INNER_TEXT.replace('hello from wechat', 'bind a1b2c3')
+      });
+      expect(unsigned.statusCode).toBe(401);
+      const plaintext = await built.app.inject({
+        method: 'POST',
+        url: `/integrations/wechat/events?timestamp=1700000001&nonce=n0nce38&signature=${wechatSignature(TOKEN, '1700000001', 'n0nce38', '')}`,
+        headers: { 'content-type': 'application/xml' },
+        payload: INNER_TEXT
+      });
+      expect(plaintext.statusCode).toBe(200);
+      expect(plaintext.json()).toMatchObject({ reason: 'identity_unbound' });
 
       // A correctly signed text message decodes; the wired identity plane
       // finds no binding — 200 ignored identity_unbound (never fabricated).
@@ -110,7 +126,7 @@ describePg(
       );
       const bindingCipher = wechatEncrypt(AES_KEY, bindingInner, APP_ID);
       const bindingEnvelope = `<xml><Encrypt>${bindingCipher}</Encrypt></xml>`;
-      const bindingQuery = `timestamp=1700000003&nonce=n0nce38b&signature=${wechatSignature(TOKEN, '1700000003', 'n0nce38b', bindingCipher)}`;
+      const bindingQuery = `timestamp=1700000003&nonce=n0nce38b&msg_signature=${wechatSignature(TOKEN, '1700000003', 'n0nce38b', bindingCipher)}`;
       const binding = await built.app.inject({
         method: 'POST',
         url: `/integrations/wechat/events?${bindingQuery}`,

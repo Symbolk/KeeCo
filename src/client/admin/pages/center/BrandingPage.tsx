@@ -415,7 +415,7 @@ export default function BrandingPage() {
 
             {dirty ? (
               <FooterToolbar>
-                <Button icon={<RotateCcw size={16} />} onClick={restoreSaved}>
+                <Button variant="outlined" icon={<RotateCcw size={16} />} onClick={restoreSaved}>
                   {t('brandingPage.restoreSaved')}
                 </Button>
                 <Button

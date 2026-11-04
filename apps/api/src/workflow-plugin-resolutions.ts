@@ -1,16 +1,10 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
 import {
   AgentPlatformError,
   type CandidatePluginResolutionService,
-  type PluginCatalog,
   type PluginProviderSelectionInput,
   type WorkflowPluginResolutionRecord
 } from '@keeco/plugins/builtin/agents';
-import {
-  MarketSelectionError,
-  marketCandidateSelections
-} from './plugin-market-candidate-selection.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /** B03: one plugin's live capability projection row. */
 export interface LiveCapabilityRow {
@@ -19,8 +13,6 @@ export interface LiveCapabilityRow {
 
 export interface WorkflowPluginResolutionRouteOptions {
   resolutions: CandidatePluginResolutionService;
-  pool?: Pool | null;
-  pluginCatalog?: PluginCatalog | null;
   /**
    * B03: live capability projection over the mounted harness generation —
    * the same check the agent resolutions route applies: a resolution naming
@@ -58,12 +50,6 @@ const ERROR_STATUS: Record<string, number> = {
 };
 
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
-  if (error instanceof MarketSelectionError) {
-    void reply
-      .code(error.status)
-      .send({ error: { code: error.code, message: error.message, requestId: request.id } });
-    return true;
-  }
   if (!(error instanceof AgentPlatformError)) return false;
   void reply.code(ERROR_STATUS[error.code] ?? 500).send({
     error: { code: error.code, message: error.message, requestId: request.id }
@@ -142,48 +128,6 @@ export function registerWorkflowPluginResolutionRoutes(
   options: WorkflowPluginResolutionRouteOptions
 ): void {
   const { resolutions, resolveActor, authorize } = options;
-
-  if (options.pool && options.pluginCatalog) {
-    const pool = options.pool;
-    const catalog = options.pluginCatalog;
-    app.post(
-      '/api/v1/workflows/candidates/plugin-resolutions/from-market',
-      async (request, reply) => {
-        const who = await resolveActor(request);
-        const query = request.query as Record<string, string | undefined>;
-        if (!(await authorize(who, 'agent.manage', query)))
-          return reply.code(403).send({
-            error: { code: 'plugin_resolution_forbidden', requestId: request.id }
-          });
-        try {
-          const workflowId = query['workflowId'] ?? '';
-          const candidateId = query['candidateId'] ?? '';
-          if (!workflowId.trim() || !candidateId.trim())
-            throw new AgentPlatformError(
-              'plugin_resolution_candidate_required',
-              'Plugin resolution requires an exact candidate.'
-            );
-          const selections = await marketCandidateSelections({
-            pool,
-            catalog,
-            tenantId: who.tenantId,
-            userId: who.userId,
-            subject: { kind: 'workflow', id: workflowId },
-            body: request.body
-          });
-          const resolved = await resolutions.resolveWorkflowCandidatePlugins(who, {
-            workflowId,
-            candidateId,
-            selections
-          });
-          return reply.code(201).send(resolved.map(toView));
-        } catch (error) {
-          if (sendError(error, request, reply)) return reply;
-          throw error;
-        }
-      }
-    );
-  }
 
   app.post('/api/v1/workflows/candidates/plugin-resolutions', async (request, reply) => {
     const who = await resolveActor(request);

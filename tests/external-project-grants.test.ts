@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -20,9 +21,10 @@ async function world() {
   await mkdir(project);
   const db = await SqliteDatabase.open(join(data, 'test.sqlite'));
   cleanup.push(() => db.close());
+  const owner = await ensureTestLocalOwner(db);
   const grants = new ExternalProjectGrants(db, data);
   await grants.initialize();
-  return { root, data, project, db, grants, account: newEntityId(), session: newEntityId() };
+  return { root, data, project, db, grants, account: owner.ownerId, session: newEntityId() };
 }
 it('restores only approved consent for the same session, owner, provider and directory identity', async () => {
   const w = await world();
@@ -34,14 +36,18 @@ it('restores only approved consent for the same session, owner, provider and dir
   await w.grants.decide(w.account, 'codex', pending.id, true);
   const reopened = new ExternalProjectGrants(w.db, w.data);
   expect(await reopened.propose(w.account, 'codex', w.project, w.session)).toMatchObject({
-    id: pending.id, state: 'active', sessionId: w.session
+    id: pending.id,
+    state: 'active',
+    sessionId: w.session
   });
   for (const [account, provider, session] of [
     [newEntityId(), 'codex', w.session],
     [w.account, 'workbuddy', w.session],
     [w.account, 'codex', newEntityId()]
   ] as const) {
-    expect(await reopened.propose(account, provider, w.project, session)).toMatchObject({ state: 'pending' });
+    expect(await reopened.propose(account, provider, w.project, session)).toMatchObject({
+      state: 'pending'
+    });
   }
   await reopened.decide(w.account, 'codex', pending.id, false);
   const afterRevoke = await reopened.propose(w.account, 'codex', w.project, w.session);
@@ -91,7 +97,7 @@ it('proposes an imported session directory by owner reference, never a caller su
   cleanup.push(() => app.close());
   app.addHook('onRequest', async (request) => {
     request.localActor = {
-      accountId: w.account,
+      ownerId: w.account,
       userId: w.account,
       tenantId: w.account
     } as NonNullable<typeof request.localActor>;
@@ -151,7 +157,9 @@ it('proposes an imported session directory by owner reference, never a caller su
   });
   expect(approved.statusCode).toBe(200);
   expect((await choose({ sessionId: w.session, projectId })).json().grant).toMatchObject({
-    id: result.json().grant.id, state: 'active', sessionId: w.session
+    id: result.json().grant.id,
+    state: 'active',
+    sessionId: w.session
   });
   await w.grants.decide(w.account, 'codex', result.json().grant.id, false);
   result = await choose({ sessionId: w.session, projectId });
@@ -183,7 +191,7 @@ it('proposes the saved project folder and follows replacement, without accepting
   await mkdir(replacement);
   app.addHook('onRequest', async (request) => {
     request.localActor = {
-      accountId: w.account,
+      ownerId: w.account,
       userId: w.account,
       tenantId: w.account
     } as NonNullable<typeof request.localActor>;

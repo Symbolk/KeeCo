@@ -1,3 +1,4 @@
+import { PgModelCatalogSources } from './source-pg.js';
 import { decodePreferenceName, encodePreferenceName } from './preference-name.js';
 import { assetLocalization } from '@keeco/contracts';
 import { CatalogError } from './types.js';
@@ -53,10 +54,25 @@ class Fragments {
  * field means "no change" (apiKey omission never touches the sealed credential).
  */
 export class PgModelCatalogStore implements ModelCatalogStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pick<Pool, 'query'> & Partial<Pick<Pool, 'connect'>>) {}
+  private get sources() {
+    if (!this.pool.connect) throw new Error('Model source requires root-owned transaction pool');
+    return new PgModelCatalogSources(this.pool as Pool, (db) => new PgModelCatalogStore(db));
+  }
+  commitAuthoredDescriptorChange: PgModelCatalogSources['commitAuthoredDescriptorChange'] = (
+    ...args
+  ) => this.sources.commitAuthoredDescriptorChange(...args);
+  getSourceEvidence: PgModelCatalogSources['getSourceEvidence'] = (...args) =>
+    this.sources.getSourceEvidence(...args);
+  listRouteSourceEvidence: PgModelCatalogSources['listRouteSourceEvidence'] = (...args) =>
+    this.sources.listRouteSourceEvidence(...args);
+  saveDescriptor: PgModelCatalogSources['saveDescriptor'] = (...args) =>
+    this.sources.saveDescriptor(...args);
+  getDescriptor: PgModelCatalogSources['getDescriptor'] = (...args) =>
+    this.sources.getDescriptor(...args);
 
   getSecurityPolicy(tenantId: string) {
-    return new GatewaySecurityPolicyService(this.pool).get(tenantId);
+    return new GatewaySecurityPolicyService(this.pool as Pool).get(tenantId);
   }
 
   async createProvider(

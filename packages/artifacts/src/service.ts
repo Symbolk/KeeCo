@@ -1,3 +1,4 @@
+import { isPersonalArtifactSource } from './types.js';
 import { artifactHandoffSnapshot, type ArtifactHandoffActor } from './handoff.js';
 import { newEntityId } from '@keeco/ids';
 import { createSha256Hasher, sha256Hex } from '@keeco/contracts/sha256';
@@ -71,7 +72,7 @@ export class ArtifactService {
       coordinate: <T>(actor: ArtifactHandoffActor, id: string, work: () => Promise<T>) =>
         this.meta.coordinate(`record:${id}`, () => work()),
       assertVacant: (_actor: ArtifactHandoffActor, id: string) => metadata.assertVacant(id),
-      snapshot: async (actor: ArtifactHandoffActor, id: string) => {
+      snapshot: async (actor: ArtifactHandoffActor, id: string, expectedDigest?: string) => {
         const { record, stream } = await this.open(actor.tenantId, id);
         if (record.createdBy !== actor.userId)
           throw new ArtifactError('artifact_not_found', 'Artifact unavailable');
@@ -88,8 +89,7 @@ export class ArtifactService {
             throw new ArtifactError('artifact_digest_mismatch', 'Artifact size differs');
           chunks.push(new Uint8Array(chunk));
         }
-        const snapshot = JSON.stringify({
-          version: 1,
+        const fields = {
           id,
           name: record.name,
           mediaType: record.mediaType,
@@ -98,7 +98,19 @@ export class ArtifactService {
           createdAt: record.createdAt.toISOString(),
           updatedAt: record.updatedAt.toISOString(),
           content: encodeBase64Text(concatBytes(chunks))
-        });
+        };
+        const personalSource = isPersonalArtifactSource(
+          record,
+          await this.meta.readPublicationKey(actor.tenantId, id)
+        )
+          ? 'personal-file-v1'
+          : null;
+        let snapshot = JSON.stringify({ version: 2, personalSource, ...fields });
+        if (expectedDigest && `sha256:${sha256Hex(snapshot)}` !== expectedDigest) {
+          // A frozen v1 manifest retains its exact original bytes and authority epoch.
+          const legacy = JSON.stringify({ version: 1, ...fields });
+          if (`sha256:${sha256Hex(legacy)}` === expectedDigest) snapshot = legacy;
+        }
         artifactHandoffSnapshot(id, snapshot);
         return snapshot;
       },
@@ -129,6 +141,9 @@ export class ArtifactService {
           digest,
           {
             ...prepared.record,
+            ...(data.version === 2 && data.personalSource
+              ? { personalSource: data.personalSource }
+              : {}),
             id,
             createdAt: new Date(data.createdAt),
             updatedAt: new Date(data.updatedAt)
@@ -150,6 +165,8 @@ export class ArtifactService {
     createdBy: string;
     idempotencyKey?: string;
     expectedDigest?: string;
+    recoveryPolicy?: 'retire-on-interruption';
+    personalSource?: 'personal-file-v1';
   }): Promise<{ record: ArtifactRecord; replayed: boolean }> {
     const name = input.name.trim();
     const mediaType = input.mediaType.trim();
@@ -188,6 +205,71 @@ export class ArtifactService {
     return this.write(record, input);
   }
 
+  /** Explicit trusted-owner retry of a proven retired publication, never an unknown writer. */
+  async retryRetiredPublication(input: Parameters<ArtifactService['put']>[0]) {
+    const key = input.idempotencyKey?.trim();
+    if (!key)
+      throw new ArtifactError('artifact_invalid', 'Publication retry requires its original key');
+    const found = await this.meta.findByIdempotencyKey(input.tenantId, key);
+    if (!found) return this.put(input);
+    const claimed = await this.meta.coordinate(`record:${found.id}`, async (store) => {
+      const record = await store.findByIdempotencyKey(input.tenantId, key);
+      if (
+        !record ||
+        record.id !== found.id ||
+        record.createdBy !== input.createdBy ||
+        record.name !== input.name.trim() ||
+        record.mediaType !== input.mediaType.trim() ||
+        !input.expectedDigest ||
+        record.digest !== input.expectedDigest ||
+        record.recoveryPolicy !== 'retire-on-interruption' ||
+        input.recoveryPolicy !== 'retire-on-interruption'
+      )
+        throw new ArtifactError('artifact_invalid', 'Publication retry identity conflict');
+      if (record.status === 'available') return { record, replayed: true as const };
+      if (
+        record.status !== 'failed' ||
+        !['guarded_import_interrupted', 'publication_failed'].includes(record.failureReason ?? '')
+      )
+        throw new ArtifactError('artifact_invalid', 'Publication is not proven retired');
+      await store.coordinate('storage-admission', async (locked) => {
+        for (const [owner, capacity, slots] of [
+          [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+          [
+            { tenantId: record.tenantId, createdBy: record.createdBy },
+            this.limits.maxOwnerStoredBytes,
+            this.limits.maxOwnerUploads
+          ]
+        ] as const) {
+          const usage = await locked.storageUsage(owner);
+          if (
+            usage.uploads >= slots ||
+            usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+          )
+            throw new ArtifactError(
+              'artifact_invalid',
+              'Artifact storage or upload capacity exceeded'
+            );
+        }
+        // Preserve the original digest and byte reference throughout this retry.
+        if (
+          !(await locked.updateStatus(
+            record.tenantId,
+            record.id,
+            { status: 'uploading', failureReason: null },
+            this.now()
+          ))
+        )
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Publication retry could not be claimed'
+          );
+      });
+      return { record, replayed: false as const };
+    });
+    return claimed.replayed ? claimed : this.write(claimed.record, input);
+  }
+
   /** Called only by the serialized durable material owner after recovering its transfer.
    * Keeps the original artifact identity/key; ordinary uploads cannot take over another writer. */
   async resumeMaterial(input: Parameters<ArtifactService['put']>[0]) {
@@ -196,6 +278,7 @@ export class ArtifactService {
       : null;
     if (!record) return this.put(input);
     if (
+      record.recoveryPolicy === 'retire-on-interruption' ||
       record.createdBy !== input.createdBy ||
       record.name !== input.name ||
       record.mediaType !== input.mediaType ||
@@ -525,15 +608,33 @@ export class ArtifactService {
     }
 
     for (const row of await this.meta.listCollectable(limit)) {
-      if (row.blobKey === null) continue;
-      if (!(await this.releaseBlobIfOrphaned(row.blobKey, this.meta, row))) continue;
-      await this.meta.updateStatus(
-        row.tenantId,
-        row.id,
-        { status: row.status, blobKey: null },
-        this.now()
-      );
-      rowsReleased += 1;
+      // The scan is only a candidate list. A retired publication can be retried
+      // under the same identity, so collection must share its record→blob order.
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.findById(row.id);
+        if (
+          !live ||
+          (live.status !== 'failed' && live.status !== 'deleted') ||
+          live.blobKey === null
+        )
+          return;
+        if (!(await this.releaseBlobIfOrphaned(live.blobKey, store, live))) return;
+        const current = await store.findById(live.id);
+        if (
+          !current ||
+          current.status !== live.status ||
+          current.blobKey !== live.blobKey ||
+          current.digest !== live.digest
+        )
+          return;
+        await store.updateStatus(
+          current.tenantId,
+          current.id,
+          { status: current.status, blobKey: null },
+          this.now()
+        );
+        rowsReleased += 1;
+      });
     }
 
     this.blobScan ??= this.blobs.scanBlobs();
@@ -583,6 +684,17 @@ export class ArtifactService {
       await this.meta.coordinate(`record:${row.id}`, async (store) => {
         const live = await store.findById(row.id);
         if (!live || live.status !== 'verifying' || live.updatedAt >= before) return;
+        if (live.recoveryPolicy === 'retire-on-interruption') {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'guarded_import_interrupted' },
+            this.now()
+          );
+          await this.blobs.discardStaging(live.id);
+          failed += 1;
+          return;
+        }
         const digest =
           live.digest ??
           (live.blobKey ? `sha256:${live.blobKey.split('/')[3]?.split('.')[0]}` : null);
@@ -749,7 +861,12 @@ export class ArtifactService {
   }
 
   private async insertFresh(
-    input: { tenantId: string; createdBy: string },
+    input: {
+      tenantId: string;
+      createdBy: string;
+      recoveryPolicy?: 'retire-on-interruption';
+      personalSource?: 'personal-file-v1';
+    },
     name: string,
     mediaType: string,
     idempotencyKey: string | null
@@ -757,6 +874,8 @@ export class ArtifactService {
     const now = this.now();
     const record: ArtifactRecord = {
       id: newId(),
+      ...(input.recoveryPolicy ? { recoveryPolicy: input.recoveryPolicy } : {}),
+      ...(input.personalSource ? { personalSource: input.personalSource } : {}),
       tenantId: input.tenantId,
       name,
       mediaType,

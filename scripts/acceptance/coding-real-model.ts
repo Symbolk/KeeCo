@@ -20,6 +20,7 @@ import { createLocalCodeSandbox } from '../../packages/execution-plane/src/local
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { startSystemProxyHost } from '../../tests/fixtures/system-proxy.js';
+import { codingApprovalAllowed } from './coding-operation-approvals.js';
 import {
   dependencyProject,
   dependencyObjective,
@@ -180,6 +181,8 @@ export async function runCodingAcceptance(
     isolated: true,
     passed: false,
     cleaned: false,
+    pendingApprovals: [] as { capability: string; actionable: boolean }[],
+    approvedOperations: [] as { capability: string }[],
     checks: [] as Check[],
     failure: null as string | null,
     goalStatus: null as string | null,
@@ -261,14 +264,14 @@ export async function runCodingAcceptance(
         ...(options.resolveSystemProxy ? { resolveSystemProxy: options.resolveSystemProxy } : {})
       }
     });
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-real-coding'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const owner = host;
     call = async (method, url, payload, expected = 200) => {
@@ -283,7 +286,7 @@ export async function runCodingAcceptance(
         throw new Error(`api_${response.statusCode}:${url.split('?')[0]}`);
       return response.json();
     };
-    const me = await call<{ tenantId: string; id: string }>('GET', '/api/v1/me');
+    const me = await call<{ scope: { tenantId: string; userId: string } }>('GET', '/api/v1/me');
     const createdProvider = await call<{ data: { id: string } }>(
       'POST',
       '/api/v1/model-providers?scope=own',
@@ -303,7 +306,7 @@ export async function runCodingAcceptance(
           providerId: createdProvider.data.id,
           modelId: 'isolated-coding',
           upstreamModelId: 'isolated-coding',
-          name: { zh: provider.model.name },
+          name: provider.model.name,
           protocol: 'openai.chat'
         },
         201
@@ -326,40 +329,56 @@ export async function runCodingAcceptance(
       }
     });
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    const ids = [
-      'agent.capabilities',
-      'agent.result',
-      'agent.plan',
-      'agent.finish',
-      'project.files.list',
-      'project.files.read',
-      'project.files.edit',
-      'project.process.run',
-      'project.process.review',
-      'project.git.diff',
-      'project.git.review',
-      'project.git.status'
-    ];
-    if (options.mixedSession) ids.push('session.office');
-    if (scenarioId === 'dependencies')
-      ids.push('project.environment.review', 'project.environment.prepare');
-    const capabilities = (
-      await call<{
+    const permissionCall = call;
+    const grant = async (readPath: string, writePath: string, ids: string[]) => {
+      const { capabilities } = await permissionCall<{
         capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-      }>('GET', '/api/v1/account/capability-authorizations')
-    ).capabilities;
-    const grants = capabilities.filter((item: { id: string }) => ids.includes(item.id));
-    check('requested coding capabilities granted', grants.length === ids.length);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+      }>('GET', readPath);
+      const grants = capabilities.filter((item) => ids.includes(item.id));
+      check(`requested permissions available: ${ids.join(', ')}`, grants.length === ids.length);
+      await permissionCall('POST', writePath, {
+        enabled: true,
+        items: grants.map((item) => ({
           capability: item.id,
           revision: item.settingsRevision,
           definitionDigest: item.definitionDigest
-        })
+        }))
+      });
+    };
+    const internal = await call<{
+      capabilities: { id: string; registered: boolean; defaultAllowed: boolean }[];
+    }>('GET', '/api/v1/account/capability-authorizations');
+    check(
+      'session bookkeeping capabilities available',
+      ['agent.capabilities', 'agent.result', 'agent.plan', 'agent.finish'].every((id) =>
+        internal.capabilities.some(
+          (item) => item.id === id && item.registered && item.defaultAllowed
+        )
       )
-    });
+    );
+    // Native project and office operations share their application's current policy.
+    // Grant the declared permissions through the same owner-facing HTTP authority.
+    const applications = await call<
+      { item: { id: string }; version: { manifest: { capabilities: { systemApp?: string }[] } } }[]
+    >('GET', '/api/v1/app-store/items?category=builtin-app');
+    const applicationGrants = [
+      {
+        domain: 'projects',
+        ids: ['projects.files.read', 'projects.files.write', 'projects.execute']
+      },
+      ...(options.mixedSession
+        ? [{ domain: 'documents', ids: ['documents.read', 'documents.create', 'documents.edit'] }]
+        : [])
+    ];
+    for (const { domain, ids } of applicationGrants) {
+      const matches = applications.filter((entry) =>
+        entry.version.manifest.capabilities.some((capability) => capability.systemApp === domain)
+      );
+      check(`one authoritative ${domain} application`, matches.length === 1);
+      const path = `/api/v1/app-store/items/${matches[0]!.item.id}/permissions`;
+      await grant(path, `${path}/batch`, ids);
+    }
+    check('requested coding capabilities granted', true);
     const chosen = await call<{ selection: { token: string } }>(
       'POST',
       '/api/v1/projects/local-folder/choose',
@@ -390,7 +409,7 @@ export async function runCodingAcceptance(
         call,
         projectId: project.id,
         modelId: model.id,
-        actor: { tenantId: me.tenantId, userId: me.id },
+        actor: me.scope,
         stages: report.stages,
         runIds,
         onSession: (id) => {
@@ -438,13 +457,44 @@ export async function runCodingAcceptance(
       201
     );
     goalId = created.goal.id;
+    // This verifier acts as the isolated owner's reviewer for the operations
+    // explicitly requested by this scenario. Application permission is not an
+    // operation approval; retain the ordinary digest-bound HTTP decision path.
+    const approveScenarioOperations = async (runId: string) => {
+      const { approvals } = await call!<{
+        approvals: {
+          callId: string;
+          capabilityId: string;
+          arguments: unknown;
+          requestDigest: string;
+          status: string;
+          actionable: boolean;
+        }[];
+      }>('GET', `/api/v1/runs/${runId}/approvals`);
+      for (const approval of approvals) {
+        if (
+          approval.status !== 'pending' ||
+          !approval.actionable ||
+          !codingApprovalAllowed(approval.capabilityId, approval.arguments, scenario)
+        )
+          continue;
+        await call!('POST', `/api/v1/runs/${runId}/approvals/${approval.callId}`, {
+          requestDigest: approval.requestDigest,
+          decision: 'approved'
+        });
+        report.approvedOperations.push({ capability: approval.capabilityId });
+      }
+    };
     const deadline = Date.now() + timeoutMs;
     let completed = false,
       lastStatus = '';
     while (Date.now() < deadline) {
       options.signal?.throwIfAborted();
       const session = (await call<SessionView>('GET', `/api/v1/sessions/${sessionId}`)).session;
-      if (session.mainRunId) runIds.add(session.mainRunId);
+      if (session.mainRunId) {
+        runIds.add(session.mainRunId);
+        await approveScenarioOperations(session.mainRunId);
+      }
       const goal = (await call<GoalsView>('GET', `/api/v1/sessions/${sessionId}/goals`)).goals.find(
         (item: { id: string }) => item.id === goalId
       );
@@ -472,6 +522,19 @@ export async function runCodingAcceptance(
       await new Promise((done) => setTimeout(done, 250));
     }
     const ledger = new SqliteRunLedgerPort(owner.runtime.context.localCoding.files.db);
+    for (const runId of runIds) {
+      const { approvals } = await call<{
+        approvals: { capabilityId: string; status: string; actionable: boolean }[];
+      }>('GET', `/api/v1/runs/${runId}/approvals`);
+      report.pendingApprovals.push(
+        ...approvals
+          .filter((approval) => approval.status === 'pending')
+          .map((approval) => ({
+            capability: approval.capabilityId,
+            actionable: approval.actionable
+          }))
+      );
+    }
     const correlations = (
       await Promise.all([...runIds].map((id) => ledger.loadCorrelations(id)))
     ).flat();
@@ -713,7 +776,7 @@ export async function runCodingAcceptance(
               row.sourceCurrent === false
           )
     );
-    const actor = { tenantId: me.tenantId, userId: me.id };
+    const actor = me.scope;
     // Keep the production 2,000-character argument boundary. Larger held-out
     // programs enter a child Node process over stdin inside the same sandbox.
     const independentCommand =

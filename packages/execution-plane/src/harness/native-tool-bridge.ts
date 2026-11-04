@@ -1,5 +1,8 @@
+import { nativeToolParameters } from './tool-parameters.js';
+import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
 import { ownedToolMediaBlocks } from './tool-media.js';
+import { nativeToolDispatchOf } from './tool-dispatch-reference.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
  *
@@ -51,7 +54,11 @@ export type NativeToolInvoker = (
   input: Record<string, unknown>,
   run: RunRecord,
   signal?: AbortSignal,
-  dispatch?: { readonly callId: string; readonly toolCatalog?: readonly ModelToolSpec[] }
+  dispatch?: {
+    readonly callId: string;
+    readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+    readonly toolCatalog?: readonly ModelToolSpec[];
+  }
 ) => Promise<Record<string, unknown>>;
 
 /**
@@ -135,6 +142,7 @@ export function defineNativeTargetToolDefinitions(input: {
   target: ExecutionTarget;
   capabilityId: string;
   runFor: NativeRunResolver;
+  withBindingCommitGuard?: AgentBindingUseGuard;
 }): readonly ToolDefinition[] {
   const capability = input.target.describeCapability?.(input.capabilityId);
   if (!capability || !capability.inputSchema) throw new Error('native_target_schema_required');
@@ -155,54 +163,66 @@ export function defineNativeTargetToolDefinitions(input: {
       );
       if (!pinned) throw new Error('native_target_not_bound');
       if (!dispatch) throw new Error('native_target_call_identity_required');
-      // NativeAgentTools owns a Harness dispatch path with current binding,
-      // membership and resource-policy checks. A selected Cordis plugin must
-      // retain that path: execute() is the legacy agent_calls adapter and
-      // cannot validate a call committed to the native correlation ledger.
-      const nativeTarget = input.target as ExecutionTarget & { invokeTool?: NativeToolInvoker };
-      if (typeof nativeTarget.invokeTool === 'function')
-        return nativeTarget.invokeTool(id, args, run, signal, dispatch);
-      const callId = `tool:${dispatch.callId}`;
-      const attemptId = `tool:${run.id}:${dispatch.callId}`;
-      const invocation = invocationOf(
-        { run, call: { id: callId }, command: { capabilityId: id } },
-        { id: attemptId, generation: run.leaseGeneration }
-      );
-      const receipt = await input.target.execute(
-        {
-          callId,
-          attemptId,
-          leaseGeneration: run.leaseGeneration,
-          capabilityId: id,
-          capabilityVersion: pinned.capabilityVersion,
-          input: { ...args, invocation },
-          idempotencyKey: attemptId,
-          deadlineMs: 30_000,
-          authorization: {
-            tenantId: run.tenantId,
-            workspaceId: run.workspaceId,
-            subject: `${invocation.principal.subjectKind}:${invocation.principal.subjectId}`,
-            grants: [...pinned.operations]
-          },
-          target: { id: input.target.id, kind: input.target.kind }
-        },
-        signal ? { signal } : {}
-      );
-      if (receipt.outcome !== 'succeeded')
-        throw Object.assign(
-          new Error(
-            receipt.outcome === 'external-unknown'
-              ? 'external side effect state unknown'
-              : (receipt.error?.message ?? 'native_target_failed')
-          ),
-          {
-            code:
-              receipt.outcome === 'external-unknown'
-                ? 'EXTERNAL_UNKNOWN'
-                : (receipt.error?.code ?? 'NATIVE_TARGET_FAILED')
+      return withAgentBindingUse(
+        run.binding,
+        input.withBindingCommitGuard,
+        async (effectCompleted) => {
+          // NativeAgentTools owns a Harness dispatch path with current binding,
+          // membership and resource-policy checks. A selected Cordis plugin must
+          // retain that path: execute() is the legacy agent_calls adapter and
+          // cannot validate a call committed to the native correlation ledger.
+          const nativeTarget = input.target as ExecutionTarget & { invokeTool?: NativeToolInvoker };
+          if (typeof nativeTarget.invokeTool === 'function') {
+            const result = await nativeTarget.invokeTool(id, args, run, signal, dispatch);
+            effectCompleted();
+            return result;
           }
-        );
-      return receipt.output ?? {};
+          const callId = `tool:${dispatch.callId}`;
+          const attemptId = `tool:${run.id}:${dispatch.callId}`;
+          const invocation = invocationOf(
+            { run, call: { id: callId }, command: { capabilityId: id } },
+            { id: attemptId, generation: run.leaseGeneration }
+          );
+          const receipt = await input.target.execute(
+            {
+              callId,
+              attemptId,
+              leaseGeneration: run.leaseGeneration,
+              capabilityId: id,
+              capabilityVersion: pinned.capabilityVersion,
+              input: { ...args, invocation },
+              idempotencyKey: attemptId,
+              deadlineMs: 30_000,
+              authorization: {
+                tenantId: run.tenantId,
+                workspaceId: run.workspaceId,
+                subject: `${invocation.principal.subjectKind}:${invocation.principal.subjectId}`,
+                grants: [...pinned.operations]
+              },
+              target: { id: input.target.id, kind: input.target.kind }
+            },
+            signal ? { signal } : {}
+          );
+          if (receipt.outcome !== 'succeeded')
+            throw Object.assign(
+              new Error(
+                receipt.outcome === 'external-unknown'
+                  ? 'external side effect state unknown'
+                  : (receipt.error?.message ?? 'native_target_failed')
+              ),
+              {
+                code:
+                  receipt.outcome === 'external-unknown'
+                    ? 'EXTERNAL_UNKNOWN'
+                    : (receipt.error?.code ?? 'NATIVE_TARGET_FAILED')
+              }
+            );
+          effectCompleted();
+          return receipt.output ?? {};
+        },
+        capability.sideEffect,
+        id
+      );
     }
   });
 }
@@ -238,10 +258,7 @@ export function defineNativeToolDefinitions(
         ].join('\n'),
         spec.display
       ),
-      parameters: {
-        ...spec.schema,
-        additionalProperties: false
-      },
+      parameters: nativeToolParameters(spec.schema),
       output: {
         schema: { type: 'object' } as ToolDefinition['output']['schema'],
         render: (_args: unknown, value: unknown): ContentBlock[] => [
@@ -305,6 +322,7 @@ export function defineNativeToolDefinitions(
               : undefined;
           const result = await input.invoke(spec.id, record, run, signal, {
             callId: exec.callId,
+            ...(nativeToolDispatchOf(exec) ? { native: nativeToolDispatchOf(exec)! } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
           // Only this trusted first-party capability controls the loop. A

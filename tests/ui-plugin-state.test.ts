@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
-import { Context, Service, type Plugin } from '@keeco/cordis';
+import { Context, Service } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { openComposition } from '@keeco/plugins/composition';
 import { expect, it } from 'vitest';
 import { registerUIPluginState } from '../apps/api/src/ui-plugin-state.js';
@@ -21,7 +22,7 @@ it('projects authenticated Loader services, stable identities, closed admission 
   const context = new Context();
   const composition = openComposition(context, [{ id: 'ui-probe', name: '@test/ui-probe' }]);
   let owner!: ProjectionProbe;
-  const plugin: Plugin.Object = {
+  const plugin: PluginObject = {
     session: { capabilities: ['probe.read'], plugin: { apply() {} } },
     apply(ctx) {
       owner = new ProjectionProbe(ctx);

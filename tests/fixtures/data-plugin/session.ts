@@ -1,3 +1,4 @@
+import { approveFixtureTools } from '../../helpers/fixture-tool-approval.js';
 import { AgentRunBridge, HarnessBootstrap, sessionPluginComposition } from '@keeco/execution-plane';
 import { type ExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -25,6 +26,7 @@ export async function sessionRunner(owner: () => TrustedServiceOwner) {
       new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
     )
   });
+  approveFixtureTools(generation.internalContext(), 'data.query');
   const runs = new Map<string, RunRecord>(),
     pins = new Map<string, TrustedServicePin>();
   const target = createDataQueryTarget({

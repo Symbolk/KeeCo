@@ -24,6 +24,7 @@ import {
   CreatorRegistry,
   MemoryCreatorStore,
   creatorDigest,
+  type CreatorCreationContext,
   type CreatorDomain,
   type CreatorActor
 } from '@keeco/creator-runtime';
@@ -33,6 +34,7 @@ import { createCreatorAgentDomain } from '../packages/plugins/src/builtin/author
 import { createCreatorSkillDomain } from '../packages/plugins/src/builtin/authoring/skill-creator/src/domain.js';
 import { assertExecutableGraphPlan } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
 import { createCreatorMcpServer } from '@keeco/plugins/builtin/authoring';
+import { createCreatorAgentOriginReader } from '@keeco/execution-plane';
 
 function setup() {
   const actor: CreatorActor = {
@@ -143,7 +145,9 @@ function setup() {
     undefined,
     assertExecutableGraphPlan
   );
+  const creatorStore = new MemoryCreatorStore();
   const domain = createCreatorAgentDomain({
+    creationOrigin: createCreatorAgentOriginReader(creatorStore, authorize),
     agents,
     lifecycle,
     admission,
@@ -182,7 +186,6 @@ function setup() {
   const registry = new CreatorRegistry();
   registry.register(skillCreatorContribution());
   registry.register(agentCreatorContribution());
-  const creatorStore = new MemoryCreatorStore();
   const service = new CreatorService({
     registry,
     store: creatorStore,
@@ -227,6 +230,86 @@ async function prepare(f: ReturnType<typeof setup>) {
   const tested = await f.service.test(f.actor, job.id, job.version);
   return f.service.prepare(f.actor, job.id, tested.version);
 }
+
+it('links the actual Agent creation transaction to the immutable Creator origin', async () => {
+  const f = setup();
+  const creation: CreatorCreationContext = {
+    subject: {
+      scope: { tenantId: f.actor.tenantId, userId: f.actor.userId },
+      creator: { kind: 'local-owner', id: newEntityId() },
+      deviceId: newEntityId()
+    },
+    source: { kind: 'host' },
+    assertCurrent: async () => {}
+  };
+  const job = await f.service.create(
+    f.actor,
+    'agent-creator',
+    { ...f.input, newSkills: [] },
+    'proven-creator',
+    undefined,
+    undefined,
+    creation
+  );
+  expect(job.state).toBe('draft');
+  const artifact = job.artifacts.find((entry) => entry.draft.kind === 'agent')!;
+  expect(
+    await f.store.getCreationEvidence(f.actor.tenantId, artifact.draft.entityId)
+  ).toMatchObject({
+    schemaVersion: 3,
+    origin: 'creator-job',
+    creator: creation.subject.creator,
+    deviceId: creation.subject.deviceId,
+    source: {
+      jobId: job.id,
+      creationId: job.creation!.id,
+      creationDigest: job.creation!.contentDigest
+    }
+  });
+});
+
+it('recovers a committed Agent receipt after cancellation without rewriting its Creator origin', async () => {
+  const f = setup();
+  const creation: CreatorCreationContext = {
+    subject: {
+      scope: { tenantId: f.actor.tenantId, userId: f.actor.userId },
+      creator: { kind: 'account', id: newEntityId() },
+      deviceId: newEntityId()
+    },
+    source: { kind: 'host' },
+    assertCurrent: async () => {}
+  };
+  const create = f.agents.createAgent.bind(f.agents);
+  vi.spyOn(f.agents, 'createAgent').mockImplementationOnce(async (...args) => {
+    await create(...args);
+    await f.creatorStore.requestCancellation(f.actor, args[3]!.source.jobId, {
+      actorUserId: f.actor.userId,
+      requestedAt: new Date().toISOString(),
+      source: { kind: 'button', id: newEntityId() }
+    });
+    throw new Error('worker lost receipt after commit');
+  });
+  const pending = await f.service.create(
+    f.actor,
+    'agent-creator',
+    { ...f.input, newSkills: [] },
+    'recover-origin',
+    undefined,
+    undefined,
+    creation
+  );
+  expect(pending.state).toBe('cancelling');
+  const [agent] = await f.agents.listAgents(f.actor.tenantId);
+  const root = await f.store.getCreationEvidence(f.actor.tenantId, agent!.id);
+  const recovered = await f.service.get(f.actor, pending.id);
+  expect(recovered.state).toBe('cancelled');
+  expect(recovered.artifacts.find((entry) => entry.draft.kind === 'agent')?.draft.entityId).toBe(
+    agent!.id
+  );
+  expect(recovered.creation).toEqual(pending.creation);
+  expect(await f.store.getCreationEvidence(f.actor.tenantId, agent!.id)).toEqual(root);
+  expect(await f.agents.listAgents(f.actor.tenantId)).toHaveLength(1);
+});
 
 function decision(job: Awaited<ReturnType<typeof prepare>>) {
   return {

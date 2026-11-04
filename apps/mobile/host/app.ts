@@ -35,7 +35,7 @@
  * executor all require a Node-compatible device runtime.
  */
 
-import type { IdentityCryptoPort, SqliteAccountIdentityStore } from '@keeco/identity';
+import type { IdentityCryptoPort, SqliteLocalOwnerStore } from '@keeco/identity';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 import {
@@ -80,7 +80,10 @@ export interface MobileAppLocalOptions {
   /** The owner driver; the assembly takes ownership through the local host. */
   readonly driver: SqliteDriverPort;
   /** Identity TTL/clock settings; crypto is injected from `crypto` below. */
-  readonly identity: MobileLocalIdentitySettings;
+  readonly identity: MobileLocalIdentitySettings & {
+    sealer: import('@keeco/identity/portable').OutboundCredentialSealer;
+    deviceName: string;
+  };
   /** Native identity crypto bridge, required by the authorization cache. */
   readonly crypto: IdentityCryptoPort;
   /** The platform keystore the device credential lives in. */
@@ -154,7 +157,7 @@ export interface MobileM0App extends MobileAppBase {
 export interface MobileM1App extends MobileAppBase {
   readonly tier: 'M1';
   readonly host: MobileLocalHost;
-  readonly identity: SqliteAccountIdentityStore;
+  readonly identity: SqliteLocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;
@@ -164,7 +167,7 @@ export interface MobileM1App extends MobileAppBase {
 export interface MobileM2App extends MobileAppBase {
   readonly tier: 'M2';
   readonly host: MobileLocalHost;
-  readonly identity: SqliteAccountIdentityStore;
+  readonly identity: SqliteLocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;

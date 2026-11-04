@@ -94,6 +94,7 @@ export function catalogRouteRegistration(
 export function catalogInvocationResolver(input: {
   readonly ledger: RunLedgerPort;
   readonly runs: RunBindingReader;
+  readonly nativeModelDispatch?: boolean;
 }): GovernedInvocationResolver {
   return async (request) => {
     if (request.sessionId === null) return null;
@@ -106,7 +107,19 @@ export function catalogInvocationResolver(input: {
     const correlation = (await input.ledger.loadCorrelations(ownership.runId)).find(
       (row) => row.callId === request.callId
     );
-    return invocationOf(
+    const native = input.nativeModelDispatch
+      ? await input.ledger.readModelDispatch?.(ownership, request.callId)
+      : undefined;
+    if (
+      input.nativeModelDispatch &&
+      (!native ||
+        native.bindingDigest !== binding.closureDigest ||
+        native.correlation.attemptId !== correlation?.attemptId ||
+        native.correlation.providerOrTool !== request.provider ||
+        native.correlation.modelInput?.request.model !== request.model)
+    )
+      return null;
+    const invocation = invocationOf(
       {
         run: {
           binding,
@@ -117,8 +130,22 @@ export function catalogInvocationResolver(input: {
         call: { id: request.callId },
         command: { capabilityId: 'model.generate' }
       },
-      { id: correlation?.attemptId ?? `dsh:${request.callId}`, generation: 1 }
+      {
+        id: native?.correlation.attemptId ?? correlation?.attemptId ?? `dsh:${request.callId}`,
+        generation: native?.generation ?? 1
+      }
     );
+    return native
+      ? {
+          ...invocation,
+          nativeModelDispatch: {
+            kind: 'native-model-dispatch',
+            runtimeSessionId: ownership.runtimeSessionId,
+            writerFence: ownership.writerFence,
+            requestDigest: native.correlation.modelInput!.requestDigest
+          }
+        }
+      : invocation;
   };
 }
 

@@ -1,0 +1,27 @@
+{
+  "scope": "design-only",
+  "checks": {
+    "storeShowsFiveSupportedDomains": true,
+    "preinstallDomainsReadOnly": true,
+    "preinstallUnsupportedReadOnly": true,
+    "domainOpensRelevantDetails": true,
+    "noImplicitPermissionSelection": true,
+    "identityFilter": true,
+    "exactSelectionInRequest": true,
+    "confirmationInitiallyDisabled": true,
+    "cancelKeepsSelectionWithoutGrant": true,
+    "emptyFilterHasRecovery": true,
+    "clearRestoresRows": true,
+    "nonUserPermissionsCannotBeBulkGranted": true,
+    "noDefaultResources": true,
+    "cancelDiscardsDraft": true,
+    "saveDoesNotEnableSource": true,
+    "savedResourceVisible": true,
+    "explicitSourceEnable": true,
+    "savedScopeRestored": true,
+    "unsupportedHasNoAuthorizationAction": true,
+    "mobileKeepsSystemTargets": true
+  },
+  "failures": [],
+  "errors": []
+}

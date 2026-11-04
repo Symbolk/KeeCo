@@ -1,12 +1,11 @@
-import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
 
-import { localizedAsset } from '@keeco/contracts';
-import { useTranslation } from 'react-i18next';
+import { DEFAULT_AGENT_AVATARS, ProPageContainer } from '@keeco/components/advanced';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { FloatingControlDivider } from '@keeco/components/advanced/FloatingControls';
 import {
   Alert,
@@ -25,27 +24,40 @@ import {
   Tooltip,
   Typography
 } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { localizedAsset } from '@keeco/contracts';
 import {
-  ArrowLeft,
-  BadgeCheck,
-  Blocks,
-  Focus,
-  LayoutGrid,
-  Link2,
-  MoreHorizontal,
-  Play,
-  Redo2,
-  Rocket,
-  Save,
-  Search,
-  Sparkles,
-  Undo2
-} from 'lucide-react';
+  AGENT_API_VERSION,
+  AGENT_KIND,
+  stableCanonicalWorkflowJSON,
+  WORKFLOW_API_VERSION,
+  WORKFLOW_KIND,
+  type AgentSpec,
+  type ConditionBranch,
+  type WorkflowNativeNodeKind,
+  type WorkflowSpec
+} from '@keeco/shared/agent-lifecycle';
+import {
+  agentLifecycleApi,
+  ApiError,
+  maasGatewayApi,
+  readAgentAttachmentBlob,
+  selfModelsApi,
+  uploadAgentAttachment,
+  workflowApi,
+  type Agent,
+  type AuthorizedModelAuthoringView,
+  type EditorDocument,
+  type GatewayModelView,
+  type PluginProviderSelection,
+  type WorkflowSecurityMaterial
+} from '@keeco/shared/api';
 import {
   queryKeys,
   useAgent,
   useAgentDraft,
   useAgentEditorDocument,
+  useAgentMcpTools,
   useAgentPlugins,
   useAgents,
   useCreateAgent,
@@ -68,32 +80,20 @@ import {
 } from '@keeco/shared/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  agentLifecycleApi,
-  ApiError,
-  maasGatewayApi,
-  readAgentAttachmentBlob,
-  selfModelsApi,
-  uploadAgentAttachment,
-  workflowApi,
-  type Agent,
-  type AuthorizedModelAuthoringView,
-  type EditorDocument,
-  type GatewayModelView,
-  type PluginProviderSelection,
-  type WorkflowSecurityMaterial
-} from '@keeco/shared/api';
-import {
-  AGENT_API_VERSION,
-  AGENT_KIND,
-  stableCanonicalWorkflowJSON,
-  WORKFLOW_API_VERSION,
-  WORKFLOW_KIND,
-  type AgentSpec,
-  type ConditionBranch,
-  type WorkflowNativeNodeKind,
-  type WorkflowSpec
-} from '@keeco/shared/agent-lifecycle';
-import { DEFAULT_AGENT_AVATARS, ProPageContainer } from '@keeco/components/advanced';
+  ArrowLeft,
+  BadgeCheck,
+  Focus,
+  LayoutGrid,
+  Link2,
+  MoreHorizontal,
+  Play,
+  Redo2,
+  Rocket,
+  Save,
+  Search,
+  Sparkles,
+  Undo2
+} from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -106,9 +106,11 @@ import {
   type ComponentProps,
   type ReactNode
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { PluginCompositionSelector } from '../../pluginMarket';
+import './agentWorkflowAuthoring.css';
+import { buildAgentKey } from './authoringIdentity';
+import { WorkflowCanvas } from './canvas/WorkflowCanvas';
 import {
   createDefaultEditorDocument,
   ensureEndNodesBindWorkflowOutput,
@@ -116,39 +118,21 @@ import {
   WorkflowCanvasAdapter,
   type WorkflowSemanticCommand
 } from './canvas/WorkflowCanvasAdapter';
-import { WorkflowCanvas } from './canvas/WorkflowCanvas';
 import type { WorkflowNodeResources } from './canvas/workflowNodeResources';
-import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
-import { writeStoredWorkflowId } from './components/PluginConfigSection';
 import { AgentDebugSession } from './components/AgentDebugSession';
+import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
+import { writeStoredWorkflowId } from './components/PluginConfigSection';
 import { WorkflowNodeFinder } from './components/WorkflowNodeFinder';
 import { WorkflowValidationModal } from './components/WorkflowValidationModal';
-import { buildAgentKey } from './authoringIdentity';
 import {
   createCatalogNode,
   createRunnableAgentSpec,
   ensureEmployeeCallableTrigger,
   ensureWorkflowRuntimeSchemas
 } from './model/agentDraftFactory';
-import {
-  applyConversationalModelPin,
-  isConversationalTemplateGraph,
-  STUDIO_PENDING_MODEL_CATALOG_ID,
-  STUDIO_PENDING_MODEL_ID
-} from './model/conversationalTemplate';
-import {
-  buildWorkflowNodeDisplayLabels,
-  type WorkflowRuntimeSnapshot
-} from './model/workflowExecutionPresentation';
 import { presentAgentIssue } from './model/agentIssuePresentation';
-import {
-  importStudioForAgent,
-  isPlatformNativeAgent,
-  type AgentImportStudioKind
-} from './model/agentStudioAccess';
-import { presentWorkflowIssue } from './model/workflowIssuePresentation';
 import {
   AgentPublishFlowError,
   buildPublishPluginProviderSelections,
@@ -157,26 +141,43 @@ import {
   type AgentPublishFlowClient,
   type AgentPublishProgress
 } from './model/agentPublishFlow';
-import { collectPublishBlockers } from './model/publishReadiness';
-import { requestWorkflowDraftProposal, type WorkflowDraftProposal } from './model/workflowDraft';
 import {
-  planNodeGroupDeletion,
-  planSerialGraphConnection,
-  planSerialNodeInsertion,
-  planStructuredNodeInsertion
-} from './model/workflowGraphEditing';
+  importStudioForAgent,
+  isPlatformNativeAgent,
+  type AgentImportStudioKind
+} from './model/agentStudioAccess';
+import {
+  applyConversationalModelPin,
+  isConversationalTemplateGraph,
+  STUDIO_PENDING_MODEL_CATALOG_ID,
+  STUDIO_PENDING_MODEL_ID
+} from './model/conversationalTemplate';
+import { collectPublishBlockers } from './model/publishReadiness';
 import {
   appendAuthorizationGroup,
   authorizationGroupReconnectEdge,
   createUCPDAPAuthorizationGroup
 } from './model/ucpDapAuthorizationGroup';
 import {
-  isRemovableWorkflowEdgeIssue,
-  validateAgentSpecDraft,
-  validateWorkflowSpecDraft,
-  workflowIssueTargetNodeId,
-  type WorkflowValidationIssue
-} from './model/workflowValidation';
+  applyUCPDAPAuthorizationRecipe,
+  createUCPDAPAuthorizationRecipe,
+  UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
+  UCP_DAP_OPERATIONS,
+  UCP_DAP_PLUGIN_BINDING_ID,
+  UCP_DAP_PLUGIN_DEPENDENCY_ID
+} from './model/ucpDapAuthorizationRecipe';
+import { requestWorkflowDraftProposal, type WorkflowDraftProposal } from './model/workflowDraft';
+import {
+  buildWorkflowNodeDisplayLabels,
+  type WorkflowRuntimeSnapshot
+} from './model/workflowExecutionPresentation';
+import {
+  planNodeGroupDeletion,
+  planSerialGraphConnection,
+  planSerialNodeInsertion,
+  planStructuredNodeInsertion
+} from './model/workflowGraphEditing';
+import { presentWorkflowIssue } from './model/workflowIssuePresentation';
 import {
   isStructuredJoinSourceKind,
   supportsSubcanvas,
@@ -196,14 +197,12 @@ import {
   updateWorkflowParallelBranches
 } from './model/workflowResourceBinding';
 import {
-  applyUCPDAPAuthorizationRecipe,
-  createUCPDAPAuthorizationRecipe,
-  UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
-  UCP_DAP_OPERATIONS,
-  UCP_DAP_PLUGIN_BINDING_ID,
-  UCP_DAP_PLUGIN_DEPENDENCY_ID
-} from './model/ucpDapAuthorizationRecipe';
-import './agentWorkflowAuthoring.css';
+  isRemovableWorkflowEdgeIssue,
+  validateAgentSpecDraft,
+  validateWorkflowSpecDraft,
+  workflowIssueTargetNodeId,
+  type WorkflowValidationIssue
+} from './model/workflowValidation';
 
 const LazyDebugDrawer = lazy(() =>
   import('./components/DebugDrawer').then(({ DebugDrawer }) => ({ default: DebugDrawer }))
@@ -1029,13 +1028,17 @@ function AuthoringWorkbench({
     enabled: surface === 'market' && (forceCanvas || skillCatalogRequested || hasConfiguredSkills)
   });
   const pluginCatalog = surface === 'market' ? selfPluginsQuery : pluginsQuery;
+  const mcpToolsQuery = useAgentMcpTools({ enabled: forceCanvas });
   const skillCatalog = surface === 'market' ? selfSkillsQuery : skillsQuery;
+  const [spec, setSpec] = useState<AuthoringSpec>();
   const pluginResources = useMemo(() => {
-    const resources = buildWorkflowPluginResources(pluginCatalog.data ?? []);
-
-    const additionalResources = buildWorkflowPluginResources(pluginsQuery.data ?? []);
-
-    resources.push(...additionalResources);
+    const plugins = new Map(
+      [...(pluginCatalog.data ?? []), ...(mcpToolsQuery.data ?? [])].map((plugin) => [
+        JSON.stringify([plugin.installationHandle, plugin.componentKey, plugin.pluginKey]),
+        plugin
+      ])
+    );
+    const resources = buildWorkflowPluginResources([...plugins.values()], spec?.pluginBindings);
 
     if (securityMaterial.available && securityMaterial.definitionRevisionDigest) {
       resources.push({
@@ -1053,11 +1056,13 @@ function AuthoringWorkbench({
     return resources;
   }, [
     pluginCatalog.data,
-    pluginsQuery.data,
+    mcpToolsQuery.data,
+    spec?.pluginBindings,
     securityMaterial.available,
     securityMaterial.definitionRevisionDigest
   ]);
-  const pluginResourceLoadFailures = Number(Boolean(pluginCatalog.error));
+  const pluginResourceLoadFailures =
+    Number(Boolean(pluginCatalog.error)) + Number(Boolean(mcpToolsQuery.error));
   const pluginResourcesError =
     pluginResourceLoadFailures === 0
       ? undefined
@@ -1077,7 +1082,6 @@ function AuthoringWorkbench({
     : updateAgentEditor.isPending;
   const createWorkflowDebugSnapshot = useCreateWorkflowDebugSnapshot();
   const startConstruction = useStartAgentConstruction();
-  const [spec, setSpec] = useState<AuthoringSpec>();
   // T1 avatar identity: the server row is authoritative; a pending choice
   // (library pick or fresh upload) holds until the unified save commits it.
   const avatarChoice = usePendingAvatarChoice();
@@ -1103,7 +1107,6 @@ function AuthoringWorkbench({
   );
   const [debugRuntimeSnapshot, setDebugRuntimeSnapshot] = useState<WorkflowRuntimeSnapshot>();
   const [releaseOpen, setReleaseOpen] = useState(false);
-  const [pluginComposerOpen, setPluginComposerOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [nodeFinderOpen, setNodeFinderOpen] = useState(false);
   const [validationModalOpen, setValidationModalOpen] = useState(false);
@@ -1722,12 +1725,14 @@ function AuthoringWorkbench({
   const workflowResourceReloadActionsRef = useRef({
     models: modelsQuery.refetch,
     members: membersQuery.refetch,
-    plugins: () => Promise.all([pluginsQuery.refetch(), skillsQuery.refetch()])
+    plugins: () =>
+      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog.refetch()])
   });
   workflowResourceReloadActionsRef.current = {
     models: modelsQuery.refetch,
     members: membersQuery.refetch,
-    plugins: () => Promise.all([pluginsQuery.refetch(), skillsQuery.refetch()])
+    plugins: () =>
+      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog.refetch()])
   };
   const workflowNodeResources = useMemo<WorkflowNodeResources>(
     () => ({
@@ -1751,7 +1756,7 @@ function AuthoringWorkbench({
       agentRevisionsError: agentRevisionResourcesError,
       workflowRevisionsLoading: workflowsQuery.isLoading || workflowRevisionResourcesLoading,
       workflowRevisionsError: workflowRevisionResourcesError,
-      pluginsLoading: pluginsQuery.isLoading || skillsQuery.isLoading,
+      pluginsLoading: pluginCatalog.isLoading || mcpToolsQuery.isLoading,
       pluginsError: pluginResourcesError,
       onRetryModels: () => {
         void workflowResourceReloadActionsRef.current.models();
@@ -1819,8 +1824,8 @@ function AuthoringWorkbench({
       membersQuery.data,
       membersQuery.error,
       membersQuery.isLoading,
-      pluginsQuery.isLoading,
-      skillsQuery.isLoading,
+      pluginCatalog.isLoading,
+      mcpToolsQuery.isLoading,
       spec?.graph.nodes,
       spec?.graph.schemas,
       tenantId
@@ -2967,14 +2972,24 @@ function AuthoringWorkbench({
     if (candidate.snapshot.behaviorDigest !== draft.digest)
       throw new Error('工作流已变化，请保存最新内容后重新发布。');
     if (savedSpec.pluginBindings.length) {
-      const [pluginResult, skillResult] = await Promise.all([
-        pluginsQuery.refetch(),
-        skillsQuery.refetch()
+      const [pluginResult, skillResult, mcpResult] = await Promise.all([
+        pluginCatalog.refetch(),
+        skillCatalog.refetch(),
+        mcpToolsQuery.refetch()
       ]);
-      if (pluginResult.error || skillResult.error)
+      if (
+        pluginResult.error ||
+        skillResult.error ||
+        (mcpResult.error &&
+          savedSpec.pluginBindings.some(
+            (binding) =>
+              !binding.id.startsWith('skill-') &&
+              !pluginResult.data?.some((plugin) => plugin.pluginKey === binding.pluginDependencyId)
+          ))
+      )
         throw new Error('插件配置暂时无法校验，请稍后重试。');
       const selections = buildPublishPluginProviderSelections(savedSpec, {
-        plugins: pluginResult.data ?? [],
+        plugins: [...(pluginResult.data ?? []), ...(mcpResult.error ? [] : (mcpResult.data ?? []))],
         skills: skillResult.data ?? []
       });
       await workflowApi.resolveCandidatePlugins(
@@ -3014,14 +3029,24 @@ function AuthoringWorkbench({
     await saveDraft({ announceSuccess: false, force: repaired !== current });
     const snapshot = await createWorkflowDebugSnapshot.mutateAsync(target.workflowId);
     if (!repaired.pluginBindings.length) return snapshot;
-    const [pluginResult, skillResult] = await Promise.all([
-      pluginsQuery.refetch(),
-      skillsQuery.refetch()
+    const [pluginResult, skillResult, mcpResult] = await Promise.all([
+      pluginCatalog.refetch(),
+      skillCatalog.refetch(),
+      mcpToolsQuery.refetch()
     ]);
-    if (pluginResult.error || skillResult.error)
+    if (
+      pluginResult.error ||
+      skillResult.error ||
+      (mcpResult.error &&
+        repaired.pluginBindings.some(
+          (binding) =>
+            !binding.id.startsWith('skill-') &&
+            !pluginResult.data?.some((plugin) => plugin.pluginKey === binding.pluginDependencyId)
+        ))
+    )
       throw new Error('插件配置暂时无法校验，请稍后重试。');
     const selections = buildPublishPluginProviderSelections(repaired, {
-      plugins: pluginResult.data ?? [],
+      plugins: [...(pluginResult.data ?? []), ...(mcpResult.error ? [] : (mcpResult.data ?? []))],
       skills: skillResult.data ?? []
     });
     const { candidate, snapshot: candidateSnapshot } = await workflowApi.createProductionCandidate(
@@ -3373,7 +3398,7 @@ function AuthoringWorkbench({
                 )}
                 action={
                   <Space size={4}>
-                    <Button type="primary" onClick={restoreConflictRecovery}>
+                    <Button color="primary" onClick={restoreConflictRecovery}>
                       {interfaceCopy('恢复本地修改')}
                     </Button>
                     <Button type="text" onClick={() => setConflictRecovery(undefined)}>
@@ -3610,7 +3635,7 @@ function AuthoringWorkbench({
                         )}
                         action={
                           <Space size={4}>
-                            <Button type="primary" onClick={restoreConflictRecovery}>
+                            <Button color="primary" onClick={restoreConflictRecovery}>
                               {interfaceCopy('恢复本地修改')}
                             </Button>
                             <Button type="text" onClick={() => setConflictRecovery(undefined)}>
@@ -3635,7 +3660,7 @@ function AuthoringWorkbench({
                           <small>{interfaceCopy('可按画布从左到右连接，整次修改支持撤销')}</small>
                         </span>
                         <Button
-                          type="primary"
+                          color="primary"
                           size="small"
                           aria-label={interfaceCopy('按画布顺序串联')}
                           onClick={connectCanvasInSerialOrder}
@@ -3694,11 +3719,6 @@ function AuthoringWorkbench({
                       label={interfaceCopy('检查工作流')}
                       icon={<BadgeCheck size={16} />}
                       onClick={() => setValidationModalOpen(true)}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('配置插件')}
-                      icon={<Blocks size={16} />}
-                      onClick={() => setPluginComposerOpen(true)}
                     />
                     <WorkbenchCanvasAction
                       label={interfaceCopy('试运行')}
@@ -3904,35 +3924,6 @@ function AuthoringWorkbench({
           onSelectIssue={activateWorkflowIssue}
         />
       ) : null}
-
-      <Drawer
-        open={pluginComposerOpen}
-        onClose={() => setPluginComposerOpen(false)}
-        title={
-          target.kind === 'agent'
-            ? interfaceCopy('配置智能体插件')
-            : interfaceCopy('配置工作流插件')
-        }
-        overlaySize="wide"
-        destroyOnHidden
-      >
-        <Alert
-          className="agent-plugin-composer-notice"
-          type="info"
-          showIcon
-          title={interfaceCopy('配置任务运行所需的插件')}
-          description={interfaceCopy(
-            '基础运行组件的变更对下次运行生效；可插拔扩展支持在排队或等待时添加、移除或替换。每次调整都会检查依赖、冲突和可用状态。'
-          )}
-        />
-        <PluginCompositionSelector
-          tenantId={tenantId}
-          subject={{
-            kind: target.kind,
-            id: target.kind === 'agent' ? target.agentId : target.workflowId
-          }}
-        />
-      </Drawer>
 
       {target.kind === 'agent' && releaseSurfaceActivated ? (
         <Suspense

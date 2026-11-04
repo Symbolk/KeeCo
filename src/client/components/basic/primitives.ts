@@ -1,5 +1,7 @@
 // Lightweight primitive entry for composed controls and non-application hosts.
+// eslint-disable-next-line no-restricted-imports -- This foundation barrel overrides AntD's QRCode with the shared control below.
 export * from 'antd';
+export { QRCode, type QRCodeProps } from './QRCode';
 export { ComponentsProvider } from './ComponentsProvider';
 export {
   Button,

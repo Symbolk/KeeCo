@@ -1,3 +1,4 @@
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -126,7 +127,12 @@ it.skipIf(!existsSync(configPath))(
         publications.publish(scope, 0, locked.publicationId, verifyArtifact, apiOwner)
       ).rejects.toThrow('no ready execution owner');
       candidate = await composePublishedExecutionWorker({
-        workerOptions: { context: new Context(), config, trustedLocal: true },
+        workerOptions: {
+          mountOffice: cordisOfficeMount(),
+          context: new Context(),
+          config,
+          trustedLocal: true
+        },
         pool,
         store: publications,
         publicationId: locked.publicationId,

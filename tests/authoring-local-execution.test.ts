@@ -9,8 +9,8 @@ import type { BusinessWorkflowView } from '@keeco/contracts';
 // Explicit integration run: real containers/headless browser/native window,
 // temporary in-memory stores and fixture directories, no daily business DB.
 const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
-const accountId = newEntityId();
-const options = { authorize: async () => {}, accountId: async () => accountId };
+const subjectId = newEntityId();
+const options = { authorize: async () => {}, subjectId: async () => subjectId };
 const enabled = process.env.KEECO_AUTHORING_REAL_TESTS === '1';
 describe.runIf(enabled)('real local authoring executors', () => {
   it('compiles actual page/source evidence, repairs goal verification, and reuses the exported workflow', async () => {

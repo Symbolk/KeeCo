@@ -2,7 +2,7 @@
 
 Status: **shared portability slice, not a native runtime.** The local-default
 identity authority now closes without Node builtins, `pg` or Cordis at the
-*source* level, and the mobile host seam consumes it with explicit native
+_source_ level, and the mobile host seam consumes it with explicit native
 crypto. Nothing here executes on a device yet — packaging and the full
 trusted engine ABI are the next phase.
 

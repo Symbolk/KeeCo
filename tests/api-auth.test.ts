@@ -64,7 +64,7 @@ function sessionCookie(response: { headers: Record<string, unknown> }): string {
 
 describe('auth API (legacy frontend contract)', () => {
   it.each([
-    ['/api/v1/skills/hub/sources', 404],
+    ['/api/v1/skills/hub/sources', 200],
     ['/api/v1/skills/hub/installed', 200],
     ['/api/v1/skills/hub/use-facts', 200],
     ['/api/v1/skills/hub/credentials', 400]
@@ -80,8 +80,15 @@ describe('auth API (legacy frontend contract)', () => {
     // A valid account login reaches the native personal skill boundary.
     const response = await server.inject({ url, headers: { cookie: sessionCookie(login) } });
     expect(response.statusCode).toBe(expectedStatus);
-    if (expectedStatus === 404)
-      expect(response.json().error.code).toBe('hub_source_not_configured');
+    if (url === '/api/v1/skills/hub/sources')
+      expect(response.json().data).toEqual([
+        {
+          key: 'community',
+          origin: 'https://linkee.ac.cn',
+          target: expect.objectContaining({ clientType: 'web' }),
+          tokenSettingsUrl: 'https://admin.linkee.ac.cn/admin/publish/tokens'
+        }
+      ]);
     if (expectedStatus === 400) expect(response.json().error.code).toBe('hub_invalid_request');
   });
 

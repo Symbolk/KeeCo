@@ -11,7 +11,10 @@ import { KimiWorkNativeLibrary } from './kimi-work-library.js';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
-  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history' | 'freezeHistory' | 'linkObservedSession'>;
+  links: Pick<
+    NativeAgentCatalogLinks,
+    'sources' | 'sync' | 'history' | 'freezeHistory' | 'linkObservedSession'
+  >;
 }
 declare module '@keeco/cordis' {
   interface Context {

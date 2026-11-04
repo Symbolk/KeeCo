@@ -87,7 +87,7 @@ async function stack(options?: {
   const control = new ControlChannel(store, new CompletingExecutor(), transforms);
   const provisioned = await resources.provision({
     scope: testScope(),
-    ownerAccountId: newEntityId(),
+    ownerSubjectId: newEntityId(),
     spec: makeSpec(),
     exclusivityKey: null
   });
@@ -113,7 +113,7 @@ async function stack(options?: {
       const resource = await store.getResource(resourceId);
       return resource ? Number(resource.fence) : -1;
     },
-    resolveAccountId: (request) => {
+    resolveSubjectId: (request) => {
       const principal = request.raw.sessionPrincipal;
       if (!principal) throw new Error('no principal');
       return principal.user.id;
@@ -240,7 +240,7 @@ class LaneClient {
 /** Watch ticket bound like the HTTP negotiation would issue it. */
 function ticketFor(gateway: ViewGateway, resourceId: string, fence: number): string {
   return gateway.issueTicket({
-    accountId: ACCOUNT,
+    subjectId: ACCOUNT,
     resourceId,
     audience: 'account',
     fence,
@@ -293,13 +293,13 @@ describe('WP06 live lanes over real sockets', () => {
     // Control lane: a real takeover mints the lease, the channel the token.
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       ttlMs: 60_000
     });
     if (taken.status === 'refused') throw new Error(taken.reason);
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });

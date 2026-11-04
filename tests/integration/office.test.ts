@@ -1,3 +1,4 @@
+import { testDocumentContent } from '../helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
@@ -6,9 +7,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PgDocumentStore } from '../../packages/document/src/pg.js';
-import type { DocumentStore } from '../../packages/document/src/store.js';
-import type { DocumentActor } from '../../packages/document/src/types.js';
+import { PgDocumentStore, type DocumentStore, type DocumentActor } from '@keeco/document';
 import { OfficeService } from '../../packages/plugins/src/builtin/office/service/src/service.js';
 import type {
   AttachmentsPort,
@@ -55,7 +54,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
     await migrate(pool, resolve('migrations'), schema);
-    store = new PgDocumentStore(pool);
+    store = new PgDocumentStore(pool, testDocumentContent(pool));
     computeHost = new ComputeHost();
     const files = new Map<string, { name: string; content: Uint8Array }>();
     const publications = new Map<string, string>();
@@ -276,7 +275,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
       'pg-concurrent-create'
     )) as { documentId: string; version: number; digest: string };
     const peer = new OfficeService({
-      store: new PgDocumentStore(pool),
+      store: new PgDocumentStore(pool, testDocumentContent(pool)),
       attachments,
       compute: (job, signal) => computeHost.run(job, signal),
       installationAuthorizer: { authorize: async () => true }

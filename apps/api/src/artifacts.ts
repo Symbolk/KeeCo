@@ -18,6 +18,10 @@ export interface ArtifactActor {
 
 export interface ArtifactRouteOptions {
   service: ArtifactService;
+  forRequest?: (
+    request: FastifyRequest,
+    actor: ArtifactActor
+  ) => Pick<ArtifactService, 'put' | 'get' | 'list' | 'remove' | 'openReader'>;
   resolveActor: (request: FastifyRequest) => ArtifactActor | Promise<ArtifactActor>;
 }
 
@@ -58,6 +62,16 @@ function fail(
 }
 
 function sendArtifactError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error) {
+    fail(
+      reply,
+      request,
+      Number(error.statusCode),
+      'file_access_failed',
+      String(error.applicationPublicMessage)
+    );
+    return true;
+  }
   if (!(error instanceof ArtifactError)) return false;
   fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
   return true;
@@ -70,7 +84,7 @@ async function* streamToIterable(stream: NodeJS.ReadableStream): AsyncIterable<U
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRouteOptions): void {
-  const { service, resolveActor } = options;
+  const { resolveActor } = options;
 
   // Raw byte passthrough for uploads; the service streams it to the blob store.
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
@@ -81,6 +95,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.post('/api/v1/artifacts', async (request, reply) => {
     const who = await resolveActor(request);
+    const service = options.forRequest?.(request, who) ?? options.service;
     const headers = request.headers;
     const name = typeof headers['x-artifact-name'] === 'string' ? headers['x-artifact-name'] : '';
     const mediaType =
@@ -116,6 +131,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.get('/api/v1/artifacts', async (request) => {
     const who = await resolveActor(request);
+    const service = options.forRequest?.(request, who) ?? options.service;
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
     const status = query['status'];
@@ -134,6 +150,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.get('/api/v1/artifacts/:artifactId', async (request, reply) => {
     const who = await resolveActor(request);
+    const service = options.forRequest?.(request, who) ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
       const record = await service.get(who.tenantId, artifactId);
@@ -148,6 +165,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.get('/api/v1/artifacts/:artifactId/content', async (request, reply) => {
     const who = await resolveActor(request);
+    const service = options.forRequest?.(request, who) ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
       const record = await service.get(who.tenantId, artifactId);
@@ -225,6 +243,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.delete('/api/v1/artifacts/:artifactId', async (request, reply) => {
     const who = await resolveActor(request);
+    const service = options.forRequest?.(request, who) ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
       const record = await service.get(who.tenantId, artifactId);

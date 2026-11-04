@@ -167,7 +167,7 @@ function envelopeOf(resourceId: string) {
   return {
     invocationId: newEntityId(),
     operationId: newEntityId(),
-    accountId: ACCOUNT,
+    subjectId: ACCOUNT,
     runId: RUN_ID,
     binding: {
       resourceId,

@@ -1,6 +1,7 @@
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+const isDeepStrictEqual = (left: unknown, right: unknown) =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { newEntityId } from '@keeco/ids';
 import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import { historyContentDigest, type RunStore, type RunToolEvidence } from '@keeco/agent-runtime';

@@ -6,10 +6,7 @@
   "author": {
     "name": "KeeCo"
   },
-  "keywords": [
-    "authoring",
-    "agent"
-  ],
+  "keywords": ["authoring", "agent"],
   "extensions": {
     "cn.ac.tlaic.keeco": {
       "i18n": {

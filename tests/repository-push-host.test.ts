@@ -204,14 +204,14 @@ beforeAll(async () => {
       }
     }
   );
-  const bootstrap = await host.accounts.localDefault({
+  const bootstrap = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-push'
   });
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_push=${bootstrap.login.token}`
+    cookie: `isolated_push=${bootstrap.token}`
   };
   const selected = (await post('/api/v1/projects/local-folder/choose', {})).json().selection;
   const project = await post('/api/v1/projects/local-folder/create', {

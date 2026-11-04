@@ -40,9 +40,7 @@ it.each([false, true])(
     window.addEventListener('keeco-project-folder-changed', event);
     try {
       render(<ProjectFolderSettings project={current} onChanged={changed} onBrowse={vi.fn()} />);
-      fireEvent.click(
-        screen.getByRole('button', { name: linked ? '更换文件夹' : '关联文件夹' })
-      );
+      fireEvent.click(screen.getByRole('button', { name: linked ? '更换文件夹' : '关联文件夹' }));
       await screen.findByText('/selected');
       expect(api.update).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: '保存' }));

@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -138,7 +139,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const signedIn = status === 'authenticated';
   const localPerformanceAvailable = useHostFeature('localPerformance');
   const nativeMobile = hasMobileNativeCarrier();
-  const [homeMode, setHomeMode] = useHomeDisplayMode(user?.accountId);
+  const [homeMode, setHomeMode] = useHomeDisplayMode(authSubjectId(user));
   const [homeModeError, setHomeModeError] = useState(false);
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
   const {
@@ -163,7 +164,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
     enabled: signedIn,
     includePersonalProviders: true,
     selectedModelId: defaultModel.data?.effectiveModelId ?? undefined,
-    scopeKey: user?.accountId
+    scopeKey: authSubjectId(user)
   });
   const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
     ? (i18n.language as LanguageCode)
@@ -346,8 +347,8 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                   </p>
                 )}
                 <ModelRoutingSettings
-                  key={user?.accountId}
-                  accountId={user?.accountId}
+                  key={authSubjectId(user)}
+                  subjectId={authSubjectId(user)}
                   models={modelOptions}
                 />
                 <AppearanceRow
@@ -526,7 +527,7 @@ function SignedOutSettingsHint({ label }: { label: string }) {
           {label}。
         </p>
       </header>
-      <Button type="primary" onClick={() => requestLogin('manual')}>
+      <Button color="primary" onClick={() => requestLogin('manual')}>
         {interfaceCopy('登录 KeeCo')}
       </Button>
     </div>

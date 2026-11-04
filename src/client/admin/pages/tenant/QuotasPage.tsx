@@ -591,7 +591,11 @@ export default function QuotasPage() {
                       />
                     </Form.Item>
                   </section>
-                  <Button loading={recordAction.isPending} onClick={handleRecordAction}>
+                  <Button
+                    type="primary"
+                    loading={recordAction.isPending}
+                    onClick={handleRecordAction}
+                  >
                     记录动作
                   </Button>
                 </Form>

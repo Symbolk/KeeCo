@@ -1,3 +1,7 @@
+import {
+  approveLocalToolCall,
+  grantLocalApplicationPermissions
+} from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -122,14 +126,14 @@ it('authors an optional workflow through authorized session calls, audit and iso
   };
   try {
     host = await startPersonalLocal(config, options);
-    const login = await host.accounts.localDefault({
+    const login = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-workflow'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${login.login.token}`
+      cookie: `${config.identity.cookieName}=${login.token}`
     };
     const api = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const response = await host!.app.inject({
@@ -141,6 +145,11 @@ it('authors an optional workflow through authorized session calls, audit and iso
       expect(response.statusCode, response.body).toBe(status);
       return response.json();
     };
+    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'sessions', [
+      'sessions.create',
+      'sessions.send',
+      'sessions.read'
+    ]);
     const provider = await api(
       'POST',
       '/api/v1/model-providers?scope=own',
@@ -158,7 +167,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        name: { en: 'Fixture' },
+        name: 'Fixture',
         upstreamModelId: 'fixture',
         protocol: 'openai.chat',
         contextLength: 32768,
@@ -168,7 +177,6 @@ it('authors an optional workflow through authorized session calls, audit and iso
     );
     await api('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     const required = [
-      'agent.capabilities',
       ...['create', 'patch', 'check', 'snapshot', 'catalog'].map((op) => `workflow-authoring.${op}`)
     ];
     const capabilities = (
@@ -214,6 +222,8 @@ it('authors an optional workflow through authorized session calls, audit and iso
         lastRun = row ? await host!.runs!.store.getRun(String(row.id)) : null;
         if (lastRun) {
           tenantId = lastRun.tenantId;
+          if (!denied && lastRun.status === 'running')
+            await approveLocalToolCall(host!, headers, lastRun.id, `workflow-authoring.${op}`);
           if (['succeeded', 'failed', 'canceled'].includes(lastRun.status)) break;
         }
         await new Promise((resolve) => setTimeout(resolve, 30));

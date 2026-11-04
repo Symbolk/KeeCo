@@ -102,6 +102,8 @@ export function WorkflowPendingActions({
   const [actionError, setActionError] = useState('');
   const pendingWaits = waits.filter((item) => item.status === 'pending');
   const pendingHumanTasks = humanTasks.filter((item) => item.status === 'pending');
+  const actionableCount =
+    pendingHumanTasks.length + pendingWaits.filter((wait) => wait.kind !== 'timer').length;
   const nodeLabels = useMemo(() => buildWorkflowNodeRunDisplayLabels(nodeRuns), [nodeRuns]);
 
   if (pendingWaits.length === 0 && pendingHumanTasks.length === 0) return null;
@@ -150,7 +152,7 @@ export function WorkflowPendingActions({
         }
       });
       await onActionSettled?.();
-      message.success(approved ? '已通过，工作流将继续运行' : '已提交拒绝决定，执行状态即将更新');
+      message.success(approved ? '已提交通过决定' : '已提交拒绝决定');
     } catch (error) {
       setActionError(runtimeActionErrorMessage(error));
       throw error;
@@ -186,22 +188,15 @@ export function WorkflowPendingActions({
       size="small"
       title={
         <Space size={8}>
-          <span>{interfaceCopy('待你处理')}</span>
-          <Tag color="warning">
-            {pendingWaits.length + pendingHumanTasks.length} {interfaceCopy(' 项')}
-          </Tag>
+          <span>{interfaceCopy(actionableCount ? '待你处理' : '等待中')}</span>
+          {actionableCount > 0 && (
+            <Tag color="warning">
+              {actionableCount} {interfaceCopy(' 项')}
+            </Tag>
+          )}
         </Space>
       }
     >
-      <Alert
-        type="warning"
-        showIcon
-        title={interfaceCopy('工作流正在等待外部事件或人工决定')}
-        description={interfaceCopy(
-          '处理完成后，执行会从对应节点继续。审批须由这一步指定的审批人决定。'
-        )}
-        style={{ marginBottom: 12 }}
-      />
       {actionError ? (
         <Alert
           type="error"
@@ -224,7 +219,8 @@ export function WorkflowPendingActions({
             answerMutation.isPending &&
             answerMutation.variables?.body.waitSubscriptionId === wait.id;
           const nodeName =
-            nodeLabels.byRunId.get(wait.nodeRunId) ?? (isQuestion ? '人机问答' : '事件等待');
+            nodeLabels.byRunId.get(wait.nodeRunId) ??
+            (isTimer ? '定时等待' : isQuestion ? '人机问答' : '事件等待');
           return (
             <div
               key={wait.id}
@@ -234,20 +230,11 @@ export function WorkflowPendingActions({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 12,
-                padding: 12,
-                border: '1px solid var(--ant-color-border-secondary)',
-                borderRadius: 8
+                paddingBlock: 4
               }}
             >
               <Space orientation="vertical" size={3} style={{ minWidth: 0 }}>
                 <Space size={[6, 6]} wrap>
-                  <Tag color={isTimer ? 'blue' : isQuestion ? 'orange' : 'geekblue'}>
-                    {isTimer
-                      ? interfaceCopy('定时等待')
-                      : isQuestion
-                        ? interfaceCopy('人机问答')
-                        : interfaceCopy('事件等待')}
-                  </Tag>
                   <Text strong>{nodeName}</Text>
                   {wait.subscriptionKey && !isQuestion ? (
                     <Text type="secondary">{wait.subscriptionKey}</Text>
@@ -351,14 +338,11 @@ export function WorkflowPendingActions({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 12,
-                padding: 12,
-                border: '1px solid var(--ant-color-border-secondary)',
-                borderRadius: 8
+                paddingBlock: 4
               }}
             >
               <Space orientation="vertical" size={3} style={{ minWidth: 0 }}>
                 <Space size={[6, 6]} wrap>
-                  <Tag color="purple">{interfaceCopy('人工审批')}</Tag>
                   <Text strong>{nodeName}</Text>
                   <Text type="secondary">
                     {task.approvalMode === 'all'
@@ -378,6 +362,7 @@ export function WorkflowPendingActions({
                 <Button disabled>{interfaceCopy('审批已过期')}</Button>
               ) : (
                 <Space wrap>
+                  <Text type="secondary">{interfaceCopy('仅本次执行的此步骤')}</Text>
                   <Popconfirm
                     title={interfaceCopy('拒绝这次执行？')}
                     description={interfaceCopy('工作流会按这个节点的拒绝处理规则继续或结束。')}
@@ -386,7 +371,12 @@ export function WorkflowPendingActions({
                     okButtonProps={{ danger: true }}
                     onConfirm={() => decideHumanTask(task, false)}
                   >
-                    <Button aria-label={interfaceCopy('拒绝')} danger loading={deciding}>
+                    <Button
+                      type="text"
+                      aria-label={interfaceCopy('拒绝')}
+                      danger
+                      loading={deciding}
+                    >
                       {interfaceCopy('拒绝')}
                     </Button>
                   </Popconfirm>

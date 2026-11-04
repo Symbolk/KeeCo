@@ -118,7 +118,12 @@ export function ConnectorConfigRow({
       <Button type="text" disabled={disabled} onClick={() => setOpen(true)}>
         {interfaceCopy('选择插件账号')}
       </Button>
-      <Drawer title={interfaceCopy('插件账号账号')} open={open} onClose={close} overlaySize="compact">
+      <Drawer
+        title={interfaceCopy('插件账号账号')}
+        open={open}
+        onClose={close}
+        overlaySize="compact"
+      >
         {connect ? (
           <>
             <Button type="text" disabled={busy} onClick={() => setConnect(undefined)}>

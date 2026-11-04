@@ -11,7 +11,9 @@ import { interfaceCopy } from '../interfaceCopy';
 import type { AccountConnectionView } from '../hooks/useAccountConnection';
 import { LocalDeviceAuthorization } from '../../app/pages/LocalDeviceAuthorization';
 import { connectedService, preparePeerConnection, peerCommand as peer } from './peerConnectionFlow';
+import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 import './ConnectionScanDialog.css';
+import { ConnectionVerification } from './ConnectionVerification';
 
 type AccountPreview = {
   accountId: string;
@@ -20,7 +22,13 @@ type AccountPreview = {
   expiresAt: string;
   enterprises?: { id: string; name: string }[];
 };
-type DevicePreview = { label: string; endpoint: string; fingerprint: string; expiresAt: string };
+type DevicePreview = {
+  deviceId?: string;
+  label: string;
+  endpoint: string;
+  fingerprint: string;
+  expiresAt: string;
+};
 export function ConnectionConfirmation({
   open,
   onClose,
@@ -45,6 +53,7 @@ export function ConnectionConfirmation({
   );
   const [existingInvite, setExistingInvite] = useState(false);
   const working = useRef(false);
+  const verifiedDevice = useRef<DevicePreview | null>(null);
   const refresh = async () => {
     await Promise.all(
       [
@@ -66,7 +75,8 @@ export function ConnectionConfirmation({
     parsed.kind === 'device'
       ? status.pairs?.find(
           (pair) =>
-            pair.peerDeviceId === parsed.deviceId && ['pending', 'paired'].includes(pair.state)
+            pair.peerDeviceId === (parsed.deviceId ?? verifiedDevice.current?.deviceId) &&
+            ['pending', 'paired'].includes(pair.state)
         )
       : undefined;
   const inspect = async () => {
@@ -95,7 +105,7 @@ export function ConnectionConfirmation({
     }
     const status = await peer<PeerConnectionsStatus>('status');
     if (!status.available) throw new Error('此设备暂不支持安全配对。');
-    if (status.device?.deviceId === parsed.deviceId) {
+    if (parsed.deviceId && status.device?.deviceId === parsed.deviceId) {
       setResult('这是本机名片');
       return;
     }
@@ -117,6 +127,22 @@ export function ConnectionConfirmation({
       return;
     }
     const value = await peer<DevicePreview>('preview', { code: parsed.code });
+    verifiedDevice.current = value;
+    if (value.deviceId && value.deviceId === status.device?.deviceId) {
+      setResult('这是本机名片');
+      return;
+    }
+    const resolvedPair = existingPair(status);
+    if (resolvedPair?.state === 'paired') {
+      if (parsed.serviceOrigin && !connectedService(await accounts(), parsed.serviceOrigin))
+        setAuthorize({ origin: parsed.serviceOrigin });
+      else setResult('设备已配对');
+      return;
+    }
+    if (resolvedPair?.state === 'pending') {
+      setWaiting(resolvedPair.id);
+      return;
+    }
     const missing = parsed.serviceOrigin
       ? !connectedService(await accounts(), parsed.serviceOrigin)
       : false;
@@ -229,7 +255,11 @@ export function ConnectionConfirmation({
           </>
         ) : waiting ? (
           <>
-            <p className="connection-scan-object">{parsed.kind === 'device' ? parsed.label : ''}</p>
+            <p className="connection-scan-object">
+              {parsed.kind === 'device'
+                ? (parsed.label ?? verifiedDevice.current?.label ?? progress.data?.label)
+                : ''}
+            </p>
             <p role="status">
               {interfaceCopy(
                 pairState === 'rejected'
@@ -241,6 +271,9 @@ export function ConnectionConfirmation({
                       : '配对申请已发送，请在对方设备确认。'
               )}
             </p>
+            {pairState === 'pending' && (
+              <ConnectionVerification code={progress.data?.verificationCode} />
+            )}
             {progress.isError && (
               <>
                 <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
@@ -265,14 +298,9 @@ export function ConnectionConfirmation({
         ) : existingInvite && parsed.kind === 'enterprise' ? (
           <>
             <p>{new URL(parsed.origin).host}</p>
-            <Button
-              type="text"
-              href={enterpriseInvitationUrl(parsed.origin, parsed.code)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <ConnectionBrowserButton url={enterpriseInvitationUrl(parsed.origin, parsed.code)}>
               {interfaceCopy('打开企业邀请')}
-            </Button>
+            </ConnectionBrowserButton>
             <Button type="text" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
@@ -303,9 +331,11 @@ export function ConnectionConfirmation({
                       : '请在对方设备确认，文件和会话需另行授权。'
                   )}
                 </p>
-                <p>{interfaceCopy('有效至')} {new Date(preview.expiresAt).toLocaleString()}</p>
+                <p>
+                  {interfaceCopy('有效至')} {new Date(preview.expiresAt).toLocaleString()}
+                </p>
                 <Button
-                  type="text"
+                  type="primary"
                   loading={busy}
                   onClick={() =>
                     void run(async () => {

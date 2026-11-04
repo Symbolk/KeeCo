@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
 import type { ProjectContextSnapshot, ProjectMaterialView } from '@keeco/contracts';
 import {
   ProjectError,
@@ -290,10 +291,10 @@ export class PgProjectMaterials {
   constructor(private readonly pool: Pool) {}
 
   async list(actor: ProjectActor, projectId: string): Promise<ProjectMaterialView[]> {
-    if (!(await materialsReady(this.pool)))
+    if (!(await materialsReady(pgExecutor(this.pool))))
       throw new ProjectError('project_unavailable', '项目资料等待服务更新。');
     await this.requireProject(actor, projectId);
-    const result = await this.pool.query<MaterialRow>(
+    const result = await pgExecutor(this.pool).query<MaterialRow>(
       `SELECT pm.*,head.version AS head_version FROM project_materials pm ${HEAD_JOIN}
        WHERE pm.tenant_id=$1 AND pm.project_id=$2
        ORDER BY pm.removed_at NULLS FIRST,pm.added_at DESC,pm.id LIMIT 200`,
@@ -390,7 +391,7 @@ export class PgProjectMaterials {
   }
 
   private async requireProject(actor: ProjectActor, projectId: string) {
-    const project = await readOwnedProject(this.pool, actor, projectId);
+    const project = await readOwnedProject(pgExecutor(this.pool), actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
   }
 
@@ -403,18 +404,7 @@ export class PgProjectMaterials {
     return result.rows[0] ?? null;
   }
 
-  private async transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
-    const db = await this.pool.connect();
-    try {
-      await db.query('BEGIN');
-      const result = await work(db);
-      await db.query('COMMIT');
-      return result;
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    } finally {
-      db.release();
-    }
+  private transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
+    return pgTransaction(this.pool, work);
   }
 }

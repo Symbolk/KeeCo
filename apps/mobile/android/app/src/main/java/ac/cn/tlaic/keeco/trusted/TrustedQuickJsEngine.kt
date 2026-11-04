@@ -62,7 +62,8 @@ class TrustedQuickJsEngine private constructor(
     private val quickJs: QuickJs,
     private val rawBinding: KeecoSqliteBinding,
     private val secretBox: KeecoSecretBox,
-    private val onSettlement: (callId: String, envelopeJson: String) -> Unit
+    private val onSettlement: (callId: String, envelopeJson: String) -> Unit,
+    private val appContext: android.content.Context?
 ) {
 
     class EngineFailure(val code: String, detail: String) : Exception("$code: $detail")
@@ -76,6 +77,7 @@ class TrustedQuickJsEngine private constructor(
     @VisibleForTesting
     fun setSocketFactoryForTest(factory: javax.net.ssl.SSLSocketFactory?) { check(sockets == null); socketSslFactory = factory }
     private var privateFiles: TrustedFiles? = null
+    private var deviceExecution: ac.cn.tlaic.keeco.trusted.shizuku.KeecoShizukuClient? = null
 
     // -- phase 5d: bounded native HTTP + timers over the async event pump ----
 
@@ -439,6 +441,7 @@ class TrustedQuickJsEngine private constructor(
             dispatchSource: String,
             rawBinding: KeecoSqliteBinding,
             secretBox: KeecoSecretBox,
+            appContext: android.content.Context? = null,
             onSettlement: (callId: String, envelopeJson: String) -> Unit
         ): TrustedQuickJsEngine {
             val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -449,7 +452,7 @@ class TrustedQuickJsEngine private constructor(
             quickJs.memoryLimit = MEMORY_LIMIT_BYTES
             quickJs.maxStackSize = STACK_LIMIT_BYTES
             quickJs.evaluationTimeoutMillis = EVALUATION_TIMEOUT_MS
-            val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, secretBox, onSettlement)
+            val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, secretBox, onSettlement, appContext)
             try {
                 engine.installBindings()
                 // quickjs-kt checks its native async-eval result with instanceof
@@ -600,6 +603,27 @@ class TrustedQuickJsEngine private constructor(
         }
         // Bounded native HTTP (phase 5d). JSON-in/JSON-out like sqlite: the
         // result envelope is {"jobId": n} / {"id": n} or {"__error__": code}.
+        deviceExecution = appContext?.let { ac.cn.tlaic.keeco.trusted.shizuku.KeecoShizukuClient(it, ::schedulePump) }
+        quickJs.function("__keecoDeviceExecution") { args: Array<Any?> ->
+            val facility = deviceExecution
+            when (args.getOrNull(0) as? String) {
+                "present" -> facility != null
+                "describe" -> facility?.describe() ?: error("unavailable")
+                "window-capable" -> facility?.windowCapable() == true
+                "window-enable" -> { facility?.enableWindow(); null }
+                "window-renew" -> { facility?.renewWindow(args[1] as String, (args[2] as Number).toLong()); null }
+                "window-stop" -> { facility?.stopWindow(args[1] as String); null }
+                "window-finish" -> { facility?.finishWindow(args[1] as String); null }
+                "window-cleanup" -> facility?.cleanupWindow(args[1] as String) ?: error("unavailable")
+                "status", "request-permission", "disconnect", "suspend" -> facility?.control(args[0] as String) ?: error("unavailable")
+                "submit" -> facility?.submit(args[1] as String)?.toDouble() ?: error("unavailable")
+                "cancel" -> { facility?.cancel((args[1] as Number).toLong()); null }
+                "frame-read" -> facility?.readFrame((args[1] as Number).toLong(), (args[2] as Number).toInt()) ?: error("unavailable")
+                "frame-release" -> { facility?.releaseFrame((args[1] as Number).toLong()); null }
+                "drain" -> facility?.drain() ?: "[]"
+                else -> error("unsupported_device_operation")
+            }
+        }
         quickJs.function("__keecoDevice") { args: Array<Any?> ->
             device.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
         }
@@ -1342,7 +1366,7 @@ class TrustedQuickJsEngine private constructor(
     private fun runPumpLoop() {
         try {
             while (!closed && !quarantined) {
-                val hasEvents = synchronized(eventLock) { eventQueue.isNotEmpty() }
+                val hasEvents = synchronized(eventLock) { eventQueue.isNotEmpty() } || deviceExecution?.hasEvents() == true
                 if (!hasEvents) break
                 try {
                     kotlinx.coroutines.runBlocking {
@@ -1373,7 +1397,7 @@ class TrustedQuickJsEngine private constructor(
         } finally {
             pumpPending.set(false)
         }
-        val more = synchronized(eventLock) { eventQueue.isNotEmpty() }
+        val more = synchronized(eventLock) { eventQueue.isNotEmpty() } || deviceExecution?.hasEvents() == true
         if (more && !closed && !quarantined) schedulePump()
     }
 
@@ -1613,6 +1637,9 @@ class TrustedQuickJsEngine private constructor(
         evaluateLifecycle(callSuspend)
     }
 
+    fun enterDeviceWindow() { evaluateLifecycle("__keecoLifecycle('device-window-enter')") }
+    fun leaveDeviceWindow() { evaluateLifecycle("__keecoLifecycle('device-window-leave')") }
+
     fun resumeEngine() {
         evaluateLifecycle(callResume)
     }
@@ -1698,6 +1725,7 @@ class TrustedQuickJsEngine private constructor(
      * close/shutdown double call.
      */
     private fun cancelAsyncFacilities(): Boolean {
+        deviceExecution?.close()
         device.call("close", "{}")
         peerTls?.close(); peerTls = null
         sockets?.close(); sockets = null
@@ -1782,7 +1810,8 @@ class TrustedQuickJsEngine private constructor(
             System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CLEANUP_DRAIN_TIMEOUT_MS)
         while (pendingCleanups.get() > 0 ||
             ownedJobs.isNotEmpty() ||
-            !httpExecutor.isTerminated
+            !httpExecutor.isTerminated ||
+            deviceExecution?.isReleased() == false
         ) {
             if (cleanupFailed.get() || System.nanoTime() >= drainDeadline) return false
             try {

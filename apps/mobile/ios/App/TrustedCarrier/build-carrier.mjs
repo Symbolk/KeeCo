@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-import { trustedSupportedSyntax, trustedForbiddenInputs } from '../../../scripts/trusted-build-policy.mjs';
+import {
+  trustedSupportedSyntax,
+  trustedForbiddenInputs
+} from '../../../scripts/trusted-build-policy.mjs';
 import { trustedAliases } from '../../../scripts/trusted-aliases.mjs';
 /**
  * iOS-owned prepare step (phase 4A): bundles the trusted-ABI host carrier

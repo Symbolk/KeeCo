@@ -87,7 +87,7 @@ describe('UsageInsightExportButton', () => {
     renderExport();
     await openExportMenu('导出 PNG');
 
-    expect(await screen.findByText('将使用当前洞察数据生成')).toBeTruthy();
+    expect(await screen.findByText('将使用当前已加载的数据生成文件。')).toBeTruthy();
     expect(screen.getByText(/PNG 会先生成预览/)).toBeTruthy();
     expect(screen.getByText(/与当前洞察一致/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '生成预览' })).toBeTruthy();
@@ -97,8 +97,7 @@ describe('UsageInsightExportButton', () => {
     renderExport({ insightLoading: true });
     await openExportMenu('导出 Excel');
 
-    expect(await screen.findByText('将按所选时间范围按需查询后生成')).toBeTruthy();
-    expect(screen.getByText(/几秒到十几秒/)).toBeTruthy();
+    expect(await screen.findByText('将查询所选时间范围的数据后生成文件。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '查询并导出' })).toBeTruthy();
   });
 
@@ -120,7 +119,7 @@ describe('UsageInsightExportButton', () => {
         '导出进行中，请勿刷新或离开本页面，否则导出数据会丢失，需要重新开始。'
       )
     ).toBeTruthy();
-    expect(screen.getByText(/分步按需查询/)).toBeTruthy();
+    expect(screen.getByText(/正在读取所选时间范围的趋势与分布/)).toBeTruthy();
     expect(fetchInsight).toHaveBeenCalledTimes(1);
 
     resolveFetch?.({
@@ -129,7 +128,6 @@ describe('UsageInsightExportButton', () => {
     });
 
     expect(await screen.findByAltText('用量洞察导出预览')).toBeTruthy();
-    expect(screen.getByText(/请先预览长图/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '确认下载' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '重新选择' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '重新生成' })).toBeTruthy();

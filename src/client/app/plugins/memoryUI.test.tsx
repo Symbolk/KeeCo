@@ -10,7 +10,14 @@ afterEach(() => {
   api.mockReset();
 });
 it('memory owns all four surfaces and unload cancels an open call record request', async () => {
-  const runtime = createApplicationUI({ bindings: ['keeco.memory', 'keeco.model-routing', 'keeco.automation'].map(pluginKey => ({ pluginKey, version: '0.1.0', active: true, generation: 'test-owned' })) });
+  const runtime = createApplicationUI({
+    bindings: ['keeco.memory', 'keeco.model-routing', 'keeco.automation'].map((pluginKey) => ({
+      pluginKey,
+      version: '0.1.0',
+      active: true,
+      generation: 'test-owned'
+    }))
+  });
   try {
     await runtime.ready;
     expect(runtime.registry.snapshot().map((entry) => entry.id)).toEqual([

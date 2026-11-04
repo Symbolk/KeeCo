@@ -436,6 +436,7 @@ export function registerOutboundEnrollmentRoutes(
       });
       try {
         const persisted = await deps.credentials.rotateOutboundCredential({
+          expected: current,
           targetScope,
           deviceKey: nextDeviceKey,
           generation: rotated.data.generation,

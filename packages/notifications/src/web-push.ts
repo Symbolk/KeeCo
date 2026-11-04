@@ -170,6 +170,7 @@ export class NotificationWebPush {
     const row = (
       await pool.query(
         `SELECT d.*,p.account_id,p.subscription_sealed,p.id AS subscription_id,
+        p.session_id AS subscription_session_id,
         n.tenant_id,n.user_id,n.action_route,n.read_at,n.created_at
       FROM notification_push_deliveries d JOIN notification_push_subscriptions p ON p.id=d.subscription_id
       JOIN app_notifications n ON n.id=d.notification_id
@@ -184,10 +185,30 @@ export class NotificationWebPush {
        attempts=attempts+$6,next_attempt_at=now()+($5*interval '1 second'),updated_at=now() WHERE id=$1 AND lease_token=$2`,
         [id, token, status, error, seconds, attempt ? 1 : 0]
       );
+    const retireSubscription = async (attempt: boolean) => {
+      const removed = await pool.query(
+        `DELETE FROM notification_push_subscriptions p
+        WHERE p.id=$1 AND p.account_id=$2 AND p.session_id=$3 AND p.subscription_sealed=$4
+          AND EXISTS(SELECT 1 FROM notification_push_deliveries d
+            WHERE d.id=$5 AND d.subscription_id=p.id AND d.lease_token=$6)`,
+        [
+          row.subscription_id,
+          row.account_id,
+          row.subscription_session_id,
+          row.subscription_sealed,
+          id,
+          token
+        ]
+      );
+      // A late response describes only the subscription used by this attempt.
+      // Preserve a replacement and let the original delivery retry its current facts.
+      if (!removed.rowCount) await finish('pending', 'notification_not_current', 60, attempt);
+    };
     if (row.read_at || Date.now() - new Date(row.created_at).getTime() > 86_400_000) {
       await finish('failed', 'notification_obsolete', 0, false);
       return;
     }
+    let dispatched = false;
     try {
       if (
         !(await eligible(row.account_id, {
@@ -199,16 +220,43 @@ export class NotificationWebPush {
         await finish('pending', 'notification_not_allowed', 60, false);
         return;
       }
+      // Eligibility can await Session/resource authority. Recheck the exact facts
+      // it evaluated before handing any payload to the external transport.
+      const current = await pool.query(
+        `SELECT 1 FROM notification_push_deliveries d
+        JOIN notification_push_subscriptions p ON p.id=d.subscription_id
+        JOIN app_notifications n ON n.id=d.notification_id
+        WHERE d.id=$1 AND d.lease_token=$2 AND d.status='pending' AND d.lease_until>now()
+          AND p.id=$3 AND p.account_id=$4 AND p.session_id=$5 AND p.subscription_sealed=$6
+          AND n.id=$7 AND n.tenant_id=$8 AND n.user_id=$9 AND n.action_route=$10
+          AND n.read_at IS NULL AND n.created_at>now()-interval '1 day'
+          AND n.source_key LIKE 'companion:%' AND EXISTS(${live})`,
+        [
+          id,
+          token,
+          row.subscription_id,
+          row.account_id,
+          row.subscription_session_id,
+          row.subscription_sealed,
+          row.notification_id,
+          row.tenant_id,
+          row.user_id,
+          row.action_route
+        ]
+      );
+      if (!current.rows.length) {
+        await finish('pending', 'notification_not_current', 60, false);
+        return;
+      }
       const subscription = notificationPushSubscriptionSchema.parse(
         JSON.parse(cipher.decrypt(row.subscription_sealed, aad(row.subscription_id)))
       );
       if (subscription.expirationTime != null && subscription.expirationTime <= Date.now()) {
-        await pool.query('DELETE FROM notification_push_subscriptions WHERE id=$1', [
-          row.subscription_id
-        ]);
+        await retireSubscription(false);
         return;
       }
       // No task body or account identity leaves the application. Push service acceptance is not a display receipt.
+      dispatched = true;
       await transport.send(
         subscription,
         JSON.stringify({ version: 1, id: row.notification_id, route: row.action_route }),
@@ -216,11 +264,14 @@ export class NotificationWebPush {
       );
       await finish('accepted', null, 0, true);
     } catch (error) {
+      if (!dispatched) {
+        // Authority/storage failures are not endpoint responses or send attempts.
+        await finish('pending', 'push_validation_unavailable', 60, false);
+        return;
+      }
       const code = Number((error as { statusCode?: unknown } | null)?.statusCode);
       if (code === 404 || code === 410) {
-        await pool.query('DELETE FROM notification_push_subscriptions WHERE id=$1', [
-          row.subscription_id
-        ]);
+        await retireSubscription(true);
         return;
       }
       const retryable = !Number.isFinite(code) || code === 408 || code === 429 || code >= 500;

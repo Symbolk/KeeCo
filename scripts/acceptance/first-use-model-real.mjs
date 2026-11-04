@@ -106,25 +106,35 @@ acceptance: try {
     .getByRole('heading', { name: '欢迎使用 KeeCo', exact: true })
     .waitFor({ state: 'hidden' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.sess-project-nav').getByRole('button', { name: '新建项目', exact: true }).waitFor();
+  await page
+    .locator('.sess-project-nav')
+    .getByRole('button', { name: '新建项目', exact: true })
+    .waitFor();
   assert.equal(await page.getByRole('button', { name: '创建第一个项目', exact: true }).count(), 0);
   await page.locator('.agent-home-voice').waitFor({ state: 'visible' });
   await page.getByRole('textbox', { name: '消息输入' }).fill('保留输入草稿');
   await page.screenshot({ path: join(evidence, 'mobile-home.png') });
-  await page.locator('.sess-project-nav').getByRole('button', { name: '新建项目', exact: true }).click();
+  await page
+    .locator('.sess-project-nav')
+    .getByRole('button', { name: '新建项目', exact: true })
+    .click();
   await page.getByLabel('项目名称', { exact: true }).fill('隔离首页验收');
   await page.getByRole('button', { name: '创建项目', exact: true }).click();
   await page.getByRole('dialog', { name: '新建项目', exact: true }).waitFor({ state: 'hidden' });
   await page.goto(origin);
   await page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true }).waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true }).waitFor({ state: 'hidden' });
+  await page
+    .getByRole('heading', { name: '欢迎使用 KeeCo', exact: true })
+    .waitFor({ state: 'hidden' });
   await page.getByText('隔离首页验收', { exact: true }).filter({ visible: true }).first().waitFor();
   await page.screenshot({ path: join(evidence, 'mobile-project-created.png') });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.locator('.agent-home-voice').waitFor({ state: 'visible' });
   await page.screenshot({ path: join(evidence, 'mobile-home-320.png') });
-  report.checks.push('mobile standard project creation persists and voice entry visible at 390/320');
+  report.checks.push(
+    'mobile standard project creation persists and voice entry visible at 390/320'
+  );
   await page.reload();
   await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
   report.checks.push('dark_theme_and_skip_rechecks_on_next_launch');

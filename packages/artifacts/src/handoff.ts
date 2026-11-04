@@ -27,7 +27,7 @@ export interface ArtifactHandoffMetadata {
   ): Promise<SqliteStatement[]>;
   discard(actor: ArtifactHandoffActor, transferId: string): Promise<void>;
 }
-export const artifactHandoffSchema = z.strictObject({
+const artifactHandoffV1 = z.strictObject({
   version: z.literal(1),
   id: z.uuidv7().regex(/^[a-f0-9-]+$/),
   name: z.string().trim().min(1).max(500),
@@ -38,6 +38,13 @@ export const artifactHandoffSchema = z.strictObject({
   updatedAt: z.iso.datetime(),
   content: z.string()
 });
+export const artifactHandoffSchema = z.discriminatedUnion('version', [
+  artifactHandoffV1,
+  artifactHandoffV1.extend({
+    version: z.literal(2),
+    personalSource: z.literal('personal-file-v1').nullable()
+  })
+]);
 /** Wire data cannot choose local blob paths, ownership, or publication state. */
 export function artifactHandoffSnapshot(id: string, serialized: string) {
   if (utf8ByteLength(serialized) > 32 * 1024 * 1024)

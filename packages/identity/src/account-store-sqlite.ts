@@ -232,6 +232,10 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     metadata: AccountUseCaseMetadata,
     attempt = 0
   ): Promise<{ login: AccountLogin; tenantId: string }> {
+    // Historical SQLite reader/bootstrap exists only for pre-owner migration.
+    // Once a host has an owner, old clients must never mint another account session.
+    if ((await this.db.query('SELECT 1 FROM host_owners WHERE singleton=1')).rows.length)
+      throw new Error('local_account_bootstrap_retired');
     // The singleton-winner retry runs OUTSIDE the coordination scope: a
     // non-reentrant in-process mutex must never be re-acquired while still
     // held (static finding 2026-10-22 — the old recursive call deadlocked the
@@ -407,7 +411,9 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
           expiresAt,
           metadata.ip,
           metadata.userAgent,
-          ...(metadata.deviceKey ? [accountId, this.crypto.sha256Hex(metadata.deviceKey)] : [deviceId]),
+          ...(metadata.deviceKey
+            ? [accountId, this.crypto.sha256Hex(metadata.deviceKey)]
+            : [deviceId]),
           now
         ]
       }
@@ -597,6 +603,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
          JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
          JOIN identity_accounts a ON a.id=c.account_id AND a.status='active' AND a.authentication_mode='account'
          WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
+         AND NOT EXISTS (SELECT 1 FROM host_owner_legacy_accounts h WHERE h.account_id=a.id)
          AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)`,
         [this.crypto.sha256Hex(token), this.now().toISOString()]
       )

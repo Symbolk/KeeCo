@@ -23,7 +23,7 @@ export interface CalendarOAuthProvider {
     grant: Record<string, string>
   ) => Promise<Record<string, unknown>>;
 }
-type Actor = { tenantId: string; userId: string; accountId: string };
+type Actor = { tenantId: string; userId: string; ownerId: string };
 export interface CalendarAuthOptions {
   store: CredentialStore;
   actor: () => Promise<Actor | null>;
@@ -46,7 +46,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
   const failure = () =>
     Object.assign(new Error(`${provider.label}授权未完成，请重新连接`), { statusCode: 409 });
   // Preserve the existing encrypted record address; ownership now belongs to this connector.
-  const keyFor = (accountId: string) => credentialKey(`meeting-agenda-${provider.id}`, accountId);
+  const keyFor = (ownerId: string) => credentialKey(`meeting-agenda-${provider.id}`, ownerId);
   const attemptSchema = z.object({
     stateHash: z.string(),
     verifier: z.string(),
@@ -77,16 +77,16 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
   ).toString();
   const flights = new Set<string>();
   let closed = false;
-  async function actorFor(accountId: string) {
+  async function actorFor(ownerId: string) {
     const actor = await options.actor();
-    if (closed || !actor || actor.accountId !== accountId) throw failure();
+    if (closed || !actor || actor.ownerId !== ownerId) throw failure();
     return actor;
   }
   async function connections(actor: Actor) {
     return (await options.connections.listServices(actor.tenantId, actor.userId)).filter(
       (item) =>
         item.connectorId === connectorId &&
-        item.ownerAccountId === actor.accountId &&
+        item.ownerId === actor.ownerId &&
         item.status !== 'revoked'
     );
   }
@@ -100,13 +100,13 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       await options.connections.disconnect(actor.tenantId, actor.userId, attempt.connectionId);
   }
   async function finish(actor: Actor, expectedHash?: string) {
-    return options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+    return options.store.modifyRecord(actor.tenantId, keyFor(actor.ownerId), async (raw) => {
       const record = recordSchema.parse(raw);
       const attempt = record.attempt;
       if (!attempt || (expectedHash && attempt.stateHash !== expectedHash)) throw failure();
       if (attempt.phase === 'complete') return undefined;
       if (attempt.phase !== 'exchanged' || !attempt.credential) throw failure();
-      await actorFor(actor.accountId);
+      await actorFor(actor.ownerId);
       // Reservation was persisted before exchange; a crash cannot create duplicate grants.
       if (attempt.renew)
         await options.connections.updateCredential(
@@ -125,7 +125,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           authorizationMethod: 'oauth',
           account: attempt.credential
         });
-      await actorFor(actor.accountId);
+      await actorFor(actor.ownerId);
       return {
         app: record.app,
         attempt: {
@@ -140,18 +140,18 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
   }
   async function progressWeb(actor: Actor) {
     if (!provider.web) return;
-    await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+    await options.store.modifyRecord(actor.tenantId, keyFor(actor.ownerId), async (raw) => {
       if (!raw) return undefined;
       const record = recordSchema.parse(raw),
         attempt = record.attempt;
       if (!attempt?.web || attempt.phase !== 'pending') return undefined;
-      await actorFor(actor.accountId);
+      await actorFor(actor.ownerId);
       if (attempt.expiresAt <= api.now())
         return { ...record, attempt: { ...attempt, phase: 'failed', web: undefined } };
       if (attempt.web.nextPollAt > api.now()) return undefined;
       try {
         const result = await provider.web!.poll(attempt.web, record.app);
-        await actorFor(actor.accountId);
+        await actorFor(actor.ownerId);
         if (attempt.expiresAt <= api.now()) throw failure();
         if (result.kind === 'pending') {
           const interval = attempt.web.interval + (result.slowDown ? 5000 : 0);
@@ -192,24 +192,24 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
     });
   }
   return {
-    async beginWeb(accountId: string, connectionId?: string) {
+    async beginWeb(ownerId: string, connectionId?: string) {
       if (!provider.web) throw failure();
-      const actor = await actorFor(accountId);
+      const actor = await actorFor(ownerId);
       if (
         connectionId &&
         !(await connections(actor)).some((item) => item.connectionId === connectionId)
       )
         throw failure();
       const saved = recordSchema.parse(
-        await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
-          await actorFor(accountId);
+        await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
+          await actorFor(ownerId);
           const record = raw === undefined ? undefined : recordSchema.parse(raw);
           await revokeAttempt(actor, record?.attempt);
           const app = productApp ?? record?.app;
           const web = await provider.web!.begin(app).catch(() => {
             throw failure();
           });
-          await actorFor(accountId);
+          await actorFor(ownerId);
           return {
             app,
             attempt: {
@@ -226,10 +226,10 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       );
       return { authorizeUrl: saved.attempt!.web!.authorizeUrl };
     },
-    async status(accountId: string) {
-      const actor = await actorFor(accountId);
+    async status(ownerId: string) {
+      const actor = await actorFor(ownerId);
       await progressWeb(actor);
-      const stored = await options.store.readRecord(actor.tenantId, keyFor(accountId));
+      const stored = await options.store.readRecord(actor.tenantId, keyFor(ownerId));
       let record = stored === undefined ? undefined : recordSchema.parse(stored);
       let recoveryFailed = false;
       if (record?.attempt?.phase === 'exchanged') {
@@ -239,7 +239,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           recoveryFailed = true;
         }
         record = recordSchema.parse(
-          await options.store.readRecord(actor.tenantId, keyFor(accountId))
+          await options.store.readRecord(actor.tenantId, keyFor(ownerId))
         );
       }
       const attempt = record?.attempt;
@@ -254,7 +254,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
               ? 'failed'
               : attempt.phase;
       const available = await connections(actor);
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return {
         configured: !!productApp || !!record?.app,
         ...(phase === 'complete' ? { completedConnectionId: attempt?.connectionId } : {}),
@@ -278,21 +278,21 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         }))
       };
     },
-    async configure(accountId: string, input: unknown) {
-      await actorFor(accountId);
+    async configure(ownerId: string, input: unknown) {
+      await actorFor(ownerId);
       if (productApp) throw Object.assign(new Error('此连接由 KeeCo 管理'), { statusCode: 403 });
       const parsed = provider.appSchema.safeParse(input);
       if (!parsed.success)
         throw Object.assign(new Error(`请检查${provider.label}应用配置`), { statusCode: 400 });
-      const actor = await actorFor(accountId);
-      await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
-        await actorFor(accountId);
+      const actor = await actorFor(ownerId);
+      await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
+        await actorFor(ownerId);
         await revokeAttempt(actor, raw === undefined ? undefined : recordSchema.parse(raw).attempt);
         return { app: parsed.data };
       });
     },
-    async begin(accountId: string, connectionId?: string) {
-      const actor = await actorFor(accountId);
+    async begin(ownerId: string, connectionId?: string) {
+      const actor = await actorFor(ownerId);
       if (
         connectionId &&
         !(await connections(actor)).some((item) => item.connectionId === connectionId)
@@ -302,8 +302,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       const state = randomBytes(32).toString('base64url');
       const verifier = provider.pkce === false ? '' : randomBytes(32).toString('base64url');
       const saved = recordSchema.parse(
-        await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
-          await actorFor(accountId);
+        await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
+          await actorFor(ownerId);
           const record = raw === undefined ? undefined : recordSchema.parse(raw);
           const app = productApp ?? record?.app;
           if (!app) throw failure();
@@ -339,10 +339,10 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       }).toString();
       return { authorizeUrl: url.toString() };
     },
-    async cancel(accountId: string) {
-      const actor = await actorFor(accountId);
-      await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
-        await actorFor(accountId);
+    async cancel(ownerId: string) {
+      const actor = await actorFor(ownerId);
+      await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
+        await actorFor(ownerId);
         if (!raw) return undefined;
         const record = recordSchema.parse(raw);
         await revokeAttempt(actor, record.attempt);
@@ -366,11 +366,11 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       if (!callback.success) throw failure();
       const actor = await options.actor();
       if (!actor) throw failure();
-      await actorFor(actor.accountId);
+      await actorFor(actor.ownerId);
       const stateHash = digest(callback.data.state);
       const claimed = recordSchema.parse(
-        await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
-          await actorFor(actor.accountId);
+        await options.store.modifyRecord(actor.tenantId, keyFor(actor.ownerId), async (raw) => {
+          await actorFor(actor.ownerId);
           if (!raw) throw failure();
           const record = recordSchema.parse(raw);
           const attempt = record.attempt;
@@ -396,8 +396,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           redirect_uri: redirectUri,
           ...(provider.pkce === false ? {} : { code_verifier: claimed.attempt!.verifier })
         });
-        await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
-          await actorFor(actor.accountId);
+        await options.store.modifyRecord(actor.tenantId, keyFor(actor.ownerId), async (raw) => {
+          await actorFor(actor.ownerId);
           const latest = recordSchema.parse(raw);
           if (
             latest.attempt?.stateHash !== stateHash ||
@@ -413,7 +413,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         await finish(actor, stateHash);
       } catch (cause) {
         await options.store
-          .modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+          .modifyRecord(actor.tenantId, keyFor(actor.ownerId), async (raw) => {
             if (!raw) return undefined;
             const latest = recordSchema.parse(raw);
             if (latest.attempt?.stateHash !== stateHash) return undefined;
@@ -435,8 +435,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         flights.delete(stateHash);
       }
     },
-    async calendars(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async calendars(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       const result = await options.connections.invoke(
         actor.tenantId,
         actor.userId,
@@ -444,19 +444,19 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         'list-calendars',
         {}
       );
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return z
         .object({ calendars: z.array(z.object({ id: z.string(), title: z.string() })) })
         .parse(result);
     },
     async read(
-      accountId: string,
+      ownerId: string,
       connectionId: string,
       calendarId: string,
       from: string,
       to: string
     ) {
-      const actor = await actorFor(accountId);
+      const actor = await actorFor(ownerId);
       const result = await options.connections.invoke(
         actor.tenantId,
         actor.userId,
@@ -464,7 +464,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         'read-events',
         { calendarId, from, to }
       );
-      await actorFor(accountId);
+      await actorFor(ownerId);
       return z
         .object({
           events: z.array(systemCalendarEvent).max(5000),
@@ -472,15 +472,15 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         })
         .parse(result);
     },
-    async assertConnection(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async assertConnection(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       const item = (await connections(actor)).find((entry) => entry.connectionId === connectionId);
       if (!item || item.status !== 'active' || !item.grantedOperations.includes('read-events'))
         throw failure();
-      await actorFor(accountId);
+      await actorFor(ownerId);
     },
-    async disconnect(accountId: string, connectionId: string) {
-      const actor = await actorFor(accountId);
+    async disconnect(ownerId: string, connectionId: string) {
+      const actor = await actorFor(ownerId);
       if (!(await connections(actor)).some((item) => item.connectionId === connectionId))
         throw failure();
       await options.connections.disconnect(actor.tenantId, actor.userId, connectionId);

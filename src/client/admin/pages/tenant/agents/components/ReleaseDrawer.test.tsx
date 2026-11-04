@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -97,7 +98,7 @@ describe('ReleaseDrawer', () => {
     expect(screen.queryByText(/AgentRevision|AdmissionDecision|DebugSnapshot|AaaS/)).toBeNull();
     expect(await screen.findByText(/最新版本/)).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('更新说明 · 简体中文'), {
+    fireEvent.change(screen.getByLabelText('更新说明 · 标准字段'), {
       target: { value: '改进问答工作流' }
     });
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
@@ -105,12 +106,13 @@ describe('ReleaseDrawer', () => {
     await waitFor(() => {
       expect(createRelease.mutateAsync).toHaveBeenCalledTimes(1);
     });
+    expect(() => assetLocalization(createRelease.mutateAsync.mock.calls[0][0].body)).not.toThrow();
     expect(createRelease.mutateAsync.mock.calls[0][0]).toMatchObject({
       agentId: 'project-1',
       body: {
         revisionId: 'revision-2',
         channel: 'stable',
-        releaseNotes: { zh: '改进问答工作流' }
+        releaseNotes: '改进问答工作流'
       }
     });
   });
@@ -121,7 +123,7 @@ describe('ReleaseDrawer', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '发布版本' }));
     fireEvent.click(await screen.findByTitle(/revision-1/));
     fireEvent.click(screen.getByRole('radio', { name: '灰度发布' }));
-    fireEvent.change(screen.getByLabelText('更新说明 · 简体中文'), {
+    fireEvent.change(screen.getByLabelText('更新说明 · 标准字段'), {
       target: { value: '小范围验证历史版本' }
     });
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
@@ -129,12 +131,13 @@ describe('ReleaseDrawer', () => {
     await waitFor(() => {
       expect(createRelease.mutateAsync).toHaveBeenCalledTimes(1);
     });
+    expect(() => assetLocalization(createRelease.mutateAsync.mock.calls[0][0].body)).not.toThrow();
     expect(createRelease.mutateAsync.mock.calls[0][0]).toMatchObject({
       agentId: 'project-1',
       body: {
         revisionId: 'revision-1',
         channel: 'canary',
-        releaseNotes: { zh: '小范围验证历史版本' }
+        releaseNotes: '小范围验证历史版本'
       }
     });
   });

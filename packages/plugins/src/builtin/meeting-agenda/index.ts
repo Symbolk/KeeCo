@@ -1,6 +1,12 @@
+import type { ResourceEvaluator } from '@keeco/identity';
 import { startAgendaReminderPump, type AgendaReminderPort } from './reminder-pump.js';
 import type { Context, Plugin } from '@keeco/cordis';
-import { createAgendaService, type AgendaService, type AgendaServiceOptions } from './service.js';
+import {
+  createAgendaService,
+  type AgendaInvocation,
+  type AgendaService,
+  type AgendaServiceOptions
+} from './service.js';
 export * from './calendar-cli-driver.js';
 export * from './tencent-cli-driver.js';
 export * from './tencent-cli-auth.js';
@@ -12,7 +18,10 @@ export * from './feishu-api.js';
 export * from './feishu-connector.js';
 export * from './feishu-callback.js';
 export * from './service.js';
+export { agendaSyncFailure } from './sync-failure.js';
 export * from './store.js';
+export * from './external-calendars.js';
+export * from './mutations.js';
 export * from './links.js';
 export * from './meeting-port.js';
 export { createSqliteAgendaStore } from './sqlite.js';
@@ -25,15 +34,19 @@ declare module '@keeco/cordis' {
 export const MEETING_AGENDA_PLUGIN_VERSION = '0.1.0';
 export function createMeetingAgendaPlugin(
   options: AgendaServiceOptions & {
+    evaluator?: ResourceEvaluator;
     reminders?: AgendaReminderPort;
+    backgroundInvocation?: () => Promise<AgendaInvocation>;
     calendarAccount?: () => Promise<string | null>;
   }
 ): Plugin.Object {
   return {
     name: 'keeco-meeting-agenda',
     provide: ['meetingAgenda'],
-    inject: [],
+    inject: options.evaluator ? ['authorization'] : [],
     apply(ctx: Context) {
+      if (options.evaluator)
+        ctx.effect(() => ctx.authorization.evaluator('agenda', options.evaluator!));
       const feishu = options.feishu;
       const tencentMeeting = options.tencentMeeting;
       const tencentCli = options.tencentCli;
@@ -50,13 +63,18 @@ export function createMeetingAgendaPlugin(
           if (
             stopped ||
             flight ||
-            (!feishu && !tencentMeeting && !tencentCli) ||
+            (!feishu && !tencentMeeting && !tencentCli && !options.externalCalendars) ||
             !options.calendarAccount
           )
             return;
           flight = (async () => {
             const accountId = await options.calendarAccount!();
-            if (!stopped && accountId) await service.syncCalendars(accountId);
+            if (!stopped && accountId) {
+              const current = options.backgroundInvocation
+                ? service.forInvocation(await options.backgroundInvocation())
+                : service;
+              await current.syncCalendars(accountId);
+            }
           })()
             .catch(() => {})
             .finally(() => {
@@ -67,7 +85,7 @@ export function createMeetingAgendaPlugin(
         timer.unref();
         tick();
         const reminders = options.reminders
-          ? startAgendaReminderPump(service, options.reminders)
+          ? startAgendaReminderPump(service, options.reminders, options.backgroundInvocation)
           : undefined;
         return async () => {
           stopped = true;

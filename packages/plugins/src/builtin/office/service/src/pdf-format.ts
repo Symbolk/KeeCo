@@ -1,4 +1,4 @@
-import { MAX_DOCUMENT_BYTES, type PdfRegion } from '@keeco/document';
+import { assertDocumentResources, type PdfRegion } from '@keeco/document';
 import { OfficeError } from '@keeco/office-kernel';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { createRequire } from 'node:module';
@@ -6,9 +6,6 @@ import { dirname, join } from 'node:path';
 import { parsePdfInspectTarget, type PdfInspectTarget } from './review-scope.js';
 import { applyPdfEdits, pdfWriteState, PDF_NOTE_COMMANDS } from './pdf-edits.js';
 
-const MAX_PAGES = 1_000;
-const MAX_ANNOTATIONS_PER_PAGE = 2_000;
-const MAX_ANNOTATIONS_TOTAL = 10_000;
 const pdfAssets = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 
 interface PdfResult {
@@ -113,9 +110,9 @@ async function withPdf<T>(
   content: Uint8Array,
   read: (pdf: PDFDocumentProxy) => Promise<T>
 ): Promise<T> {
+  assertDocumentResources(content.length, 'PDF 读取');
   if (
     content.length < 8 ||
-    content.length > MAX_DOCUMENT_BYTES ||
     content[0] !== 0x25 ||
     content[1] !== 0x50 ||
     content[2] !== 0x44 ||
@@ -139,7 +136,7 @@ async function withPdf<T>(
   });
   try {
     const pdf = await loading.promise;
-    if (pdf.numPages < 1 || pdf.numPages > MAX_PAGES) invalid('PDF must contain 1–1000 pages.');
+    if (pdf.numPages < 1) invalid('PDF 没有页面。');
     return await read(pdf);
   } catch (error) {
     if (error instanceof OfficeError) throw error;
@@ -181,6 +178,7 @@ export class PdfFormatEngine {
         'SimSun',
         'AR PL UMing CN',
         'Arial Unicode MS',
+        'PingFang SC',
         'Noto Sans CJK SC',
         'Noto Sans SC',
         'Hiragino Sans GB'
@@ -254,7 +252,7 @@ export class PdfFormatEngine {
             page: { type: 'integer', minimum: 1 },
             xPt: { type: 'number' },
             yPt: { type: 'number' },
-            text: { type: 'string', minLength: 1, maxLength: 8000 },
+            text: { type: 'string', minLength: 1 },
             clientRef: { type: 'string' }
           }
         },
@@ -266,7 +264,7 @@ export class PdfFormatEngine {
             type: { const: 'setPdfNote' },
             page: { type: 'integer', minimum: 1 },
             annotationId: { type: 'string' },
-            text: { type: 'string', minLength: 1, maxLength: 8000 }
+            text: { type: 'string', minLength: 1 }
           }
         },
         removePdfNote: {
@@ -307,9 +305,15 @@ export class PdfFormatEngine {
       const pages: Array<Record<string, unknown>> = [];
       const text: string[] = [];
       const textTruncated = false;
-      let annotationCount = 0;
       let regionPositionStatus: 'available' | 'partial' | 'unavailable' = 'unavailable';
-      for (let number = 1; number <= pdf.numPages; number += 1) {
+      if (target && target.page > pdf.numPages)
+        throw new OfficeError(
+          'targetMissing',
+          `PDF 共 ${pdf.numPages} 页，请求的第 ${target.page} 页不存在。`
+        );
+      const firstPage = target?.page ?? 1;
+      const lastPage = target?.page ?? pdf.numPages;
+      for (let number = firstPage; number <= lastPage; number += 1) {
         const page = await pdf.getPage(number);
         const xMin = page.view[0]!;
         const yMin = page.view[1]!;
@@ -328,10 +332,7 @@ export class PdfFormatEngine {
         if (!finitePositive(viewport.width) || !finitePositive(viewport.height))
           invalid('PDF display geometry is invalid.');
         const rawAnnotations = await page.getAnnotations();
-        if (rawAnnotations.length > MAX_ANNOTATIONS_PER_PAGE)
-          invalid('PDF has too many annotations on one page.');
-        annotationCount += rawAnnotations.length;
-        if (annotationCount > MAX_ANNOTATIONS_TOTAL) invalid('PDF has too many annotations.');
+        assertDocumentResources(Buffer.byteLength(JSON.stringify(rawAnnotations)), 'PDF 注释读取');
         const annotations = rawAnnotations.map((raw) => {
           const item = raw as unknown as Record<string, unknown>;
           const rect = Array.isArray(item['rect']) ? item['rect'] : [];
@@ -425,7 +426,7 @@ export class PdfFormatEngine {
       const metadata = await pdf.getMetadata();
       const info = metadata.info as Record<string, unknown>;
       if (target !== null) {
-        const selected = pages[target.page - 1];
+        const selected = pages.find((page) => page['page'] === target.page);
         if (!selected) throw new OfficeError('targetMissing', 'PDF page not found.');
         if (target.region) {
           if (
@@ -449,7 +450,7 @@ export class PdfFormatEngine {
           kind: 'pdf',
           title: typeof info['Title'] === 'string' ? info['Title'] : '',
           pageCount: pdf.numPages,
-          pages: target === null ? pages : [pages[target.page - 1]],
+          pages,
           ...writable,
           annotationEditable: writable.editable,
           pageRotationEditable: writable.editable,

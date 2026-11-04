@@ -30,7 +30,7 @@
  * whole is NOT yet portable, and this module does not claim it is.
  */
 
-import type { SqliteAccountIdentityStore, IdentityCryptoPort } from '@keeco/identity/portable';
+import type { SqliteLocalOwnerStore, IdentityCryptoPort } from '@keeco/identity/portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 import {
@@ -65,7 +65,10 @@ export interface MobileLocalHostOptions {
   /** The owner driver; the returned host takes ownership of it. */
   readonly driver: SqliteDriverPort;
   /** Identity TTL/clock settings; crypto is injected from `crypto` below. */
-  readonly identity: MobileLocalIdentitySettings;
+  readonly identity: MobileLocalIdentitySettings & {
+    sealer: import('@keeco/identity/portable').OutboundCredentialSealer;
+    deviceName: string;
+  };
   /** Native identity crypto bridge, required by the authorization cache. */
   readonly crypto: IdentityCryptoPort;
   /** The platform keystore the device credential lives in. */
@@ -78,7 +81,7 @@ export interface MobileLocalHostOptions {
 }
 
 export interface MobileLocalHost {
-  readonly identity: SqliteAccountIdentityStore;
+  readonly identity: SqliteLocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;

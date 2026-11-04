@@ -16,8 +16,10 @@
 const SESSION_HINT_KEY = 'tlaic.sessionHint';
 
 let hasSession = false;
-const peerSession = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
-  ? new BroadcastChannel('keeco-session-presence') : null;
+const peerSession =
+  typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
+    ? new BroadcastChannel('keeco-session-presence')
+    : null;
 peerSession?.addEventListener('message', (event: MessageEvent<unknown>) => {
   if (typeof event.data !== 'boolean') return;
   hasSession = event.data;
@@ -78,7 +80,9 @@ export function markSessionAbsent(): void {
 }
 
 /** Explicit login/identity activation invalidates sibling caches; bootstrap reads do not. */
-export function announceSessionActivation(): void { peerSession?.postMessage(true); }
+export function announceSessionActivation(): void {
+  peerSession?.postMessage(true);
+}
 
 type Listener = (peer?: boolean) => void;
 const listeners = new Set<Listener>();

@@ -30,6 +30,7 @@ export interface PendingLoginSelection {
   email: string;
   remember: boolean;
   candidates: LoginCandidate[];
+  returnTo?: string;
   createdAt: number;
 }
 
@@ -39,6 +40,7 @@ export interface PendingPasswordChange {
   email: string;
   currentPassword?: string;
   surface: LoginSurface;
+  returnTo?: string;
   createdAt: number;
 }
 
@@ -152,9 +154,31 @@ const adminRoles = new Set<RoleCode>([
   'team_owner'
 ]);
 
-export function loginLandingPath(roles: RoleCode[] = []): string {
+/** Navigation only; the destination still enforces its own identity and resource access. */
+export function safeLoginReturnPath(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return;
+  const invalidCharacters = (text: string) =>
+    Array.from(text).some(
+      (character) =>
+        character === '\\' || character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127
+    );
+  if (invalidCharacters(value)) return;
+  try {
+    const url = new URL(value, 'https://keeco.invalid');
+    if (url.origin !== 'https://keeco.invalid') return;
+    const pathname = decodeURIComponent(url.pathname);
+    if (pathname.startsWith('//') || invalidCharacters(pathname)) return;
+    if (/^\/(?:auth|login|api)(?:\/|$)/i.test(pathname)) return;
+    url.searchParams.delete(LOGIN_INTENT_QUERY);
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return;
+  }
+}
+
+export function loginLandingPath(roles: RoleCode[] = [], returnTo?: unknown): string {
   void roles;
-  return APP_HOME_PATH;
+  return safeLoginReturnPath(returnTo) ?? APP_HOME_PATH;
 }
 
 export function consoleAccessFromRoles(roles: RoleCode[]): {

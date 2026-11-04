@@ -140,12 +140,6 @@ export function ReleaseDrawer({
       title="发布工作流"
       className="agent-workbench-release-drawer"
     >
-      <Alert
-        type="info"
-        showIcon
-        title="发布前会再次检查运行配置"
-        description="系统会确认模型、插件、权限和依赖仍然可用。检查未通过时，当前线上版本不会受到影响。"
-      />
       <section className="agent-workbench-release-form">
         <Space>
           <Rocket size={18} />
@@ -156,7 +150,6 @@ export function ReleaseDrawer({
             type="error"
             showIcon
             title="暂时无法加载可发布版本"
-            description="请重试；已经在线的版本不会受到影响。"
             action={
               <Button size="small" onClick={() => void revisions.refetch()}>
                 重新加载
@@ -186,9 +179,6 @@ export function ReleaseDrawer({
           <Form.Item
             name="revisionId"
             label="发布版本"
-            extra={
-              revisions.error ? '版本列表加载失败' : '这里只显示已经完成检查、可以安全发布的版本。'
-            }
             rules={[{ required: true, message: '请选择要发布的版本' }]}
           >
             <Select
@@ -228,7 +218,6 @@ export function ReleaseDrawer({
           <Form.Item
             name="releaseNotes"
             label="更新说明"
-            extra="简要说明本次改了什么，方便后续排查和回顾。"
             rules={[{ required: true, message: '请填写更新说明' }]}
           >
             <LocalizedTextInput field="releaseNotes" label="更新说明" multiline />

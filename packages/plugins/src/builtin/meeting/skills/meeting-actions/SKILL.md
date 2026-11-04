@@ -3,7 +3,8 @@ name: meeting-actions
 description: 提取有依据的承诺、负责人和期限，区分待确认事项，不擅自创建任务。
 metadata:
   version: 1.0.3
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议行动整理","description":"提取有依据的承诺、负责人和期限，区分待确认事项，不擅自创建任务。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议行动整理","description":"提取有依据的承诺、负责人和期限，区分待确认事项，不擅自创建任务。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
     action review","description":"Extract supported commitments, owners and
     deadlines without creating tasks
     automatically.","tags.0":"Meetings","tags.1":"Office"}}}'

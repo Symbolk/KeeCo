@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { type AssetText } from '@keeco/contracts';
@@ -15,11 +16,18 @@ export interface UserDefaultModel {
   displayName: AssetText | null;
   available: boolean;
 }
-export function useUserDefaultModel() {
+export function useUserDefaultModel(options?: {
+  refetchOnMount?: boolean;
+  retryOnMount?: boolean;
+}) {
   const { user, status } = useAuth();
   const { i18n } = useTranslation();
-  const accountId = user?.accountId;
-  const key = ['account', accountId, 'default-model'] as const;
+  const subjectId = authSubjectId(user);
+  const key = [
+    user?.kind === 'local-owner' ? 'local-owner' : 'account',
+    subjectId,
+    'default-model'
+  ] as const;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key,
@@ -29,18 +37,20 @@ export function useUserDefaultModel() {
       displayName:
         data.displayName == null ? null : localizedAssetField(data, 'displayName', i18n.language)
     }),
-    enabled: status === 'authenticated' && Boolean(accountId),
+    enabled: status === 'authenticated' && Boolean(subjectId),
     staleTime: 0,
+    refetchOnMount: options?.refetchOnMount,
+    retryOnMount: options?.retryOnMount,
     refetchInterval: 30_000
   });
   useEffect(() => {
-    if (!accountId || typeof BroadcastChannel === 'undefined') return;
-    const channel = new BroadcastChannel('keeco-default-model:' + accountId);
+    if (!subjectId || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('keeco-default-model:' + subjectId);
     channel.onmessage = () => {
       void client.invalidateQueries({ queryKey: key });
     };
     return () => channel.close();
-  }, [accountId, client]);
+  }, [subjectId, client]);
   const save = useMutation({
     mutationKey: key,
     onMutate: () => client.cancelQueries({ queryKey: key }),
@@ -50,7 +60,7 @@ export function useUserDefaultModel() {
       await client.cancelQueries({ queryKey: key });
       client.setQueryData(key, data);
       if (typeof BroadcastChannel !== 'undefined') {
-        const channel = new BroadcastChannel('keeco-default-model:' + accountId);
+        const channel = new BroadcastChannel('keeco-default-model:' + subjectId);
         channel.postMessage('updated');
         channel.close();
       }

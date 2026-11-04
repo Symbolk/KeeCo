@@ -1,4 +1,9 @@
 export * from './types.js';
+export * from './creation-evidence.js';
+export * from './source-evidence.js';
+export * from './candidate-source.js';
+export * from './service-license.js';
+export * from './publication-permission.js';
 export type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 export * from './spec.js';
 export * from './graph-definition/index.js';
@@ -27,6 +32,7 @@ export * from './workflow-editing.js';
 export * from './runtime-modes.js';
 export * from './workflow-lifecycle.js';
 export { WorkflowLifecycleService } from './workflow-lifecycle-service.js';
+export * from './workflow-installation.js';
 export * from './workflow-debug.js';
 export { WorkflowDebugService } from './workflow-debug-service.js';
 export * from './agent-debug.js';

@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   createContext,
   memo,
@@ -70,33 +71,33 @@ class MeetingOwners {
     });
   }
 }
-const Owners = createContext<{ store: MeetingOwners; accountId: string } | null>(null);
+const Owners = createContext<{ store: MeetingOwners; subjectId: string } | null>(null);
 
 const MeetingOwner = memo(function MeetingOwner({
   store,
   entry,
-  accountId
+  subjectId
 }: {
   store: MeetingOwners;
   entry: Entry;
-  accountId: string;
+  subjectId: string;
 }) {
-  const value = useMeetingOwner(entry.sessionId, accountId, false);
+  const value = useMeetingOwner(entry.sessionId, subjectId, false);
   useLayoutEffect(() => store.publish(entry, value), [store, entry, value]);
   return null;
 });
 
 function OwnedMeetings({
-  accountId,
+  subjectId,
   actor,
   children
 }: {
-  accountId: string;
+  subjectId: string;
   actor: string;
   children: ReactNode;
 }) {
   const [store] = useState(() => new MeetingOwners());
-  const [context] = useState(() => ({ store, accountId }));
+  const [context] = useState(() => ({ store, subjectId }));
   useSyncExternalStore(store.subscribe, store.snapshot);
   useEffect(() => {
     const publisher = publishCompanionMeetings(actor, () =>
@@ -129,7 +130,7 @@ function OwnedMeetings({
   return (
     <Owners.Provider value={context}>
       {[...store.entries.values()].map((entry) => (
-        <MeetingOwner key={entry.sessionId} store={store} entry={entry} accountId={accountId} />
+        <MeetingOwner key={entry.sessionId} store={store} entry={entry} subjectId={subjectId} />
       ))}
       {children}
     </Owners.Provider>
@@ -138,11 +139,12 @@ function OwnedMeetings({
 
 export function MeetingRuntimeProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  return user?.accountId ? (
+  const subjectId = authSubjectId(user);
+  return user && subjectId ? (
     <OwnedMeetings
-      key={`${user.accountId}:${user.tenantId}:${user.id}`}
-      accountId={user.accountId}
-      actor={`${user.accountId}:${user.tenantId}:${user.id}`}
+      key={`${subjectId}:${user.tenantId}:${user.id}`}
+      subjectId={subjectId}
+      actor={`${subjectId}:${user.tenantId}:${user.id}`}
     >
       {children}
     </OwnedMeetings>
@@ -156,17 +158,17 @@ const noSnapshot = () => undefined;
 
 export function useResidentMeeting(
   sessionId: string | undefined,
-  accountId: string | undefined,
+  subjectId: string | undefined,
   initiallyOpen: boolean,
   pane?: { open: boolean; setOpen: (open: boolean) => void }
 ): UnifiedMeeting {
   const context = useContext(Owners);
-  const store = context && context.accountId === accountId ? context.store : undefined;
+  const store = context && context.subjectId === subjectId ? context.store : undefined;
   // Standalone surfaces retain the original hook. In the app this is an inert
   // fallback until the resident owner mounts; it never opens a second capture.
   const fallback = useMeetingOwner(
     store ? undefined : sessionId,
-    store ? undefined : accountId,
+    store ? undefined : subjectId,
     initiallyOpen,
     store ? undefined : pane
   );
@@ -187,12 +189,12 @@ export function useResidentMeeting(
     if (!store || !sessionId) return;
     let saved: string | null = null;
     try {
-      saved = localStorage.getItem(`keeco.meeting.pane.${accountId}.${sessionId}`);
+      saved = localStorage.getItem(`keeco.meeting.pane.${subjectId}.${sessionId}`);
     } catch {
       /* Optional UI preference. */
     }
     if (initiallyOpen || saved === 'open') paneRef.current?.setOpen(true);
-  }, [store, sessionId, accountId, initiallyOpen]);
+  }, [store, sessionId, subjectId, initiallyOpen]);
   useEffect(() => {
     if (store && value && pane) value.setOpen(pane.open);
   }, [store, !!value, pane?.open]);

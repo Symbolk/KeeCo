@@ -3,7 +3,8 @@ name: meeting-review
 description: 逐项核对纪要与原始转写，检查遗漏、矛盾、归属和未经证实的结论。
 metadata:
   version: 1.0.3
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议纪要核对","description":"逐项核对纪要与原始转写，检查遗漏、矛盾、归属和未经证实的结论。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议纪要核对","description":"逐项核对纪要与原始转写，检查遗漏、矛盾、归属和未经证实的结论。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
     notes review","description":"Compare notes with the transcript and check
     omissions, contradictions, attribution and unsupported
     conclusions.","tags.0":"Meetings","tags.1":"Office"}}}'

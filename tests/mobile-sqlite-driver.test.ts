@@ -76,13 +76,23 @@ it('admits a full legal memory revision transaction but rejects requests above t
       { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [1, legal] },
       { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [2, legal] }
     ]);
-    expect((await handle.driver.query('SELECT length(body) AS size FROM transfer_budget')).rows).toEqual([{ size: 1_000_000 }, { size: 1_000_000 }]);
-    expect(await errorCode(() => handle.driver.transaction([
-      { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [3, '先写入也应回绝'] },
-      { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [4, '会'.repeat(3_000_000)] }
-    ]))).toBe('sqlite_request_limit');
-    expect((await handle.driver.query('SELECT count(*) AS count FROM transfer_budget')).rows).toEqual([{ count: 2 }]);
-  } finally { await handle.cleanup(); }
+    expect(
+      (await handle.driver.query('SELECT length(body) AS size FROM transfer_budget')).rows
+    ).toEqual([{ size: 1_000_000 }, { size: 1_000_000 }]);
+    expect(
+      await errorCode(() =>
+        handle.driver.transaction([
+          { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [3, '先写入也应回绝'] },
+          { sql: 'INSERT INTO transfer_budget VALUES (?, ?)', params: [4, '会'.repeat(3_000_000)] }
+        ])
+      )
+    ).toBe('sqlite_request_limit');
+    expect(
+      (await handle.driver.query('SELECT count(*) AS count FROM transfer_budget')).rows
+    ).toEqual([{ count: 2 }]);
+  } finally {
+    await handle.cleanup();
+  }
 });
 
 describe('data: mobile sqlite driver conformance', () => {

@@ -16,7 +16,7 @@ export interface OfficeWorkingResources {
   coverage?: 'current-run-and-sealed-session-office-receipts';
   resources: {
     callId: string;
-    operation: 'create' | 'inspect' | 'transact' | 'compose';
+    operation: 'create' | 'open' | 'inspect' | 'transact' | 'compose' | 'export' | 'undo';
     documentId: string;
     version: number;
     digest: string;
@@ -108,7 +108,10 @@ export function officeWorkingResourceContributor(
         (item) =>
           !item.callId ||
           !item.documentId ||
-          !['create', 'inspect', 'transact', 'compose'].includes(item.operation) ||
+          (!['create', 'inspect', 'transact', 'compose'].includes(item.operation) &&
+            // Session history proves attachment provenance for import/export and
+            // the replaced and restored revisions for undo.
+            !(item.source && ['open', 'export', 'undo'].includes(item.operation))) ||
           !Number.isSafeInteger(item.version) ||
           item.version < 1 ||
           !/^[a-f0-9]{64}$/i.test(item.digest) ||

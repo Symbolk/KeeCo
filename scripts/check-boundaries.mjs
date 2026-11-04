@@ -94,7 +94,7 @@ export const KNOWN_VIOLATIONS = [
     // — KeeCo services read validated YAML only; the vendored loader is
     // preserved verbatim under the P01–P05 adoption rules.
     match:
-      'packages/cordis-plugin-loader/src/index.ts:0: yaml-config: services read YAML configuration, not environment variables',
+      'packages/cordis-plugin-loader/src/platform-node.ts:0: yaml-config: services read YAML configuration, not environment variables',
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'

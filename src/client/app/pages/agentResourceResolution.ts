@@ -1,7 +1,7 @@
-import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { TenantSkillView } from '@keeco/shared/api';
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { AgentPluginView } from '../../shared/api/agentLifecycle';
-import type { PluginDisplayDocument } from '../../shared/pluginMarket/display';
+import type { PluginDisplayDocument } from '../../shared/pluginPresentation/display';
 
 export interface AgentResourceRow {
   name: string;

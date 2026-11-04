@@ -1,6 +1,7 @@
 import type { PeerConnectionView } from '@keeco/contracts';
 import { Button, ProductStatus } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ConnectionVerification } from '../../shared/connections/ConnectionVerification';
 
 export function PeerConnectionStatus({
   pair
@@ -62,9 +63,7 @@ export function PeerPairingStatus({
       </p>
       {pair.state === 'pending' && (
         <>
-          <strong className="local-peer-code">
-            {pair.verificationCode ?? interfaceCopy('请更新另一台设备上的 KeeCo 后重试')}
-          </strong>
+          <ConnectionVerification code={pair.verificationCode} />
           {pair.direction === 'incoming' && (
             <>
               <p>{interfaceCopy('仅在两台设备显示的数字一致时允许连接。不认识的设备请拒绝。')}</p>

@@ -23,6 +23,9 @@ import type { DeliveryChannel, ResourceAuthority } from './delivery.js';
 const BUNDLE_MAGIC = 'KEECO-EXPORT-1';
 
 export interface ArtifactPutPort {
+  retryRetiredPublication?(
+    input: Parameters<ArtifactPutPort['put']>[0]
+  ): ReturnType<ArtifactPutPort['put']>;
   put(input: {
     tenantId: string;
     name: string;
@@ -31,6 +34,7 @@ export interface ArtifactPutPort {
     createdBy: string;
     idempotencyKey?: string;
     expectedDigest?: string;
+    recoveryPolicy?: 'retire-on-interruption';
   }): Promise<{ record: { id: string; digest: string; status: string } }>;
 }
 
@@ -57,56 +61,73 @@ export function createArtifactExportChannel(
   const maxBytes = options.maxBytes ?? 256 * 1024 * 1024;
   return {
     replaySafe: true,
-    async deliver({ tenantId, target, items, actor }) {
+    async deliver({ tenantId, target, items, actor, validate, retryRetired }) {
       try {
-        // Read every pinned version from the authority and frame the bundle
-        // in memory: the whole export must be verified before any byte is
-        // staged, so a missing version fails without a partial artifact.
-        const parts: Uint8Array[] = [bundleHeader(target, items.length)];
-        let total = 0;
-        for (const item of items) {
-          const bytes = await options.authority.read({
+        const publish = async () => {
+          await validate?.();
+          // Read every pinned version from the authority and frame the bundle
+          // in memory: the whole export must be verified before any byte is
+          // staged, so a missing version fails without a partial artifact.
+          const parts: Uint8Array[] = [bundleHeader(target, items.length)];
+          let total = 0;
+          for (const item of items) {
+            const bytes = await options.authority.read({
+              purpose: 'export',
+              tenantId,
+              ...(validate ? { validate } : {}),
+              ...(actor ? { actor } : {}),
+              resourceId: item.resourceId,
+              versionRef: item.versionRef
+            });
+            const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+            if (digest !== item.digest) {
+              return {
+                outcome: 'failed' as const,
+                evidenceRef: `digest_mismatch:${item.resourceId}@${item.versionRef}`
+              };
+            }
+            total += bytes.byteLength;
+            if (total > maxBytes) {
+              return { outcome: 'failed' as const, evidenceRef: 'export_too_large' };
+            }
+            parts.push(itemHeader(item, bytes.byteLength), bytes);
+          }
+          const bundle = Buffer.concat(parts.map((part) => Buffer.from(part)));
+          const bundleDigest = `sha256:${createHash('sha256').update(bundle).digest('hex')}`;
+          const put =
+            retryRetired && options.artifacts.retryRetiredPublication
+              ? options.artifacts.retryRetiredPublication.bind(options.artifacts)
+              : options.artifacts.put.bind(options.artifacts);
+          const uploaded = await put({
             tenantId,
-            ...(actor ? { actor } : {}),
-            resourceId: item.resourceId,
-            versionRef: item.versionRef
+            recoveryPolicy: 'retire-on-interruption',
+            name: `delivery-export-${target.targetId}.bundle`,
+            mediaType: 'application/x-keeco-export',
+            content: (async function* (): AsyncGenerator<Uint8Array> {
+              yield bundle;
+            })(),
+            createdBy: actor?.id ?? 'service:delivery',
+            // The artifact key is content-addressed by target + bundle digest —
+            // NEVER by the calling actor or the caller's raw idempotency key.
+            // A user-actor delivery that crashes and converges through the
+            // recovery pump (a service actor, a different caller key) must land
+            // on the SAME exported artifact, not fork a second one.
+            idempotencyKey: `delivery-export:${target.targetId}:${bundleDigest.slice('sha256:'.length)}`,
+            expectedDigest: bundleDigest
           });
-          const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-          if (digest !== item.digest) {
-            return {
-              outcome: 'failed' as const,
-              evidenceRef: `digest_mismatch:${item.resourceId}@${item.versionRef}`
-            };
-          }
-          total += bytes.byteLength;
-          if (total > maxBytes) {
-            return { outcome: 'failed' as const, evidenceRef: 'export_too_large' };
-          }
-          parts.push(itemHeader(item, bytes.byteLength), bytes);
-        }
-        const bundle = Buffer.concat(parts.map((part) => Buffer.from(part)));
-        const bundleDigest = `sha256:${createHash('sha256').update(bundle).digest('hex')}`;
-        const uploaded = await options.artifacts.put({
-          tenantId,
-          name: `delivery-export-${target.targetId}.bundle`,
-          mediaType: 'application/x-keeco-export',
-          content: (async function* (): AsyncGenerator<Uint8Array> {
-            yield bundle;
-          })(),
-          createdBy: actor?.id ?? 'service:delivery',
-          // The artifact key is content-addressed by target + bundle digest —
-          // NEVER by the calling actor or the caller's raw idempotency key.
-          // A user-actor delivery that crashes and converges through the
-          // recovery pump (a service actor, a different caller key) must land
-          // on the SAME exported artifact, not fork a second one.
-          idempotencyKey: `delivery-export:${target.targetId}:${bundleDigest.slice('sha256:'.length)}`,
-          expectedDigest: bundleDigest
-        });
-        return {
-          outcome: 'succeeded' as const,
-          externalKey: uploaded.record.id,
-          evidenceRef: uploaded.record.digest
+          await validate?.();
+          return {
+            outcome: 'succeeded' as const,
+            externalKey: uploaded.record.id,
+            evidenceRef: uploaded.record.digest
+          };
         };
+        return await (options.authority.withExport
+          ? options.authority.withExport(
+              { tenantId, ...(actor ? { actor } : {}), items, ...(validate ? { validate } : {}) },
+              publish
+            )
+          : publish());
       } catch (error) {
         return {
           outcome: 'unknown' as const,

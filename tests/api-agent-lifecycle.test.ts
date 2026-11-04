@@ -59,13 +59,17 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: () => Promise<string>;
   }> {
-    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const { app, accounts, config } = await accountWorld(cleanup, 'agent_api');
     const built = { app };
-    await identity.createUser({
-      email: 'publisher@example.com',
-      displayName: 'Publisher',
-      password: 'publisher-password-1'
+    const registered = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: {
+        email: 'publisher@example.com',
+        password: 'publisher-password-1'
+      }
     });
+    expect(registered.statusCode, registered.body).toBe(201);
 
     const cookie = async (): Promise<string> => {
       const login = await accounts.login({
@@ -84,14 +88,14 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const created = await server.inject({
       method: 'POST',
       url: '/api/v1/agents',
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { name: 'Support Bot', spec: SPEC }
     });
     const agentId = (created.json() as { id: string }).id;
     const candidate = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/build?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { expectedDraftVersion: 1 }
     });
     expect(candidate.statusCode).toBe(201);
@@ -99,7 +103,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const decision = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: {}
     });
     expect(decision.statusCode).toBe(201);
@@ -118,14 +122,14 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
 
     const admission = await server.inject({
       url: `/api/v1/agents/candidates/admission?agentId=${agentId}&candidateId=${candidateId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect((admission.json() as { status: string }).status).toBe('approved');
 
     const release = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { revisionId, channel: 'stable', releaseNotes: 'first', rolloutConstraints: [] }
     });
     expect(release.statusCode).toBe(201);
@@ -135,7 +139,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const replay = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { revisionId, channel: 'stable', releaseNotes: 'first', rolloutConstraints: [] }
     });
     expect(replay.statusCode).toBe(200);
@@ -144,7 +148,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const installed = await server.inject({
       method: 'POST',
       url: '/api/v1/agent-installations',
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { agentId, releaseId }
     });
     expect(installed.statusCode).toBe(201);
@@ -152,7 +156,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
 
     const resolved = await server.inject({
       url: `/api/v1/agents/published-config?agentId=${agentId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect(resolved.statusCode).toBe(200);
     const config = resolved.json() as {
@@ -165,7 +169,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const uninstall = await server.inject({
       method: 'POST',
       url: `/api/v1/agent-installations/uninstall?agentId=${agentId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect(uninstall.statusCode).toBe(200);
     expect((uninstall.json() as { status: string }).status).toBe('uninstalled');
@@ -184,7 +188,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const created = await server.inject({
       method: 'POST',
       url: '/api/v1/agents',
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { name: 'Bot', spec: SPEC }
     });
     const agentId = (created.json() as { id: string }).id;
@@ -193,7 +197,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const noSuites = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { requiredSuites: [] }
     });
     expect(noSuites.statusCode).toBe(400);
@@ -201,7 +205,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const candidate = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { requiredSuites: ['suite-smoke'] }
     });
     const candidateId = (candidate.json() as { id: string }).id;
@@ -210,21 +214,21 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     // author-pinned revision (no admission provenance) → 422.
     const admission = await server.inject({
       url: `/api/v1/agents/candidates/admission?agentId=${agentId}&candidateId=${candidateId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect((admission.json() as { status: string }).status).toBe('pending');
 
     const pinned = await server.inject({
       method: 'POST',
       url: '/api/v1/agents/revisions/pin',
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { agentId }
     });
     const pinnedId = (pinned.json() as { id: string }).id;
     const blocked = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { revisionId: pinnedId, channel: 'stable', releaseNotes: '', rolloutConstraints: [] }
     });
     expect(blocked.statusCode).toBe(422);
@@ -236,7 +240,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const badRevoke = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { outcome: 'revoked', ...DECISION_BODY }
     });
     expect(badRevoke.statusCode).toBe(400);
@@ -245,7 +249,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     // No live release yet: resolution fails closed.
     const unresolved = await server.inject({
       url: `/api/v1/agents/published-config?agentId=${agentId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect(unresolved.statusCode).toBe(404);
     expect((unresolved.json() as { error: { code: string } }).error.code).toBe(
@@ -257,7 +261,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const { server, cookie } = await appWithLifecycle();
     const session = await cookie();
     const { agentId, candidateId, decisionId, revisionId } = await approvedAgent(server, session);
-    const headers = { cookie: session };
+    const headers = { cookie: session, origin: 'http://localhost' };
     const revoked = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/admission-decisions/revocations?agentId=${agentId}&candidateId=${candidateId}&decisionId=${decisionId}`,
@@ -295,7 +299,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const release = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases?agentId=${agentId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { revisionId, channel: 'stable', releaseNotes: '', rolloutConstraints: [] }
     });
     const releaseId = (release.json() as { id: string }).id;
@@ -303,7 +307,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const revoked = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases/revocations?agentId=${agentId}&releaseId=${releaseId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { reasonCode: 'security-hold', idempotencyKey: 'rvk-1' }
     });
     expect(revoked.statusCode).toBe(201);
@@ -312,7 +316,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const revokeReplay = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases/revocations?agentId=${agentId}&releaseId=${releaseId}`,
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { reasonCode: 'security-hold', idempotencyKey: 'rvk-1' }
     });
     expect(revokeReplay.statusCode).toBe(200);
@@ -321,7 +325,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const install = await server.inject({
       method: 'POST',
       url: '/api/v1/agent-installations',
-      headers: { cookie: session },
+      headers: { cookie: session, origin: 'http://localhost' },
       payload: { agentId, releaseId }
     });
     expect(install.statusCode).toBe(422);
@@ -331,7 +335,7 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
 
     const resolved = await server.inject({
       url: `/api/v1/agents/published-config?agentId=${agentId}`,
-      headers: { cookie: session }
+      headers: { cookie: session, origin: 'http://localhost' }
     });
     expect(resolved.statusCode).toBe(404);
   });

@@ -29,6 +29,7 @@ export interface PluginAudience {
 
 /** Legacy service.PluginView — the AgentPluginView wire shape. */
 export interface AgentPluginView extends AssetLocalization {
+  installationScope?: 'tenant' | 'workspace' | 'user';
   readonly installationHandle: string;
   readonly packageKey: string;
   readonly packageVersion: string;

@@ -323,7 +323,7 @@
   font-size: 12px;
 }
 .wb-library {
-  padding: 24px;
+  padding: var(--keeco-page-padding);
   overflow: auto;
   height: 100%;
   box-sizing: border-box;
@@ -332,32 +332,47 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+}
+.wb-library header > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
 }
 .wb-library h2 {
-  font-size: 18px;
-  font-weight: 500;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
   margin: 0;
 }
 .wb-library-list {
-  margin-top: 20px;
+  margin-top: var(--keeco-space-5);
 }
 .wb-library-list button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--keeco-space-3);
   width: 100%;
   text-align: left;
-  padding: 16px 6px;
-  border-bottom: 1px solid var(--border-color, #eee);
+  padding: var(--keeco-space-4) var(--keeco-space-2);
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.wb-library-list button:hover {
+  background: var(--tlaic-color-bg-fill);
+}
+.wb-library-list button svg {
+  flex-shrink: 0;
 }
 .wb-library-list button span {
   margin-left: auto;
-  font-size: 11px;
-  color: var(--text-secondary, #888);
+  font-size: var(--keeco-font-caption);
+  color: var(--tlaic-color-text-secondary);
+  flex-shrink: 0;
 }
 .wb-library-list strong {
-  font-weight: 500;
+  font-weight: var(--keeco-weight-medium);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .wb-note {
   display: flex;
@@ -434,9 +449,6 @@
   }
   .wb-note-content {
     grid-template-columns: 1fr;
-  }
-  .wb-library {
-    padding: 16px;
   }
   .wb-library-list button span {
     display: none;

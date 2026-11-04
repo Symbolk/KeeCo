@@ -13,6 +13,13 @@ import {
   type PluginCatalog
 } from '@keeco/plugins/builtin/agents';
 import type { StandardPluginStore } from '@keeco/plugin-platform';
+import type {
+  BoundTool,
+  ExecutionPrincipal,
+  PluginAuthority,
+  PluginInstallationView,
+  PluginPackageView
+} from '@keeco/agent-runtime';
 import { digest, standardMcpPluginKey, type InstalledMcpStore } from '@keeco/protocol-mcp';
 
 export { standardMcpPluginKey } from '@keeco/protocol-mcp';
@@ -29,6 +36,8 @@ const sha256 = (value: unknown): string => `sha256:${digest(value)}`;
 interface ActiveMcpProjection {
   view: AgentPluginView;
   source: PackageProviderSource;
+  installation: PluginInstallationView;
+  workspaceId: string;
 }
 
 /**
@@ -40,9 +49,69 @@ interface ActiveMcpProjection {
  * package metadata as executable.
  */
 export class StandardMcpPluginCatalog
-  implements PluginCatalog, PackageProviderSourceResolver, PluginBinder
+  implements PluginCatalog, PackageProviderSourceResolver, PluginBinder, PluginAuthority
 {
   constructor(private readonly options: StandardMcpCatalogOptions) {}
+
+  listInstallations(tenantId: string): Promise<PluginInstallationView[]> {
+    return this.options.standard.transactStandard(tenantId, (state) =>
+      state.installations.map(
+        ({ id, packageId, controlVersion, desiredState, observedState, revokedAt }) => ({
+          id,
+          packageId,
+          controlVersion,
+          desiredState,
+          observedState,
+          revokedAt
+        })
+      )
+    );
+  }
+
+  listPackages(tenantId: string): Promise<PluginPackageView[]> {
+    return this.options.standard.transactStandard(tenantId, (state) =>
+      state.packages.map(({ id, packageKey, version, digest, status }) => ({
+        id,
+        packageKey,
+        version,
+        digest,
+        status
+      }))
+    );
+  }
+
+  /** Re-read exact live approval and acquisition at admission and before dispatch. */
+  async validateTool(principal: ExecutionPrincipal, tool: BoundTool): Promise<boolean> {
+    const pin = tool.plugin;
+    const provider = pin?.provider;
+    if (
+      principal.subject.kind !== 'user' ||
+      !pin ||
+      provider?.kind !== 'package' ||
+      provider.protocol !== 'mcp'
+    )
+      return false;
+    const projections = await this.activeProjections({
+      tenantId: principal.tenantId,
+      userId: principal.subject.id,
+      workspaceIds: [principal.workspaceId],
+      includeAllScopes: false
+    });
+    return projections.some(
+      ({ view, source, installation, workspaceId }) =>
+        workspaceId === principal.workspaceId &&
+        installation.id === pin.installationId &&
+        installation.controlVersion === pin.installationControlVersion &&
+        tool.capability === `plugin.${view.pluginKey}` &&
+        provider.sourceId === installation.id &&
+        provider.sourceRevisionId === view.componentKey &&
+        provider.sourceRevisionDigest === view.projectionDigest &&
+        provider.definitionRevisionDigest === view.definitionRevisionDigest &&
+        provider.interfaceSchemaDigest === view.interfaceSchemaDigest &&
+        provider.policyDigest === source.policyDigest &&
+        tool.operations.every((operation) => source.operations.includes(operation))
+    );
+  }
 
   async listPlugins(audience: PluginAudience, limit: number): Promise<readonly AgentPluginView[]> {
     if (!Number.isSafeInteger(limit) || limit < 0) {
@@ -127,14 +196,17 @@ export class StandardMcpPluginCatalog
       state.installations
         .filter(
           (installation) =>
-            installation.desiredState === 'enabled' && installation.observedState === 'active'
+            installation.desiredState === 'enabled' &&
+            installation.observedState === 'active' &&
+            installation.revokedAt === null
         )
         .map((installation) => ({
           installation,
           revision: state.revisions.find(
             (revision) => revision.packageId === installation.packageId
           ),
-          control: state.controls.find((control) => control.installationId === installation.id)
+          control: state.controls.find((control) => control.installationId === installation.id),
+          package: state.packages.find((pkg) => pkg.id === installation.packageId)
         }))
     );
     const installed = await this.options.installed.transact(audience.tenantId, (state) => ({
@@ -145,7 +217,14 @@ export class StandardMcpPluginCatalog
     const projections: ActiveMcpProjection[] = [];
     for (const snapshot of snapshots) {
       const { installation, revision, control } = snapshot;
-      if (!revision || !control || control.phase !== 'idle') continue;
+      if (
+        !revision ||
+        !control ||
+        control.phase !== 'idle' ||
+        !snapshot.package ||
+        snapshot.package.status === 'withdrawn'
+      )
+        continue;
       if (!this.visibleTo(audience, installation.scopeKind, installation.scopeId)) continue;
 
       for (const component of revision.components) {
@@ -176,7 +255,7 @@ export class StandardMcpPluginCatalog
             item.componentId === component.id &&
             item.packageDigest === revision.digest
         );
-        if (!approval) continue;
+        if (!approval || (approval.transport?.kind !== 'stdio' && !approval.url)) continue;
         if (
           !audience.includeAllScopes &&
           (approval.principal.subjectKind !== 'user' ||
@@ -222,6 +301,7 @@ export class StandardMcpPluginCatalog
           approvedTools: approval.tools
         });
         const view: AgentPluginView = {
+          installationScope: installation.scopeKind,
           installationHandle: installation.id,
           packageKey: revision.packageKey,
           packageVersion:
@@ -242,6 +322,8 @@ export class StandardMcpPluginCatalog
         };
         projections.push({
           view,
+          installation,
+          workspaceId: approval.principal.workspaceId,
           source: {
             installationHandle: installation.id,
             projectionDigest,
@@ -255,8 +337,13 @@ export class StandardMcpPluginCatalog
             endpoint: approval.url,
             mcp: {
               serverIdentity: `mcp-${digest([revision.packageKey, component.id]).slice(0, 40)}`,
-              transport: 'streamable-http',
-              endpoint: approval.url,
+              ...(approval.transport?.kind === 'stdio'
+                ? {
+                    transport: 'stdio' as const,
+                    executableId: approval.transport.executableId,
+                    isolationProfile: approval.transport.isolationProfile
+                  }
+                : { transport: 'streamable-http' as const, endpoint: approval.url }),
               authorizationPolicyRef: `${approval.id}:${approval.revision}`,
               discoverySchemaDigest: interfaceSchemaDigest,
               allowedMethods: operations

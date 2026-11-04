@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 /** Structural delivery contract; it does not claim to verify answer semantics. */
 export function dataAnswerReferences(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
@@ -43,9 +44,12 @@ export class DataAnswerLedger {
         sql: 'CREATE TABLE data_answer_delivery(run_id TEXT PRIMARY KEY REFERENCES agent_runs(id) ON DELETE CASCADE, account_id TEXT NOT NULL, binding_id TEXT NOT NULL, source_references TEXT NOT NULL)'
       }
     ]);
+    await migrateLocalOwnerTables(db, 'data_delivery', [
+      { table: 'data_answer_delivery', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     return new DataAnswerLedger(db);
   }
-  async record(accountId: string, runId: string, bindingId: string, result: unknown) {
+  async record(subjectId: string, runId: string, bindingId: string, result: unknown) {
     const references = dataAnswerReferences(result);
     if (!references.length) return;
     await this.db.transaction([
@@ -55,17 +59,17 @@ export class DataAnswerLedger {
         expectRows: 1
       },
       {
-        sql: 'INSERT INTO data_answer_delivery VALUES(?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET source_references=excluded.source_references WHERE data_answer_delivery.account_id=excluded.account_id AND data_answer_delivery.binding_id=excluded.binding_id RETURNING run_id',
-        params: [runId, accountId, bindingId, JSON.stringify(references)],
+        sql: 'INSERT INTO data_answer_delivery VALUES(?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET source_references=excluded.source_references WHERE data_answer_delivery.owner_id=excluded.owner_id AND data_answer_delivery.binding_id=excluded.binding_id RETURNING run_id',
+        params: [runId, subjectId, bindingId, JSON.stringify(references)],
         expectRows: 1
       }
     ]);
   }
-  async references(accountId: string, bindingId: string): Promise<string[]> {
+  async references(subjectId: string, bindingId: string): Promise<string[]> {
     const rows = (
       await this.db.query(
-        "SELECT d.source_references FROM data_answer_delivery d JOIN agent_runs r ON r.id=d.run_id WHERE d.account_id=? AND d.binding_id=? AND json_extract(r.binding,'$.bindingId')=d.binding_id",
-        [accountId, bindingId]
+        "SELECT d.source_references FROM data_answer_delivery d JOIN agent_runs r ON r.id=d.run_id WHERE d.owner_id=? AND d.binding_id=? AND json_extract(r.binding,'$.bindingId')=d.binding_id",
+        [subjectId, bindingId]
       )
     ).rows;
     return [

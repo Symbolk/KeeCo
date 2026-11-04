@@ -14,7 +14,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { browserTaskProfileSchema } from '@keeco/plugins/builtin/browser';
 import { SkillError } from '@keeco/plugins/builtin/skills';
-import type { InteractionAccountDirectory } from './interaction-compose.js';
+import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { TaskFlowError, type TaskFlowStore } from './interaction-task-flows.js';
 
 const paramsSchema = z.strictObject({ skillId: z.string().min(1).max(128) });
@@ -87,7 +87,7 @@ export interface TaskFlowRouteOptions {
   /** The flow store over the pool-backed Skill system; null when the Skill
    *  plane is absent (no database) — routes answer 503 honestly. */
   flows: TaskFlowStore | null;
-  directory: InteractionAccountDirectory | null;
+  directory: InteractionIdentityDirectory | null;
 }
 
 export function registerInteractionTaskFlowRoutes(
@@ -174,7 +174,7 @@ export function registerInteractionTaskFlowRoutes(
       const accountId = accountIdOf(request);
       if (!options.directory)
         throw new AccountResolutionRequiredError('账号目录未组合，任务流程面拒绝访问。');
-      const owner = await options.directory.ownerContextOfAccount(accountId);
+      const owner = await options.directory.ownerContextOfSubject(accountId);
       if (!owner)
         throw new AccountResolutionRequiredError('账号没有可用的属主上下文，任务流程面拒绝访问。');
       return owner;
@@ -231,7 +231,7 @@ export function registerInteractionTaskFlowRoutes(
         if (!options.directory)
           throw new AccountResolutionRequiredError('账号目录未组合，任务流程面拒绝访问。');
         const accountId = accountIdOf(request);
-        const resolved = await options.directory.accountOfAuthentication({
+        const resolved = await options.directory.subjectOfAuthentication({
           kind: 'account-session',
           accountId,
           sessionId: body.sessionId

@@ -348,7 +348,7 @@ export function LocalPeerConnections() {
                         }
                       }}
                     >
-                      <Button type="primary" disabled={busy}>
+                      <Button color="primary" disabled={busy}>
                         {interfaceCopy('允许访问')}
                       </Button>
                     </Dropdown>
@@ -547,7 +547,7 @@ export function LocalPeerConnections() {
                 )}
               </p>
               <Button
-                type="text"
+                type="primary"
                 loading={busy}
                 onClick={() =>
                   void run(async () => {
@@ -808,7 +808,7 @@ export function LocalPeerConnections() {
                 />
               </label>
               <Button
-                type="text"
+                type="primary"
                 loading={busy}
                 disabled={
                   ['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction) &&
@@ -883,7 +883,8 @@ export function LocalPeerConnections() {
             <>
               <p>{interfaceCopy('停止此设备访问本机已授权资源。')}</p>
               <Button
-                type="text"
+                type="primary"
+                danger
                 loading={busy}
                 onClick={() =>
                   void run(async () => {

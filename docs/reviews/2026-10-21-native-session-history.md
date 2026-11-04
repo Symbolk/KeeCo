@@ -2,12 +2,12 @@
 
 WorkBuddy、DeepSeek Harness、OpenClaw、Hermes 的历史正文已接入 Cordis 的原生目录端口，沿用共享会话时间线与来源标识。
 
-| 来源 | 原生读取方式 | 真实正文与浏览器显示 |
-| --- | --- | --- |
-| WorkBuddy | 自有只读 ACP HTTP 进程，`session/load`；等待历史回放结束信号 | 通过 |
-| DeepSeek Harness | 自有回环 Web 进程，`session/follow` 历史快照 | 通过 |
-| OpenClaw | `sessions export-trajectory` 导出到临时目录，结束删除 | 通过 |
-| Hermes | ACP `session/load` 历史回放 | 通过 |
+| 来源             | 原生读取方式                                                 | 真实正文与浏览器显示 |
+| ---------------- | ------------------------------------------------------------ | -------------------- |
+| WorkBuddy        | 自有只读 ACP HTTP 进程，`session/load`；等待历史回放结束信号 | 通过                 |
+| DeepSeek Harness | 自有回环 Web 进程，`session/follow` 历史快照                 | 通过                 |
+| OpenClaw         | `sessions export-trajectory` 导出到临时目录，结束删除        | 通过                 |
+| Hermes           | ACP `session/load` 历史回放                                  | 通过                 |
 
 只呈现用户与助手正文；不将工具输出、思考过程和运行时注入的上下文当作用户消息。历史读取不发送 prompt，不调用模型，不授予目录权限。读取失败显示简短重试状态；有界读取保留最近正文并提示截断。
 

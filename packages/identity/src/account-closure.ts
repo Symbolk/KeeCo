@@ -25,6 +25,8 @@ export class AccountClosureError extends Error {
     super('Account closure requires ownership handover or pending migration cleanup');
   }
 }
+export class ClosureTenantLockUnavailable extends Error {}
+
 interface Membership {
   user_id: string;
   tenant_id: string;
@@ -39,12 +41,27 @@ export async function previewAccountClosure(
   client: PoolClient,
   accountId: string
 ): Promise<AccountClosurePreview> {
-  await client.query(
-    `SELECT t.id FROM identity_tenants t WHERE t.id IN
-     (SELECT tenant_id FROM identity_account_memberships WHERE account_id=$1)
-     ORDER BY t.id FOR UPDATE`,
-    [accountId]
+  // Distinguish contention on the shared tenant from a generic statement timeout.
+  // Each of the two attempts may wait at most 3s for an individual tenant lock.
+  const limit = await client.query<{ previous: string }>(
+    `SELECT setting AS previous, set_config('lock_timeout', LEAST(NULLIF(setting::int,0),3000)::text, true)
+     FROM pg_settings WHERE name='lock_timeout'`
   );
+  try {
+    await client.query(
+      `SELECT t.id FROM identity_tenants t WHERE t.id IN
+       (SELECT tenant_id FROM identity_account_memberships WHERE account_id=$1)
+       ORDER BY t.id FOR UPDATE`,
+      [accountId]
+    );
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === '55P03')
+      throw new ClosureTenantLockUnavailable('Account closure tenant lock unavailable', {
+        cause: error
+      });
+    throw error;
+  }
+  await client.query("SELECT set_config('lock_timeout',$1,true)", [limit.rows[0]!.previous]);
   await client.query(
     `SELECT u.id FROM identity_users u WHERE u.tenant_id IN
      (SELECT tenant_id FROM identity_account_memberships WHERE account_id=$1)

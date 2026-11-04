@@ -14,7 +14,7 @@ const sharedAliases = [
     'api',
     'auth',
     'branding',
-    'pluginMarket',
+    'pluginPresentation',
     'domain',
     'hooks',
     'sandbox',

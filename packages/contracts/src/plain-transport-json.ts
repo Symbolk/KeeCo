@@ -21,8 +21,15 @@ function spendString(budget: PlainJsonBudget, text: string): boolean {
     else if (unit < 32) bytes = [8, 9, 10, 12, 13].includes(unit) ? 2 : 6;
     else if (unit < 128) bytes = 1;
     else if (unit < 2048) bytes = 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) { bytes = 4; index++; }
-    else if (unit >= 0xd800 && unit <= 0xdfff) bytes = 6;
+    else if (
+      unit >= 0xd800 &&
+      unit <= 0xdbff &&
+      text.charCodeAt(index + 1) >= 0xdc00 &&
+      text.charCodeAt(index + 1) <= 0xdfff
+    ) {
+      bytes = 4;
+      index++;
+    } else if (unit >= 0xd800 && unit <= 0xdfff) bytes = 6;
     else bytes = 3;
     if (!spendBytes(budget, bytes)) return false;
   }
@@ -166,4 +173,3 @@ export function isPlainTransportJsonValue(
     return false; // hostile reflection refused, never an unhandled error
   }
 }
-

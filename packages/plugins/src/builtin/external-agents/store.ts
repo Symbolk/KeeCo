@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import type { ExternalAgentActivity } from '@keeco/contracts';
@@ -17,7 +18,7 @@ export type ExternalCallState =
   'prepared' | 'dispatched' | 'completed' | 'failed' | 'interrupted' | 'unknown';
 export interface ExternalCall {
   id: string;
-  accountId: string;
+  ownerId: string;
   sessionId: string;
   runId: string;
   callId: string;
@@ -40,19 +41,14 @@ export interface ExternalAgentStore {
   forRun(runId: string): Promise<ExternalCall[]>;
   ownedTurns?(sessionId: string, threadId: string): Promise<string[]>;
   find(runId: string, callId: string): Promise<ExternalCall | null>;
-  uncertain(accountId: string, sessionId: string): Promise<ExternalCall[]>;
+  uncertain(ownerId: string, sessionId: string): Promise<ExternalCall[]>;
   insert(call: ExternalCall): Promise<void>;
   update(
     id: string,
     change: Partial<Pick<ExternalCall, 'state' | 'threadId' | 'turnId' | 'output'>>
   ): Promise<void>;
-  thread(accountId: string, sessionId: string, binding: string): Promise<string | null>;
-  bindThread(
-    accountId: string,
-    sessionId: string,
-    binding: string,
-    threadId: string
-  ): Promise<void>;
+  thread(ownerId: string, sessionId: string, binding: string): Promise<string | null>;
+  bindThread(ownerId: string, sessionId: string, binding: string, threadId: string): Promise<void>;
 }
 
 /** Protocol references only; business execution remains in the existing Run/Call ledger. */
@@ -99,6 +95,10 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
       sql: 'CREATE INDEX external_agent_activities_session ON external_agent_activities(provider,session_id)'
     }
   ]);
+  await migrateLocalOwnerTables(db, 'external_execution', [
+    { table: 'external_agent_calls', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+    { table: 'external_agent_threads', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+  ]);
   // A restarted host has no observation of the peer's still-running work.
   await db.query(
     `UPDATE external_agent_activities SET value=json_set(value,'$.status','unknown'), revision=revision+1
@@ -112,7 +112,7 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
   );
   const decode = (row: Record<string, unknown>): ExternalCall => ({
     id: String(row.id),
-    accountId: String(row.account_id),
+    ownerId: String(row.owner_id),
     sessionId: String(row.session_id),
     runId: String(row.run_id),
     callId: String(row.call_id),
@@ -226,18 +226,18 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
       ).rows[0];
       return row ? decode(row) : null;
     },
-    async uncertain(accountId, sessionId) {
+    async uncertain(ownerId, sessionId) {
       return (
         await db.query(
-          "SELECT * FROM external_agent_calls WHERE account_id=? AND session_id=? AND provider=? AND state IN ('prepared','dispatched','unknown')",
-          [accountId, sessionId, provider]
+          "SELECT * FROM external_agent_calls WHERE owner_id=? AND session_id=? AND provider=? AND state IN ('prepared','dispatched','unknown')",
+          [ownerId, sessionId, provider]
         )
       ).rows.map(decode);
     },
     async insert(c) {
       await db.query('INSERT INTO external_agent_calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [
         c.id,
-        c.accountId,
+        c.ownerId,
         c.sessionId,
         c.runId,
         c.callId,
@@ -264,19 +264,19 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
         [...entries.map(([key]) => change[key as keyof typeof fields] ?? null), id, provider]
       );
     },
-    async thread(accountId, sessionId, binding) {
+    async thread(ownerId, sessionId, binding) {
       const row = (
         await db.query(
-          'SELECT thread_id FROM external_agent_threads WHERE account_id=? AND session_id=? AND binding=?',
-          [accountId, sessionId, provider === 'codex' ? binding : `${provider}:${binding}`]
+          'SELECT thread_id FROM external_agent_threads WHERE owner_id=? AND session_id=? AND binding=?',
+          [ownerId, sessionId, provider === 'codex' ? binding : `${provider}:${binding}`]
         )
       ).rows[0];
       return row ? String(row.thread_id) : null;
     },
-    async bindThread(accountId, sessionId, binding, threadId) {
+    async bindThread(ownerId, sessionId, binding, threadId) {
       await db.query(
-        'INSERT INTO external_agent_threads VALUES(?,?,?,?) ON CONFLICT(account_id,session_id,binding) DO UPDATE SET thread_id=excluded.thread_id',
-        [accountId, sessionId, provider === 'codex' ? binding : `${provider}:${binding}`, threadId]
+        'INSERT INTO external_agent_threads VALUES(?,?,?,?) ON CONFLICT(owner_id,session_id,binding) DO UPDATE SET thread_id=excluded.thread_id',
+        [ownerId, sessionId, provider === 'codex' ? binding : `${provider}:${binding}`, threadId]
       );
     }
   });

@@ -23,13 +23,28 @@ Host 回调是**插件 → Host** 的反向调用，用于插件必须依赖平�
 请求体二选一（schema：`plugins/spec/channel-inbound.request.schema.json`）：
 
 ```json
-{ "message": { "accountId": "…", "providerTenantId": "…", "providerEventId": "…",
-               "providerConversation": "…", "providerUserId": "…", "text": "…" } }
+{
+  "message": {
+    "accountId": "…",
+    "providerTenantId": "…",
+    "providerEventId": "…",
+    "providerConversation": "…",
+    "providerUserId": "…",
+    "text": "…"
+  }
+}
 ```
 
 ```json
-{ "binding": { "providerUserId": "…", "providerTenantId": "…", "code": "1234",
-               "providerConversation": "…", "acknowledgeText": "…" } }
+{
+  "binding": {
+    "providerUserId": "…",
+    "providerTenantId": "…",
+    "code": "1234",
+    "providerConversation": "…",
+    "acknowledgeText": "…"
+  }
+}
 ```
 
 - `message.accountId` 必须等于 token claims 的 `accountId`；`providerEventId` 必须等于 `Idempotency-Key`。
@@ -37,15 +52,15 @@ Host 回调是**插件 → Host** 的反向调用，用于插件必须依赖平�
 
 响应（schema：`channel-inbound.response.schema.json`）：
 
-| HTTP | 体 | 含义 |
-| --- | --- | --- |
-| 200 | `{"status":"accepted"}` | 已接收 |
-| 200 | `{"status":"duplicate"}` | 幂等键已见过，视为成功，不要重投 |
-| 400 | `{"code":"invalid_request"}` / `{"code":"binding_rejected"}` | 请求无效；不要重投 |
-| 401 | `{"code":"denied"}` | token 无效或过期；重新 `activate` 换 token 后重投 |
-| 404 | `{"code":"not_found"}` | 路径 installation 与 claims 不符 |
-| 429 | `{"code":"rate_limited"}` | 退避后重投 |
-| 503 | `{"code":"unavailable"}` | Host 暂不可用；重投 |
+| HTTP | 体                                                           | 含义                                              |
+| ---- | ------------------------------------------------------------ | ------------------------------------------------- |
+| 200  | `{"status":"accepted"}`                                      | 已接收                                            |
+| 200  | `{"status":"duplicate"}`                                     | 幂等键已见过，视为成功，不要重投                  |
+| 400  | `{"code":"invalid_request"}` / `{"code":"binding_rejected"}` | 请求无效；不要重投                                |
+| 401  | `{"code":"denied"}`                                          | token 无效或过期；重新 `activate` 换 token 后重投 |
+| 404  | `{"code":"not_found"}`                                       | 路径 installation 与 claims 不符                  |
+| 429  | `{"code":"rate_limited"}`                                    | 退避后重投                                        |
+| 503  | `{"code":"unavailable"}`                                     | Host 暂不可用；重投                               |
 
 插件侧的正确做法：只有 200 才算投递成功；其他状态必须保留平台侧的重投能力（例如不向飞书 ack），不能静默丢弃。
 
@@ -53,15 +68,15 @@ Host 回调是**插件 → Host** 的反向调用，用于插件必须依赖平�
 
 调用方：需要读写平台文档的工具插件（如 `plugins/builtin/tool/linkee-office` 的 `runtime/httpstore`）。token 来自 MCP `_meta.tlaic.hostToken`，claims 里的 `grants[]` 逐文档、逐版本授权。
 
-| 方法 | 路径 | 作用 |
-| --- | --- | --- |
-| GET | `/host/v1/documents/{documentID}` | 读取被授权版本的文档 |
-| GET | `/host/v1/documents/{documentID}/proposals` | 读取待提交的修改提案 |
-| GET | `/host/v1/documents/{documentID}/receipts/{key}` | 读取某次提交的回执 |
-| POST | `/host/v1/documents/{documentID}/commit` | 提交修改：`{expectedVersion, revision?, proposals?, receipt{key,digest,response}}` |
-| POST | `/host/v1/documents/{documentID}/preview` | 发布当前授权版本的派生预览：`{version,digest,content}`；`content` 为 Base64 字节 |
-| GET | `/host/v1/attachments` | 下载附件 |
-| POST | `/host/v1/attachments` | 发布附件 |
+| 方法 | 路径                                             | 作用                                                                               |
+| ---- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| GET  | `/host/v1/documents/{documentID}`                | 读取被授权版本的文档                                                               |
+| GET  | `/host/v1/documents/{documentID}/proposals`      | 读取待提交的修改提案                                                               |
+| GET  | `/host/v1/documents/{documentID}/receipts/{key}` | 读取某次提交的回执                                                                 |
+| POST | `/host/v1/documents/{documentID}/commit`         | 提交修改：`{expectedVersion, revision?, proposals?, receipt{key,digest,response}}` |
+| POST | `/host/v1/documents/{documentID}/preview`        | 发布当前授权版本的派生预览：`{version,digest,content}`；`content` 为 Base64 字节   |
+| GET  | `/host/v1/attachments`                           | 下载附件                                                                           |
+| POST | `/host/v1/attachments`                           | 发布附件                                                                           |
 
 - Grant 之外的文档、版本或 digest 一律 401/404。
 - `grants[]` 为空不代表全权访问：既有文档的读取、提案、回执和更新都会被拒绝。空 Grant token 只支持创建流程提交 `expectedVersion=0`、`version=1` 的首个 revision；后续访问必须由 Host 签发对应文档 Grant。

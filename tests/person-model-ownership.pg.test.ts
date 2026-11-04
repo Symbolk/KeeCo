@@ -69,7 +69,7 @@ describePg('personal model ownership through authenticated application (PostgreS
           providerId: provider.id,
           modelId: 'person-model',
           upstreamModelId: 'upstream',
-          name: { zh: 'My model' }
+          name: 'My model'
         }
       });
       expect(modelResponse.statusCode).toBe(201);

@@ -40,7 +40,12 @@ try {
   assert.equal(connection.hostname, '127.0.0.1');
   assert.equal(connection.port, '55432');
   connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
-  const database = { ...base.database, connectionString: connection.toString(), schema, maxConnections: 6 };
+  const database = {
+    ...base.database,
+    connectionString: connection.toString(),
+    schema,
+    maxConnections: 6
+  };
   pool = createPool(database, () => {});
   await migrate(pool, resolve('migrations'), schema);
   ({ app } = await buildApp(
@@ -60,13 +65,18 @@ try {
   const accountIds = {};
   async function managementSession(role, cookie, tenantId = tenants[role]) {
     const result = await app.inject({
-      method: 'POST', url: '/api/v1/auth/management-session',
+      method: 'POST',
+      url: '/api/v1/auth/management-session',
       headers: { cookie, origin: 'http://localhost' },
       payload: { password: accounts[role].password, tenantId }
     });
     assert.ok([200, 201].includes(result.statusCode), result.body);
     const cookies = result.headers['set-cookie'];
-    return cookie + '; ' + (Array.isArray(cookies) ? cookies : [cookies]).map(c => c.split(';')[0]).join('; ');
+    return (
+      cookie +
+      '; ' +
+      (Array.isArray(cookies) ? cookies : [cookies]).map((c) => c.split(';')[0]).join('; ')
+    );
   }
   for (const role of ['personal', 'admin', 'enterprise']) {
     const email = `ui-${role}@example.test`;
@@ -78,7 +88,12 @@ try {
       payload: {
         email,
         password,
-        displayName: role === 'personal' ? '界面验收个人账号' : role === 'enterprise' ? '界面验收企业管理员' : '界面验收管理账号'
+        displayName:
+          role === 'personal'
+            ? '界面验收个人账号'
+            : role === 'enterprise'
+              ? '界面验收企业管理员'
+              : '界面验收管理账号'
       }
     });
     assert.equal(result.statusCode, 201, result.body);
@@ -89,16 +104,36 @@ try {
       .join('; ');
   }
   const organizationId = newEntityId();
-  await pool.query("INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'独立界面验收企业','organization','active')", [organizationId]);
+  await pool.query(
+    "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'独立界面验收企业','organization','active')",
+    [organizationId]
+  );
   // Explicit memberships refer to the existing accounts, without creating a
   // second account or promoting a personal membership into a management scope.
-  for (const [role, code] of [['admin', 'system_admin'], ['enterprise', 'tenant_admin']]) {
+  for (const [role, code] of [
+    ['admin', 'system_admin'],
+    ['enterprise', 'tenant_admin']
+  ]) {
     const memberId = newEntityId();
     tenants[role] = organizationId;
-    await pool.query(`INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,$3,$4,'active',$5,'!',now(),now())`,
-      [memberId, organizationId, `member-${role}@example.test`, `界面验收${role}`, JSON.stringify([code])]);
-    await pool.query(`INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code=$2 AND NOT deleted`, [memberId, code]);
-    await pool.query(`INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)`, [memberId, accountIds[role], organizationId]);
+    await pool.query(
+      `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,$3,$4,'active',$5,'!',now(),now())`,
+      [
+        memberId,
+        organizationId,
+        `member-${role}@example.test`,
+        `界面验收${role}`,
+        JSON.stringify([code])
+      ]
+    );
+    await pool.query(
+      `INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code=$2 AND NOT deleted`,
+      [memberId, code]
+    );
+    await pool.query(
+      `INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)`,
+      [memberId, accountIds[role], organizationId]
+    );
   }
   await app.listen({ host: '127.0.0.1', port: 4346 });
   bridge = http.createServer(async (req, res) => {
@@ -120,7 +155,12 @@ try {
       sessions[role] = (Array.isArray(cookies) ? cookies : [cookies])
         .map((c) => c.split(';')[0])
         .join('; ');
-      if (role !== 'personal') sessions[role] = await managementSession(role, sessions[role], role === 'enterprise' ? organizationId : tenants[role]);
+      if (role !== 'personal')
+        sessions[role] = await managementSession(
+          role,
+          sessions[role],
+          role === 'enterprise' ? organizationId : tenants[role]
+        );
       res.writeHead(302, {
         'Set-Cookie': sessions[role].split('; ').map((c) => `${c}; Path=/; HttpOnly; SameSite=Lax`),
         Location:

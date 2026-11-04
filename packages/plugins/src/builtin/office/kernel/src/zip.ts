@@ -317,7 +317,7 @@ export function readPartBytes(entry: ZipEntry, host: KernelHost): Uint8Array {
   const inflated =
     entry.compressionMethod === METHOD_STORE
       ? entry.compressedData
-      : host.inflate(entry.compressedData, entry.compressionMethod);
+      : host.inflate(entry.compressedData, entry.compressionMethod, entry.uncompressedSize);
   if (inflated.length !== entry.uncompressedSize) {
     throw new OfficeError('packageInvalid', `Part ${entry.name} inflated to an unexpected size.`);
   }

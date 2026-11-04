@@ -56,12 +56,14 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
       localOrigin: 'http://127.0.0.1',
       cookieName: 'isolated_model_quota'
     },
+    artifacts: { directory: join(root, 'attachments') },
     logging: { level: 'silent' }
   });
   const key = randomBytes(32);
   try {
     host = await startPersonalLocal(config, {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'fixture',
         state: async () => 'available',
@@ -70,18 +72,17 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
         close: async () => {}
       }
     });
-    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const post = async (url: string, payload: object) => {
       const r = await host!.app.inject({ method: 'POST', url, headers, payload });
       expect(r.statusCode, r.body).toBeLessThan(300);
       return r.json();
     };
-    const me = (await host.app.inject({ url: '/api/v1/me', headers })).json();
     const p = await post('/api/v1/model-providers?scope=own', {
       providerKey: 'quota',
       name: 'Quota fixture',
@@ -92,13 +93,13 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     const m = await post('/api/v1/models?scope=own', {
       providerId: p.data.id,
       modelId: 'fixture',
-      name: { zh: 'fixture' },
+      name: 'fixture',
       upstreamModelId: 'fixture',
       protocol: 'openai.chat'
     });
     await post('/api/self/v1/models/default', { defaultModelId: m.data.id });
     const store = host.runtime.context.personalLocalModelCatalog.catalog;
-    const principal = { tenantId: me.tenantId, userId: me.id };
+    const principal = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
     const credentials = new ProviderCredentialResolver(await host.secrets!.box());
     const governance = await localModelGovernance(host.runtime.context.sqliteDatabase);
     const wrap = (
@@ -241,6 +242,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     await host.close();
     host = await startPersonalLocal(config, {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'fixture',
         state: async () => 'available',

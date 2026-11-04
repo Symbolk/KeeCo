@@ -5,6 +5,7 @@ import { Alert, Button, Input, Modal, copyTextToClipboard } from '@keeco/compone
 import { Copy, ExternalLink } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import { ConnectionBrowserButton } from '../../shared/connections/ConnectionBrowserButton';
 import './DeviceAuthorization.css';
 
 type Pending = { userCode: string; expiresAt: string; verificationUrl: string };
@@ -212,15 +213,9 @@ export function LocalDeviceAuthorization({
                   </p>
                 )}
                 <div className="local-device-actions">
-                  <Button
-                    type="primary"
-                    href={verificationUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    icon={<ExternalLink size={16} />}
-                  >
+                  <ConnectionBrowserButton url={verificationUrl} icon={<ExternalLink size={16} />}>
                     {interfaceCopy(enterpriseCode || guided ? '登录并确认' : '打开 KeeCo Web 授权')}
-                  </Button>
+                  </ConnectionBrowserButton>
                   {!enterpriseCode && !guided && (
                     <Button
                       type="text"

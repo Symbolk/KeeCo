@@ -12,6 +12,8 @@ import {
   type CredentialRecordEntry,
   type CredentialRecordInfo,
   type CredentialStore,
+  type CredentialMutationReader,
+  type CredentialCommitCheck,
   type OpenedCredential
 } from './store.js';
 
@@ -32,23 +34,38 @@ export class PgCredentialStore implements CredentialStore {
     private readonly box: SecretsBox
   ) {}
 
-  async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
-    return this.readRecordUsing(this.pool, tenantId, key);
+  async readRecord(
+    tenantId: string,
+    key: CredentialKey,
+    reader?: CredentialMutationReader
+  ): Promise<unknown | undefined> {
+    return this.readRecordUsing(reader ?? this.pool, tenantId, key);
+  }
+
+  async prepareRecord(tenantId: string, key: CredentialKey, payload: unknown) {
+    return {
+      tenantId,
+      key,
+      sealedPayload: this.box.encrypt(
+        JSON.stringify(assertGrantPayload(payload)),
+        aad(tenantId, key)
+      )
+    };
   }
 
   /** Reuse the caller's transaction without acquiring a second pool connection. */
   async readRecordUsing(
-    db: Pick<PoolClient, 'query'>,
+    db: Pick<PoolClient, 'query'> | CredentialMutationReader,
     tenantId: string,
     key: CredentialKey
   ): Promise<unknown | undefined> {
-    const result = await db.query<RecordRow>(
+    const result = await db.query(
       `SELECT tenant_id, scope, record_id, sealed_payload
          FROM credential_records
         WHERE tenant_id = $1 AND scope = $2 AND record_id = $3`,
       [tenantId, credentialKeyScope(key), credentialKeyId(key)]
     );
-    const row = result.rows[0];
+    const row = result.rows[0] as RecordRow | undefined;
     if (!row) return undefined;
     return this.open(row);
   }
@@ -73,7 +90,7 @@ export class PgCredentialStore implements CredentialStore {
   async modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined,
+    mutate: Parameters<CredentialStore['modifyRecord']>[2],
     soleOwner = false
   ): Promise<unknown | undefined> {
     return this.exclusive(
@@ -92,8 +109,47 @@ export class PgCredentialStore implements CredentialStore {
             );
         }
         const current = await this.readLocked(client, tenantId, key);
-        const next = await mutate(current);
-        if (next === undefined) return current;
+        let active = true;
+        let next: unknown;
+        const finalChecks: CredentialCommitCheck[] = [];
+        const verifyCommit = async () => {
+          for (const check of finalChecks) {
+            const result = await client.query(check.sql, [...check.params]);
+            if (result.rows.length !== check.expectRows)
+              throw new Error('credential_commit_guard_failed');
+          }
+        };
+        try {
+          next = await mutate(current, {
+            beforeCommit: (checks) => {
+              if (!active) throw new Error('credential_mutation_reader_closed');
+              for (const check of checks) {
+                if (
+                  !Number.isSafeInteger(check.expectRows) ||
+                  check.expectRows < 0 ||
+                  !check.sql.trim()
+                )
+                  throw new Error('credential_commit_guard_invalid');
+                finalChecks.push({
+                  sql: check.sql,
+                  params: [...check.params],
+                  expectRows: check.expectRows
+                });
+              }
+            },
+            query: async (sql, params) => {
+              if (!active) throw new Error('credential_mutation_reader_closed');
+              return client.query(sql, [...params]);
+            }
+          });
+        } finally {
+          active = false;
+        }
+        if (next === undefined) {
+          // Domain writes can still have occurred through the original reader.
+          await verifyCommit();
+          return current;
+        }
         const payload = assertGrantPayload(next);
         const sealed = this.box.encrypt(JSON.stringify(payload), aad(tenantId, key));
         await client.query(
@@ -104,6 +160,7 @@ export class PgCredentialStore implements CredentialStore {
            updated_at = now()`,
           [tenantId, credentialKeyScope(key), credentialKeyId(key), sealed]
         );
+        await verifyCommit();
         return payload;
       },
       soleOwner
@@ -135,6 +192,29 @@ export class PgCredentialStore implements CredentialStore {
     }
     const row = result.rows[0]!;
     return { tenantId: row.tenant_id, payload: this.open(row) };
+  }
+
+  async deleteRecordIf(
+    tenantId: string,
+    key: CredentialKey,
+    guard: () => Promise<boolean> | boolean
+  ): Promise<boolean> {
+    const params = [tenantId, credentialKeyScope(key), credentialKeyId(key)];
+    const row = (
+      await this.pool.query<{ sealed_payload: string }>(
+        'SELECT sealed_payload FROM credential_records WHERE tenant_id=$1 AND scope=$2 AND record_id=$3',
+        params
+      )
+    ).rows[0];
+    // A guard can query another domain on this pool. Never retain a client while
+    // it runs: concurrent cleanups would otherwise exhaust the pool waiting on it.
+    if (!(await guard())) return false;
+    if (!row) return true;
+    const deleted = await this.pool.query(
+      'DELETE FROM credential_records WHERE tenant_id=$1 AND scope=$2 AND record_id=$3 AND sealed_payload=$4 RETURNING record_id',
+      [...params, row.sealed_payload]
+    );
+    return deleted.rowCount === 1;
   }
 
   private open(row: RecordRow): unknown {

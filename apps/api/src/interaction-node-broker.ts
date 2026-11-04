@@ -66,7 +66,7 @@ export interface InteractionNodeBrokerOptions {
   readonly now?: () => number;
   readonly attachments?: OwnedAttachmentPort;
   readonly authorizeResourceUse?: (input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }) => Promise<{ allowed: true } | { refused: { code: string } }>;
 }
@@ -224,7 +224,7 @@ export function registerInteractionNodeBrokerRoute(
         if (!invocationLive())
           return reply.code(403).send({ error: 'attachment invocation expired' });
         const guard = await options.authorizeResourceUse({
-          accountId: args.tee.accountId,
+          subjectId: args.tee.subjectId,
           resourceId: args.binding.resourceId
         });
         if ('refused' in guard) return reply.code(403).send({ error: 'resource use revoked' });
@@ -235,16 +235,16 @@ export function registerInteractionNodeBrokerRoute(
           if (
             args.op !== 'upload' ||
             body['attachmentId'] !== args.input.attachmentId ||
-            body['asAccountId'] !== args.tee.accountId
+            body['asSubjectId'] !== args.tee.subjectId
           )
             return reply.code(403).send({ error: 'attachment outside invocation scope' });
           const opened = await options.attachments.open({
             attachmentId: args.input.attachmentId,
-            asAccountId: args.tee.accountId
+            asSubjectId: args.tee.subjectId
           });
           if ('refused' in opened) return reply.send(opened);
           const publishGuard = await options.authorizeResourceUse({
-            accountId: args.tee.accountId,
+            subjectId: args.tee.subjectId,
             resourceId: args.binding.resourceId
           });
           if ('refused' in publishGuard || !invocationLive())
@@ -256,7 +256,7 @@ export function registerInteractionNodeBrokerRoute(
         if (
           body['op'] !== 'write' ||
           !['files', 'observe'].includes(args.op) ||
-          body['ownerAccountId'] !== args.tee.accountId ||
+          body['ownerSubjectId'] !== args.tee.subjectId ||
           body['runId'] !== args.tee.runId
         )
           return reply.code(403).send({ error: 'attachment outside invocation scope' });
@@ -276,7 +276,7 @@ export function registerInteractionNodeBrokerRoute(
         )
           return reply.code(400).send({ error: 'attachment integrity or size mismatch' });
         const written = await options.attachments.write({
-          ownerAccountId: args.tee.accountId,
+          ownerSubjectId: args.tee.subjectId,
           runId: args.tee.runId,
           mimeType: body['mimeType'],
           byteSize: bytes.length,
@@ -284,7 +284,7 @@ export function registerInteractionNodeBrokerRoute(
           bytes
         });
         const publishGuard = await options.authorizeResourceUse({
-          accountId: args.tee.accountId,
+          subjectId: args.tee.subjectId,
           resourceId: args.binding.resourceId
         });
         if ('refused' in publishGuard || !invocationLive())

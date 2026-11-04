@@ -41,7 +41,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
     const provisioned = await resources.provision({
       scope: testScope(),
       // The session principal is ACCOUNT (A11): the resource must be theirs.
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -76,7 +76,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
           leases,
           gateway: new ViewGateway(),
           control,
-          accountId,
+          subjectId: accountId,
           context: {
             viewFacts: async () => ({
               viewTransports: [],

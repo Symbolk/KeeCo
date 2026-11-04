@@ -252,11 +252,32 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const end = Date.now() + 45000;
       while (Date.now() < end) {
         if (await check()) return;
+        const paused = (
+          await world.pool.query("SELECT attention FROM session_goals WHERE status='paused'")
+        ).rows;
+        if (paused.length)
+          throw new Error(
+            output.slice(0, 3000) +
+              '\ngoal paused: ' +
+              JSON.stringify({
+                paused,
+                submissions: (
+                  await world.pool.query('SELECT status,reason FROM session_submissions')
+                ).rows,
+                events: (
+                  await world.pool.query(
+                    "SELECT type,payload FROM session_events WHERE type LIKE 'goal.%' OR type LIKE '%rejected%'"
+                  )
+                ).rows
+              })
+          );
         if (child?.exitCode !== null && child?.exitCode !== undefined)
           throw new Error(`worker exited: ${output.slice(-2500)}`);
         await new Promise((done) => setTimeout(done, 100));
       }
-      throw new Error(`worker did not converge: ${output.slice(-2500)}`);
+      throw new Error(
+        `worker did not converge: ${output.slice(0, 6000)}\nGOALS ${JSON.stringify((await world.pool.query('SELECT status,attention FROM session_goals')).rows)}\nRUNS ${JSON.stringify((await world.pool.query('SELECT status,failure FROM agent_runs')).rows)}`
+      );
     };
     const successes = async () =>
       Number(

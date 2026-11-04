@@ -28,10 +28,10 @@ function setup() {
     path.includes('personal-companion')
       ? { companion: { sessionId: 'companion' }, handoffs: [{ id: 'active' }] }
       : path.includes('running-agents')
-      ? { agents: [] }
-      : path.includes('meeting-agenda')
-        ? { sources: [], events: [] }
-        : { todos: [] }
+        ? { agents: [] }
+        : path.includes('meeting-agenda')
+          ? { sources: [], events: [] }
+          : { todos: [] }
   );
   api.pending.mockResolvedValue({ todos: [], failed: 0, truncated: false });
   const wrapper = ({ children }: PropsWithChildren) => (
@@ -101,7 +101,7 @@ it('establishes a baseline, signals new todos once, and clears identity-scoped s
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(result.current.newTodo).toBe(false);
   act(() =>
-    client.setQueryData(['companion-signals', 'account-a', 'pending'], {
+    client.setQueryData(['companion-signals', 'account-a', 'pending', ['active', 'companion']], {
       todos: [{ sessionId: 'companion', itemId: 'new' }]
     })
   );
@@ -118,7 +118,15 @@ it('does not keep stale running or agenda signals after reads fail', async () =>
   await waitFor(() => expect(client.isFetching()).toBe(0));
   act(() =>
     client.setQueryData(['companion-signals', 'account', 'running'], {
-      agents: [{ scope: 'keeco', sessions: [{ sessionId: 'active', taskCount: 1 }, { sessionId: 'unrelated', taskCount: 2 }] }]
+      agents: [
+        {
+          scope: 'keeco',
+          sessions: [
+            { sessionId: 'active', taskCount: 1 },
+            { sessionId: 'unrelated', taskCount: 2 }
+          ]
+        }
+      ]
     })
   );
   await waitFor(() => expect(result.current.runningIds).toEqual(['active']));
@@ -136,7 +144,7 @@ it('keeps unread todo counts after the pulse ends, clears completed items and ac
   const { result } = renderHook(() => useCompanionSignals('account', true), { wrapper });
   await waitFor(() => expect(client.isFetching()).toBe(0));
   act(() =>
-    client.setQueryData(['companion-signals', 'account', 'pending'], {
+    client.setQueryData(['companion-signals', 'account', 'pending', ['active', 'companion']], {
       todos: [
         { sessionId: 'companion', itemId: 'one' },
         { sessionId: 'companion', itemId: 'two' }
@@ -149,14 +157,31 @@ it('keeps unread todo counts after the pulse ends, clears completed items and ac
   await waitFor(() => expect(result.current.todoPulse).toBe(false), { timeout: 2_000 });
   expect(result.current.newTodo).toBe(true);
   act(() =>
-    client.setQueryData(['companion-signals', 'account', 'pending'], {
-      todos: [
-        { sessionId: 'companion', itemId: 'two' }
-      ]
+    client.setQueryData(['companion-signals', 'account', 'pending', ['active', 'companion']], {
+      todos: [{ sessionId: 'companion', itemId: 'two' }]
     })
   );
   await waitFor(() => expect(result.current.newTodoCount).toBe(1));
   act(() => result.current.acknowledgeTodos());
   expect(result.current.newTodo).toBe(false);
   expect(result.current.todoCount).toBe(1);
+});
+
+it('scopes attention reads to owned sessions and follows older pending pages', async () => {
+  const { wrapper } = setup();
+  api.pending.mockImplementation(async (cursor) => ({
+    todos: cursor ? [{ sessionId: 'companion', itemId: 'older' }] : [],
+    failed: 0,
+    nextCursor: cursor ? null : 'older-page'
+  }));
+  const { result } = renderHook(() => useCompanionSignals('account-a', true), { wrapper });
+  await waitFor(() => expect(result.current.todoCount).toBe(1));
+  expect(api.pending).toHaveBeenCalledWith(undefined, expect.any(AbortSignal), [
+    'companion',
+    'active'
+  ]);
+  expect(api.pending).toHaveBeenCalledWith('older-page', expect.any(AbortSignal), [
+    'companion',
+    'active'
+  ]);
 });

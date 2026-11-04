@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -75,7 +76,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           sandboxProvider: null
         }
       });
-      const documents = new PgDocumentStore(pool);
+      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
       const digests: string[] = [];
       for (const version of [1, 2]) {
         const content = Buffer.from(`Document version ${version} 😀`);
@@ -149,7 +150,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           ({
             officeRunEvidence: officeRunEvidenceAuthorizer(
               pool,
-              new PgDocumentStore(pool),
+              new PgDocumentStore(pool, testDocumentContent(pool)),
               new PgRunStore(pool)
             )
           }) as NativeSessionCapabilities
@@ -233,15 +234,17 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             referenceRequestFacts(request),
             assembled.historyAdoption!
           );
-          await pool.query(`UPDATE document_revisions SET content_digest=$1 WHERE version=1`, [
-            'b'.repeat(64)
-          ]);
+          await pool.query(
+            `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE version=1`,
+            ['b'.repeat(64)]
+          );
           await expect(
             composer.validateHistory(referenceRequestFacts(request), assembled.historyAdoption!)
           ).rejects.toThrow('source_denied');
-          await pool.query(`UPDATE document_revisions SET content_digest=$1 WHERE version=1`, [
-            digests[0]
-          ]);
+          await pool.query(
+            `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE version=1`,
+            [digests[0]]
+          );
         } finally {
           composer.release();
         }
@@ -355,16 +358,18 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           composer.release();
         }
       }
-      await pool.query(`UPDATE document_revisions SET content_digest=$1 WHERE version=1`, [
-        'b'.repeat(64)
-      ]);
+      await pool.query(
+        `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE version=1`,
+        ['b'.repeat(64)]
+      );
       for (const kind of ['legacy', 'harness'])
         await expect(
           target.invokeTool('agent.result', { callId: 'alias' }, (await store.getRun(kind))!)
         ).rejects.toThrow('source_denied');
-      await pool.query(`UPDATE document_revisions SET content_digest=$1 WHERE version=1`, [
-        digests[0]
-      ]);
+      await pool.query(
+        `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE version=1`,
+        [digests[0]]
+      );
       await pool.query(`UPDATE sessions SET stop_epoch=1 WHERE id IN ('legacy','harness')`);
       for (const kind of ['legacy', 'harness'])
         await expect(

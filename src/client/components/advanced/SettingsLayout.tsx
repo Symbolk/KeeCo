@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Select } from '../basic';
 import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
 import { UnifiedSearchInput } from '../basic/UnifiedSearchInput';
+import { PageHeader } from './PageSkeletons';
 import './SettingsLayout.css';
 
 export interface SettingsNavigationItem {
@@ -116,10 +117,11 @@ export function SettingsLayout({
         </aside>
         <section className="settings-layout-panel" aria-label={active?.label ?? title}>
           <div className="settings-layout-panel-inner">
-            <header className="settings-layout-heading">
-              {!(compact && mobileDirectory) && <h1>{active?.label ?? title}</h1>}
-              <div className="settings-layout-toolbar" ref={toolbarRef} />
-            </header>
+            <PageHeader
+              className="settings-layout-heading"
+              title={!(compact && mobileDirectory) && (active?.label ?? title)}
+              actions={<div className="settings-layout-toolbar" ref={toolbarRef} />}
+            />
             <div className="settings-layout-content">{children}</div>
           </div>
         </section>

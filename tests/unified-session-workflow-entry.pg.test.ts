@@ -105,7 +105,11 @@ async function harness(): Promise<Harness> {
     pool,
     store,
     admission,
-    projection: new SessionWorkflowProjection({ store, admission, workflows: new PgAgentPlatformStore(pool) })
+    projection: new SessionWorkflowProjection({
+      store,
+      admission,
+      workflows: new PgAgentPlatformStore(pool)
+    })
   };
 }
 
@@ -268,7 +272,7 @@ describePg('US11 workflow session projection (execution = graph root Run)', () =
     const namedId = newEntityId();
     await h.pool.query(
       `INSERT INTO workflows (id, tenant_id, name, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $4)`,
+       VALUES ($1, $2, to_jsonb($3::text), $4, $4)`,
       [namedId, TENANT, 'Quarterly close', CREATOR]
     );
     const named = submission({ runId: newEntityId(), workflowId: namedId });
@@ -290,7 +294,7 @@ describePg('US11 workflow session projection (execution = graph root Run)', () =
     const longId = newEntityId();
     await h.pool.query(
       `INSERT INTO workflows (id, tenant_id, name, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $4)`,
+       VALUES ($1, $2, to_jsonb($3::text), $4, $4)`,
       [longId, TENANT, 'x'.repeat(80), CREATOR]
     );
     const long = submission({ runId: newEntityId(), workflowId: longId });

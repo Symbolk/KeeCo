@@ -146,8 +146,7 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
       const scopes = (
         await app.inject({ url: '/api/v1/memory/scopes', headers: owner.headers })
       ).json().scopes;
-      if (kind === 'organization')
-        expect(scopes.some((scope: { kind: string }) => scope.kind === 'personal')).toBe(false);
+      expect(scopes).toContainEqual(expect.objectContaining({ kind: 'personal' }));
       expect(scopes).toContainEqual(
         expect.objectContaining({ kind: 'project', id: a.id, writable: true })
       );

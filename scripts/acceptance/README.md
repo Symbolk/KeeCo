@@ -1,5 +1,85 @@
 # 验收数据隔离
 
+## 飞书应用安装与平台认证入口（2026-11-02）
+
+Node 24、当前工作区后端构建与 Vite 5173 可用时，运行 `node --import tsx scripts/acceptance/feishu-installation.ts <证据目录>`。使用独立 SQLite、附件、cookie 和临时加密密钥，启动实际 personal-local 宿主。覆盖缺少应用配置时原位错误/重试且无开发者表单、配置后经原认证服务打开飞书 OAuth 地址、取消保留安装草稿、原 OAuth 回调返回身份后自动绑定（不在 KeeCo 展示账号下拉或选择已有授权）、桌面/390/320px 安装、修改日程最小范围增量授权及取消、应用身份配置与平台权限查询/搜索、刷新恢复、卸载删除独立数据密钥且保留外部授权。浏览器外部请求被拦截，提供方 token/user_info、平台权限及应用配置为明确协议输入；原回调校验、引用签发、安装准备、存储及管理链路使用真实隔离实现。不代表真实飞书认证或业务 API 验收；不调用模型。报告必须 `passed/cleaned/isolated=true`、`pageErrors=[]`、`realProvider=false`。生命周期、重启恢复、多安装隔离、失败重试与撤权通过 `tests/app-store-feishu-reference.local.test.ts` 验证。
+
+## 服务连接历史记录迁移（2026-10-31）
+
+Node 24、当前工作区后端构建和 Vite 5173 可用时运行 `node --import tsx scripts/acceptance/connection-migration-ui.ts <证据目录>`。使用独立 SQLite、附件、cookie 和临时密钥，启动实际 personal-local 宿主，种入受信历史 HTTP 凭据夹具。通过真实浏览器执行显式迁移和共享 secret-input 重新授权，核对原连接 ID、旧密文归档、revision、操作与 scope、非秘密地址标签、失败重试、取消焦点、重载，以及 1440/390/320px 截图。故障场景仅中断一次迁移网络请求，不伪造成功响应。报告须 `passed/cleaned=true`、`errors=[]`；零模型和第三方调用，不代表令牌已被外部服务接受或其他提供方已迁移。
+
+在上述迁移命令末尾加`--repositories`，同时验证仓库操作开关。入口另种入一条受信、隔离的GitHub连接夹具，不向GitHub发请求；原生和兼容目录中同ID操作仅显示一个开关。覆盖键盘开关、一次真实网络中断后保留原权限、重试持久化、刷新恢复，以及1440/390/320px截图。该检查证明管理UI与本机存储路径，不证明GitHub认证或仓库远程调用。
+
+## 会话连接所需交互（2026-10-31）
+
+Node 24、当前工作区后端构建和 Vite 5173 可用时，运行 `node --import tsx scripts/acceptance/session-connection-required.ts <证据目录>`。入口使用独立 SQLite、附件、cookie 和临时 AES-GCM 密钥，启动实际 personal-local 宿主、共享会话 UI、原生 ToolRuntime 与认证连接请求 API；不调用模型或第三方，不替换模型响应。绑定用的模型目录仅为未调用元数据，原运行与真实 Session 的关联由受信协议夹具建立，因此不代表首条输入准入或真实模型验收。
+
+检查 1440/390/320px 连接卡片、无需应用的 HTTP 连接直接进入服务地址与秘密令牌表单、Escape 关闭恢复原入口焦点且保留请求、刷新保持原请求、等待时无工具 correlation、键盘取消后持久 dismissed 并移除卡片。取消保留 `notDispatched: true` 的失败回执，不能误以为出现 correlation 就已执行工具。报告须 `passed/cleaned=true`、`errors=[]`；新增连接后继续执行、OS 宿主重启、真实提供方与模型仍需单独验收。
+
+同一入口追加 `--home` 验证首页“等你处理”通过同一连接请求权威发现待办，复用共享连接卡片；检查来源跳转回原会话、返回后保留原请求、答复网络失败原位重试，以及实际取消后原请求 dismissed/工具 notDispatched 回执。仍为隔离宿主与工具协议夹具，不含模型/提供方调用。
+
+追加 `--authorization-scopes` 在隔离宿主声明认证辅助范围，检查卡片及弹窗显示、实际授权请求包含辅助范围而持久工具范围不变；弹窗打开后撤回声明，验证旧尝试真实取消、新请求与显示一致。该声明仅是隔离协议夹具，不代表 HTTP 服务具有刷新能力。
+
+## 手机 Office 真实交付场景（2026-10-31）
+
+先完成工作区编译与 `npm run build:trusted -w @keeco/mobile`，保持已授权桌面宿主和 Vite 5173 可用，再运行 `node --import tsx scripts/acceptance/mobile-model-setup-real.mjs <证据目录> <已授权模型ID> --office --office-background`。运行中避免编译／格式化触发日常宿主热重启。入口使用独立 SQLite、附件、临时 AES-GCM 密钥和浏览器，通过既有模型网关、授权与计量生成真实 KeeCo 手机 Office 验收方案、验收矩阵和交付评审三份文件；不会替换模型响应。
+
+检查正文、真实 SUM 公式、六页 PPT、实际附件导出、共享手机阅读器窄屏与重载，以及原文档 ID／版本重开。后台场景在真实模型请求未完成时 suspend，实际等待 90 秒后 resume，不跳时钟；核对后台版本无迟到提交。必须核对报告 `passed/cleaned`、调用计量和失败记录，单独的连接检查不算 Office 验收。此入口是裸受信运行时与浏览器验收，不是物理手机功耗测试。
+
+iOS 系统面板验收使用独立模拟器与 NativeTests 应用 ID：将真实生成的三个文件临时复制到 `apps/mobile/ios/App/Generated/public/office-acceptance.{docx,xlsx,pptx}`，仅运行 `AppTests/KeePrivateFileStoreTests/testActualOfficeExportsAndShareSheets`，随后清理三个临时资源与自建模拟器。未供应真实文件时该项会明确跳过，不能算通过。检查实际分享／导出面板和未操作时的 pending 状态；不发送第三方，也不把面板打开等同已送达。实施及逐轮失败见 [手机 Office 记录](../../docs/reviews/2026-10-31-mobile-office.md)。
+
+## 输入附件预览场景（2026-10-31）
+
+使用当前可信 bundle 和 Vite 5173，运行 `node --import tsx scripts/acceptance/mobile-model-setup-real.mjs <独立证据目录> --input-preview --image=<实际图片路径> --word=<实际Word路径>`。通过实际共享输入框上传真实文件，独立 SQLite／附件目录，核验 390/320/1280px 的预览、关闭、继续草稿和显式移除，不跳工作区、不显示下载／转发／相册／编辑。需 passed/cleaned=true；此场景不调用模型，报告 realModel=false，不替代 Office 生成或原生手机验收。运行中不要修改前端源码触发热更新。
+
+## Office 技能真实模型评测（2026-10-30）
+
+Node 24、当前工作区构建可用时运行 `node --import tsx scripts/acceptance/office-skill-real-model.ts <证据目录> <任务>`。任务为 `quarterly-pptx`、`proposal-docx`、`finance-xlsx`、`weekly-template-pptx`、`notice-docx`、`finance-template-xlsx` 或 `theme-guide-path`。使用独立 SQLite、附件和 cookie，经现有模型网关、授权和计量调用真实模型，并绑定对应 Office 技能。不打开浏览器。模板任务使用现有内置模板，并比较主题、母版、版式及样式部件摘要；Excel 核验真实公式及重算结果，不接受写死结果。`theme-guide-path` 检查带图片的选择、生成、预览重排和存为模板。入口使用本机所有者启动，不创建本地账号；连接缺失会报告失败，不替换模型。报告须 `passed/cleaned/isolated/realModel=true`，`structureFailures` 为空。确定性检查只证明文件结构。不写日常数据，不把这次结果说成第 2–6 块已完成。
+
+## Office 排版容量与内容保真（2026-10-30）
+
+Node 24 构建后端后运行 `node --import tsx scripts/acceptance/office-layout-geometry.ts [证据目录]`。使用真实 PPTX 内核与浏览器 SVG 渲染检查原始 8 条目录同页、章节正文、指标多段值和结束页两段文字，核对输出内容及实际文字边界并保存截图；不访问日常库、不调用或模拟模型。
+
+真实模型入口为 `ACCEPTANCE_MODEL_ID=sophnet/GLM-5.2 node --import tsx scripts/acceptance/session-control-real-model.ts <证据目录> --ppt-layouts`。沿用已有隔离 SQLite、附件、cookie、宿主与授权计量网关，创建一份十页文稿，完成问答、大纲模式纠正、逐页生成、检查与导出；额外核对 8 条目录保存在同页、章节正文和指标单位不丢失。报告须 `passed/cleaned/isolated/realModel=true`、`layoutContentPreserved=true`、`pageErrors=[]`。成功报告不抹去中途工具失败；原供应商超时是否消除须另有证据。审查范围与保留限制见 `docs/reviews/2026-10-30-ppt-page-failures-provider-timeout.md`。
+
+容量回归使用同一入口的 `--ppt-capacity`，要求 31 页、指定超过 64 字符的完整封面标题，报告还须 `capacityContentPreserved=true`。该入口同样使用真实网关并验证导出文件；仅单元测试通过不能代替本项。
+
+## 全格式文档任务范围授权（2026-10-31）
+
+运行 `ACCEPTANCE_MODEL_ID=sophnet/GLM-5.2 node --import tsx scripts/acceptance/session-control-real-model.ts <证据目录> --all-document-task-scopes`。当前工作区后端、Vite 和桌面密钥通道须可用，并有已授权的真实模型连接。独立 SQLite/附件/cookie/随机临时宿主密钥，经原有模型网关、授权和计量执行；只读访问现有模型连接，失败不能降级成模拟模型或复制凭据。
+
+模型创建 Word、Excel、PPT、Markdown、文本、代码六份文档，导入隔离 PDF；Word 创建后真实提问并续行。每份文档至少两次成功写入，创建其余文件后回到第一份继续修改，再次打开同一 PDF 保留原 documentId 和已写批注，逐份 inspect/export。总授权必须恰好7次，不允许逐写入追加授权；核验七份文件文本标记、Excel 真实公式及重读计算值75/67.5、PDF 原页数/正文内容流保持且批注改变、下载200和匿名401。保存原始及续行账本、七份产物、1440/390/320截图、页面错误、真实模型请求和计量回执。`passed=true` 才算完整通过；报告中的 `realModel=true` 是入口模式标记，凭据预检失败且没有模型请求不算真实调用通过。
+
+边界与迁移回归：构建后执行 `vitest run tests/office-task-permission.test.ts tests/office-task-permission.sqlite.test.ts tests/office-task-permission.pg.test.ts`，覆盖七种格式、旧范围兼容、已有文档显式授权、外部修改、导入附件变化、另一文档、多文档独立持久化、SQLite历史迁移与重开、并发幂等、撤销和可信续行。PG必须使用隔离临时schema且不得跳过。此逻辑测试不能替代上述真实验收。
+
+## 新 PPT 任务范围授权（2026-10-30）
+
+Node 24、当前工作区构建与 Vite 5173 可用时运行 `ACCEPTANCE_MODEL_ID=sophnet/GLM-5.2 node --import tsx scripts/acceptance/session-control-real-model.ts <证据目录> --ppt-task-scope`。模型必须已在现有网关中配置和授权；使用独立 SQLite、附件、cookie 与宿主，经现有网关及计量调用真实模型，不更改日常模型配置。直接提供合成材料，首次“允许本任务”后创建 1 份 PPT，回答阻塞问题并跨轮回读，保存大纲、纠正生成模式、逐页生成 10 页、检查、导出并确认完成。原生 Office 和受信操作信封可以混用，但必须共用同一范围。
+
+严格核对原始及续行两轮账本：整个流程仅 1 次授权、只创建 1 份文档、10 次成功逐页生成、实际 PPTX 恰好 10 页且保存完成状态；不使用 compose/transact 替代生成。检查附件下载 200、匿名 401、1440/390/320px 授权卡与键盘决定、实际模型调用及计量回执。报告须 `passed/cleaned/realModel/isolated=true`、`officeApprovalCount=1`、`approvals.length=1`、`pageErrors=[]`。保留中途失败事实；这条入口验证首次一次授权，不证明所有既有授权均可零次，也不覆盖已有/上传文档范围、在线 Web 或安装包。
+
+无模型逻辑回归：构建后运行 `vitest run tests/office-task-permission.test.ts tests/office-task-permission.pg.test.ts tests/personal-local-approval-projection.test.ts tests/session-approval-policy.test.ts tests/session-approval-policy.pg.test.ts tests/native-run-approval-policy.test.ts tests/tool-discovery-permissions.test.ts`。验证权限边界、撤销、过期、外部修改断链、受信续行、严格/强制策略、重启恢复、前后置权限复核、并发决定和 SQLite/隔离 PostgreSQL 事务；PG 跳过不能计为通过。前端覆盖 `CapabilityAuthorizationPage.test.tsx`、`InteractionDock.test.tsx`、`HomeAttentionCard.test.tsx`。
+
+## PPT 生成模式纠正与跨轮回读（2026-10-30）
+
+Node 24、当前工作区构建与 Vite 5173 可用时运行 `node --import tsx scripts/acceptance/session-control-real-model.ts <证据目录> --generation`。使用独立 SQLite、附件与 cookie，通过现有模型网关、授权和计量链路调用真实模型：阻塞提问并回答、跨轮读取原问题回执、读取临时项目材料、创建文稿、按真实模板页启动大纲、在生成前改为 newTheme/tech、逐页生成四页、检查、导出、确认完成。不得用 compose/transact 插页替代逐页生成；检查 PPTX 内持久化状态、恰好四页、附件下载与匿名拒绝。报告要求 `passed/cleaned/realModel/isolated=true`，每次模型调用都有计量回执；保存原始失败调用，不能以最终成功掩盖恢复过程中的错误。该入口不写日常数据，不证明其他模型、在线 Web 或安装包已验收。
+
+## 会话过程顺序（2026-10-30）
+
+Node 24、当前工作区构建与 Vite 5173 可用时运行 `node --import tsx scripts/acceptance/session-control-real-model.ts <证据目录> --process-order`。复用独立 SQLite、附件、cookie 与浏览器上下文，经现有授权模型网关和计量链路调用真实模型，先读取不存在的临时项目文件，再恢复读取、写入与重读清单。浏览器观测真实流式思考、说明、失败、成功和最终回复，核验已有步骤不重排/重建、结束不自动收起、失败原位可见、1440/390/320px、键盘折叠与刷新顺序。报告要求 `passed/cleaned/realModel/isolated=true`、每次调用都有计量回执，`processOrder.reordered/remounted/pageErrors` 均为空（`pageErrors` 在报告顶层）。观测文件和截图保存在证据目录；不伪造或重放模型响应。此入口不代表截图中 PPT 故障、特定 GLM 模型、在线 Web 或原生安装包已通过验收。
+
+## 多设备会话连续性第一批（2026-10-30）
+
+`node scripts/acceptance/personal-provider-apps.mjs .local/session-continuity/final-browser` 追加服务连接读取失败恢复、390px 键盘断开确认与重试、真实断开后刷新保持、设置布局及客户端账号信息隐藏检查；仍使用独立 SQLite、附件、Cookie 和端口，不调用模型。
+
+`node scripts/acceptance/connection-card.mjs .local/session-continuity/pairing-ui` 验证显式发起配对、双端核对数字、390/320px 与键盘路径。它是全拦截 API 的 UI 夹具，不访问业务库，不证明物理相机、真实跨设备网络或模型调用；协议层另运行 `tests/peer-remote-connectivity.test.ts` 的隔离配对用例。两份浏览器报告均要求 `passed=true`、`cleaned=true`、`pageErrors=[]`。范围、证据与未完成依赖见 [实施记录](../../docs/reviews/2026-10-30-session-continuity-implementation.md)。
+
+## 个人提供方应用所有者与连接（2026-10-30）
+
+Node 24 下先构建当前 API，并保持工作区 Vite 5173 可用，运行 `node scripts/acceptance/personal-provider-apps.mjs`。脚本启动独立 personal-local 宿主（临时 SQLite/附件/cookie/端口），使用明确命名的本地 secret-input 协议提供方验证登记失败恢复、键盘提交、真实保存、宿主重启后保持同一应用、显式选择、完成连接、原绑定重新授权，以及已有连接时继续添加。检查 1440/390/320px；成功响应来自真实 API，仅首次保存注入 503 验证错误恢复。
+
+证据默认在 `.local/identity-connector-personal-apps/browser/`，也可通过第一个参数指定目录。要求 `report.json` 中 `passed=true`、`cleaned=true`、`pageErrors=[]`，并检查截图。结束关闭自有宿主与浏览器、删除临时业务目录；不会写日常使用的数据库或配置。该验收不调用模型，不证明真实 GitHub/飞书 OAuth 或设备身份迁移完成。详见 [个人应用批次](../../docs/plans/2026-10-30-personal-provider-app-ownership.md)。
+
 ## Mac 商店开发包（2026-10-29）
 
 `node scripts/acceptance/desktop-package.mjs --app <实际签名的KeeCo.app> --evidence <独立证据目录> --version <版本号> --mas`
@@ -49,7 +129,9 @@ Node 24 下先执行 `node_modules/.bin/tsc -b packages/execution-plane apps/api
 
 ## 起始页布局与处理记录（2026-10-29）
 
-运行 `node scripts/acceptance/home-layout.mjs`，需要当前工作区 Vite 5173 和已编译的 API。脚本创建独立 SQLite、附件目录和 cookie，验证待办真实读写、日程返回、会话读取记录、侧栏搜索、两栏对齐、底部 900px 输入框、窄屏、明暗主题与失败恢复。界面投影夹具不执行或替代模型，不接触日常业务数据。报告和截图在 `.local/home-layout/`；核对 `passed`、`cleaned`、`pageErrors`，如存在 `shutdownForced` 则表示隔离宿主经超时监督结束。详细范围见 [验收记录](../../docs/reviews/2026-10-29-home-layout.md)。
+运行 `node scripts/acceptance/home-layout.mjs`，需要当前工作区 Vite 5173 和已编译的 API。脚本创建独立 SQLite、附件目录和 cookie，验证待办真实读写、完成后从全部待办恢复、日程返回、日历来源管理入口、待处理事项读取、侧栏搜索、共享阅读宽度输入框、窄屏、明暗主题与失败恢复。首页就地显示待办读取失败/部分失败和日历来源异常，保留恢复入口与已有内容；全部待办为直接入口，运行任务预览最多三条并保留全部入口。界面投影夹具不执行或替代模型，不接触日常业务数据。报告和截图在 `.local/home-layout/`；核对 `passed`、`cleaned`、`pageErrors`，如存在 `shutdownForced` 则表示隔离宿主经超时监督结束。详细范围见 [验收记录](../../docs/reviews/2026-10-29-home-layout.md)。
+
+运行 `node scripts/acceptance/home-attention.mjs` 对比待办读取性能：独立 SQLite、附件目录和 cookie 中保存 48 个会话、4,800 条普通历史记录和一条待回答问题，比较旧版全会话读取与筛选接口的实际请求数、字节数和耗时，并验证桌面/390px 首页只读筛选接口、不附加输入原文。报告和截图在 `.local/home-attention/`。此测试不调用模型、不替代模型，也不使用日常业务数据。
 
 ## 手机记忆与设置反馈（2026-10-28）
 
@@ -116,7 +198,6 @@ Node 24 构建 `node_modules/.bin/tsc -b apps/api apps/desktop` 后，执行 `no
 追加 `--settings-only` 仅执行会议设置保存、重载、新会议默认、旧会议覆盖、窄屏与模拟权限等待取消，不采集音频。该入口的完整模式也覆盖切换新会话后继续原录音、考拉会话返回原会议、转写连接中断后保留采集并重连、页面刷新后恢复旧录音并继续，以及窄屏和键盘入口。`companion-window.mjs` 补充真实桌面浮窗跨窗口状态与返回路径验证；其会议状态由明确的协议夹具提供，实际音频采集仍由 `meeting-duplex.mjs` 验证。见 [后台会议与恢复验收](../../docs/reviews/2026-10-27-meeting-background-recovery.md)。
 
 完整受信桌面宿主增加 `--native-host`；此模式由实际桌面宿主启动独立后端和考拉原生浮窗，浮窗接收当前录音容器的真实观察，不注入会议状态夹具。`--virtual-audio` 仅在验收 profile 内将输入替换为 WebAudio 440Hz 测试音，并将 AudioContext 输出设为 `sinkId: {type: 'none'}`；仍使用真实 AudioWorklet、MediaRecorder、Opus、IndexedDB、附件 API 和普通 Session 整理任务。此模式不申请物理音频权限，录音文件用 OfflineAudioContext 解码校验时长及非静音能量，不播放扬声器。ASR 和模型依然为明确的协议替身。可增加 `--soak-minutes=22` 进行真实墙钟时间的隐藏主窗口持续录制，每分钟核验同一采集和已保存片段；结束时经考拉返回、刷新续录、保存和最终整理后清理。命令执行本身不等于通过，须核对报告和实际等待时长。
-
 
 ## 日程打开会议与会议记录（2026-10-26）
 
@@ -663,7 +744,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 ## 本地委托、同步与执行桥接（2026-10-18）
 
-本地文件、项目资料与浏览器：构建当前工作区后运行 `node scripts/acceptance/local-plugin-execution.mjs`。使用隔离临时 SQLite、附件/浏览器目录和 cookie，模型仅使用本机协议替身。验证真实 Office 文档、项目文件和资料、Chromium 表单操作、授权撤销、重启、页面授权与任务续行；不连接云端业务数据。报告和截图在 `.local/local-plugin-acceptance/`，退出清理临时数据。范围与限制见 [文件、资料和浏览器验收记录](../../docs/reviews/2026-10-18-local-file-material-browser-execution.md)。
+历史本地文件、项目资料与浏览器入口 `local-plugin-execution.mjs` 使用脚本化模型响应，已按 2026-10-28 真实模型约束停用；导入守卫在创建临时目录、宿主或模型协议服务前拒绝执行。保留代码及 `.local/local-plugin-acceptance/` 作为历史记录，不得移除守卫继续验收，也不得将旧报告当作当前真实模型证据。旧范围见 [文件、资料和浏览器验收记录](../../docs/reviews/2026-10-18-local-file-material-browser-execution.md)。后续替代入口须接入现有真实模型授权及计量链路，并保留数据隔离与清理。
 
 本地项目和插件工具闭环：构建当前工作区后运行 `node scripts/acceptance/local-tool-execution.mjs`。使用临时 SQLite、独立附件目录、cookie 和宿主密钥，经真实 HTTP、Harness、Cordis 内置工具及浏览器授权开关，验证项目查询/创建/修改/归档/恢复、项目内会话、当前项目与会话位置、授权撤销和重启。模型仅使用本机确定性协议替身，不连接云端业务资源；实际工具执行并核对持久化副作用，不以模型回复代替结果。结束清理临时数据，报告 `.local/local-tools-acceptance/report.json` 的 `cleaned` 必须为 `true`。范围及边界见 [项目与工具验收记录](../../docs/reviews/2026-10-18-local-project-plugin-execution.md)。
 
@@ -1080,7 +1161,6 @@ Node 24 下保持当前工作区 Vite 5173 运行，API 产物需与源码一致
 
 `node scripts/acceptance/peer-connectivity-network.mjs --help` 提供真实两机公网直连验收。必须显式指定获准 SSH 测试主机、两端实际接口及获准 STUN 服务。脚本临时打包工作区 WebRTC/TLS 适配器到远端 `/tmp`，不读取业务凭据、操作业务数据库或更改防火墙，结束删除临时文件。输出 `passed`、`cleaned`、实际路径及错误；该证据仅覆盖真实公网传输，完整服务鉴权另外执行 `tests/peer-connectivity-cloud.pg.test.ts`。
 
-
 ## Harness 排队与跨设备整改验收（2026-10-29）
 
 Node 24 下先构建服务端。`HARNESS_REAL_CASES=budget-limit,deadline-limit,settlement-retry,release-retry HARNESS_REAL_EVIDENCE=.local/harness-queue-real-limits npx tsx scripts/acceptance/harness-real-model.ts` 使用 `.local/test-database.yaml` 中的独立测试库与临时 schema，经现有已授权模型网关检查运行收敛；完整故障矩阵可省略 `HARNESS_REAL_CASES`。只注入数据库确认／释放故障，不替换模型输出。报告必须按单项和整批结果分别判断，退出须 `cleaned=true`。
@@ -1091,7 +1171,6 @@ Node 24 下先构建服务端。`HARNESS_REAL_CASES=budget-limit,deadline-limit,
 
 当前结果与未完成的原生／物理双设备验收见 [整改记录](../../docs/reviews/2026-10-29-harness-queue-cross-device-review.md)。
 
-
 本轮远端控制补充：`KEECO_REAL_PEER_EXECUTION=1 KEECO_REAL_PEER_CONTROLS=1 npx vitest run tests/peer-execution-real.test.ts` 使用两个隔离宿主、真实双向 TLS 和真实模型，覆盖远端继续、撤回自有输入、停止不暂停整会话、暂停后发送自动继续。报告为 `.local/eight-device-acceptance/peer-controls-real.json`，必须 `passed=true`、`cleaned=true`；未进入业务阶段的磁盘／网关失败不能计为通过。省略 `KEECO_REAL_PEER_CONTROLS` 为远端项目读写与审批验收，报告单独保存，不代表物理手机。
 
 `KEECO_REAL_HARNESS_CAPACITY=1 npx vitest run tests/harness-capacity-real.test.ts` 以四个真实运行占满默认槽位，再提交第五个会话和原会话队列；取消当前运行后，两个等待输入应正常推进。会话标题也调用真实模型，但不计入四个执行槽；报告 `.local/harness-queue-review/capacity-real.json` 单独保留全部调用记录。
@@ -1100,18 +1179,15 @@ Node 24 下先构建服务端。`HARNESS_REAL_CASES=budget-limit,deadline-limit,
 
 会议故障入口：`node --import tsx scripts/acceptance/meeting-real-desktop.mjs .local/harness-queue-meeting-failure --capture-failure`。仅修改真实 ASR 请求的采集绑定，让真实后端拒绝 409；验证未保存转写不阻止真实聊天，再实际终止隔离 Electron 渲染进程并等待心跳过期。录音状态与整理状态分别记录；interrupted 不代表整理成功。`--workspace-return` 可单独验证结束会议后收起工作区、再返回播放器的路径。不要在长会话验收之外并行操纵同一页面；窄屏检查切回对话会改变工作区可见性。
 
-
 ## 技能已安装与浏览（2026-10-29）
 
 保持当前工作区 Vite 5173 和已构建 API，使用 Node 24 执行 `node --import tsx scripts/acceptance/skill-catalog-views.mjs .local/skill-catalog-views-browser`。入口创建独立 SQLite、附件、cookie 和浏览器，验证真实本机技能默认展示、两个视图、键盘切换、搜索在详情返回／刷新后恢复、390/320px，以及来源读取 503 时本机目录继续可见并可重试恢复。没有模型调用或替身，不安装远端技能。退出由独立监督进程清理临时数据；报告须同时 `passed=true/cleaned=true`。若隔离库没有来源安装或插件包，不把本机目录结果当作混合来源安装闭环验收。
 
 11 分钟连续录音机制最新证据为 `.local/meeting-eleven-real-v1/report.json`：通过并清理，最终持久时长 660354ms，真实 ASR、17 次成功模型调用及 17 份计量回执；断流恢复、缺口持久化、最终纪要和回放通过。输入是合成测试语音，真人会议内容、物理麦克风和原生后台仍需单独验收。
 
-
 ## 插件已安装与浏览（2026-10-29）
 
 使用当前工作区 Vite 5173、已构建 API 和 Node 24，执行 `node --import tsx scripts/acceptance/plugin-catalog-views.mjs .local/plugin-catalog-views-browser`。入口创建独立 SQLite、附件、cookie 和浏览器，读取实际插件安装目录，验证默认已安装、两视图、键盘操作、搜索／详情返回／刷新恢复、390/320px、无结果提示，以及目录 503 不回退发行列表、重试后恢复。不执行插件或模型，不替换模型返回；结束由监督进程清理自有宿主与临时目录。报告须同时 `passed=true/cleaned=true`。实际库存没有未安装记录时，不宣称已验证真实安装过程；跨分页筛选和失败恢复另由 EnterpriseCatalogSurface 目录用例覆盖。
-
 
 ## 工作流目录权威读取（2026-10-29）
 
@@ -1139,7 +1215,6 @@ Node 24 构建后运行 `npx vitest run tests/workflow-interactions-isolated.tes
 
 副作用检查只保留真实台账尝试并让租约过期，未调用工具，再验证操作者确认记录的摘要、幂等与取消隔离；不作为外部副作用已执行的证据。脚本清理自有数据库和 schema，PostgreSQL 未配置时跳过项不能算通过。客户端入口、真实模型计量、插件执行和宿主持续调度仍须另行隔离验收。
 
-
 ## 工作流执行 HTTP 归属与输入准入（2026-10-29）
 
 ```sh
@@ -1159,7 +1234,6 @@ node --import tsx scripts/acceptance/workflow-runtime-real.mjs .local/workflow-r
 
 后者需要日常已获授权且可用的连接模型，通过 `connected-coding-model.ts` 只读既有身份、调用真实网关并取得计量回执。调试／生产各一次真实模型图；独立宿主和模型转发注册，隔离数据库／附件／cookie／宿主密钥，退出清理，报告只保存结果、调用尺寸与计量统计。没有实际模型时失败并记录原因，不能改成固定输出。脚本不会修改日常配置；当前完整宿主按实际装配提供编排入口，获取／安装、插件工具图及跨端能力需另行验证。
 
-
 ## 工作流执行历史分页（2026-10-29）
 
 ```sh
@@ -1170,3 +1244,151 @@ node --import tsx scripts/acceptance/workflow-catalog.mjs .local/workflow-pages-
 第一组在实际临时 SQLite／TEST PostgreSQL 验证 123 条同时间记录的游标完整性、翻页中新记录、页容量、版本／状态筛选、非法参数、权限撤销、跨提交者和跨租户游标、队列并发及 SQLite 重开；包含原完整宿主审批运行回归。无模型调用或替代，所有临时数据库与 schema 清理。
 
 浏览器入口除原共享目录／编排审批路径外，还写入 125 条隔离历史元数据，使用真实执行 HTTP 和真实运行概览组件验证第二页、失败保留、重试、末页和窄屏。个人本机不开放管理台，因此该部分使用临时组件挂载页，不伪造权限／宿主能力、不修改日常配置；不算在线管理台壳层验收。503 只注入历史 GET 请求，按现有最多 30 秒读取恢复预算等待其明确失败；没有模拟模型或工具结果。组件入口文件与隔离宿主目录结束清理，报告须 passed=true/cleaned=true。
+
+## 工作流待处理摘要（2026-10-29）
+
+```sh
+npx vitest run tests/workflow-interactions-isolated.test.ts tests/local-workflow-execution-isolated.test.ts tests/workflow-execution-pagination-isolated.test.ts
+node --import tsx scripts/acceptance/workflow-catalog.mjs .local/workflow-attention-browser
+```
+
+第一组六项，用实际 SQLite／TEST PostgreSQL、纯数据与人工交互图验证自己的提问、他人审批、多人审批中已决定者不再待办、跨归属拒绝、取消／回退／过期清除，以及完整本机宿主列表／详情／观察摘要一致、重启保留及完成清除。无模型或工具替身，结束清理独立数据库／schema。
+
+浏览器在真实审批等待期间读取实际列表／详情，挂载真实运行概览组件确认“等待我处理”，读取真实链接并在完整应用打开同一 executionId 后恢复审批；随后批准完成、结果读取和摘要归零。管理台组件挂载的范围限制与上一节相同，不能声称本机已开放管理台或在线管理台已验收；没有把历史元数据当作真实模型或执行结果。
+
+## 工作流 MCP 调用契约
+
+`npx vitest run tests/workflow-tool-pin-selection.test.ts tests/workflow-mcp-call-isolated.test.ts`：使用临时 SQLite、临时随机文件、独立内存附件和实际 SDK HTTP MCP 工具。检查图准备的参数封装、真实文件摘要、旧错误封装拒绝及停用拒绝；结束清理所有者、服务、数据库及文件，清理失败不得算通过。图版本／解析摘要为显式测试元数据，仅证明已安装工具与图调用输入的契约，不代表完整宿主准入、候选目录、客户端或实际模型验收。该入口没有模型调用，也不使用模型替身。2026-10-29 结果见 `.local/workflow-mcp-tests-final.log`（8 项通过）。
+
+## 本机工作流已安装 MCP 纵向验收
+
+`npx vitest run tests/local-workflow-plugin-isolated.test.ts` 使用独立完整 personal-local 宿主、SQLite、附件、cookie、随机宿主密钥和实际 SDK 文件摘要工具，分别运行 HTTP 与 stdio 两项。覆盖标准包导入／安装／授权／启用、候选解析与归属、调试及生产图、Run 工具审批、实际调用台账及共享会话终态、重启等待恢复、停用拒绝，以及重新启用后的旧固定来源拒绝。stdio 实际启动导入的工具子进程，关闭宿主后核对已调用进程退出。没有模型节点或替身，临时资源全部清理，清理错误不得算通过。2026-10-29 双传输证据 `.local/workflow-stdio-host-final.log`。
+
+`node --import tsx scripts/acceptance/workflow-catalog.mjs <证据目录>` 在既有浏览器路径后调用 `workflow-plugin-ui-check.mjs`，通过共享编排器准备候选并调试实际安装的 HTTP MCP 工具；附加 `--stdio` 切换为真实 stdio 工具子进程。检查真实摘要、刷新后同一执行和桌面／390px 页面；副作用通过既有 HTTP 审批端点批准。该项不代表工具审批控件本身的浏览器验收，不含真实模型。须先构建后端并运行工作区 Vite；继续使用独立宿主与数据，最终报告须 passed=true、cleaned=true。HTTP 证据 `.local/plugin-source-browser-v7/`；stdio 使用 `--plugin-only --stdio`，证据 `.local/workflow-stdio-browser-v1/`。
+
+`npx vitest run tests/mcp-provider-transport-snapshot.test.ts` 检查改动前 Git 版本生成的 HTTP 固定快照字节／摘要兼容，以及 stdio 封存往返、闭合字段和身份漂移拒绝；17 项均为纯元数据，不启动模型、协议对端或数据库。证据 `.local/workflow-stdio-snapshots.log`。
+
+多安装回归：宿主用例现创建同包的个人、租户范围两个真实安装，检查错误候选来源 409、选定来源执行，以及停用选定来源后不替换成另一安装。浏览器入口增加 `--plugin-only` 可仅重跑插件交互路径（仍使用同一隔离宿主和清理监督），覆盖从共享安装改选个人安装、真实自动保存、服务端草稿来源核对、刷新恢复、Run 固定来源、实际摘要结果及 390px 菜单边界。最终证据 `.local/plugin-source-browser-v7/`；完整宿主及创建器纯规范检查见 `.local/plugin-source-host-final.log`。创建器检查不执行模型，其他历史脚本中的模拟模型测试不因此获得运行许可。
+
+## 标准插件失败恢复
+
+构建当前后端并保持工作区 Vite 5173 运行，执行 `node --import tsx scripts/acceptance/plugin-failure-recovery.mjs <证据目录>`。入口建立独立 personal-local SQLite、附件、cookie、宿主密钥和浏览器上下文，通过真实目录安装、未授权启用、保存连接授权、关闭及重开真实 SDK HTTP MCP 服务，验证原因持久化、刷新、停止失败轮询、使用最新控制版本恢复、键盘与 390px，以及原授权下重新启用。未调用模型、未构造模拟模型；只对本次临时目录操作，结束清理，报告须 passed=true、cleaned=true。最终证据 `.local/plugin-failure-browser-v3/`。
+
+范围检查：`vitest run tests/mcp-installed.test.ts`；`vitest run tests/p13-mcp-stdio-approval.test.ts -t 'fails closed with stdio_host_missing'`；`vitest run tests/standard-skill-owner.sqlite.test.ts`。这些检查协议所有者和持久化元数据，不是模型执行。客户端从 src/client 运行 `../../node_modules/.bin/vitest run --environment jsdom app/pages/StandardPluginManagement.test.tsx`。不要为补验改跑含脚本化模型的历史 local-standard-plugins.test.ts；真实浏览器入口已单独提供。
+移动端共享生命周期（2026-10-29）：先执行 `node apps/mobile/scripts/build-trusted.mjs`，再以 Node 24 执行 `node --import tsx scripts/acceptance/mobile-model-setup-real.mjs .local/mobile-lifecycle-real sophnet/qwen3.7-max --lifecycle --active-suspend`。入口以隔离 SQLite、临时密钥和现有授权计量网关运行实际受信 bundle，覆盖暂停接纳、执行泵恢复、服务代次重建、宿主时钟前进、同会话及新会话推进。运行中中断须保留取消回执，并仅在已知结果和当前授权下产生有因果来源的新模型续接；不得将未知调用重放当作恢复。报告保留失败批次，成功必须 passed=true、cleaned=true。此入口不等同物理手机后台或系统休眠实测。
+
+## 工作流账号安装与版本执行
+
+`npx vitest run tests/workflow-installations-isolated.test.ts tests/local-workflow-plugin-isolated.test.ts tests/local-workflow-execution-isolated.test.ts`。安装元数据检查使用临时 SQLite 与 `.local/test-database.yaml` 指向的独立测试库临时 schema；无测试 PostgreSQL 配置时该项会跳过，必须如实记录。覆盖账号隔离、并发创建／更新、分页、撤销、软移除、重装沿用 ID、旧快照升级及严格 HTTP 字段。HTTP 元数据检查使用显式测试身份适配，真实 cookie／统一账号和执行由后两项完整本机宿主验证。
+
+宿主检查通过安装 ID 和版本提交真实工作流；HTTP／stdio SDK 工具实际计算临时文件摘要。移除后拒绝通过安装的新提交，已封存任务继续执行；安装更新后的新任务使用新修订，旧任务保留原修订与结果。每项使用独立库、附件目录、cookie、密钥和进程，结束清理；不调用模型，也不使用模型替身。这不是安装页面、在线 Worker 或原生客户端验收。证据见同日实施评审“工作流账号安装与固定版本执行”。
+
+在线账号安装：`npx vitest run tests/workflow-installations-account.pg.test.ts tests/workflow-catalog-isolated.test.ts` 使用独立测试 schema 的完整在线 API、实际注册／登录 cookie 和真实身份库，验证个人与团队资源定位、同团队其他作者拒绝、SSO 要求变化、成员关系撤回、账号会话撤销、固定生产准入、跨资源目录分页及移除保留。生产准入返回的执行记录不代表独立 Worker 已执行。四项证据 `.local/workflow-installation-online-host-v4.log`。
+
+共享安装页面：先构建服务并保持工作区 Vite 5173 运行，再执行 `node --import tsx scripts/acceptance/workflow-installations.mjs <证据目录>`。入口使用独立完整本机宿主、SQLite、附件、cookie、密钥和浏览器，真实发布两个工作流版本，经页面安装、更新、移除／重装，核对权威 ID、版本和发布引用；验证返回保留筛选、刷新、390px、键盘、真实并发版本冲突和读取中断后的恢复。读取中断以浏览器网络中止制造，没有模拟模型或伪造成功响应；此脚本不执行模型或工作流，不替代另列的实际 Run／工具验收。清理成功及 passed=true 才算通过。
+
+## 已安装工作流开始任务
+
+Node 24 构建后端并保持工作区 Vite 运行后，执行 `node --import tsx scripts/acceptance/workflow-installed-run.mjs <证据目录>`。入口自行创建完整 personal-local 宿主、SQLite、附件、cookie、随机密钥及浏览器，结束全部清理。使用真实发布、安装、HumanApproval 和 End 节点，不调用模型或提供模型替身。覆盖草稿刷新、固定安装版本、真实受理响应中止、更新／移除后的原任务找回、共享 Session 刷新审批及结果、新版本任务取消和 390px 表单。报告须同时 passed=true、cleaned=true、pageErrors=[]；不代表在线 Worker、原生手机或模型验收。
+
+`npx vitest run tests/workflow-installations-account.pg.test.ts tests/workflow-installations-isolated.test.ts` 检查独立测试 PostgreSQL schema 与 SQLite 的安装／契约／恢复权限；客户端定向 `WorkflowReleaseRun.test.tsx` 和 `workflowInstallations.test.ts` 是 UI 与 API 元数据检查，不能替代真实宿主执行证据。
+
+## 在线工作流独立进程恢复与真实模型
+
+使用 Node 24 构建后端后，执行 `node --import tsx scripts/acceptance/workflow-online-worker.mjs <证据目录> <Web测试模型私有JSON路径>`。`.local/test-database.yaml` 指向独立测试库。仅此真实调用专项需要支持 OpenAI Chat Completions 的 HTTPS 测试网关及获准使用的测试凭据。将 `baseUrl`、`apiKey`、`modelId` 和整数 `contextLength` 放入权限为 0600 的独立文件。脚本通过隔离 Web 账号的提供方与模型接口配置该路由，按当前账号、模型、提供方和请求 ID 核对网关追踪与用量回执。日常桌面账号和密钥库不参与。独立 schema、附件、cookie、随机密钥和 CLI 子进程在验收后清理。
+
+通过真实账号 API 完成发布／安装／提交／审批，进入 60 秒真实计时等待；API 关闭并释放实际运行权威锁，独立 Worker 装配后 SIGKILL，再由相同逻辑 authority、不同 workerId 的 Worker 恢复。模型必须在 API 停止期间实际调用，核对同一 Run、Session、固定运行版本、一次成功调用及计量回执。Worker 关闭后 API 才重新取得权威锁，读取原结果并验证查询参数取消，不新增模型调用。报告必须 passed=true、cleaned=true、realModel=true。该范围是同一权威的顺序交接，不证明不同权威的长期并行分工、在线浏览器或生产部署。
+
+`npx vitest run tests/local-workflow-execution-isolated.test.ts` 同时验证查询参数和原请求体取消契约、矛盾目标拒绝及本机等待恢复。该用例不调用模型，不能替代上面的真实模型进程验收。
+
+## 在线工作流共享浏览器与真实模型
+
+使用 Node 24 执行 `npm run build`，再让独立 Web API 直接提供编译后的前端。运行 `node --import tsx scripts/acceptance/workflow-online-browser.mjs <证据目录> <Web测试模型私有JSON路径>`。模型配置与独立 TEST 数据库要求同上一节；入口自行创建独立 schema、附件、真实注册 cookie、随机密钥与浏览器上下文，在线 API 取得真实运行权威锁。清理必须关闭 API 后再释放锁，删除测试资源；不修改日常模型配置。
+
+通过共享目录安装已发布工作流、填写请求、刷新恢复草稿、提交到原 Session、刷新审批、批准并读取真实模型结果；核对固定版本、一次成功模型调用和计量回执。即时与刷新结果都只显示一次、不暴露图字符串的 JSON 引号。继续通过共享会话停止及明确拒绝另外两次任务，核对真实终态且无额外模型调用。截图覆盖宽屏发起表单和 390px 审批、结果、拒绝；报告须 passed=true、cleaned=true、realModel=true、pageErrors=[]。
+
+最终证据 `.local/workflow-online-browser-v3/report.json`，包含键盘打开并确认批准。这是真实完整在线 API、PostgreSQL 与共享 UI 在本机隔离运行的验收，不代表已部署网站、独立 Worker 并行分工、原生桌面／手机或全部五条路径。`tests/session-item-hydration.test.ts` 是纯读取投影检查，`WorkflowPendingActions.test.tsx` 是交互元数据检查，两者均未调用或模拟模型。
+
+## 资料核心仓储与两种数据库
+
+Node 24 构建后端后运行 `npx vitest run tests/data-repository-isolated.test.ts tests/data-generation-parts.test.ts tests/data-plugin-exploration.test.ts tests/data-plugin-publications.test.ts`。四个入口仅测试真实文件、SQLite／TEST PostgreSQL 和确定性资料操作，不配置或模拟模型。PostgreSQL 必须使用 `.local/test-database.yaml` 的独立测试库及临时 schema；未配置时对应项跳过，不能报为已验收。
+
+核心仓储在两种数据库使用同一 `UnifiedDataStore`，覆盖当前会话范围、显式跨会话接入、账号隔离、并发 CAS、关联表原子替换、派生关系的原文校验、固定历史内容、撤权后移除及重新接入、53 条资料分页和重开。全文损坏只在临时数据中注入，用于验证行页不读全文而完整读取失败关闭；关闭连接并清理目录／schema，任何清理失败使检查失败。
+
+本机真实模型回归：`node --import tsx scripts/acceptance/datamind-session-real.mjs <证据目录> sophnet/qwen3.7-max --structured --auto-close`。通过现有授权／计量网关和完整隔离宿主接入 CSV、JSON、多工作表 Excel，实际模型查询须返回 0.30 CNY、排除未验收项并逐项标明来源。该模型入口使用 SQLite，不代表在线 PostgreSQL 宿主、企业资料或 embedding 已完成。
+
+## 设计令牌与页面骨架（2026-10-30）
+
+`node scripts/acceptance/design-tokens.mjs [证据目录]` 使用当前 Vite 5173 和已编译 API，创建并清理独立 SQLite、附件目录、cookie 与浏览器上下文。覆盖明暗主题、1440/390px 的创建项目弹窗、外观设置、技能目录和插件目录，保存截图并检查页面异常、横向溢出及 Escape 关闭弹窗。不调用模型，不代表项目创建持久化、设置保存恢复、插件安装或全部详情页验收；目录选择器为受控宿主端口。报告须同时 `passed=true`、`cleaned=true`、`pageErrors=[]`。
+
+## 会话题目、回答与跳过（2026-10-30）
+
+Node 24 下执行 `node_modules/.bin/tsx scripts/acceptance/session-control-real-model.ts <证据目录> --question`；改用 `--skip-question` 验证无回答直接跳过。沿用现有授权和计量网关，使用独立 SQLite、附件、cookie、宿主密钥和浏览器，结束清理。检查 1440／390px 题卡、可命中的回答按钮、跳过入口、工具来源名称单行、键盘提交、两层回执与真实模型继续任务；跳过不代表授予执行权限。必须 `realModel=true, passed=true, cleaned=true, pageErrors=[]`。
+
+使用 `--question-order` 验证回答卡的时间顺序：从实际 API 获取续行消息 ID，检查执行期间、完成后及刷新后，回执均处于原事件序列且早于后续消息，保存 1440／390px 和刷新截图。证据 `.local/question-order-real/report.json` 的三个 `questionOrder*` 结果均须 `inSequence=true, beforeContinuation=true`。
+
+`node scripts/acceptance/interaction-controls.mjs` 补充 1440／390／320px 的旧长题干、固定其他输入与操作区、明暗主题、键盘选择、失败保留草稿。它仅挂载真实共享组件和明确的 UI 样例，不调用或模拟模型、不写数据库，不可替代上述真实链路。定向回归为客户端 `InteractionDock.test.tsx`／`SessionTimeline.test.tsx` 和后端 `tests/native-question-entry.test.ts`。实施与证据见 `docs/reviews/2026-10-30-session-question-readability.md`。
+
+## 审批卡片布局与文件后缀（2026-10-30）
+
+Node 24 下运行 `node_modules/.bin/tsx scripts/acceptance/session-control-real-model.ts <证据目录> --presentation --approval-style`。沿用现有隔离宿主、授权与计量入口；在真实 `office.create` 审批待处理期间，分别打开会话和首页，检查 1440／390／320px 的文件后缀、无重复格式行、按钮可命中、面板不被输入框覆盖、首页没有嵌套底色，并保存截图。随后通过原审批继续真实模型创建、检查及导出 PPTX。报告应为 `passed=true, cleaned=true, realModel=true, pageErrors=[]`，且 `approvalCardLayout` 包含两个入口的六组结果；不能将单独的 UI 样例检查称为模型验收。
+
+## 回答续接与消息队列（2026-10-30）
+
+Node 24 下运行 `node_modules/.bin/tsx scripts/acceptance/session-control-real-model.ts <证据目录> --question-queue`。沿用隔离 SQLite／附件／cookie 与真实授权模型网关；从回答之前持续观察实际 DOM，验证回答不会瞬间或刷新后成为可编辑的排队消息，随后完成实际文件任务，并复核回答卡早于后续内容。报告的 `questionQueueAfterAnswer` 和 `questionQueueCompleted` 均须 `duplicateRows=0`，整体须 `realModel=true, passed=true, cleaned=true, pageErrors=[]`。确定性客户端回归另覆盖 accepted／attached／queued、两种问答模式、历史服务端回执、同文字普通消息并存与暂停恢复；不修改内部调度输入或模型行为。
+
+## AskQuestion 与授权结果卡（2026-10-30）
+
+使用 `node_modules/.bin/tsx scripts/acceptance/session-control-real-model.ts <证据目录> --interaction-results` 完成隔离真实问答和文件审批。等待授权的持久化回执在页面出现，再检查卡片数量；完成并刷新后，检查 AskQuestion／授权结果保留在时间序列中，在 1440／390／320px 验证右上角标签与标题不重叠、结果位于标题下方，并保存卡片及页面截图。报告须 `realModel=true, passed=true, cleaned=true, pageErrors=[]`，`authorizationResultAfterDecision=true`，`interactionResults` 六组检查通过。`interaction-controls.mjs` 另使用明确 UI 样例覆盖三种授权结果及明暗主题；该补充不访问数据库或调用模型。
+
+## Word 文档任务授权（2026-10-30）
+
+运行 `node_modules/.bin/tsx scripts/acceptance/session-control-real-model.ts <证据目录> --word-task-scope`，使用现有授权和计量模型网关、独立 SQLite/附件/cookie/随机宿主密钥，结束清理。通过共享浏览器批准一次 Word 任务范围，创建后真实提问并续行，至少三次 compose 分段写入，检查并导出 DOCX；核对三章正文、全程总授权恰好一次、匿名下载 401、计量回执与无页面错误。必须 passed=true/cleaned=true/realModel=true，不能用权限单测替代。当前首次尝试因本机身份升级校验不匹配而未发出模型调用；需待升级和宿主恢复后执行，不能跳过日常身份库的只读迁移校验。
+
+## 本机设置身份边界（2026-10-31）
+
+Node 24 下运行 `node scripts/acceptance/mobile-settings-owner.mjs [证据目录]`，需当前编译 API 和工作区 Vite 5173。创建并清理独立 SQLite、附件、cookie、随机宿主密钥；检查真实本机所有者无账号字段、无远端连接，320/390/1440px 设置无伪账号、键盘设备入口与返回、连接状态请求中断、旧账号路径跳转，保存截图。报告须 `passed=true, cleaned=true, pageErrors=[]`。不调用模型，不代表原生手机安装、远端连接授权或整个身份迁移已完成。
+
+## 移动端输入菜单（2026-10-31）
+
+Node 24、当前 API 构建与 Vite 5173 可用时运行 `node scripts/acceptance/mobile-composer-menu.mjs <证据目录>`；追加 `--ui-only` 仅验收菜单布局与交互。使用独立 SQLite、附件、cookie、随机宿主密钥及浏览器并清理，覆盖六行入口、390/320px 明暗主题、短视口滚动、键盘、模式与草稿恢复、预算/插件弹窗和桌面菜单。完整入口还通过三种真实 file input 事件上传并刷新恢复附件；不调用模型，不代表原生系统选择器、相机或软键盘验收。完整报告必须 `passed=true, cleaned=true, attachmentPersistenceVerified=true`；`uiOnly=true` 不能当作附件链路通过。当前上传被 SQLite 缺失 `sync_handoff_local_owners` 的触发器错误阻断，详见 [记录](../../docs/reviews/2026-10-31-mobile-composer-menu.md)。
+
+## 首页模型卡片引导（2026-10-31）
+
+Node 24、当前 API 构建与工作区 Vite 5173 可用时运行 `node scripts/acceptance/model-setup-cards.mjs [证据目录]`。使用并清理独立本机所有者、SQLite、附件、cookie、随机宿主密钥与浏览器，验证真实空模型状态的首次卡片、关闭后导航/刷新不重复、输入框键盘重开、1440/390/320px 明暗主题、连接表单返回保留草稿，以及实际读取中断后的错误/重试。报告须 `passed=true, cleaned=true, pageErrors=[]`。该入口不调用模型、不提交凭据，也不模拟模型；不代表模型推理、连接写入与验证后保存、设备配对、企业授权或原生安装验收。
+
+模型目录与验证入口：`node --import tsx scripts/acceptance/model-setup-discovery.mjs [证据目录] [已授权模型ID]`。同样使用独立宿主和存储，先验证字段与 1440/390/320px 布局，再通过既有授权网关加载真实目录、核对仅保存连接、重载不重复创建、返回保留选择，最后真实调用并核对默认模型保存。完整通过需 `passed=true, cleaned=true, realModel=true` 及实际调用记录；仅 `uiPassed=true` 不代表目录或推理通过。身份不唯一等授权预检失败时停止，不选择其他身份或降级模拟模型。
+
+## 飞书旧连接迁移 Web 路径（2026-10-31）
+
+Node 24、当前 API 构建、工作区 Vite 5173 和 `.local/test-database.yaml` 可用时，运行 `node --import tsx scripts/acceptance/feishu-migration-web.ts [证据目录]`。使用实际 Web composition、真实账号权威、独立 PostgreSQL schema、附件目录及 cookie，并在结束清理。验证服务列表不混入设备、网络失败重试、旧 ID/应用/外部身份/密文归档、设备码等待、取消后刷新重开、授权后的原操作子集与刷新令牌保存，以及 1440/390/320px 和键盘。必须 `passed=true, cleaned=true, errors=[]`。飞书 HTTP 为受控协议数据，报告保持 `realProvider=false, realModel=false`；不证明真实飞书账号、模型续行、组织迁移或受控恢复。
+
+## 自定义连接器（2026-10-31）
+
+使用 Node 24、当前工作区构建和 Vite 5173，运行 `node --import tsx scripts/acceptance/custom-connectors.ts`。入口创建独立 SQLite、附件和 cookie，以官方 SDK 的本机 MCP 对端验证单弹窗 HTTP / MCP、协议切换保留草稿、关闭清除令牌、Enter 提交、保存失败重试、显式工具和私网授权、真实协议握手、刷新恢复、撤权后的不可用状态和断开；检查 1440/390px 与键盘入口。结果默认在 `.local/custom-connectors-flow/`（可用首个参数指定目录），须 `passed/cleaned/isolated=true`、`errors=[]`。HTTP 验证真实加密凭据持久化，不代表外部服务可达；没有模型调用，不代表第三方 MCP OAuth、模型使用工具或手机原生验收。实施记录见 `docs/reviews/2026-10-31-custom-connectors.md`。
+
+## 桌面首页五项修复（2026-10-31）
+
+`node scripts/acceptance/home-interface-host.mjs .local/home-interface` 启动交互验收宿主（先构建当前 API，并保持工作区 Vite 5173）。它创建独立 SQLite、附件、cookie 和随机宿主密钥；浏览器打开输出的 origin 自动创建本机所有者。可在证据目录的 `faults.json` 写入 `["/api/v1/session-attention","/api/v1/meeting-agenda"]` 使这两项 GET 返回实际 HTTP 503，改为 `[]` 后用界面重试恢复；不伪造成功响应、不调用或替代模型。用浏览器检查待办真实创建/完成/恢复、草稿刷新、键盘抽屉、日历入口及 1440/390/320px 明暗布局。SIGTERM/SIGINT 关闭后检查 `cleanup.json` 的 cleaned；主机信息仅是启动记录，不代表验收通过。见 [修复记录](../../docs/reviews/2026-10-31-home-interface-remediation.md)。
+
+## 旧应用商店退役（2026-11-01）
+
+运行 `node --import tsx scripts/acceptance/legacy-app-store-removal.ts`；默认使用当前工作区 Vite 5173。也可先构建当前前端并启动独立本地预览，再以 `KEECO_STORE_UI_UPSTREAM=http://127.0.0.1:<预览端口>` 指向它。入口创建独立 SQLite、附件、终端目录、密钥及 cookie，结束清理；检查旧管理查询不会恢复旧商店、八分类键盘切换、旧详情跳转、390px 排版及零旧商店请求。产物位于 `docs/reviews/assets/2026-11-01-legacy-app-store-removal`；无模型调用，不证明应用执行或日常宿主可用。
+
+### Android 设备执行第一步
+
+`node scripts/acceptance/android-device-execution.mjs [隔离清单.json]` 仅收集只读环境证据；退出 2 表示尚未完成性能验收，不作为 CI 通过。默认输出 `.local/android-device-execution/step1/baseline.json`，同时保存版本化预算副本。未测 targets 为空，不允许填推算值。
+
+专用设备上需有独立 `ac.cn.tlaic.keeco.acceptance`（或其子包名）的 DEBUGGABLE + TEST_ONLY APK；普通 APK 不接受。宿主必须实际使用独立路径并在其私有 `files/keeco-device-execution-isolation.json` 写入同一清单，不得仅在日常 APK 中补标记冒充隔离。清单字段：`caseId`（小写字母/数字/短横线），`serial`，`packageName`，`dedicatedDevice: true`，`dataDirectory: files/acceptance/<caseId>/data`，`attachmentDirectory: files/acceptance/<caseId>/attachments`。工具不创建 APK/标记，不安装/清除数据或修改设备。原生测试宿主尚未提供时该入口保持 blocked。
+
+当前不采集真实 Shizuku 执行 UID、不测 JVM 分配及四组性能，不使用安装包存在代替绑定成功。原生仪器与性能采样在后续步骤实施；预算/样本缺失禁止性能通过。协议测试不涉及模型，不证明真实 Binder、取消或后台能力。
+
+## Android Shizuku 独立实机验收
+
+使用 `acceptanceShizuku` 变体（`ac.cn.tlaic.keeco.acceptance.shizuku`，TEST_ONLY），保留旧 `acceptance` 和日常包。JDK 21 / Node 24 下执行 `./gradlew :app:assembleAcceptanceShizuku :app:assembleAcceptanceShizukuAndroidTest -PkeecoTestBuildType=acceptanceShizuku`，仅安装这两个 APK。真实 Shizuku 通过官方版本启动为 shell，由人确认 OS 授权，不用 `pm grant` 代替授权弹窗。
+
+首次授权/完整原宿主查询选择 `ShizukuHostInstrumentedTest#authorizesAndQueriesThroughOriginalHost`，显式传 `-e keecoShizukuInteractive true -e keecoDeviceSerial <ADB序列号>`；此入口为专用测试设备写入实际私有数据/附件路径的隔离 marker。再将 marker 取回本机 `.local/android-device-execution/`，传给 `scripts/acceptance/android-device-execution.mjs` 采集环境；返回 environment_collected 也不代表性能通过。直接 Binder 测试为 `ShizukuBindingInstrumentedTest`，前置条件不足会 skip。
+
+失联测试选择 `ShizukuHostInstrumentedTest#serviceDeathRejectsOldQueriesAndExplicitReconnectRecovers`，显式传 `-e keecoShizukuServiceLoss true`，等待该独立包写出 `shizuku-recovery-stage.json` 后核验 USER=shell 和完整进程名，再结束仅该包的 `:keeco_readonly` 进程，绝不停止共享 Shizuku。手动撤销该包的 OS 授权后，选择 `#revokedOsGrantRefusesQueriesButKeepsOriginalOwnerAvailable` 并传 `-e keecoShizukuRevoked true`。这些人工协调入口必须逐项记录 success/skip/failure；不可把编译或仅安装当作实机通过。结束后保存本机证据并清理这次独立验收数据，保留日常包和原验收包。真实结果与剩余边界见 [Shizuku 过程记录](../../docs/reviews/2026-11-02-shizuku-integration-assessment.md)。
+
+生命周期/卡顿调试选择 `ShizukuLifecycleInstrumentedTest`，先完成上述真实授权，再显式传 `-e keecoShizukuLifecycle true`。测试仅接受独立 TEST_ONLY 包：通过真实 Activity 前后台切换核验自有服务退出及显式恢复；另两项用 instrumentation 的 shell 权限，核验完整进程名、shell UID 和唯一 PID 后短暂 STOP 自有 UserService，确认线程已进入真实 AIDL 调用，再验取消和超时。`finally` 恢复该进程，随后关闭客户端并等待清理；无产品 shell 入口，不停止共享 daemon。若 instrumentation 被外部强制终止，协调器须重新核验相同进程身份后 CONT 并清理独立包，不能留下暂停进程。结果在独立包 `files/shizuku-debug-{background,cancel,timeout}.json`；取回结果和原始 instrumentation 日志，失败或 skip 如实保留。单次进程退出和取消后不发布结果不等于通用后台停止、物理取消或性能预算通过。

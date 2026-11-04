@@ -1,3 +1,4 @@
+import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
 import { FileError } from '@keeco/plugins/builtin/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -38,7 +39,7 @@ const entry = z.object({ kind: z.enum(['attachment', 'document']), id });
 // Internal plugin bundles, trace archives and raw bucket keys are not files.
 export const fileSources = `WITH latest_documents AS (
   SELECT DISTINCT ON (document_id) document_id, source_name, format, version,
-    octet_length(content)::bigint AS size_bytes, created_at
+    coalesce((content_ref->>'bytes')::bigint,octet_length(content)) AS size_bytes, created_at
   FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2
   ORDER BY document_id, version DESC
 ), sources AS (
@@ -69,7 +70,10 @@ const visibleSources = (trashReady: boolean) =>
 export { FileError } from '@keeco/plugins/builtin/files';
 
 export class PgFileCatalog {
-  constructor(private readonly pool: Pick<Pool, 'query'>) {}
+  constructor(
+    private readonly pool: Pick<Pool, 'query'>,
+    private readonly contentStore?: DocumentContentStore
+  ) {}
 
   async operate(actor: Actor, input: z.infer<typeof fileOperation>) {
     const pool = this.pool as Pool;
@@ -80,7 +84,7 @@ export class PgFileCatalog {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
         JSON.stringify(actor)
       ]);
-      const result = await runFileOperation(client, actor, input);
+      const result = await runFileOperation(client, actor, input, this.contentStore);
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -193,15 +197,25 @@ export class PgFileCatalog {
     if (!found) throw new FileError(404, '文件不存在或不可访问');
     let preview: string | undefined;
     if (found.kind === 'document' && ['text/plain', 'text/markdown'].includes(found.media_type)) {
-      const content = await this.pool.query<{ content: Buffer }>(
-        `SELECT content FROM (
-           SELECT content FROM document_revisions
+      const content = await this.pool.query<{
+        content: Buffer;
+        content_ref: DocumentContentReference | null;
+      }>(
+        `SELECT content,content_ref FROM (
+           SELECT content,content_ref FROM document_revisions
            WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3
            ORDER BY version DESC LIMIT 1
-         ) latest WHERE octet_length(content)<=1048576`,
+         ) latest WHERE coalesce((content_ref->>'bytes')::bigint,octet_length(content))<=1048576`,
         [actor.tenantId, actor.userId, found.id]
       );
-      preview = content.rows[0]?.content.toString('utf8');
+      const row = content.rows[0];
+      if (row?.content_ref && !this.contentStore) throw new FileError(503, '文件存储未配置');
+      preview = row
+        ? (row.content_ref
+            ? await this.contentStore!.get(actor, found.id, row.content_ref)
+            : row.content
+          ).toString('utf8')
+        : undefined;
     }
     return {
       id: found.id,
@@ -249,6 +263,15 @@ export function registerFileRoutes(
   options: {
     catalog: Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'> | null;
     resolveActor: (request: FastifyRequest) => Actor | Promise<Actor>;
+    commandsForRequest?: (
+      request: FastifyRequest
+    ) => Pick<
+      import('@keeco/plugins/builtin/files').SqliteFileCatalog,
+      'version' | 'command' | 'lookupReceipt'
+    >;
+    forRequest?: (
+      request: FastifyRequest
+    ) => Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'>;
   }
 ) {
   const execute = async (
@@ -259,14 +282,20 @@ export function registerFileRoutes(
     ) => Promise<unknown>
   ) => {
     const actor = await options.resolveActor(request);
-    if (!options.catalog) throw new FileError(503, '文件存储尚未配置');
-    return action(options.catalog, actor);
+    const catalog = options.forRequest?.(request) ?? options.catalog;
+    if (!catalog) throw new FileError(503, '文件存储尚未配置');
+    return action(catalog, actor);
   };
   app.register(async (routes) => {
     routes.setErrorHandler((error: unknown, request, reply) => {
       const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-      const status =
-        error instanceof FileError
+      const publicError =
+        error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error
+          ? (error as Error & { statusCode: number; applicationPublicMessage: string })
+          : undefined;
+      const status = publicError
+        ? publicError.statusCode
+        : error instanceof FileError
           ? error.status
           : error instanceof z.ZodError
             ? 400
@@ -275,8 +304,9 @@ export function registerFileRoutes(
               : code === '42P01'
                 ? 503
                 : 500;
-      const message =
-        error instanceof FileError
+      const message = publicError
+        ? publicError.applicationPublicMessage
+        : error instanceof FileError
           ? error.message
           : status === 400
             ? '目录或文件参数无效'
@@ -290,6 +320,32 @@ export function registerFileRoutes(
         .code(status)
         .send({ error: { code: 'file_operation_failed', message, requestId: request.id } });
     });
+    if (options.commandsForRequest) {
+      routes.get('/api/v1/files/version', async (request) => {
+        const actor = await options.resolveActor(request);
+        return { version: await options.commandsForRequest!(request).version(actor) };
+      });
+      routes.post('/api/v1/files/commands', async (request) => {
+        const actor = await options.resolveActor(request);
+        const command = z
+          .strictObject({
+            commandId: z.string().min(1).max(200),
+            expectedVersion: z.string().regex(/^[a-f0-9]{64}$/),
+            operation: fileOperation
+          })
+          .parse(request.body);
+        return options.commandsForRequest!(request).command(actor, command);
+      });
+      routes.get('/api/v1/files/commands/:commandId', async (request) => {
+        const actor = await options.resolveActor(request);
+        const commandId = z
+          .string()
+          .min(1)
+          .max(200)
+          .parse((request.params as { commandId: string }).commandId);
+        return options.commandsForRequest!(request).lookupReceipt(actor, commandId);
+      });
+    }
     routes.get('/api/v1/files', (request) =>
       execute(request, (catalog, actor) => catalog.list(actor, browse.parse(request.query)))
     );

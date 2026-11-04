@@ -9,8 +9,9 @@ function setup() {
     store = new InMemoryInteractionStore();
   const provider = new DeterministicProvider();
   const directory = {
-    accountOfAuthentication: vi.fn(async () => accountId),
-    ownerContextOfAccount: vi.fn(async () => ({ tenantId: newEntityId(), userId: newEntityId() }))
+    kind: 'account',
+    subjectOfAuthentication: vi.fn(async () => accountId),
+    ownerContextOfSubject: vi.fn(async () => ({ tenantId: newEntityId(), userId: newEntityId() }))
   };
   const principal = { accountId, accountAuthentication: { kind: 'test-session' } };
   const input = {
@@ -24,16 +25,50 @@ function setup() {
   return { accountId, store, provider, directory, principal, launch, input };
 }
 describe('explicit human resource launch', () => {
+  it('uses host owner authority locally and rejects cloud proofs or mismatched owner scope', async () => {
+    const f = setup();
+    const principal = {
+      kind: 'local-owner' as const,
+      ownerId: newEntityId(),
+      userId: newEntityId(),
+      tenantId: newEntityId()
+    };
+    let active = true;
+    const directory = {
+      kind: 'local-owner' as const,
+      subjectOfAuthentication: async () => null,
+      subjectOfUser: async (id: string) =>
+        active && id === principal.userId ? principal.ownerId : null,
+      ownerContextOfSubject: async (id: string) =>
+        active && id === principal.ownerId
+          ? { userId: principal.userId, tenantId: principal.tenantId }
+          : null
+    };
+    const launch = createHumanInteractionLauncher({ ...f.input, directory });
+    const request = { kind: 'computer' as const, appRef: 'com.apple.calculator' };
+    await expect(launch({ ...principal, tenantId: newEntityId() }, request)).rejects.toMatchObject({
+      code: 'resource_use_forbidden'
+    });
+    await expect(launch(f.principal as never, request)).rejects.toMatchObject({
+      code: 'resource_use_forbidden'
+    });
+    const row = await launch(principal, request);
+    expect((await f.store.getResource(row.resourceId))?.ownerSubjectId).toBe(principal.ownerId);
+    active = false;
+    await expect(launch(principal, request)).rejects.toMatchObject({
+      code: 'resource_use_forbidden'
+    });
+  });
   it('uses verified account ownership and grants a human lease without agent authority', async () => {
     const f = setup();
     const row = await f.launch(f.principal as never, {
       kind: 'computer',
       appRef: 'com.apple.calculator'
     });
-    expect((await f.store.getResource(row.resourceId))?.ownerAccountId).toBe(f.accountId);
+    expect((await f.store.getResource(row.resourceId))?.ownerSubjectId).toBe(f.accountId);
     expect((await f.store.listActiveLeases())[0]).toMatchObject({
       mode: 'human',
-      holder: { kind: 'controller', accountId: f.accountId }
+      holder: { kind: 'controller', subjectId: f.accountId }
     });
   });
   it('refuses forged account identity before provisioning', async () => {
@@ -50,7 +85,7 @@ describe('explicit human resource launch', () => {
   });
   it('closes the allocated application if session proof is revoked during opening', async () => {
     const f = setup();
-    f.directory.accountOfAuthentication
+    f.directory.subjectOfAuthentication
       .mockResolvedValueOnce(f.accountId)
       .mockResolvedValue(null as never);
     await expect(

@@ -678,7 +678,7 @@ export default function TeamsPage() {
                 </Tooltip>
                 <Tooltip title="新增一级团队">
                   <Button
-                    type="primary"
+                    color="primary"
                     size="small"
                     aria-label="新增一级团队"
                     icon={<Plus size={14} aria-hidden />}
@@ -771,11 +771,7 @@ export default function TeamsPage() {
 
             <div className="tenant-teams-detail-scroll">
               {teamsQuery.isError || membersQuery.isError ? (
-                <Alert
-                  showIcon
-                  type="error"
-                  title="组织或成员数据加载失败，请刷新重试。当前空列表不代表没有成员。"
-                />
+                <Alert showIcon type="error" title="组织或成员数据加载失败，请刷新重试。" />
               ) : null}
               {queryActive ? (
                 <Alert
@@ -1506,7 +1502,6 @@ function HelpButton() {
         <div className="tenant-team-help-popover">
           <ul className="tenant-team-help-list">
             <li>上方查询为全局成员搜索，不限左侧选中团队。</li>
-            <li>左侧组织树用于导航与团队操作；选中后右侧展示该团队信息与成员。</li>
             <li>未搜索时成员列表默认含下级，可切换为「仅直属」。</li>
             <li>「未分配」节点展示尚未归属任何团队的成员。</li>
             <li>成员额度沿上级继承；独立额度优先于团队默认额度。</li>

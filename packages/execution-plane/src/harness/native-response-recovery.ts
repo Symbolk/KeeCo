@@ -36,19 +36,12 @@ export function nativeResponseRecoveryPlan(
   );
   if (!fresh.length || inputs.some((row) => row.recoveryRequired)) return;
   const ids = new Set(fresh.map((row) => row.inputId));
-  const originalEvents = events.filter(
-    (event) =>
-      !(
-        event.type === 'user/message' &&
-        event.data.source.kind === 'user' &&
-        ids.has(event.data.source.inputId ?? '')
-      )
-  );
   const proof = nativeInputRecoveryPlan(
     ownership,
-    originalEvents,
+    events,
     inputs.filter((row) => !ids.has(row.inputId)),
-    calls
+    calls,
+    { excludeFromBoundary: ids }
   );
   if (!proof.receiptReplay || !proof.restored.size) return;
   const call = calls.find((entry) => entry.callId === proof.receiptReplay!.callId)!;

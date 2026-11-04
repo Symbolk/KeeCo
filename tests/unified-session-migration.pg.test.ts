@@ -187,7 +187,12 @@ describePg('migration 0164 unified session backfill', () => {
           legacy.assistantSessionId
         ])
       ).rows
-    ).toEqual(before.rows);
+    ).toEqual(
+      before.rows.map(({ collaboration_id, ...original }) => {
+        expect(collaboration_id).toBe(legacy.sharedCollaborationId);
+        return original;
+      })
+    );
     expect(
       (await new PgSessionStore(pool).resolveAlias(tenant, 'assistant', legacy.assistantSessionId))
         ?.sessionId
@@ -195,7 +200,8 @@ describePg('migration 0164 unified session backfill', () => {
     const guarded = await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_trigger WHERE tgname='retired_product_write_guard' AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace)"
     );
-    expect(guarded.rows[0]?.count).toBe('10');
+    // 0203 also protects retired_product_records, the read-only collaboration archive.
+    expect(guarded.rows[0]?.count).toBe('11');
   });
   it('maps legacy roots to unified sessions with ids preserved and shared identity collapsed', async () => {
     const pool = await freshSchema('0163');

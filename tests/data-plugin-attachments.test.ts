@@ -4,14 +4,14 @@ import { textDigest, type DataInvocation } from '@keeco/plugins/builtin/data';
 import { localDataAttachments } from '../apps/api/src/local-data-attachments.js';
 
 const inv: DataInvocation = {
-  accountId: newEntityId(),
+  subjectId: newEntityId(),
   operationId: newEntityId(),
   installationId: newEntityId(),
   releaseDigest: 'sha256:' + 'a'.repeat(64),
   signal: new AbortController().signal
 };
 function fixture() {
-  const actor = { tenantId: newEntityId(), userId: inv.accountId };
+  let actor = { tenantId: newEntityId(), userId: inv.subjectId };
   const file = {
     id: newEntityId(),
     name: 'report.docx',
@@ -19,6 +19,7 @@ function fixture() {
     content: Buffer.from('original binary')
   };
   let allowed = true;
+  let afterRead = () => {};
   const parsed = {
     text: '提取的正文',
     truncated: false,
@@ -34,6 +35,7 @@ function fixture() {
     attachments: {
       read: async (_actor, id) => {
         if (id !== file.id || !allowed) throw new Error('not_owned');
+        afterRead();
         return file;
       },
       publish: async () => {
@@ -46,6 +48,12 @@ function fixture() {
     owner,
     file,
     parsed,
+    afterRead: (callback: () => void) => {
+      afterRead = callback;
+    },
+    changeActor: (field: 'tenantId' | 'userId') => {
+      actor = { ...actor, [field]: newEntityId() };
+    },
     revoke: () => {
       allowed = false;
     }
@@ -76,3 +84,48 @@ it('rechecks owner authorization instead of using the stored representation as e
   revoke();
   await expect(owner.resources.read(inv, source)).rejects.toThrow('revoked');
 });
+
+it.each(['original', 'extraction'] as const)(
+  'rejects changed %s during later source authorization',
+  async (kind) => {
+    const { owner, file, parsed } = fixture();
+    const { source } = await owner.read(file.id);
+    if (kind === 'original') file.content = Buffer.from('replacement binary');
+    else {
+      parsed.text = 'replacement extraction';
+      parsed.parseDigest = textDigest(parsed.text);
+    }
+    await expect(owner.resources.authorizeRead!(inv, source)).rejects.toThrow(
+      'data_source_changed'
+    );
+  }
+);
+
+it('rejects owner revocation during the source read before accepting its evidence', async () => {
+  const f = fixture();
+  const { source } = await f.owner.read(f.file.id);
+  f.afterRead(f.revoke);
+  await expect(f.owner.resources.authorizeRead!(inv, source)).rejects.toThrow('revoked');
+});
+
+it('honors cancellation of the original data invocation before re-reading a source', async () => {
+  const f = fixture();
+  const { source } = await f.owner.read(f.file.id);
+  const controller = new AbortController();
+  controller.abort(new Error('original invocation canceled'));
+  await expect(
+    f.owner.resources.authorizeRead!({ ...inv, signal: controller.signal }, source)
+  ).rejects.toThrow('original invocation canceled');
+});
+
+it.each(['tenantId', 'userId'] as const)(
+  'rejects changed %s while consuming the original attachment',
+  async (field) => {
+    const f = fixture();
+    const { source } = await f.owner.read(f.file.id);
+    f.afterRead(() => f.changeActor(field));
+    await expect(f.owner.resources.authorizeRead!(inv, source)).rejects.toThrow(
+      'data_authorization_changed'
+    );
+  }
+);

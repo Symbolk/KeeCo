@@ -18,6 +18,12 @@ import {
   type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
+import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
+
+export type SessionDraftAgent = Pick<
+  AgentLaunchSummary,
+  'id' | 'name' | 'installationId' | 'installationRevisionId'
+>;
 
 const KEY_PREFIX = 'keeco.session.draft';
 const LEGACY_KEY_PREFIX = 'keeco.assistant.draft';
@@ -164,12 +170,20 @@ export function restorePreviousSessionDraft(userId: string, scope: SessionDraftS
 export function loadSessionDraftAgent(
   userId: string | undefined,
   scope: SessionDraftScope
-): { id: string; name: string } | undefined {
+): SessionDraftAgent | undefined {
   if (!userId) return undefined;
   try {
     const value = JSON.parse(draftRead(AGENT_PREFIX + '.' + userId + '.' + scope) ?? 'null');
-    return value && typeof value.id === 'string' && typeof value.name === 'string'
-      ? { id: value.id, name: value.name }
+    const parsed = readAgentMentionNavigationState({ mentionAgent: value });
+    return parsed
+      ? {
+          id: parsed.id,
+          name: parsed.name,
+          ...(parsed.installationId ? { installationId: parsed.installationId } : {}),
+          ...(parsed.installationRevisionId
+            ? { installationRevisionId: parsed.installationRevisionId }
+            : {})
+        }
       : undefined;
   } catch {
     return undefined;
@@ -178,17 +192,26 @@ export function loadSessionDraftAgent(
 export function saveSessionDraftAgent(
   userId: string | undefined,
   scope: SessionDraftScope,
-  value: { id: string; name: string } | undefined
+  value: SessionDraftAgent | undefined
 ) {
-  if (!userId) return;
+  if (!userId) return false;
   try {
-    draftWrite(AGENT_PREFIX + '.' + userId + '.' + scope, value ? JSON.stringify(value) : null);
+    const storage = safeStorage();
+    if (!storage) return false;
+    writeDraftValue(
+      storage,
+      AGENT_PREFIX + '.' + userId + '.' + scope,
+      value ? JSON.stringify(value) : null
+    );
+    return true;
   } catch {
     /* keep current selection */
+    return false;
   }
 }
 
-export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
+export type SessionDraftScope =
+  'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
 
 export function loadSessionDocumentReferences(
   userId: string | undefined,
@@ -371,11 +394,17 @@ export function saveSessionReferences(
 }
 
 /**
- * Composer skill selections. Only the (skillId, revisionId) pair persists —
+ * Composer skill selections retain the original store installation pin —
  * the server re-verifies the revision on every admission, so a stale pair is
  * refused, never silently upgraded. Same wire limits as the submit schema.
  */
-export type SessionSkillSelection = { skillId: string; revisionId: string };
+export type SessionSkillSelection = {
+  skillId: string;
+  revisionId: string;
+  /** Absent only in old drafts, which remain visible for explicit recovery. */
+  storeInstallationId?: string;
+  storeInstallationRevisionId?: string;
+};
 export function loadSessionSkillSelections(
   userId: string | undefined,
   scope: SessionDraftScope
@@ -400,7 +429,16 @@ export function loadSessionSkillSelections(
       )
         continue;
       seen.add(entry.skillId);
-      selections.push({ skillId: entry.skillId, revisionId: entry.revisionId });
+      selections.push({
+        skillId: entry.skillId,
+        revisionId: entry.revisionId,
+        ...(typeof entry.storeInstallationId === 'string'
+          ? { storeInstallationId: entry.storeInstallationId }
+          : {}),
+        ...(typeof entry.storeInstallationRevisionId === 'string'
+          ? { storeInstallationRevisionId: entry.storeInstallationRevisionId }
+          : {})
+      });
       if (selections.length >= 8) break;
     }
     return selections;
@@ -573,10 +611,15 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     knowledgeBaseIds,
     plugins,
     ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
-      ? { goal: sessionGoalOptionsSchema.parse(record['goal']) } : {}),
+      ? { goal: sessionGoalOptionsSchema.parse(record['goal']) }
+      : {}),
     executionOptions: {
       ...(optionRecord['taskMode'] !== undefined
-        ? { taskMode: optionRecord['taskMode'] as SessionCapabilityDraft['executionOptions']['taskMode'] }
+        ? {
+            taskMode: optionRecord[
+              'taskMode'
+            ] as SessionCapabilityDraft['executionOptions']['taskMode']
+          }
         : {}),
       ...(optionRecord['approvalMode'] !== undefined
         ? {
@@ -747,7 +790,7 @@ export function sessionDraftSnapshotFrom(input: {
   skills: SessionSkillSelection[];
   references: SessionResourceReference[];
   documents: SessionDocumentReference[];
-  agent?: { id: string; name: string };
+  agent?: SessionDraftAgent;
 }): SessionDraftSnapshot {
   return {
     [KEY_PREFIX]: input.text || null,

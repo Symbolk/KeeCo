@@ -1,10 +1,11 @@
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useQuery } from '@tanstack/react-query';
-import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@keeco/shared/hooks';
 import type { InputRef } from '@keeco/components/basic';
 import { Button, Modal } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { appStoreApi } from '@keeco/shared/api/appStore';
+import { useAgentCatalog, useSelfSkills } from '@keeco/shared/hooks';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useQuery } from '@tanstack/react-query';
 import { Bot, MessageSquare, Plug, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,6 @@ import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { listSessions } from '../session/sessionApi';
 import './AppSearch.css';
 import {
-  appPluginSearchHref,
   appSearchLimits,
   appSkillSearchHref,
   groupAppSearchItems,
@@ -57,7 +57,11 @@ export function AppSearch({
   });
   const agentsQuery = useAgentCatalog(query, { enabled: marketplaceEnabled });
   const skillsQuery = useSelfSkills({ enabled: marketplaceEnabled });
-  const pluginsQuery = usePluginMarketOffers({ pageSize: 200 }, { enabled: marketplaceEnabled });
+  const pluginsQuery = useQuery({
+    queryKey: ['app-store', 'search', query],
+    queryFn: ({ signal }) => appStoreApi.browse(query, 'plugin', signal),
+    enabled: marketplaceEnabled
+  });
 
   useEffect(() => {
     if (!open) {
@@ -124,26 +128,20 @@ export function AppSearch({
         id: skill.id,
         title: skill.name,
         description: skill.description,
-        href: appSkillSearchHref(skill.id)
+        href: appSkillSearchHref(skill.name)
       }),
       appSearchLimits.marketplace
     );
     const plugins = selectAppSearchItems(
-      pluginsQuery.data?.items ?? [],
+      pluginsQuery.data ?? [],
       query,
-      (plugin) => [
-        plugin.display.name,
-        plugin.display.summary,
-        plugin.display.providerName,
-        plugin.latestKnown.offerId,
-        ...plugin.display.abilities
-      ],
+      (plugin) => [plugin.item.name, plugin.item.summary, plugin.item.publisherName],
       (plugin) => ({
         kind: 'plugin',
-        id: plugin.latestKnown.offerId,
-        title: plugin.display.name,
-        description: plugin.display.summary,
-        href: appPluginSearchHref(plugin.latestKnown.offerId)
+        id: plugin.item.id,
+        title: plugin.item.name,
+        description: plugin.item.summary,
+        href: `/market?category=plugin&item=${encodeURIComponent(plugin.item.id)}`
       }),
       appSearchLimits.marketplace
     );

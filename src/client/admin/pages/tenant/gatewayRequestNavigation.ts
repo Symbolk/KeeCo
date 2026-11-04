@@ -7,7 +7,7 @@ export interface GatewayTraceQueryForm {
   gatewayRevision?: string;
   gatewayInstance: 'all' | 'gateway-a' | 'gateway-b' | 'api';
   status: 'all' | 'succeeded' | 'failed';
-  callerType: 'all' | 'tl_agent' | 'coding_agent' | 'gateway_api' | 'self_gateway';
+  callerType: 'all' | 'platform' | 'tl_agent' | 'coding_agent' | 'gateway_api' | 'self_gateway';
   from?: string;
   to?: string;
 }
@@ -43,6 +43,7 @@ export interface GatewayTraceUrlState {
 const STATUS_VALUES = new Set(['all', 'succeeded', 'failed']);
 const CALLER_TYPE_VALUES = new Set([
   'all',
+  'platform',
   'tl_agent',
   'coding_agent',
   'gateway_api',

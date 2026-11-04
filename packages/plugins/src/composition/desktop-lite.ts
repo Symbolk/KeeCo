@@ -1,8 +1,7 @@
 import type { Plugin } from '@keeco/cordis';
 import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
 import {
-  AccountClaimAuthorizer,
-  SqliteAccountIdentityStore,
+  SqliteLocalOwnerStore,
   SqliteDeviceAuthorizationStore,
   SqliteDeviceTrustStore,
   type IdentityCryptoPort,
@@ -22,28 +21,17 @@ export const desktopLiteStorageProfile = [
   { id: 'desktop-lite-identity', name: '@keeco/desktop-lite-identity' }
 ] as const satisfies readonly CompositionEntry[];
 
-/**
- * The lite host's identity slice (five-agent doc line 50: this file is A02's
- * composition voice). Opt-in via `identity: true` — existing mounts keep their
- * shape. Mounts over the SAME owner (inject, never a second open): stable
- * default account (I01/I02), the first-cloud-claim decision face with its
- * import + default-pointer repair (I14/I02), device pairing/trust (I03/I15)
- * and the cross-end authorization cache with offline hard deadlines (I05/H14).
- *
- * Capability isolation (goal line 18): every crypto-touching face takes an
- * injectable `crypto`; hosts without the Node reference register their own
- * IdentityCryptoPort through the platform registry instead of a Node worker.
- */
+/** Trusted local owner and remote device authorization share the host SQLite
+ * owner. No account bootstrap, claim or account-merge writer is mounted. */
 export interface DesktopLiteIdentityServices {
-  readonly accounts: SqliteAccountIdentityStore;
-  readonly claims: AccountClaimAuthorizer;
+  readonly owner: SqliteLocalOwnerStore;
   readonly deviceAuthorization: SqliteDeviceAuthorizationStore;
   readonly deviceTrust: SqliteDeviceTrustStore;
 }
 
 export interface DesktopLiteIdentityOptions {
   readonly sessionTtlMs?: number;
-  readonly rememberMeTtlMs?: number;
+  readonly deviceName?: string;
   readonly now?: () => Date;
   /** Non-Node hosts inject their portable capability; default = registry. */
   readonly crypto?: IdentityCryptoPort;
@@ -71,18 +59,19 @@ export function desktopLiteIdentityRegistration(
     plugin: {
       name: 'keeco-desktop-lite-identity',
       inject: ['sqliteDatabase'],
-      provide: ['desktopLiteIdentity'],
+      provide: ['desktopLiteIdentity', 'device'],
       async apply(ctx) {
         const db = ctx.sqliteDatabase;
-        const accounts = await SqliteAccountIdentityStore.open(db, {
+        if (!options.outboundSealer) throw new Error('local_owner_host_key_required');
+        const owner = await SqliteLocalOwnerStore.open(db, {
           sessionTtlMs: options.sessionTtlMs ?? 10 * 60_000,
-          rememberMeTtlMs: options.rememberMeTtlMs ?? 60 * 60_000,
-          ...(options.now === undefined ? {} : { now: options.now })
+          deviceName: options.deviceName ?? 'KeeCo',
+          sealer: options.outboundSealer,
+          ...(options.now ? { now: options.now } : {}),
+          ...(options.crypto ? { crypto: options.crypto } : {})
         });
-        const claims = await AccountClaimAuthorizer.open(db, {
-          accounts,
-          ...(options.now === undefined ? {} : { now: options.now })
-        });
+        await owner.ensure();
+        ctx.provide('device', owner);
         const deviceAuthorization = await SqliteDeviceAuthorizationStore.open(db, {
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.crypto === undefined ? {} : { crypto: options.crypto })
@@ -95,8 +84,7 @@ export function desktopLiteIdentityRegistration(
             : { outboundSealer: options.outboundSealer })
         });
         ctx.provide('desktopLiteIdentity', {
-          accounts,
-          claims,
+          owner,
           deviceAuthorization,
           deviceTrust
         } satisfies DesktopLiteIdentityServices);

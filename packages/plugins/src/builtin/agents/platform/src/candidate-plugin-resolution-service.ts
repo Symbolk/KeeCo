@@ -78,6 +78,8 @@ type ResolutionSpec = {
     readonly id: string;
     readonly pluginDependencyId: string;
     readonly operations: readonly string[];
+    readonly packageSource?:
+      { readonly installationHandle: string; readonly componentKey: string } | undefined;
   }[];
   readonly dependencyRequirements: readonly {
     readonly id: string;
@@ -495,7 +497,12 @@ export function pluginBindingFromResolution(
     policyReceiptDigest: resolution.policyDigest,
     componentKey: resolution.sourceRevisionId,
     descriptorDigest: resolution.interfaceSchemaDigest,
-    endpoint: resolution.mcp !== null ? resolution.mcp.endpoint : endpoint,
+    endpoint:
+      resolution.mcp === null
+        ? endpoint
+        : resolution.mcp.transport === 'streamable-http'
+          ? resolution.mcp.endpoint
+          : '',
     pluginKey: resolution.pluginKey,
     providerRevisionHandle: resolution.providerRevisionId,
     providerRevisionDigest: resolution.providerRevisionDigest,

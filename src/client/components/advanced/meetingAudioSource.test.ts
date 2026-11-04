@@ -157,7 +157,8 @@ it('uses only the chosen microphone at full gain without requesting system audio
   const audio = await acquireMeetingAudio(new AbortController().signal, 'microphone');
   expect(display).not.toHaveBeenCalled();
   expect(audio.tracks).toEqual(mic.getAudioTracks());
-  expect(Context.instances[0]!.createGain.mock.results[0]?.value.gain.value).toBe(1);
+  expect(audio.stream).toBe(mic);
+  expect(Context.instances).toHaveLength(0);
   audio.dispose();
   expect(mic.getTracks()[0]!.stop).toHaveBeenCalledOnce();
 });
@@ -173,8 +174,9 @@ it('times out audio device initialization and releases granted inputs', async ()
     );
     const mic = stream();
     microphone.mockResolvedValue(mic);
+    display.mockResolvedValue(stream());
     const pending = expect(
-      acquireMeetingAudio(new AbortController().signal, 'microphone')
+      acquireMeetingAudio(new AbortController().signal, 'system-and-microphone')
     ).rejects.toThrow('音频设备启动超时');
     await vi.advanceTimersByTimeAsync(60_001);
     await pending;

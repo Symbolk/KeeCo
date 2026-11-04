@@ -15,7 +15,9 @@ export function directExternalCapability(
   )
     return null;
   const capability = binding.tools[0]!.capability;
-  return /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(capability)
+  return /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(
+    capability
+  )
     ? capability
     : null;
 }

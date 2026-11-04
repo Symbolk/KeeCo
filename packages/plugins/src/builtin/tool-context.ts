@@ -1,4 +1,4 @@
-import type { RunRecord } from '@keeco/agent-runtime';
+import type { ExecutionPrincipal, RunRecord } from '@keeco/agent-runtime';
 
 /**
  * The trusted context every Session-scoped builtin tool derives from the run.
@@ -12,6 +12,9 @@ export interface SessionToolContext {
     type: 'human';
     id: string;
     authorityCeiling: {
+      localOwnerAuthentication?: ExecutionPrincipal['localOwnerAuthentication'];
+      accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+      peerAccess?: ExecutionPrincipal['peerAccess'];
       tenantId: string;
       workspaceId: string;
       executionBinding: RunRecord['binding'];
@@ -37,6 +40,13 @@ export function sessionToolContext(
       type: 'human',
       id: principal.subject.id,
       authorityCeiling: {
+        ...(principal.localOwnerAuthentication
+          ? { localOwnerAuthentication: principal.localOwnerAuthentication }
+          : {}),
+        ...(principal.accountAuthentication
+          ? { accountAuthentication: principal.accountAuthentication }
+          : {}),
+        ...(principal.peerAccess ? { peerAccess: principal.peerAccess } : {}),
         tenantId: principal.tenantId,
         workspaceId: run.workspaceId,
         executionBinding: run.binding,

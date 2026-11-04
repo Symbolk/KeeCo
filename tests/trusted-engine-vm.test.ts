@@ -28,6 +28,7 @@ import {
   type TrustedSqliteFacility
 } from '../apps/mobile/src/trusted-abi.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
+import { mobileTestSecrets } from './helpers/mobile-secrets.js';
 
 /**
  * Bare-engine verification of the CLOSED trusted bundle (phase 3,
@@ -56,15 +57,19 @@ const BUNDLE_FILE = join(process.cwd(), 'apps/mobile/dist-trusted/trusted-identi
 const SETTINGS = { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000 };
 
 /** Sanitized view exactly as the ABI promises it (no blind casts). */
-interface AccountView {
-  accountId: string;
-  displayName: string;
+interface OwnerView {
+  ownerId: string;
+  deviceId: string;
 }
 
-const isView = (value: unknown): value is AccountView => {
+const isView = (value: unknown): value is OwnerView => {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
-  return typeof record['accountId'] === 'string' && typeof record['displayName'] === 'string';
+  return (
+    record['kind'] === 'local-owner' &&
+    isEntityId(record['ownerId']) &&
+    isEntityId(record['deviceId'])
+  );
 };
 
 /** Native crypto facility equivalent: WebCrypto CSPRNG + SHA-256 + base64url. */
@@ -176,9 +181,8 @@ async function withWorld(
 ): Promise<void> {
   // A caller-supplied path is that caller's responsibility; only worlds we
   // scope ourselves create (and remove) a directory.
-  const directory = options.path === undefined
-    ? await mkdtemp(join(tmpdir(), 'keeco-trusted-engine-'))
-    : null;
+  const directory =
+    options.path === undefined ? await mkdtemp(join(tmpdir(), 'keeco-trusted-engine-')) : null;
   const path = options.path ?? join(directory as string, 'keeco.sqlite3');
   let clockMs = Date.now();
   const clock = {
@@ -193,6 +197,7 @@ async function withWorld(
         facilities: {
           crypto: cryptoFacility,
           sqlite: options.wrapSqlite ? options.wrapSqlite(world.binding) : world.binding,
+          secrets: mobileTestSecrets(path),
           clock: { now: () => clockMs }
         },
         settings: SETTINGS
@@ -209,9 +214,10 @@ async function withWorld(
  * to fail at the ACTUAL entry boundary — after initialize (migrations)
  * succeeded. The binding itself stays owned by the world.
  */
-function armableWrapper(
-  binding: NodeSqliteBinding
-): { facility: TrustedSqliteFacility; arm(): void } {
+function armableWrapper(binding: NodeSqliteBinding): {
+  facility: TrustedSqliteFacility;
+  arm(): void;
+} {
   let armed = false;
   return {
     arm(): void {
@@ -244,40 +250,40 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
     });
   });
 
-  it('bootstraps the real default account and keeps it stable across a reopen', async () => {
+  it('keeps the local owner and device stable across a reopen', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-trusted-engine-reopen-'));
     const path = join(directory, 'keeco.sqlite3');
     try {
-      let accountId = '';
+      let ownerId = '';
+      let deviceId = '';
       await withWorld(
         async (host) => {
-          const first = await host.invoke('account.bootstrap', null);
+          const first = await host.invoke('owner.bootstrap', null);
           expect(first.ok).toBe(true);
           if (!first.ok) return;
           expect(isView(first.result)).toBe(true);
           if (!isView(first.result)) return;
-          expect(isEntityId(first.result.accountId)).toBe(true);
-          accountId = first.result.accountId;
+          ownerId = first.result.ownerId;
+          deviceId = first.result.deviceId;
           const projection = await host.invoke('runtime.ui.snapshot', null);
           expect(projection.ok).toBe(true);
           if (projection.ok) expect(projection.result).toEqual({ bindings: [] });
         },
         { path }
       );
-      // Fresh engine + fresh database handle over the SAME file: the owner's
-      // default account is the stable identity.
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        expect(db.prepare('SELECT count(*) AS n FROM identity_accounts').get()?.['n']).toBe(0);
+      } finally {
+        db.close();
+      }
+      // A fresh engine revalidates the device key for the same owner.
       await withWorld(
         async (host) => {
-          const second = await host.invoke('account.bootstrap', { userAgent: 'keeco-vm-test' });
-          expect(second.ok).toBe(true);
-          if (second.ok && isView(second.result)) {
-            expect(second.result.accountId).toBe(accountId);
-          }
-          const current = await host.invoke('account.current', null);
-          expect(current.ok).toBe(true);
-          if (current.ok && isView(current.result)) {
-            expect(current.result.accountId).toBe(accountId);
-          }
+          const second = await host.invoke('owner.bootstrap', { userAgent: 'keeco-vm-test' });
+          expect(second).toMatchObject({ ok: true, result: { ownerId, deviceId } });
+          const current = await host.invoke('owner.current', null);
+          expect(current).toMatchObject({ ok: true, result: { ownerId, deviceId } });
         },
         { path }
       );
@@ -286,10 +292,10 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
     }
   });
 
-  it('joins concurrent bootstraps into one in-flight attempt (one account, one session race-free)', async () => {
+  it('joins concurrent bootstraps into one in-flight attempt (one owner session)', async () => {
     await withWorld(async (host) => {
-      const first = host.invoke('account.bootstrap', null);
-      const second = host.invoke('account.bootstrap', null);
+      const first = host.invoke('owner.bootstrap', null);
+      const second = host.invoke('owner.bootstrap', null);
       const [a, b] = await Promise.all([first, second]);
       expect(a.ok).toBe(true);
       expect(b.ok).toBe(true);
@@ -297,31 +303,29 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       expect(isView(a.result)).toBe(true);
       expect(isView(b.result)).toBe(true);
       if (isView(a.result) && isView(b.result)) {
-        expect(a.result.accountId).toBe(b.result.accountId);
+        expect(a.result.ownerId).toBe(b.result.ownerId);
       }
-      const current = await host.invoke('account.current', null);
+      const current = await host.invoke('owner.current', null);
       expect(current.ok).toBe(true);
     });
   });
 
-  it('exposes only the sanitized account view — never token, key or path', async () => {
+  it('exposes only the sanitized local owner view — never token, key or path', async () => {
     await withWorld(async (host) => {
-      await host.invoke('account.bootstrap', null);
-      const current = await host.invoke('account.current', null);
+      await host.invoke('owner.bootstrap', null);
+      const current = await host.invoke('owner.current', null);
       expect(current.ok).toBe(true);
       if (!current.ok) return;
       expect(isView(current.result)).toBe(true);
-      // The sanitized view (TRUSTED-ABI.md §4, v1.0+): exactly these keys —
-      // the phase 5a additions (email, ownerUser) are still derived identity
-      // data, never secrets, never engine-internal paths.
-      expect(Object.keys(current.result as Record<string, unknown>).sort()).toEqual([
-        'accountId',
-        'displayName',
-        'email',
-        'ownerUser'
-      ]);
+      expect(current.result).toEqual({
+        kind: 'local-owner',
+        ownerId: expect.any(String),
+        deviceId: expect.any(String),
+        deviceName: 'KeeCo mobile',
+        accountLinks: [],
+        scope: { tenantId: expect.any(String), userId: expect.any(String), status: 'active' }
+      });
       const raw = JSON.stringify(host.settlements());
-      expect(raw).not.toContain('acs_');
       expect(raw).not.toContain(tmpdir());
       expect(raw).not.toContain('keeco.sqlite3');
     });
@@ -335,7 +339,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       await withWorld(
         async (host) => {
           arm(); // AFTER initialize: the failure is at the entry, not init
-          const failure = await host.invoke('account.bootstrap', null);
+          const failure = await host.invoke('owner.bootstrap', null);
           expect(failure.ok).toBe(false);
           if (failure.ok) return;
           expect(failure.failure.code).toBe('trusted_entry_failed');
@@ -401,7 +405,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
           settings: SETTINGS
         })
       ).rejects.toThrow(/exclusive/u);
-      const refused = await host.invoke('account.current', null);
+      const refused = await host.invoke('owner.current', null);
       expect(refused.ok).toBe(false);
       if (!refused.ok) expect(refused.failure.code).toBe('trusted_not_initialized');
     });
@@ -409,7 +413,10 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
 
   it('refuses non-conforming or incompatible ABI versions before install', async () => {
     await withBareEngine(':memory:', async (world) => {
-      for (const foreign of [{ major: 99, minor: 0 }, { major: 0, minor: 9 }]) {
+      for (const foreign of [
+        { major: 99, minor: 0 },
+        { major: 0, minor: 9 }
+      ]) {
         expect(() => adoptTrustedBundle(world.bundle, foreign, nodeTimer)).toThrow(
           TrustedEngineHostError
         );
@@ -498,6 +505,9 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
             crypto: cryptoFacility,
             sqlite: binding,
             clock: { now: () => Date.now() },
+            // Local owner initialization requires the same AAD-capable key
+            // facility as the trusted host, even for a URL-only verification.
+            secrets: mobileTestSecrets(path),
             // Inert standard-facility triple: their PRESENCE arms the lazy
             // standard-surface install. No http job or timer
             // ever actually runs in this test.
@@ -614,7 +624,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       // synchronously after admission. NO sleep: drain() awaits the real
       // task chain through settlement delivery.
       const callId = 'cancel-probe-1';
-      host.engine.invoke('account.bootstrap', null, callId);
+      host.engine.invoke('owner.bootstrap', null, callId);
       expect(host.engine.cancel(callId)).toBe('cancelled');
       await host.drain();
       const settlement = host.settlements().find((candidate) => candidate.callId === callId);
@@ -623,54 +633,50 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       if (settlement && !settlement.ok) {
         expect(settlement.failure.code).toBe('trusted_cancelled');
       }
-      // Delivery suppression did NOT undo the bootstrap: the account and its
+      // Delivery suppression did NOT undo the bootstrap: the owner and its
       // session exist, and the engine's second bootstrap only revalidates.
-      const again = await host.invoke('account.bootstrap', null);
+      const again = await host.invoke('owner.bootstrap', null);
       expect(again.ok).toBe(true);
       if (again.ok && isView(again.result)) {
-        expect(isEntityId(again.result.accountId)).toBe(true);
+        expect(isEntityId(again.result.ownerId)).toBe(true);
       }
       // Cancel AFTER settlement records already_settled — no undo claim.
       const later = 'cancel-probe-2';
-      host.engine.invoke('account.current', null, later);
+      host.engine.invoke('owner.current', null, later);
       await host.drain();
       expect(host.engine.cancel(later)).toBe('already_settled');
       expect(host.engine.cancel('never-admitted')).toBe('unknown');
     });
   });
 
-  it('reads an expired session as no-current-account and never silently re-logins', async () => {
-    let accountId = '';
+  it('reads an expired session as no current owner and never silently re-logins', async () => {
+    let ownerId = '';
     const directory = await mkdtemp(join(tmpdir(), 'keeco-trusted-engine-expiry-'));
     const path = join(directory, 'keeco.sqlite3');
     try {
       await withWorld(
         async (host, clock) => {
-          const boot = await host.invoke('account.bootstrap', null);
+          const boot = await host.invoke('owner.bootstrap', null);
           expect(boot.ok).toBe(true);
-          if (boot.ok && isView(boot.result)) accountId = boot.result.accountId;
+          if (boot.ok && isView(boot.result)) ownerId = boot.result.ownerId;
           // Advance the injected native clock past the session TTL; expiry is
           // identity's own decision on that clock — nothing is faked here.
           clock.advance(SETTINGS.sessionTtlMs * 2);
-          const current = await host.invoke('account.current', null);
+          const current = await host.invoke('owner.current', null);
           expect(current.ok).toBe(true);
           if (current.ok) expect(current.result).toBeNull();
           // A retry within the SAME engine must not mint a new session.
-          const retry = await host.invoke('account.bootstrap', null);
+          const retry = await host.invoke('owner.bootstrap', null);
           expect(retry.ok).toBe(false);
           if (!retry.ok) expect(retry.failure.code).toBe('trusted_entry_failed');
         },
         { path }
       );
-      // The default account itself is untouched: a fresh engine over the
-      // same file bootstraps the SAME account (one owner, one default).
+      // Session expiry preserves the local owner across an engine restart.
       await withWorld(
         async (host) => {
-          const reopened = await host.invoke('account.bootstrap', null);
-          expect(reopened.ok).toBe(true);
-          if (reopened.ok && isView(reopened.result)) {
-            expect(reopened.result.accountId).toBe(accountId);
-          }
+          const reopened = await host.invoke('owner.bootstrap', null);
+          expect(reopened).toMatchObject({ ok: true, result: { ownerId } });
         },
         { path }
       );
@@ -681,23 +687,23 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
 
   it('suspends admission synchronously, revalidates on resume, closes idempotently', async () => {
     await withWorld(async (host) => {
-      const boot = await host.invoke('account.bootstrap', null);
+      const boot = await host.invoke('owner.bootstrap', null);
       expect(boot.ok).toBe(true);
       const suspending = host.suspend();
       // Issued immediately after suspend was requested (before its async
       // drain ran): refused by the SYNCHRONOUS admission gate.
-      const sneaked = host.invoke('account.current', null);
+      const sneaked = host.invoke('owner.current', null);
       await suspending;
       const refused = await sneaked;
       expect(refused.ok).toBe(false);
       if (!refused.ok) expect(refused.failure.code).toBe('trusted_admission_suspended');
       await host.resume();
-      const resumed = await host.invoke('account.current', null);
+      const resumed = await host.invoke('owner.current', null);
       expect(resumed.ok).toBe(true);
 
       await host.close();
       await host.close(); // idempotent
-      const afterClose = await host.invoke('account.current', null);
+      const afterClose = await host.invoke('owner.current', null);
       expect(afterClose.ok).toBe(false);
       if (!afterClose.ok) expect(afterClose.failure.code).toBe('trusted_already_closed');
     });
@@ -705,18 +711,18 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
 
   it('refuses unknown entries, malformed payloads and malformed call ids', async () => {
     await withWorld(async (host) => {
-      const unknown = await host.invoke('account.delete-everything', null);
+      const unknown = await host.invoke('account.bootstrap', null);
       expect(unknown.ok).toBe(false);
       if (!unknown.ok) expect(unknown.failure.code).toBe('trusted_entry_unknown');
-      const garbage = await host.invoke('account.bootstrap', 42);
+      const garbage = await host.invoke('owner.bootstrap', 42);
       expect(garbage.ok).toBe(false);
       if (!garbage.ok) expect(garbage.failure.code).toBe('trusted_payload_invalid');
-      const garbageCurrent = await host.invoke('account.current', { nope: true });
+      const garbageCurrent = await host.invoke('owner.current', { nope: true });
       expect(garbageCurrent.ok).toBe(false);
       if (!garbageCurrent.ok) {
         expect(garbageCurrent.failure.code).toBe('trusted_payload_invalid');
       }
-      expect(() => host.engine.invoke('account.current', null, '../not an id')).toThrow();
+      expect(() => host.engine.invoke('owner.current', null, '../not an id')).toThrow();
     });
   });
 });
@@ -732,7 +738,7 @@ describe('data: trusted engine native release honesty over the real driver', () 
     let nativeCloses = 0;
     await withWorld(
       async (host) => {
-        const boot = await host.invoke('account.bootstrap', null);
+        const boot = await host.invoke('owner.bootstrap', null);
         expect(boot.ok).toBe(true);
         failClose = true; // the native release fails from here on
         await expect(host.engine.close()).rejects.toThrow(
@@ -740,7 +746,7 @@ describe('data: trusted engine native release honesty over the real driver', () 
         );
         expect(host.engine.state()).toBe('close_failed');
         // Closed to new work — honestly refused, never admitted.
-        const refused = await host.invoke('account.current', null);
+        const refused = await host.invoke('owner.current', null);
         expect(refused.ok).toBe(false);
         if (!refused.ok) expect(refused.failure.code).toBe('trusted_already_closed');
         failClose = false;
@@ -858,15 +864,19 @@ interface CoreWorld {
   settlements: TrustedSettlement[];
   counts: { initialize: number; resume: number; close: number };
   setInitialize(impl: () => Promise<void>): void;
+  setSuspend(impl: () => Promise<void>): void;
   setResume(impl: () => Promise<void>): void;
   setClose(impl: () => Promise<void>): void;
 }
 
 /** Engine core whose hooks are programmable PER ATTEMPT. */
-function coreWorld(entries: ReadonlyMap<string, (payload: unknown) => Promise<unknown>>): CoreWorld {
+function coreWorld(
+  entries: ReadonlyMap<string, (payload: unknown) => Promise<unknown>>
+): CoreWorld {
   const settlements: TrustedSettlement[] = [];
   const counts = { initialize: 0, resume: 0, close: 0 };
   let initializeImpl: () => Promise<void> = async () => undefined;
+  let suspendImpl: () => Promise<void> = async () => undefined;
   let resumeImpl: () => Promise<void> = async () => undefined;
   let closeImpl: () => Promise<void> = async () => undefined;
   const engine = createTrustedEngineCore({
@@ -878,6 +888,7 @@ function coreWorld(entries: ReadonlyMap<string, (payload: unknown) => Promise<un
     },
     entries,
     hooks: {
+      onSuspend: () => suspendImpl(),
       onInitialize: async () => {
         counts.initialize += 1;
         await initializeImpl();
@@ -898,6 +909,9 @@ function coreWorld(entries: ReadonlyMap<string, (payload: unknown) => Promise<un
     counts,
     setInitialize: (impl) => {
       initializeImpl = impl;
+    },
+    setSuspend: (impl) => {
+      suspendImpl = impl;
     },
     setResume: (impl) => {
       resumeImpl = impl;
@@ -1002,9 +1016,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     // The duplicate is a SYNCHRONOUS typed misuse error — a settlement with
     // this callId would steal the original call's waiter. It creates NO
     // delivery at all, so the ORIGINAL still owns the callId.
-    expect(() => world.engine.invoke('slow.entry', null, 'dup-1')).toThrow(
-      /already pending/u
-    );
+    expect(() => world.engine.invoke('slow.entry', null, 'dup-1')).toThrow(/already pending/u);
     // Resolve the gate FIRST — the original is still pending, and drain()
     // honestly waits for everything admitted (the old choreography bug).
     gate.resolve();
@@ -1080,9 +1092,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     // A DUPLICATE of the pending callId throws synchronously even while
     // suspended — the duplicate check precedes the admission error, so a
     // duplicate can never cross-settle under cover of suspension.
-    expect(() => world.engine.invoke('slow.entry', null, 'in-flight')).toThrow(
-      /already pending/u
-    );
+    expect(() => world.engine.invoke('slow.entry', null, 'in-flight')).toThrow(/already pending/u);
     // Issued IMMEDIATELY after suspend was requested, while the gated call
     // is still in flight: refused by the synchronous admission gate.
     expect(() => {
@@ -1103,6 +1113,24 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     }
     const inflight = world.settlements.find((entry) => entry.callId === 'in-flight');
     expect(inflight?.ok).toBe(true); // in-flight calls kept their right to settle
+  });
+
+  it('retries a failed suspend drain before resume and keeps admission closed on repeated failure', async () => {
+    const world = coreWorld(new Map());
+    await world.engine.initialize(corePayload());
+    let attempts = 0;
+    world.setSuspend(async () => {
+      if (++attempts <= 2) throw new Error('resource drain unavailable');
+    });
+    await expect(world.engine.suspend()).rejects.toThrow('resource drain unavailable');
+    await expect(world.engine.resume()).rejects.toThrow('resource drain unavailable');
+    expect(world.engine.state()).toBe('suspended');
+    expect(world.counts.resume).toBe(0);
+    await world.engine.resume();
+    expect(attempts).toBe(3);
+    expect(world.counts.resume).toBe(1);
+    expect(world.engine.state()).toBe('ready');
+    await world.engine.close();
   });
 
   it('rejects garbage facilities typed, and initialize stays once-only after it', async () => {

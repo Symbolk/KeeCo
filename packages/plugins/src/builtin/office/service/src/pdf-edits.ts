@@ -1,6 +1,6 @@
 import { newEntityId } from '@keeco/ids';
-import { MAX_DOCUMENT_BYTES } from '@keeco/document';
-import { OfficeError } from '@keeco/office-kernel';
+import { assertDocumentResources, DocumentResourceError } from '@keeco/document/portable';
+import { OfficeError, assertOfficeControlBudget } from '@keeco/office-kernel';
 import {
   PDFArray,
   PDFDict,
@@ -17,8 +17,6 @@ import {
 } from 'pdf-lib';
 
 const name = PDFName.of;
-const MAX_PAGES = 1000;
-const MAX_OBJECTS = 100_000;
 const LOCKED_FLAGS = 64 | 128 | 512;
 export const PDF_NOTE_COMMANDS = [
   'addPdfNote',
@@ -36,7 +34,7 @@ function invalid(message = 'Invalid PDF annotation command.'): never {
 }
 
 async function load(content: Uint8Array) {
-  if (content.length > MAX_DOCUMENT_BYTES) invalid('PDF exceeds the document size limit.');
+  assertDocumentResources(content.length, 'Office 文件处理');
   return PDFDocument.load(content, {
     updateMetadata: false,
     throwOnInvalidObject: true,
@@ -45,11 +43,12 @@ async function load(content: Uint8Array) {
 }
 function writeState(pdf: PDFDocument): PdfWriteState {
   const objects = pdf.context.enumerateIndirectObjects();
-  if (objects.length > MAX_OBJECTS || pdf.getPageCount() < 1 || pdf.getPageCount() > MAX_PAGES)
+  assertDocumentResources(objects.length * 256, 'PDF 编辑对象索引');
+  if (pdf.getPageCount() < 1)
     return {
       editable: false,
       readOnlyCode: 'unsupported',
-      readOnlyReason: 'PDF exceeds the supported editing limits.'
+      readOnlyReason: 'PDF 没有可编辑页面。'
     };
   // Signature fields/values may be direct dictionaries nested in AcroForm or
   // Perms. Inspect direct containers too; indirect targets are already roots.
@@ -59,12 +58,7 @@ function writeState(pdf: PDFDocument): PdfWriteState {
     const object = pending.pop()!;
     if (seen.has(object)) continue;
     seen.add(object);
-    if (seen.size > 200_000)
-      return {
-        editable: false,
-        readOnlyCode: 'unsupported',
-        readOnlyReason: 'PDF exceeds the supported editing limits.'
-      };
+    assertDocumentResources(seen.size * 128, 'PDF 签名检查');
     if (object instanceof PDFDict) {
       if (
         object.get(name('FT'))?.toString() === '/Sig' ||
@@ -87,6 +81,8 @@ export async function pdfWriteState(content: Uint8Array): Promise<PdfWriteState>
   try {
     return writeState(await load(content));
   } catch (error) {
+    if (error instanceof DocumentResourceError)
+      return { editable: false, readOnlyCode: 'resource_budget', readOnlyReason: error.message };
     return {
       editable: false,
       readOnlyCode: error instanceof EncryptedPDFError ? 'encrypted' : 'unsupported',
@@ -105,11 +101,10 @@ function text(value: unknown): string {
   if (
     typeof value !== 'string' ||
     value.trim() === '' ||
-    [...value].length > 8000 ||
     // eslint-disable-next-line no-control-regex -- Reject control characters in native note strings.
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)
   )
-    invalid('PDF note text must contain 1–8000 characters.');
+    invalid('PDF 注释文字不能为空或含有无效控制字符。');
   return value;
 }
 function annotationRefId(ref: PDFRef) {
@@ -161,8 +156,8 @@ export async function applyPdfEdits(
   content: Uint8Array,
   raw: unknown
 ): Promise<{ content: Uint8Array; createdNotes: { clientRef: string; annotationId: string }[] }> {
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100)
-    invalid('PDF edits require 1–100 commands.');
+  assertOfficeControlBudget(raw);
+  if (!Array.isArray(raw) || raw.length < 1) invalid('PDF edits require at least one command.');
   let pdf: PDFDocument;
   try {
     pdf = await load(content);
@@ -249,7 +244,7 @@ export async function applyPdfEdits(
         CreationDate: created
       });
       const list = writableAnnotations(page);
-      if (list.size() >= 2000) invalid('Too many PDF annotations on this page.');
+      assertDocumentResources((list.size() + 1) * 256, 'PDF 注释编辑');
       const ref = pdf.context.register(note);
       list.push(ref);
       if (typeof value['clientRef'] === 'string') {
@@ -292,6 +287,6 @@ export async function applyPdfEdits(
     updateFieldAppearances: false,
     addDefaultPage: false
   });
-  if (output.length > MAX_DOCUMENT_BYTES) invalid('Edited PDF exceeds the document size limit.');
+  assertDocumentResources(output.length, 'Office 文件处理');
   return { content: output, createdNotes };
 }

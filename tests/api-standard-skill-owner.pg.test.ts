@@ -1,11 +1,11 @@
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -19,7 +19,12 @@ it.skipIf(!existsSync(configPath))(
     const schema = `api_standard_skill_${randomUUID().replaceAll('-', '')}`;
     const connection = new URL(loaded.database.connectionString);
     connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
-    const database = { ...loaded.database, connectionString: connection.toString(), schema, maxConnections: 5 };
+    const database = {
+      ...loaded.database,
+      connectionString: connection.toString(),
+      schema,
+      maxConnections: 5
+    };
     const pool = createPool(database, () => {});
     const artifactDir = await mkdtemp(join(tmpdir(), 'keeco-standard-skill-'));
     let api: Awaited<ReturnType<typeof buildApp>> | null = null;
@@ -134,27 +139,6 @@ it.skipIf(!existsSync(configPath))(
       expect(versions.data[1]).toMatchObject({
         packageId: importedV2.revision.packageId,
         availability: 'package-only'
-      });
-      const exact = await call(
-        'GET',
-        `/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=standard-skill&packageId=${imported.revision.packageId}`
-      );
-      expect(exact).toMatchObject({
-        found: true,
-        document: {
-          release: { releaseId: `standard:${imported.revision.packageId}`, version: '1.0.0' }
-        }
-      });
-      expect(
-        await call(
-          'GET',
-          `/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=standard-skill&packageId=${importedV2.revision.packageId}`
-        )
-      ).toMatchObject({
-        found: true,
-        document: {
-          release: { releaseId: `standard:${importedV2.revision.packageId}`, version: '2.0.0' }
-        }
       });
       const disabled = await call(
         'POST',

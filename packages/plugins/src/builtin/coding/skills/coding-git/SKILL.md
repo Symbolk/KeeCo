@@ -8,6 +8,7 @@ metadata:
     version control","description":"Check branches, changes and staging scope
     before authorized version control operations.","tags.0":"Development"}}}'
 ---
+
 # Git 版本管理
 
 从当前项目读取 Git 状态、分支、变更和历史；按需发现 project.git.status/diff/log 及当前实际提供的写操作。目录名、UI 标签、模型摘要都不能替代真实仓库状态。区分已暂存、未暂存、未跟踪、重命名、删除、冲突和游离 HEAD；文件名按原样处理，不从显示箭头或空格切分路径。

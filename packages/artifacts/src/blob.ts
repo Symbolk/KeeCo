@@ -4,7 +4,12 @@ import { createReadStream } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
-import type { ArtifactBlobStore, ArtifactByteReader, ByteReadContext, StagingResult } from './blob-port.js';
+import type {
+  ArtifactBlobStore,
+  ArtifactByteReader,
+  ByteReadContext,
+  StagingResult
+} from './blob-port.js';
 import { blobKeyForDigest, stagingKeyForId } from './blob-port.js';
 export * from './blob-port.js';
 

@@ -91,20 +91,21 @@ try {
   page.setDefaultTimeout(25000);
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   await page.goto(origin);
-  await page.getByRole('dialog').waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.locator('.workspace-home').or(page.getByRole('dialog')).first().waitFor();
+  if (await page.getByRole('dialog').isVisible()) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  }
   const home = page.locator('.workspace-home');
   await home.getByText('暂时没有需要你处理的事项').waitFor();
-  await home.getByRole('button', { name: '连接日历', exact: true }).waitFor();
+  await home.getByRole('button', { name: '添加飞书日历', exact: true }).waitFor();
   assert.equal(await home.getByRole('heading', { name: '首页', exact: true }).count(), 0);
   await page.screenshot({ animations: 'disabled', path: join(evidence, 'empty.png') });
   const composer = home
     .locator('.agent-home-composer [contenteditable=true], .agent-home-composer textarea')
     .first();
   await composer.fill('保留这段未发送的草稿');
-  await home.getByRole('button', { name: '新建', exact: true }).click();
-  await page.getByRole('menuitem', { name: '新增待办' }).click();
+  await home.getByRole('button', { name: '新增待办', exact: true }).click();
   const input = home.getByRole('textbox', { name: '新增待办' });
   await input.fill('复核产品评审资料');
   await input.press('Enter');
@@ -112,7 +113,7 @@ try {
   assert.equal((await api('/api/v1/personal-todos')).todos[0].title, '复核产品评审资料');
   assert.equal(
     await home
-      .getByRole('button', { name: '新建', exact: true })
+      .getByRole('button', { name: '新增待办', exact: true })
       .evaluate((el) => el === document.activeElement),
     true
   );
@@ -148,14 +149,15 @@ try {
   await home
     .getByRole('checkbox', { name: '复核产品评审资料', exact: true })
     .waitFor({ state: 'hidden' });
-  await home.getByRole('checkbox', { name: '显示已完成' }).click();
-  await page.waitForURL('**homeDone=1');
-  await home.getByRole('checkbox', { name: '复核产品评审资料', exact: true }).click();
+  await home.getByRole('button', { name: '全部待办', exact: true }).click();
+  const todoHistory = page.getByRole('dialog', { name: '全部待办' });
+  await todoHistory.getByRole('checkbox', { name: '复核产品评审资料', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await todoHistory.waitFor({ state: 'hidden' });
   await page.waitForFunction(() =>
     document.querySelector('#home-attention-heading')?.textContent?.includes('1')
   );
-  await home.getByRole('checkbox', { name: '显示已完成' }).click();
-  await page.waitForFunction(() => !new URL(window.location.href).searchParams.has('homeDone'));
+  assert.equal(await home.getByRole('checkbox', { name: '显示已完成' }).count(), 0);
   await page.screenshot({ animations: 'disabled', path: join(evidence, 'desktop.png') });
   assert.equal(
     await composer.inputValue().catch(() => composer.textContent()),
@@ -175,6 +177,23 @@ try {
   );
   report.checks.push(
     'real todo save, complete and restore; independent date selection; keyboard date navigation; details return preserves date and draft'
+  );
+  assert.equal(await home.getByText('日历同步异常，日程可能不完整').count(), 0);
+  await home.getByRole('link', { name: '全部日程', exact: true }).click();
+  await page.getByRole('tab', { name: '日程来源', exact: true }).click();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some((tab) =>
+      tab.textContent.includes('日程来源')
+    )
+  );
+  await page.goBack();
+  await home.waitFor();
+  assert.equal(
+    await composer.inputValue().catch(() => composer.textContent()),
+    '保留这段未发送的草稿'
+  );
+  report.checks.push(
+    'calendar source management remains accessible through all events; return preserves the draft'
   );
   // Persisted UI fixtures exercise projection reads only; they do not impersonate model calls.
   const me = await api('/api/v1/me');
@@ -257,37 +276,42 @@ try {
   }
   await page.evaluate(() => window.dispatchEvent(new Event('keeco-projects-changed')));
   await home.getByRole('article', { name: '这份报告发给谁？' }).waitFor();
-  await home.getByText(/已处理 12\/12 条/).waitFor();
-  const recordsTrigger = home.getByRole('button', { name: '查看进度' });
-  await recordsTrigger.click();
-  const records = page.getByRole('dialog', { name: '处理记录' });
-  await records.getByRole('progressbar', { name: '会话整理进度' }).waitFor();
-  assert.equal(await records.locator('.home-scan-list > li').count(), 12);
-  await page.waitForFunction(() => {
-    const dialog = document.querySelector('[role=dialog][aria-labelledby]');
-    if (!dialog) return false;
-    const box = dialog.getBoundingClientRect();
-    return box.width > 400 && box.right <= innerWidth + 1;
-  });
-  await page.screenshot({ path: join(evidence, 'records.png') });
+  assert.equal(await home.getByRole('button', { name: '查看进度' }).count(), 0);
+  assert.equal(await home.locator('.home-scan-records, .home-focus-summary').count(), 0);
+  await home.getByText('部分待处理事项未能加载').waitFor();
+  await home.getByRole('button', { name: '全部待办', exact: true }).click();
+  const fullTodos = page.getByRole('dialog', { name: '全部待办' });
+  await fullTodos.getByText('部分待处理事项未能加载').waitFor();
+  await fullTodos.getByRole('article', { name: '这份报告发给谁？' }).waitFor();
+  await fullTodos.getByRole('checkbox', { name: '复核产品评审资料', exact: true }).focus();
   await page.keyboard.press('Escape');
-  await records.waitFor({ state: 'hidden' });
+  await fullTodos.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '搜索会话', exact: true }).click();
   const search = page.getByRole('dialog', { name: '搜索会话' });
   await search.waitFor();
   await page.keyboard.press('Escape');
   await search.waitFor({ state: 'hidden' });
   const footerBox = await home.locator('.workspace-home-composer').boundingBox();
+  const homeBox = await home.boundingBox();
   const gridBox = await home.locator('.home-dashboard-grid').boundingBox();
   const leftBox = await home.locator('.home-main-column').boundingBox();
   const rightBox = await home.locator('.home-attention').boundingBox();
-  assert.ok(footerBox.width <= 900.5);
+  assert.ok(footerBox.width <= 880.5);
   assert.ok(Math.abs(footerBox.x + footerBox.width / 2 - (gridBox.x + gridBox.width / 2)) < 1);
-  assert.ok(Math.abs(leftBox.y + leftBox.height - rightBox.y - rightBox.height) < 1);
+  assert.ok(rightBox.x < leftBox.x);
   assert.ok(footerBox.y >= gridBox.y + gridBox.height);
+  const bottomGap = homeBox.y + homeBox.height - (footerBox.y + footerBox.height);
+  assert.ok(
+    bottomGap >= -0.5 && bottomGap <= 24,
+    'home composer stays at the bottom of the available workspace'
+  );
+  assert.ok(
+    leftBox.width >= gridBox.width * 0.4,
+    'calendar retains a main column instead of shrinking to a property sidebar'
+  );
   await page.screenshot({ animations: 'disabled', path: join(evidence, 'populated.png') });
   report.checks.push(
-    '12 persisted sessions read into actual per-session progress; pending projection cards; sidebar search and grouped sessions'
+    '12 persisted sessions supply pending items without scan UI; sidebar search and grouped sessions'
   );
   for (const width of [1200, 1000]) {
     await page.setViewportSize({ width, height: 900 });
@@ -299,6 +323,14 @@ try {
       .getByRole('checkbox', { name: '复核产品评审资料', exact: true })
       .scrollIntoViewIfNeeded();
     await composer.scrollIntoViewIfNeeded();
+    const resizedHome = await home.boundingBox();
+    const resizedFooter = await home.locator('.workspace-home-composer').boundingBox();
+    const resizedGap =
+      resizedHome.y + resizedHome.height - (resizedFooter.y + resizedFooter.height);
+    assert.ok(
+      resizedGap >= -0.5 && resizedGap <= 24,
+      'resizing and content scrolling must not lift the composer off the bottom'
+    );
     assert.equal(
       await composer.inputValue().catch(() => composer.textContent()),
       '保留这段未发送的草稿'
@@ -322,23 +354,56 @@ try {
   );
   await page.evaluate(() => window.dispatchEvent(new Event('keeco-session-metadata-changed')));
   await home.getByText('执行状态读取失败').waitFor({ timeout: 45000 });
-  const trigger = home.getByRole('button', { name: '查看进度' });
+  const trigger = home.getByRole('button', { name: '查看任务' });
   await trigger.click();
-  const drawer = page.getByRole('dialog', { name: '处理记录' });
+  const drawer = page.getByRole('dialog', { name: '运行中' });
   await drawer.waitFor();
   await drawer.getByRole('button', { name: '重试' }).focus();
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.activeElement?.textContent?.includes('查看进度'));
-  await context.unroute('**/api/v1/running-agents**');
-  await home.getByRole('button', { name: '重试', exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('查看任务'));
+  await context.unrouteAll({ behavior: 'wait' });
+  await home
+    .getByRole('alert')
+    .filter({ hasText: '执行状态读取失败' })
+    .getByRole('button', { name: '重试', exact: true })
+    .click();
   await home.getByText('执行状态读取失败').waitFor({ state: 'hidden' });
   report.checks.push(
     'desktop and narrow layout; dark theme; real running endpoint error recovery; drawer Escape and focus restoration'
   );
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.screenshot({ animations: 'disabled', path: join(evidence, 'mobile-unchanged.png') });
+  await home.getByRole('button', { name: '全部待办', exact: true }).click();
+  const mobileTodos = page.getByRole('dialog', { name: '全部待办' });
+  await mobileTodos.getByRole('checkbox', { name: '复核产品评审资料', exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((element) =>
+      element.textContent.includes('全部待办')
+    );
+    const box = dialog?.getBoundingClientRect();
+    return box && box.width > 100 && box.x >= -1 && box.right <= innerWidth + 1;
+  });
+  await page.screenshot({ animations: 'disabled', path: join(evidence, 'mobile-todos.png') });
+  await mobileTodos.getByRole('checkbox', { name: '复核产品评审资料', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await mobileTodos.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('全部待办'));
+  assert.equal(
+    await page
+      .locator('textarea:visible, [contenteditable=true]:visible')
+      .first()
+      .inputValue()
+      .catch(() =>
+        page.locator('textarea:visible, [contenteditable=true]:visible').first().textContent()
+      ),
+    '保留这段未发送的草稿'
+  );
+  await home.getByRole('article', { name: '这份报告发给谁？' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ animations: 'disabled', path: join(evidence, 'mobile.png') });
+  report.checks.push(
+    '390px all-todos drawer fits viewport, Escape restores focus and preserves composer draft'
+  );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 } catch (error) {

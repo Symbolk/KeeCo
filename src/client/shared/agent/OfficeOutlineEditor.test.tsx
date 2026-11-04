@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import { OfficeOutlineEditor, outlineLayouts } from './OfficeOutlineEditor';
 import type { OfficeGeneration } from './officeGeneration';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -48,6 +48,89 @@ it.each(['pptx', 'docx', 'xlsx'] as const)(
   }
 );
 
+it('offers only shipped theme layouts for a new presentation outline', () => {
+  const run = vi.fn(async () => true);
+  render(
+    <OfficeOutlineEditor
+      session={
+        {
+          run,
+          capabilities: {
+            layouts: [
+              'cover',
+              'hero',
+              'agenda',
+              'bullets',
+              'steps',
+              'timeline',
+              'metrics',
+              'matrix',
+              'dashboard',
+              'section',
+              'quote',
+              'table',
+              'picture',
+              'data',
+              'end',
+              'columns',
+              'comparison'
+            ]
+          },
+          document: { result: { inspect: {} } }
+        } as unknown as OfficeSession
+      }
+      generation={{
+        ...generation,
+        format: 'pptx',
+        designMode: 'newTheme',
+        pages: [{ title: '封面', purpose: '开场', status: 'pending', layout: 'hero' }]
+      }}
+      onClose={() => {}}
+    />
+  );
+  expect(
+    outlineLayouts(
+      [
+        'cover',
+        'hero',
+        'agenda',
+        'bullets',
+        'steps',
+        'timeline',
+        'metrics',
+        'matrix',
+        'dashboard',
+        'section',
+        'quote',
+        'table',
+        'picture',
+        'data',
+        'end',
+        'columns',
+        'comparison'
+      ],
+      'hero'
+    )
+  ).toEqual([
+    'hero',
+    'cover',
+    'agenda',
+    'section',
+    'bullets',
+    'columns',
+    'comparison',
+    'picture',
+    'data',
+    'quote',
+    'end'
+  ]);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '大纲第 1 页版式' }));
+  const labels = screen.getAllByRole('option').map((option) => option.textContent);
+  expect(labels).toContain('hero');
+  expect(labels).not.toContain('steps');
+  expect(labels).not.toContain('timeline');
+});
+
 it('reorders pending instructions, removes pending pages and adds a new page without restarting generation', async () => {
   const run = vi.fn(async () => true);
   render(<OfficeOutlineEditor session={session(run)} generation={generation} onClose={() => {}} />);
@@ -57,7 +140,7 @@ it('reorders pending instructions, removes pending pages and adds a new page wit
     '结论'
   );
   fireEvent.click(screen.getByRole('button', { name: '移除大纲第 3 页' }));
-  fireEvent.click(await screen.findByRole('button', {name: '确认'}));
+  fireEvent.click(await screen.findByRole('button', { name: '确认' }));
   fireEvent.click(screen.getByRole('button', { name: '增加内容页' }));
   fireEvent.change(screen.getByRole('textbox', { name: '大纲第 3 页主题' }), {
     target: { value: '行动' }

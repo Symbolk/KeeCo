@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -120,7 +121,7 @@ it.skipIf(!existsSync(configPath))(
       ).toBeNull();
       query.mockRestore();
 
-      const documents = new PgDocumentStore(pool),
+      const documents = new PgDocumentStore(pool, testDocumentContent(pool)),
         actor = { tenantId: 'tenant', userId: 'owner' };
       for (const version of [1, 2]) {
         const content = Buffer.from(`body ${version}`);

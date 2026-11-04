@@ -18,8 +18,7 @@ import {
   protocolVersionSchema,
   semanticActionSchema
 } from '@keeco/interaction-contracts';
-import type { SessionPrincipal } from './session-auth.js';
-import type { HumanLaunchInput } from './interaction-human-launch.js';
+import type { HumanLaunchInput, HumanInteractionPrincipal } from './interaction-human-launch.js';
 import { ClientPortError, type ClientPortService } from '@keeco/interaction-view';
 
 const paramsSchema = z.strictObject({ resourceId: z.string().min(1).max(128) });
@@ -120,10 +119,7 @@ export interface InteractionRouteOptions {
    * Per-principal port factory. Returns null when the interaction stack is
    * not composed in this profile — routes answer 503 honestly, never fake.
    */
-  launch?(
-    principal: Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>,
-    input: HumanLaunchInput
-  ): Promise<unknown>;
+  launch?(principal: HumanInteractionPrincipal, input: HumanLaunchInput): Promise<unknown>;
   apps?(): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
@@ -133,7 +129,7 @@ export interface InteractionRouteOptions {
 export function registerInteractionRoutes(app: FastifyInstance, options: InteractionRouteOptions) {
   app.register(async (routes) => {
     routes.addHook('onRequest', async (request, reply) => {
-      if (!request.sessionPrincipal && !request.accountPrincipal)
+      if (!request.localActor && !request.sessionPrincipal && !request.accountPrincipal)
         return reply.code(401).send({
           error: { code: 'authentication_required', message: '需要登录。', requestId: request.id }
         });
@@ -179,13 +175,15 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       // never the legacy user id. A session without one (trusted-local, or
       // a compat subject whose account cannot be resolved) refuses
       // explicitly with 403; it does not fall back to user.id.
-      const accountId =
-        request.accountPrincipal?.authentication.accountId ?? request.sessionPrincipal?.accountId;
-      if (!accountId)
+      const subjectId =
+        request.localActor?.ownerId ??
+        request.accountPrincipal?.authentication.accountId ??
+        request.sessionPrincipal?.accountId;
+      if (!subjectId)
         throw new AccountResolutionRequiredError(
           '会话未能解析到权威账号（accountId），交互资源面拒绝访问。'
         );
-      const service = options.portFor(accountId);
+      const service = options.portFor(subjectId);
       if (!service) throw new Error('interaction stack not composed');
       return service;
     };
@@ -233,12 +231,14 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       if (!options.launch) throw new ClientPortError('not_implemented', '此主机尚未配置直接启动。');
       return reply.code(201).send(
         await options.launch(
-          request.accountPrincipal
-            ? {
-                accountId: request.accountPrincipal.authentication.accountId,
-                accountAuthentication: request.accountPrincipal.authentication
-              }
-            : request.sessionPrincipal!,
+          request.localActor
+            ? { kind: 'local-owner', ...request.localActor }
+            : request.accountPrincipal
+              ? {
+                  accountId: request.accountPrincipal.authentication.accountId,
+                  accountAuthentication: request.accountPrincipal.authentication
+                }
+              : request.sessionPrincipal!,
           body
         )
       );

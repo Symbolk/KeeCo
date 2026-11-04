@@ -1,3 +1,9 @@
+import {
+  mobileDeviceExecutionPayloads,
+  type MobileDeviceExecutionOperation
+} from './mobile-device-execution.js';
+import { mobileOfficePayloads, type MobileOfficeOperation } from './mobile-office.js';
+export { mobileOfficePayloads } from './mobile-office.js';
 import { mobileDevicePayloads, type MobileDeviceOperation } from './mobile-device.js';
 import { z } from 'zod';
 
@@ -128,7 +134,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
 /**
  * Wire protocol of this bridge. Major bump = incompatible; minor = additive.
  * v1.1 (2026-10-23, phase 5a) adds the trusted-account request operations
- * `account.bootstrap` / `account.current` — the first domain operations the
+ * `owner.bootstrap` / `owner.current` — the first domain operations the
  * shared UI drives through this bridge, backed by the trusted engine's REAL
  * identity authority (never a Kotlin account implementation).
  * v1.2 (2026-10-23, phase 5b) adds the durable conversation-slice operations
@@ -201,7 +207,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * backed by the shared SQLite project and session owners.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 17;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 18;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -304,6 +310,16 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'decision.preferences.set',
   'decision.account.preferences.get',
   'decision.account.preferences.set',
+  'office.read',
+  'device.execution.status',
+  'device.execution.permission.request',
+  'device.execution.disconnect',
+  'device.execution.query',
+  'device.execution.describe',
+  'device.execution.open',
+  'device.execution.observe',
+  'device.execution.act',
+  'device.execution.close',
   'device.describe',
   'device.start',
   'device.poll',
@@ -330,8 +346,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'peer.command',
   'host.describe',
   'host.events',
-  'account.bootstrap',
-  'account.current',
+  'owner.bootstrap',
+  'owner.current',
   'session.list',
   'project.list',
   'project.get',
@@ -810,9 +826,9 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
 
 /**
  * Strict per-operation payload schema. `host.describe` takes NO payload;
- * `host.events` takes null or `{ topic }` only; `account.bootstrap` takes
+ * `host.events` takes null or `{ topic }` only; `owner.bootstrap` takes
  * null, `{}`, or `{ userAgent }` (≤256 chars, the only audit metadata a
- * device host may honestly attach); `account.current` takes null.
+ * device host may honestly attach); `owner.current` takes null.
  * v1.2: `session.list` / `model.settings.get` / `agent.catalog` take null;
  * `session.create` takes null or `{ title?, commandKey?, projectId? }`;
  * managed creation keeps the shared owner's retry and project authorization rules.
@@ -862,6 +878,27 @@ export function validateMobileNativeOperationPayload(
   operation: MobileNativeOperation,
   payload: MobileNativePayload | null
 ): MobileNativeValidation<MobileNativePayload | null> {
+  if (Object.hasOwn(mobileDeviceExecutionPayloads, operation)) {
+    const parsed = mobileDeviceExecutionPayloads[
+      operation as MobileDeviceExecutionOperation
+    ].safeParse(payload ?? {});
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'Invalid device execution request'
+          )
+        );
+  }
+  if (Object.hasOwn(mobileOfficePayloads, operation)) {
+    const parsed = mobileOfficePayloads[operation as MobileOfficeOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid Office request')
+        );
+  }
   if (Object.hasOwn(mobileTransferPayloads, operation)) {
     const parsed = mobileTransferPayloads[operation as MobileTransferOperation].safeParse(payload);
     return parsed.success
@@ -963,7 +1000,7 @@ export function validateMobileNativeOperationPayload(
     return { ok: true, value: null };
   }
   if (
-    operation === 'account.current' ||
+    operation === 'owner.current' ||
     operation === 'session.draft.create' ||
     operation === 'runtime.ui.snapshot' ||
     operation === 'runtime.modes' ||
@@ -1719,7 +1756,7 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
-  if (operation === 'account.bootstrap') {
+  if (operation === 'owner.bootstrap') {
     if (payload === null) return { ok: true, value: null };
     const keys = Object.keys(payload);
     // `{}` is the exact same call as null (no audit metadata); the native
@@ -1729,7 +1766,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.bootstrap payload accepts at most a userAgent field'
+          'owner.bootstrap payload accepts at most a userAgent field'
         )
       );
     }

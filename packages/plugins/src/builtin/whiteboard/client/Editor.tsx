@@ -1,5 +1,6 @@
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useWhiteboardLibrary, type WhiteboardLibraryPosition } from './library';
 import { Button, Dropdown } from '@keeco/components/basic';
 import { drawingHistory } from './history';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -42,7 +43,7 @@ import {
   type BoardObject,
   type Whiteboard
 } from '../model';
-import { exportBoard, exportNote, exportPng, printPdf, renderPng } from './export';
+import { download, exportBoard, exportNote, printPdf, renderPng } from './export';
 import './Whiteboard.css';
 
 export interface WhiteboardEditorProps {
@@ -51,7 +52,9 @@ export interface WhiteboardEditorProps {
   sessionId?: string;
   tabKey: string;
   onOpen: (id: string, title: string) => void;
-  onAsk: (text: string, files?: File[]) => void;
+  onAsk: (text: string, files?: File[], attachmentIds?: string[]) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  libraryPosition?: RefObject<WhiteboardLibraryPosition>;
   registerGuard: (
     key: string,
     guard?: () => boolean | Promise<boolean>,
@@ -95,10 +98,31 @@ export default function WhiteboardEditor({
   tabKey,
   onOpen,
   onAsk,
-  registerGuard
+  onDirtyChange,
+  registerGuard,
+  libraryPosition
 }: WhiteboardEditorProps) {
   const [board, setBoard] = useState<Whiteboard>();
-  const [list, setList] = useState<{ id: string; title: string; updatedAt: string }[]>([]);
+  const ownPosition = useRef<WhiteboardLibraryPosition>({ pages: 1, scrollTop: 0 });
+  const position = libraryPosition ?? ownPosition;
+  const library = useWhiteboardLibrary(!boardId, position);
+  const libraryElement = useRef<HTMLElement>(null);
+  const restoredPosition = useRef(false);
+  useEffect(() => {
+    if (boardId) {
+      restoredPosition.current = false;
+      return;
+    }
+    if (library.loading || !library.items.length || restoredPosition.current) return;
+    const element = libraryElement.current;
+    if (!element) return;
+    restoredPosition.current = true;
+    element.scrollTop = position.current.scrollTop;
+    const target = [...element.querySelectorAll<HTMLButtonElement>('button[data-board-id]')].find(
+      (button) => button.dataset.boardId === position.current.focusedId
+    );
+    target?.focus({ preventScroll: true });
+  }, [boardId, library.loading, library.items, position]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -122,6 +146,18 @@ export default function WhiteboardEditor({
   const backupInput = useRef<HTMLInputElement>(null);
   const active = useRef(true),
     busy = useRef(false);
+  const pendingShare = useRef<
+    { signature: string; input: { version: number; ids: string[]; sessionId?: string } } | undefined
+  >(undefined);
+  const select = useCallback((ids: string[]) => {
+    pendingShare.current = undefined;
+    setSelected(ids);
+  }, []);
+  useEffect(() => {
+    pendingShare.current = undefined;
+  }, [boardId, sessionId]);
+  const currentId = useRef(boardId);
+  currentId.current = boardId;
   const dirty = useRef(false);
   dirty.current =
     interacting ||
@@ -131,8 +167,14 @@ export default function WhiteboardEditor({
     Boolean(editing) ||
     noteDirty ||
     titleDraft !== undefined;
+  const isDirty = dirty.current;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
   const accept = useCallback((next: Whiteboard) => {
-    if (active.current) setBoard((old) => (!old || next.version >= old.version ? next : old));
+    if (active.current && next.id === currentId.current)
+      setBoard((old) => (!old || old.id !== next.id || next.version >= old.version ? next : old));
   }, []);
   useEffect(() => {
     active.current = true;
@@ -140,16 +182,12 @@ export default function WhiteboardEditor({
       if (busy.current) return;
       try {
         if (boardId) accept(await apiGet<Whiteboard>(`/api/v1/whiteboards/${boardId}`));
-        else {
-          const rows = await apiGet<typeof list>('/api/v1/whiteboards');
-          if (active.current) setList(rows);
-        }
       } catch (e) {
-        if (active.current) setError(message(e));
+        if (active.current && currentId.current === boardId) setError(message(e));
       }
     };
-    void load();
-    const timer = window.setInterval(() => void load(), 1800);
+    if (boardId) void load();
+    const timer = boardId ? window.setInterval(() => void load(), 1800) : undefined;
     const beforeUnload = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
         e.preventDefault();
@@ -181,11 +219,14 @@ export default function WhiteboardEditor({
     try {
       const next = await apiCommand<Whiteboard>(`/api/v1/whiteboards/${boardId}`, cmd);
       accept(next);
+      pendingShare.current = undefined;
       setFailed(undefined);
       return next;
     } catch (e) {
-      setFailed(cmd);
-      setError(message(e));
+      if (active.current && currentId.current === boardId) {
+        setFailed(cmd);
+        setError(message(e));
+      }
       throw e;
     } finally {
       busy.current = false;
@@ -204,7 +245,7 @@ export default function WhiteboardEditor({
         if (created) {
           setEditing(created);
           setEditText(created.text);
-          setSelected([created.id]);
+          select([created.id]);
         }
       }
       return next;
@@ -269,29 +310,68 @@ export default function WhiteboardEditor({
   };
   const ask = async (note = false) => {
     if (!board || sharing) return;
+    const signature = JSON.stringify([board.id, sessionId, selected]);
+    if (pendingShare.current?.signature !== signature)
+      pendingShare.current = {
+        signature,
+        input: {
+          version: board.version,
+          ids: content.map((object) => object.id),
+          ...(sessionId ? { sessionId } : {})
+        }
+      };
+    const attempt = pendingShare.current;
+    setError('');
     setSharing(true);
     try {
-      const files = content.length
-        ? [new File([await renderPng(content)], `${board.title}-选区.png`, { type: 'image/png' })]
-        : [];
-      if (sessionId)
-        await command({
-          action: 'scope',
-          sessionId,
-          version: board.version,
-          ids: content.map((o) => o.id)
-        });
+      const published = await apiCommand<{ attachmentId: string; boardVersion: number }>(
+        `/api/v1/whiteboards/${board.id}/share`,
+        attempt.input
+      );
+      if (!active.current || currentId.current !== board.id) return;
+      if (pendingShare.current === attempt) pendingShare.current = undefined;
       onAsk(
         !sessionId
           ? ''
           : note
             ? `请将我刚刚分享的白板「${board.title}」内容整理成独立图文笔记，保留重要文字和图示。手写或图片中看不清的地方请标明，不要猜测。`
             : `请和我一起编辑白板「${board.title}」。我已分享${chosen.length ? '选中内容' : '当前白板内容'}，请读取最新内容，在保留原有内容的基础上：`,
-        files
+        undefined,
+        [published.attachmentId]
       );
     } finally {
-      setSharing(false);
+      if (active.current && currentId.current === board.id) setSharing(false);
     }
+  };
+  const currentExport = async () => {
+    if (!board || !active.current || currentId.current !== board.id)
+      throw new Error('白板已切换。');
+    const result = await apiCommand<Whiteboard>(`/api/v1/whiteboards/${board.id}/export`, {
+      version: board.version,
+      ids: content.map((object) => object.id)
+    });
+    if (!active.current || currentId.current !== board.id) throw new Error('白板已切换。');
+    return result;
+  };
+  const exportCurrent = async (format: 'png' | 'svg' | 'json' | 'pdf') => {
+    const original = await currentExport();
+    const objects = original.objects.filter((object) =>
+      content.some((selected) => selected.id === object.id)
+    );
+    if (format === 'png') {
+      const bytes = await renderPng(objects);
+      await currentExport();
+      download(`${original.title}.png`, bytes);
+    } else if (format === 'pdf')
+      await printPdf(original.title, boardSvg(objects), '', currentExport);
+    else exportBoard(original, objects, format);
+  };
+  const exportCurrentNote = async (print = false) => {
+    const original = await currentExport();
+    const current = original.notes.find((entry) => entry.id === noteId);
+    if (!current || current.version !== note?.version) throw new Error('笔记已更新，请重新读取。');
+    if (print) await printPdf(current.title, current.svg, current.markdown, currentExport);
+    else exportNote(current);
   };
   const note = board?.notes.find((n) => n.id === noteId);
   const openNote = (id: string) => {
@@ -402,20 +482,37 @@ export default function WhiteboardEditor({
     });
   };
   const act = (fn: () => Promise<unknown>) => {
-    void fn().catch((e) => setError(message(e)));
+    const started = currentId.current;
+    void fn().catch((e) => {
+      if (active.current && currentId.current === started) setError(message(e));
+    });
   };
   if (!boardId)
     return (
-      <section className="wb-library" aria-label="白板目录">
+      <section
+        ref={libraryElement}
+        className="wb-library"
+        aria-label="白板目录"
+        onScroll={(event) => {
+          position.current.scrollTop = event.currentTarget.scrollTop;
+        }}
+      >
         <header>
           <div>
             <h2>白板</h2>
           </div>
           <div>
-            <Button type="text" disabled={saving} onClick={() => act(create)}>
+            <Button type="text" disabled={library.loading} onClick={library.refresh}>
+              刷新
+            </Button>
+            <Button type="primary" disabled={saving} onClick={() => act(create)}>
               新建白板
             </Button>
-            <Button type="text" disabled={saving} onClick={() => backupInput.current?.click()}>
+            <Button
+              variant="outlined"
+              disabled={saving}
+              onClick={() => backupInput.current?.click()}
+            >
               导入备份
             </Button>
             <input
@@ -431,19 +528,49 @@ export default function WhiteboardEditor({
             />
           </div>
         </header>
-        {error && <p role="alert">{error}</p>}
+        {(error || library.error) && (
+          <p role="alert">
+            {error || library.error}
+            <Button
+              type="text"
+              onClick={() => {
+                setError('');
+                void library.retry();
+              }}
+            >
+              重试
+            </Button>
+          </p>
+        )}
+        {library.loading && !library.items.length && <p role="status">正在读取白板…</p>}
+        {!library.loading && !error && !library.error && !library.items.length && (
+          <p role="status">暂无白板</p>
+        )}
         <div className="wb-library-list">
-          {list.map((row) => (
-            <button key={row.id} onClick={() => onOpen(row.id, row.title)}>
+          {library.items.map((row) => (
+            <button
+              key={row.id}
+              data-board-id={row.id}
+              onClick={() => {
+                position.current.focusedId = row.id;
+                onOpen(row.id, row.title);
+              }}
+            >
               <Frame size={22} />
               <strong>{row.title}</strong>
               <span>{new Date(row.updatedAt).toLocaleString()}</span>
             </button>
           ))}
         </div>
+        {library.nextCursor && (
+          <Button type="text" disabled={library.loading} onClick={() => void library.more()}>
+            加载更多
+          </Button>
+        )}
+        {library.loading && library.items.length > 0 && <p role="status">正在读取白板…</p>}
       </section>
     );
-  if (!board)
+  if (!board || board.id !== boardId)
     return (
       <section className="wb-library">
         <p role={error ? 'alert' : 'status'}>{error || '正在打开白板…'}</p>
@@ -470,7 +597,7 @@ export default function WhiteboardEditor({
   };
   const selectTool = (next: DrawingTool) => {
     setTool(next);
-    setSelected([]);
+    select([]);
   };
   return (
     <section
@@ -496,7 +623,7 @@ export default function WhiteboardEditor({
         }
         if (e.key === 'Escape') {
           e.stopPropagation();
-          setSelected([]);
+          select([]);
           setTool('select');
           setHistory(false);
           setNotesMenu(false);
@@ -559,28 +686,22 @@ export default function WhiteboardEditor({
                 {
                   key: 'png',
                   label: '导出 PNG',
-                  onClick: () => act(() => exportPng(content, board.title))
+                  onClick: () => act(() => exportCurrent('png'))
                 },
                 {
                   key: 'svg',
                   label: '导出 SVG',
-                  onClick: () => exportBoard(board, content, 'svg')
+                  onClick: () => act(() => exportCurrent('svg'))
                 },
                 {
                   key: 'backup',
                   label: '导出备份',
-                  onClick: () => exportBoard(board, content, 'json')
+                  onClick: () => act(() => exportCurrent('json'))
                 },
                 {
                   key: 'pdf',
                   label: '打印 / 保存 PDF',
-                  onClick: () => {
-                    try {
-                      printPdf(board.title, boardSvg(content));
-                    } catch (e) {
-                      setError(message(e));
-                    }
-                  }
+                  onClick: () => act(() => exportCurrent('pdf'))
                 },
                 { type: 'divider' },
                 {
@@ -730,19 +851,13 @@ export default function WhiteboardEditor({
             >
               保存笔记
             </Button>
-            <Button type="text" disabled={noteDirty} onClick={() => exportNote(note)}>
+            <Button type="text" disabled={noteDirty} onClick={() => act(() => exportCurrentNote())}>
               导出图文包
             </Button>
             <Button
               type="text"
               disabled={noteDirty}
-              onClick={() => {
-                try {
-                  printPdf(note.title, note.svg, note.markdown);
-                } catch (e) {
-                  setError(message(e));
-                }
-              }}
+              onClick={() => act(() => exportCurrentNote(true))}
             >
               打印 / 保存 PDF
             </Button>
@@ -771,7 +886,7 @@ export default function WhiteboardEditor({
           <WhiteboardCanvas
             objects={board.objects}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={select}
             tool={tool}
             color={color}
             lineWidth={lineWidth}
@@ -984,7 +1099,7 @@ export default function WhiteboardEditor({
                 <button
                   key={o.id}
                   aria-pressed={selected.includes(o.id)}
-                  onClick={() => setSelected([o.id])}
+                  onClick={() => select([o.id])}
                   onDoubleClick={() => edit(o.id)}
                 >
                   {o.locked ? '锁定 · ' : ''}

@@ -1,18 +1,19 @@
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { FeishuConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/feishu/client/dialog';
-import { TencentConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/tencent-meeting/client/dialog';
-import type { PluginAccountProvider } from '../pluginMarket/pluginCapabilities';
-import { useCallback, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { apiGet, apiCommand } from '@keeco/shared/api';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useRef, useState } from 'react';
+import { FeishuConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/feishu/client/dialog';
+import { TencentConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/tencent-meeting/client/dialog';
 import { useConnections } from '../host/connectionsStatus';
+import type { PluginAccountProvider } from '../pluginPresentation/pluginCapabilities';
 import { ConnectServiceForm, type ServiceCredentialTarget } from './ConnectServiceForm';
-import { RepositoryBrowserDialog } from './RepositoryBrowserDialog';
 import './PluginServiceAccounts.css';
+import { RepositoryBrowserDialog } from './RepositoryBrowserDialog';
 
 type ServiceCatalog = {
   connectors: { connectorId: string; kind: string; operations: { id: string; title: string }[] }[];
@@ -60,12 +61,13 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
   const [busy, setBusy] = useState(false);
   const [repositories, setRepositories] = useState(false);
   const repository = provider === 'github' || provider === 'gitee';
-  const currentAccount = useRef(user?.accountId);
-  currentAccount.current = user?.accountId;
+  const subjectId = authSubjectId(user);
+  const currentSubject = useRef(subjectId);
+  currentSubject.current = subjectId;
   const assertActive = useCallback(() => {
-    if (!user?.accountId || currentAccount.current !== user.accountId)
-      throw new Error('当前账号已变化，请重新打开插件。');
-  }, [user?.accountId]);
+    if (!subjectId || currentSubject.current !== subjectId)
+      throw new Error('当前身份已变化，请重新打开插件。');
+  }, [subjectId]);
   const refreshAccounts = useCallback(async () => {
     await Promise.all(
       ['connections-view', 'repository-connections', 'agent-connector-accounts'].map((key) =>
@@ -148,7 +150,10 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
       ) : (
         <ul className="plugin-service-list">
           {connections.map((connection) => {
-            const owner = connection.ownerAccountId === user?.accountId;
+            const owner =
+              user?.kind === 'local-owner'
+                ? !!user.ownerId && connection.ownerId === user.ownerId
+                : !!user?.accountId && connection.ownerAccountId === user.accountId;
             return (
               <li key={connection.connectionId}>
                 <div className="plugin-service-account-heading">

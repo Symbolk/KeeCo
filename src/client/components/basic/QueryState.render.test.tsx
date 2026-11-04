@@ -40,3 +40,22 @@ it('preserves a page-specific empty action and renders content when data arrives
   expect(screen.getByText('工作区')).toBeTruthy();
   expect(screen.queryByRole('link', { name: '浏览应用' })).toBeNull();
 });
+
+it('keeps existing controls mounted while data refreshes', () => {
+  const props = { error: null, data: ['record'], isEmpty: (rows: string[]) => !rows.length };
+  const content = () => <input aria-label="草稿" defaultValue="未保存" />;
+  const { rerender } = render(
+    <QueryState {...props} isLoading={false}>
+      {content}
+    </QueryState>
+  );
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '继续编辑' } });
+  rerender(
+    <QueryState {...props} isLoading>
+      {content}
+    </QueryState>
+  );
+  expect(screen.getByRole('textbox')).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('继续编辑');
+});

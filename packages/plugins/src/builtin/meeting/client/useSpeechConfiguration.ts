@@ -4,7 +4,7 @@ import { ASR_PREFERENCE_CHANGED, fetchAsrPreference } from '@keeco/shared/api/as
 export type SpeechConfiguration = 'loading' | 'configured' | 'missing' | 'browser' | 'unavailable';
 
 /** Only readiness is retained here; credentials remain owned by the shared settings surface. */
-export function useSpeechConfiguration(accountId: string | undefined, visible: boolean) {
+export function useSpeechConfiguration(subjectId: string | undefined, visible: boolean) {
   const [status, setStatus] = useState<SpeechConfiguration>('loading');
   useEffect(() => {
     let cancelled = false;
@@ -26,7 +26,7 @@ export function useSpeechConfiguration(accountId: string | undefined, visible: b
         if (!cancelled && request === revision) setStatus('unavailable');
       }
     };
-    if (accountId && visible) {
+    if (subjectId && visible) {
       void refresh();
       window.addEventListener(ASR_PREFERENCE_CHANGED, refresh);
       window.addEventListener('focus', refresh);
@@ -36,6 +36,6 @@ export function useSpeechConfiguration(accountId: string | undefined, visible: b
       window.removeEventListener(ASR_PREFERENCE_CHANGED, refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [accountId, visible]);
+  }, [subjectId, visible]);
   return status;
 }

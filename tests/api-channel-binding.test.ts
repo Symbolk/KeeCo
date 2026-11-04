@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
@@ -26,6 +28,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
+const tenantId = newEntityId();
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
@@ -52,7 +55,12 @@ function sessionCookie(response: { headers: Record<string, unknown> }): string {
 
 describePg('channel identity binding plane wired end to end (PostgreSQL)', () => {
   it('issues a code, binds through the webhook, rejects replay, and admits the identity gate', async () => {
-    const { pool, config: baseConfig, identity } = await accountWorld(cleanup, 'channel_binding');
+    const webhookToken = randomBytes(32).toString('hex');
+    const {
+      pool,
+      config: baseConfig,
+      identity
+    } = await accountWorld(cleanup, 'channel_binding', { runtime: { tenantId } });
     await identity.createUser({
       email: 'binding@example.com',
       displayName: 'Binding User',
@@ -121,10 +129,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
 
     await pool.query(
       `INSERT INTO channel_credentials
-         (tenant_id, provider, app_id)
-       VALUES ('local', 'telegram', $1)
+         (tenant_id, provider, app_id, verification_token)
+       VALUES ($2, 'telegram', $1, $3)
        ON CONFLICT (tenant_id, provider) DO UPDATE SET app_id = EXCLUDED.app_id`,
-      [BOT_TOKEN]
+      [BOT_TOKEN, tenantId, webhookToken]
     );
 
     // Sign in through the real login flow.
@@ -139,9 +147,9 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       method: 'POST',
       url: '/api/v1/auth/active',
       headers: { cookie },
-      payload: { surface: 'app', tenantId: 'local' }
+      payload: { surface: 'app', tenantId }
     });
-    expect(activated.statusCode).toBe(200);
+    expect(activated.statusCode, activated.body).toBe(200);
 
     // Unified conversation admission pins a model binding at ACCEPT time (the
     // model authority is part of admission, not just execution), and the
@@ -149,7 +157,8 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     // workspace default. Seed exactly that: grant the catalog-admin role this
     // seeding needs, then publish ONE ownerless enabled provider+model.
     const adminRow = await pool.query<{ id: string }>(
-      `SELECT id FROM identity_users WHERE tenant_id = 'local' AND email = 'binding@example.com'`
+      `SELECT id FROM identity_users WHERE tenant_id = $1 AND email = 'binding@example.com'`,
+      [tenantId]
     );
     const adminId = adminRow.rows[0]?.id;
     if (!adminId) throw new Error('binding user missing');
@@ -162,7 +171,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
        ON CONFLICT DO NOTHING`,
       [adminId]
     );
-    const adminCookie = await managementCookie(built.app, cookie, 'binding-password-1', 'local');
+    const adminCookie = await managementCookie(built.app, cookie, 'binding-password-1', tenantId);
     const seedProvider = await built.app.inject({
       method: 'POST',
       url: '/api/v1/model-providers',
@@ -183,21 +192,26 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
         providerId: seedProvider.json().data.id,
         modelId: 'binding-default',
         upstreamModelId: 'binding-upstream',
-        name: { zh: 'Binding Default' }
+        name: 'Binding Default'
       }
     });
     expect(seedModel.statusCode, seedModel.body).toBe(201);
-    cleanup.push(async () => {
-      await pool.query(
-        `DELETE FROM model_routes WHERE provider_id IN
-           (SELECT id FROM model_providers WHERE provider_key = 'binding-seed')`
-      );
-      await pool.query(
-        `DELETE FROM models WHERE provider_id IN
-           (SELECT id FROM model_providers WHERE provider_key = 'binding-seed')`
-      );
-      await pool.query(`DELETE FROM model_providers WHERE provider_key = 'binding-seed'`);
+    const modelCatalogId = seedModel.json().data.id;
+    const management = { cookie: adminCookie, 'x-keeco-credential-audience': 'management' };
+    const grant = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: management,
+      payload: { modelCatalogId, scope: 'tenant', subjectId: tenantId }
     });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const preferred = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/models/catalog-default',
+      headers: management,
+      payload: { modelCatalogId }
+    });
+    expect(preferred.statusCode, preferred.body).toBe(200);
 
     // Issue a single-use, ten-minute code (legacy wire contract).
     const issue = await built.app.inject({
@@ -228,17 +242,23 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const unbound = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': webhookToken
+      },
       payload: updateBody('hello before binding')
     });
-    expect(unbound.statusCode).toBe(200);
+    expect(unbound.statusCode, unbound.body).toBe(200);
     expect(unbound.json()).toMatchObject({ status: 'ignored', reason: 'identity_unbound' });
 
     // Send the code to the bot: the webhook binding branch binds it.
     const bound = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': webhookToken
+      },
       payload: updateBody(`/start ${issued.code}`)
     });
     expect(bound.statusCode).toBe(200);
@@ -248,7 +268,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const replay = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': webhookToken
+      },
       payload: updateBody(`/start ${issued.code}`)
     });
     expect(replay.statusCode).toBe(400);
@@ -263,7 +286,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const admitted = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': webhookToken
+      },
       payload: updateBody('hello after binding')
     });
     expect(admitted.statusCode, admitted.body).toBe(200);
@@ -282,7 +308,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const redelivery = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': webhookToken
+      },
       payload: updateBody('hello after binding')
     });
     expect(redelivery.statusCode).toBe(200);
@@ -301,6 +330,6 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
        ORDER BY created_at DESC LIMIT 1`
     );
     expect(audit.rows[0]).toBeDefined();
-    expect(String(audit.rows[0]['tenant_id'])).toBe('local');
+    expect(String(audit.rows[0]['tenant_id'])).toBe(tenantId);
   });
 });

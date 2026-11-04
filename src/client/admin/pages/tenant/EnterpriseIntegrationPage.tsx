@@ -59,7 +59,6 @@ export default function EnterpriseIntegrationPage() {
       <div className="enterprise-integration-page">
         <header className="enterprise-integration-page-header">
           <h1>企业集成</h1>
-          <p>在企业内分配资源权限，管理成员的登录与连接方式。</p>
         </header>
         {!tenantEnabled && <Alert type="info" showIcon title={t('settings.tenantScopeRequired')} />}
         <Tabs
@@ -202,8 +201,7 @@ function providerMeta(
   const prefix = `settings.enterprise.providers.${provider}`;
   return {
     shortName: t(`${prefix}.short`),
-    corpLabel: t(`${prefix}.corpLabel`),
-    intro: t(`${prefix}.intro`)
+    corpLabel: t(`${prefix}.corpLabel`)
   };
 }
 
@@ -270,7 +268,6 @@ function ProviderBindingRow({
             ) : null}
           </Space>
         }
-        description={meta.intro}
       />
     </List.Item>
   );

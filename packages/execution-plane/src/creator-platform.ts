@@ -5,6 +5,7 @@ import {
 } from './authoring-execution.js';
 import { createAuthoringResearchExecution } from './authoring-research.js';
 import { modelOriginForActor } from './goal-model-budget.js';
+import { creatorInputCreationContext, createCreatorAgentOriginReader } from './creator-creation.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
@@ -103,6 +104,16 @@ export interface CreatorHostStorage {
  * jobs, so the process which dispatches a tool cannot alter its meaning. */
 export function createPersonalCreatorServices(options: {
   pool?: Pool;
+  creationProofActive?: (
+    principal: import('@keeco/agent-runtime').ExecutionPrincipal
+  ) => Promise<boolean>;
+  /** Original identity/authorization adapters; no derived permission from job metadata. */
+  derivation?: {
+    principalOf(
+      input: import('@keeco/creator-runtime').CreatorDraftInput
+    ): Promise<import('@keeco/contracts').Principal | null>;
+    authorize: NonNullable<ConstructorParameters<typeof AgentAuthoringService>[2]>;
+  };
   storage?: CreatorHostStorage;
   registry: CreatorRegistry;
   models: ModelCatalogStore;
@@ -152,7 +163,7 @@ export function createPersonalCreatorServices(options: {
   };
   const sessions = storage.sessions;
   const agentsStore = storage.agents;
-  const agents = new AgentAuthoringService(agentsStore);
+  const agents = new AgentAuthoringService(agentsStore, undefined, options.derivation?.authorize);
   const lifecycle = new AgentLifecycleService(agentsStore);
   const models = new ModelPublicationRevisionService(
     options.models,
@@ -499,6 +510,11 @@ export function createPersonalCreatorServices(options: {
     })
   });
   const agentOptions: CreatorAgentDomainOptions = {
+    creationOrigin: createCreatorAgentOriginReader(
+      storage.jobs,
+      authorize,
+      options.derivation?.principalOf
+    ),
     ...(options.execution?.pin
       ? { pinExecution: options.execution.pin.bind(options.execution) }
       : {}),
@@ -817,7 +833,10 @@ export function createPersonalCreatorServices(options: {
         const job = await service.acceptCommand(
           { tenantId: principal.tenantId, userId: principal.subject.id, sessionId },
           source,
-          binding
+          binding,
+          options.creationProofActive
+            ? creatorInputCreationContext(principal, source, options.creationProofActive)
+            : undefined
         );
         if (!job) throw new CreatorError('creator_command_unavailable');
         const capability = options.registry.resolve(job.capability, job.pins[job.capability]!);

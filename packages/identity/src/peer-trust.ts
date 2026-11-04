@@ -14,7 +14,7 @@ export interface PeerCertificate {
   fingerprint: string;
 }
 export interface LocalPeerDevice extends PeerCertificate {
-  accountId: string;
+  ownerId: string;
   label: string;
 }
 export interface PeerListenerSettings {
@@ -123,7 +123,12 @@ export interface PeerGrant {
     | 'resource.sync'
     | 'resource.handoff'
     | 'session.access';
-  session?: { sessionIds: string[]; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[] };
+  session?: {
+    sessionIds: string[];
+    actions: (
+      'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'
+    )[];
+  };
   handoff?: { resourceKind: 'document' | 'artifact' | 'memory' | 'session'; resourceIds: string[] };
   sync?: {
     resourceKind: 'session' | 'artifact' | 'document' | 'model-config' | 'memory';

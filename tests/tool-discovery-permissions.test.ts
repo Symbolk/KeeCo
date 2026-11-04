@@ -11,11 +11,11 @@ import {
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
-async function fixture() {
+async function fixture(readCapability = 'project.files.read', otherReadCapability = 'files.read') {
   const { run } = await evidenceFixture();
   run.status = 'running';
-  run.barrier = {active:false} as typeof run.barrier;
-  const definitions: SystemCapability[] = ['project.files.read', 'files.read'].map((id) => ({
+  run.barrier = { active: false } as typeof run.barrier;
+  const definitions: SystemCapability[] = [readCapability, otherReadCapability].map((id) => ({
     id,
     capability: id,
     title: id,
@@ -34,7 +34,7 @@ async function fixture() {
       operations: []
     }))
   };
-  const enabled = new Set(['project.files.read']);
+  const enabled = new Set([readCapability]);
   let blocked = false;
   const storage: CapabilityPermissionStorage = {
     identity: vi.fn(async () => ({
@@ -112,7 +112,9 @@ it('filters disabled results before search ranking and exact-name loading, inclu
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
     expect(f.storage.settings).toHaveBeenCalledTimes(1);
-    await expect(f.discover({ names: ['files.read'] })).rejects.toThrow('Only tools currently available');
+    await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
+      'Only tools currently available'
+    );
     expect(await f.discover({})).toEqual({
       tools: [{ id: 'project.files.read', version: '1.0.0' }]
     });
@@ -138,13 +140,15 @@ it.each(['policy', 'contract', 'tenant'] as const)(
       if (change === 'contract')
         f.definitions[0]!.schema = { type: 'object', required: ['newContract'] };
       if (change === 'tenant') f.definitions[0]!.tenantId = 'other-tenant';
-      const offer = await f.permissions.offer(f.run,'project.files.read',{path:'README.md'});
+      const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
       if (change === 'contract') {
-        expect(await f.permissions.discoverable(f.run,['project.files.read'])).toEqual(new Set(['project.files.read']));
+        expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(
+          new Set(['project.files.read'])
+        );
         expect(offer?.accountAuthorized).toBe(false);
-        expect(await f.permissions.allows('owner',offer!,f.run)).toBe(false);
+        expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
       } else {
-        expect(await f.permissions.discoverable(f.run,['project.files.read'])).toEqual(new Set());
+        expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(new Set());
         expect(offer).toBeNull();
       }
     } finally {
@@ -153,8 +157,26 @@ it.each(['policy', 'contract', 'tenant'] as const)(
   }
 );
 
-it('discovers unconfigured capabilities but requires an exact single-call approval at execution', async () => {
+it('refuses a project file call without its application declaration even with a matching per-call receipt', async () => {
   const f = await fixture();
+  try {
+    vi.mocked(f.storage.settings).mockResolvedValue([]);
+    vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
+    f.storage.approvedCall = async () => ({
+      tool: 'project.files.read',
+      args: { path: 'README.md' },
+      decidedBy: 'owner'
+    });
+    await expect(
+      f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'approved-call')
+    ).rejects.toThrow('application_call_declaration_required');
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('discovers unconfigured capabilities but requires an exact single-call approval at execution', async () => {
+  const f = await fixture('fixture.read', 'fixture.other.read');
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([]);
     f.run.status = 'running';
@@ -163,7 +185,7 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
     f.storage.approvedCall = vi.fn(async (_run, call) =>
       call === 'approved-call'
         ? {
-            tool: 'project.files.read',
+            tool: 'fixture.read',
             args: { path: 'README.md' },
             decidedBy: 'owner'
           }
@@ -171,26 +193,26 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
     );
     const discovered = await f.discover({ query: 'read files' });
     expect(discovered).toMatchObject({
-      loadedTools: expect.arrayContaining(['files.read', 'project.files.read'])
+      loadedTools: expect.arrayContaining(['fixture.other.read', 'fixture.read'])
     });
-    const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
+    const offer = await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' });
     expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
     await expect(
-      f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'not-approved')
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'not-approved')
     ).rejects.toThrow('capability_permission_denied');
     await expect(
-      f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'approved-call')
-    ).resolves.toMatchObject({ capability: 'project.files.read' });
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'approved-call')
+    ).resolves.toMatchObject({ capability: 'fixture.read' });
     await expect(
-      f.permissions.assertCall(f.run, 'project.files.read', { path: 'secret.txt' }, 'approved-call')
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'secret.txt' }, 'approved-call')
     ).rejects.toThrow('capability_permission_denied');
     await expect(
-      f.permissions.assertCall(f.run, 'files.read', { path: 'README.md' }, 'approved-call')
+      f.permissions.assertCall(f.run, 'fixture.other.read', { path: 'README.md' }, 'approved-call')
     ).rejects.toThrow('capability_permission_denied');
     f.block();
     await expect(
-      f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'approved-call')
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'approved-call')
     ).rejects.toThrow('capability_permission_denied');
   } finally {
     await f.native.close();
@@ -222,7 +244,7 @@ it('keeps trusted conversation discovery available without a global grant despit
 });
 
 it('revalidates approved arguments with schema defaults without allowing supplied argument changes', async () => {
-  const f = await fixture();
+  const f = await fixture('fixture.read', 'fixture.other.read');
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([]);
     f.run.status = 'running';
@@ -233,25 +255,15 @@ it('revalidates approved arguments with schema defaults without allowing supplie
       properties: { limit: { type: 'integer', default: 10 } }
     };
     f.storage.approvedCall = async () => ({
-      tool: 'project.files.read',
+      tool: 'fixture.read',
       args: { path: 'README.md' },
       decidedBy: 'owner'
     });
     await expect(
-      f.permissions.assertCall(
-        f.run,
-        'project.files.read',
-        { path: 'README.md', limit: 10 },
-        'call'
-      )
-    ).resolves.toMatchObject({ capability: 'project.files.read' });
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md', limit: 10 }, 'call')
+    ).resolves.toMatchObject({ capability: 'fixture.read' });
     await expect(
-      f.permissions.assertCall(
-        f.run,
-        'project.files.read',
-        { path: 'README.md', limit: 20 },
-        'call'
-      )
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md', limit: 20 }, 'call')
     ).rejects.toThrow('capability_permission_denied');
   } finally {
     await f.native.close();
@@ -259,24 +271,22 @@ it('revalidates approved arguments with schema defaults without allowing supplie
 });
 
 it('restores discovery in unset mode without a standing grant or bypassing enterprise denial', async () => {
-  const f = await fixture();
+  const f = await fixture('fixture.read', 'fixture.other.read');
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([
       {
-        capability: 'project.files.read',
+        capability: 'fixture.read',
         enabled: false,
         mode: 'unset',
         revision: 3,
         authorization_scope: null
       }
     ]);
-    const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
+    const offer = await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' });
     expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
     f.block();
-    expect(
-      await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' })
-    ).toBeNull();
+    expect(await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' })).toBeNull();
   } finally {
     await f.native.close();
   }
@@ -313,7 +323,7 @@ it.each(['office.capabilities', 'session.office'])(
         { capability, enabled: false, mode: 'deny', revision: 2, authorization_scope: null }
       ]);
       expect(await f.permissions.offer(f.run, capability, args)).not.toBeNull();
-      expect(await f.permissions.allows('owner',offer!,f.run,args)).toBe(true);
+      expect(await f.permissions.allows('owner', offer!, f.run, args)).toBe(true);
       vi.mocked(f.storage.settings).mockResolvedValue([]);
       f.block();
       expect(await f.permissions.offer(f.run, capability, args)).toBeNull();

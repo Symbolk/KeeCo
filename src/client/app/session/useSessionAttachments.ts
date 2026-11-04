@@ -191,7 +191,9 @@ export function useSessionAttachments(
     async (id: string, fromCurrentOwner = false) => {
       const originScope = scopeKey;
       if (sessionDraftGeneration(userId) !== importGeneration) return;
-      const view = await (transport.importLocal && !fromCurrentOwner ? transport.importLocal(id) : transport.get(id));
+      const view = await (transport.importLocal && !fromCurrentOwner
+        ? transport.importLocal(id)
+        : transport.get(id));
       if (sessionDraftGeneration(userId) !== importGeneration) return;
       const ref = {
         fileId: view.id,

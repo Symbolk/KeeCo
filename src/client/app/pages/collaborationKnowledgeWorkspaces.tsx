@@ -5,6 +5,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
 import {
+  Alert,
   CatalogBrowseControls,
   CatalogViewControls,
   ConfirmActionButton,
@@ -13,8 +14,8 @@ import {
   Skeleton,
   Tabs
 } from '@keeco/components/basic';
-import { Check, FolderOpen, Puzzle } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { Puzzle } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type {
   CollaborationRunView,
   ExecutionPluginCatalogItemView,
@@ -175,7 +176,6 @@ export function CollaborationAbilityWorkspace({
       : next;
   }, [items, category, query, status, enabledIds, scene, provider, sort]);
 
-  const readyCount = items.filter((item) => item.availability === 'ready').length;
   const recommended = useMemo(
     () => filtered.filter((item) => item.availability === 'ready' && item.selectable).slice(0, 4),
     [filtered]
@@ -206,7 +206,7 @@ export function CollaborationAbilityWorkspace({
       </ConfirmActionButton>
     ) : (
       <ControlButton
-        type="primary"
+        color="primary"
         aria-label={
           context ? interfaceCopy('启用{{v0}} {{v1}}', { v0: context, v1: plugin.name }) : undefined
         }
@@ -228,8 +228,7 @@ export function CollaborationAbilityWorkspace({
         <header className="collaboration-workspace-intro">
           <Puzzle size={40} aria-hidden />
           <div>
-            <h2>{interfaceCopy('为任务选择工具与能力')}</h2>
-            <p>{interfaceCopy('按需使用智能体、技能、工具和工作流，一起完成更复杂的任务。')}</p>
+            <h2>{interfaceCopy('会话能力')}</h2>
           </div>
           <div className="ability-banner-controls">
             <ControlButton
@@ -242,41 +241,6 @@ export function CollaborationAbilityWorkspace({
             </ControlButton>
           </div>
         </header>
-        <div className="collaboration-member-stats">
-          <StatCard
-            icon={<Puzzle size={17} />}
-            tone="primary"
-            title={interfaceCopy('可用能力')}
-            value={items.length}
-          >
-            {interfaceCopy('企业与公共能力')}
-          </StatCard>
-          <StatCard
-            icon={<Check size={17} />}
-            tone="success"
-            title={interfaceCopy('已启用')}
-            value={items.filter((item) => enabledIds.has(item.id)).length}
-          >
-            {interfaceCopy('当前会话可用')}
-          </StatCard>
-          <StatCard
-            icon={<FolderOpen size={17} />}
-            tone="warning"
-            title={interfaceCopy('就绪')}
-            value={readyCount}
-          >
-            {interfaceCopy('配置完成，可以使用')}
-          </StatCard>
-          <StatCard
-            icon={<Puzzle size={17} />}
-            tone="runtime"
-            title={interfaceCopy('能力分类')}
-            value={categories.length}
-          >
-            {interfaceCopy('按用途归类')}
-          </StatCard>
-        </div>
-
         <CatalogBrowseControls
           searchLabel="搜索能力"
           searchPlaceholder={interfaceCopy('搜索能力名称、介绍或分类')}
@@ -373,6 +337,17 @@ export function CollaborationAbilityWorkspace({
             ))}
           </aside>
           <div className="ability-collection-results">
+            {catalog.error && (
+              <Alert
+                type="error"
+                title={interfaceCopy('能力目录加载失败')}
+                action={
+                  <ControlButton onClick={() => void catalog.refetch()}>
+                    {interfaceCopy('重试')}
+                  </ControlButton>
+                }
+              />
+            )}
             {loading ? (
               <div
                 className="collaboration-member-loading"
@@ -385,7 +360,8 @@ export function CollaborationAbilityWorkspace({
                   </div>
                 ))}
               </div>
-            ) : filtered.length === 0 && recommended.length === 0 ? (
+            ) : catalog.error && !items.length ? null : filtered.length === 0 &&
+              recommended.length === 0 ? (
               <section
                 className="collaboration-member-section"
                 aria-label={interfaceCopy('能力列表')}
@@ -393,7 +369,6 @@ export function CollaborationAbilityWorkspace({
                 <header>
                   <div>
                     <strong>{interfaceCopy('能力列表')}</strong>
-                    <small>{interfaceCopy('按需启用智能体、技能、工具和工作流')}</small>
                   </div>
                 </header>
                 <div className="collaboration-member-table-empty">
@@ -406,11 +381,9 @@ export function CollaborationAbilityWorkspace({
                             ? interfaceCopy('还没有可用能力')
                             : interfaceCopy('没有符合筛选条件的能力')}
                         </strong>
-                        <small>
-                          {items.length === 0
-                            ? interfaceCopy('能力目录加载完成后，可在这里启用任务所需的工具')
-                            : interfaceCopy('调整分类或搜索关键词后再试')}
-                        </small>
+                        {items.length > 0 && (
+                          <small>{interfaceCopy('调整分类或搜索关键词后再试')}</small>
+                        )}
                       </span>
                     }
                   />
@@ -426,7 +399,6 @@ export function CollaborationAbilityWorkspace({
                     <header>
                       <div>
                         <strong>{interfaceCopy('推荐能力')}</strong>
-                        <small>{interfaceCopy('可在当前会话中启用')}</small>
                       </div>
                     </header>
                     <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
@@ -458,7 +430,6 @@ export function CollaborationAbilityWorkspace({
                         {interfaceCopy('全部能力（')}
                         {filtered.length}）
                       </strong>
-                      <small>{interfaceCopy('目录、启用状态与提供方')}</small>
                     </div>
                   </header>
                   <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
@@ -537,9 +508,11 @@ export function CollaborationAbilityWorkspace({
                         aria-label={interfaceCopy('能力介绍')}
                       >
                         <h4>{interfaceCopy('能力介绍')}</h4>
-                        <p className="collaboration-member-drawer-memory-text">
-                          {detail.summary || interfaceCopy('为任务提供专业工具与能力。')}
-                        </p>
+                        {detail.summary && (
+                          <p className="collaboration-member-drawer-memory-text">
+                            {detail.summary}
+                          </p>
+                        )}
                         <div className="collaboration-member-drawer-tags">
                           <span className="collaboration-member-tag">
                             {pluginCategoryLabel(detail)}
@@ -651,36 +624,6 @@ export function CollaborationAbilityWorkspace({
       </Drawer>
       <PluginDetailDrawer plugin={configPlugin} onClose={() => setConfigPlugin(null)} />
     </section>
-  );
-}
-
-function StatCard({
-  icon,
-  tone,
-  title,
-  value,
-  children
-}: {
-  icon: ReactNode;
-  tone: 'primary' | 'success' | 'warning' | 'runtime';
-  title: string;
-  value: number;
-  children: ReactNode;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <div className="collaboration-member-stat">
-      <span className={`collaboration-member-stat-icon is-${tone}`} aria-hidden>
-        {icon}
-      </span>
-      <span className="collaboration-member-stat-copy">
-        <strong>
-          {title} <small>{value}</small>
-        </strong>
-        <small>{children}</small>
-      </span>
-    </div>
   );
 }
 

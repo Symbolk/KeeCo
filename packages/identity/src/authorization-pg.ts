@@ -1,5 +1,16 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import {
+  bindIdentityGovernanceEvidence,
+  readIdentityRoleBindings
+} from './governance-bindings-pg.js';
+import { authorizationBasisRefSchema, type AuthorizationBasisRef } from '@keeco/contracts';
+import {
+  identityGovernanceAuthoritySchema,
+  identityGovernanceReceipt,
+  verifyIdentityGovernanceEvidence,
+  type IdentityGovernanceReceipt
+} from './governance-evidence.js';
+import {
   isTenantRoleTemplate,
   type DirectoryTx,
   type EffectiveAccess,
@@ -182,7 +193,8 @@ const UPSERT_TENANT_ROLE_SQL = `
     tenant_id = EXCLUDED.tenant_id,
     name = EXCLUDED.name,
     permission_template = EXCLUDED.permission_template,
-    status = EXCLUDED.status`;
+    status = EXCLUDED.status
+  WHERE identity_tenant_roles.tenant_id = EXCLUDED.tenant_id`;
 
 const UPSERT_TENANT_ROLE_ASSIGNMENT_SQL = `
   INSERT INTO identity_tenant_role_assignments (tenant_id, user_id, role_id, scope, status)
@@ -213,6 +225,30 @@ interface Executor {
 
 export class PgRoleDirectoryStore implements RoleDirectoryStore {
   constructor(private readonly pool: Pool) {}
+
+  /** Evidence for current original bindings; callers still use the original authorization decision. */
+  async governanceEvidence(tenantId: string, userId: string, tx?: DirectoryTx) {
+    const db = this.executor(tx) as Pick<Pool, 'query'>;
+    return readIdentityRoleBindings(db, tenantId, userId, (ref) =>
+      new PgIdentityAuditWriter().readGovernanceEvidence(db, ref)
+    );
+  }
+
+  async governanceAuthority(tenantId: string, userId: string, tx?: DirectoryTx) {
+    const db = this.executor(tx);
+    const bindings = await this.governanceEvidence(tenantId, userId, tx);
+    const roles = await db.query(
+      `SELECT r.id,r.code,r.scope,
+        COALESCE(jsonb_agg(jsonb_build_object('id',p.id,'code',p.code) ORDER BY p.id)
+          FILTER (WHERE p.id IS NOT NULL),'[]'::jsonb) AS permissions
+       FROM identity_roles r LEFT JOIN identity_role_permissions rp ON rp.role_id=r.id
+       LEFT JOIN identity_permissions p ON p.id=rp.permission_id
+       WHERE r.code=ANY($1) AND NOT r.deleted
+       GROUP BY r.id,r.code,r.scope ORDER BY r.id`,
+      [[...new Set(bindings.map((binding) => binding.roleCode))]]
+    );
+    return identityGovernanceAuthoritySchema.parse({ bindings, roles: roles.rows });
+  }
 
   private executor(tx?: DirectoryTx): Executor {
     if (tx === undefined) return this.pool;
@@ -348,13 +384,14 @@ export class PgRoleDirectoryStore implements RoleDirectoryStore {
     if (!isTenantRoleTemplate(input.permissionTemplate)) {
       throw new Error(`invalid permission template: ${input.permissionTemplate}`);
     }
-    await this.mutationExecutor(tx).query(UPSERT_TENANT_ROLE_SQL, [
+    const result = await this.mutationExecutor(tx).query(UPSERT_TENANT_ROLE_SQL, [
       input.id,
       input.tenantId,
       input.name,
       input.permissionTemplate,
       input.status
     ]);
+    if (result.rowCount !== 1) throw new Error('tenant_role_scope_mismatch');
   }
 
   async assignTenantRole(input: TenantRoleAssignmentInput, tx: DirectoryTx): Promise<void> {
@@ -422,14 +459,15 @@ export class PgIdentityAuditWriter implements IdentityAuditWriter {
    * caller's transaction, which is the only connection it may write on. */
   constructor() {}
 
-  async record(entry: IdentityAuditEntry, tx: DirectoryTx): Promise<void> {
+  async record(entry: IdentityAuditEntry, tx: DirectoryTx): Promise<IdentityGovernanceReceipt> {
     if (!isPgDirectoryTx(tx))
       throw new Error('transaction handle required by PgIdentityAuditWriter');
     const client = tx.client;
-    await client.query(
+    entry = structuredClone(entry);
+    const result = await client.query<{ id: string }>(
       `INSERT INTO identity_audit_log
          (tenant_id, actor_user_id, action, resource_type, resource_id, ip_address, user_agent, payload, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`,
       [
         entry.tenantId,
         entry.actorUserId,
@@ -442,5 +480,38 @@ export class PgIdentityAuditWriter implements IdentityAuditWriter {
         entry.at
       ]
     );
+    const receipt = identityGovernanceReceipt(result.rows[0]!.id, entry);
+    if (receipt.status === 'recorded') {
+      const snapshot = await this.readGovernanceEvidence(client, receipt.basis);
+      if (!snapshot) throw new Error('identity_governance_evidence_changed');
+      await bindIdentityGovernanceEvidence(client, receipt.basis, snapshot);
+      if (!(await this.readGovernanceEvidence(client, receipt.basis)))
+        throw new Error('identity_governance_evidence_changed');
+    }
+    return receipt;
+  }
+
+  /** Internal history read. The caller must authorize access; no current rights are inferred. */
+  async readGovernanceEvidence(pool: Pick<Pool, 'query'>, ref: AuthorizationBasisRef) {
+    const parsed = authorizationBasisRefSchema.safeParse(structuredClone(ref));
+    if (!parsed.success || parsed.data.authority !== 'account' || parsed.data.domain !== 'identity')
+      return null;
+    ref = parsed.data;
+    const row = (
+      await pool.query(
+        'SELECT * FROM identity_audit_log WHERE id::text=$1 AND tenant_id=$2 AND actor_user_id=$3',
+        [ref.id, ref.scope.tenantId, ref.scope.userId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    return verifyIdentityGovernanceEvidence(ref, {
+      tenantId: row.tenant_id,
+      actorUserId: row.actor_user_id,
+      action: row.action,
+      resourceType: row.resource_type,
+      resourceId: row.resource_id,
+      payload: row.payload,
+      at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at
+    });
   }
 }

@@ -3,8 +3,39 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '../api/office';
 import { OfficePptEditor } from './OfficePptEditor';
+import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
+
+it('offers the package layouts when a presentation has a cover layout', () => {
+  expect(
+    insertSlideLayoutIds([
+      'cover',
+      'agenda',
+      'section',
+      'bullets',
+      'columns',
+      'comparison',
+      'picture',
+      'data',
+      'quote',
+      'end'
+    ])
+  ).toEqual([
+    'cover',
+    'agenda',
+    'section',
+    'bullets',
+    'columns',
+    'comparison',
+    'picture',
+    'data',
+    'quote',
+    'end'
+  ]);
+  expect(insertSlideLayoutIds(undefined)).toContain('hero');
+  expect(insertSlideLayoutIds(['Blank'])).toContain('steps');
+});
 
 const elements: OfficeElement[] = ['标题', '说明'].map((name, index) => ({
   elementId: `shape-${index}`,

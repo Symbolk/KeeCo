@@ -41,7 +41,6 @@ export function sessionItemEvidence(
       inputSeq: payload.inputSeq
     },
     fingerprint:
-      fingerprint ??
-      `view-sha256:${requireDefaultSessionsHash().sha256Hex(JSON.stringify(item))}`
+      fingerprint ?? `view-sha256:${requireDefaultSessionsHash().sha256Hex(JSON.stringify(item))}`
   };
 }

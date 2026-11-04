@@ -133,15 +133,15 @@ async function fixture(lane: ReceiptLane) {
 
 describePg('D7 Session document approval provenance', () => {
   it.each(['agent_calls', 'native', 'native-value'] as const)(
-    '%s requires the latest revision and digest to come from a successful mutation in the same Session',
+    '%s never substitutes same-session latest-write provenance for task consent',
     async (lane) => {
       const h = await fixture(lane);
       const v1 = await h.revision(1);
       await h.receipt('create', 1, v1);
-      expect(await h.waiver()).toBe('session-owned');
+      expect(await h.waiver()).toBeNull();
       const v2 = await h.revision(2);
       await h.receipt('transact', 2, v2, { capability: 'plugin.keeco-office' });
-      expect(await h.waiver()).toBe('session-owned');
+      expect(await h.waiver()).toBeNull();
 
       // Human commits invalidate the earlier AI creation/edit anchor.
       const v3 = await h.revision(3, 'human changed the document');
@@ -159,12 +159,12 @@ describePg('D7 Session document approval provenance', () => {
 
       const v4 = await h.revision(4, 'AI writes again after explicit approval');
       await h.receipt('compose', 4, v4);
-      expect(await h.waiver()).toBe('session-owned');
+      expect(await h.waiver()).toBeNull();
       await h.revision(5, 'AI writes again after explicit approval');
       expect(await h.waiver()).toBeNull(); // Same digest, different human version.
       const v6 = await h.revision(6);
       await h.receipt('undo', 6, v6);
-      expect(await h.waiver()).toBe('session-owned');
+      expect(await h.waiver()).toBeNull();
       expect(await h.waiver('foreign-tenant')).toBeNull();
     }
   );

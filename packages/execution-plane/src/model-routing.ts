@@ -44,7 +44,9 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
     super(ctx, 'modelRouting');
     ctx.effect(() => () => this.lifetime.abort(new Error('model_routing_unloaded')));
   }
-  get available() { return !this.lifetime.signal.aborted; }
+  get available() {
+    return !this.lifetime.signal.aborted;
+  }
   async select(request: ModelSelectionRequest, signal: AbortSignal) {
     const active = AbortSignal.any([signal, this.lifetime.signal]);
     active.throwIfAborted();

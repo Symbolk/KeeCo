@@ -83,7 +83,10 @@ try {
       data === undefined
         ? await context.request.get(origin + path)
         : await context.request.post(origin + path, { headers: { origin }, data });
-    assert([200, 201].includes(response.status()), `${path}: ${response.status()} ${await response.text()}`);
+    assert(
+      [200, 201].includes(response.status()),
+      `${path}: ${response.status()} ${await response.text()}`
+    );
     return response.json();
   };
   // A catalog definition, not a scripted model: publish through actual admission
@@ -91,34 +94,59 @@ try {
   const created = await api('/api/v1/agents', {
     name: '目录验收助手',
     spec: {
-      apiVersion: 'agent.tlaic.io/v1alpha1', kind: 'Agent',
+      apiVersion: 'agent.tlaic.io/v1alpha1',
+      kind: 'Agent',
       metadata: { key: 'catalog-acceptance', name: '目录验收助手' },
       instructions: { system: 'Help with authorized work.' },
-      executionRequirements: { deploymentTarget: 'platform', networkPolicy: 'isolated', sandboxProvider: '' },
+      executionRequirements: {
+        deploymentTarget: 'platform',
+        networkPolicy: 'isolated',
+        sandboxProvider: ''
+      },
       graph: { nodes: [], controlEdges: [] },
       triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
     }
   });
   const built = await api('/api/v1/agents/candidates/build?agentId=' + created.id, {
-    expectedDraftVersion: 1, idempotencyKey: 'catalog-publication',
+    expectedDraftVersion: 1,
+    idempotencyKey: 'catalog-publication',
     source: { kind: 'native', version: 'native/v1', native: {} }
   });
-  const admitted = await api('/api/v1/agents/candidates/admission-decisions?agentId=' + created.id + '&candidateId=' + built.candidate.id, {});
-  const release = await api('/api/v1/agents/releases?agentId=' + created.id, { revisionId: admitted.revision.id, channel: 'stable' });
+  const admitted = await api(
+    '/api/v1/agents/candidates/admission-decisions?agentId=' +
+      created.id +
+      '&candidateId=' +
+      built.candidate.id,
+    {}
+  );
+  const release = await api('/api/v1/agents/releases?agentId=' + created.id, {
+    revisionId: admitted.revision.id,
+    channel: 'stable'
+  });
   await api('/api/v1/agent-installations', { agentId: created.id, releaseId: release.id });
   const inventory = await api('/api/v1/external-agents?view=installation');
   const native = await api('/api/self/v1/agent-center/agents');
-  assert(native.data.some(agent => agent.id === created.id), 'real installed native entry is visible');
+  assert(
+    native.data.some((agent) => agent.id === created.id),
+    'real installed native entry is visible'
+  );
   report.nativeCount = native.data.length;
-  report.installedProviders = inventory.agents.filter(agent => agent.installed).map(agent => agent.provider);
+  report.installedProviders = inventory.agents
+    .filter((agent) => agent.installed)
+    .map((agent) => agent.provider);
   page = await context.newPage();
   report.inventoryRequests = [];
-  page.on('request', request => {
+  page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.pathname === '/api/v1/external-agents') report.inventoryRequests.push({ at: Date.now(), query: url.search, method: request.method() });
+    if (url.pathname === '/api/v1/external-agents')
+      report.inventoryRequests.push({
+        at: Date.now(),
+        query: url.search,
+        method: request.method()
+      });
   });
   page.setDefaultTimeout(25000);
-  page.on('pageerror', error => report.pageErrors.push(error.message));
+  page.on('pageerror', (error) => report.pageErrors.push(error.message));
   await page.goto(origin + '/market/agents');
   const search = page.getByRole('searchbox', { name: '搜索智能体', exact: true });
   await search.waitFor();
@@ -126,19 +154,28 @@ try {
   const external = page.getByRole('region', { name: '本地智能体', exact: true });
   await external.waitFor();
   await external.getByRole('button', { name: '重新扫描', exact: true }).waitFor();
-  assert.equal(await page.getByRole('tab', { name: '已安装', exact: true }).getAttribute('aria-selected'), 'true');
-  await page.waitForFunction(count => document.querySelectorAll('.external-agent-row').length === count, report.installedProviders.length);
+  assert.equal(
+    await page.getByRole('tab', { name: '已安装', exact: true }).getAttribute('aria-selected'),
+    'true'
+  );
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('.external-agent-row').length === count,
+    report.installedProviders.length
+  );
   assert.equal(await page.getByRole('searchbox').count(), 1);
-  for (const agent of inventory.agents.filter(agent => agent.installed)) {
+  for (const agent of inventory.agents.filter((agent) => agent.installed)) {
     await external.getByRole('button', { name: agent.name + '，已安装', exact: true }).waitFor();
   }
   assert.equal(await page.getByText('本机暂无已安装的智能体', { exact: true }).count(), 0);
   await page.screenshot({ path: join(evidence, 'installed-desktop.png'), animations: 'disabled' });
   await page.getByRole('tab', { name: '浏览', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(count => document.querySelectorAll('.external-agent-row').length === count, inventory.agents.length);
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('.external-agent-row').length === count,
+    inventory.agents.length
+  );
   assert.equal(await page.getByRole('searchbox').count(), 1);
-  const first = inventory.agents.find(agent => agent.installed) ?? inventory.agents[0];
+  const first = inventory.agents.find((agent) => agent.installed) ?? inventory.agents[0];
   assert(first, 'host exposes a real inventory');
   await search.fill(first.name);
   await page.getByRole('tab', { name: '已安装', exact: true }).click();
@@ -146,18 +183,33 @@ try {
   await page.reload();
   await search.waitFor();
   assert.equal(await search.inputValue(), first.name);
-  assert.equal(await page.getByRole('tab', { name: '已安装', exact: true }).getAttribute('aria-selected'), 'true');
+  assert.equal(
+    await page.getByRole('tab', { name: '已安装', exact: true }).getAttribute('aria-selected'),
+    'true'
+  );
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await page.screenshot({ path: join(evidence, 'installed-' + width + '.png'), animations: 'disabled' });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
+    );
+    await page.screenshot({
+      path: join(evidence, 'installed-' + width + '.png'),
+      animations: 'disabled'
+    });
   }
-  report.checks.push('real host inventory: installed native and external sources, browse includes discovered uninstalled providers, one search, view/search reload and narrow layouts');
-  const inventoryRoute = url => url.pathname === '/api/v1/external-agents' && url.searchParams.get('view') === 'installation';
+  report.checks.push(
+    'real host inventory: installed native and external sources, browse includes discovered uninstalled providers, one search, view/search reload and narrow layouts'
+  );
+  const inventoryRoute = (url) =>
+    url.pathname === '/api/v1/external-agents' && url.searchParams.get('view') === 'installation';
   report.inventoryFaults = 0;
-  await context.route(inventoryRoute, route => {
+  await context.route(inventoryRoute, (route) => {
     report.inventoryFaults++;
-    return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'isolated inventory read failure' } } });
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: 'UNAVAILABLE', message: 'isolated inventory read failure' } }
+    });
   });
   await external.getByRole('button', { name: '重新扫描', exact: true }).click();
   await external.getByRole('alert').waitFor({ timeout: 45000 });
@@ -166,8 +218,13 @@ try {
   await external.getByRole('button', { name: '重新扫描', exact: true }).click();
   await external.getByRole('alert').waitFor({ state: 'hidden' });
   await search.fill('');
-  await page.waitForFunction(count => document.querySelectorAll('.external-agent-row').length === count, report.installedProviders.length);
-  report.checks.push('inventory failure is visible and a real rescan restores the catalog; no agent execution or model calls');
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('.external-agent-row').length === count,
+    report.installedProviders.length
+  );
+  report.checks.push(
+    'inventory failure is visible and a real rescan restores the catalog; no agent execution or model calls'
+  );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 } catch (error) {

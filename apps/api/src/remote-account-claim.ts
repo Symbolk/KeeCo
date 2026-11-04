@@ -65,17 +65,15 @@ export function registerRemoteAccountClaimRoutes(
   app.get('/api/v1/account-claims/capabilities', async () => ({ mode: 'local' }));
   app.post('/api/v1/account-claims/remote', async (request, reply) => {
     const refuse = (status: number, code: string) =>
-      reply
-        .code(status)
-        .send({
-          error: {
-            code,
-            message:
-              code === 'companion_claim_conflict'
-                ? '两个账号的分身、待办或模型配置存在冲突，认领尚未开始，原数据已保留。'
-                : code
-          }
-        });
+      reply.code(status).send({
+        error: {
+          code,
+          message:
+            code === 'companion_claim_conflict'
+              ? '两个账号的分身、待办或模型配置存在冲突，认领尚未开始，原数据已保留。'
+              : code
+        }
+      });
     const parsed = inputSchema.safeParse(request.body);
     if (!parsed.success) return refuse(400, 'claim_material_invalid');
     const input = parsed.data;

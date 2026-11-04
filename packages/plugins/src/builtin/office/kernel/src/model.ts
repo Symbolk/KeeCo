@@ -253,6 +253,32 @@ function elementKind(localName: string): ElementModel['kind'] {
   return 'unknown';
 }
 
+function placeholderKey(shape: XmlElement): string | undefined {
+  const nvPr = elementsByNs(shape, NS.presentation, 'nvPr')[0];
+  const ph = nvPr && elementsByNs(nvPr, NS.presentation, 'ph')[0];
+  if (!ph) return undefined;
+  return `${attr(ph, 'type') ?? 'body'}:${attr(ph, 'idx') ?? '0'}`;
+}
+
+function inheritedPlaceholder(
+  layout: XmlElement,
+  shape: XmlElement
+): { off?: XmlElement | undefined; ext?: XmlElement | undefined } | undefined {
+  const key = placeholderKey(shape);
+  if (!key) return undefined;
+  const match = elementsByNs(layout, NS.presentation, 'sp').find(
+    (item) => placeholderKey(item) === key
+  );
+  const xfrm =
+    match &&
+    (elementsByNs(match, NS.drawing, 'xfrm')[0] ?? elementsByNs(match, NS.presentation, 'xfrm')[0]);
+  if (!xfrm) return undefined;
+  return {
+    off: directChildren(xfrm, NS.drawing, 'off')[0],
+    ext: directChildren(xfrm, NS.drawing, 'ext')[0]
+  };
+}
+
 export function projectSlide(
   host: KernelHost,
   partName: string,
@@ -261,7 +287,8 @@ export function projectSlide(
   orderKey: number,
   presentationSlideId: string,
   scheme?: Record<string, string>,
-  inheritedBackground?: string
+  inheritedBackground?: string,
+  layoutRoot?: XmlElement
 ): SlideModel {
   const elements: ElementModel[] = [];
   walkTree(root, (element, ancestors) => {
@@ -278,8 +305,9 @@ export function projectSlide(
     const xfrm =
       elementsByNs(element, NS.drawing, 'xfrm')[0] ??
       elementsByNs(element, NS.presentation, 'xfrm')[0];
-    const off = xfrm ? directChildren(xfrm, NS.drawing, 'off')[0] : undefined;
-    const ext = xfrm ? directChildren(xfrm, NS.drawing, 'ext')[0] : undefined;
+    const inherited = layoutRoot ? inheritedPlaceholder(layoutRoot, element) : undefined;
+    const off = xfrm ? directChildren(xfrm, NS.drawing, 'off')[0] : inherited?.off;
+    const ext = xfrm ? directChildren(xfrm, NS.drawing, 'ext')[0] : inherited?.ext;
     const txBody =
       directChildren(element, NS.presentation, 'txBody')[0] ??
       directChildren(element, NS.drawing, 'txBody')[0];
@@ -331,13 +359,14 @@ export function projectSlide(
       fontLatin: (latinNode && attr(latinNode, 'typeface')) || undefined,
       fontEa: (eaNode && attr(eaNode, 'typeface')) || undefined,
       transformEditable: Boolean(
+        xfrm &&
         off &&
         ext &&
         !group &&
         kind !== 'group' &&
-        !Number(attr(xfrm!, 'rot')) &&
-        !['1', 'true'].includes(attr(xfrm!, 'flipH') ?? '') &&
-        !['1', 'true'].includes(attr(xfrm!, 'flipV') ?? '')
+        !Number(attr(xfrm, 'rot')) &&
+        !['1', 'true'].includes(attr(xfrm, 'flipH') ?? '') &&
+        !['1', 'true'].includes(attr(xfrm, 'flipV') ?? '')
       ),
       text: paragraphs.map((item) => item.text).join('\n'),
       capability: txBody && hasUnsupportedTextMapping(txBody) ? 'preserveOnly' : capabilityFor(kind)

@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +25,11 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  * development.
  */
 
-const ttl = { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000 };
+const ttl = {
+  ...mobileTestOwnerOptions('mobile-local-host'),
+  sessionTtlMs: 60_000,
+  rememberMeTtlMs: 600_000
+};
 
 function memoryKeystore(): SecureStorageBinding {
   const entries = new Map<string, string>();
@@ -84,8 +89,7 @@ describe('data: mobile local host composition', () => {
         secureStorage: keystore,
         queue: { writer: { send: async () => undefined }, online: () => false }
       });
-      const accountId = (await first.identity.localDefault(metadata)).login.principal.authentication
-        .accountId;
+      const ownerId = (await first.identity.bootstrap(metadata)).owner.ownerId;
       const saved = await first.drafts.save({ target: 'composer', body: '未提交的内容' });
       expect(saved.ok).toBe(true);
       const firstQueue = first.queue;
@@ -107,9 +111,7 @@ describe('data: mobile local host composition', () => {
         secureStorage: keystore,
         queue: { writer: { send: async () => undefined }, online: () => false }
       });
-      expect(
-        (await second.identity.localDefault(metadata)).login.principal.authentication.accountId
-      ).toBe(accountId);
+      expect((await second.identity.bootstrap(metadata)).owner.ownerId).toBe(ownerId);
       expect((await second.drafts.read('composer'))?.body).toBe('未提交的内容');
       const secondQueue = second.queue;
       if (secondQueue === null) throw new Error('the composition opened no queue');

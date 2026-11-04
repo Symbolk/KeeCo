@@ -1,3 +1,4 @@
+import { webCompositionPatches } from './web-composition-patches.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import {
@@ -30,7 +31,7 @@ export async function stageFirstPartyApiPublication(options: {
   const profile = resolveProfile(
     [platformBundle, apiBundle, workerCapabilityClosure],
     cordisHost,
-    options.config.composition.api
+    webCompositionPatches(options.config)
   );
   const monitor = profile.entries.find((entry) => entry.id === 'keeco-monitor');
   if (!monitor || monitor.disabled)

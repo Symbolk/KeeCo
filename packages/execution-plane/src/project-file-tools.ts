@@ -1,3 +1,7 @@
+import type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission
+} from '@keeco/plugins/builtin/projects';
 import type { Pool } from 'pg';
 import {
   PgProjectFiles,
@@ -127,7 +131,8 @@ export function createProjectFileToolsAccess(
           | 'removeNode'
         >;
         target: (actor: FileActor, sessionId: string) => ReturnType<typeof ownedSessionProjectFile>;
-      }
+      },
+  application?: ProjectApplicationGuard
 ): ProjectFileToolsAccess {
   const files = 'files' in storage ? storage.files : new PgProjectFiles(storage);
   async function target(actor: FileActor, sessionId: string, signal?: AbortSignal) {
@@ -150,7 +155,7 @@ export function createProjectFileToolsAccess(
       throw error;
     }
   }
-  return {
+  const access: ProjectFileToolsAccess = {
     async list(input) {
       input.signal?.throwIfAborted();
       const { projectId } = await target(input.actor, input.sessionId, input.signal);
@@ -276,5 +281,26 @@ export function createProjectFileToolsAccess(
         })
       );
     }
+  };
+  if (!application) return access;
+  const protect =
+    <I extends { actor: FileActor }, T>(
+      permission: ProjectApplicationPermission,
+      work: (input: I) => Promise<T>
+    ) =>
+    (input: I) =>
+      application.withPermissions(input.actor, [permission], () => work(input));
+  return {
+    list: protect('projects.files.read', access.list),
+    read: protect('projects.files.read', access.read),
+    search: protect('projects.files.read', access.search),
+    observe: protect('projects.files.read', access.observe),
+    write: protect('projects.files.write', access.write),
+    edit: protect('projects.files.write', access.edit),
+    remove: protect('projects.files.write', access.remove),
+    mkdir: protect('projects.files.write', access.mkdir),
+    move: protect('projects.files.write', access.move),
+    copy: protect('projects.files.write', access.copy),
+    remove_node: protect('projects.files.write', access.remove_node)
   };
 }

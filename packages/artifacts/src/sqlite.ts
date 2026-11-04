@@ -181,6 +181,16 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
         sql: "ALTER TABLE artifacts ADD COLUMN created_by TEXT GENERATED ALWAYS AS (json_extract(record,'$.createdBy')) VIRTUAL"
       }
     ]);
+    // One-time upgrade of records created by the original trusted managed-import port.
+    // New recovery markers alone do not classify data as personal.
+    await this.database.migrate('artifact-personal-provenance', 1, [
+      {
+        sql: `UPDATE artifacts SET record=json_set(record,'$.personalSource','personal-file-v1')
+       WHERE json_extract(record,'$.personalSource') IS NULL AND
+       (json_extract(record,'$.recoveryPolicy')='retire-on-interruption'
+        OR substr(idempotency_key,1,length('document-host:' || created_by || ':'))='document-host:' || created_by || ':')`
+      }
+    ]);
   }
   coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
     return this.database.coordinate(`artifact:${key}`, () => work(this));

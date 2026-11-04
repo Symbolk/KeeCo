@@ -34,17 +34,24 @@ export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 export const PROVIDER_PROTOCOLS = ['builtin', 'http', 'mcp', 'agent'] as const;
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
 
-export type McpTransport = 'streamable-http';
+export type McpTransport = 'streamable-http' | 'stdio';
 
 /** Legacy domain.MCPProviderSnapshot (wire field order is load-bearing). */
-export interface McpProviderSnapshot {
+interface McpProviderSnapshotBase {
   readonly serverIdentity: string;
-  readonly transport: McpTransport;
-  readonly endpoint: string;
   readonly authorizationPolicyRef: string;
   readonly discoverySchemaDigest: string;
   readonly allowedMethods: readonly string[];
 }
+export type McpProviderSnapshot = McpProviderSnapshotBase &
+  (
+    | { readonly transport: 'streamable-http'; readonly endpoint: string }
+    | {
+        readonly transport: 'stdio';
+        readonly executableId: string;
+        readonly isolationProfile: string;
+      }
+  );
 
 export interface PluginDefinitionRecord {
   readonly id: string;
@@ -237,11 +244,20 @@ function mcpWireFields(mcp: McpProviderSnapshot): (readonly [string, unknown])[]
   return [
     ['serverIdentity', mcp.serverIdentity],
     ['transport', mcp.transport],
-    ['endpoint', mcp.endpoint],
+    ...mcpTransportFields(mcp),
     ['authorizationPolicyRef', mcp.authorizationPolicyRef],
     ['discoverySchemaDigest', mcp.discoverySchemaDigest],
     ['allowedMethods', mcp.allowedMethods]
   ];
+}
+
+function mcpTransportFields(mcp: McpProviderSnapshot): (readonly [string, unknown])[] {
+  return mcp.transport === 'streamable-http'
+    ? [['endpoint', mcp.endpoint]]
+    : [
+        ['executableId', mcp.executableId],
+        ['isolationProfile', mcp.isolationProfile]
+      ];
 }
 
 function definitionWireJson(definition: {
@@ -470,20 +486,29 @@ export function normalizeMcpProviderSnapshot(
     return null;
   }
   if (value === null) pluginInvalid('mcp protocol providers require an MCP snapshot');
+  const snapshot = readMcpWire(value)!;
   const normalized: McpProviderSnapshot = {
-    serverIdentity: value.serverIdentity.trim(),
-    transport: value.transport,
-    endpoint: value.endpoint.trim(),
-    authorizationPolicyRef: value.authorizationPolicyRef.trim(),
-    discoverySchemaDigest: value.discoverySchemaDigest.trim(),
-    allowedMethods: normalizePluginOperations(value.allowedMethods) ?? []
+    serverIdentity: snapshot.serverIdentity.trim(),
+    ...(snapshot.transport === 'stdio'
+      ? {
+          transport: 'stdio' as const,
+          executableId: snapshot.executableId.trim(),
+          isolationProfile: snapshot.isolationProfile.trim()
+        }
+      : { transport: snapshot.transport, endpoint: snapshot.endpoint.trim() }),
+    authorizationPolicyRef: snapshot.authorizationPolicyRef.trim(),
+    discoverySchemaDigest: snapshot.discoverySchemaDigest.trim(),
+    allowedMethods: normalizePluginOperations(snapshot.allowedMethods) ?? []
   };
-  const methodsValid = normalizePluginOperations(value.allowedMethods) !== null;
+  const methodsValid = normalizePluginOperations(snapshot.allowedMethods) !== null;
   if (
     normalized.serverIdentity === '' ||
     normalized.serverIdentity.length > 256 ||
-    normalized.transport !== 'streamable-http' ||
-    !isValidPluginEndpoint(normalized.endpoint) ||
+    (normalized.transport === 'stdio'
+      ? !isValidPluginReference(normalized.executableId) ||
+        !isValidPluginReference(normalized.isolationProfile)
+      : normalized.transport !== 'streamable-http' ||
+        !isValidPluginEndpoint(normalized.endpoint)) ||
     !isValidPluginReference(normalized.authorizationPolicyRef) ||
     !isValidPluginDigest(normalized.discoverySchemaDigest) ||
     !methodsValid ||
@@ -569,7 +594,12 @@ export function newPluginProviderRevision(input: {
 type ResolutionSource = {
   candidate: { tenantId: string; id: string; candidateDigest: string };
   dependency: { id: string; kind: string; revisionDigest: string };
-  binding: { id: string; pluginDependencyId: string; operations: readonly string[] };
+  binding: {
+    id: string;
+    pluginDependencyId: string;
+    operations: readonly string[];
+    packageSource?: { installationHandle: string; componentKey: string } | undefined;
+  };
   definition: PluginDefinitionRecord;
   provider: PluginProviderRevisionRecord;
 };
@@ -613,6 +643,16 @@ function resolvedProviderFields(
     throw new AgentPlatformError(
       'plugin_provider_revoked',
       'Plugin provider revision has been revoked.'
+    );
+  if (
+    binding.packageSource &&
+    (provider.kind !== 'package' ||
+      provider.sourceId !== binding.packageSource.installationHandle ||
+      provider.sourceRevisionId !== binding.packageSource.componentKey)
+  )
+    throw new AgentPlatformError(
+      'plugin_resolution_binding_conflict',
+      'Provider differs from the installed component selected by the author.'
     );
   const allowed = normalizePluginOperations(binding.operations);
   if (
@@ -870,7 +910,9 @@ export function assertProviderGate(
       provider.mcp === null ||
       resolution.mcp.discoverySchemaDigest !== provider.mcp.discoverySchemaDigest ||
       resolution.mcp.serverIdentity !== provider.mcp.serverIdentity ||
-      resolution.mcp.endpoint !== provider.mcp.endpoint
+      resolution.mcp.transport !== provider.mcp.transport ||
+      wireJson(mcpTransportFields(resolution.mcp)) !== wireJson(mcpTransportFields(provider.mcp)) ||
+      resolution.mcp.authorizationPolicyRef !== provider.mcp.authorizationPolicyRef
     )
       throw new AgentPlatformError(
         'plugin_definition_mismatch',
@@ -915,16 +957,17 @@ function readMcpWire(value: unknown): McpProviderSnapshot | null {
     'allowedMethods',
     'authorizationPolicyRef',
     'discoverySchemaDigest',
-    'endpoint',
+    ...(wire['transport'] === 'stdio' ? ['executableId', 'isolationProfile'] : ['endpoint']),
     'serverIdentity',
     'transport'
-  ];
+  ].sort();
   if (keys.length !== expected.length || !keys.every((key, i) => key === expected[i]))
     pluginInvalid('mcp snapshot has unknown or missing fields');
   if (
     typeof wire['serverIdentity'] !== 'string' ||
-    wire['transport'] !== 'streamable-http' ||
-    typeof wire['endpoint'] !== 'string' ||
+    (wire['transport'] === 'stdio'
+      ? typeof wire['executableId'] !== 'string' || typeof wire['isolationProfile'] !== 'string'
+      : wire['transport'] !== 'streamable-http' || typeof wire['endpoint'] !== 'string') ||
     typeof wire['authorizationPolicyRef'] !== 'string' ||
     typeof wire['discoverySchemaDigest'] !== 'string' ||
     !Array.isArray(wire['allowedMethods']) ||
@@ -933,8 +976,13 @@ function readMcpWire(value: unknown): McpProviderSnapshot | null {
     pluginInvalid('mcp snapshot field types are invalid');
   return {
     serverIdentity: wire['serverIdentity'],
-    transport: 'streamable-http',
-    endpoint: wire['endpoint'],
+    ...(wire['transport'] === 'stdio'
+      ? {
+          transport: 'stdio' as const,
+          executableId: wire['executableId'] as string,
+          isolationProfile: wire['isolationProfile'] as string
+        }
+      : { transport: 'streamable-http' as const, endpoint: wire['endpoint'] as string }),
     authorizationPolicyRef: wire['authorizationPolicyRef'],
     discoverySchemaDigest: wire['discoverySchemaDigest'],
     allowedMethods: wire['allowedMethods'] as string[]

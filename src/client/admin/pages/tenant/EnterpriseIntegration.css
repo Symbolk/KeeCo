@@ -10,12 +10,6 @@
   font-size: 22px;
   font-weight: 600;
 }
-.enterprise-integration-page-header p,
-.enterprise-integration-overview p {
-  margin: 0;
-  color: var(--tlaic-color-text-secondary);
-  line-height: 1.6;
-}
 .enterprise-integration-access {
   padding-top: 16px;
 }
@@ -51,9 +45,6 @@
 }
 .enterprise-integration-actions code {
   overflow-wrap: anywhere;
-}
-.enterprise-integration-primary {
-  color: var(--tlaic-color-primary) !important;
 }
 .enterprise-integration-footnote {
   margin: 16px 0 0;

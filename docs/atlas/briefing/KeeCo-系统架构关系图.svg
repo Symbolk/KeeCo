@@ -1,0 +1,422 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4080" height="2580" viewBox="0 0 4080 2580">
+<rect x="0" y="0" width="4080" height="2580" rx="0" ry="0" fill="#F9FBFD" stroke="none" stroke-width="1"/>
+<rect x="48" y="38" width="10" height="64" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="82" y="97" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="61" font-weight="700" fill="#173D64" text-anchor="start">KeeCo 系统架构关系图</text>
+<text x="84" y="149" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="400" fill="#536B7E" text-anchor="start">能力交付  /  会话执行  /  领域资源  /  数据权威</text>
+<polyline id="wire-001"  points="2120,93 2190,93" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-001-head" fill="#1A5DA6" points="2190.0,93.0 2178.2,98.4 2178.2,87.6"/>
+<text x="2207" y="100" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="400" fill="#536B7E" text-anchor="start">调用与交付</text>
+<polyline id="wire-002"  points="2460,93 2530,93" stroke="#937034" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-002-head" fill="#937034" points="2530.0,93.0 2518.2,98.4 2518.2,87.6"/>
+<text x="2547" y="100" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="400" fill="#536B7E" text-anchor="start">装配</text>
+<polyline id="wire-003"  points="2750,93 2820,93" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-003-head" fill="#1F797D" points="2820.0,93.0 2808.2,98.4 2808.2,87.6"/>
+<text x="2837" y="100" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="400" fill="#536B7E" text-anchor="start">受权资源访问</text>
+<rect x="3195" y="77" width="68" height="32" rx="6" ry="6" fill="none" stroke="#80A7A4" stroke-width="2" stroke-dasharray="12 8"/>
+<text x="3280" y="101" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="400" fill="#536B7E" text-anchor="start">宿主之外的权威与对端</text>
+<rect id="zone-01" x="48" y="206" width="1425" height="424" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="49" y="226" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="77" y="261" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">01</text>
+<text x="146" y="263" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">能力开发与转化</text>
+<text x="78" y="300" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">原生创作、能力转化与发布</text>
+<rect id="zone-02" x="1640" y="206" width="1000" height="424" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="1641" y="226" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="1669" y="261" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">02</text>
+<text x="1738" y="263" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">应用商店</text>
+<text x="1670" y="300" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">AppStore · 条目、版本与安装</text>
+<rect id="zone-03" x="2810" y="206" width="1222" height="424" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="2811" y="226" width="6" height="46" rx="0" ry="0" fill="#937034" stroke="none" stroke-width="1"/>
+<text x="2839" y="261" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#937034" text-anchor="start">03</text>
+<text x="2908" y="263" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#937034" text-anchor="start">Cordis 宿主装配</text>
+<text x="2840" y="300" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">受信宿主 · 进程内生命周期</text>
+<text x="80" y="362" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#536B7E" text-anchor="start">开发入口</text>
+<text x="464" y="362" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#536B7E" text-anchor="start">能力构建</text>
+<text x="989" y="362" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#536B7E" text-anchor="start">交付物</text>
+<rect id="component-004" x="80" y="390" width="297" height="70" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="228.5" y="432.36" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">技能 / 智能体创作</text>
+<rect id="component-005" x="459" y="384" width="371" height="82" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="644.5" y="422.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#173D64" text-anchor="middle">Creator Runtime</text>
+<text x="644.5" y="449.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">候选修订、评估与采用</text>
+<rect id="component-006" x="80" y="506" width="297" height="74" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="228.5" y="550.36" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">需求、附件、经验</text>
+<rect id="component-007" x="459" y="499" width="371" height="87" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="644.5" y="539.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="white" text-anchor="middle">能力转化引擎</text>
+<text x="644.5" y="566.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#E0ECF8" text-anchor="middle">ConversionService · 固定构建路线</text>
+<rect id="component-008" x="984" y="386" width="444" height="80" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="1206.0" y="423.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#173D64" text-anchor="middle">领域草稿与修订</text>
+<text x="1206.0" y="450.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">技能、智能体、工作流、插件</text>
+<rect id="component-009" x="984" y="499" width="444" height="83" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1206.0" y="537.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#17304A" text-anchor="middle">转化任务与产物引用</text>
+<text x="1206.0" y="564.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">ConversionJob · 构建回执</text>
+<polyline id="wire-004"  points="377,425 455,425" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-004-head" fill="#1A5DA6" points="455.0,425.0 443.2,430.4 443.2,419.6"/>
+<polyline id="wire-005"  points="377,543 455,543" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-005-head" fill="#1A5DA6" points="455.0,543.0 443.2,548.4 443.2,537.6"/>
+<polyline id="wire-006"  points="830,425 981,425" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-006-head" fill="#1A5DA6" points="981.0,425.0 969.2,430.4 969.2,419.6"/>
+<polyline id="wire-007"  points="830,542 980,542" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-007-head" fill="#1A5DA6" points="980.0,542.0 968.2,547.4 968.2,536.6"/>
+<polyline id="wire-008"  points="867,542 867,471 983,471 983,452" stroke="#937034" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-008-head" fill="#937034" points="983.0,452.0 987.2,461.1 978.8,461.1"/>
+<text x="878" y="501" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#937034" text-anchor="start">待绑定</text>
+<text x="83" y="610" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#937034" text-anchor="start">生产构建仍缺少技能生成器与固定构建智能体。</text>
+<rect id="component-010" x="1680" y="385" width="265" height="82" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="1812.5" y="423.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#173D64" text-anchor="middle">应用条目</text>
+<text x="1812.5" y="450.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">内置 / 系统 / 外部 / 独立</text>
+<rect id="component-011" x="2010" y="385" width="264" height="82" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="2142.0" y="423.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="white" text-anchor="middle">不可变版本</text>
+<text x="2142.0" y="450.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#E0ECF8" text-anchor="middle">清单 · 版本 · 摘要</text>
+<rect id="component-012" x="2343" y="385" width="260" height="82" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="2473.0" y="423.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#173D64" text-anchor="middle">安装计划</text>
+<text x="2473.0" y="450.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">解析依赖与配置</text>
+<polyline id="wire-009"  points="1945,426 2006,426" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-009-head" fill="#1A5DA6" points="2006.0,426.0 1994.2,431.4 1994.2,420.6"/>
+<polyline id="wire-010"  points="2274,426 2339,426" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-010-head" fill="#1A5DA6" points="2339.0,426.0 2327.2,431.4 2327.2,420.6"/>
+<text x="1677" y="528" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#536B7E" text-anchor="start">应用直接组成</text>
+<text x="1680" y="572" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="400" fill="#17304A" text-anchor="start">智能体    技能    工作流    模型    插件</text>
+<polyline id="wire-011"  points="2142,467 2142,512" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-011-head" fill="#1A5DA6" points="2142.0,512.0 2137.8,502.9 2146.2,502.9"/>
+<text x="2156" y="504" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">声明</text>
+<polyline id="wire-012"  points="1428,426 1677,426" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-012-head" fill="#1A5DA6" points="1677.0,426.0 1665.2,431.4 1665.2,420.6"/>
+<text x="1493" y="409" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">发布修订</text>
+<rect id="component-013" x="2851" y="383" width="306" height="82" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="3004.0" y="421.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#173D64" text-anchor="middle">宿主准备端口</text>
+<text x="3004.0" y="448.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">领域适配器返回可用证据</text>
+<rect id="component-014" x="3231" y="383" width="321" height="82" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="3391.5" y="421.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#173D64" text-anchor="middle">本机生效版本</text>
+<text x="3391.5" y="448.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">实例、配置与目标宿主</text>
+<polyline id="wire-013"  points="2603,426 2848,426" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-013-head" fill="#1A5DA6" points="2848.0,426.0 2836.2,431.4 2836.2,420.6"/>
+<text x="2665" y="405" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">请求准备</text>
+<polyline id="wire-014"  points="3157,424 3228,424" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-014-head" fill="#1A5DA6" points="3228.0,424.0 3216.2,429.4 3216.2,418.6"/>
+<rect id="component-015" x="2851" y="513" width="255" height="67" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2978.5" y="553.86" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">Profile / Include</text>
+<rect id="component-016" x="3197" y="513" width="260" height="67" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="3327.0" y="554.18" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="white" text-anchor="middle">Cordis Loader</text>
+<rect id="component-017" x="3548" y="513" width="434" height="67" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="3765.0" y="553.86" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">Context 服务 · Fiber 实例</text>
+<polyline id="wire-015"  points="3106,546 3194,546" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-015-head" fill="#937034" points="3194.0,546.0 3184.9,550.2 3184.9,541.8"/>
+<polyline id="wire-016"  points="3457,546 3545,546" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-016-head" fill="#937034" points="3545.0,546.0 3535.9,550.2 3535.9,541.8"/>
+<text x="2860" y="606" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">加载插件、解析依赖与作用域；按进程暴露领域端口。</text>
+<rect id="zone-04" x="48" y="788" width="717" height="677" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="49" y="808" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="77" y="843" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">04</text>
+<text x="146" y="845" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">入口与受信宿主</text>
+<text x="78" y="882" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">共享会话契约，各端分别持有数据</text>
+<rect id="zone-05" x="974" y="788" width="1330" height="677" rx="18" ry="18" fill="#EDF4FB" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="975" y="808" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="1003" y="843" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">05</text>
+<text x="1072" y="845" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">会话与执行平面</text>
+<text x="1004" y="882" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">一个会话身份 · 每次 Run 由一个驱动推进</text>
+<rect id="zone-06" x="2490" y="788" width="785" height="275" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="2491" y="808" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="2519" y="843" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">06</text>
+<text x="2588" y="845" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">模型网关</text>
+<text x="2520" y="882" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">授权路由、调用预算与计量</text>
+<rect id="zone-07" x="2490" y="1115" width="785" height="350" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="2491" y="1135" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="2519" y="1170" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">07</text>
+<text x="2588" y="1172" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">工具与动作派发</text>
+<text x="2520" y="1209" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">绑定能力版本、操作与实际执行点</text>
+<rect id="zone-08" x="3475" y="788" width="557" height="677" rx="18" ry="18" fill="#F0F8F6" stroke="#86ABA8" stroke-width="2" stroke-dasharray="12 8"/>
+<rect x="3476" y="808" width="6" height="46" rx="0" ry="0" fill="#1F797D" stroke="none" stroke-width="1"/>
+<text x="3504" y="843" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1F797D" text-anchor="start">08</text>
+<text x="3573" y="845" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1F797D" text-anchor="start">外部权威与对端</text>
+<text x="3505" y="882" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">系统、平台与远端运行边界</text>
+<polyline id="wire-017"  points="3765,580 3765,691 1717,691" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polyline id="wire-018"  points="1717,691 1717,785" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-018-head" fill="#937034" points="1717.0,785.0 1712.8,775.9 1721.2,775.9"/>
+<polyline id="wire-019"  points="2871,691 2871,785" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-019-head" fill="#937034" points="2871.0,785.0 2866.8,775.9 2875.2,775.9"/>
+<polyline id="wire-020"  points="2442,691 2442,1148 2486,1148" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-020-head" fill="#937034" points="2486.0,1148.0 2476.9,1152.2 2476.9,1143.8"/>
+<polyline id="wire-021"  points="2141,691 2141,632" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-021-head" fill="#937034" points="2141.0,632.0 2145.2,641.1 2136.8,641.1"/>
+<polyline id="wire-022"  points="1717,691 647,691 647,632" stroke="#937034" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="11 7"/>
+<polygon id="wire-022-head" fill="#937034" points="647.0,632.0 651.2,641.1 642.8,641.1"/>
+<text x="1790" y="677" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#937034" text-anchor="start">装配服务与运行时</text>
+<rect id="component-023" x="79" y="940" width="302" height="108" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="230.0" y="991.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#173D64" text-anchor="middle">在线 Web</text>
+<text x="230.0" y="1018.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">账号主体 · API / Worker</text>
+<rect id="component-024" x="434" y="940" width="301" height="108" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="584.5" y="991.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#173D64" text-anchor="middle">桌面、手机与平板</text>
+<text x="584.5" y="1018.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">本机所有者 · 设备密钥</text>
+<rect id="component-025" x="175" y="1130" width="476" height="90" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="413.0" y="1172.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="white" text-anchor="middle">共享会话入口</text>
+<text x="413.0" y="1199.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#E0ECF8" text-anchor="middle">输入、目标、附件、补充与停止</text>
+<polyline id="wire-023"  points="230,1048 230,1081 411,1081 411,1127" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-023-head" fill="#1A5DA6" points="411.0,1127.0 406.8,1117.9 415.2,1117.9"/>
+<polyline id="wire-024"  points="585,1048 585,1081 411,1081" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80" y="1303" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#173D64" text-anchor="start">在线设施</text>
+<text x="80" y="1336" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19.5" font-weight="400" fill="#536B7E" text-anchor="start">服务 API、独立 Worker</text>
+<polyline id="wire-025"  points="80,1354 380,1354" stroke="#CEDEE7" stroke-width="1.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="430" y="1303" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#173D64" text-anchor="start">本机设施</text>
+<text x="430" y="1336" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19.5" font-weight="400" fill="#536B7E" text-anchor="start">原生端口、私有文件、密钥库</text>
+<polyline id="wire-026"  points="430,1354 730,1354" stroke="#CEDEE7" stroke-width="1.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80" y="1414" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#937034" text-anchor="start">轻量设备仅提供受限采集、动作与事件；实物待验收。</text>
+<rect id="component-026" x="1004" y="1118" width="265" height="103" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="1136.5" y="1166.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">SessionService</text>
+<text x="1136.5" y="1193.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">会话、成员与输入证据</text>
+<rect id="component-027" x="1340" y="1118" width="314" height="103" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="1497.0" y="1166.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="#173D64" text-anchor="middle">执行平面</text>
+<text x="1497.0" y="1193.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">执行绑定 · 发布代次</text>
+<rect id="component-028" x="1731" y="1095" width="530" height="149" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="1996.0" y="1166.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="36" font-weight="700" fill="white" text-anchor="middle">会话运行时</text>
+<text x="1996.0" y="1193.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#E0ECF8" text-anchor="middle">Harness · Run · 模型与工具循环</text>
+<polyline id="wire-027"  points="651,1175 1001,1175" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-027-head" fill="#1A5DA6" points="1001.0,1175.0 989.2,1180.4 989.2,1169.6"/>
+<text x="808" y="1156" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">接纳输入</text>
+<polyline id="wire-028"  points="1269,1170 1337,1170" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-028-head" fill="#1A5DA6" points="1337.0,1170.0 1325.2,1175.4 1325.2,1164.6"/>
+<polyline id="wire-029"  points="1654,1170 1728,1170" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-029-head" fill="#1A5DA6" points="1728.0,1170.0 1716.2,1175.4 1716.2,1164.6"/>
+<rect id="component-029" x="1004" y="938" width="289" height="74" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1148.5" y="972.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#17304A" text-anchor="middle">SessionGoal</text>
+<text x="1148.5" y="999.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">持久目标、预算、等待</text>
+<rect id="component-030" x="1382" y="938" width="337" height="74" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1550.5" y="972.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#17304A" text-anchor="middle">工作流拓扑编译</text>
+<text x="1550.5" y="999.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">分支、汇合、循环、依赖</text>
+<rect id="component-031" x="1799" y="938" width="461" height="74" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2029.5" y="972.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#17304A" text-anchor="middle">图驱动与节点执行</text>
+<text x="2029.5" y="999.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">智能体步骤、表达式与超时</text>
+<polyline id="wire-030"  points="1146,1012 1146,1115" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-030-head" fill="#1A5DA6" points="1146.0,1115.0 1141.8,1105.9 1150.2,1105.9"/>
+<polyline id="wire-031"  points="1719,975 1796,975" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-031-head" fill="#1A5DA6" points="1796.0,975.0 1786.9,979.2 1786.9,970.8"/>
+<polyline id="wire-032"  points="2016,1012 2016,1092" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-032-head" fill="#1A5DA6" points="2016.0,1092.0 2011.8,1082.9 2020.2,1082.9"/>
+<text x="1068" y="1252" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">用户输入与目标保持同一会话归属。</text>
+<rect id="component-032" x="1017" y="1328" width="258" height="70" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="1146.0" y="1360.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#215B60" text-anchor="middle">上下文组装</text>
+<text x="1146.0" y="1387.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">Agent Context</text>
+<rect id="component-033" x="1362" y="1328" width="306" height="70" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1515.0" y="1360.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">运行检查点</text>
+<text x="1515.0" y="1387.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">继续、等待或恢复</text>
+<rect id="component-034" x="1762" y="1328" width="490" height="70" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="2007.0" y="1360.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#173D64" text-anchor="middle">执行账本</text>
+<text x="2007.0" y="1387.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">Call → Attempt → Receipt</text>
+<polyline id="wire-033"  points="2007,1244 2007,1325" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-033-head" fill="#1A5DA6" points="2007.0,1325.0 2002.8,1315.9 2011.2,1315.9"/>
+<polyline id="wire-034"  points="1762,1363 1672,1363" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-034-head" fill="#1A5DA6" points="1672.0,1363.0 1681.1,1358.8 1681.1,1367.2"/>
+<polyline id="wire-035"  points="1514,1328 1514,1224" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-035-head" fill="#1A5DA6" points="1514.0,1224.0 1518.2,1233.1 1509.8,1233.1"/>
+<polyline id="wire-036"  points="1785,1244 1785,1277 1146,1277 1146,1325" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-036-head" fill="#1F797D" points="1146.0,1325.0 1141.8,1315.9 1150.2,1315.9"/>
+<rect id="component-035" x="2518" y="935" width="211" height="81" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="2623.5" y="972.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#173D64" text-anchor="middle">访问策略</text>
+<text x="2623.5" y="999.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">主体、模型与额度</text>
+<rect id="component-036" x="2779" y="935" width="202" height="81" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="2880.0" y="972.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#173D64" text-anchor="middle">路由绑定</text>
+<text x="2880.0" y="999.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">目录与凭据</text>
+<rect id="component-037" x="3031" y="935" width="219" height="81" rx="9" ry="9" fill="#EDF4FA" stroke="#B0C7D8" stroke-width="1.5"/>
+<text x="3140.5" y="972.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#173D64" text-anchor="middle">提供方适配</text>
+<text x="3140.5" y="999.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">参数、媒体、流式</text>
+<polyline id="wire-037"  points="2729,975 2776,975" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-037-head" fill="#1A5DA6" points="2776.0,975.0 2766.9,979.2 2766.9,970.8"/>
+<polyline id="wire-038"  points="2981,975 3028,975" stroke="#1A5DA6" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-038-head" fill="#1A5DA6" points="3028.0,975.0 3018.9,979.2 3018.9,970.8"/>
+<polyline id="wire-039"  points="2261,1132 2378,1132 2378,975 2515,975" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-039-head" fill="#1A5DA6" points="2515.0,975.0 2503.2,980.4 2503.2,969.6"/>
+<text x="2311" y="956" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">请求模型</text>
+<rect id="component-038" x="2518" y="1264" width="233" height="82" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="2634.5" y="1302.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#215B60" text-anchor="middle">能力权限</text>
+<text x="2634.5" y="1329.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">声明、参数、审批</text>
+<rect id="component-039" x="2814" y="1264" width="434" height="82" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3031.0" y="1302.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#215B60" text-anchor="middle">领域插件 / 宿主执行器</text>
+<text x="3031.0" y="1329.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">目录、进程、网络与 OS 许可</text>
+<polyline id="wire-040"  points="2261,1202 2363,1202 2363,1305 2515,1305" stroke="#1A5DA6" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-040-head" fill="#1A5DA6" points="2515.0,1305.0 2503.2,1310.4 2503.2,1299.6"/>
+<text x="2330" y="1283" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">派发工具</text>
+<polyline id="wire-041"  points="2751,1305 2811,1305" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-041-head" fill="#1F797D" points="2811.0,1305.0 2801.9,1309.2 2801.9,1300.8"/>
+<text x="2520" y="1414" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">调用与结果关联 Run、Call 和 Attempt。</text>
+<rect id="component-040" x="3501" y="931" width="504" height="84" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3753.0" y="970.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#215B60" text-anchor="middle">模型提供方</text>
+<text x="3753.0" y="997.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">授权模型与供应方凭据</text>
+<rect id="component-041" x="3501" y="1115" width="504" height="86" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3753.0" y="1155.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#215B60" text-anchor="middle">系统应用与具名平台</text>
+<text x="3753.0" y="1182.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">日历、通讯录、相册、飞书、代码托管等</text>
+<rect id="component-042" x="3501" y="1270" width="504" height="86" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3753.0" y="1310.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#215B60" text-anchor="middle">协议端点与外部智能体</text>
+<text x="3753.0" y="1337.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">远程 MCP 工具 · A2A / ACP 委派</text>
+<polyline id="wire-042"  points="3250,975 3498,975" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-042-head" fill="#1F797D" points="3498.0,975.0 3486.2,980.4 3486.2,969.6"/>
+<text x="3311" y="953" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">请求上游</text>
+<polyline id="wire-043"  points="3248,1305 3355,1305 3355,1158 3498,1158" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-043-head" fill="#1F797D" points="3498.0,1158.0 3486.2,1163.4 3486.2,1152.6"/>
+<text x="3363" y="1137" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">读写原处</text>
+<polyline id="wire-044"  points="3355,1305 3498,1305" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-044-head" fill="#1F797D" points="3498.0,1305.0 3486.2,1310.4 3486.2,1299.6"/>
+<text x="3367" y="1286" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#1F797D" text-anchor="start">调用 / 委托</text>
+<text x="3505" y="1416" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#937034" text-anchor="start">首期外部智能体执行限桌面；取消需对端确认。</text>
+<rect id="zone-09" x="48" y="1610" width="717" height="523" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="49" y="1630" width="6" height="46" rx="0" ry="0" fill="#1F797D" stroke="none" stroke-width="1"/>
+<text x="77" y="1665" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1F797D" text-anchor="start">09</text>
+<text x="146" y="1667" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1F797D" text-anchor="start">身份与安全授权</text>
+<text x="78" y="1704" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">本机所有者、统一账号、企业成员</text>
+<rect id="zone-10" x="973" y="1610" width="702" height="523" rx="18" ry="18" fill="#F0F8F6" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="974" y="1630" width="6" height="46" rx="0" ry="0" fill="#1F797D" stroke="none" stroke-width="1"/>
+<text x="1002" y="1665" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1F797D" text-anchor="start">10</text>
+<text x="1071" y="1667" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1F797D" text-anchor="start">记忆与上下文</text>
+<text x="1003" y="1704" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">CoreMemory · 作用域、修订与来源</text>
+<rect id="zone-11" x="1804" y="1610" width="1036" height="523" rx="18" ry="18" fill="white" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="1805" y="1630" width="6" height="46" rx="0" ry="0" fill="#1F797D" stroke="none" stroke-width="1"/>
+<text x="1833" y="1665" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1F797D" text-anchor="start">11</text>
+<text x="1902" y="1667" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1F797D" text-anchor="start">内置领域服务</text>
+<text x="1834" y="1704" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">领域保存正文、修订与权限范围</text>
+<rect id="zone-12" x="3010" y="1610" width="1022" height="523" rx="18" ry="18" fill="#F0F8F6" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="3011" y="1630" width="6" height="46" rx="0" ry="0" fill="#1F797D" stroke="none" stroke-width="1"/>
+<text x="3039" y="1665" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1F797D" text-anchor="start">12</text>
+<text x="3108" y="1667" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1F797D" text-anchor="start">设备互联与交接</text>
+<text x="3040" y="1704" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">配对信任、资源授权与对端回执</text>
+<polyline id="wire-045"  points="2609,1346 2609,1519 631,1519 631,1607" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-045-head" fill="#1F797D" points="631.0,1607.0 626.8,1597.9 635.2,1597.9"/>
+<text x="1789" y="1505" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">校验发起人、应用授权与资源范围</text>
+<polyline id="wire-046"  points="386,1465 386,1607" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-046-head" fill="#1F797D" points="386.0,1607.0 381.8,1597.9 390.2,1597.9"/>
+<text x="396" y="1559" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#1F797D" text-anchor="start">校验本机 / 在线身份</text>
+<polyline id="wire-047"  points="1146,1398 1146,1607" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-047-head" fill="#1F797D" points="1146.0,1607.0 1141.8,1597.9 1150.2,1597.9"/>
+<text x="1164" y="1558" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">读取获准材料</text>
+<polyline id="wire-048"  points="3031,1346 3031,1542 2324,1542 2324,1607" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-048-head" fill="#1F797D" points="2324.0,1607.0 2319.8,1597.9 2328.2,1597.9"/>
+<text x="2675" y="1588" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">访问领域资源</text>
+<polyline id="wire-049"  points="3098,1346 3098,1500 3515,1500 3515,1607" stroke="#1F797D" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-049-head" fill="#1F797D" points="3515.0,1607.0 3510.8,1597.9 3519.2,1597.9"/>
+<text x="3299" y="1485" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1F797D" text-anchor="start">协商跨设备动作</text>
+<rect id="component-047" x="75" y="1761" width="186" height="73" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="168.0" y="1794.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">本机所有者</text>
+<text x="168.0" y="1821.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">本地资源</text>
+<rect id="component-048" x="312" y="1761" width="184" height="73" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="404.0" y="1794.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">统一账号</text>
+<text x="404.0" y="1821.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">个人资源</text>
+<rect id="component-049" x="541" y="1761" width="197" height="73" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="639.5" y="1794.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">企业成员</text>
+<text x="639.5" y="1821.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">企业资源</text>
+<polyline id="wire-050"  points="261,1797 309,1797" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-050-head" fill="#1F797D" points="309.0,1797.0 299.9,1801.2 299.9,1792.8"/>
+<polyline id="wire-051"  points="496,1797 538,1797" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-051-head" fill="#1F797D" points="538.0,1797.0 528.9,1801.2 528.9,1792.8"/>
+<text x="272" y="1750" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">连接</text>
+<text x="491" y="1750" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">加入</text>
+<rect id="component-050" x="85" y="1900" width="318" height="79" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="244.0" y="1936.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#215B60" text-anchor="middle">应用权限记录</text>
+<text x="244.0" y="1963.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">所有者 + 应用 + 权限项</text>
+<rect id="component-051" x="452" y="1900" width="275" height="79" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="589.5" y="1936.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#215B60" text-anchor="middle">提交复核</text>
+<text x="589.5" y="1963.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">发起人、撤权、范围</text>
+<polyline id="wire-052"  points="403,1940 448,1940" stroke="#1F797D" stroke-width="2.3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-052-head" fill="#1F797D" points="448.0,1940.0 438.9,1944.2 438.9,1935.8"/>
+<polyline id="wire-053"  points="405,1834 405,1860 247,1860 247,1897" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-053-head" fill="#1F797D" points="247.0,1897.0 242.8,1887.9 251.2,1887.9"/>
+<text x="77" y="2051" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">设备证明 · 密码慢哈希 · 凭据加密 · 独立密钥管理</text>
+<rect id="component-052" x="996" y="1761" width="119" height="52" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1055.5" y="1793.4" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">全局</text>
+<polyline id="wire-054"  points="1055,1813 1055,1840 1310,1840" stroke="#1F797D" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-053" x="1129" y="1761" width="119" height="52" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1188.5" y="1793.4" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">个人</text>
+<polyline id="wire-055"  points="1188,1813 1188,1840 1310,1840" stroke="#1F797D" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-054" x="1262" y="1761" width="119" height="52" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1321.5" y="1793.4" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">团队</text>
+<polyline id="wire-056"  points="1321,1813 1321,1840 1310,1840" stroke="#1F797D" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-055" x="1395" y="1761" width="119" height="52" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1454.5" y="1793.4" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">项目</text>
+<polyline id="wire-057"  points="1454,1813 1454,1840 1310,1840" stroke="#1F797D" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-056" x="1528" y="1761" width="119" height="52" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="1587.5" y="1793.4" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" fill="#17304A" text-anchor="middle">智能体</text>
+<polyline id="wire-058"  points="1587,1813 1587,1840 1310,1840" stroke="#1F797D" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-057" x="1100" y="1870" width="452" height="80" rx="9" ry="9" fill="#173D64" stroke="#173D64" stroke-width="1.5"/>
+<text x="1326.0" y="1907.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="white" text-anchor="middle">CoreMemory</text>
+<text x="1326.0" y="1934.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#E0ECF8" text-anchor="middle">校验作用域 → 读取限定修订</text>
+<polyline id="wire-059"  points="1310,1840 1310,1867" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-059-head" fill="#1F797D" points="1310.0,1867.0 1305.8,1857.9 1314.2,1857.9"/>
+<text x="1005" y="2021" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#173D64" text-anchor="start">材料来源</text>
+<text x="1005" y="2054" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19.5" font-weight="400" fill="#536B7E" text-anchor="start">会话历史、知识检索、领域材料</text>
+<polyline id="wire-060"  points="1005,2072 1297,2072" stroke="#CEDEE7" stroke-width="1.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1341" y="2021" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#173D64" text-anchor="start">生命周期</text>
+<text x="1341" y="2054" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19.5" font-weight="400" fill="#536B7E" text-anchor="start">修正、停用、遗忘与删除记录</text>
+<polyline id="wire-061"  points="1341,2072 1641,2072" stroke="#CEDEE7" stroke-width="1.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect id="component-058" x="1834" y="1752" width="473" height="95" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2070.5" y="1796.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#17304A" text-anchor="middle">沟通与协作</text>
+<text x="2070.5" y="1823.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">会话、日程、会议、录音转写、待办、通知</text>
+<rect id="component-059" x="2331" y="1752" width="478" height="95" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2570.0" y="1796.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#17304A" text-anchor="middle">内容与文档</text>
+<text x="2570.0" y="1823.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">文件、文档修订、白板、Office 模板</text>
+<rect id="component-060" x="1834" y="1886" width="473" height="95" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2070.5" y="1930.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#17304A" text-anchor="middle">项目与代码</text>
+<text x="2070.5" y="1957.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">项目目录、代码仓库、Git、终端与评审</text>
+<rect id="component-061" x="2331" y="1886" width="478" height="95" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="2570.0" y="1930.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#17304A" text-anchor="middle">数据与知识</text>
+<text x="2570.0" y="1957.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">数据表、方法与分析、知识库、来源检索</text>
+<text x="1836" y="2048" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">外部内容保留来源，修改写回原处；领域之间使用资源引用。</text>
+<polyline id="wire-062"  points="1804,2030 1678,2030" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-062-head" fill="#1F797D" points="1678.0,2030.0 1687.1,2025.8 1687.1,2034.2"/>
+<text x="1686" y="2015" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#1F797D" text-anchor="start">提供材料</text>
+<rect id="component-062" x="3039" y="1755" width="256" height="78" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3167.0" y="1791.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#215B60" text-anchor="middle">本机设备</text>
+<text x="3167.0" y="1818.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">设备证明 · 配对</text>
+<rect id="component-063" x="3381" y="1755" width="254" height="78" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3508.0" y="1791.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#215B60" text-anchor="middle">受信通道</text>
+<text x="3508.0" y="1818.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">资源范围与有效期</text>
+<rect id="component-064" x="3718" y="1755" width="285" height="78" rx="9" ry="9" fill="#F0F8F6" stroke="#A1BFBD" stroke-width="1.5"/>
+<text x="3860.5" y="1791.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#215B60" text-anchor="middle">对端设备</text>
+<text x="3860.5" y="1818.0" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#416C70" text-anchor="middle">按协商能力执行</text>
+<polyline id="wire-063"  points="3295,1794 3378,1794" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-063-head" fill="#1F797D" points="3378.0,1794.0 3366.2,1799.4 3366.2,1788.6"/>
+<polyline id="wire-064"  points="3635,1794 3715,1794" stroke="#1F797D" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-064-head" fill="#1F797D" points="3715.0,1794.0 3703.2,1799.4 3703.2,1788.6"/>
+<rect id="component-065" x="3126" y="1920" width="353" height="79" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="3302.5" y="1956.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">资源与会话交接</text>
+<text x="3302.5" y="1983.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">会话输入、文件、产物、获准记忆</text>
+<rect id="component-066" x="3603" y="1920" width="345" height="79" rx="9" ry="9" fill="#FFFFFF" stroke="#AEC5D6" stroke-width="1.5"/>
+<text x="3775.5" y="1956.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#17304A" text-anchor="middle">回执与重连</text>
+<text x="3775.5" y="1983.5" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#536B7E" text-anchor="middle">版本、摘要、租约与节点日志</text>
+<polyline id="wire-065"  points="3860,1833 3860,1917" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-065-head" fill="#1F797D" points="3860.0,1917.0 3855.8,1907.9 3864.2,1907.9"/>
+<polyline id="wire-066"  points="3603,1959 3482,1959" stroke="#1F797D" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-066-head" fill="#1F797D" points="3482.0,1959.0 3491.1,1954.8 3491.1,1963.2"/>
+<text x="3044" y="2054" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="18.5" font-weight="400" fill="#536B7E" text-anchor="start">互动链路：Client / View → Interaction Runtime → Interaction Node</text>
+<rect id="zone-13" x="48" y="2276" width="3984" height="256" rx="18" ry="18" fill="#EAF2F9" stroke="#ADC5D8" stroke-width="2"/>
+<rect x="49" y="2296" width="6" height="46" rx="0" ry="0" fill="#1A5DA6" stroke="none" stroke-width="1"/>
+<text x="77" y="2331" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#1A5DA6" text-anchor="start">13</text>
+<text x="146" y="2333" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="40" font-weight="700" fill="#1A5DA6" text-anchor="start">持久化、用量与可观测</text>
+<text x="78" y="2370" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#536B7E" text-anchor="start">关系索引和授权归领域；字节内容经对象端口保存。</text>
+<polyline id="wire-067"  points="396,2133 396,2273" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-067-head" fill="#1A5DA6" points="396.0,2273.0 391.8,2263.9 400.2,2263.9"/>
+<text x="409" y="2220" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">授权与审计</text>
+<polyline id="wire-068"  points="1309,2133 1309,2273" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-068-head" fill="#1A5DA6" points="1309.0,2273.0 1304.8,2263.9 1313.2,2263.9"/>
+<text x="1322" y="2220" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">修订与墓碑</text>
+<polyline id="wire-069"  points="2324,2133 2324,2273" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-069-head" fill="#1A5DA6" points="2324.0,2273.0 2319.8,2263.9 2328.2,2263.9"/>
+<text x="2337" y="2220" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">领域索引与对象引用</text>
+<polyline id="wire-070"  points="3515,2133 3515,2273" stroke="#1A5DA6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon id="wire-070-head" fill="#1A5DA6" points="3515.0,2273.0 3510.8,2263.9 3519.2,2263.9"/>
+<text x="3528" y="2220" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="21" font-weight="700" fill="#1A5DA6" text-anchor="start">来源与交接回执</text>
+<rect id="storage-068" x="90" y="2411" width="697" height="83" rx="0" ry="0" fill="white" stroke="#ABBFCE" stroke-width="1.5"/>
+<ellipse cx="438.5" cy="2411" rx="348.5" ry="11" fill="#DAE8F3" stroke="#ABBFCE" stroke-width="1.5"/>
+<text x="438.5" y="2453" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">关系持久化</text>
+<text x="438.5" y="2482" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="400" fill="#536B7E" text-anchor="middle">本机 SQLite  /  在线 PostgreSQL</text>
+<rect id="storage-069" x="845" y="2411" width="697" height="83" rx="0" ry="0" fill="white" stroke="#ABBFCE" stroke-width="1.5"/>
+<ellipse cx="1193.5" cy="2411" rx="348.5" ry="11" fill="#DAE8F3" stroke="#ABBFCE" stroke-width="1.5"/>
+<text x="1193.5" y="2453" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">文件与对象</text>
+<text x="1193.5" y="2482" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="400" fill="#536B7E" text-anchor="middle">设备私有目录  /  S3 对象端口</text>
+<rect id="storage-070" x="1599" y="2411" width="697" height="83" rx="0" ry="0" fill="white" stroke="#ABBFCE" stroke-width="1.5"/>
+<ellipse cx="1947.5" cy="2411" rx="348.5" ry="11" fill="#DAE8F3" stroke="#ABBFCE" stroke-width="1.5"/>
+<text x="1947.5" y="2453" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">运行证据</text>
+<text x="1947.5" y="2482" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="400" fill="#536B7E" text-anchor="middle">检查点、调用、尝试、回执、Trace</text>
+<rect id="storage-071" x="2352" y="2411" width="697" height="83" rx="0" ry="0" fill="white" stroke="#ABBFCE" stroke-width="1.5"/>
+<ellipse cx="2700.5" cy="2411" rx="348.5" ry="11" fill="#DAE8F3" stroke="#ABBFCE" stroke-width="1.5"/>
+<text x="2700.5" y="2453" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">用量与预算</text>
+<text x="2700.5" y="2482" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="400" fill="#536B7E" text-anchor="middle">模型用量、定价、额度与对账</text>
+<rect id="storage-072" x="3108" y="2411" width="874" height="83" rx="0" ry="0" fill="white" stroke="#ABBFCE" stroke-width="1.5"/>
+<ellipse cx="3545.0" cy="2411" rx="437.0" ry="11" fill="#DAE8F3" stroke="#ABBFCE" stroke-width="1.5"/>
+<text x="3545.0" y="2453" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#173D64" text-anchor="middle">能力评估与维护</text>
+<text x="3545.0" y="2482" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="20" font-weight="400" fill="#536B7E" text-anchor="middle">候选评测、SkillsBench、备份与迁移</text>
+</svg>

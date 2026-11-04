@@ -10,7 +10,7 @@ class Native extends EventEmitter {
   close = vi.fn();
 }
 const batch = () => ({
-  accountId: newEntityId(),
+  ownerId: newEntityId(),
   policy: { quiet: false, paused: false },
   notifications: [{ id: newEntityId(), sessionId: newEntityId(), questionId: null, announce: true }]
 });
@@ -43,7 +43,7 @@ it('accepts only bounded account and entity references, never native paths, rout
   const input = batch();
   expect(companionNotificationBatchSchema.safeParse(input).success).toBe(true);
   for (const value of [
-    { ...input, accountId: null },
+    { ...input, ownerId: null },
     { ...input, route: 'file:///tmp/private' },
     { ...input, policy: { quiet: false, paused: true } },
     { ...input, notifications: [{ ...input.notifications[0], body: 'sensitive' }] },
@@ -58,12 +58,12 @@ it('waits for native show, deduplicates and navigates only to the exact session'
   expect((await w.native.sync(input)).shown).toEqual([]);
   await w.native.sync(input);
   expect(w.create).toHaveBeenCalledOnce();
-  expect(w.create).toHaveBeenCalledWith({ title: '考拉', body: '有新的结果或待处理事项' });
+  expect(w.create).toHaveBeenCalledWith({ title: 'KeeCo', body: '有新的结果或待处理事项' });
   w.notifications[0]!.emit('show');
   expect((await w.native.sync(input)).shown).toEqual([input.notifications[0]!.id]);
   w.notifications[0]!.emit('click');
   expect(w.open).toHaveBeenCalledWith(`/session/${input.notifications[0]!.sessionId}?panel=goals`);
-  await w.native.sync({ accountId: newEntityId(), notifications: [] });
+  await w.native.sync({ ownerId: newEntityId(), notifications: [] });
   w.open.mockClear();
   w.notifications[0]!.emit('click');
   expect(w.open).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ it('uses account quiet policy and imports a legacy host pause before clearing it
   await host.sync({ ...input, policy: { quiet: true, paused: false } });
   expect(create.mock.results[0]!.value.close).toHaveBeenCalledOnce();
   // A missing policy cannot accidentally resume old cached notifications.
-  await host.sync({ accountId: input.accountId, notifications: input.notifications });
+  await host.sync({ ownerId: input.ownerId, notifications: input.notifications });
   expect(create).toHaveBeenCalledOnce();
   host.dispose();
 });

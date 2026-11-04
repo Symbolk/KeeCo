@@ -1,3 +1,5 @@
+export { AgendaSourceStatus } from './source-status';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, Service } from '@keeco/cordis';
 import {
   Component,
@@ -70,8 +72,8 @@ function useStartAgendaRecording() {
   const { user } = useAuth();
   const navigate = useNavigate();
   return (sessionId: string, request: AgendaRecordingRequest) => {
-    if (!user?.accountId) throw new Error('请重新打开日程。');
-    queueAgendaRecording(user.accountId, sessionId, request);
+    if (!authSubjectId(user)) throw new Error('请重新打开日程。');
+    queueAgendaRecording(authSubjectId(user)!, sessionId, request);
     void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1`);
   };
 }
@@ -138,13 +140,13 @@ const Page = lazy(async () => {
       const focusEventId =
         new URLSearchParams(useLocation().search).get('agendaEvent') ?? undefined;
       if (!active) return <p role="status">日程插件已停用。</p>;
-      if (!user?.accountId) return <p role="status">正在读取账号…</p>;
+      if (!authSubjectId(user)) return <p role="status">正在读取…</p>;
       return (
         <AgendaPage
           embedded
           onRecord={startRecording}
           focusEventId={focusEventId}
-          key={user.accountId}
+          key={authSubjectId(user)!}
           assertActive={() => owner.registry.assertActive()}
           onOpenSession={(id) => {
             void navigate(`/session/${encodeURIComponent(id)}?meeting=1`);
@@ -192,7 +194,7 @@ export function MeetingAgendaSurface() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!user?.accountId || unavailable) return;
+    if (!authSubjectId(user) || unavailable) return;
     let current = true;
     void (async () => {
       const owner = await (runtime ??= createMeetingAgendaUI());
@@ -213,11 +215,12 @@ export function MeetingAgendaSurface() {
     return () => {
       current = false;
     };
-  }, [user?.accountId, navigate, attempt, eventId, sourceTab, unavailable]);
+  }, [authSubjectId(user), navigate, attempt, eventId, sourceTab, unavailable]);
   if (unavailable) return <p role="status">当前设备不支持日程。</p>;
   return error ? (
     <div role="alert">
       {error}
+      <Link to="/market?category=builtin-app&search=日程">应用商店</Link>
       <Button
         onClick={() => {
           setError('');
@@ -233,9 +236,9 @@ export function MeetingAgendaSurface() {
 }
 
 /** The plugin chooses its project contribution by authoritative ID, never by display name. */
-export function useMeetingAgendaProject(projectId: string | null, accountId?: string) {
+export function useMeetingAgendaProject(projectId: string | null, subjectId?: string) {
   const unavailable = useAgendaUnavailable();
-  const [binding, setBinding] = useState<{ accountId: string; projectId: string }>();
+  const [binding, setBinding] = useState<{ subjectId: string; projectId: string }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const changed = () => setRevision((value) => value + 1);
@@ -243,12 +246,12 @@ export function useMeetingAgendaProject(projectId: string | null, accountId?: st
     return () => window.removeEventListener('keeco-projects-changed', changed);
   }, []);
   useEffect(() => {
-    if (!projectId || !accountId || unavailable) return;
+    if (!projectId || !subjectId || unavailable) return;
     let current = true;
     void apiGet<{ projectId: string | null }>('/api/v1/meeting-agenda/project')
       .then((result) => {
         if (current)
-          setBinding(result.projectId ? { accountId, projectId: result.projectId } : undefined);
+          setBinding(result.projectId ? { subjectId, projectId: result.projectId } : undefined);
       })
       .catch(() => {
         if (current) setBinding(undefined);
@@ -256,8 +259,8 @@ export function useMeetingAgendaProject(projectId: string | null, accountId?: st
     return () => {
       current = false;
     };
-  }, [projectId, accountId, revision, unavailable]);
-  return !unavailable && binding?.accountId === accountId && binding?.projectId === projectId
+  }, [projectId, subjectId, revision, unavailable]);
+  return !unavailable && binding?.subjectId === subjectId && binding?.projectId === projectId
     ? { key: 'agenda', label: '日程', content: <MeetingAgendaProjectSurface /> }
     : undefined;
 }
@@ -278,7 +281,7 @@ export function MeetingAgendaHandoff(props: Omit<AgendaHandoffProps, 'assertActi
   return (
     <AgendaBoundary>
       <Suspense fallback={null}>
-        <Handoff key={`${props.accountId}:${props.sessionId}`} {...props} />
+        <Handoff key={`${props.subjectId}:${props.sessionId}`} {...props} />
       </Suspense>
     </AgendaBoundary>
   );
@@ -286,7 +289,7 @@ export function MeetingAgendaHandoff(props: Omit<AgendaHandoffProps, 'assertActi
 export function MeetingAgendaNavigation() {
   const { user } = useAuth();
   const unavailable = useAgendaUnavailable();
-  const accountId = user?.accountId;
+  const subjectId = authSubjectId(user);
   const [availableFor, setAvailableFor] = useState<string>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -295,14 +298,14 @@ export function MeetingAgendaNavigation() {
     return () => window.removeEventListener('keeco-projects-changed', changed);
   }, []);
   useEffect(() => {
-    if (!accountId || unavailable) return;
+    if (!subjectId || unavailable) return;
     let active = true;
     void Promise.all([
       apiGet<{ available: boolean }>('/api/v1/meeting-agenda/capability'),
       apiGet<{ projectId: string | null }>('/api/v1/meeting-agenda/project')
     ])
       .then(([result, binding]) => {
-        if (active) setAvailableFor(result.available && !binding.projectId ? accountId : undefined);
+        if (active) setAvailableFor(result.available && !binding.projectId ? subjectId : undefined);
       })
       .catch(() => {
         if (active) setAvailableFor(undefined);
@@ -310,8 +313,8 @@ export function MeetingAgendaNavigation() {
     return () => {
       active = false;
     };
-  }, [accountId, revision, unavailable]);
-  if (unavailable || !accountId || availableFor !== accountId) return null;
+  }, [subjectId, revision, unavailable]);
+  if (unavailable || !subjectId || availableFor !== subjectId) return null;
   return (
     <SidebarLink kind="shortcut" to="/session/agenda">
       <CalendarClock size={15} aria-hidden />
@@ -350,7 +353,7 @@ export function MeetingAgendaConnection(props: {
   if (unavailable) return <p role="alert">日程插件已停用。</p>;
   return (
     <AgendaBoundary>
-      <Suspense fallback={<p role="status">正在读取日历连接…</p>}>
+      <Suspense fallback={<p role="status">正在读取日历来源…</p>}>
         <HomeCalendarConnection {...props} />
       </Suspense>
     </AgendaBoundary>

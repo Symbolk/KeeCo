@@ -50,12 +50,12 @@ async function host(label: string) {
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-tasks'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -124,21 +124,16 @@ it('syncs selected original session projections through TLS, resumes acknowledge
   await b.command('decide', { pairingId, approve: true });
   await a.command('sync', { pairingId });
   const pair = await a.service.trust.owned(a.token, pairingId);
-  const db = b.runtime.runtime.context.sqliteDatabase;
-  const owner = (
-    await db.query(
-      'SELECT a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=?',
-      [b.accountId]
-    )
-  ).rows[0]!;
+  const owner = await b.runtime.owners.current();
+  if (!owner) throw new Error('Isolated local owner unavailable');
   const store = b.runtime.runtime.context.personalLocalSessions.store;
   const create = (title: string) =>
     store.createSession({
       sessionId: newEntityId(),
-      tenantId: String(owner.tenant_id),
+      tenantId: owner.tenantId,
       workspaceId: b.projectId,
       ownerType: 'human',
-      ownerId: String(owner.owner_user_id),
+      ownerId: owner.userId,
       title,
       now: new Date()
     });
@@ -199,7 +194,7 @@ it('syncs selected original session projections through TLS, resumes acknowledge
   expect(((await execute('read')) as typeof first).items[0]?.title).toBe('changed');
   await b.command('revoke-grant', { pairingId, grantId: grant.id });
   await expect(execute('read')).rejects.toThrow('peer_grant_unavailable');
-  const sourceActor = { tenantId: String(owner.tenant_id), userId: String(owner.owner_user_id) };
+  const sourceActor = { tenantId: owner.tenantId, userId: owner.userId };
   const documentId = newEntityId();
   const content = Buffer.from('bounded document content\n'.repeat(14000));
   await b.runtime.runtime.context.document.store.commitBatch(sourceActor, documentId, {
@@ -257,30 +252,20 @@ it('syncs selected original session projections through TLS, resumes acknowledge
   expect(await docExecute('import')).toEqual(
     expect.objectContaining({ resourceId: imported.resourceId })
   );
-  const readerIdentity = (
-    await a.runtime.runtime.context.sqliteDatabase.query(
-      'SELECT owner_user_id FROM identity_accounts WHERE id=?',
-      [a.accountId]
-    )
-  ).rows[0]!;
-  const readerTenant = (
-    await a.runtime.runtime.context.sqliteDatabase.query(
-      'SELECT tenant_id FROM identity_users WHERE id=?',
-      [String(readerIdentity.owner_user_id)]
-    )
-  ).rows[0]!;
+  const readerOwner = await a.runtime.owners.current();
+  if (!readerOwner) throw new Error('Isolated reader owner unavailable');
   const copied = await a.runtime.runtime.context.document.store.readDocument(
-    { tenantId: String(readerTenant.tenant_id), userId: String(readerIdentity.owner_user_id) },
+    { tenantId: readerOwner.tenantId, userId: readerOwner.userId },
     imported.resourceId,
     0
   );
-  expect(copied.content.equals(content)).toBe(true);
+  expect(Buffer.from(copied.content).equals(content)).toBe(true);
   await b.command('revoke-grant', { pairingId, grantId: docGrant.id });
   await expect(docExecute('content')).rejects.toThrow('peer_grant_unavailable');
   expect(
     (
       await a.runtime.runtime.context.document.store.readDocument(
-        { tenantId: String(readerTenant.tenant_id), userId: String(readerIdentity.owner_user_id) },
+        { tenantId: readerOwner.tenantId, userId: readerOwner.userId },
         imported.resourceId,
         0
       )
@@ -322,17 +307,48 @@ it('syncs selected original session projections through TLS, resumes acknowledge
   expect(JSON.stringify(await memoryExecute('read'))).toContain(memoryId);
   expect(JSON.stringify(await memoryExecute('read'))).not.toContain('private selected memory body');
   await expect(memoryExecute('content')).rejects.toThrow('peer_content_not_authorized');
-  const memoryContentGrant=await b.command<PeerGrantView>('grant',{pairingId,resourceId:pair.peerDeviceId,action:'resource.sync',sync:{resourceKind:'memory',resourceIds:[memoryId],includeContent:true,allowImport:true,retentionSeconds:3600},purpose:'isolated memory content',ttlSeconds:3600});
-  const memoryContentInput={pairingId,grantId:memoryContentGrant.id};
-  const memoryContent=(action:'pull'|'content'|'import')=>a.runtime.runtime.context.peerSync.service.execute(a.accountId,action,action==='pull'?memoryContentInput:{...memoryContentInput,resourceId:memoryId},async()=>{});
+  const memoryContentGrant = await b.command<PeerGrantView>('grant', {
+    pairingId,
+    resourceId: pair.peerDeviceId,
+    action: 'resource.sync',
+    sync: {
+      resourceKind: 'memory',
+      resourceIds: [memoryId],
+      includeContent: true,
+      allowImport: true,
+      retentionSeconds: 3600
+    },
+    purpose: 'isolated memory content',
+    ttlSeconds: 3600
+  });
+  const memoryContentInput = { pairingId, grantId: memoryContentGrant.id };
+  const memoryContent = (action: 'pull' | 'content' | 'import') =>
+    a.runtime.runtime.context.peerSync.service.execute(
+      a.accountId,
+      action,
+      action === 'pull' ? memoryContentInput : { ...memoryContentInput, resourceId: memoryId },
+      async () => {}
+    );
   await memoryContent('pull');
-  const memoryCopy=await memoryContent('import') as {resourceId:string;enabled:boolean};
-  expect(memoryCopy.resourceId).not.toBe(memoryId);expect(memoryCopy.enabled).toBe(false);
+  const memoryCopy = (await memoryContent('import')) as { resourceId: string; enabled: boolean };
+  expect(memoryCopy.resourceId).not.toBe(memoryId);
+  expect(memoryCopy.enabled).toBe(false);
   expect(await memoryContent('import')).toEqual(memoryCopy);
-  const readMemory=()=>a.runtime.app.inject({method:'GET',url:`/api/v1/memory/document?kind=personal&id=${a.accountId}`,headers:a.headers});
-  const copiedMemory=await readMemory();expect(copiedMemory.statusCode,copiedMemory.body).toBe(200);
-  expect(copiedMemory.json()).toMatchObject({memory:{text:'private selected memory body'},enabled:false,private:true,revision:1});
-  await b.command('revoke-grant',{pairingId,grantId:memoryContentGrant.id});
+  const readMemory = () =>
+    a.runtime.app.inject({
+      method: 'GET',
+      url: `/api/v1/memory/document?kind=personal&id=${a.accountId}`,
+      headers: a.headers
+    });
+  const copiedMemory = await readMemory();
+  expect(copiedMemory.statusCode, copiedMemory.body).toBe(200);
+  expect(copiedMemory.json()).toMatchObject({
+    memory: { text: 'private selected memory body' },
+    enabled: false,
+    private: true,
+    revision: 1
+  });
+  await b.command('revoke-grant', { pairingId, grantId: memoryContentGrant.id });
   await expect(memoryContent('content')).rejects.toThrow('peer_grant_unavailable');
   expect((await readMemory()).json().memory.text).toBe('private selected memory body');
   const forgotten = await b.post('/api/v1/memory/records/forget', {

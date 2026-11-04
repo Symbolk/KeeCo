@@ -7,19 +7,19 @@ import GoalPane from '../session/GoalPane';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 export function CompanionGoals({
-  accountId,
+  subjectId,
   revision,
   enabled
 }: {
-  accountId: string;
+  subjectId: string;
   revision: number;
   enabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   const query = useQuery({
-    queryKey: ['companion-goal-session', accountId],
-    queryFn: () => personalCompanionApi.ensure(),
+    queryKey: ['companion-goal-session', subjectId],
+    queryFn: () => personalCompanionApi.read(),
     enabled: open,
     retry: false
   });
@@ -48,6 +48,9 @@ export function CompanionGoals({
           </p>
         )}
         {open && query.isLoading && <p role="status">{interfaceCopy('正在读取…')}</p>}
+        {open && query.data && !query.data.companion && (
+          <p role="status">{interfaceCopy('暂无常驻会话')}</p>
+        )}
         {open && query.data?.companion && (
           <GoalPane
             sessionId={query.data.companion.sessionId}

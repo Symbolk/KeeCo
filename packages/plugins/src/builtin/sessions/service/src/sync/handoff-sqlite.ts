@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { SqliteSyncStateStore } from './sqlite.js';
 /**
  * Durable handoff records (EC-05c) on the desktop's SQLite owner. The table
@@ -16,8 +17,15 @@ import type { SyncResourceKind } from './types.js';
 const text = (value: string | number | null | Uint8Array | undefined): string =>
   String(value ?? '');
 
-import type { HandoffLocalOwner, HandoffResourceOwner, OwnedHandoffStore } from './handoff-owner.js';
-export type { HandoffLocalOwner, HandoffResourceOwner as SqliteHandoffResourceOwner } from './handoff-owner.js';
+import type {
+  HandoffLocalOwner,
+  HandoffResourceOwner,
+  OwnedHandoffStore
+} from './handoff-owner.js';
+export type {
+  HandoffLocalOwner,
+  HandoffResourceOwner as SqliteHandoffResourceOwner
+} from './handoff-owner.js';
 export class SqliteHandoffStore implements OwnedHandoffStore {
   private resourceOwner: HandoffResourceOwner | undefined;
   private readonly resourceOwners = new Map<SyncResourceKind, HandoffResourceOwner>();
@@ -71,20 +79,53 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
     ]);
   }
 
+  private async migrateOwner() {
+    // Verify already-applied rebuild receipts unchanged. New migrations rename
+    // the column in place: Session/Run fences on other tables refer to this
+    // table, so dropping it temporarily makes SQLite reject schema reparsing.
+    if (
+      (
+        await this.database.query('SELECT 1 FROM host_owner_migration_receipts WHERE domain=?', [
+          'sync_handoff_owners'
+        ])
+      ).rows.length
+    ) {
+      await migrateLocalOwnerTables(this.database, 'sync_handoff_owners', [
+        { table: 'sync_handoff_local_owners', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+      ]);
+      return;
+    }
+    await this.database.migrate('sync-handoff-device-owner', 1, [
+      { sql: 'CREATE TABLE sync_handoff_owner_backup AS SELECT * FROM sync_handoff_local_owners' },
+      {
+        sql: `SELECT 1 FROM sync_handoff_local_owners o WHERE NOT EXISTS(
+        SELECT 1 FROM host_owner_legacy_accounts l JOIN host_owners h ON h.owner_id=l.owner_id
+        WHERE l.account_id=o.account_id AND h.tenant_id=o.tenant_id AND h.owner_user_id=o.user_id) LIMIT 1`,
+        expectRows: 0
+      },
+      {
+        sql: `UPDATE sync_handoff_local_owners SET account_id=(SELECT owner_id
+        FROM host_owner_legacy_accounts WHERE account_id=sync_handoff_local_owners.account_id)`
+      },
+      { sql: 'ALTER TABLE sync_handoff_local_owners RENAME COLUMN account_id TO owner_id' }
+    ]);
+  }
   /** Local actor binding is supplied by the verified host, never copied from the source identity. */
   async bindLocalOwner(owner: HandoffLocalOwner): Promise<void> {
+    if (!owner.ownerId) throw new Error('handoff_local_owner_required');
+    await this.migrateOwner();
     await this.database.transaction([
       {
         sql: `INSERT INTO sync_handoff_local_owners
-      (transfer_id,tenant_id,user_id,account_id,pairing_id,grant_id,role) VALUES(?,?,?,?,?,?,?)
+      (transfer_id,tenant_id,user_id,owner_id,pairing_id,grant_id,role) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(transfer_id) DO UPDATE SET transfer_id=excluded.transfer_id WHERE
-      tenant_id=excluded.tenant_id AND user_id=excluded.user_id AND account_id=excluded.account_id
+      tenant_id=excluded.tenant_id AND user_id=excluded.user_id AND owner_id=excluded.owner_id
       AND pairing_id=excluded.pairing_id AND grant_id=excluded.grant_id AND role=excluded.role RETURNING transfer_id`,
         params: [
           owner.transferId,
           owner.tenantId,
           owner.userId,
-          owner.accountId,
+          owner.ownerId,
           owner.pairingId,
           owner.grantId,
           owner.role
@@ -93,7 +134,10 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
       }
     ]);
   }
-  async localOwner(transferId: string): Promise<HandoffLocalOwner | null> {
+  async localOwner(
+    transferId: string
+  ): Promise<Extract<HandoffLocalOwner, { ownerId: string }> | null> {
+    await this.migrateOwner();
     const row = (
       await this.database.query('SELECT * FROM sync_handoff_local_owners WHERE transfer_id=?', [
         transferId
@@ -104,7 +148,7 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
           transferId,
           tenantId: text(row.tenant_id),
           userId: text(row.user_id),
-          accountId: text(row.account_id),
+          ownerId: text(row.owner_id),
           pairingId: text(row.pairing_id),
           grantId: text(row.grant_id),
           role: text(row.role) as 'source' | 'target'
@@ -116,7 +160,8 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
     userId: string,
     kind: SyncResourceKind,
     id: string
-  ): Promise<{ record: HandoffRecord; owner: HandoffLocalOwner }[]> {
+  ): Promise<{ record: HandoffRecord; owner: Extract<HandoffLocalOwner, { ownerId: string }> }[]> {
+    await this.migrateOwner();
     const rows = (
       await this.database.query(
         `SELECT h.transfer_id FROM sync_handoffs h JOIN sync_handoff_local_owners o ON o.transfer_id=h.transfer_id
@@ -133,6 +178,8 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
   }
 
   async create(record: HandoffRecord, owner?: HandoffLocalOwner): Promise<'created' | 'exists'> {
+    if (owner && !owner.ownerId) throw new Error('handoff_local_owner_required');
+    await this.migrateOwner();
     const result = await this.database.transaction([
       {
         sql: `INSERT INTO sync_handoffs
@@ -158,13 +205,13 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
       ...(owner
         ? [
             {
-              sql: `INSERT INTO sync_handoff_local_owners(transfer_id,tenant_id,user_id,account_id,pairing_id,grant_id,role)
+              sql: `INSERT INTO sync_handoff_local_owners(transfer_id,tenant_id,user_id,owner_id,pairing_id,grant_id,role)
         VALUES(?,?,?,?,?,?,?) ON CONFLICT(transfer_id) DO NOTHING`,
               params: [
                 record.transferId,
                 owner.tenantId,
                 owner.userId,
-                owner.accountId,
+                owner.ownerId,
                 owner.pairingId,
                 owner.grantId,
                 owner.role
@@ -201,8 +248,10 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
           next.phase === 'target-active' && current.phase !== 'target-active'
             ? ((await resourceOwner?.activation(next)) ?? [])
             : [];
-        const local = next.phase === 'target-active' && current.phase !== 'target-active'
-          ? await this.localOwner(transferId) : null;
+        const local =
+          next.phase === 'target-active' && current.phase !== 'target-active'
+            ? await this.localOwner(transferId)
+            : null;
         const result = await this.database.transaction([
           {
             sql: `UPDATE sync_handoffs SET
@@ -220,7 +269,9 @@ export class SqliteHandoffStore implements OwnedHandoffStore {
             expectRows: 1
           },
           ...activation,
-          ...(local?.role === 'target' ? [SqliteSyncStateStore.advanceAuthorization(local.tenantId,new Date())] : [])
+          ...(local?.role === 'target'
+            ? [SqliteSyncStateStore.advanceAuthorization(local.tenantId, new Date())]
+            : [])
         ]);
         return (result[0]?.changes ?? 0) > 0 ? next : null;
       };

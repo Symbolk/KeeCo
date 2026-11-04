@@ -277,4 +277,19 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
     expect(totals['succeededCount']).toBe(2);
     expect(totals['totalTokens']).toBe(45);
   });
+  it('uses the same search and status filters for the list, totals and time buckets', async () => {
+    const store = new PgTraceStore(pool);
+    const range = { from: new Date('2026-07-01T00:00:00Z'), to: NOW };
+    const filters = { search: 'req_recent', status: 'succeeded' };
+    const page = await store.listTraces(TENANT, { ...range, ...filters, page: 1, pageSize: 10 });
+    expect(page.pagination.total).toBe(1);
+    const stats = await store.statistics(TENANT, range, 'day', filters);
+    expect(stats).toMatchObject({
+      totals: { requestCount: 1, succeededCount: 1 },
+      byStatus: [{ status: 'succeeded', count: 1 }],
+      trend: [{ requestCount: 1 }]
+    });
+    const other = await store.statistics(TENANT, range, 'day', { agentId: 'absent-agent' });
+    expect(other).toMatchObject({ totals: { requestCount: 0 }, byStatus: [], trend: [] });
+  });
 });

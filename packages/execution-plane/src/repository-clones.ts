@@ -236,6 +236,7 @@ export class ProjectRepositoryClones {
     }
   }
   private async admit(input: ProjectRepositoryCloneStart): Promise<RepositoryCloneView> {
+    if (!input.authority.accountId) throw new Error('cloud_account_required');
     const fields = projectCreateSchema.parse({
       name: input.name,
       description: input.repository.description,

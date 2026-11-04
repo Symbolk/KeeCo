@@ -22,7 +22,7 @@ afterEach(async () => {
 async function stack() {
   const authority = new PairingAuthority(),
     staging = new BrokerStaging();
-  const accountId = newEntityId(),
+  const subjectId = newEntityId(),
     nodeId = newEntityId(),
     runId = newEntityId();
   const binding = {
@@ -34,7 +34,7 @@ async function stack() {
     providerVersion: '1.64.0'
   };
   const issued = await authority.issuePairing({
-    accountId,
+    accountId: subjectId,
     deviceId: newEntityId(),
     kinds: ['browser'],
     providers: ['playwright'],
@@ -61,7 +61,7 @@ async function stack() {
     results: new BrokerResultSink(),
     capabilities: new NodeCapabilitiesCache(),
     authorizeResourceUse: async (input) =>
-      input.accountId === accountId && input.resourceId === binding.resourceId && state.allowed
+      input.subjectId === subjectId && input.resourceId === binding.resourceId && state.allowed
         ? { allowed: true }
         : { refused: { code: 'authorization_revoked' } },
     attachments: {
@@ -93,7 +93,7 @@ async function stack() {
     const tee = {
       invocationId,
       operationId: newEntityId(),
-      accountId,
+      subjectId,
       runId,
       binding,
       leaseId: newEntityId(),
@@ -119,14 +119,14 @@ async function stack() {
     return invocationId;
   }
   const write = {
-    ownerAccountId: accountId,
+    ownerSubjectId: subjectId,
     runId,
     bytes,
     digest,
     byteSize: bytes.length,
     mimeType: 'text/plain'
   };
-  return { stage, bridge, broker, state, accountId, attachmentId, bytes, write };
+  return { stage, bridge, broker, state, subjectId, attachmentId, bytes, write };
 }
 
 describe('real HTTP authenticated remote attachment byte bridge', () => {
@@ -136,19 +136,19 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
       attachmentId: s.attachmentId
     });
     const read = await s.bridge.withInvocation(s.stage('upload'), () =>
-      s.bridge.open({ attachmentId: s.attachmentId, asAccountId: s.accountId })
+      s.bridge.open({ attachmentId: s.attachmentId, asSubjectId: s.subjectId })
     );
     expect('bytes' in read && Buffer.from(read.bytes)).toEqual(s.bytes);
     await expect(
-      s.bridge.open({ attachmentId: s.attachmentId, asAccountId: s.accountId })
+      s.bridge.open({ attachmentId: s.attachmentId, asSubjectId: s.subjectId })
     ).rejects.toThrow('admitted invocation');
   });
   it('refuses foreign owners, attachment substitution, wrong nodes, expired calls and altered digests', async () => {
     const s = await stack(),
       upload = s.stage('upload');
     for (const input of [
-      { attachmentId: newEntityId(), asAccountId: s.accountId },
-      { attachmentId: s.attachmentId, asAccountId: newEntityId() }
+      { attachmentId: newEntityId(), asSubjectId: s.subjectId },
+      { attachmentId: s.attachmentId, asSubjectId: newEntityId() }
     ])
       await expect(s.bridge.withInvocation(upload, () => s.bridge.open(input))).rejects.toThrow(
         'refused'
@@ -158,7 +158,7 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
         s.bridge.withInvocation(s.stage('files', options), () => s.bridge.write(s.write))
       ).rejects.toThrow('refused');
     for (const input of [
-      { ...s.write, ownerAccountId: newEntityId() },
+      { ...s.write, ownerSubjectId: newEntityId() },
       { ...s.write, runId: newEntityId() },
       { ...s.write, digest: 'sha256:' + '0'.repeat(64) }
     ])
@@ -173,7 +173,7 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
     s.state.revokeDuringRead = true;
     await expect(
       s.bridge.withInvocation(s.stage('upload'), () =>
-        s.bridge.open({ attachmentId: s.attachmentId, asAccountId: s.accountId })
+        s.bridge.open({ attachmentId: s.attachmentId, asSubjectId: s.subjectId })
       )
     ).rejects.toThrow('refused');
     s.state.allowed = true;

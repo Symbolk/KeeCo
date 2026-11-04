@@ -285,7 +285,12 @@ export interface DelegationInboxStore {
     now: Date
   ): Promise<RenewOrderOutcome>;
 
-  recordPreparationWaiting?(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void>;
+  recordPreparationWaiting?(
+    tenantId: string,
+    orderKey: string,
+    reason: 'materials' | 'tools',
+    now: Date
+  ): Promise<void>;
 
   /**
    * Accept CAS: `received` → `accepted` with the target-side run attached.

@@ -191,7 +191,10 @@ export function validateTrustedSettlement(
   const envelope = checked;
   // Whole-envelope structural pass FIRST (accessors refused unexecuted,
   // cycles/depth/nodes bounded, hostile reflection refused internally).
-  const budget = { nodes: KEECO_TRUSTED_SETTLEMENT_MAX_NODES, bytes: KEECO_TRUSTED_SETTLEMENT_MAX_BYTES };
+  const budget = {
+    nodes: KEECO_TRUSTED_SETTLEMENT_MAX_NODES,
+    bytes: KEECO_TRUSTED_SETTLEMENT_MAX_BYTES
+  };
   if (!isPlainTrustedJsonValue(raw, 0, budget)) {
     return { ok: false, reason: 'settlement envelope must be bounded plain JSON' };
   }
@@ -309,6 +312,8 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  /** Optional independently negotiated Android executor; absent on existing hosts and iOS. */
+  deviceExecution?: import('./trusted-device-execution.js').TrustedDeviceExecutionFacility;
   device?: import('./trusted-device.js').TrustedDeviceFacility;
   peer?: import('./trusted-peer.js').TrustedPeerFacility;
   socket?: import('./trusted-socket.js').TrustedSocketFacility;

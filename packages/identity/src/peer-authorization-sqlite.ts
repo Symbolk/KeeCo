@@ -29,8 +29,13 @@ export class SqlitePeerAuthorizationStore {
       revoked: r.revoked_at !== null,
       ...(String(r.scope_json) === '{}'
         ? {}
-        : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(String(r.action))
-          ? (JSON.parse(String(r.scope_json)) as Pick<PeerGrant, 'execution' | 'sync' | 'handoff' | 'session'>)
+        : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(
+              String(r.action)
+            )
+          ? (JSON.parse(String(r.scope_json)) as Pick<
+              PeerGrant,
+              'execution' | 'sync' | 'handoff' | 'session'
+            >)
           : { scope: JSON.parse(String(r.scope_json)) as NonNullable<PeerGrant['scope']> })
     }));
   }
@@ -52,8 +57,14 @@ export class SqlitePeerAuthorizationStore {
     validateResource?: () => Promise<void>
   ): Promise<PeerGrant> {
     if (input.action === 'session.access') {
-      if (input.scope || input.sync || input.handoff || input.execution ||
-          !PeerSessionScopeSchema.safeParse(input.session).success || !validateResource)
+      if (
+        input.scope ||
+        input.sync ||
+        input.handoff ||
+        input.execution ||
+        !PeerSessionScopeSchema.safeParse(input.session).success ||
+        !validateResource
+      )
         throw new PeerTrustError('peer_grant_scope_invalid', 400);
       await validateResource();
     } else if (input.session) throw new PeerTrustError('peer_grant_scope_invalid', 400);
@@ -128,13 +139,15 @@ export class SqlitePeerAuthorizationStore {
       throw new PeerTrustError('peer_grant_scope_invalid', 400);
     }
     const scope = JSON.stringify(
-      input.session ? { session: input.session } : input.handoff
-        ? { handoff: input.handoff }
-        : input.sync
-          ? { sync: input.sync }
-          : input.execution
-            ? { execution: input.execution }
-            : (input.scope ?? {})
+      input.session
+        ? { session: input.session }
+        : input.handoff
+          ? { handoff: input.handoff }
+          : input.sync
+            ? { sync: input.sync }
+            : input.execution
+              ? { execution: input.execution }
+              : (input.scope ?? {})
     );
     const now = await this.trust.time();
     const id = newEntityId();
@@ -197,15 +210,29 @@ export class SqlitePeerAuthorizationStore {
   }
 
   /** Revalidate trusted original-input evidence at each local execution point. */
-  async permitsSession(binding: { pairingId: string; grantId: string; revision: number; deviceId: string; sessionId: string }): Promise<boolean> {
+  async permitsSession(binding: {
+    pairingId: string;
+    grantId: string;
+    revision: number;
+    deviceId: string;
+    sessionId: string;
+  }): Promise<boolean> {
     try {
       const pair = await this.trust.pair(binding.pairingId);
       if (pair.state !== 'paired' || pair.peerDeviceId !== binding.deviceId) return false;
-      const grant = (await this.grants(pair.id)).find(g => g.id === binding.grantId);
-      return !!grant && !grant.revoked && grant.revision === binding.revision &&
-        grant.expiresAt > await this.trust.time() && grant.action === 'session.access' &&
-        !!grant.session?.sessionIds.includes(binding.sessionId) && grant.session.actions.includes('input.submit');
-    } catch { return false; }
+      const grant = (await this.grants(pair.id)).find((g) => g.id === binding.grantId);
+      return (
+        !!grant &&
+        !grant.revoked &&
+        grant.revision === binding.revision &&
+        grant.expiresAt > (await this.trust.time()) &&
+        grant.action === 'session.access' &&
+        !!grant.session?.sessionIds.includes(binding.sessionId) &&
+        grant.session.actions.includes('input.submit')
+      );
+    } catch {
+      return false;
+    }
   }
 
   async revoke(token: string, pairingId: string, grantId: string) {

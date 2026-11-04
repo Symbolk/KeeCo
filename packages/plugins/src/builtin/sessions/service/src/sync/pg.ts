@@ -384,7 +384,11 @@ export class PgSyncStateStore implements SyncStateStore {
   }
 
   /** One statement: the bump is atomic under concurrent revocations. */
-  async bumpAuthorization(tenantId: string, now: Date, executor: Pool | PoolClient = this.pool): Promise<string> {
+  async bumpAuthorization(
+    tenantId: string,
+    now: Date,
+    executor: Pool | PoolClient = this.pool
+  ): Promise<string> {
     const result = await executor.query<{ generation: string | number }>(
       `INSERT INTO sync_authorizations (tenant_id,generation,updated_at)
         VALUES ($1,1,$2)

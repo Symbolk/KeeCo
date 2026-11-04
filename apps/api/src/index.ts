@@ -1,6 +1,6 @@
 import { loadConfig, configPath } from '@keeco/config';
 import { startPluginHost } from './process-supervisor.js';
-import { assertRuntimeIdentityStorage } from './local-default-auth.js';
+import { assertRuntimeIdentityStorage } from './runtime-identity.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -13,11 +13,14 @@ async function main() {
     port: config.server.port
   });
   const shutdown = () => {
-    void host.close().catch(() => {
-      process.exitCode = 1;
-    }).finally(() => {
-      if (process.connected) process.disconnect();
-    });
+    void host
+      .close()
+      .catch(() => {
+        process.exitCode = 1;
+      })
+      .finally(() => {
+        if (process.connected) process.disconnect();
+      });
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

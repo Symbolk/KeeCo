@@ -1,20 +1,21 @@
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { assetDisplayView } from '@keeco/shared/assetLocalization';
-import { assetLocalization, assetSearchText, type AssetLocalization } from '@keeco/contracts';
+import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { assetLocalization, assetSearchText, type AssetLocalization } from '@keeco/contracts';
 import type {
   AgentSpec,
   DependencyRequirement,
   PluginBinding
 } from '@keeco/shared/agent-lifecycle';
 import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@keeco/shared/api';
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@keeco/shared/hooks';
-import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../../pluginMarket';
+import { useEffect, useMemo, useState } from 'react';
+import { PluginIdentity, PluginStatus } from '../../../pluginPresentation';
 import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
+import { pluginInstallationLabel } from '../model/pluginInstallationLabel';
 import { ConnectorConfigRow } from './ConnectorConfigRow';
 import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
 
@@ -103,7 +104,13 @@ function selectedPluginIds(spec: AgentSpec, kind: BindingSource) {
   const prefix = `${kind}-`;
   return spec.pluginBindings
     .filter((binding) => binding.id.startsWith(prefix))
-    .map((binding) => binding.pluginDependencyId);
+    .map(bindingSelectionId);
+}
+
+function bindingSelectionId(binding: PluginBinding) {
+  return binding.packageSource
+    ? `${binding.packageSource.installationHandle}:${binding.packageSource.componentKey}`
+    : binding.pluginDependencyId;
 }
 
 interface PluginCatalogResource extends Omit<AssetLocalization, 'name' | 'description'> {
@@ -185,13 +192,16 @@ function applySkillSelection(
 }
 
 function projectByDependencyId(projects: PluginCatalogResource[], dependencyId: string) {
-  return projects.find(
+  const exact = projects.find((project) => project.projectId === dependencyId);
+  if (exact) return exact;
+  const matches = projects.filter(
     (project) =>
       project.projectId === dependencyId ||
       project.projectId.toLowerCase() === dependencyId ||
       normalizeDependencyId(project.projectId) === dependencyId ||
       project.dependencyId === dependencyId
   );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function pluginDisplayName(
@@ -212,9 +222,11 @@ export function applyPluginSelection(
   projects: PluginCatalogResource[],
   refreshIds: string[] = []
 ): AgentSpec {
-  const selected = new Set(selectedIds);
+  const selectionKey = (id: string) => projectByDependencyId(projects, id)?.projectId ?? id;
+  const selected = new Set(selectedIds.map(selectionKey));
   const removed = spec.pluginBindings.filter(
-    (binding) => binding.id.startsWith(kind + '-') && !selected.has(binding.pluginDependencyId)
+    (binding) =>
+      binding.id.startsWith(kind + '-') && !selected.has(selectionKey(bindingSelectionId(binding)))
   );
   const nextBindings: PluginBinding[] = spec.pluginBindings.filter(
     (binding) => !removed.includes(binding)
@@ -223,12 +235,14 @@ export function applyPluginSelection(
   const retainedHandles = new Set(
     nextBindings.map(
       (binding) =>
-        projectByDependencyId(projects, binding.pluginDependencyId)?.plugin?.installationHandle
+        binding.packageSource?.installationHandle ??
+        projectByDependencyId(projects, bindingSelectionId(binding))?.plugin?.installationHandle
     )
   );
   for (const binding of removed) {
-    const handle = projectByDependencyId(projects, binding.pluginDependencyId)?.plugin
-      ?.installationHandle;
+    const handle =
+      binding.packageSource?.installationHandle ??
+      projectByDependencyId(projects, bindingSelectionId(binding))?.plugin?.installationHandle;
     if (handle && !retainedHandles.has(handle)) removedIds.add(handle);
   }
   const dependencies: DependencyRequirement[] = spec.dependencyRequirements.filter(
@@ -249,7 +263,9 @@ export function applyPluginSelection(
       .filter(Boolean)
   );
   for (const dependencyId of selectedIds) {
-    const existing = nextBindings.find((binding) => binding.pluginDependencyId === dependencyId);
+    const existing = nextBindings.find(
+      (binding) => selectionKey(bindingSelectionId(binding)) === selectionKey(dependencyId)
+    );
     // Catalog refreshes must not silently unbind unavailable tools or repin other selections.
     if (
       existing &&
@@ -259,9 +275,23 @@ export function applyPluginSelection(
       continue;
     const project = projectByDependencyId(projects, dependencyId);
     if (!project?.available || !project.revisionDigest) continue;
+    if (
+      !existing &&
+      nextBindings.some((binding) => binding.pluginDependencyId === project.dependencyId)
+    ) {
+      throw new Error('同一插件只能选择一个安装');
+    }
     const binding: PluginBinding = {
       id: existing?.id ?? bindingIdFor(kind, project.dependencyId),
       pluginDependencyId: project.dependencyId,
+      ...(project.plugin
+        ? {
+            packageSource: {
+              installationHandle: project.plugin.installationHandle,
+              componentKey: project.plugin.componentKey
+            }
+          }
+        : {}),
       // Updating a version never widens the operations the user selected.
       operations: existing ? [...existing.operations] : [...project.operations]
     };
@@ -319,8 +349,6 @@ export function PluginConfigSection({
   const [pluginProtocol, setPluginProtocol] = useState<'all' | 'mcp'>('all');
   const [search, setSearch] = useState('');
   const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
-  const [marketComposerOpen, setMarketComposerOpen] = useState(false);
-  const marketComposerTrigger = useRef<HTMLButtonElement>(null);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | undefined>(() =>
     onDraftWorkflowChange
       ? draftWorkflowId
@@ -417,6 +445,12 @@ export function PluginConfigSection({
         ? selectedMcpIds
         : selectedPackagePluginIds
       : skillIds;
+  const pickerSelectionProjects =
+    picker?.kind === 'plugin'
+      ? pluginProtocol === 'mcp'
+        ? mcpProjects
+        : pluginProjects
+      : skillProjects;
   const workflows = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : [];
 
   const selectedWorkflow = useMemo(
@@ -470,11 +504,22 @@ export function PluginConfigSection({
       void message.warning('该能力当前不可用');
       return;
     }
-    const dependencyId = picker.kind === 'skill' ? project.projectId : project.dependencyId;
-    const current = selectedInPicker;
+    const dependencyId = project.projectId;
+    const current = selectedInPicker.map(
+      (id) => projectByDependencyId(pickerSelectionProjects, id)?.projectId ?? id
+    );
     const next = current.includes(dependencyId)
       ? current.filter((id) => id !== dependencyId)
-      : [...current, dependencyId];
+      : [
+          ...current.filter(
+            (id) =>
+              picker.kind === 'skill' ||
+              (id !== project.dependencyId &&
+                projectByDependencyId([...pluginProjects, ...mcpProjects], id)?.dependencyId !==
+                  project.dependencyId)
+          ),
+          dependencyId
+        ];
     onChange(
       picker.kind === 'skill'
         ? applySkillSelection(spec, next, skillProjects)
@@ -539,7 +584,7 @@ export function PluginConfigSection({
     return (
       <Space wrap size={[6, 6]} className="agent-plugin-selected">
         {bindings.map((binding) => {
-          const project = projectByDependencyId(projects, binding.pluginDependencyId);
+          const project = projectByDependencyId(projects, bindingSelectionId(binding));
           return (
             <Tag
               key={binding.id}
@@ -551,7 +596,7 @@ export function PluginConfigSection({
                     spec,
                     kind,
                     (kind === 'mcp' ? selectedMcpIds : selectedPackagePluginIds).filter(
-                      (id) => id !== binding.pluginDependencyId
+                      (id) => id !== bindingSelectionId(binding)
                     ),
                     [...allPluginProjects, ...mcpProjects]
                   )
@@ -737,27 +782,6 @@ export function PluginConfigSection({
         </div>
       )}
 
-      {!simple ? (
-        <div className="agent-plugin-row">
-          <span className="agent-plugin-row-icon" aria-hidden>
-            <Compass size={16} />
-          </span>
-          <div className="agent-plugin-row-copy">
-            <strong>{interfaceCopy('插件组合')}</strong>
-            <Text type="secondary">{interfaceCopy('配置发布时的插件与按需扩展。')}</Text>
-          </div>
-          <Button
-            type="text"
-            ref={marketComposerTrigger}
-            disabled={disabled || !currentAgentId}
-            icon={<Compass size={14} />}
-            onClick={() => setMarketComposerOpen(true)}
-          >
-            {currentAgentId ? interfaceCopy('配置插件') : interfaceCopy('先保存智能体')}
-          </Button>
-        </div>
-      ) : null}
-
       {hideWorkflow ? null : (
         <WorkflowPickerDrawer
           open={workflowPickerOpen}
@@ -812,8 +836,11 @@ export function PluginConfigSection({
         ) : (
           <ul className="agent-plugin-picker-list">
             {pickerProjects.map((project) => {
-              const dependencyId = project.dependencyId;
-              const selected = selectedInPicker.includes(dependencyId);
+              const selected = selectedInPicker.some(
+                (id) =>
+                  projectByDependencyId(pickerSelectionProjects, id)?.projectId ===
+                  project.projectId
+              );
               const unavailable = !project.revisionDigest || !project.available;
               return (
                 <li key={project.projectId}>
@@ -837,7 +864,18 @@ export function PluginConfigSection({
                           <PluginStatus tone="warning">{interfaceCopy('暂不可用')}</PluginStatus>
                         ) : null
                       }
-                      metadata={project.catalogSource === 'platform' ? '平台提供' : undefined}
+                      metadata={
+                        project.plugin &&
+                        pickerProjects.filter((item) => item.dependencyId === project.dependencyId)
+                          .length > 1
+                          ? pluginInstallationLabel(
+                              project.plugin,
+                              pickerProjects.flatMap((item) => (item.plugin ? [item.plugin] : []))
+                            )
+                          : project.catalogSource === 'platform'
+                            ? '平台提供'
+                            : undefined
+                      }
                     />
                     {selected ? <X size={14} aria-hidden /> : null}
                   </ControlButton>
@@ -846,25 +884,6 @@ export function PluginConfigSection({
             })}
           </ul>
         )}
-      </Drawer>
-
-      <Drawer
-        open={marketComposerOpen}
-        onClose={() => setMarketComposerOpen(false)}
-        afterOpenChange={(open) => {
-          if (!open) marketComposerTrigger.current?.focus();
-        }}
-        title={interfaceCopy('配置智能体插件')}
-        overlaySize="wide"
-        destroyOnHidden
-      >
-        {currentAgentId ? (
-          <PluginCompositionSelector
-            tenantId={tenantId}
-            subject={{ kind: 'agent', id: currentAgentId }}
-            disabled={disabled}
-          />
-        ) : null}
       </Drawer>
     </section>
   );

@@ -51,7 +51,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     const resources = new ResourceManager({ store, provider });
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -144,7 +144,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     await storeA.recordAnnotation({
       annotationId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       targetRef: 'image:x=200,y=150',
       observationId: newEntityId(),
       revision: 6,
@@ -159,7 +159,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
       deliveryId,
       callId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       attachmentId,
       filename: 'report.pdf',
       byteSize: 1_024,
@@ -169,7 +169,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     await storeA.associateSessionResource({
       sessionId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
 
@@ -191,19 +191,19 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     expect(opB?.state).toBe('unknown');
     expect(opB?.stateReason).toBe('receipt-lost-after-input');
 
-    const annotations = await storeB.listAnnotations({ ownerAccountId: ACCOUNT });
+    const annotations = await storeB.listAnnotations({ ownerSubjectId: ACCOUNT });
     expect(annotations.some((row) => row.id === annotationId && row.note === '轮播图第 3 张')).toBe(
       true
     );
     const deliveries = await storeB.listDeliveries({
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       resourceId: resource.id
     });
     expect(
       deliveries.some((row) => row.id === deliveryId && row.attachmentId === attachmentId)
     ).toBe(true);
-    expect((await storeB.deliveriesForCall({ callId, ownerAccountId: ACCOUNT })).length).toBe(1);
-    const linked = await storeB.listSessionResources({ ownerAccountId: ACCOUNT, sessionId });
+    expect((await storeB.deliveriesForCall({ callId, ownerSubjectId: ACCOUNT })).length).toBe(1);
+    const linked = await storeB.listSessionResources({ ownerSubjectId: ACCOUNT, sessionId });
     expect(linked.some((row) => row.id === resource.id)).toBe(true);
 
     // The stone still blocks the killed epoch's lease, and ONLY that epoch:
@@ -231,7 +231,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     const resourcesA = new ResourceManager({ store: storeA, provider });
     const provisioned = await resourcesA.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });

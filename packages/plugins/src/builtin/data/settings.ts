@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
 
@@ -16,13 +17,16 @@ export class DataSettingsStore {
         sql: 'CREATE TABLE data_settings(account_id TEXT PRIMARY KEY,embedding_model_id TEXT,revision INTEGER NOT NULL)'
       }
     ]);
+    await migrateLocalOwnerTables(db, 'data_settings', [
+      { table: 'data_settings', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     return new DataSettingsStore(db);
   }
-  async read(accountId: string): Promise<DataSettings> {
+  async read(subjectId: string): Promise<DataSettings> {
     const row = (
       await this.db.query(
-        'SELECT embedding_model_id,revision FROM data_settings WHERE account_id=?',
-        [accountId]
+        'SELECT embedding_model_id,revision FROM data_settings WHERE owner_id=?',
+        [subjectId]
       )
     ).rows[0];
     return {
@@ -30,19 +34,19 @@ export class DataSettingsStore {
       revision: Number(row?.revision ?? 0)
     };
   }
-  async save(accountId: string, raw: unknown) {
+  async save(subjectId: string, raw: unknown) {
     const value = dataSettingsSchema.parse(raw);
-    return this.db.coordinate(`data-settings:${accountId}`, async () => {
-      if ((await this.read(accountId)).revision !== value.revision)
+    return this.db.coordinate(`data-settings:${subjectId}`, async () => {
+      if ((await this.read(subjectId)).revision !== value.revision)
         throw new Error('data_settings_conflict');
       await this.db.transaction([
         {
-          sql: 'INSERT INTO data_settings VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET embedding_model_id=excluded.embedding_model_id,revision=excluded.revision WHERE data_settings.revision=? RETURNING revision',
-          params: [accountId, value.embeddingModelId, value.revision + 1, value.revision],
+          sql: 'INSERT INTO data_settings VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET embedding_model_id=excluded.embedding_model_id,revision=excluded.revision WHERE data_settings.revision=? RETURNING revision',
+          params: [subjectId, value.embeddingModelId, value.revision + 1, value.revision],
           expectRows: 1
         }
       ]);
-      return this.read(accountId);
+      return this.read(subjectId);
     });
   }
 }

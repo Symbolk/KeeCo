@@ -179,7 +179,7 @@ final class KeeTrustedChatTests: XCTestCase {
       engine.initialize(sessionTtlMs: 43_200_000, rememberMeTtlMs: 2_592_000_000) { done.resume(returning: $0) }
     }
     try initialized.get()
-    _ = try await invoke(engine, "account.bootstrap", ["userAgent": "isolated-ios-chat"])
+    _ = try await invoke(engine, "owner.bootstrap", ["userAgent": "isolated-ios-chat"])
     return engine
   }
   private func configure(_ engine: KeeTrustedAbiEngine, lane: String = "success") async throws {
@@ -258,7 +258,7 @@ final class KeeTrustedChatTests: XCTestCase {
     }
     documentBytes.removeAll(keepingCapacity:false)
     _ = try await bridge("result.release", ["transferId":documentDescriptor["transferId"]!, "sourceCallId":documentDescriptor["sourceCallId"]!])
-    let accountAfterTransfer = try await invoke(engine, "account.current")
+    let accountAfterTransfer = try await invoke(engine, "owner.current")
     XCTAssertNotNil(accountAfterTransfer["accountId"])
     print("IOS_PRODUCTION_TRANSFER PASS bytes=\(documentLength) private=true revision=1 nativeBridge=true subsequentAccount=true")
     var executions = 0

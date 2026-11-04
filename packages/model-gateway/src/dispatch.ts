@@ -6,6 +6,7 @@ import {
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   createContextPackManifest,
+  validateModelDispatch,
   ModelCallBudgetError,
   modelSemanticDigest,
   type ModelClient,
@@ -30,7 +31,8 @@ import type { ContextBudgetPolicy } from './context-budget.js';
 export type ModelMediaReader = (
   principal: ModelPrincipal,
   source: Parameters<NonNullable<ModelGenerateRequest['resolveMedia']>>[0],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  invocation?: ModelGenerateRequest['invocation']
 ) => ReturnType<NonNullable<ModelGenerateRequest['resolveMedia']>>;
 export type ModelOutputWriter = (
   principal: ModelPrincipal,
@@ -54,10 +56,19 @@ export type ModelOutputWriter = (
  *   revalidation and this call refuses with ZERO upstream requests. This
  *   closes the revalidator↔client window without trusting either side alone.
  *
- * An empty or cut-off completion is asked again a bounded number of times;
- * every attempt repeats the resolution, quota and metering above.
+ * Provider failures are not replayed automatically. Every explicit call repeats
+ * the resolution, quota and metering above.
  */
 export interface DispatchModelClientDeps {
+  /** Execution targets require sealed invocation; authorized ad-hoc callers use their separate port. */
+  readonly requireInvocation?: boolean;
+  /** Trusted execution adapter validates original resource inputs, including extracted text, before every dispatch. */
+  readonly validateInput?: (
+    principal: ModelPrincipal,
+    invocation: ModelGenerateRequest['invocation'],
+    request: ModelGenerateRequest,
+    signal?: AbortSignal
+  ) => Promise<void>;
   readonly readMedia?: ModelMediaReader;
   readonly writeOutput?: ModelOutputWriter;
   readonly contextBudget?: ContextBudgetPolicy;
@@ -82,9 +93,67 @@ export interface DispatchModelClientDeps {
   ) => ModelClient;
 }
 
+// Identify only wrappers created here. This records composition, never a prior
+// authorization result; the bound client still validates at every send fence.
+const inputValidationWrappers = new WeakMap<
+  NonNullable<ModelGenerateRequest['beforeDispatch']>,
+  {
+    validate: NonNullable<DispatchModelClientDeps['validateInput']>;
+    invocation: ModelGenerateRequest['invocation'];
+    principal: ModelPrincipal;
+    previous: ModelGenerateRequest['beforeDispatch'];
+  }
+>();
+
+/** Compose at the outer trusted client so connected routes and every adapter retry share the send fence. */
+export function withModelInputValidation(
+  client: ModelClient,
+  deps: Pick<DispatchModelClientDeps, 'fallbackPrincipal' | 'requireInvocation' | 'validateInput'>
+): ModelClient {
+  return {
+    id: client.id,
+    generate: (request) => {
+      const invocation = request.invocation;
+      if (deps.requireInvocation && !invocation) throw new Error('model_invocation_required');
+      const principal: ModelPrincipal = invocation
+        ? {
+            tenantId: invocation.principal.tenantId,
+            userId: invocation.principal.subjectId,
+            ...(invocation.principal.accountAuthentication
+              ? { accountAuthentication: invocation.principal.accountAuthentication }
+              : {})
+          }
+        : deps.fallbackPrincipal;
+      const validateInput = deps.validateInput;
+      if (validateInput) {
+        const previous = request;
+        request = {
+          ...previous,
+          beforeDispatch: async (current, signal) => {
+            const baseline = { ...current };
+            if (previous.beforeDispatch) baseline.beforeDispatch = previous.beforeDispatch;
+            else delete baseline.beforeDispatch;
+            if (previous.beforeDispatch) await previous.beforeDispatch(baseline, signal);
+            else await validateModelDispatch(baseline, signal);
+            await validateInput(principal, invocation ?? undefined, baseline, signal);
+          }
+        };
+        inputValidationWrappers.set(request.beforeDispatch!, {
+          validate: validateInput,
+          invocation,
+          principal,
+          previous: previous.beforeDispatch
+        });
+      }
+      return client.generate(request);
+    }
+  };
+}
+
 export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelClient {
   const attempt = async (request: ModelGenerateRequest) => {
     const invocation = request.invocation ?? null;
+    if (deps.requireInvocation && !invocation) throw new Error('model_invocation_required');
     const principal: ModelPrincipal = invocation
       ? {
           tenantId: invocation.principal.tenantId,
@@ -142,25 +211,65 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
       invocation?.modelParameters
     );
     await deps.onQuota?.(binding);
-    const inner = createBoundModelClient({
-      securityPolicies: deps.store,
-      ...(deps.writeOutput
-        ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
-        : {}),
-      ...(deps.readMedia
-        ? { resolveMedia: (source, signal) => deps.readMedia!(principal, source, signal) }
-        : {}),
-      ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
-      binding,
-      credentials: deps.credentials,
-      validateCurrentBinding: () =>
-        validateNativeBinding(deps.store, deps.policy, principal, binding),
-      // Fail-closed credential authority (E01 round-3): rotation absorbed;
-      // lookup failure, deletion, disablement, cleared credential or
-      // tenant/baseUrl drift refuses with zero requests.
-      currentProvider: (providerId: string) =>
-        deps.store.getProvider(binding.provider.tenantId, providerId)
-    });
+    const inner: ModelClient = {
+      id: `bound:${binding.model.modelId}`,
+      generate: async (request) => {
+        const outer = request.beforeDispatch
+          ? inputValidationWrappers.get(request.beforeDispatch)
+          : undefined;
+        if (
+          outer &&
+          outer.validate === deps.validateInput &&
+          outer.invocation === request.invocation &&
+          (request.invocation ?? null) === invocation &&
+          (invocation !== null || outer.principal === principal) &&
+          outer.principal.tenantId === principal.tenantId &&
+          outer.principal.userId === principal.userId &&
+          outer.principal.accountAuthentication === principal.accountAuthentication
+        ) {
+          // Only the actual bound consumer can replace the identical outer fence.
+          // Wrappers selecting another transport retain the original validator.
+          request = { ...request };
+          if (outer.previous) request.beforeDispatch = outer.previous;
+          else delete request.beforeDispatch;
+        }
+        const bound = createBoundModelClient({
+          securityPolicies: deps.store,
+          ...(deps.validateInput
+            ? {
+                validateResourceInputs: (current: ModelGenerateRequest, signal?: AbortSignal) => {
+                  const baseline = { ...current };
+                  if (request.beforeDispatch) baseline.beforeDispatch = request.beforeDispatch;
+                  else delete baseline.beforeDispatch;
+                  return deps.validateInput!(principal, invocation ?? undefined, baseline, signal);
+                }
+              }
+            : {}),
+          ...(deps.writeOutput
+            ? {
+                persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal)
+              }
+            : {}),
+          ...(deps.readMedia
+            ? {
+                resolveMedia: (source, signal) =>
+                  deps.readMedia!(principal, source, signal, invocation ?? undefined)
+              }
+            : {}),
+          ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
+          binding,
+          credentials: deps.credentials,
+          validateCurrentBinding: () =>
+            validateNativeBinding(deps.store, deps.policy, principal, binding),
+          // Fail-closed credential authority (E01 round-3): rotation absorbed;
+          // lookup failure, deletion, disablement, cleared credential or
+          // tenant/baseUrl drift refuses with zero requests.
+          currentProvider: (providerId: string) =>
+            deps.store.getProvider(binding.provider.tenantId, providerId)
+        });
+        return bound.generate(request);
+      }
+    };
     const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
     return client.generate(request);
   };

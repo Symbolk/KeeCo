@@ -1,3 +1,4 @@
+import { needsAttention, attentionEvent } from './attention.js';
 import { itemInRecovery } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
 import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
@@ -29,6 +30,7 @@ import {
   type DelegationSettlement,
   type SessionDelegationRecord,
   type SessionDelegationStore,
+  questionOffersOption,
   type SessionQuestionRecord
 } from './delegation.js';
 import {
@@ -451,8 +453,11 @@ export class InMemorySessionStore
   }
 
   async createSession(input: CreateSessionInput): Promise<SessionRecord> {
-    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
-    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
+    const imported = input.importOrigin
+      ? sessionImportOriginSchema.parse(input.importOrigin)
+      : null;
+    if (imported && (imported.sourceSessionId === input.sessionId || input.ownerType !== 'human'))
+      throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     return this.core.lock(input.sessionId, async () => {
       const existing = this.core.sessions.get(input.sessionId);
@@ -460,12 +465,18 @@ export class InMemorySessionStore
         if (existing.tenantId !== input.tenantId) {
           throw new SessionError('session_not_found', 'session id owned by another tenant');
         }
-        if(imported && (existing.ownerId!==input.ownerId || existing.lifecycle==='tombstoned' || JSON.stringify(existing.importOrigin)!==JSON.stringify(imported))) throw new Error('session_import_identity_conflict');
+        if (
+          imported &&
+          (existing.ownerId !== input.ownerId ||
+            existing.lifecycle === 'tombstoned' ||
+            JSON.stringify(existing.importOrigin) !== JSON.stringify(imported))
+        )
+          throw new Error('session_import_identity_conflict');
         return existing;
       }
       const record: SessionRecord = {
         id: input.sessionId,
-      importOrigin: imported,
+        importOrigin: imported,
         tenantId: input.tenantId,
         workspaceId: input.workspaceId,
         ownerType: input.ownerType,
@@ -630,6 +641,8 @@ export class InMemorySessionStore
     principalId: string,
     options?: {
       runningOnly?: boolean;
+      attentionOnly?: boolean;
+      sessionIds?: readonly string[];
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
@@ -656,7 +669,20 @@ export class InMemorySessionStore
           s.workspaceId === scope.workspaceId &&
           s.lifecycle !== 'tombstoned' &&
           !this.core.debugSessions.has(s.id) &&
-          principalIds.has(s.id)
+          principalIds.has(s.id) &&
+          (!options?.sessionIds || options.sessionIds.includes(s.id)) &&
+          (!options?.attentionOnly ||
+            (s.lifecycle === 'open' &&
+              (!!s.mainRunId ||
+                (this.core.items.get(s.id) ?? []).some((row) =>
+                  needsAttention(row.kind, row.payload)
+                ) ||
+                (this.core.events.get(s.id) ?? []).some(
+                  (row) =>
+                    row.itemId &&
+                    attentionEvent(row.type, row.payload) &&
+                    row.seq > (this.core.offsets.get(`${s.id}|items`) ?? -1)
+                ))))
       )
       .sort((a, b) =>
         a.updatedAt === b.updatedAt
@@ -1113,6 +1139,7 @@ export class InMemorySessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
@@ -1137,6 +1164,7 @@ export class InMemorySessionStore
           row.throughSeq < (options?.beforeSeq ?? Number.MAX_SAFE_INTEGER)
       )
       .filter((row) => {
+        if (options?.attentionOnly && !needsAttention(row.kind, row.payload)) return false;
         if (!options?.actionableOnly) return true;
         const payload = row.payload as { status?: string; approval?: { status?: string } } | null;
         return (
@@ -1288,14 +1316,22 @@ export class InMemorySessionStore
       if (patch.sessionFence) {
         const session = this.require(scope, sessionId);
         const fence = patch.sessionFence;
-        if (session.lifecycle !== 'open' || session.dispatchPaused || session.policyRevision !== fence.policyRevision || session.controlRevision !== fence.controlRevision || session.stopEpoch !== fence.stopEpoch || session.nextInputSeq !== fence.nextInputSeq)
+        if (
+          session.lifecycle !== 'open' ||
+          session.dispatchPaused ||
+          session.policyRevision !== fence.policyRevision ||
+          session.controlRevision !== fence.controlRevision ||
+          session.stopEpoch !== fence.stopEpoch ||
+          session.nextInputSeq !== fence.nextInputSeq
+        )
           throw new SessionError('goal_revision_conflict', '目标完成依据已过期。');
       }
       record.revision += 1;
       if (patch.completion !== undefined) record.completion = structuredClone(patch.completion);
       if (patch.status !== undefined) record.status = patch.status;
       if (patch.attention !== undefined) record.attention = structuredClone(patch.attention);
-      if (patch.authorization !== undefined) record.authorization = structuredClone(patch.authorization);
+      if (patch.authorization !== undefined)
+        record.authorization = structuredClone(patch.authorization);
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;
       record.updatedAt = patch.now;
       for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {
@@ -1622,7 +1658,7 @@ export class InMemorySessionStore
       sourceKey?: string;
       responseMode?: 'continue' | 'respond';
       question: string;
-      options: readonly string[] | null;
+      options: SessionQuestionRecord['options'];
       blocking: SessionQuestionRecord['blocking'];
       askedByRun: string | null;
       sourceInputSeq?: number | null;
@@ -1742,7 +1778,7 @@ export class InMemorySessionStore
           member.status !== 'active' ||
           !roleAllows(member.role, 'interaction.respond') ||
           (!roleAllows(member.role, 'input.submit') &&
-            (typeof answer !== 'string' || !row.options?.includes(answer))) ||
+            !questionOffersOption(row.options, answer)) ||
           (member.role !== 'owner' &&
             !member.historyGrant &&
             (row.sourceInputSeq == null ||

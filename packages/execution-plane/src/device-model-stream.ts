@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProviderHttpError } from '@keeco/model-adapters';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { ModelStreamDelta } from '@keeco/agent-runtime/portable';
 
@@ -107,7 +108,7 @@ export async function readDeviceModelResponse(
     options.signal.throwIfAborted();
     if (frame.type === 'error') {
       const code = deviceModelErrorCode(frame);
-      throw Object.assign(new Error(code), { code });
+      throw terminalModelFailure(code);
     }
     if (frame.type === 'result') {
       result = frame.data;
@@ -160,7 +161,7 @@ export async function readDeviceModelResponse(
       if (!response.ok) {
         const envelope = z.object({ error: z.object({ code: z.string() }) }).safeParse(parsed);
         const code = deviceModelErrorCode(envelope.success ? envelope.data.error : undefined);
-        throw Object.assign(new Error(code), { code });
+        throw terminalModelFailure(code);
       }
       return parsed;
     }
@@ -172,4 +173,17 @@ export async function readDeviceModelResponse(
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+/** A peer's terminal envelope confirms this inference failed. An interrupted
+ * transport does not prove that; leave those errors outside automatic retry. */
+function terminalModelFailure(code: string): Error {
+  if (
+    code === 'provider_timeout' ||
+    code === 'provider_unreachable' ||
+    code === 'provider_empty_completion' ||
+    code === 'provider_stream_interrupted'
+  )
+    return new ProviderHttpError(code, 0, code);
+  return Object.assign(new Error(code), { code });
 }

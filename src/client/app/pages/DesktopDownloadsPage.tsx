@@ -108,14 +108,16 @@ function WebDownloadsPage() {
                 {title}
                 {interfaceCopy(' 客户端')}
               </h2>
-              <span className="desktop-downloads-unavailable">{interfaceCopy('测试版与安装说明')}</span>
+              <span className="desktop-downloads-unavailable">
+                {interfaceCopy('测试版与安装说明')}
+              </span>
               <a
                 href={url}
                 target="_blank"
                 rel="noreferrer"
                 aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
               >
-                <QRCode value={url} size={132} type="svg" bordered={false} />
+                <QRCode value={url} size={132} />
               </a>
               <p>{interfaceCopy('扫码查看发布状态')}</p>
               <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">

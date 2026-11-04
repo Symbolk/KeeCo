@@ -35,7 +35,7 @@ import type {
   AnswerWorkflowQuestionRequest,
   APIKeyGovernanceView,
   AppNotificationsResponse,
-  AppNotificationView,
+  AppNotificationReadReceipt,
   AuditEntry,
   AuditQueryParams,
   AuthorizedModel,
@@ -266,9 +266,15 @@ function asTableQuery<T extends TableQueryParams>(params?: T) {
 
 export const authApi = {
   getAuthMode: () =>
-    apiQuery<{ mode: 'managed' | 'local-default' }>('/api/public/v1/auth-mode', {
+    apiQuery<{ mode: 'managed' | 'local-host' | 'local-default' }>('/api/public/v1/auth-mode', {
       unauthenticated: true
     }),
+  localHost: () =>
+    apiCommand<Extract<import('@keeco/contracts').PrincipalView, { kind: 'local-owner' }>>(
+      '/api/v1/auth/local-host',
+      {},
+      { unauthenticated: true, headers: { 'x-keeco-local-bootstrap': '1' } }
+    ),
   localDefault: () =>
     apiCommand<{ accountId: string }>(
       '/api/v1/auth/local-default',
@@ -461,13 +467,14 @@ export const feedbackApi = {
 
 export const notificationsApi = {
   list: (params?: { limit?: number }) =>
-    apiQuery<AppNotificationsResponse>('/api/self/v1/notifications', {
+    apiQuery<AppNotificationsResponse>('/api/v1/notifications', {
       query: asQuery(params)
     }),
   markRead: (id: string) =>
-    apiUpdate<AppNotificationView>('/api/self/v1/notifications/read/update', undefined, {
-      query: { id: id }
-    })
+    apiCommand<AppNotificationReadReceipt>(
+      `/api/v1/notifications/${encodeURIComponent(id)}/read`,
+      {}
+    )
 };
 
 // ---- Identity: tenants (center) ----
@@ -1288,10 +1295,18 @@ export const sandboxApi = {
 };
 
 export const runtimeExecutionsApi = {
-  list: (params?: { runtimeRevisionId?: string; status?: string; limit?: number; cursor?: string }) =>
-    apiQuery<{ items: WorkflowExecutionView[]; nextCursor: string | null }>('/api/runtime/v1/executions', {
-      query: asQuery(params)
-    }),
+  list: (params?: {
+    runtimeRevisionId?: string;
+    status?: string;
+    limit?: number;
+    cursor?: string;
+  }) =>
+    apiQuery<{ items: WorkflowExecutionView[]; nextCursor: string | null }>(
+      '/api/runtime/v1/executions',
+      {
+        query: asQuery(params)
+      }
+    ),
   getObservation: (executionId: string) =>
     apiQuery<WorkflowExecutionObservationView>('/api/runtime/v1/executions/observation', {
       query: { executionID: executionId }
@@ -1332,7 +1347,12 @@ export const runtimeExecutionsApi = {
       query: { humanTaskID: humanTaskId }
     }),
   trigger: (body: TriggerWorkflowExecutionRequest) =>
-    apiCommand<WorkflowExecutionView>('/api/runtime/v1/executions', body)
+    apiCommand<WorkflowExecutionView>('/api/runtime/v1/executions', body),
+  findDelivery: (runtimeRevisionId: string, deliveryKey: string) =>
+    apiRequest<{ execution: WorkflowExecutionView | null }>('/api/runtime/v1/executions/delivery', {
+      query: { runtimeRevisionId, deliveryKey },
+      recoverRead: true
+    })
 };
 
 export const agentExecutionsApi = {

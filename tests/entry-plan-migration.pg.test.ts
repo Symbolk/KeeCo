@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import {
   CollaborationService,
@@ -22,7 +23,7 @@ describePg('entry plan request migration', () => {
     if (!config.database) throw new Error('integration database required');
     const directory = await mkdtemp(join(tmpdir(), 'entry-plan-upgrade-'));
     const schema = `entry_upgrade_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...config.database, schema }, () => {});
+    const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     try {
       for (const name of await readdir('migrations')) {
         if (/^\d{4}_.*\.sql$/.test(name) && name < '0099')
@@ -60,6 +61,9 @@ describePg('entry plan request migration', () => {
       const beforePlan = (await pool.query('SELECT * FROM collaboration_entry_plans')).rows[0];
       const beforeRun = (await pool.query('SELECT * FROM collaboration_runs')).rows[0];
       await migrate(pool, resolve('migrations'), schema, {
+        // Verify request-evidence migration while historical projections still
+        // exist. Current forward retirement has its own full-schema coverage.
+        throughVersion: '0202',
         allowUuidV7DataRewrite: true,
         // The head now also crosses the 0154 identity-rename cutover.
         allowRuntimeIdentityRename: true
@@ -106,7 +110,7 @@ describePg('entry plan request migration', () => {
       ).toMatchObject({ outcome: 'drafted', created: true, plan: { planRevision: 2 } });
     } finally {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         await rm(directory, { recursive: true, force: true });

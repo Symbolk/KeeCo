@@ -1,5 +1,6 @@
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown): boolean => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+const isDeepStrictEqual = (left: unknown, right: unknown): boolean =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   assertHistoryAdoption,
   sessionContextTranscript,
@@ -9,11 +10,14 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import type { GovernedHistoryProjection } from './models.js';
+import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { resolveNativeCapacity, type NativeCapacityResolver } from './context.js';
 
 /** The Harness supplies execution facts; the replaceable Composer owns selection. */
 export function nativeCurrentRunContext(
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
+    withBindingCommitGuard?: AgentBindingUseGuard;
+  },
   resolveComposer: () => AgentHistoryComposer,
   capacityOf?: NativeCapacityResolver
 ): GovernedHistoryProjection {
@@ -39,10 +43,12 @@ export function nativeCurrentRunContext(
           throw new Error('native_current_context_unauthorized');
         if (run.input.sessionContext) {
           const access = await runs.revalidateSessionRun?.(run.id);
-          if (!access?.ok) throw new Error(access?.reason ?? 'native_current_context_authorization_unavailable');
+          if (!access?.ok)
+            throw new Error(access?.reason ?? 'native_current_context_authorization_unavailable');
         }
         signal?.throwIfAborted();
         return {
+          binding: run.binding,
           facts: referenceRequestFacts({
             runId: run.id,
             principal: run.input.principal,
@@ -52,13 +58,20 @@ export function nativeCurrentRunContext(
           }),
           media: [
             ...(run.input.materialParts?.length
-              ? [{ role: 'user' as const, content: 'Authorized task materials', contentParts: run.input.materialParts }]
+              ? [
+                  {
+                    role: 'user' as const,
+                    content: 'Authorized task materials',
+                    contentParts: run.input.materialParts
+                  }
+                ]
               : []),
             ...sessionContextTranscript(
-            run.input.sessionContext?.sections.filter((section) =>
-              section.contentParts?.some((part) => part.type !== 'text' || part.source)
-            ) ?? []
-          )],
+              run.input.sessionContext?.sections.filter((section) =>
+                section.contentParts?.some((part) => part.type !== 'text' || part.source)
+              ) ?? []
+            )
+          ],
           modelCatalogId: run.binding.model?.modelCatalogId ?? null,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };
@@ -114,13 +127,24 @@ export function nativeCurrentRunContext(
             !isDeepStrictEqual(rechecked.media, sealed.media)
           )
             throw new Error('native_current_context_changed');
-          if (adoption)
-            await composer.validateHistory({ ...facts, ...(signal ? { signal } : {}) }, adoption);
-          await composer.validateInput?.(
-            { ...facts, transcript: projected.transcript, ...(signal ? { signal } : {}) },
-            inputValidators
+          await withAgentBindingUse(
+            rechecked.binding,
+            runs.withBindingCommitGuard,
+            async () => {
+              if (adoption)
+                await composer.validateHistory(
+                  { ...facts, ...(signal ? { signal } : {}) },
+                  adoption
+                );
+              await composer.validateInput?.(
+                { ...facts, transcript: projected.transcript, ...(signal ? { signal } : {}) },
+                inputValidators
+              );
+              signal?.throwIfAborted();
+            },
+            'none',
+            'model.generate'
           );
-          signal?.throwIfAborted();
         }
       };
     }

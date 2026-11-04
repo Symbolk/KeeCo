@@ -4,7 +4,8 @@ import {
   getAgentAttachment,
   getAgentAttachmentTextWindow,
   retryAgentAttachmentParsing,
-  uploadAgentAttachment
+  uploadAgentAttachment,
+  uploadMeetingAudio
 } from './agentAttachments';
 import { setClientApp } from './clientApp';
 import { clearSessionHint, markSessionAbsent, markSessionPresent } from './session';
@@ -63,6 +64,24 @@ describe('agent attachment API', () => {
     expect(uploadedFile.size).toBe(file.size);
     expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined();
     expect((init.headers as Record<string, string>)['X-TLAIC-Client-App']).toBe('app');
+  });
+
+  it('carries the original meeting and capture identity on the existing multipart route', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 'server-artifact' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+    await uploadMeetingAudio(
+      new File(['audio'], 'record.webm'),
+      'original-session',
+      'original-capture'
+    );
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(url.pathname).toBe('/api/self/v1/agent-attachments');
+    expect(url.searchParams.get('meetingSessionId')).toBe('original-session');
+    expect(url.searchParams.get('meetingCaptureId')).toBe('original-capture');
   });
 
   it('loads parsed content through the owner-scoped query route', async () => {

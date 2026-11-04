@@ -66,16 +66,15 @@ describe('management menu availability', () => {
     ).toBeUndefined();
   });
 
-  it.each(restoredManagementCapabilities)(
-    'restores $scope/$path with its business purpose and honest readiness',
-    ({ scope, path, name, requirement, status, permissions }) => {
+  it.each(restoredManagementCapabilities.filter((item) => item.scope !== 'platform' || item.path))(
+    'restores $scope/$path with its unavailable state and access control',
+    ({ scope, path, name, status, permissions }) => {
       auth.permissions = permissions ?? ['workspace.access'];
       const pathname = `/${scope === 'platform' ? 'center' : 'tenant'}${path ? `/${path}` : ''}`;
       const route = matchRoutes(adminRouteChildren, pathname)?.at(-1)?.route;
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       render(<MemoryRouter initialEntries={[pathname]}>{route?.element}</MemoryRouter>);
-      expect(screen.getByText(`${name} · 尚未接通`)).toBeTruthy();
-      expect(screen.getByText(requirement)).toBeTruthy();
+      expect(screen.getByText(`${name}暂不可用`)).toBeTruthy();
       expect(screen.getByText(status)).toBeTruthy();
       expect(fetchSpy).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
@@ -102,7 +101,7 @@ describe('management menu availability', () => {
     const content = enterpriseCapabilities[capability];
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
-    expect(screen.getByText(`${content.name} · 尚未接通`)).toBeTruthy();
+    expect(screen.getByText(`${content.name}暂不可用`)).toBeTruthy();
     expect(screen.getByText(content.status)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -141,7 +140,11 @@ describe('management menu availability', () => {
         <CenterLandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('平台总览 · 尚未接通')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '租户 / 工作区' }).getAttribute('href')).toBe(
+      '/center/workspaces'
+    );
+    expect(screen.queryByRole('link', { name: '标准模型资产' })).toBeNull();
+    expect(screen.getByText('当前无法查询平台统计和运行状态。')).toBeTruthy();
   });
 
   it('does not redirect an operator with no permissions into a forbidden page', () => {

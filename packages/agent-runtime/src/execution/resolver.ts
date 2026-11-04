@@ -77,6 +77,7 @@ export function modelSelectionValue(selected: ModelSubmissionReference): ModelSu
 export interface AgentSubmissionReference {
   readonly agentId: string;
   readonly installationId: string;
+  readonly installationRevisionId?: string;
   readonly expected?: Pick<
     BoundAgent,
     'installationVersion' | 'releaseId' | 'revisionId' | 'revisionDigest'
@@ -116,7 +117,15 @@ export function matchesAgentSelection(
  * 'missing_service' instead of defaulting to allow.
  */
 export interface SubmissionResolver {
+  /** Final original-ledger commit; installed Agent and source pins require their owners. */
+  withBindingCommitGuard?<T>(
+    binding: ExecutionBinding,
+    task: () => Promise<T>,
+    options?: { newAdmission: boolean; capabilityId?: string }
+  ): Promise<T>;
   resolveForSubmission(input: {
+    /** Trusted execution lane may forbid discovery from expanding its tool ceiling. */
+    readonly includeConnectionTools?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly submission: RunSubmit;
@@ -192,7 +201,7 @@ export interface ExecutionInstructionProvider {
     | {
         readonly ok: true;
         readonly instructions: readonly {
-          readonly sourceTrust?: 'hub';
+          readonly sourceTrust?: 'hub' | 'external';
           readonly revisionId: string;
           readonly text: string;
         }[];
@@ -203,8 +212,11 @@ export interface ExecutionInstructionProvider {
 
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
+  /** Host-only admission constraint; never parsed from a user/model request. */
+  readonly includeConnectionTools?: boolean;
   /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
   readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
+  materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
   readonly sessionAdmission?: import('../store/port.js').SessionRunAdmission;
   readonly sessionContext?: import('../context.js').RunSessionContext;
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
@@ -222,7 +234,12 @@ export interface SubmissionContext {
    * authority (live, ready, digest-covered) before it is sealed into the
    * binding — an id alone grants nothing.
    */
-  readonly skills?: readonly { skillId: string; revisionId: string }[];
+  readonly skills?: readonly {
+    skillId: string;
+    revisionId: string;
+    storeInstallationId?: string;
+    storeInstallationRevisionId?: string;
+  }[];
   readonly model?: ModelSubmissionReference;
   readonly context?: import('../context.js').RunContextReference;
   /** Server-owned policy (e.g. scheduled execution); overrides optional wire posture. */

@@ -48,6 +48,7 @@
  * V57/V60/V58 → tests/v35-v60-tools-models-context-agent.test.ts and
  * tests/agent-runtime-service.test.ts (receipt/restart recovery).
  */
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 import { describe, expect, it } from 'vitest';
 import { Session, SessionForkError, SessionId, SessionSeq } from '@keeco/harness/runtime/session';
 import type { SessionEvent, SessionStore } from '@keeco/harness/runtime/session';
@@ -117,6 +118,7 @@ describe('V39 — pre/guard/around/post/result（顺序与取消一致，guard �
     const { host, generation, tools } = await preparedGeneration('pub-v39-order');
     try {
       const ctx = generation.internalContext();
+      approveFixtureTools(ctx, 'v39_probe');
       const trace: string[] = [];
       let resultFrozen = false;
       const disposeTool = tools.register(
@@ -178,6 +180,7 @@ describe('V39 — pre/guard/around/post/result（顺序与取消一致，guard �
     const { host, generation, tools } = await preparedGeneration('pub-v39-guard');
     try {
       const ctx = generation.internalContext();
+      approveFixtureTools(ctx, 'v39_denied');
       let bodyRuns = 0;
       const trace: string[] = [];
       const disposeTool = tools.register(
@@ -228,6 +231,7 @@ describe('V39 — pre/guard/around/post/result（顺序与取消一致，guard �
     const { host, generation, tools } = await preparedGeneration('pub-v39-cancel');
     try {
       const ctx = generation.internalContext();
+      approveFixtureTools(ctx, 'v39_cancelled', 'v39_probe2');
       let bodyRuns = 0;
       const counting = (name: string) =>
         probeTool(name, async () => {
@@ -276,7 +280,8 @@ describe('V39 — pre/guard/around/post/result（顺序与取消一致，guard �
 
 describe('V40 — 工具 deferContext/concludeTurn（进入 Session/循环控制，不丢语义）', () => {
   it('deferred contexts ride the result in call order with source intact; concludeTurn rides success only', async () => {
-    const { host, tools } = await preparedGeneration('pub-v40');
+    const { host, tools, generation } = await preparedGeneration('pub-v40');
+    approveFixtureTools(generation.internalContext(), 'v40_defer', 'v40_fail');
     try {
       const disposeDefer = tools.register(
         probeTool('v40_defer', async (_args, exec) => {

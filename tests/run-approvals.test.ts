@@ -410,6 +410,24 @@ for (const backend of ['memory', 'pg'] as const) {
       );
     });
 
+    it.each(['deny', 'unavailable'] as const)(
+      'rechecks capability policy after human approval and refuses %s at dispatch',
+      async (state) => {
+        const { call, runId } = await waiting();
+        await store.decideApproval(decision(call));
+        await service('idempotent', undefined, {
+          waiver: async () => {
+            if (state === 'unavailable') throw new Error('authority unavailable');
+            return 'authorization-denied';
+          }
+        }).drain();
+        expect(effects).toBe(0);
+        expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.error?.code).toBe(
+          'capability_grant_revoked'
+        );
+      }
+    );
+
     it.each([false, true])(
       'recovers a rejected external call without inventing an unknown effect (cancel=%s)',
       async (cancel) => {
@@ -537,15 +555,14 @@ for (const backend of ['memory', 'pg'] as const) {
             return 'session-owned';
           }
         });
-        expect(seen).toEqual([
-          expect.objectContaining({
-            runId,
-            tenantId: principal.tenantId,
-            mode: 'on_demand',
-            capabilityId: 'approval.write',
-            arguments: { text: 'write exact value' }
-          })
-        ]);
+        const expected = expect.objectContaining({
+          runId,
+          tenantId: principal.tenantId,
+          mode: 'on_demand',
+          capabilityId: 'approval.write',
+          arguments: { text: 'write exact value' }
+        });
+        expect(seen).toEqual([expected, expected]); // admission and dispatch
         expect(call.approval).toMatchObject({
           status: 'approved',
           decidedBy: 'policy:session-owned',
@@ -613,7 +630,7 @@ for (const backend of ['memory', 'pg'] as const) {
           },
           'full_access'
         );
-        expect(consulted).toBe(1);
+        expect(consulted).toBe(2); // full access still checks admission and dispatch
         expect(call.approval).toBeNull();
         expect(effects).toBe(1);
       });

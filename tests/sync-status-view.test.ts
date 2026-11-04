@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteHandoffStore,
@@ -36,6 +37,7 @@ let viewer: SyncStatusViewer;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-status-'));
   db = await SqliteDatabase.open(join(dir, 'status.db'));
+  await applyIdentitySqliteMigrations(db);
   state = new SqliteSyncStateStore(db);
   await state.initialize();
   handoff = new SqliteHandoffStore(db);

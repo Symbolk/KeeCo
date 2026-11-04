@@ -19,7 +19,7 @@ const agenda = [
   '八、前沿方向与总结展望'
 ];
 
-test('a bullets list longer than the layout is stored as consecutive slides', () => {
+test('eight agenda items fit on one slide and the next slide follows it', () => {
   const opened = openDocument(createPresentation('封面'), testHost);
   const candidate = applyCommands(
     opened,
@@ -41,22 +41,19 @@ test('a bullets list longer than the layout is stored as consecutive slides', ()
     testHost
   );
   const slides = inspectDocument(openDocument(candidate.output, testHost)).slides;
-  expect(slides).toHaveLength(4);
+  expect(slides).toHaveLength(3);
   const pageText = slides
     .slice(1)
     .map((slide) => slide.elements.map((item) => item.text).join('\n'));
   expect(pageText[0]).toContain('目录');
   expect(pageText[0]).toContain(agenda[0]);
   expect(pageText[0]).toContain(agenda[5]);
-  expect(pageText[0]).not.toContain(agenda[6]);
-  expect(pageText[1]).toContain('目录（续）');
-  expect(pageText[1]).toContain(agenda[6]);
-  expect(pageText[1]).toContain(agenda[7]);
-  expect(pageText[2]).toContain('下一页');
-  expect(candidate.allocatedIds['agenda:2']).toBeTruthy();
+  for (const item of agenda) expect(pageText[0]).toContain(item);
+  expect(pageText[1]).toContain('下一页');
+  expect(candidate.allocatedIds['agenda:2']).toBeUndefined();
 });
 
-test('a JSON string of bullets is coerced and then split across slides', () => {
+test('a JSON string of bullets preserves all eight agenda items on one slide', () => {
   const opened = openDocument(createPresentation('封面'), testHost);
   const candidate = applyCommands(
     opened,
@@ -72,8 +69,8 @@ test('a JSON string of bullets is coerced and then split across slides', () => {
     testHost
   );
   const slides = inspectDocument(openDocument(candidate.output, testHost)).slides;
-  expect(slides).toHaveLength(3);
-  const continued = slides[2]?.elements.map((item) => item.text).join('\n') ?? '';
+  expect(slides).toHaveLength(2);
+  const continued = slides[1]?.elements.map((item) => item.text).join('\n') ?? '';
   expect(continued).toContain(agenda[6]);
   expect(continued).toContain(agenda[7]);
 });

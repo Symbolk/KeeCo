@@ -53,13 +53,18 @@ try {
   if (!input.resume) {
     await orchestrator.deliver(input.runId, 'first', 'first input');
     await run.whenIdle();
-    // Public maintenance barrier holds the second input before any claim.
-    void run.agent.runMaintenance(() => new Promise(() => {}));
+    // Stop just after the selected durable commit, before adoption can wake the model.
+    const boundary = input.persistSplice ? 'acceptRunInput' : 'recordRunInput';
+    const commit = ledger[boundary].bind(ledger);
+    ledger[boundary] = async (command) => {
+      const result = await commit(command);
+      if (command.inputId === 'second') {
+        process.send({ type: 'queued', pid: process.pid });
+        await new Promise(() => {}); // The parent kills this process at the commit boundary.
+      }
+      return result;
+    };
     await orchestrator.deliver(input.runId, 'second', 'second input');
-    if (input.persistSplice)
-      await generation.internalContext().get('sessions').flush(run.agent.session);
-    process.send({ type: 'queued', pid: process.pid });
-    await new Promise(() => {}); // parent kills this process; no graceful flush
   } else {
     await run.whenIdle();
     process.send({ type: 'recovered', pid: process.pid });

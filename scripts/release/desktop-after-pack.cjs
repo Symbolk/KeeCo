@@ -6,7 +6,8 @@ module.exports = async function afterPack(context) {
   const { join } = require('node:path');
   const { buildPackageManifest } = await import('./manifest.mjs');
   const platform = ['mas', 'mas-dev'].includes(context.electronPlatformName)
-    ? 'darwin' : context.electronPlatformName;
+    ? 'darwin'
+    : context.electronPlatformName;
   const resources =
     platform === 'darwin'
       ? join(
@@ -16,8 +17,15 @@ module.exports = async function afterPack(context) {
       : join(context.appOutDir, 'resources');
   if (platform === 'darwin') {
     const { readFile } = require('node:fs/promises');
-    const entry = context.packager.config.extraResources.find((item) => item.to === 'native/system-calendar');
-    if (!entry || !(await readFile(entry.from)).equals(await readFile(join(resources, 'native/system-calendar'))))
+    const entry = context.packager.config.extraResources.find(
+      (item) => item.to === 'native/system-calendar'
+    );
+    if (
+      !entry ||
+      !(await readFile(entry.from)).equals(
+        await readFile(join(resources, 'native/system-calendar'))
+      )
+    )
       throw new Error('Packaged system calendar helper differs from the compiled helper');
   }
   for (const part of ['backend', 'node']) {

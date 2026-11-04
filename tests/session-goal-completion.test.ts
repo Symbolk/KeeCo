@@ -119,8 +119,19 @@ async function fixture(sqlite = false, companion = false) {
       cancelRun: async () => true
     }
   });
-  const engine = new SessionGoalContinuation({ store, goals: store, sessions: service,
-    ...(companion ? {capturePolicy: async () => ({accountId: actor.id, revision: 1, continuous: true as const})} : {})
+  const engine = new SessionGoalContinuation({
+    store,
+    goals: store,
+    sessions: service,
+    ...(companion
+      ? {
+          capturePolicy: async () => ({
+            accountId: actor.id,
+            revision: 1,
+            continuous: true as const
+          })
+        }
+      : {})
   });
   const draft = await service.createDraft(scope.tenantId, actor);
   const source = await service.submit(scope, actor, {
@@ -221,18 +232,40 @@ async function fixture(sqlite = false, companion = false) {
   };
 }
 
-it.each([false, true])('pauses companion goals after failure or blocked finish, without duplicate events (%s SQLite)', async sqlite => {
-  for (const blocked of [false, true]) {
-    const f = await fixture(sqlite, true);
-    const facts: RunFacts = blocked ? {...f.run, nativeCalls: f.run.nativeCalls!.map(call => call.providerOrTool === 'agent.finish' ? {...call, receipt: {outcome: 'succeeded', result: {value: {status: 'blocked', summary: '需要用户补充条件'}}}} : call)} : {...f.run,status:'failed'};
-    await f.reconcile(facts);
-    const paused = await f.store.getGoal(f.scope, f.sessionId, f.goal.id);
-    expect(paused).toMatchObject({status:'paused', nextWake:null, attention:{kind:blocked?'blocked':'execution_failed'}});
-    await f.reconcile(facts);
-    expect(await f.store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(paused);
-    expect(await f.engine.wakeDue()).toEqual([]);
+it.each([false, true])(
+  'pauses companion goals after failure or blocked finish, without duplicate events (%s SQLite)',
+  async (sqlite) => {
+    for (const blocked of [false, true]) {
+      const f = await fixture(sqlite, true);
+      const facts: RunFacts = blocked
+        ? {
+            ...f.run,
+            nativeCalls: f.run.nativeCalls!.map((call) =>
+              call.providerOrTool === 'agent.finish'
+                ? {
+                    ...call,
+                    receipt: {
+                      outcome: 'succeeded',
+                      result: { value: { status: 'blocked', summary: '需要用户补充条件' } }
+                    }
+                  }
+                : call
+            )
+          }
+        : { ...f.run, status: 'failed' };
+      await f.reconcile(facts);
+      const paused = await f.store.getGoal(f.scope, f.sessionId, f.goal.id);
+      expect(paused).toMatchObject({
+        status: 'paused',
+        nextWake: null,
+        attention: { kind: blocked ? 'blocked' : 'execution_failed' }
+      });
+      await f.reconcile(facts);
+      expect(await f.store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(paused);
+      expect(await f.engine.wakeDue()).toEqual([]);
+    }
   }
-});
+);
 
 it.each([false, true])(
   'rejects a shortened goal before finish and accepts correction (%s SQLite)',

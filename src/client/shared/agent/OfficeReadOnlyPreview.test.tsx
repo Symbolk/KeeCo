@@ -77,6 +77,25 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
   expect(invokeOffice).toHaveBeenCalledTimes(1);
 });
 
+it('only exposes delivery when the surrounding file flow opts in', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    result: { inspect: { text: '材料正文', partial: false, startCharacter: 0 } }
+  });
+  const view = render(<OfficeReadOnlyPreview name="notes.txt" documentId={base.documentId} />);
+  await screen.findByText('材料正文');
+  expect(screen.queryByRole('button', { name: /下载|转发|相册/ })).toBeNull();
+  view.rerender(
+    <OfficeReadOnlyPreview allowDelivery name="notes.txt" documentId={base.documentId} />
+  );
+  expect(screen.getByRole('button', { name: '下载文件' })).toBeTruthy();
+  view.rerender(<OfficeReadOnlyPreview name="notes.txt" documentId={base.documentId} />);
+  expect(screen.queryByRole('button', { name: /下载|转发|相册/ })).toBeNull();
+  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+    true
+  );
+});
+
 it('opens an attachment once for preview and reports read failures without claiming empty content', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation) => {
     if (operation === 'open') return base;
@@ -94,4 +113,20 @@ it('opens an attachment once for preview and reports read failures without claim
       .mocked(invokeOffice)
       .mock.calls.every(([operation]) => ['inspect', 'open'].includes(operation))
   ).toBe(true);
+});
+
+it('aborts an outstanding read while hidden and reloads the authorized view on return', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.mocked(invokeOffice).mockImplementation(() => new Promise(() => {}));
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await waitFor(() => expect(invokeOffice).toHaveBeenCalledOnce());
+  const signal = vi.mocked(invokeOffice).mock.calls[0]![3];
+  expect(signal?.aborted).toBe(false);
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  expect(signal?.aborted).toBe(true);
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(invokeOffice).toHaveBeenCalledTimes(2));
+  hidden.mockRestore();
 });

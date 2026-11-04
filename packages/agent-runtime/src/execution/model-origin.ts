@@ -20,8 +20,7 @@ const carrier = (): AgentRuntimeInvocationOriginPort =>
   requireDefaultAgentRuntimeInvocationOrigin();
 
 /** Return a copy: a handler cannot change the authority seen by a later call. */
-const clone = (origin: InvocationContext): InvocationContext =>
-  structuredClone(origin);
+const clone = (origin: InvocationContext): InvocationContext => structuredClone(origin);
 
 export function withModelInvocationOrigin<T>(origin: InvocationContext, work: () => T): T {
   return carrier().run(clone(origin), work);
@@ -29,7 +28,5 @@ export function withModelInvocationOrigin<T>(origin: InvocationContext, work: ()
 
 export function currentModelInvocationOrigin(): InvocationContext | undefined {
   const origin = currentAgentRuntimeInvocationOrigin();
-  return origin === undefined || origin === null
-    ? undefined
-    : clone(origin as InvocationContext);
+  return origin === undefined || origin === null ? undefined : clone(origin as InvocationContext);
 }

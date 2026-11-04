@@ -15,6 +15,8 @@ export type ModelMediaSource =
   | { kind: 'url'; url: string; mediaType: string }
   | {
       kind: 'attachment';
+      /** Trusted preparation provenance; never an authorization grant. */
+      processing?: 'plain-text-v1' | 'document-parse-v1';
       attachmentId: string;
       digest?: string;
       mediaType: string;
@@ -82,3 +84,16 @@ export interface ModelResponse {
 /** Historical names preserve the same serialized messages for existing callers. */
 export type DriverTranscriptEntry = ModelMessage;
 export type DriverTranscriptToolCall = ModelToolCall;
+
+/** Derived by trusted material admission; never grants access or enters model content. */
+export interface MaterialInputProvenance {
+  readonly orderKey: string;
+  readonly envelopeDigest: string;
+  readonly materials: readonly {
+    readonly attachmentId: string;
+    readonly digest: string;
+    readonly mediaType: string;
+    readonly textDigest: string;
+    readonly processing: 'plain-text-v1' | 'document-parse-v1' | 'native-v1';
+  }[];
+}

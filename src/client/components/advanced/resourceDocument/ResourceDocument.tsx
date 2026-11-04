@@ -185,7 +185,9 @@ export const ResourceDocument = memo(function ResourceDocument({
         }
       }}
     >
-      <div className={`resource-document-layout${showContents && toc.length >= 2 ? ' has-toc' : ''}`}>
+      <div
+        className={`resource-document-layout${showContents && toc.length >= 2 ? ' has-toc' : ''}`}
+      >
         {showContents && toc.length >= 2 && (
           <details className="resource-document-toc resource-document-toc-mobile">
             <summary>{interfaceCopy('本页内容')}</summary>

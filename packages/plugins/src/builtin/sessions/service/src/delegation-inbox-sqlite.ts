@@ -121,7 +121,10 @@ function toReceipt(row: Row): DelegationInboxReceipt {
 function toOrder(row: Row): DelegationInboxOrderRecord {
   return {
     ...toReceipt(row),
-    preparationWaiting: row['state'] === 'received' ? (row['preparation_waiting'] as 'materials' | 'tools' | null) : null,
+    preparationWaiting:
+      row['state'] === 'received'
+        ? (row['preparation_waiting'] as 'materials' | 'tools' | null)
+        : null,
     initiatorScope: text(row['initiator_scope']),
     initiatorSeq: num(row['initiator_seq']),
     orderDigest: text(row['order_digest']),
@@ -192,9 +195,11 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
       await this.database.migrate('delegations', DELEGATION_INBOX_SCHEMA_VERSION, [
         { sql: DELEGATION_INBOX_SCHEMA_SQL, script: true }
       ]);
-    await this.database.migrate('delegation-preparation', 1, [{
-      sql: "ALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'))"
-    }]);
+    await this.database.migrate('delegation-preparation', 1, [
+      {
+        sql: "ALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'))"
+      }
+    ]);
   }
 
   private lockKey(tenantId: string): string {
@@ -504,8 +509,16 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
     });
   }
 
-  async recordPreparationWaiting(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void> {
-    await this.database.query("UPDATE delegation_inbox_orders SET preparation_waiting=?,updated_at=? WHERE tenant_id=? AND order_key=? AND state='received'", [reason, now.getTime(), tenantId, orderKey]);
+  async recordPreparationWaiting(
+    tenantId: string,
+    orderKey: string,
+    reason: 'materials' | 'tools',
+    now: Date
+  ): Promise<void> {
+    await this.database.query(
+      "UPDATE delegation_inbox_orders SET preparation_waiting=?,updated_at=? WHERE tenant_id=? AND order_key=? AND state='received'",
+      [reason, now.getTime(), tenantId, orderKey]
+    );
   }
 
   async acceptOrder(

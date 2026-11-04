@@ -40,7 +40,7 @@ describe('WP12 orphan reap', () => {
     });
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: CONTEXT.accountId,
+      ownerSubjectId: CONTEXT.accountId,
       spec: makeSpec(),
       exclusivityKey
     });
@@ -151,7 +151,7 @@ describe('WP12 orphan reap', () => {
     const resources = new ResourceManager({ store, provider });
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: CONTEXT.accountId,
+      ownerSubjectId: CONTEXT.accountId,
       spec: makeSpec(),
       exclusivityKey: null
     });

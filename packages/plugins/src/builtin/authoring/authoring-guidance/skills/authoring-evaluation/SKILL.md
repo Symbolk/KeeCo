@@ -3,7 +3,8 @@ name: authoring-evaluation
 description: 设计正常与边界样例，检查真实执行证据和交付质量。
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建成果评估","description":"设计正常与边界样例，检查真实执行证据和交付质量。","tags.0":"能力创建"},"en":{"name":"Authoring
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建成果评估","description":"设计正常与边界样例，检查真实执行证据和交付质量。","tags.0":"能力创建"},"en":{"name":"Authoring
     evaluation","description":"Design normal and boundary test cases, then check
     execution evidence and delivery quality.","tags.0":"Capability
     authoring"}}}'

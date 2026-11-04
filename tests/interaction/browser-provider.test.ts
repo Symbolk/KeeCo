@@ -62,7 +62,7 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
       policyRevision: 'policy-wp05',
       grantRef: 'grant-wp05'
     };
@@ -453,7 +453,7 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
       {
         invocationId: newEntityId(),
         operationId: newEntityId(),
-        accountId: context.accountId,
+        subjectId: context.subjectId,
         runId: context.runId,
         binding,
         leaseId: newEntityId(),

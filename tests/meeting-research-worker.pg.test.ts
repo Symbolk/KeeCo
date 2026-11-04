@@ -114,22 +114,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       protocol: 'openai.chat'
     });
     expect(selected.statusCode, selected.body).toBe(201);
-    const capabilities = (
-      await world.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const grant = await post('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: capabilities
-        .filter((item: { id: string }) =>
-          ['agent.capabilities', 'session.meeting.read'].includes(item.id)
-        )
-        .map((item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        }))
-    });
-    expect(grant.statusCode, grant.body).toBe(200);
+    // Meeting evidence is session-scoped. The internal discovery/read operations are always available.
     const sessionId = newEntityId();
     await new PgSessionStore(world.pool).createSession({
       sessionId,
@@ -154,7 +139,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const store = createPgMeetingStore(world.pool);
     await store.coordinate(sessionId, async (tx) => {
       const row = (await tx.read(sessionId))!;
-      await tx.save(row.accountId, {
+      await tx.save(row.subjectId, {
         ...row.meeting,
         revision: 1,
         processedThrough: 1,

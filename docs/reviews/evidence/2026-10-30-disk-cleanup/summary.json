@@ -1,0 +1,10 @@
+{
+  "removed_directory_count": 72,
+  "recorded_du_GiB": 83.01,
+  "removed_paths_still_exist": ["/Users/zhpeng/.npm/_cacache"],
+  "trash_status": "Verified in Finder: 0 items; Empty button disabled",
+  "df": "Filesystem   1024-blocks      Used Available Capacity iused      ifree %iused  Mounted on\n/dev/disk3s5   971350180 762465156 173512388    82% 9829969 1735123880    1%   /System/Volumes/Data\n",
+  "available_GiB": 165.47,
+  "cache_regeneration": "npm _cacache recreated by concurrent activity, 6 MiB at verification; intentionally retained",
+  "removed_build_paths_still_exist": []
+}

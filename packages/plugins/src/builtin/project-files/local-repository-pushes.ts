@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { RepositoryIntegration } from './repository-integration.js';
 import { RepositoryComparisonReader } from './repository-comparison.js';
 import { RepositoryFetch, type RepositoryFetchTransport } from './repository-fetch.js';
@@ -51,6 +52,13 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
       { sql: repositoryPushVerificationsTable },
       { sql: repositoryPushVerificationsIndex }
     ]);
+    await migrateLocalOwnerTables(this.db, 'repository_pushes', [
+      { table: 'repository_push_submissions', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
+  }
+  private ownerId(authority: RepositoryPushSource['authority']): string {
+    if (!authority.ownerId) throw new ProjectError('project_denied', '本机所有者不可用。');
+    return authority.ownerId;
   }
   private async operation<T>(work: () => Promise<T>): Promise<T> {
     this.lifetime.signal.throwIfAborted();
@@ -123,7 +131,7 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
                 input.request.projectId,
                 input.repository,
                 {
-                  accountId: input.authority.accountId,
+                  ownerId: this.ownerId(input.authority),
                   connectionId: input.authority.connectionId,
                   validate
                 },
@@ -152,37 +160,89 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
       );
     });
   }
-  private integration<T>(input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0], work: (engine: RepositoryIntegration) => Promise<T>) {
-    return this.operation(() => this.db.coordinate(`local-code:${input.request.projectId}`, async () => {
-      const revoked = new AbortController();
-      const signal = AbortSignal.any([input.signal, input.authority.lifetime, this.lifetime.signal, revoked.signal]);
-      const access = this.recordAccess(input);
-      const validate = async () => { signal.throwIfAborted(); await access.validate(); };
-      await validate();
-      let checking: Promise<void> | undefined;
-      const monitor = setInterval(() => {
-        checking ??= validate().catch(error => revoked.abort(error)).finally(() => { checking = undefined; });
-      }, 500);
-      monitor.unref();
-      try {
-        return await this.folders.withGit({ tenantId: input.authority.tenantId, userId: input.authority.userId }, input.request.projectId,
-          source => work(new RepositoryIntegration(input.repository, source, validate, input.markEffectStarted)), signal);
-      } finally { clearInterval(monitor); await checking; }
-    }));
+  private integration<T>(
+    input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0],
+    work: (engine: RepositoryIntegration) => Promise<T>
+  ) {
+    return this.operation(() =>
+      this.db.coordinate(`local-code:${input.request.projectId}`, async () => {
+        const revoked = new AbortController();
+        const signal = AbortSignal.any([
+          input.signal,
+          input.authority.lifetime,
+          this.lifetime.signal,
+          revoked.signal
+        ]);
+        const access = this.recordAccess(input);
+        const validate = async () => {
+          signal.throwIfAborted();
+          await access.validate();
+        };
+        await validate();
+        let checking: Promise<void> | undefined;
+        const monitor = setInterval(() => {
+          checking ??= validate()
+            .catch((error) => revoked.abort(error))
+            .finally(() => {
+              checking = undefined;
+            });
+        }, 500);
+        monitor.unref();
+        try {
+          return await this.folders.withGit(
+            { tenantId: input.authority.tenantId, userId: input.authority.userId },
+            input.request.projectId,
+            (source) =>
+              work(
+                new RepositoryIntegration(
+                  input.repository,
+                  source,
+                  validate,
+                  input.markEffectStarted
+                )
+              ),
+            signal
+          );
+        } finally {
+          clearInterval(monitor);
+          await checking;
+        }
+      })
+    );
   }
-  integrateReview(input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0]) { return this.integration(input, engine => engine.review(input.request)); }
-  integrate(input: Parameters<NonNullable<RepositoryPushHost['integrate']>>[0]) { return this.integration(input, engine => engine.integrate(input.request)); }
-  private comparison<T>(input: Parameters<NonNullable<RepositoryPushHost['compare']>>[0], work: (reader: RepositoryComparisonReader) => Promise<T>) {
+  integrateReview(input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0]) {
+    return this.integration(input, (engine) => engine.review(input.request));
+  }
+  integrate(input: Parameters<NonNullable<RepositoryPushHost['integrate']>>[0]) {
+    return this.integration(input, (engine) => engine.integrate(input.request));
+  }
+  private comparison<T>(
+    input: Parameters<NonNullable<RepositoryPushHost['compare']>>[0],
+    work: (reader: RepositoryComparisonReader) => Promise<T>
+  ) {
     return this.operation(async () => {
-      const signal = AbortSignal.any([input.signal, input.authority.lifetime, this.lifetime.signal]);
+      const signal = AbortSignal.any([
+        input.signal,
+        input.authority.lifetime,
+        this.lifetime.signal
+      ]);
       const access = this.recordAccess(input);
       await access.validate();
-      return this.folders.withGit({ tenantId: input.authority.tenantId, userId: input.authority.userId }, input.request.projectId,
-        source => work(new RepositoryComparisonReader(input.repository, source, () => access.validate())), signal);
+      return this.folders.withGit(
+        { tenantId: input.authority.tenantId, userId: input.authority.userId },
+        input.request.projectId,
+        (source) =>
+          work(new RepositoryComparisonReader(input.repository, source, () => access.validate())),
+        signal
+      );
     });
   }
-  compare(input: Parameters<NonNullable<RepositoryPushHost['compare']>>[0]) { return this.comparison(input, reader => reader.compare(input.request)); }
-  patch(input: Parameters<NonNullable<RepositoryPushHost['patch']>>[0]) { return this.comparison(input, reader => reader.patch(input.request)); }
+  compare(input: Parameters<NonNullable<RepositoryPushHost['compare']>>[0]) {
+    return this.comparison(input, (reader) => reader.compare(input.request));
+  }
+  patch(input: Parameters<NonNullable<RepositoryPushHost['patch']>>[0]) {
+    return this.comparison(input, (reader) => reader.patch(input.request));
+  }
   fetch(input: Parameters<NonNullable<RepositoryPushHost['fetch']>>[0]) {
     return this.execute(
       input,
@@ -208,7 +268,7 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
     input: Pick<Parameters<RepositoryPushHost['list']>[0], 'authority' | 'signal' | 'request'>
   ): RepositoryPushAccess {
     return {
-      accountId: input.authority.accountId,
+      ownerId: this.ownerId(input.authority),
       connectionId: input.authority.connectionId,
       validate: async () => {
         this.lifetime.signal.throwIfAborted();

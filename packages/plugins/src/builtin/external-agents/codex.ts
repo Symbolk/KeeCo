@@ -39,7 +39,7 @@ export interface CodexInvocation {
   project?: ProjectAccess;
   approveFile?: ExternalFileApprover;
   executionScope?: { tenantId: string; workspaceId: string };
-  accountId: string;
+  ownerId: string;
   sessionId: string;
   runId: string;
   callId: string;
@@ -254,11 +254,11 @@ export class CodexConnection {
       this.stop.signal,
       AbortSignal.timeout(this.config.timeoutMs)
     ]);
-    const job = this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+    const job = this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
       if (this.closed) throw new Error('external_agent_plugin_closed');
       signal.throwIfAborted();
       await input.authorize();
-      const pending = await this.store.uncertain(input.accountId, input.sessionId);
+      const pending = await this.store.uncertain(input.ownerId, input.sessionId);
       if (!pending.length) return { checked: 0, unresolved: 0 };
       const home = await realpath(this.config.home);
       const root = await realpath(this.config.workspaceRoot);
@@ -386,7 +386,7 @@ export class CodexConnection {
     // Account/session originate from trusted authority, never model arguments.
     const entity = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     if (
-      ![input.accountId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
+      ![input.ownerId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
       !input.callId
     )
       throw new Error('external_agent_identity_required');
@@ -395,7 +395,7 @@ export class CodexConnection {
     signal.throwIfAborted();
     await input.authorize();
     // One peer turn per owned session. Queued calls revalidate after acquiring it.
-    return this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+    return this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
       signal.throwIfAborted();
       await input.authorize();
       await mkdir(this.config.home, { recursive: true, mode: 0o700 });
@@ -432,7 +432,7 @@ export class CodexConnection {
       const prior = await this.store.find(input.runId, input.callId);
       if (prior) {
         if (
-          prior.accountId !== input.accountId ||
+          prior.ownerId !== input.ownerId ||
           prior.sessionId !== input.sessionId ||
           prior.digest !== digest
         )
@@ -440,11 +440,11 @@ export class CodexConnection {
         if (prior.state !== 'completed') throw unknownOutcome();
         return this.result(prior, true, input.project?.path);
       }
-      if ((await this.store.uncertain(input.accountId, input.sessionId)).length)
+      if ((await this.store.uncertain(input.ownerId, input.sessionId)).length)
         throw unknownOutcome();
       const call: ExternalCall = {
         id: newEntityId(),
-        accountId: input.accountId,
+        ownerId: input.ownerId,
         sessionId: input.sessionId,
         runId: input.runId,
         callId: input.callId,
@@ -464,7 +464,7 @@ export class CodexConnection {
       let files: ReturnType<typeof workspaceFilesFromGrant> | undefined;
       let mcp: Awaited<ReturnType<typeof workspaceMcp>> | undefined;
       try {
-        const cwd = input.project?.path ?? join(root, input.accountId, input.sessionId);
+        const cwd = input.project?.path ?? join(root, input.ownerId, input.sessionId);
         await mkdir(cwd, { recursive: true, mode: 0o700 });
         const actualCwd = await realpath(cwd);
         if (actualCwd !== cwd) throw new Error('external_agent_workspace_symlink_refused');
@@ -487,7 +487,7 @@ export class CodexConnection {
           files = workspaceFilesFromGrant({
             sessionId: input.sessionId,
             turnId: call.id,
-            principal: { ...input.executionScope!, subject: `user:${input.accountId}` },
+            principal: { ...input.executionScope!, subject: `user:${input.ownerId}` },
             workspaceRoot: cwd,
             allow: ['read', 'write'],
             maxReadBytes: 65536,
@@ -541,7 +541,7 @@ export class CodexConnection {
           throw new Error('external_agent_login_required');
         const threadId =
           input.nativeSessionRef ??
-          (await this.store.thread(input.accountId, input.sessionId, binding));
+          (await this.store.thread(input.ownerId, input.sessionId, binding));
         stage = 'history';
         if (input.nativeSessionRef) {
           const native = object(
@@ -722,7 +722,7 @@ export class CodexConnection {
         const turns = object(response.thread).turns;
         if (Array.isArray(turns) && turns.some((turn) => object(turn).status === 'inProgress'))
           throw new Error('external_agent_thread_busy');
-        await this.store.bindThread(input.accountId, input.sessionId, binding, call.threadId);
+        await this.store.bindThread(input.ownerId, input.sessionId, binding, call.threadId);
         await this.store.update(call.id, { threadId: call.threadId });
         signal.throwIfAborted();
         await input.authorize();
@@ -924,7 +924,7 @@ export class CodexConnection {
       state: call.state,
       output: call.output ?? '',
       workspaceDirectory:
-        workspaceDirectory ?? join(this.config.workspaceRoot, call.accountId, call.sessionId),
+        workspaceDirectory ?? join(this.config.workspaceRoot, call.ownerId, call.sessionId),
       duplicate,
       provenance: 'external-agent-reported',
       memoryWrite: 'not-inferred-from-agent-output'

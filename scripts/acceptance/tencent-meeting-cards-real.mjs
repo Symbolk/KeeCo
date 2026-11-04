@@ -1,3 +1,4 @@
+/* global document, getComputedStyle */
 // Reuses only this task's explicitly authorized CLI profile. No daily KeeCo database access.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

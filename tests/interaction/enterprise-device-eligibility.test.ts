@@ -213,7 +213,7 @@ class EligibilityHarness {
               ...snapshot,
               facts: {
                 ...snapshot.facts,
-                accountId: this.runOwners.get(input.runId) ?? FAKE_AUTHORITY_ACCOUNT
+                subjectId: this.runOwners.get(input.runId) ?? FAKE_AUTHORITY_ACCOUNT
               }
             };
           },
@@ -243,7 +243,7 @@ class EligibilityHarness {
     this.runOwners.set(runId, accountId);
     return {
       runId,
-      accountId,
+      subjectId: accountId,
       policyRevision: 'policy-eligibility',
       grantRef: 'grant-eligibility'
     };

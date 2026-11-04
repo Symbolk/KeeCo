@@ -245,9 +245,16 @@ describe('data: mobile pending queue engine', () => {
 
     // The sender would now accept everything, but 'a' must still not be sent.
     const outcome = await queue.drain();
-    expect(outcome).toEqual({ state: 'quarantined', sent: 0, remaining: 1, quarantined: 1, code: 'mobile_write_forbidden', id: 'a' });
+    expect(outcome).toEqual({
+      state: 'quarantined',
+      sent: 0,
+      remaining: 1,
+      quarantined: 1,
+      code: 'mobile_write_forbidden',
+      id: 'a'
+    });
     expect(sent).toEqual([]);
-    expect(store.entries.map(entry => entry.id)).toEqual(['a', 'b']);
+    expect(store.entries.map((entry) => entry.id)).toEqual(['a', 'b']);
   });
 
   it('resolves a quarantine only on an explicit host decision', async () => {
@@ -516,11 +523,18 @@ describe('data: mobile pending queue sqlite store', () => {
 });
 
 it('bounds transient retries and serializes concurrent capacity reservations', async () => {
-  const { queue, store } = harness({ a: new MobileSendFailure('transient', 'offline') }, { maxEntries: 1 });
+  const { queue, store } = harness(
+    { a: new MobileSendFailure('transient', 'offline') },
+    { maxEntries: 1 }
+  );
   const accepted = await Promise.all([enqueue(queue, 'a', 2), enqueue(queue, 'b', 1)]);
-  expect(accepted.filter(result => result.ok)).toHaveLength(1);
+  expect(accepted.filter((result) => result.ok)).toHaveLength(1);
   expect(store.entries).toHaveLength(1);
   for (let attempt = 0; attempt < 4; attempt++) expect((await queue.drain()).state).toBe('halted');
-  expect(await queue.drain()).toMatchObject({ state: 'quarantined', code: 'mobile_queue_retry_exhausted', id: 'a' });
+  expect(await queue.drain()).toMatchObject({
+    state: 'quarantined',
+    code: 'mobile_queue_retry_exhausted',
+    id: 'a'
+  });
   expect(await queue.drain()).toMatchObject({ state: 'quarantined', sent: 0 });
 });

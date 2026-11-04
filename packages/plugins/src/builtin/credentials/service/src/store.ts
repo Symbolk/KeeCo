@@ -19,22 +19,77 @@ export interface OpenedCredential {
   readonly payload: unknown;
 }
 
+/** Prepared by the credential owner; ciphertext is bound to this exact address.
+ * A trusted transaction coordinator may publish it with its domain records. */
+export interface PreparedCredentialRecord {
+  readonly tenantId: string;
+  readonly key: CredentialKey;
+  readonly sealedPayload: string;
+}
+
+/** Trusted SQL assertion on the credential transaction, after all domain/key writes.
+ * Lock authority rows through COMMIT where concurrent writers must serialize.
+ * Time-dependent predicates must use the database's wall clock, not transaction time. */
+export interface CredentialCommitCheck {
+  readonly sql: string;
+  readonly params: readonly (string | number | null)[];
+  readonly expectRows: number;
+}
+
+/** Host-only database reader, valid only while a credential mutation callback runs.
+ * Domain owners can recheck their own rows without borrowing another connection.
+ * SQL and parameters must come from the trusted store implementation. */
+export interface CredentialMutationReader {
+  /** Optional adapter capability. Registration is callback-scoped, snapshots the
+   * SQL/parameters, and checks on this same connection immediately before COMMIT.
+   * Consumers requiring it must reject unsupported adapters; a callback check
+   * is not a replacement for this final boundary. */
+  beforeCommit?(checks: readonly CredentialCommitCheck[]): void;
+  query(
+    sql: string,
+    params: readonly (string | number | null)[]
+  ): Promise<{
+    rows: Record<string, unknown>[];
+  }>;
+}
+
 /**
  * Plugin-owned credential records. The payload is opaque JSON: the seam
  * stores and returns it, and only the owning plugin interprets the fields.
- * `modifyRecord` is the only write. Returning undefined leaves the record
- * untouched, so a refresh can read, decide, and replace under one lock.
+ * `modifyRecord` is the ordinary write. Returning undefined leaves the record
+ * untouched. A prepared encrypted record can instead be published by a trusted
+ * coordinator in the same transaction as its domain's version and lifecycle.
  */
 export interface CredentialStore {
-  readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined>;
+  prepareRecord(
+    tenantId: string,
+    key: CredentialKey,
+    payload: unknown
+  ): Promise<PreparedCredentialRecord>;
+  readRecord(
+    tenantId: string,
+    key: CredentialKey,
+    reader?: CredentialMutationReader
+  ): Promise<unknown | undefined>;
   describeRecord(tenantId: string, key: CredentialKey): Promise<CredentialRecordInfo>;
   listRecords(tenantId: string): Promise<readonly CredentialRecordEntry[]>;
   modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+    mutate: (
+      current: unknown | undefined,
+      reader?: CredentialMutationReader
+    ) => Promise<unknown | undefined> | unknown | undefined
   ): Promise<unknown | undefined>;
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void>;
+  /** Delete only when guard permits and the observed sealed record is unchanged.
+   * False includes a concurrent replacement; true also covers an observed absence.
+   * The guard must not assume a held transaction or a credential writer lock. */
+  deleteRecordIf(
+    tenantId: string,
+    key: CredentialKey,
+    guard: () => Promise<boolean> | boolean
+  ): Promise<boolean>;
   /**
    * The single record for this key across tenants. Webhook ingress has no
    * tenant until the owning plugin opens the payload. Zero records is

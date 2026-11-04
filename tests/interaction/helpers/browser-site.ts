@@ -121,11 +121,11 @@ export function siteDevService(
 export class MemoryAttachments implements OwnedAttachmentPort {
   private readonly entries = new Map<
     string,
-    { bytes: Uint8Array; mimeType: string; digest: string; ownerAccountId: string }
+    { bytes: Uint8Array; mimeType: string; digest: string; ownerSubjectId: string }
   >();
 
   async write(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     runId: string;
     mimeType: string;
     byteSize: number;
@@ -137,20 +137,20 @@ export class MemoryAttachments implements OwnedAttachmentPort {
       bytes: input.bytes,
       mimeType: input.mimeType,
       digest: input.digest,
-      ownerAccountId: input.ownerAccountId
+      ownerSubjectId: input.ownerSubjectId
     });
     return { attachmentId };
   }
 
   async open(input: {
     attachmentId: string;
-    asAccountId: string;
+    asSubjectId: string;
   }): Promise<
     { bytes: Uint8Array; mimeType: string; digest: string } | { refused: 'not-found' | 'not-owner' }
   > {
     const entry = this.entries.get(input.attachmentId);
     if (!entry) return { refused: 'not-found' };
-    if (entry.ownerAccountId !== input.asAccountId) return { refused: 'not-owner' };
+    if (entry.ownerSubjectId !== input.asSubjectId) return { refused: 'not-owner' };
     return { bytes: entry.bytes, mimeType: entry.mimeType, digest: entry.digest };
   }
 }
@@ -191,7 +191,7 @@ export class FakeAuthoritySource implements AuthoritySource {
     }
     return {
       facts: {
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         policyRevision: 'policy-wp05',
         grantRef: `grant:${input.runId}`,
         selection: {}

@@ -265,6 +265,7 @@
       "orgApply": "執行同步",
       "orgReplaceConfirmTitle": "確認以本次來源資料為準？",
       "orgReplaceConfirmDesc": "只會停用同一來源中本次未出現的資料；不會刪除本機或其他來源資料。",
+      "orgOnlineReplaceConfirmDesc": "僅移除本次來源中已不存在、且未由其他來源保留的團隊成員關係；保留團隊、成員及手動新增的關係。",
       "orgExcelFormat": "活頁簿需要 Departments/部門與 People/人員工作表；Roles/角色可選。內部 ID 由系統自動產生。",
       "orgExcelFileRequired": "請先選擇 .xlsx 檔案",
       "orgSyncSummary": "已處理 {{departments}} 個部門、{{users}} 人、{{memberships}} 條關係、{{roles}} 個角色和 {{assignments}} 條角色分配",
@@ -292,6 +293,7 @@
       "orgTargetHint": "選擇同步後的組織架構掛載到哪個團隊下；預設作為租戶一級團隊。",
       "orgStrategyLabel": "同步策略",
       "orgStrategyHint": "合併更新：保留現有團隊與成員，僅新增與更新；以來源為準：來源中未出現的部門、成員將被停用。",
+      "orgOnlineStrategyHint": "合併更新保留既有關係；以來源為準會移除本次來源中已不存在的團隊成員關係。",
       "orgPreviewReady": "預覽已生成，確認無誤後點擊「執行同步」。",
       "orgStatDepartmentsCreated": "新增部門",
       "orgStatDepartmentsUpdated": "更新部門",
@@ -572,46 +574,9 @@
     },
     "tenant": {
       "sandboxes": "Sandbox 治理",
-      "pluginMarket": "插件市集",
       "enterpriseIntegration": "企業整合",
       "defaultPassword": "預設初始密碼",
       "speechRecognition": "語音辨識"
-    }
-  },
-  "pluginMarket": {
-    "page": {
-      "kicker": "智慧代理與應用 / 插件治理",
-      "title": "插件市集",
-      "description": "瀏覽租戶可見的不可變插件版本。探索、安裝、啟用與組合選取是彼此獨立的狀態。",
-      "hero": "探索不是執行，每個選取都必須有證據。",
-      "bindingNotice": "目錄狀態變更不會自動替換歷史綁定",
-      "bindingNoticeDetail": "不可用或降級項目仍可檢視；新選取會在服務端准入時關閉失敗。",
-      "loadFailed": "無法載入插件目錄",
-      "empty": "目前篩選條件下沒有插件項目"
-    },
-    "filters": {
-      "search": "搜尋名稱、Offer ID 或插件摘要",
-      "kind": "插件類型",
-      "source": "來源",
-      "availability": "可用狀態"
-    },
-    "intent": {
-      "inherit": "使用精確系統預設",
-      "explicit": "自訂選取",
-      "disabled": "停用"
-    },
-    "selector": {
-      "title": "精確插件組合",
-      "description": "策略解析選取意圖；發布前一律以服務端預覽為準。",
-      "loadFailed": "無法載入插件組合策略",
-      "publishSuccess": "插件組合已發布",
-      "runtimeAttachable": "執行前可附加",
-      "versionConflict": "其他編輯者已更新此組合",
-      "versionConflictHint": "請比較或重新載入目前組合；系統不會自動覆寫。",
-      "reload": "重新載入",
-      "issueSummary": "發現 {{count}} 個組合問題",
-      "disabledHint": "此可選槽位已明確停用，不會回退至預設項目。",
-      "publish": "預覽並發布"
     }
   },
   "loginHostsPage": {}

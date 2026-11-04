@@ -14,14 +14,24 @@ it('never polls or downloads the DMG channel for an Apple-distributed desktop ap
   vi.stubGlobal('fetch', fetcher);
   const download = vi.fn();
   const controller = await createDesktopUpdates({
-    currentVersion: '0.0.17', packaged: true, acceptance: false, appleStore: true,
-    resources: '/unused', changed: vi.fn(), prepareInstall: vi.fn(), recoverInstall: vi.fn(), openDownload: download
+    currentVersion: '0.0.17',
+    packaged: true,
+    acceptance: false,
+    appleStore: true,
+    resources: '/unused',
+    changed: vi.fn(),
+    prepareInstall: vi.fn(),
+    recoverInstall: vi.fn(),
+    openDownload: download
   });
   controller.start();
   await controller.check();
   await controller.download();
   await controller.install();
-  expect(controller.snapshot()).toMatchObject({ phase: 'disabled', error: 'update_managed_by_apple' });
+  expect(controller.snapshot()).toMatchObject({
+    phase: 'disabled',
+    error: 'update_managed_by_apple'
+  });
   expect(fetcher).not.toHaveBeenCalled();
   expect(download).not.toHaveBeenCalled();
   controller.stop();

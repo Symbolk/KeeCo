@@ -1,6 +1,7 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import type { SqliteDatabase } from '@keeco/storage';
+import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { DataInvocation } from './contracts.js';
 import type { DataAuthority } from './ports.js';
 export const dataCollectionSchemas = {
@@ -32,7 +33,7 @@ export async function dataCollections(
     await db.transaction([
       {
         sql: 'INSERT INTO data_collections VALUES(?,?,?,?,?)',
-        params: [id, inv.accountId, inv.installationId, args.name, Date.now()]
+        params: [id, inv.subjectId, inv.installationId, args.name, Date.now()]
       }
     ]);
     return { collectionId: id, name: args.name };
@@ -40,8 +41,8 @@ export async function dataCollections(
   const args = dataCollectionSchemas[tool].parse(raw);
   const rows = (
     await db.query(
-      'SELECT id,name,created_at FROM data_collections WHERE account_id=? AND installation_id=? ORDER BY id LIMIT ? OFFSET ?',
-      [inv.accountId, inv.installationId, args.limit + 1, args.offset]
+      'SELECT id,name,created_at FROM data_collections WHERE owner_id=? AND installation_id=? ORDER BY id LIMIT ? OFFSET ?',
+      [inv.subjectId, inv.installationId, args.limit + 1, args.offset]
     )
   ).rows;
   return {
@@ -51,11 +52,14 @@ export async function dataCollections(
     nextOffset: rows.length > args.limit ? args.offset + args.limit : null
   };
 }
-async function initializeDataCollections(db: SqliteDatabase) {
+export async function initializeDataCollections(db: SqliteDatabase) {
   await db.migrate('data-collections', 1, [
     {
       sql: 'CREATE TABLE data_collections(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,name TEXT NOT NULL,created_at INTEGER NOT NULL)'
     }
+  ]);
+  await migrateLocalOwnerTables(db, 'data_collections', [
+    { table: 'data_collections', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
   ]);
 }
 export async function resolveDataCollection(
@@ -64,14 +68,52 @@ export async function resolveDataCollection(
   collectionId: string
 ) {
   await initializeDataCollections(db);
-  if (
-    !(
-      await db.query(
-        'SELECT 1 FROM data_collections WHERE id=? AND account_id=? AND installation_id=?',
-        [collectionId, inv.accountId, inv.installationId]
-      )
-    ).rows.length
-  )
+  const guard = dataCollectionReadGuard({ ...inv, collectionId })!;
+  if (!(await db.query(guard.sql, guard.params)).rows.length)
     throw new Error('data_collection_unavailable');
   return { ...inv, collectionId };
+}
+
+/** Retain the original collection's ownership in the consuming SQL interval.
+ * Selection must not initialize, recreate or change a missing collection. */
+export function dataCollectionReadGuard(inv: DataInvocation): SqliteStatement | undefined {
+  return inv.collectionId
+    ? {
+        sql: 'SELECT 1 FROM data_collections WHERE id=? AND owner_id=? AND installation_id=?',
+        params: [inv.collectionId, inv.subjectId, inv.installationId],
+        expectRows: 1,
+        beforeCommit: true
+      }
+    : undefined;
+}
+
+export async function withDataCollectionScope<T>(
+  db: SqliteDatabase,
+  inv: DataInvocation,
+  task: () => Promise<T>
+): Promise<T> {
+  const signal = inv.signal;
+  signal.throwIfAborted();
+  const guard = dataCollectionReadGuard(inv);
+  if (!guard) return task();
+  const lifecycle = {
+    get active() {
+      return !signal.aborted;
+    },
+    onDispose: (revoke: () => void) => {
+      signal.addEventListener('abort', revoke, { once: true });
+      return () => signal.removeEventListener('abort', revoke);
+    }
+  };
+  // Retain collection ownership across writes, not child read snapshots: a later
+  // freeze/publish/directory commit may legitimately change their old metadata.
+  return db.withLifecycleCommitGuard(lifecycle, () =>
+    db.withCommitGuard([guard], async () => {
+      await db.query('SELECT 1');
+      const result = await db.withLifecycleCommitGuard(lifecycle, task);
+      signal.throwIfAborted();
+      await db.query('SELECT 1');
+      return result;
+    })
+  );
 }

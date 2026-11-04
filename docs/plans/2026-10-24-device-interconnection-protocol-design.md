@@ -608,7 +608,6 @@ Cordis 事件负责进程内通知，不替代 outbox、租约和持久撤销。
 
 本设计成文时仅核对源码、整理设计与实施/验收计划，并检查文档格式、内部链接和范围。当时没有修改业务实现或执行功能验收；后续研发结果与缺口见 [2026-10-25 隔离验收记录](../reviews/2026-10-25-device-interconnection-acceptance.md)。
 
-
 ## 16. 运行接续的已确认身份规则（用户补充）
 
 用户明确选择沿用现有接续 Run：源 Run 先确认停止并封存，目标在自身账号和当前授权下创建关联的新 Run，携带经授权的历史及调用回执。未决外部调用必须先核对，不将取消请求当停止证明，也不重放未知副作用。原 Run 的主体、执行绑定和历史不改写；资源权威迁移仍保留原资源 ID。该选择不授权自动故障接管、复制凭据或提升权限。
@@ -619,14 +618,14 @@ Cordis 事件负责进程内通知，不替代 outbox、租约和持久撤销。
 
 本节记录已确认规则的代码映射，不改变前述主体或权限边界。实现见 `packages/agent-runtime/src/remote-continuation.ts`、原 RunStore 及 `apps/api/src/local-run-continuation.ts`。
 
-| 字段／载荷 | 原所有者与含义 |
-| --- | --- |
-| `checkpointId`、`sourceRunId`、`sourceSessionId` | 原 Run 检查点及原会话引用；不重新分配源身份 |
-| `sourceGrantId`、`sourceDeviceId`、`targetDeviceId`、`targetScope`、`delegationId` | 同一次接续的历史访问授权、明确设备和唯一委托；目标必须重新证明当前许可 |
-| `sealedAt`、`digest` | 原封存时间和规范化快照摘要；摘要不是身份或授权 |
-| `prompt`、`history`、`receipts`、`adoptedInputs` | 原请求、获准历史、已落定调用回执及已采纳补充；历史为数据，不重新提交工具执行 |
-| `contentRefs` | 原不可变制品版本、摘要及必要媒体元数据；会话授权不自动包含这些字节 |
-| `capabilities`、`maxCalls`、`maxAttemptsPerCall`、`deadlineAt` | 原接续边界与调用者／目标许可的交集；不由远端声明扩权 |
+| 字段／载荷                                                                         | 原所有者与含义                                                               |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `checkpointId`、`sourceRunId`、`sourceSessionId`                                   | 原 Run 检查点及原会话引用；不重新分配源身份                                  |
+| `sourceGrantId`、`sourceDeviceId`、`targetDeviceId`、`targetScope`、`delegationId` | 同一次接续的历史访问授权、明确设备和唯一委托；目标必须重新证明当前许可       |
+| `sealedAt`、`digest`                                                               | 原封存时间和规范化快照摘要；摘要不是身份或授权                               |
+| `prompt`、`history`、`receipts`、`adoptedInputs`                                   | 原请求、获准历史、已落定调用回执及已采纳补充；历史为数据，不重新提交工具执行 |
+| `contentRefs`                                                                      | 原不可变制品版本、摘要及必要媒体元数据；会话授权不自动包含这些字节           |
+| `capabilities`、`maxCalls`、`maxAttemptsPerCall`、`deadlineAt`                     | 原接续边界与调用者／目标许可的交集；不由远端声明扩权                         |
 
 完整材料版本为 `sealed-remote-continuation-v1`，规范化正文有界为 32 MiB，超限拒绝、不截断。控制信封用 `sealed-remote-continuation-ref-v1`：保留边界字段及完整字节 `snapshotDigest`，不携带 `prompt/history/receipts/adoptedInputs/contentRefs` 正文。目标通过原续传材料端口取得并验证正文及附件后，才让原 inbox 提交新的 Run。
 
@@ -636,13 +635,11 @@ Cordis 事件负责进程内通知，不替代 outbox、租约和持久撤销。
 
 本节状态和具体平台覆盖以 [隔离验收记录](../reviews/2026-10-25-device-interconnection-acceptance.md) 为准，不能据字段已定义推断手机或所有资源类型已可迁移。
 
-
 ### 16.2 原 ID 资源权威移交范围（2026-10-25 用户确认）
 
 文档、会话、制品、记忆全部支持保留原资源 ID 的权威移交。沿用本文移交状态机、原领域所有者、当前授权和材料传输体系；授权读取、选择性副本和独立新 ID 导入不能替代权威移交。两端账号保持独立，目标主体由目标端当前身份及授权解析，不复制源账号或凭据。
 
 会话资源的原 ID 移交与 Run 接续分别处理：历史不重新执行，原 Run 主体和绑定不改写，继续执行仍由目标创建关联的新 Run。源端冻结后不再接受资源写入，封存后不可因超时恢复源权威；目标私有准备完成并核验封存证明后，资源发布与权威激活必须原子提交。
-
 
 当前装配映射：四类本地所有者通过 `LocalResourceHandoff` 接入原 Coordinator，按资源类型绑定同一个 `SqliteHandoffStore`。会话附件在原 Manifest 中逐项标为 `external-authority`；会话迁移不隐含文件权威迁移，目标须满足既有附件读取条件。记忆沿现有目标个人范围默认值，范围非空拒绝覆盖；源范围／成员身份不会成为目标权限。此说明记录当前实现边界，不替代其他平台所有者的装配和验收。
 
@@ -678,18 +675,17 @@ Cordis 事件负责进程内通知，不替代 outbox、租约和持久撤销。
 
 验收必须包含同一云实例的两个独立账号、两个独立云实例、伪造目标实例、跨账号 Grant 和撤销后的待执行输入；中继通过和本地 SQLite 路径通过均不能代替这些云端所有者检查。
 
-
 ### 17.5 已实现的云端传输与原账本映射
 
 在线云端沿原设备连接凭据接入 HTTPS，不向客户端开放新的登录 cookie，也不要求为每个账号生成 TLS 节点。`ConnectedPeerSessions` 从原 AccountConnections 与 OutboundCredentialPort 读取指定实例的有效连接，先核验实例身份、账号、来源设备和凭据受众，再发出请求；禁止跟随重定向或失败后换用另一云的凭据。
 
-| 原入口 | 载荷与结果 | 权威检查 |
-| --- | --- | --- |
-| `POST /api/v1/device-resources/sessions` | `{targetDeviceId}` → `{deviceId,accountId,sourceDeviceId,sessions}`；每行携带原 sessionId、pairingId、grantId、actions | 原设备凭据、实例、账号、具体会话 Grant 与原成员可见性 |
-| `POST /api/v1/device-resources/session-request` | 17.2 的同一信封 → `{status,body}` | 每次重查原连接代次、Grant revision／期限及原会话权限 |
-| `POST /api/v1/account/device-access/session-grants` | `{deviceId}` → 当前账号的该设备有效授权 | 原账号 cookie 与同源校验 |
-| `POST /api/v1/account/device-access/session-grant` | `{deviceId,session:{sessionIds,actions},purpose,ttlSeconds}` | 原账号签发；只授予其原会话实际拥有的操作 |
-| `POST /api/v1/account/device-access/revoke-session-grant` | `{grantId}` | 仅签发账号撤销，原 Grant revision 生效 |
+| 原入口                                                    | 载荷与结果                                                                                                             | 权威检查                                              |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `POST /api/v1/device-resources/sessions`                  | `{targetDeviceId}` → `{deviceId,accountId,sourceDeviceId,sessions}`；每行携带原 sessionId、pairingId、grantId、actions | 原设备凭据、实例、账号、具体会话 Grant 与原成员可见性 |
+| `POST /api/v1/device-resources/session-request`           | 17.2 的同一信封 → `{status,body}`                                                                                      | 每次重查原连接代次、Grant revision／期限及原会话权限  |
+| `POST /api/v1/account/device-access/session-grants`       | `{deviceId}` → 当前账号的该设备有效授权                                                                                | 原账号 cookie 与同源校验                              |
+| `POST /api/v1/account/device-access/session-grant`        | `{deviceId,session:{sessionIds,actions},purpose,ttlSeconds}`                                                           | 原账号签发；只授予其原会话实际拥有的操作              |
+| `POST /api/v1/account/device-access/revoke-session-grant` | `{grantId}`                                                                                                            | 仅签发账号撤销，原 Grant revision 生效                |
 
 PostgreSQL 的 `identity_peer_grants` 是原有限授权所有者的存储适配，绑定原 pairing、SystemInstance、account 和 login device。原 `session_drafts.peer_binding` 与 `session_inputs.authority_ceiling.peerAccess` 保存 `{pairingId,grantId,revision,deviceId,sessionId,instanceId,accountId,credentialGeneration}`。输入接收事务与原 Run 的可控派发点均重查该证据；普通本地输入不制造设备授权。SQLite 沿原 peer trust store 保存同一 LAN 授权语义，不建立会话副本。
 
@@ -701,11 +697,11 @@ PostgreSQL 的 `identity_peer_grants` 是原有限授权所有者的存储适配
 
 四类原 ID 移交继续使用原 Handoff 状态机。`OwnedHandoffStore` 只统一原编排对 SQLite／PostgreSQL 所有者的调用，不增加状态、账号或授权规则。接收端本地绑定保存 `{transferId,tenantId,userId,accountId,pairingId,grantId,role}`，由受信宿主解析本端身份；源快照不能指定目标账号，也不能改写已保存绑定。
 
-| 资源 | 原领域内容 | 激活约束 |
-| --- | --- | --- |
-| 文档 | 版本、提案、命令回执 | 原文档 ID 与历史保留，目标不得覆盖已有实体 |
-| 制品 | 原材料发布物及 blob | 字节摘要校验通过后发布原 ID；准备发布物同时退役，避免重复计费 |
-| 记忆 | 原范围权威、版本、命令回执 | 接收方以已验证账号自己的范围接收，私有记忆不落入企业范围 |
+| 资源 | 原领域内容                 | 激活约束                                                                           |
+| ---- | -------------------------- | ---------------------------------------------------------------------------------- |
+| 文档 | 版本、提案、命令回执       | 原文档 ID 与历史保留，目标不得覆盖已有实体                                         |
+| 制品 | 原材料发布物及 blob        | 字节摘要校验通过后发布原 ID；准备发布物同时退役，避免重复计费                      |
+| 记忆 | 原范围权威、版本、命令回执 | 接收方以已验证账号自己的范围接收，私有记忆不落入企业范围                           |
 | 会话 | 原可见历史、成员与材料引用 | 源 Run 收敛且无未决外部调用；不把历史输入、审批、目标或 Run 重新作为可执行记录插入 |
 
 目标资源激活、权威 CAS 与原同步授权代次推进在同一事务提交。推进代次使旧同步游标重建基线，避免保持原历史时间戳的资源被增量读取漏掉；不通过篡改历史时间或新增同步账本解决。嵌套领域操作失败即使被上层捕获也使激活事务失败。源会话及原 Run／调用写入共用持久权威锁和 SQL 写入屏障，等待中的旧 writer 在锁释放后重查封存状态。

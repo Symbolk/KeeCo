@@ -73,15 +73,59 @@ it('retains an edit when the server rejects it because execution already claimed
 });
 
 it('shows unclaimed accepted input and lets only its remote submitter withdraw it', () => {
-  render(<InputQueue queued={[{ ...input, status: 'accepted', remoteWithdrawAllowed: true }]} readOnly onEdit={vi.fn()} onWithdraw={vi.fn()} />);
+  render(
+    <InputQueue
+      queued={[{ ...input, status: 'accepted', remoteWithdrawAllowed: true }]}
+      readOnly
+      onEdit={vi.fn()}
+      onWithdraw={vi.fn()}
+    />
+  );
   expect(screen.queryByRole('button', { name: '编辑排队消息 2' })).toBeNull();
   expect(screen.getByRole('button', { name: '删除排队消息 2' })).toBeTruthy();
 });
 it('restores a rejected input including attachments for explicit retry', () => {
   const retry = vi.fn();
-  const failed = { ...input, status: 'rejected' as const, blockedReason: 'delivery_attempt_5:delivery_unavailable' };
-  render(<InputQueue queued={[]} rejected={[failed]} onRetry={retry} onEdit={vi.fn()} onWithdraw={vi.fn()} />);
+  const failed = {
+    ...input,
+    status: 'rejected' as const,
+    blockedReason: 'delivery_attempt_5:delivery_unavailable'
+  };
+  render(
+    <InputQueue
+      queued={[]}
+      rejected={[failed]}
+      onRetry={retry}
+      onEdit={vi.fn()}
+      onWithdraw={vi.fn()}
+    />
+  );
   expect(screen.getByText('多次投递未完成，请重试。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '编辑后重试' }));
   expect(retry).toHaveBeenCalledWith(failed);
+});
+
+it('does not show an internal answer as a queued message and retains paused recovery', async () => {
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const props = {
+    queued: [],
+    continuationPending: true,
+    onResume: resume,
+    onEdit: vi.fn(),
+    onWithdraw: vi.fn()
+  };
+  const view = render(<InputQueue {...props} />);
+  expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull();
+  view.rerender(<InputQueue {...props} paused />);
+  expect(screen.getByText('已暂停')).toBeTruthy();
+  expect(screen.queryByRole('listitem')).toBeNull();
+  expect(screen.queryByRole('button', { name: /编辑排队消息|删除排队消息/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
+  await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
+  view.rerender(<InputQueue {...props} />);
+  expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull();
+  view.rerender(<InputQueue {...props} queued={[input]} />);
+  expect(screen.getByRole('button', { name: '编辑排队消息 2' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '删除排队消息 2' })).toBeTruthy();
+  expect(screen.getByText('排队中 · 1')).toBeTruthy();
 });

@@ -1,0 +1,1622 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import {
+  applyCommands,
+  composeDeck,
+  createPresentation,
+  DECK_THEMES,
+  deckFromTheme,
+  themeOverviewDeck,
+  displayList,
+  OFFICE_THEME_VARIANTS,
+  OFFICE_THEMES,
+  officeThemePackage,
+  openDocument,
+  parseZip,
+  readPartBytes,
+  OfficeError,
+  recolorOfficeTheme,
+  recolorStoredPart,
+  renderSvg,
+  listThemeLayouts,
+  THEME_LAYOUTS,
+  themeVariantColors
+} from '@keeco/office-kernel';
+import { textOccupancy } from '../../packages/plugins/src/builtin/office/kernel/src/model.js';
+import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import {
+  docxEngine,
+  pptxEngine,
+  xlsxEngine
+} from '../../packages/plugins/src/builtin/office/service/src/formats-core.js';
+import { draftTemplateManifest } from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import {
+  convertLegacySlide,
+  inspectDocument,
+  OFFICE_THEME_IDS,
+  OFFICE_THEME_TABLE_STYLE,
+  presentationWithSlide,
+  rearrangeTheme
+} from '@keeco/office-kernel';
+import { createNodeHost } from '@keeco/office-kernel/node-host';
+import {
+  paintBrandDocxChrome,
+  paintBrandDocxStyles,
+  paintBrandFontNames,
+  paintBrandXlsxStyles
+} from '../../packages/plugins/src/builtin/office/kernel/src/theme-variants.js';
+
+const host = createNodeHost();
+
+function titleBox(bytes: Uint8Array) {
+  const opened = openDocument(bytes, host);
+  const title = opened.model.slides[0]?.elements.find((item) => item.name === 'Title');
+  if (!title) throw new Error('missing title');
+  return title;
+}
+
+describe('office theme packages', () => {
+  it('fills a layout placeholder and inherits its box', () => {
+    const bytes = presentationWithSlide('briefing', 'bullets', {
+      title: '季度回顾',
+      bodies: ['收入增长\n成本下降']
+    });
+    const title = titleBox(bytes);
+    expect(title.xEmu).toBe(540000);
+    expect(title.yEmu).toBe(280000);
+    expect(title.cxEmu).toBe(8000000);
+    expect(title.text).toBe('季度回顾');
+    expect(title.transformEditable).toBe(false);
+    const xml = new TextDecoder().decode(bytes);
+    expect(xml).toContain('PingFang SC');
+    expect(xml).toContain('script="Hans" typeface="Microsoft YaHei"');
+    expect(xml).toContain('+mj-ea');
+    expect(xml).not.toContain('微软雅黑');
+  });
+
+  it('paints the cover rail in the theme accent', () => {
+    const bytes = presentationWithSlide('briefing', 'cover', { title: '封面', bodies: ['一行'] });
+    const opened = openDocument(bytes, host);
+    const slide = opened.model.slides[0];
+    if (!slide) throw new Error('missing slide');
+    const svg = renderSvg(displayList(opened.model, slide.slideId, opened.parts));
+    expect(svg.toLowerCase()).toContain('#8c3a2f');
+  });
+
+  it('keeps a picture mask and crop behind the visible accent plate', () => {
+    const geoms = new Set<string>();
+    const crops = new Set<string>();
+    for (const id of OFFICE_THEME_IDS) {
+      const zip = parseZip(officeThemePackage(id));
+      const layout = (mark: string): string => {
+        const entry = zip.entries.find((item) => {
+          if (!/^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(item.name)) return false;
+          return new TextDecoder()
+            .decode(readPartBytes(item, host))
+            .includes(`<p:cSld name="${mark}"`);
+        });
+        if (!entry) throw new Error(`missing ${mark}`);
+        return new TextDecoder().decode(readPartBytes(entry, host));
+      };
+      const picture = layout('picture');
+      expect(picture).toContain('<p:ph type="pic" idx="2"/>');
+      expect(picture).toContain('name="Picture"');
+      expect(picture).toContain('<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>');
+      const slot = picture.slice(picture.indexOf('type="pic"'));
+      const geom = slot.match(/prst="([^"]+)"/)?.[1];
+      const crop = picture.match(/descr="srcRect:([^"]+)"/)?.[1];
+      if (!geom || !crop) throw new Error(`${id} picture layout has no mask`);
+      geoms.add(geom);
+      crops.add(crop);
+      const data = layout('data');
+      expect(data).toContain('<p:ph type="chart" idx="2"/>');
+      expect(data).toContain('<p:ph type="tbl" idx="3"/>');
+      expect(data).toContain('name="Chart"');
+      expect(data).toContain('name="Table Placeholder"');
+    }
+    expect(geoms.size).toBeGreaterThan(3);
+    expect(crops.size).toBe(OFFICE_THEME_IDS.length);
+  });
+
+  it('fills the picture and chart placeholders when geometry is omitted', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHost = createNodeHost({ approvedAssets: new Map([['pic', png]]) });
+    const picture = openDocument(
+      presentationWithSlide('briefing', 'picture', { title: '现场', bodies: ['说明'] }),
+      assetHost
+    );
+    const slideId = picture.model.slides[0]?.slideId;
+    if (!slideId) throw new Error('missing slide');
+    const filled = applyCommands(
+      picture,
+      [{ type: 'insertImage', slideId, clientRef: 'photo', assetId: 'pic' }],
+      assetHost
+    );
+    const xml = new TextDecoder().decode(filled.output);
+    expect(xml).toContain('prst="roundRect"');
+    expect(xml).toContain('<a:srcRect l="8000" t="6000" r="8000" b="6000"/>');
+    expect(xml).toContain('<p:ph type="pic" idx="2"/>');
+    expect(xml).toContain('x="4800000"');
+    const placed = applyCommands(
+      openDocument(filled.output, assetHost),
+      [
+        {
+          type: 'insertImage',
+          slideId,
+          clientRef: 'mark',
+          assetId: 'pic',
+          xEmu: 100000,
+          yEmu: 100000,
+          cxEmu: 200000,
+          cyEmu: 200000
+        }
+      ],
+      assetHost
+    );
+    expect(new TextDecoder().decode(placed.output)).toContain('x="100000"');
+    const data = openDocument(
+      presentationWithSlide('briefing', 'data', { title: '收入', bodies: ['一 | 二'] }),
+      assetHost
+    );
+    const dataId = data.model.slides[0]?.slideId;
+    if (!dataId) throw new Error('missing data slide');
+    const chart = applyCommands(
+      data,
+      [
+        {
+          type: 'insertChart',
+          slideId: dataId,
+          clientRef: 'bars',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }]
+        }
+      ],
+      assetHost
+    );
+    const chartXml = new TextDecoder().decode(chart.output);
+    expect(chartXml).toContain('<p:ph type="chart" idx="2"/>');
+    expect(chartXml).toContain('x="540000"');
+    expect(chartXml).toContain('cy="2800000"');
+    const cover = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), assetHost);
+    const coverId = cover.model.slides[0]?.slideId;
+    if (!coverId) throw new Error('missing cover');
+    expect(() =>
+      applyCommands(
+        cover,
+        [
+          {
+            type: 'insertChart',
+            slideId: coverId,
+            clientRef: 'bars',
+            chartType: 'column',
+            categories: ['一', '二'],
+            series: [{ name: '收入', values: [1, 2] }]
+          }
+        ],
+        assetHost
+      )
+    ).toThrow(/没有图表占位符/);
+    const table = applyCommands(
+      data,
+      [{ type: 'insertTable', slideId: dataId, clientRef: 'grid', rows: 2, columns: 2 }],
+      assetHost
+    );
+    const tableXml = new TextDecoder().decode(table.output);
+    expect(tableXml).toContain('<p:ph type="tbl" idx="3"/>');
+    expect(tableXml).toContain('x="540000"');
+    expect(tableXml).toContain('cy="2800000"');
+    expect(() =>
+      applyCommands(
+        cover,
+        [{ type: 'insertTable', slideId: coverId, clientRef: 'grid', rows: 2, columns: 2 }],
+        assetHost
+      )
+    ).toThrow(/没有表格占位符/);
+  });
+
+  it('moves filled picture, chart and table boxes onto the new theme', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHost = createNodeHost({ approvedAssets: new Map([['pic', png]]) });
+    const picture = openDocument(
+      presentationWithSlide('briefing', 'picture', { title: '现场', bodies: ['说明'] }),
+      assetHost
+    );
+    const pictureId = picture.model.slides[0]?.slideId;
+    if (!pictureId) throw new Error('missing picture slide');
+    const filled = applyCommands(
+      picture,
+      [{ type: 'insertImage', slideId: pictureId, clientRef: 'photo', assetId: 'pic' }],
+      assetHost
+    );
+    const moved = applyCommands(
+      openDocument(filled.output, assetHost),
+      [{ type: 'rearrangeTheme', theme: 'launch' }],
+      assetHost
+    );
+    const movedDoc = openDocument(moved.output, assetHost);
+    const slideXml = new TextDecoder().decode(
+      movedDoc.parts.get(movedDoc.model.slides[0]!.partName)!
+    );
+    expect(slideXml).toContain('现场');
+    expect(slideXml).toContain('x="420000"');
+    expect(slideXml).toContain('cy="3800000"');
+    expect(slideXml).not.toContain('x="4800000"');
+    expect(slideXml).toContain('prst="rect"');
+    expect(slideXml).toContain('<a:srcRect l="0" t="12000" r="0" b="0"/>');
+    expect(moved.allocatedIds['unmatched']).toBeUndefined();
+    const data = openDocument(
+      presentationWithSlide('briefing', 'data', { title: '收入', bodies: ['一 | 二'] }),
+      assetHost
+    );
+    const dataId = data.model.slides[0]?.slideId;
+    if (!dataId) throw new Error('missing data slide');
+    const withMedia = applyCommands(
+      data,
+      [
+        {
+          type: 'insertChart',
+          slideId: dataId,
+          clientRef: 'bars',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }]
+        },
+        { type: 'insertTable', slideId: dataId, clientRef: 'grid', rows: 2, columns: 2 }
+      ],
+      assetHost
+    );
+    const rearranged = applyCommands(
+      openDocument(withMedia.output, assetHost),
+      [{ type: 'rearrangeTheme', theme: 'launch' }],
+      assetHost
+    );
+    const dataDoc = openDocument(rearranged.output, assetHost);
+    const dataXml = new TextDecoder().decode(dataDoc.parts.get(dataDoc.model.slides[0]!.partName)!);
+    expect(dataXml).toContain('x="3600000"');
+    expect(dataXml).toContain('cy="4600000"');
+    expect(dataXml).not.toContain('cy="2800000"');
+    expect(rearranged.allocatedIds['unmatched']).toBeUndefined();
+    const chart = dataDoc.parts.get('ppt/charts/chart1.xml');
+    if (!chart) throw new Error('missing chart');
+    const chartXml = new TextDecoder().decode(chart);
+    expect(chartXml).toContain('<c:style val="34"/>');
+    expect(chartXml).not.toContain('<c:style val="10"/>');
+    expect(chartXml).toContain('收入');
+  });
+
+  it('moves one slide picture onto the chosen layout and names a picture that stays', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHost = createNodeHost({ approvedAssets: new Map([['pic', png]]) });
+    const picture = openDocument(
+      presentationWithSlide('briefing', 'picture', { title: '现场' }),
+      assetHost
+    );
+    const pictureId = picture.model.slides[0]?.slideId;
+    const partName = picture.model.slides[0]?.partName;
+    if (!pictureId || !partName) throw new Error('missing picture slide');
+    const filled = applyCommands(
+      picture,
+      [{ type: 'insertImage', slideId: pictureId, clientRef: 'photo', assetId: 'pic' }],
+      assetHost
+    );
+    const photoId = filled.allocatedIds['photo'];
+    if (!photoId) throw new Error('missing picture');
+    const shifted = applyCommands(
+      openDocument(filled.output, assetHost),
+      [
+        {
+          type: 'setTransform',
+          elementId: photoId,
+          xEmu: 100000,
+          yEmu: 400000,
+          cxEmu: 3900000,
+          cyEmu: 4400000
+        }
+      ],
+      assetHost
+    );
+    const parked = applyCommands(
+      openDocument(shifted.output, assetHost),
+      [{ type: 'setSlideLayout', slideId: pictureId, layout: 'section' }],
+      assetHost
+    );
+    expect(parked.allocatedIds['unmatched']).toContain('Picture');
+    const parkedDoc = openDocument(parked.output, assetHost);
+    const parkedXml = new TextDecoder().decode(parkedDoc.parts.get(partName)!);
+    expect(parkedXml).toContain('x="100000"');
+    expect(parkedXml).toContain('r:embed');
+    const restored = applyCommands(
+      parkedDoc,
+      [{ type: 'setSlideLayout', slideId: pictureId, layout: 'picture' }],
+      assetHost
+    );
+    const restoredXml = new TextDecoder().decode(
+      openDocument(restored.output, assetHost).parts.get(partName)!
+    );
+    expect(restoredXml).toContain('x="4800000"');
+    expect(restoredXml).not.toContain('x="100000"');
+    expect(restoredXml).toContain('prst="roundRect"');
+    expect(restoredXml).toContain('<a:srcRect l="8000" t="6000" r="8000" b="6000"/>');
+    expect(restored.allocatedIds['unmatched']).toBeUndefined();
+  });
+
+  it('moves one slide chart and table onto the chosen layout and names what stays', () => {
+    const opened = openDocument(presentationWithSlide('briefing', 'data', { title: '收入' }), host);
+    const slideId = opened.model.slides[0]?.slideId;
+    const partName = opened.model.slides[0]?.partName;
+    if (!slideId || !partName) throw new Error('missing data slide');
+    const filled = applyCommands(
+      opened,
+      [
+        {
+          type: 'insertChart',
+          slideId,
+          clientRef: 'bars',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }]
+        },
+        { type: 'insertTable', slideId, clientRef: 'grid', rows: 2, columns: 2 }
+      ],
+      host
+    );
+    const chartId = filled.allocatedIds['bars'];
+    const tableId = filled.allocatedIds['grid'];
+    if (!chartId || !tableId) throw new Error('missing chart or table');
+    const shifted = applyCommands(
+      openDocument(filled.output, host),
+      [
+        {
+          type: 'setTransform',
+          elementId: chartId,
+          xEmu: 100000,
+          yEmu: 200000,
+          cxEmu: 8000000,
+          cyEmu: 2800000
+        },
+        {
+          type: 'setTransform',
+          elementId: tableId,
+          xEmu: 200000,
+          yEmu: 300000,
+          cxEmu: 8000000,
+          cyEmu: 2800000
+        }
+      ],
+      host
+    );
+    const parked = applyCommands(
+      openDocument(shifted.output, host),
+      [{ type: 'setSlideLayout', slideId, layout: 'section' }],
+      host
+    );
+    expect(parked.allocatedIds['unmatched']).toContain('Chart');
+    expect(parked.allocatedIds['unmatched']).toContain('Table');
+    const parkedXml = new TextDecoder().decode(
+      openDocument(parked.output, host).parts.get(partName)!
+    );
+    expect(parkedXml).toContain('x="100000"');
+    expect(parkedXml).toContain('x="200000"');
+    const restored = applyCommands(
+      openDocument(parked.output, host),
+      [{ type: 'setSlideLayout', slideId, layout: 'data' }],
+      host
+    );
+    const restoredXml = new TextDecoder().decode(
+      openDocument(restored.output, host).parts.get(partName)!
+    );
+    expect(restoredXml).not.toContain('x="100000"');
+    expect(restoredXml).not.toContain('x="200000"');
+    expect(restoredXml).toContain('y="1000000"');
+    expect(restored.allocatedIds['unmatched']).toBeUndefined();
+  });
+
+  it('fills chart and table placeholders from a composed data page', () => {
+    const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+    const cover = opened.model.slides[0]?.slideId;
+    if (!cover) throw new Error('missing cover');
+    const commands = composeDeck(
+      {
+        title: '收入',
+        theme: 'briefing',
+        designMode: 'newTheme',
+        slides: [
+          {
+            title: '收入',
+            clientRef: 'data',
+            layout: 'data',
+            bullets: ['一 | 二'],
+            chart: {
+              chartType: 'column',
+              categories: ['一', '二'],
+              series: [{ name: '收入', values: [1, 2] }]
+            },
+            table: { rows: 2, columns: 2 }
+          }
+        ]
+      },
+      cover,
+      [cover]
+    );
+    const result = applyCommands(opened, commands, host);
+    const next = openDocument(result.output, host);
+    const xml = new TextDecoder().decode(next.parts.get(next.model.slides[1]!.partName)!);
+    expect(xml).toContain('收入');
+    expect(xml).toContain('<p:ph type="chart" idx="2"/>');
+    expect(xml).toContain('<p:ph type="tbl" idx="3"/>');
+    expect(xml).toContain('x="540000"');
+    expect(xml).toContain('cy="2800000"');
+  });
+
+  it('fills the picture placeholder from a composed picture page', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHost = createNodeHost({ approvedAssets: new Map([['pic', png]]) });
+    const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), assetHost);
+    const cover = opened.model.slides[0]?.slideId;
+    if (!cover) throw new Error('missing cover');
+    const plan = {
+      title: '现场',
+      theme: 'briefing' as const,
+      designMode: 'newTheme' as const,
+      slides: [
+        {
+          title: '现场',
+          clientRef: 'shot',
+          layout: 'picture' as const,
+          image: { assetId: 'pic' }
+        }
+      ]
+    };
+    const filled = applyCommands(opened, composeDeck(plan, cover, [cover]), assetHost);
+    const next = openDocument(filled.output, assetHost);
+    const xml = new TextDecoder().decode(next.parts.get(next.model.slides[1]!.partName)!);
+    expect(xml).toContain('现场');
+    expect(xml).toContain('<p:ph type="pic" idx="2"/>');
+    expect(xml).toContain('prst="roundRect"');
+    expect(xml).toContain('<a:srcRect l="8000" t="6000" r="8000" b="6000"/>');
+    expect(xml).toContain('x="4800000"');
+    expect(() =>
+      applyCommands(
+        opened,
+        composeDeck(
+          {
+            ...plan,
+            slides: [{ ...plan.slides[0]!, clientRef: 'cover-shot', layout: 'cover' }]
+          },
+          cover,
+          [cover]
+        ),
+        assetHost
+      )
+    ).toThrow(/没有图片占位符/);
+  });
+
+  it('marks overflowing text and slides that have neither title nor body', () => {
+    const crowded = inspectDocument(
+      openDocument(
+        presentationWithSlide(
+          'briefing',
+          'quote',
+          { title: '一句' },
+          { name: 'Note', text: '经营情况'.repeat(40) }
+        ),
+        host
+      )
+    );
+    expect(crowded.slides[0]?.elements.find((item) => item.name === 'Note')?.overflow).toBe(true);
+    expect(crowded.slides[0]?.empty).toBe(false);
+    const blank = inspectDocument(
+      openDocument(presentationWithSlide('briefing', 'end', { title: '' }), host)
+    );
+    expect(blank.slides[0]?.empty).toBe(true);
+    expect(blank.slides[0]?.elements.find((item) => item.name === 'Title')?.overflow).toBe(false);
+  });
+
+  it('turns a text page into a chart on the data layout', () => {
+    const opened = openDocument(
+      presentationWithSlide('briefing', 'bullets', { title: '收入', bodies: ['一 | 二'] }),
+      host
+    );
+    const slideId = opened.model.slides[0]?.slideId;
+    if (!slideId) throw new Error('missing slide');
+    const result = applyCommands(
+      opened,
+      [
+        { type: 'setSlideLayout', slideId, layout: 'data' },
+        {
+          type: 'insertChart',
+          slideId,
+          clientRef: 'chart',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }]
+        }
+      ],
+      host
+    );
+    const next = openDocument(result.output, host);
+    const xml = new TextDecoder().decode(next.parts.get(next.model.slides[0]!.partName)!);
+    expect(xml).toContain('收入');
+    expect(xml).toContain('<p:ph type="chart" idx="2"/>');
+    expect(xml).toContain('x="540000"');
+    expect(xml).toContain('cy="2800000"');
+  });
+
+  it('uses the theme table style for new tables and the built-in style otherwise', () => {
+    const packaged = new TextDecoder().decode(officeThemePackage('briefing'));
+    expect(packaged).toContain('styleName="ThemeTable"');
+    expect(packaged).toContain(OFFICE_THEME_TABLE_STYLE);
+    expect(packaged).toContain('<a:schemeClr val="accent1"/>');
+    const opened = openDocument(
+      presentationWithSlide('briefing', 'bullets', { title: '季度回顾', bodies: ['一行'] }),
+      host
+    );
+    const slideId = opened.model.slides[0]?.slideId;
+    if (!slideId) throw new Error('missing slide');
+    const themed = applyCommands(
+      opened,
+      [
+        {
+          type: 'insertTable',
+          slideId,
+          clientRef: 't1',
+          rows: 2,
+          columns: 2,
+          xEmu: 600000,
+          yEmu: 1500000,
+          cxEmu: 6000000,
+          cyEmu: 2000000
+        },
+        {
+          type: 'insertChart',
+          slideId,
+          clientRef: 'c1',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }],
+          xEmu: 600000,
+          yEmu: 1500000,
+          cxEmu: 6000000,
+          cyEmu: 2000000
+        }
+      ],
+      host
+    );
+    const themedXml = new TextDecoder().decode(themed.output);
+    expect(themedXml).toContain(OFFICE_THEME_TABLE_STYLE);
+    expect(themedXml).toContain('<c:style val="10"/>');
+    const launch = openDocument(presentationWithSlide('launch', 'data', { title: '收入' }), host);
+    const launchId = launch.model.slides[0]?.slideId;
+    if (!launchId) throw new Error('missing launch slide');
+    const launchChart = applyCommands(
+      launch,
+      [
+        {
+          type: 'insertChart',
+          slideId: launchId,
+          clientRef: 'bars',
+          chartType: 'column',
+          categories: ['一', '二'],
+          series: [{ name: '收入', values: [1, 2] }]
+        }
+      ],
+      host
+    );
+    expect(new TextDecoder().decode(launchChart.output)).toContain('<c:style val="34"/>');
+    const launchSheet = xlsxEngine.apply(xlsxEngine.create('汇总', 'launch').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]);
+    const launchWorkbook = xlsxEngine.apply(launchSheet.document, [
+      { type: 'insertChart', sheetId: 's1', range: 'A1:B3', title: '收支' }
+    ]);
+    expect(new TextDecoder().decode(launchWorkbook.document)).toContain('<c:style val="34"/>');
+    const plain = openDocument(createPresentation('验收'), host);
+    const plainId = plain.model.slides[0]?.slideId;
+    if (!plainId) throw new Error('missing slide');
+    const builtin = applyCommands(
+      plain,
+      [
+        {
+          type: 'insertTable',
+          slideId: plainId,
+          clientRef: 't1',
+          rows: 2,
+          columns: 2,
+          xEmu: 600000,
+          yEmu: 1500000,
+          cxEmu: 6000000,
+          cyEmu: 2000000
+        }
+      ],
+      host
+    );
+    expect(new TextDecoder().decode(builtin.output)).toContain(
+      '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}'
+    );
+  });
+
+  it('reports the layouts stored in a shipped presentation', () => {
+    const view = inspectDocument(
+      openDocument(presentationWithSlide('briefing', 'cover', { title: '封面' }), host)
+    );
+    expect(view.layouts).toEqual([
+      'cover',
+      'agenda',
+      'section',
+      'bullets',
+      'columns',
+      'comparison',
+      'picture',
+      'data',
+      'quote',
+      'end'
+    ]);
+  });
+
+  it('gives each theme a different title box', () => {
+    const boxes = OFFICE_THEME_IDS.map(
+      (id) => titleBox(presentationWithSlide(id, 'cover', { title: '封面' })).yEmu
+    );
+    expect(new Set(boxes).size).toBeGreaterThan(1);
+  });
+
+  it('refuses content that does not fit the placeholder', () => {
+    expect(() =>
+      presentationWithSlide('plain', 'section', {
+        title: '这是一段明显超过版心的超长标题'.repeat(40)
+      })
+    ).toThrow(OfficeError);
+  });
+
+  it('rearranges onto another theme and lists a free shape', () => {
+    const source = presentationWithSlide(
+      'briefing',
+      'bullets',
+      { title: '保留', bodies: ['第一条'] },
+      { name: '备注框', text: '自由形状' }
+    );
+    expect(() =>
+      rearrangeTheme(source, 'launch', { sha256: host.sha256, inflate: host.inflate })
+    ).toThrow('主题文件不在当前宿主里。');
+    const moved = rearrangeTheme(source, 'launch', host);
+    expect(moved.unmatched).toEqual(['备注框']);
+    const title = titleBox(moved.bytes);
+    expect(title.text).toBe('保留');
+    expect(title.yEmu).not.toBe(280000);
+    const decoded = new TextDecoder().decode(moved.bytes);
+    expect(decoded).toContain('科技发布');
+  });
+
+  it('rearranges through the document command and lists the free shape', () => {
+    const opened = openDocument(
+      presentationWithSlide(
+        'briefing',
+        'bullets',
+        { title: '保留', bodies: ['第一条'] },
+        { name: '备注框', text: '自由形状' }
+      ),
+      host
+    );
+    const result = applyCommands(opened, [{ type: 'rearrangeTheme', theme: 'launch' }], host);
+    expect(result.allocatedIds['unmatched']).toBe('备注框');
+    const title = titleBox(result.output);
+    expect(title.text).toBe('保留');
+    expect(title.yEmu).not.toBe(280000);
+    expect(new TextDecoder().decode(result.output)).toContain('科技发布');
+  });
+
+  it('rearranges from the theme file supplied by the host', () => {
+    const marked = recolorStoredPart(
+      readFileSync(
+        new URL(
+          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          import.meta.url
+        )
+      ),
+      'ppt/theme/theme1.xml',
+      (xml) => xml.replaceAll('商务汇报', '文件主题')
+    );
+    const source = presentationWithSlide('launch', 'bullets', {
+      title: '保留',
+      bodies: ['第一条']
+    });
+    const moved = rearrangeTheme(source, 'briefing', { ...host, themePackage: () => marked });
+    const xml = new TextDecoder().decode(moved.bytes);
+    expect(xml).toContain('文件主题');
+    expect(xml).not.toContain('科技发布');
+    expect(titleBox(moved.bytes).text).toBe('保留');
+  });
+
+  it('reports a placeholder the new layout cannot host', () => {
+    const bytes = presentationWithSlide('briefing', 'cover', {
+      title: '季度回顾',
+      bodies: ['副题']
+    });
+    const opened = openDocument(bytes, host);
+    const slideId = opened.model.slides[0]?.slideId;
+    if (!slideId) throw new Error('missing slide');
+    const applied = pptxEngine.apply(
+      bytes,
+      [{ type: 'setSlideLayout', slideId, layout: 'section' }],
+      host,
+      new Map()
+    );
+    const metadata = applied.metadata as { allocatedIds?: { unmatched?: string } };
+    expect(metadata.allocatedIds?.unmatched).toBe('Body 1');
+    expect(titleBox(applied.document).text).toBe('季度回顾');
+  });
+
+  it('moves one slide onto another layout and keeps its text', () => {
+    const opened = openDocument(
+      presentationWithSlide('briefing', 'cover', { title: '季度回顾' }),
+      host
+    );
+    const slideId = opened.model.slides[0]?.slideId;
+    if (!slideId) throw new Error('missing slide');
+    const result = applyCommands(
+      opened,
+      [{ type: 'setSlideLayout', slideId, layout: 'bullets' }],
+      host
+    );
+    const title = titleBox(result.output);
+    expect(title.text).toBe('季度回顾');
+    expect(title.yEmu).toBe(280000);
+    expect(title.transformEditable).toBe(false);
+  });
+
+  it('inserts a picture page into the named layout', () => {
+    const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+    const result = applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          clientRef: 'picture',
+          title: '季度回顾',
+          layout: 'picture',
+          theme: 'briefing',
+          bullets: ['经营情况']
+        }
+      ],
+      host,
+      { singleSlide: true }
+    );
+    const next = openDocument(result.output, host);
+    const title = next.model.slides[1]?.elements.find((item) => item.name === 'Title');
+    expect(title?.text).toBe('季度回顾');
+    expect(title?.yEmu).toBe(240000);
+  });
+
+  it('inserts the next page into the named layout', () => {
+    const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+    const result = applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          clientRef: 'page',
+          title: '要点',
+          layout: 'bullets',
+          theme: 'briefing',
+          bullets: ['收入增长']
+        }
+      ],
+      host,
+      { singleSlide: true }
+    );
+    const next = openDocument(result.output, host);
+    const title = next.model.slides[1]?.elements.find((item) => item.name === 'Title');
+    expect(title?.yEmu).toBe(280000);
+    expect(title?.text).toBe('要点');
+    expect(title?.transformEditable).toBe(false);
+  });
+
+  it('reads the shipped briefing file', () => {
+    const shipped = new Uint8Array(
+      readFileSync(
+        new URL(
+          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          import.meta.url
+        )
+      )
+    );
+    expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(2800000);
+    const word = new TextDecoder().decode(
+      readFileSync(
+        new URL(
+          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+          import.meta.url
+        )
+      )
+    );
+    expect(word).toContain('Heading1');
+    expect(word).toContain('Heading3');
+    expect(word).toContain('ListNumber');
+    expect(word).toContain('numbering.xml');
+    expect(word).toContain('w:numFmt w:val="decimal"');
+    expect(word).toContain('ThemeTable');
+    expect(word).toContain('header1.xml');
+    expect(word).toContain('header3.xml');
+    expect(word).toContain('w:evenAndOddHeaders');
+    expect(word).toContain('w:type="even"');
+    expect(word).toContain('footer3.xml');
+    expect(word).toContain('w:footerReference w:type="even"');
+    expect(word).toContain('w:styleId="Subtitle"');
+    expect(word).toContain('w:titlePg');
+    expect(word).toContain('w:top="3600"');
+    expect(word).toContain('w:top="1440"');
+  });
+
+  it('gives each shipped Word theme its own list and the studio body two columns', () => {
+    const text = (id: string, part: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === part);
+      if (!entry) throw new Error(`missing ${part}`);
+      return new TextDecoder().decode(readPartBytes(entry, host));
+    };
+    expect(text('briefing', 'word/numbering.xml')).toContain('w:val="decimal"');
+    expect(text('briefing', 'word/numbering.xml')).toContain('w:val="%1."');
+    expect(text('launch', 'word/numbering.xml')).toContain('w:val="decimalZero"');
+    expect(text('defense', 'word/numbering.xml')).toContain('w:val="upperRoman"');
+    expect(text('civic', 'word/numbering.xml')).toContain('w:val="chineseCounting"');
+    expect(text('civic', 'word/numbering.xml')).toContain('w:val="%1、"');
+    expect(text('studio', 'word/numbering.xml')).toContain('w:val="lowerLetter"');
+    expect(text('plain', 'word/numbering.xml')).toContain('w:val="（%1）"');
+    const studio = text('studio', 'word/document.xml');
+    expect(studio).toContain('w:num="2"');
+    expect(studio).toContain('w:num="1"');
+    expect(text('briefing', 'word/document.xml')).not.toContain('w:num="2"');
+  });
+
+  it('gives each shipped theme its own table borders', () => {
+    const part = (id: string, extension: string, name: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.${extension}`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === name);
+      if (!entry) throw new Error(`missing ${name}`);
+      return new TextDecoder().decode(readPartBytes(entry, host));
+    };
+    const briefing = part('briefing', 'docx', 'word/styles.xml');
+    expect(briefing).toContain('w:insideH w:val="single"');
+    expect(briefing).toContain('w:fill="8C3A2F"');
+    const launch = part('launch', 'docx', 'word/styles.xml');
+    expect(launch).toContain('w:insideH w:val="nil"');
+    expect(launch).toContain('w:bottom w:val="single" w:sz="12" w:space="0" w:color="3DDCFF"');
+    expect(launch).not.toContain('w:fill="3DDCFF"');
+    expect(part('defense', 'docx', 'word/styles.xml')).toContain('w:insideV w:val="nil"');
+    expect(part('civic', 'docx', 'word/styles.xml')).toContain('w:type="band1Horz"');
+    expect(part('studio', 'docx', 'word/styles.xml')).toContain('w:insideH w:val="nil"');
+    expect(part('plain', 'docx', 'word/styles.xml')).toContain('w:top w:val="nil"');
+    expect(part('briefing', 'pptx', 'ppt/tableStyles.xml')).toContain('<a:band1H>');
+    expect(part('launch', 'pptx', 'ppt/tableStyles.xml')).not.toContain('<a:band1H>');
+    expect(part('defense', 'pptx', 'ppt/tableStyles.xml')).not.toContain('<a:band1H>');
+    expect(part('civic', 'pptx', 'ppt/tableStyles.xml')).toContain('<a:lastRow>');
+    expect(part('studio', 'pptx', 'ppt/tableStyles.xml')).toContain('<a:noFill/>');
+    expect(part('plain', 'pptx', 'ppt/tableStyles.xml')).not.toContain('<a:band1H>');
+  });
+
+  it('records each presentation table border and chart style in the manifest', () => {
+    const expected: Record<string, { note: string; chart: number }> = {
+      briefing: { note: '全框线 表头填充 隔行填色', chart: 10 },
+      launch: { note: '上下边线 表头下边线', chart: 34 },
+      defense: { note: '上下边线 表头填充', chart: 18 },
+      civic: { note: '全框线 表头填充 隔行填色 末行上边线', chart: 2 },
+      studio: { note: '外框 表头填充', chart: 42 },
+      plain: { note: '下边线 表头加粗', chart: 5 }
+    };
+    for (const [id, want] of Object.entries(expected)) {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          import.meta.url
+        )
+      );
+      const manifest = JSON.parse(
+        draftTemplateManifest('pptx', inspectDocument(openDocument(bytes, host)))
+      ) as {
+        tableStyles?: Array<{ name?: string; note?: string }>;
+        styles?: Array<{ name?: string; note?: string }>;
+      };
+      expect(manifest.tableStyles?.find((item) => item.name === 'ThemeTable')?.note).toBe(
+        want.note
+      );
+      expect(manifest.styles?.find((item) => item.name === '图表')?.note).toBe(
+        `样式 ${want.chart}`
+      );
+    }
+  });
+
+  it('records each picture mask and crop on the theme layout', () => {
+    const note = (id: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          import.meta.url
+        )
+      );
+      return listThemeLayouts(bytes, host).find((item) => item.name === 'picture')?.note;
+    };
+    expect(note('briefing')).toBe('圆角 裁切 左 8% 上 6% 右 8% 下 6%');
+    expect(note('launch')).toBe('直角 裁切 上 12%');
+    expect(note('defense')).toBe('椭圆 裁切 左 10% 上 10% 右 10% 下 10%');
+    expect(note('civic')).toBe('同侧圆角 裁切 左 4% 上 4% 右 4% 下 4%');
+    expect(note('studio')).toBe('切角 裁切 左 15% 下 8%');
+    expect(note('plain')).toBe('直角 裁切 左 2% 上 2% 右 2% 下 2%');
+  });
+
+  it('gives each shipped Word theme its own quote style', () => {
+    const quote = (id: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === 'word/styles.xml');
+      if (!entry) throw new Error('missing styles');
+      const xml = new TextDecoder().decode(readPartBytes(entry, host));
+      const start = xml.indexOf('w:styleId="Quote"');
+      const end = xml.indexOf('w:styleId="Caption"');
+      if (start < 0 || end < start) throw new Error('missing quote style');
+      return xml.slice(start, end);
+    };
+    expect(quote('briefing')).toContain('<w:i/>');
+    expect(quote('briefing')).toContain('w:left w:val="single"');
+    expect(quote('launch')).not.toContain('<w:i/>');
+    expect(quote('launch')).toContain('w:val="3DDCFF"');
+    expect(quote('launch')).not.toContain('w:pBdr');
+    expect(quote('defense')).toContain('w:left="720"');
+    expect(quote('defense')).not.toContain('w:pBdr');
+    expect(quote('civic')).not.toContain('<w:i/>');
+    expect(quote('civic')).toContain('w:left w:val="single"');
+    expect(quote('studio')).toContain('<w:i/>');
+    expect(quote('studio')).toContain('w:left="200"');
+    expect(quote('plain')).not.toContain('<w:i/>');
+    expect(quote('plain')).toContain('w:left="420"');
+    expect(quote('plain')).not.toContain('w:color');
+    const note = (theme: string) => {
+      const inspected = docxEngine.inspect(docxEngine.create('周报', theme).document);
+      const styles = inspected.metadata['styles'];
+      if (!Array.isArray(styles)) throw new Error('missing styles');
+      const found = styles.find(
+        (item) => item && typeof item === 'object' && (item as { id?: unknown }).id === 'Quote'
+      ) as { note?: unknown } | undefined;
+      return typeof found?.note === 'string' ? found.note : '';
+    };
+    expect(note('briefing')).toContain('斜体');
+    expect(note('briefing')).toContain('左边线');
+    expect(note('launch')).not.toContain('斜体');
+    expect(note('launch')).toContain('#3DDCFF');
+    expect(note('plain')).toBe('缩进 420');
+  });
+
+  it('gives each shipped Word theme its own type scale', () => {
+    const size = (id: string, styleId: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === 'word/styles.xml');
+      if (!entry) throw new Error('missing styles');
+      const xml = new TextDecoder().decode(readPartBytes(entry, host));
+      const start = xml.indexOf(`w:styleId="${styleId}"`);
+      const found = xml.slice(start, start + 280).match(/w:sz w:val="(\d+)"/);
+      if (start < 0 || !found) throw new Error(`missing ${styleId}`);
+      return found[1];
+    };
+    const point = (theme: string, styleId: string) => {
+      const inspected = docxEngine.inspect(docxEngine.create('周报', theme).document);
+      const styles = inspected.metadata['styles'];
+      if (!Array.isArray(styles)) throw new Error('missing styles');
+      const found = styles.find(
+        (item) => item && typeof item === 'object' && (item as { id?: unknown }).id === styleId
+      ) as { note?: unknown } | undefined;
+      return typeof found?.note === 'string' ? found.note : '';
+    };
+    expect(size('briefing', 'Title')).toBe('56');
+    expect(size('launch', 'Title')).toBe('64');
+    expect(size('defense', 'Title')).toBe('52');
+    expect(size('civic', 'Title')).toBe('44');
+    expect(size('studio', 'Title')).toBe('72');
+    expect(size('plain', 'Title')).toBe('40');
+    expect(size('launch', 'Normal')).toBe('18');
+    expect(size('defense', 'Normal')).toBe('24');
+    expect(size('plain', 'Caption')).toBe('18');
+    expect(size('studio', 'Caption')).toBe('18');
+    expect(point('briefing', 'Title')).toContain('28 磅');
+    expect(point('launch', 'Title')).toContain('32 磅');
+    expect(point('studio', 'Title')).toContain('36 磅');
+    expect(point('plain', 'Normal')).toBe('10 磅');
+    expect(point('launch', 'Normal')).toBe('9 磅');
+    expect(point('defense', 'Normal')).toBe('12 磅');
+  });
+
+  it('records each Word table style border in the manifest', () => {
+    const note = (theme: string) => {
+      const inspected = docxEngine.inspect(docxEngine.create('周报', theme).document);
+      const profile = inspected.metadata['templateProfile'] as
+        { tableStyles?: unknown } | undefined;
+      const rows = profile?.tableStyles;
+      if (!Array.isArray(rows)) throw new Error('missing table styles');
+      const found = rows.find(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          (item as { styleId?: unknown }).styleId === 'ThemeTable'
+      ) as { note?: unknown } | undefined;
+      return typeof found?.note === 'string' ? found.note : '';
+    };
+    expect(note('briefing')).toBe('全框线 表头填充');
+    expect(note('launch')).toBe('上下边线 表头下边线');
+    expect(note('defense')).toBe('上下边线 表头填充');
+    expect(note('civic')).toBe('全框线 表头填充 隔行填色');
+    expect(note('studio')).toBe('外框 表头填充');
+    expect(note('plain')).toBe('下边线 表头加粗');
+    const manifest = JSON.parse(
+      draftTemplateManifest(
+        'docx',
+        docxEngine.inspect(docxEngine.create('周报', 'launch').document).metadata
+      )
+    ) as { tableStyles: Array<{ styleId?: string; note?: string }> };
+    expect(manifest.tableStyles.find((item) => item.styleId === 'ThemeTable')?.note).toBe(
+      '上下边线 表头下边线'
+    );
+  });
+
+  it('gives each shipped Word theme its own header and footer alignment', () => {
+    const part = (id: string, name: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === name);
+      if (!entry) throw new Error(`missing ${name}`);
+      return new TextDecoder().decode(readPartBytes(entry, host));
+    };
+    expect(part('briefing', 'word/header1.xml')).toContain('w:jc w:val="right"');
+    expect(part('briefing', 'word/header1.xml')).not.toContain('w:pBdr');
+    expect(part('briefing', 'word/footer1.xml')).toContain('w:jc w:val="center"');
+    expect(part('launch', 'word/header1.xml')).toContain('w:jc w:val="left"');
+    expect(part('launch', 'word/header1.xml')).toContain('w:pBdr');
+    expect(part('launch', 'word/footer1.xml')).toContain('w:jc w:val="right"');
+    expect(part('defense', 'word/header1.xml')).toContain('w:jc w:val="center"');
+    expect(part('defense', 'word/header3.xml')).toContain('w:jc w:val="center"');
+    expect(part('civic', 'word/header1.xml')).toContain('w:pBdr');
+    expect(part('civic', 'word/footer1.xml')).toContain('w:jc w:val="right"');
+    expect(part('studio', 'word/footer1.xml')).toContain('w:jc w:val="left"');
+    expect(part('plain', 'word/header1.xml')).toContain('w:jc w:val="center"');
+    expect(part('plain', 'word/header1.xml')).not.toContain('w:pBdr');
+    expect(part('plain', 'word/header2.xml')).not.toContain('w:t');
+  });
+
+  it('records header alignment and the header rule in the Word manifest', () => {
+    const headers = (theme: string) => {
+      const inspected = docxEngine.inspect(docxEngine.create('周报', theme).document);
+      const profile = inspected.metadata['templateProfile'];
+      if (!profile || typeof profile !== 'object') throw new Error('missing profile');
+      const rows = (profile as { headers?: unknown }).headers;
+      if (!Array.isArray(rows)) throw new Error('missing headers');
+      return rows as Array<{
+        kind?: string;
+        type?: string;
+        align?: string;
+        rule?: boolean;
+        text?: string;
+      }>;
+    };
+    const briefing = headers('briefing');
+    const odd = briefing.find((item) => item.kind === 'header' && item.type === 'default');
+    const even = briefing.find((item) => item.kind === 'header' && item.type === 'even');
+    const first = briefing.find((item) => item.kind === 'header' && item.type === 'first');
+    const footer = briefing.find((item) => item.kind === 'footer' && item.type === 'default');
+    expect(odd).toMatchObject({ align: 'right', text: '商务汇报' });
+    expect(odd?.rule).toBeUndefined();
+    expect(even).toMatchObject({ align: 'left' });
+    expect(first?.align).toBeUndefined();
+    expect(footer).toMatchObject({ align: 'center' });
+    const launch = headers('launch');
+    expect(launch.find((item) => item.kind === 'header' && item.type === 'default')).toMatchObject({
+      align: 'left',
+      rule: true,
+      text: '科技发布'
+    });
+    const manifest = JSON.parse(
+      draftTemplateManifest(
+        'docx',
+        docxEngine.inspect(docxEngine.create('周报', 'launch').document).metadata
+      )
+    ) as { headers: Array<{ align?: string; rule?: boolean }> };
+    expect(
+      manifest.headers.find((item) => item.align === 'left' && item.rule === true)
+    ).toBeTruthy();
+  });
+
+  it('records each Word theme page margin and column count', () => {
+    const notes = (theme: string) => {
+      const manifest = JSON.parse(
+        draftTemplateManifest(
+          'docx',
+          docxEngine.inspect(docxEngine.create('周报', theme).document).metadata
+        )
+      ) as { sections?: Array<{ note?: string }> };
+      return (manifest.sections ?? []).map((item) => item.note);
+    };
+    expect(notes('briefing')).toEqual([
+      '封面 上 63.5 毫米 右 31.8 毫米 下 25.4 毫米 左 31.8 毫米 1 栏',
+      '正文 上 25.4 毫米 右 31.8 毫米 下 25.4 毫米 左 31.8 毫米 1 栏'
+    ]);
+    expect(notes('launch')[1]).toBe('正文 上 20 毫米 右 25.4 毫米 下 20 毫米 左 25.4 毫米 1 栏');
+    expect(notes('defense')[1]).toBe('正文 上 30 毫米 右 35 毫米 下 30 毫米 左 35 毫米 1 栏');
+    expect(notes('civic')[1]).toBe('正文 上 25 毫米 右 30 毫米 下 25 毫米 左 30 毫米 1 栏');
+    expect(notes('studio')[0]).toContain('1 栏');
+    expect(notes('studio')[1]).toBe('正文 上 20 毫米 右 20 毫米 下 20 毫米 左 30 毫米 2 栏');
+    expect(notes('plain')[1]).toBe('正文 上 25.4 毫米 右 25.4 毫米 下 25.4 毫米 左 25.4 毫米 1 栏');
+  });
+
+  it('does not call the unused body of a new Word theme an empty section', () => {
+    for (const theme of ['briefing', 'launch', 'defense', 'civic', 'studio', 'plain']) {
+      const issues = docxEngine.create('季度回顾', theme).metadata['issues'];
+      expect(issues).toEqual([]);
+    }
+  });
+
+  it('records each workbook style format and header rule', () => {
+    const note = (theme: string, name: string) => {
+      const inspected = xlsxEngine.inspect(xlsxEngine.create('汇总', theme).document);
+      const rows = inspected.metadata['cellStyles'];
+      if (!Array.isArray(rows)) throw new Error('missing cell styles');
+      const found = rows.find(
+        (item) => item && typeof item === 'object' && (item as { name?: unknown }).name === name
+      ) as { note?: unknown } | undefined;
+      return typeof found?.note === 'string' ? found.note : '';
+    };
+    expect(note('briefing', '数字')).toBe('#,##0.00');
+    expect(note('briefing', '百分比')).toBe('0.00%');
+    expect(note('briefing', '日期')).toBe('yyyy-mm-dd');
+    expect(note('briefing', 'Header')).toBe('填充');
+    expect(note('briefing', 'Total')).toBe('上边线');
+    expect(note('launch', '数字')).toBe('#,##0');
+    expect(note('launch', '百分比')).toBe('0%');
+    expect(note('launch', '日期')).toBe('yyyy/mm/dd');
+    expect(note('launch', 'Header')).toBe('上边线');
+    expect(note('launch', 'Total')).toBe('填充');
+    expect(note('defense', '数字')).toBe('0.00');
+    expect(note('defense', '日期')).toBe('dd-mmm-yyyy');
+    expect(note('defense', 'Header')).toBe('填充');
+    expect(note('defense', 'Total')).toBe('上边线');
+    expect(note('civic', '百分比')).toBe('0%');
+    expect(note('civic', 'Header')).toBe('填充');
+    expect(note('civic', 'Total')).toBe('填充');
+    expect(note('studio', '日期')).toBe('m/d');
+    expect(note('studio', 'Header')).toBe('上边线');
+    expect(note('studio', 'Total')).toBe('上边线');
+    expect(note('plain', '数字')).toBe('0');
+    expect(note('plain', 'Header')).toBe('上边线');
+    expect(note('plain', 'Total')).toBe('填充');
+    const manifest = JSON.parse(
+      draftTemplateManifest(
+        'xlsx',
+        xlsxEngine.inspect(xlsxEngine.create('汇总', 'launch').document).metadata
+      )
+    ) as { styles: Array<{ name?: string; note?: string }> };
+    expect(manifest.styles.find((item) => item.name === '数字')?.note).toBe('#,##0');
+    expect(manifest.styles.find((item) => item.name === 'Header')?.note).toBe('上边线');
+    expect(manifest.styles.find((item) => item.name === '图表')?.note).toBe('样式 34');
+    const briefing = JSON.parse(
+      draftTemplateManifest(
+        'xlsx',
+        xlsxEngine.inspect(xlsxEngine.create('汇总', 'briefing').document).metadata
+      )
+    ) as { styles: Array<{ name?: string; note?: string }> };
+    expect(briefing.styles.find((item) => item.name === '图表')?.note).toBe('样式 10');
+  });
+
+  it('gives each shipped workbook its own number formats and header rule', () => {
+    const styles = (id: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.xlsx`,
+          import.meta.url
+        )
+      );
+      const entry = parseZip(bytes).entries.find((item) => item.name === 'xl/styles.xml');
+      if (!entry) throw new Error('missing styles');
+      return new TextDecoder().decode(readPartBytes(entry, host));
+    };
+    const briefing = styles('briefing');
+    expect(briefing).toContain('formatCode="yyyy-mm-dd"');
+    expect(briefing).toContain('numFmtId="4"');
+    expect(briefing).toContain('fillId="2" borderId="0" applyFont="1" applyFill="1" xfId="1"');
+    expect(styles('launch')).toContain('formatCode="yyyy/mm/dd"');
+    expect(styles('launch')).toContain('numFmtId="3"');
+    expect(styles('launch')).not.toContain('applyFill="1" xfId="1"');
+    expect(styles('defense')).toContain('formatCode="dd-mmm-yyyy"');
+    expect(styles('defense')).toContain('numFmtId="2"');
+    expect(styles('civic')).toContain('numFmtId="3"');
+    expect(styles('civic')).toContain('applyFill="1" xfId="2"');
+    expect(styles('studio')).toContain('formatCode="m/d"');
+    expect(styles('plain')).toContain('numFmtId="1"');
+    for (const id of ['briefing', 'launch', 'defense', 'civic', 'studio', 'plain']) {
+      const xml = styles(id);
+      expect(xml).toContain('cellStyle name="Header"');
+      expect(xml).toContain('cellStyle name="Total"');
+      expect(xml).toContain('cellStyle name="数字"');
+      expect(xml).toContain('tableStyle name="ThemeTable"');
+    }
+  });
+
+  it('fills ten slides from the shipped briefing file', () => {
+    const shipped = new Uint8Array(
+      readFileSync(
+        new URL(
+          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          import.meta.url
+        )
+      )
+    );
+    const bytes = themeOverviewDeck(
+      shipped,
+      THEME_LAYOUTS.map((layout) => ({
+        layout,
+        title: layout === 'end' ? '谢谢' : '季度回顾',
+        bodies: layout === 'cover' || layout === 'end' || layout === 'section' ? [] : ['经营情况']
+      }))
+    );
+    const opened = openDocument(bytes, host);
+    expect(opened.model.slides).toHaveLength(THEME_LAYOUTS.length);
+    expect(opened.model.slides[0]?.elements.find((item) => item.name === 'Title')?.text).toBe(
+      '季度回顾'
+    );
+    expect(new TextDecoder().decode(bytes)).toContain('PingFang SC');
+  });
+
+  it('converts an absolute title into a placeholder and keeps decorations', () => {
+    const legacy = new TextEncoder().encode(
+      `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree>` +
+        `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>季度回顾</a:t></a:r></a:p></p:txBody></p:sp>` +
+        `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr></p:sp>` +
+        `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Accent"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="9" y="9"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr></p:sp>` +
+        `</p:spTree></p:cSld></p:sld>`
+    );
+    const converted = convertLegacySlide(legacy);
+    expect(converted.mapped).toEqual(['Title 1', 'Body 1']);
+    expect(converted.kept).toEqual(['Accent']);
+    const text = new TextDecoder().decode(converted.bytes);
+    const title = text.match(/name="Title 1"[\s\S]*?<\/p:sp>/)?.[0] ?? '';
+    expect(title).toContain('<p:ph type="title"/>');
+    expect(title).not.toContain('<a:off');
+    expect(text).toContain('季度回顾');
+  });
+
+  it('converts an absolute slide through the document command', () => {
+    const opened = openDocument(createPresentation('旧稿'), host);
+    const first = opened.model.slides[0]?.slideId;
+    if (!first) throw new Error('missing slide');
+    const added = applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          afterSlideId: first,
+          clientRef: 'page',
+          title: '季度回顾',
+          theme: 'business',
+          layout: 'bullets',
+          bullets: ['经营情况']
+        }
+      ],
+      host
+    );
+    const legacy = openDocument(added.output, host);
+    const converted = applyCommands(legacy, [{ type: 'convertLegacy' }], host);
+    expect(converted.allocatedIds['mapped']).toContain('Title 1');
+    expect(converted.allocatedIds['mapped']).toContain('Body 2');
+    const next = openDocument(converted.output, host);
+    const xml = new TextDecoder().decode(next.parts.get(next.model.slides[1]!.partName)!);
+    expect(xml).toContain('<p:ph type="title"/>');
+    expect(xml).toContain('<p:ph type="body" idx="2"/>');
+    expect(xml).toContain('季度回顾');
+    expect(xml).toContain('经营情况');
+    expect(next.model.slides[1]?.elements.find((item) => item.name === 'Title 1')?.text).toBe(
+      '季度回顾'
+    );
+  });
+
+  it('keeps layout geometry when a color variant replaces the palette', () => {
+    const legacies = Object.values(OFFICE_THEME_VARIANTS).flatMap((list) =>
+      list.flatMap((item) => (item.legacy ? [item.legacy] : []))
+    );
+    expect(new Set(legacies)).toEqual(new Set(Object.keys(DECK_THEMES)));
+    for (const list of Object.values(OFFICE_THEME_VARIANTS)) {
+      expect(list.length).toBeGreaterThanOrEqual(2);
+      expect(list.length).toBeLessThanOrEqual(4);
+    }
+    const colors = themeVariantColors('briefing', 'finance');
+    const bytes = deckFromTheme(
+      recolorOfficeTheme(officeThemePackage('briefing'), colors!),
+      '标题'
+    );
+    expect(titleBox(bytes).yEmu).toBe(2800000);
+    const xml = new TextDecoder().decode(bytes);
+    expect(xml).toContain('2F9E44');
+    expect(xml).not.toContain('8C3A2F');
+  });
+
+  it('builds a structural deck for a retired recolor name', () => {
+    const created = pptxEngine.create('封面', 'business');
+    const title = titleBox(created.document);
+    expect(title.yEmu).toBe(2800000);
+    expect(title.text).toBe('封面');
+    expect(title.transformEditable).toBe(false);
+    expect(new TextDecoder().decode(created.document)).toContain('396FC5');
+  });
+
+  it('paints brand colors and fonts onto Word and Excel themes', () => {
+    const part = (bytes: Uint8Array, name: string) => {
+      const entry = parseZip(bytes).entries.find((item) => item.name === name);
+      if (!entry) throw new Error(`missing ${name}`);
+      return new TextDecoder().decode(readPartBytes(entry, host));
+    };
+    const word = docxEngine.create('周报', 'briefing').document;
+    const styles = paintBrandFontNames(
+      paintBrandDocxStyles(part(word, 'word/styles.xml'), { accent: '112233', ink: '445566' }),
+      { eastAsia: 'Noto Sans CJK SC' }
+    );
+    const header = paintBrandDocxChrome(part(word, 'word/header1.xml'), '112233');
+    expect(styles).toContain('w:val="112233"');
+    expect(styles).toContain('w:val="445566"');
+    expect(styles).toContain('Noto Sans CJK SC');
+    const faces = paintBrandFontNames(
+      '<a:ea typeface="PingFang SC"/><a:font script="Hans" typeface="Microsoft YaHei"/><a:font script="Hant" typeface="PingFang TC"/>',
+      { eastAsia: 'Noto Sans CJK SC' }
+    );
+    expect(faces).toBe(
+      '<a:ea typeface="Noto Sans CJK SC"/><a:font script="Hans" typeface="Noto Sans CJK SC"/><a:font script="Hant" typeface="Noto Sans CJK SC"/>'
+    );
+    expect(styles).not.toContain('8C3A2F');
+    expect(header).toContain('112233');
+    expect(header).not.toContain('8C3A2F');
+    const sheet = paintBrandXlsxStyles(
+      part(xlsxEngine.create('汇总', 'briefing').document, 'xl/styles.xml'),
+      {
+        accent: '112233'
+      }
+    );
+    expect(sheet).toContain('FF112233');
+    expect(sheet).not.toContain('FF8C3A2F');
+  });
+
+  it('numbers List Number paragraphs from the theme style', () => {
+    const created = docxEngine.create('周报', 'briefing');
+    const written = docxEngine.compose(created.document, {
+      kind: 'docx',
+      title: '周报',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', style: 'ListNumber', text: '收入' },
+        { type: 'paragraph', style: 'ListNumber', text: '成本' }
+      ]
+    });
+    const blocks = written.metadata['blocks'] as Array<{
+      text: string;
+      list?: { label: string };
+    }>;
+    expect(blocks.filter((block) => block.text === '收入' || block.text === '成本')).toEqual([
+      expect.objectContaining({ text: '收入', list: expect.objectContaining({ label: '1.' }) }),
+      expect.objectContaining({ text: '成本', list: expect.objectContaining({ label: '2.' }) })
+    ]);
+  });
+
+  it('creates Word and Excel documents from the shipped style files', () => {
+    const word = new TextDecoder().decode(docxEngine.create('周报', 'briefing').document);
+    expect(word).toContain('PingFang SC');
+    expect(word).toContain('w:eastAsiaTheme="minorEastAsia"');
+    expect(word).toContain('script="Hans" typeface="Microsoft YaHei"');
+    expect(word).toContain('script="Hant" typeface="PingFang TC"');
+    expect(word).toContain('word/theme/theme1.xml');
+    expect(word).toContain('8C3A2F');
+    expect(word).toContain('w:titlePg');
+    expect(word).toContain('rIdThemeHeader');
+    expect(word).toContain('w:type="even"');
+    expect(word).toContain('w:jc w:val="left"');
+    expect(word).toContain('footer3.xml');
+    expect(word).toContain('w:footerReference w:type="even"');
+    expect(word).toContain('w:footerReference w:type="first"');
+    expect(word).toContain('w:evenAndOddHeaders');
+    expect(word).toContain('商务汇报');
+    expect(word).toContain('w:pStyle w:val="Title"');
+    expect(word).toContain('>周报</w:t>');
+    expect(word).toContain('w:pStyle w:val="Subtitle"');
+    expect(word).toContain('numbering.xml');
+    expect(word).toContain('w:numId w:val="1"');
+    expect(word).toContain('w:top="3600"');
+    expect(word).toContain('w:col w:w="8306"');
+    const finance = new TextDecoder().decode(
+      docxEngine.create('周报', 'briefing', 'finance').document
+    );
+    expect(finance).toContain('2F9E44');
+    expect(finance).toContain('1F3325');
+    expect(finance).not.toContain('8C3A2F');
+    expect(finance).not.toContain('1C2834');
+    const sheet = new TextDecoder().decode(xlsxEngine.create('汇总', 'briefing').document);
+    expect(sheet).toContain('patternType="gray125"');
+    expect(sheet).toContain('fillId="2"');
+    expect(sheet).toContain('FF8C3A2F');
+    expect(sheet).toContain('cellStyle name="Header"');
+    expect(sheet).toContain('cellStyle name="Total"');
+    expect(sheet).toContain('cellStyle name="数字"');
+    expect(sheet).toContain('cellStyle name="百分比"');
+    expect(sheet).toContain('cellStyle name="日期"');
+    expect(sheet).toContain('numFmtId="10"');
+    expect(sheet).toContain('formatCode="yyyy-mm-dd"');
+    expect(sheet).toContain('s="1"');
+    expect(sheet).toContain('tableStyle name="ThemeTable"');
+    expect(sheet).toContain('<a:accent1><a:srgbClr val="8C3A2F"/>');
+    expect(sheet).toContain('scheme val="minor"');
+    expect(sheet).toContain('script="Hans" typeface="Microsoft YaHei"');
+    expect(sheet).toContain('s="1"');
+    const styled = xlsxEngine.apply(xlsxEngine.create('汇总', 'briefing').document, [
+      { type: 'setRangeStyle', sheetId: 's1', range: 'A1:B1', style: { styleName: 'Header' } },
+      { type: 'setCellStyle', sheetId: 's1', cell: 'A2', styleName: 'Total' },
+      { type: 'setCellStyle', sheetId: 's1', cell: 'B2', styleName: '数字' }
+    ]);
+    const worksheet = parseZip(styled.document).entries.find(
+      (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+    );
+    if (!worksheet) throw new Error('missing worksheet');
+    const grid = new TextDecoder().decode(readPartBytes(worksheet, host));
+    expect(grid).toContain('<c r="B1" s="1"/>');
+    expect(grid).toContain('<c r="A2" s="3"/>');
+    expect(grid).toContain('<c r="B2" s="4"/>');
+    expect(() =>
+      xlsxEngine.apply(styled.document, [
+        { type: 'setCellStyle', sheetId: 's1', cell: 'A3', styleName: 'Header', bold: true }
+      ])
+    ).toThrow(/样式名不能和其它样式项一起写/);
+    expect(() =>
+      xlsxEngine.apply(xlsxEngine.create('汇总').document, [
+        { type: 'setCellStyle', sheetId: 's1', cell: 'A1', styleName: 'Header' }
+      ])
+    ).toThrow(/样式 Header 不在这份工作簿里/);
+    const financeSheet = new TextDecoder().decode(
+      xlsxEngine.create('汇总', 'briefing', 'finance').document
+    );
+    expect(financeSheet).toContain('<a:accent1><a:srgbClr val="2F9E44"/>');
+    expect(financeSheet).not.toContain('8C3A2F');
+  });
+
+  it('gives each shipped theme its own title and body size', () => {
+    const layout = (id: string, name: string) => {
+      const bytes = readFileSync(
+        new URL(
+          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          import.meta.url
+        )
+      );
+      for (const entry of parseZip(bytes).entries) {
+        if (!entry.name.startsWith('ppt/slideLayouts/slideLayout')) continue;
+        const xml = new TextDecoder().decode(readPartBytes(entry, host));
+        if (xml.includes(`name="${name}"`)) return xml;
+      }
+      throw new Error(`missing ${id} ${name}`);
+    };
+    const size = (xml: string, type: string) => {
+      const at = xml.indexOf(`type="${type}"`);
+      const found = xml.slice(at, at + 900).match(/sz="(\d+)"/);
+      if (at < 0 || !found) throw new Error(`missing ${type} size`);
+      return found[1];
+    };
+    expect(size(layout('briefing', 'cover'), 'title')).toBe('3200');
+    expect(size(layout('briefing', 'bullets'), 'body')).toBe('1800');
+    expect(size(layout('launch', 'cover'), 'title')).toBe('3400');
+    expect(size(layout('launch', 'bullets'), 'body')).toBe('1600');
+    expect(size(layout('defense', 'cover'), 'title')).toBe('2800');
+    expect(size(layout('civic', 'cover'), 'title')).toBe('3000');
+    expect(size(layout('civic', 'bullets'), 'body')).toBe('2000');
+    expect(size(layout('studio', 'cover'), 'title')).toBe('3500');
+    expect(size(layout('plain', 'cover'), 'title')).toBe('2400');
+    expect(size(layout('plain', 'bullets'), 'body')).toBe('1600');
+    const deck = deckFromTheme(
+      readFileSync(
+        new URL(
+          '../../packages/plugins/src/builtin/office/kernel/themes/launch.pptx',
+          import.meta.url
+        )
+      ),
+      '发布'
+    );
+    const slideEntry = parseZip(deck).entries.find(
+      (entry) => entry.name === 'ppt/slides/slide1.xml'
+    );
+    if (!slideEntry) throw new Error('missing slide');
+    const slide = new TextDecoder().decode(readPartBytes(slideEntry, host));
+    expect(slide).toContain('sz="3400"');
+    expect(slide).not.toContain('sz="3200"');
+  });
+
+  it('adopts the new theme type size when rearranging', () => {
+    const source = presentationWithSlide('briefing', 'bullets', {
+      title: '季度回顾',
+      bodies: ['经营情况']
+    });
+    const moved = rearrangeTheme(source, 'launch', host);
+    const entry = parseZip(moved.bytes).entries.find(
+      (item) => item.name === 'ppt/slides/slide1.xml'
+    );
+    if (!entry) throw new Error('missing slide');
+    const slide = new TextDecoder().decode(readPartBytes(entry, host));
+    expect(slide).toContain('季度回顾');
+    expect(slide).toContain('经营情况');
+    expect(slide).toContain('sz="3400"');
+    expect(slide).toContain('sz="1600"');
+    expect(slide).not.toContain('sz="3200"');
+    expect(slide).not.toContain('sz="1800"');
+    expect(moved.unmatched).toEqual([]);
+  });
+
+  it('keeps the same words without overflow after every theme change', () => {
+    for (const layout of THEME_LAYOUTS) {
+      const bodyCount = Math.min(
+        ...OFFICE_THEME_IDS.map((id) => OFFICE_THEMES[id].layouts[layout].bodies.length)
+      );
+      const content = {
+        title: '季度回顾',
+        ...(bodyCount > 0 ? { bodies: ['经营情况', '下周安排'].slice(0, bodyCount) } : {})
+      };
+      const source = presentationWithSlide('briefing', layout, content);
+      for (const theme of OFFICE_THEME_IDS) {
+        const bytes = theme === 'briefing' ? source : rearrangeTheme(source, theme, host).bytes;
+        const slide = openDocument(bytes, host).model.slides[0];
+        const texts = (slide?.elements ?? []).map((element) => element.text).join('\n');
+        expect(texts, `${layout} ${theme}`).toContain(content.title);
+        for (const body of content.bodies ?? [])
+          expect(texts, `${layout} ${theme}`).toContain(body);
+        for (const element of slide?.elements ?? []) {
+          if (!element.text) continue;
+          const fit = textOccupancy(element, [
+            { text: element.text, fontSizePt: ((element.fontSize ?? 24) * 3) / 4 }
+          ]);
+          expect(fit.estimatedMaxLines, `${layout} ${theme} ${element.name}`).toBeGreaterThan(0);
+          expect(fit.estimatedLines, `${layout} ${theme} ${element.name}`).toBeLessThanOrEqual(
+            fit.estimatedMaxLines
+          );
+        }
+      }
+    }
+  });
+});

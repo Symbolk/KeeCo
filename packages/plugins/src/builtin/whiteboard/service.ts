@@ -15,22 +15,45 @@ import {
   type Whiteboard
 } from './model.js';
 import type { WhiteboardStore } from './store.js';
+import type { ApplicationInvocation } from '@keeco/contracts';
+
+export type WhiteboardPermission =
+  | 'whiteboard.read'
+  | 'whiteboard.create'
+  | 'whiteboard.edit'
+  | 'whiteboard.notes'
+  | 'whiteboard.share'
+  | 'whiteboard.export';
+export type WhiteboardApplicationGuard = <T>(
+  actor: BoardActor,
+  permission: WhiteboardPermission,
+  action: () => Promise<T>
+) => Promise<T>;
+export interface WhiteboardServiceOptions {
+  application?: WhiteboardApplicationGuard;
+  snapshot?<T>(actor: BoardActor, board: Whiteboard, action: () => Promise<T>): Promise<T>;
+  session?<T>(actor: BoardActor, write: boolean, action: () => Promise<T>): Promise<T>;
+}
 
 export const boardError = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 export interface BoardActor {
-  accountId: string;
+  ownerId: string;
   source: 'human' | 'agent';
   runId?: string;
   sessionId?: string;
   scopeId?: string;
   signal?: AbortSignal;
+  invocation?: ApplicationInvocation;
 }
 export class WhiteboardService {
   private active = true;
   private pending = new Set<Promise<unknown>>();
   private disposers = new Set<() => void>();
-  constructor(private readonly store: WhiteboardStore) {}
+  constructor(
+    private readonly store: WhiteboardStore,
+    private readonly options: WhiteboardServiceOptions = {}
+  ) {}
   get lifecycle() {
     const isActive = () => this.active;
     const disposers = this.disposers;
@@ -49,14 +72,41 @@ export class WhiteboardService {
   private check(actor: BoardActor) {
     actor.signal?.throwIfAborted();
     if (!this.active) throw boardError(503, '白板插件暂不可用。');
-    if (!entityId.safeParse(actor.accountId).success) throw boardError(403, '需要有效统一账号。');
+    if (!entityId.safeParse(actor.ownerId).success) throw boardError(403, '本机所有者不可用。');
   }
-  private async admitted<T>(actor: BoardActor, action: () => Promise<T>): Promise<T> {
+  private async admitted<T>(
+    actor: BoardActor,
+    permission: WhiteboardPermission,
+    action: () => Promise<T>
+  ): Promise<T> {
     this.check(actor);
-    const task = action();
+    if (this.options.application && actor.source === 'agent' && actor.invocation?.kind !== 'agent')
+      throw boardError(403, '白板调用缺少原始执行证明。');
+    const work = async () => {
+      this.check(actor);
+      const result = await action();
+      this.check(actor);
+      return result;
+    };
+    const session = () =>
+      actor.sessionId && this.options.session
+        ? this.options.session(actor, permission !== 'whiteboard.read', work)
+        : work();
+    const access = () =>
+      this.options.application ? this.options.application(actor, permission, session) : session();
+    const consume = () =>
+      permission !== 'whiteboard.read' &&
+      permission !== 'whiteboard.create' &&
+      this.options.application
+        ? this.options.application(actor, 'whiteboard.read', access)
+        : access();
+    const task =
+      actor.invocation?.kind === 'agent' ? actor.invocation.withCommitGuard(consume) : consume();
     this.pending.add(task);
     try {
-      return await task;
+      const result = await task;
+      this.check(actor);
+      return result;
     } finally {
       this.pending.delete(task);
     }
@@ -70,8 +120,8 @@ export class WhiteboardService {
   private async owned(actor: BoardActor, id: string) {
     this.check(actor);
     const board = await this.store.read(id);
-    if (!board || board.accountId !== actor.accountId)
-      throw boardError(404, '白板不存在或无权访问。');
+    this.check(actor);
+    if (!board || board.ownerId !== actor.ownerId) throw boardError(404, '白板不存在或无权访问。');
     return board;
   }
   private scope(actor: BoardActor, board: Whiteboard): BoardScope | undefined {
@@ -85,16 +135,83 @@ export class WhiteboardService {
     if (!scope) throw boardError(403, '请先在白板中选择内容并交给当前会话。');
     return scope;
   }
+  private snapshot<T>(actor: BoardActor, board: Whiteboard, action: () => Promise<T>) {
+    const work = async () => {
+      this.check(actor);
+      this.scope(actor, board);
+      const result = await action();
+      this.check(actor);
+      this.scope(actor, board);
+      return result;
+    };
+    return this.options.snapshot ? this.options.snapshot(actor, board, work) : work();
+  }
+  /** Original board snapshot consumed under current permission; IDs are not an authority. */
+  selection<T>(
+    actor: BoardActor,
+    id: string,
+    version: number,
+    ids: string[],
+    permission: 'whiteboard.export' | 'whiteboard.share',
+    action: (board: Whiteboard, objects: BoardObject[]) => Promise<T>
+  ) {
+    return this.admitted(actor, permission, async () => {
+      const board = await this.owned(actor, id);
+      if (board.version !== version) throw boardError(409, '白板已更新，请重新选择后重试。');
+      if (ids.length > 2000 || new Set(ids).size !== ids.length)
+        throw boardError(400, '选区无效。');
+      const objects = ids.map((id) => {
+        const object = board.objects.find((object) => object.id === id);
+        if (!object) throw boardError(409, '选区已变化。');
+        const scope = this.scope(actor, board);
+        if (scope && ![...scope.ids, ...scope.createdIds].includes(id))
+          throw boardError(403, '对象不在本次选区内。');
+        return object;
+      });
+      return this.snapshot(actor, board, () => action(board, objects));
+    });
+  }
   list(actor: BoardActor) {
-    return this.admitted(actor, () => this.store.list(actor.accountId));
+    return this.admitted(actor, 'whiteboard.read', () => this.store.list(actor.ownerId));
+  }
+  listPage(actor: BoardActor, input: { limit?: number; cursor?: string } = {}) {
+    return this.admitted(actor, 'whiteboard.read', async () => {
+      const parsed = z
+        .strictObject({
+          limit: z.number().int().min(1).max(200).default(50),
+          cursor: z.string().max(100).optional()
+        })
+        .safeParse(input);
+      if (!parsed.success) throw boardError(400, '白板分页参数无效。');
+      const { limit, cursor } = parsed.data;
+      const boundary =
+        cursor === undefined
+          ? undefined
+          : z.tuple([z.iso.datetime({ precision: 3 }), entityId]).safeParse(cursor.split('|'));
+      if (boundary && !boundary.success)
+        throw boardError(400, '白板分页位置无效，请重新读取目录。');
+      const before = boundary?.success
+        ? { updatedAt: boundary.data[0], id: boundary.data[1] }
+        : undefined;
+      const rows = await this.store.list(actor.ownerId, {
+        limit: limit + 1,
+        ...(before ? { before } : {})
+      });
+      const items = rows.slice(0, limit);
+      const last = items.at(-1);
+      return {
+        items,
+        nextCursor: rows.length > limit && last ? `${last.updatedAt}|${last.id}` : null
+      };
+    });
   }
   create(actor: BoardActor, title: string, imported?: BoardObject[]) {
-    return this.admitted(actor, async () => {
+    return this.admitted(actor, 'whiteboard.create', async () => {
       if (actor.source !== 'human') throw boardError(403, '请从工作区创建白板。');
       const now = new Date().toISOString();
       const board: Whiteboard = {
         id: newEntityId(),
-        accountId: actor.accountId,
+        ownerId: actor.ownerId,
         title: z.string().trim().min(1).max(160).parse(title),
         version: 1,
         objects: [],
@@ -139,45 +256,68 @@ export class WhiteboardService {
     });
   }
   read(actor: BoardActor, id: string) {
-    return this.admitted(actor, async () => {
+    return this.admitted(actor, 'whiteboard.read', async () => {
       const board = await this.owned(actor, id),
         scope = this.scope(actor, board);
-      return scope
-        ? {
-            ...board,
-            objects: board.objects.filter((o) =>
-              [...scope.ids, ...scope.createdIds].includes(o.id)
-            ),
-            notes: [],
-            operations: [],
-            scopes: [scope]
-          }
-        : board;
+      return this.snapshot(actor, board, async () =>
+        scope
+          ? {
+              ...board,
+              objects: board.objects.filter((o) =>
+                [...scope.ids, ...scope.createdIds].includes(o.id)
+              ),
+              notes: [],
+              operations: [],
+              scopes: [scope]
+            }
+          : board
+      );
     });
   }
   async scopes(actor: BoardActor) {
-    return this.admitted(actor, async () => {
+    return this.admitted(actor, 'whiteboard.read', async () => {
       const result: { boardId: string; title: string; scopeId: string; expiresAt: string }[] = [];
-      for (const row of await this.store.list(actor.accountId)) {
-        const board = await this.owned(actor, row.id);
-        for (const s of board.scopes.filter(
-          (s) => s.sessionId === actor.sessionId && s.expiresAt > new Date().toISOString()
-        ))
-          result.push({
-            boardId: board.id,
-            title: board.title,
-            scopeId: s.id,
-            expiresAt: s.expiresAt
-          });
+      // Traverse every bounded page inside the original authorization lifetime.
+      let before: { updatedAt: string; id: string } | undefined;
+      for (;;) {
+        const rows = await this.store.list(actor.ownerId, {
+          limit: 200,
+          ...(before ? { before } : {})
+        });
+        this.check(actor);
+        for (const row of rows) {
+          const board = await this.owned(actor, row.id);
+          for (const s of board.scopes.filter(
+            (s) => s.sessionId === actor.sessionId && s.expiresAt > new Date().toISOString()
+          ))
+            await this.snapshot({ ...actor, scopeId: s.id }, board, async () =>
+              result.push({
+                boardId: board.id,
+                title: board.title,
+                scopeId: s.id,
+                expiresAt: s.expiresAt
+              })
+            );
+        }
+        if (rows.length < 200) break;
+        const last = rows.at(-1)!;
+        before = { updatedAt: last.updatedAt, id: last.id };
       }
       return result;
     });
   }
   command(actor: BoardActor, id: string, raw: unknown): Promise<Whiteboard> {
-    return this.admitted(actor, async () => {
-      const parsed = commandSchema.safeParse(raw);
-      if (!parsed.success) throw boardError(400, '白板操作参数无效。');
-      const command = parsed.data;
+    const parsed = commandSchema.safeParse(raw);
+    if (!parsed.success) return Promise.reject(boardError(400, '白板操作参数无效。'));
+    const command = parsed.data;
+    if (command.action === 'scope') actor = { ...actor, sessionId: command.sessionId };
+    const permission =
+      command.action === 'scope'
+        ? 'whiteboard.share'
+        : ['note', 'editNote'].includes(command.action)
+          ? 'whiteboard.notes'
+          : 'whiteboard.edit';
+    return this.admitted(actor, permission, async () => {
       for (let retry = 0; retry < 5; retry++) {
         const board = await this.owned(actor, id),
           previous = board.version;
@@ -194,7 +334,7 @@ export class WhiteboardService {
         const repeated = key && board.operations.find((o) => o.key === key);
         if (repeated) {
           if (repeated.digest !== digest) throw boardError(409, '重复请求内容发生变化。');
-          return board;
+          return this.snapshot(actor, board, async () => board);
         }
         if (scope) {
           if (!['apply', 'note'].includes(command.action))
@@ -214,7 +354,8 @@ export class WhiteboardService {
         )
           throw boardError(413, '内容超过当前白板容量，请分成多张白板。');
         this.check(actor);
-        if (await this.store.save(board, previous)) return board;
+        if (await this.store.save(board, previous))
+          return this.snapshot(actor, board, async () => board);
       }
       throw boardError(409, '白板正在被修改，请刷新后重试。');
     });
@@ -362,6 +503,7 @@ export class WhiteboardService {
         (s) => s.sessionId !== command.sessionId && s.expiresAt > new Date().toISOString()
       );
       board.scopes.push({
+        createdAtBoardVersion: board.version + 1,
         id: newEntityId(),
         sessionId: command.sessionId,
         ids: objects.map((o) => o.id),

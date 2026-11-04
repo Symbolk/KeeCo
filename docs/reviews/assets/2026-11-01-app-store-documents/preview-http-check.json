@@ -1,0 +1,29 @@
+{
+  "origin": "http://127.0.0.1:49652",
+  "pid": 1816,
+  "isolated": true,
+  "retainedForUser": true,
+  "cleanupPending": true,
+  "implementationPreview": true,
+  "backendBuild": "files-consumer-build2",
+  "frontend": "current workspace Vite; documents-client-build passed",
+  "version": "2026.11.01.1",
+  "itemId": "01a1944b-a824-704b-b4b1-63746e4c03eb",
+  "detailUrl": "http://127.0.0.1:49652/market?item=01a1944b-a824-704b-b4b1-63746e4c03eb",
+  "permissions": [
+    "documents.read",
+    "documents.create",
+    "documents.edit",
+    "documents.review",
+    "documents.export",
+    "documents.templates",
+    "documents.defaults"
+  ],
+  "open": {
+    "path": "/files?type=document"
+  },
+  "emptyDocuments": true,
+  "browserExecuted": false,
+  "realModel": false,
+  "businessFixtureWrites": false
+}

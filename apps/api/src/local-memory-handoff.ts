@@ -1,3 +1,4 @@
+import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity';
 import {
   memoryHandoffSnapshot,
   CoreMemoryError,
@@ -21,7 +22,7 @@ export class LocalMemoryHandoff extends LocalResourceHandoff {
     actor(
       actor?: HandoffActor,
       source?: ScopedMemoryActor
-    ): Promise<(HandoffActor & { accountId: string }) | null>;
+    ): Promise<(HandoffActor & PersonalDataOwner) | null>;
     nodeId(): string | null;
     governance: HandoffGovernancePort;
   }) {
@@ -32,7 +33,7 @@ export class LocalMemoryHandoff extends LocalResourceHandoff {
       const current = await deps.actor(actor);
       if (!current || current.userId !== actor.userId || current.tenantId !== actor.tenantId)
         throw new CoreMemoryError('memory_denied');
-      return { kind: 'personal' as const, id: current.accountId };
+      return { kind: 'personal' as const, id: personalDataOwnerId(current) };
     };
     const port = () => deps.core().authorityHandoff;
     const resources: ResourceHandoffPort = {

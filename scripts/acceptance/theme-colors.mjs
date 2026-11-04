@@ -73,20 +73,29 @@ try {
       .click();
     await dropdown.waitFor({ state: 'hidden' });
   };
-  const labels = JSON.parse(await readFile('src/client/shared/locales/zh-CN.json', 'utf8')).theme.packages;
+  const labels = JSON.parse(await readFile('src/client/shared/locales/zh-CN.json', 'utf8')).theme
+    .packages;
   assert.equal(labels.default.name, '蓝色');
   report.colors = [];
   browser = await chromium.launch({ headless: true });
   const nativePage = page;
-  for (const [surface, width] of [['desktop', 1280], ['web', 1280], ['mobile-web', 390]]) {
+  for (const [surface, width] of [
+    ['desktop', 1280],
+    ['web', 1280],
+    ['mobile-web', 390]
+  ]) {
     let context;
     if (surface === 'desktop') page = nativePage;
     else {
-      context = await browser.newContext({ viewport: { width, height: 940 }, hasTouch: width === 390 });
+      context = await browser.newContext({
+        viewport: { width, height: 940 },
+        hasTouch: width === 390
+      });
       page = await context.newPage();
-      page.on('pageerror', error => report.pageErrors.push(String(error)));
+      page.on('pageerror', (error) => report.pageErrors.push(String(error)));
       const response = await page.request.post(origin + '/api/v1/auth/local-default', {
-        headers: { origin, 'x-keeco-local-bootstrap': '1' }, data: {}
+        headers: { origin, 'x-keeco-local-bootstrap': '1' },
+        data: {}
       });
       assert.equal(response.status(), 200);
     }
@@ -94,29 +103,56 @@ try {
     await page.getByRole('combobox', { name: '色彩主题', exact: true }).waitFor();
     for (const mode of ['light', 'dark']) {
       if (width === 390) await choose('主题模式', mode === 'light' ? '明亮' : '暗色');
-      else await page.getByRole('button', { name: mode === 'light' ? '明亮' : '暗色', exact: true }).click();
+      else
+        await page
+          .getByRole('button', { name: mode === 'light' ? '明亮' : '暗色', exact: true })
+          .click();
       const options = await page.evaluate(async (mode) => {
         const theme = await import('/shared/theme.ts');
-        return theme.listThemePackagesForMode(mode).map(id => ({ id, primary: theme.getThemeHalf(id, mode).semanticBases.primary }));
+        return theme
+          .listThemePackagesForMode(mode)
+          .map((id) => ({ id, primary: theme.getThemeHalf(id, mode).semanticBases.primary }));
       }, mode);
       for (const { id, primary } of options) {
         await choose('色彩主题', labels[id].name);
-        await page.waitForFunction(expected => globalThis.document.documentElement.style.getPropertyValue('--app-primary') === expected, primary);
+        await page.waitForFunction(
+          (expected) =>
+            globalThis.document.documentElement.style.getPropertyValue('--app-primary') ===
+            expected,
+          primary
+        );
         const swatch = page.locator('.ant-select .tlaic-appearance-color-option > span').first();
-        const color = await swatch.evaluate(el => globalThis.getComputedStyle(el).backgroundColor);
-        const rgb = primary.slice(1).match(/../g).map(x => parseInt(x, 16));
+        const color = await swatch.evaluate(
+          (el) => globalThis.getComputedStyle(el).backgroundColor
+        );
+        const rgb = primary
+          .slice(1)
+          .match(/../g)
+          .map((x) => parseInt(x, 16));
         assert.equal(color, `rgb(${rgb.join(', ')})`, `${surface}/${mode}/${id}`);
         report.colors.push({ surface, mode, id, label: labels[id].name, primary, swatch: color });
-        if (id === 'default') await page.screenshot({ path: join(evidence, `${surface}-${mode}.png`), animations: 'disabled' });
+        if (id === 'default')
+          await page.screenshot({
+            path: join(evidence, `${surface}-${mode}.png`),
+            animations: 'disabled'
+          });
       }
       await choose('色彩主题', '自定义颜色');
       await page.getByRole('textbox', { name: '主题颜色 HEX 值' }).fill('#7c3aed');
       await page.getByRole('textbox', { name: '主题颜色 HEX 值' }).press('Tab');
       await page.reload();
       await page.getByRole('textbox', { name: '主题颜色 HEX 值' }).waitFor();
-      assert.equal(await page.getByRole('textbox', { name: '主题颜色 HEX 值' }).inputValue(), '#7c3aed');
-      await page.waitForFunction(() => globalThis.document.documentElement.style.getPropertyValue('--app-primary') === '#7c3aed');
-      report.checks.push(`${surface}/${mode}: custom purple saved, restored and applied after reload`);
+      assert.equal(
+        await page.getByRole('textbox', { name: '主题颜色 HEX 值' }).inputValue(),
+        '#7c3aed'
+      );
+      await page.waitForFunction(
+        () =>
+          globalThis.document.documentElement.style.getPropertyValue('--app-primary') === '#7c3aed'
+      );
+      report.checks.push(
+        `${surface}/${mode}: custom purple saved, restored and applied after reload`
+      );
     }
     await context?.close();
   }
@@ -135,5 +171,14 @@ try {
   const removed = spawnSync('security', ['delete-generic-password', '-s', `${name} Safe Storage`]);
   report.cleaned = removed.status === 0 || removed.status === 44;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
-  console.log(JSON.stringify({ passed: report.passed, cleaned: report.cleaned, colorChecks: report.colors?.length, checks: report.checks, pageErrors: report.pageErrors, error: report.error }));
+  console.log(
+    JSON.stringify({
+      passed: report.passed,
+      cleaned: report.cleaned,
+      colorChecks: report.colors?.length,
+      checks: report.checks,
+      pageErrors: report.pageErrors,
+      error: report.error
+    })
+  );
 }

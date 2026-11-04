@@ -1,4 +1,6 @@
+import { documentByteBudget } from '@keeco/document/portable';
 import FormulaParser from 'fast-formula-parser';
+import { officePlatform } from './platform.js';
 
 interface InputCell {
   cell: string;
@@ -49,11 +51,17 @@ const functions = new Set([
 export function calculateSheetCells(source: InputCell[], requested: string[]) {
   const cells = new Map(source.map((cell) => [`${cell.row}:${cell.column}`, cell]));
   const byAddress = new Map(source.map((cell) => [cell.cell, cell]));
-  const calculated = new Map<string, CalculatedCell>();
+  const calculated = Object.assign(new Map<string, CalculatedCell>(), {
+    deferred: new Map<string, string>()
+  });
+  const now = officePlatform().now;
+  const deadline = now() + 5_000;
+  const allocationBudget = documentByteBudget();
+  let allocated = source.length * 128;
+  let reason = '公式包含当前计算引擎不支持的引用、函数或结果类型。';
   const active = new Set<string>();
   const failed = new Set<string>();
   const parsers: FormulaParser[] = [];
-  let references = 100_000;
   let unavailableReads = 0;
   const unavailable = (): never => {
     unavailableReads++;
@@ -66,8 +74,11 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
         ? value.rawValue === '1'
         : value.value;
   const evaluate = (row: number, column: number): Scalar => {
-    if (--references < 0 || row < 1 || row > 1048576 || column < 1 || column > 16384)
+    if (now() > deadline) {
+      reason = '本次公式计算已用完 5 秒计算时间；公式已保留，结果尚未计算。';
       return unavailable();
+    }
+    if (row < 1 || row > 1048576 || column < 1 || column > 16384) return unavailable();
     const cell = cells.get(`${row}:${column}`);
     if (!cell) return '';
     if (!cell.formula) {
@@ -82,11 +93,14 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
     }
     const known = calculated.get(cell.cell);
     if (known) return scalar(known);
-    if (active.has(cell.cell) || failed.has(cell.cell) || active.size >= 16) return unavailable();
+    if (active.has(cell.cell)) {
+      reason = '公式存在循环依赖。';
+      return unavailable();
+    }
+    if (failed.has(cell.cell)) return unavailable();
     const formula = cell.formula.replace(/^=/, '');
     const syntax = formula.replace(/"(?:[^"]|"")*"/g, '""');
     if (
-      formula.length > 256 ||
       ['!', '[', ']', '{', '}'].some((symbol) => syntax.includes(symbol)) ||
       [...syntax.matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)].some(
         (match) => !functions.has(match[1]!.toUpperCase())
@@ -102,7 +116,15 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
         onCell: ({ row, col }) => evaluate(row, col),
         onRange: ({ from, to }) => {
           const count = (to.row - from.row + 1) * (to.col - from.col + 1);
-          if (count < 1 || count > 5000 || count > references) return unavailable();
+          if (
+            !Number.isSafeInteger(count) ||
+            count < 1 ||
+            allocated + count * 16 > allocationBudget
+          ) {
+            reason = `公式范围需要 ${count * 16} 字节计算空间，超过本次剩余内存预算 ${Math.max(0, allocationBudget - allocated)} 字节。`;
+            return unavailable();
+          }
+          allocated += count * 16;
           const values: Scalar[][] = [];
           for (let row = from.row; row <= to.row; row++) {
             const line: Scalar[] = [];
@@ -119,14 +141,17 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       if (typeof result === 'number' && Number.isFinite(result)) {
         const value = String(Number(result.toPrecision(15)));
         output = { value, rawValue: value, type: 'n' };
-      } else if (typeof result === 'string' && result.length <= 8192) {
+      } else if (typeof result === 'string') {
         output = { value: result, rawValue: result, type: 'str' };
       } else if (typeof result === 'boolean') {
         output = { value: result ? 'TRUE' : 'FALSE', rawValue: result ? '1' : '0', type: 'b' };
       } else return unavailable();
       calculated.set(cell.cell, output);
       return scalar(output);
-    } catch {
+    } catch (error) {
+      if (error instanceof RangeError)
+        reason = '公式依赖或表达式嵌套超过当前计算引擎的调用栈容量。';
+      calculated.deferred.set(cell.cell, reason);
       failed.add(cell.cell);
       return unavailable();
     } finally {
@@ -136,10 +161,11 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
   for (const address of requested) {
     const cell = byAddress.get(address);
     if (!cell?.formula) continue;
+    reason = '公式包含当前计算引擎不支持的引用、函数或结果类型。';
     try {
       evaluate(cell.row, cell.column);
     } catch {
-      /* Remains explicitly deferred. */
+      calculated.deferred.set(cell.cell, reason);
     }
   }
   return calculated;

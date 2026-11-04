@@ -345,7 +345,7 @@ describe('source documents through the Office and Document authority', () => {
       'undo-md'
     )) as Response;
     expect(undone.version).toBe(3);
-    expect((await store.readDocument(actor, created.documentId, 3)).content).toEqual(
+    expect(Buffer.from((await store.readDocument(actor, created.documentId, 3)).content)).toEqual(
       Buffer.from('\n')
     );
   });

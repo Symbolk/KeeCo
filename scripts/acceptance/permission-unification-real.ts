@@ -63,13 +63,13 @@ try {
     }),
     { admissionRuns: true }
   );
-  const boot = await host.accounts.localDefault({
+  const boot = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'permission-real-acceptance'
   });
   const response = await host.app.inject({
     url: '/api/v1/me',
-    headers: { host: '127.0.0.1', cookie: `permission_real_isolated=${boot.login.token}` }
+    headers: { host: '127.0.0.1', cookie: `permission_real_isolated=${boot.token}` }
   });
   assert.equal(response.statusCode, 200);
   const me = response.json();

@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Shizuku creates the UserService through its Context constructor.
+-keep class ac.cn.tlaic.keeco.trusted.shizuku.KeecoShizukuService { public <init>(android.content.Context); *; }

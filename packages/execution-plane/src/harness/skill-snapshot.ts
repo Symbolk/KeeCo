@@ -4,7 +4,9 @@ import type { SkillActivationSnapshot } from '@keeco/contracts';
 /** Anonymous legacy strings cannot prove which pinned revision was loaded. */
 export function snapshotLoadedSkills(
   pins: readonly { skillId: string; revisionId: string }[],
-  documents: readonly (string | { revisionId: string; text: string; sourceTrust?: 'hub' })[]
+  documents: readonly (
+    string | { revisionId: string; text: string; sourceTrust?: 'hub' | 'external' }
+  )[]
 ): SkillActivationSnapshot[] {
   return pins.flatMap((pin) => {
     const matches = documents.filter(
@@ -18,7 +20,10 @@ export function snapshotLoadedSkills(
         ...pin,
         digest: sha256Hex(document.text),
         characters: document.text.length,
-        placement: document.sourceTrust === 'hub' ? 'reference' : 'instructions',
+        placement:
+          document.sourceTrust === 'hub' || document.sourceTrust === 'external'
+            ? 'reference'
+            : 'instructions',
         stage: 'registered'
       }
     ];

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -8,13 +9,20 @@ import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 describe('personal-local project and authorization owners', () => {
-  let runtime: PersonalLocalRuntime, directory: string;
+  let runtime: PersonalLocalRuntime, directory: string, permissions: string;
+  type Capability = { id: string; settingsRevision: number; definitionDigest: string };
+  const capabilities = async (): Promise<Capability[]> => {
+    const response = await get(permissions);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json().capabilities;
+  };
   let headers: Record<string, string>, actor: { tenantId: string; userId: string };
   const get = async (url: string) => runtime.app.inject({ url, headers });
   const post = async (url: string, payload: object) =>
     runtime.app.inject({ method: 'POST', url, headers, payload });
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-project-tools-'));
+    const key = randomBytes(32);
     runtime = await startPersonalLocal(
       configSchema.parse({
         identity: {
@@ -22,22 +30,39 @@ describe('personal-local project and authorization owners', () => {
           localOrigin: 'http://127.0.0.1',
           cookieName: 'isolated_project_tools'
         },
-        personal: { dataRoot: directory },
+        personal: { dataRoot: join(directory, 'data') },
+        artifacts: { directory: join(directory, 'attachments') },
         logging: { level: 'silent' }
       }),
-      { admissionRuns: true }
+      {
+        admissionRuns: true,
+        userTerminalHome: join(directory, 'home'),
+        hostKey: {
+          id: 'isolated-project-tools',
+          state: async () => 'available',
+          current: async () => ({ keyId: 'isolated-project-tools', key }),
+          historical: async () => null,
+          close: async () => {}
+        }
+      }
     );
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-project-tools'
     });
     headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_project_tools=${bootstrap.login.token}`
+      cookie: `isolated_project_tools=${bootstrap.token}`
     };
-    const me = (await get('/api/v1/me')).json();
-    actor = { tenantId: me.tenantId, userId: me.id };
+    const owner = (await runtime.owners.current())!;
+    actor = { tenantId: owner.tenantId, userId: owner.userId };
+    const ready = await runtime.runtime.context.appStore.projectsHost!.admitted();
+    expect(ready).not.toBeNull();
+    permissions = `/api/v1/app-store/items/${ready!.plan.itemId}/permissions`;
+    expect(
+      (await runtime.runtime.context.sqliteDatabase.query('SELECT id FROM identity_accounts')).rows
+    ).toEqual([]);
   });
   afterAll(async () => {
     await runtime?.close();
@@ -84,29 +109,46 @@ describe('personal-local project and authorization owners', () => {
     expect((await post('/api/v1/projects', { ...payload, name: 'changed' })).statusCode).toBe(409);
   });
   it('keeps a batch grant atomic when one expected revision is stale', async () => {
-    const { capabilities } = (await get('/api/v1/account/capability-authorizations')).json();
-    const ids = ['project.create', 'project.read'];
-    const selected = ids.map((id) => capabilities.find((c: { id: string }) => c.id === id));
-    const body = {
-      enabled: true,
-      items: selected.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }, i: number) => ({
-          capability: c.id,
-          revision: i ? 99 : c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    };
-    expect((await post('/api/v1/account/capability-settings/batch', body)).statusCode).toBe(409);
-    const latest = (await get('/api/v1/account/capability-authorizations')).json().capabilities;
-    expect(
-      latest
-        .filter((c: { id: string }) => ids.includes(c.id))
-        .every(
-          (c: { enabled: boolean; settingsRevision: number }) =>
-            !c.enabled && c.settingsRevision === 0
-        )
-    ).toBe(true);
+    const ids = ['projects.create', 'projects.read'];
+    const selected = (await capabilities()).filter((c) => ids.includes(c.id));
+    expect(selected.map((c) => c.id).sort()).toEqual([...ids].sort());
+    const items = (rows: Capability[]) =>
+      rows.map((c) => ({
+        capability: c.id,
+        revision: c.settingsRevision,
+        definitionDigest: c.definitionDigest
+      }));
+    const denied = await post(`${permissions}/batch`, { enabled: false, items: items(selected) });
+    expect(denied.statusCode, denied.body).toBe(200);
+    try {
+      const before = await capabilities();
+      const current = before.filter((c) => ids.includes(c.id));
+      const stale = items(current).map((item, index) => ({
+        ...item,
+        revision: item.revision + (index === 1 ? 1 : 0)
+      }));
+      const response = await post(`${permissions}/batch`, { enabled: true, items: stale });
+      expect(response.statusCode, response.body).toBe(409);
+      expect(await capabilities()).toEqual(before);
+      const created = await post('/api/v1/projects', {
+        name: 'Denied batch',
+        commandKey: 'denied-batch'
+      });
+      expect(created.statusCode, created.body).toBe(403);
+      expect((await get('/api/v1/projects')).statusCode).toBe(403);
+    } finally {
+      const restore = await post(`${permissions}/batch`, {
+        enabled: true,
+        items: items((await capabilities()).filter((c) => ids.includes(c.id)))
+      });
+      expect(restore.statusCode, restore.body).toBe(200);
+    }
+    const restored = await post('/api/v1/projects', {
+      name: 'Authorized batch',
+      commandKey: 'restored-batch'
+    });
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect((await get('/api/v1/projects')).body).not.toContain('Denied batch');
   });
   it('deduplicates managed session creation and binds the project in the same commit', async () => {
     const project = (
@@ -170,26 +212,31 @@ describe('personal-local project and authorization owners', () => {
       code: 'project_busy'
     });
   });
-  it('refuses inactive account authority for both projects and capability grants', async () => {
-    const { capabilities } = (await get('/api/v1/account/capability-authorizations')).json();
-    const c = capabilities.find((row: { id: string }) => row.id === 'project.create');
+  it('refuses inactive local-owner authority for both projects and application grants', async () => {
+    const before = await capabilities();
+    const c = before.find((row) => row.id === 'projects.create')!;
+    expect(c).toBeDefined();
     const db = runtime.runtime.context.sqliteDatabase;
+    const projectsBefore = (await db.query('SELECT id,name FROM projects ORDER BY id')).rows;
     await db.query("UPDATE identity_users SET status='suspended' WHERE id=?", [actor.userId]);
     try {
-      expect(
-        (await post('/api/v1/projects', { name: '不可创建', commandKey: 'inactive' })).statusCode
-      ).toBeGreaterThanOrEqual(400);
-      expect(
-        (
-          await post('/api/v1/account/capability-settings', {
-            capability: c.id,
-            revision: c.settingsRevision,
-            enabled: true
-          })
-        ).statusCode
-      ).toBeGreaterThanOrEqual(400);
+      const creation = await post('/api/v1/projects', { name: '不可创建', commandKey: 'inactive' });
+      expect.soft([401, 403], creation.body).toContain(creation.statusCode);
+      const grant = await post(`${permissions}/mode`, {
+        capability: c.id,
+        revision: c.settingsRevision,
+        definitionDigest: c.definitionDigest,
+        mode: 'deny'
+      });
+      expect.soft([401, 403], grant.body).toContain(grant.statusCode);
+      expect((await db.query('SELECT id,name FROM projects ORDER BY id')).rows).toEqual(
+        projectsBefore
+      );
     } finally {
       await db.query("UPDATE identity_users SET status='active' WHERE id=?", [actor.userId]);
     }
+    expect(await capabilities()).toEqual(before);
+    expect((await get('/api/v1/projects')).statusCode).toBe(200);
+    expect((await db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
   });
 });

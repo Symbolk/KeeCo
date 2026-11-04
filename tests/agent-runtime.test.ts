@@ -17,6 +17,7 @@ import {
   applyModelResponse,
   applyToolReceipts,
   prepareToolInput,
+  toolUserArguments,
   coerceToolArguments,
   receiptAdvances,
   recoveryDecision,
@@ -114,6 +115,19 @@ describe('domain rules', () => {
       rawArguments: '{"text":"hi"}',
       text: 'hi'
     });
+  });
+  it('preserves a declared business name without changing trusted routing metadata', () => {
+    const tool = { toolCallId: 'call', name: 'project.create', arguments: '{"name":"Release"}' };
+    expect(prepareToolInput(tool, 1).admission?.code).toBe('reserved_tool_argument');
+    const schema = { type: 'object', properties: { name: { type: 'string' } } };
+    const accepted = prepareToolInput(tool, 1, schema);
+    expect(accepted.admission).toBeUndefined();
+    expect(accepted.input.name).toBe('project.create');
+    expect(toolUserArguments(accepted.input)).toEqual({ name: 'Release' });
+    expect(
+      prepareToolInput({ ...tool, arguments: '{"declaredNameArgument":"forged"}' }, 1, schema)
+        .admission?.code
+    ).toBe('reserved_tool_argument');
   });
   it('flags reserved keys, non-objects and unparseable arguments without losing the payload', () => {
     const reserved = prepareToolInput(

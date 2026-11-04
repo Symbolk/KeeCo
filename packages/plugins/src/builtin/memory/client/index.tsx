@@ -1,4 +1,4 @@
-import { memoryManagement } from '../management.js';
+import { memoryManagement } from '../public.js';
 import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
 import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI';
@@ -7,7 +7,11 @@ export type { MemoryUIHost } from './host';
 
 /** Browser-only entry: no engine/storage imports. The host chooses this installed version. */
 export function createMemoryUIPlugin(host: MemoryUIHost): Plugin.Object {
-  const common = { pluginKey: memoryManagement.key, version: memoryManagement.version, contractVersion: 1 as const };
+  const common = {
+    pluginKey: memoryManagement.key,
+    version: memoryManagement.version,
+    contractVersion: 1 as const
+  };
   const entries: UIContribution[] = [
     {
       ...common,

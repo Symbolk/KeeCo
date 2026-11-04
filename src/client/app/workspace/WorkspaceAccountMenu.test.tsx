@@ -1,0 +1,98 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { App } from '@keeco/components/basic';
+import type { AuthUser } from '../../shared/auth/AuthContext';
+import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
+
+const state = vi.hoisted(() => ({
+  user: null as AuthUser | null,
+  logout: vi.fn(),
+  login: vi.fn()
+}));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: state.user, status: 'authenticated', logout: state.logout }),
+  useAuthChallenge: () => ({ requestLogin: state.login })
+}));
+vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
+vi.mock('../../shared/host/useHostFeature', () => ({ useHostFeature: () => true }));
+function Location() {
+  return <output aria-label="当前位置">{useLocation().pathname}</output>;
+}
+function show() {
+  render(
+    <MemoryRouter>
+      <App>
+        <WorkspaceAccountMenu />
+        <Location />
+      </App>
+    </MemoryRouter>
+  );
+}
+beforeEach(() => {
+  state.user = {
+    kind: 'local-owner',
+    ownerId: 'owner-from-host',
+    deviceId: 'device-from-host',
+    deviceName: '我的电脑',
+    id: 'internal-user',
+    tenantId: 'local-scope',
+    name: '',
+    email: '',
+    roles: []
+  };
+  state.logout.mockReset();
+  state.login.mockReset();
+});
+it('offers device and connection entry points without an account or logout action', async () => {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  await screen.findByRole('menu', { name: '应用菜单' });
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    '我的电脑',
+    '设置',
+    '连接',
+    '通知',
+    '帮助'
+  ]);
+  expect(screen.queryByText('退出登录')).toBeNull();
+  expect(screen.queryByText('default')).toBeNull();
+  expect(screen.getByRole('menuitem', { name: '我的电脑' }).getAttribute('href')).toBe(
+    '/profile/devices'
+  );
+  fireEvent.click(screen.getByRole('menuitem', { name: '连接' }));
+  expect(screen.getByLabelText('当前位置').textContent).toBe('/profile/connections');
+  expect(state.logout).not.toHaveBeenCalled();
+  expect(state.login).not.toHaveBeenCalled();
+});
+it('supports keyboard traversal and restores focus on Escape', async () => {
+  show();
+  const trigger = screen.getByRole('button', { name: '应用菜单' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '我的电脑' }))
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '设置' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+it('retains Web account identity and explicit logout confirmation', async () => {
+  state.user = {
+    kind: 'account',
+    accountId: 'cloud-account',
+    id: 'cloud-user',
+    name: '小林',
+    email: 'lin@example.test',
+    roles: []
+  };
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
+  await screen.findByRole('menu', { name: '账户菜单' });
+  expect(screen.getByRole('menuitem', { name: /小林/ }).getAttribute('href')).toBe('/profile');
+  fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }));
+  expect(await screen.findByText('确定退出当前账号？')).toBeTruthy();
+  expect(state.logout).not.toHaveBeenCalled();
+});

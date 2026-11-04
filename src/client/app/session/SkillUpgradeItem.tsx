@@ -4,7 +4,6 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionItemView } from './types';
 
-
 const labels = {
   pending: '待确认',
   approved: '已确认，待发布',
@@ -24,7 +23,7 @@ export default function SkillUpgradeItem({
   requestId: string;
   onChanged: () => void;
 }) {
- const { decideSessionSkillUpgrade, getSessionSkillUpgrade } = useSessionApi();
+  const { decideSessionSkillUpgrade, getSessionSkillUpgrade } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

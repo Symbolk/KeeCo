@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -66,8 +67,17 @@ async function world() {
     await db.pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [userId]);
     await db.pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [userId]);
   }
+  async function listIds(headers: { cookie: string }, url = '/api/v1/skill') {
+    const response = await app.inject({ url, headers });
+    expect(response.statusCode, response.body).toBe(200);
+    return response
+      .json()
+      .data.map((skill: { id: string }) => skill.id)
+      .sort() as string[];
+  }
   return {
     ...db,
+    listIds,
     register,
     removeRoles,
     participation: new AccountParticipationService(db.pool),
@@ -85,6 +95,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
   it('creates a readable instruction revision from the UI payload, with repeat and concurrent requests preserving one project', async () => {
     const w = await world();
     const person = await w.register('instruction-author');
+    const baseline = await w.listIds(person.headers);
     const payload = {
       name: 'Faithful summary',
       description: 'Session authoring test',
@@ -109,9 +120,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     );
     expect(instruction.text).toBe(payload.instruction);
     expect((await create()).json().latestRevisionId).toBe(first.json().latestRevisionId);
-    expect(
-      (await w.app.inject({ url: '/api/v1/skill', headers: person.headers })).json().data
-    ).toHaveLength(1);
+    expect(await w.listIds(person.headers)).toEqual([...baseline, first.json().id].sort());
     const conflicting = await create({
       ...payload,
       key: first.json().key,
@@ -120,9 +129,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(conflicting.statusCode, conflicting.body).toBe(409);
     const invalid = await create({ ...payload, instruction: ' ' });
     expect(invalid.statusCode, invalid.body).toBe(400);
-    expect(
-      (await w.app.inject({ url: '/api/v1/skill', headers: person.headers })).json().data
-    ).toHaveLength(1);
+    expect(await w.listIds(person.headers)).toEqual([...baseline, first.json().id].sort());
   }, 60_000);
 
   it('authors, publishes and maintains personal Skills without any directory role', async () => {
@@ -138,6 +145,8 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(
       (await w.app.inject({ url: '/api/v1/model-providers', headers: person.headers })).statusCode
     ).toBe(403);
+    const baseline = await w.listIds(person.headers, '/api/self/v1/skill');
+    const otherBaseline = await w.listIds(other.headers);
     const created = await w.app.inject({
       method: 'POST',
       url: '/api/v1/skill',
@@ -180,12 +189,10 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     const assetUrl = `/api/v1/skill/assets/detail?digest=${asset.json().contentDigest}`;
     expect((await w.app.inject({ url: assetUrl, headers: person.headers })).statusCode).toBe(200);
     expect((await w.app.inject({ url: assetUrl, headers: other.headers })).statusCode).toBe(404);
-    expect(
-      (await w.app.inject({ url: '/api/self/v1/skill', headers: person.headers })).json().data
-    ).toHaveLength(1);
-    expect(
-      (await w.app.inject({ url: '/api/v1/skill', headers: other.headers })).json().data
-    ).toEqual([]);
+    expect(await w.listIds(person.headers, '/api/self/v1/skill')).toEqual(
+      [...baseline, skillId].sort()
+    );
+    expect(await w.listIds(other.headers)).toEqual(otherBaseline);
     expect(
       (await w.app.inject({ url: `/api/v1/skill/detail?id=${skillId}`, headers: other.headers }))
         .statusCode
@@ -395,12 +402,11 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     }
     await migrate(db.pool, directory, db.schema);
     const service = new SkillService(new PgSkillStore(db.pool));
-    const skill = await service.createSkill({
-      tenantId: 'historical',
-      key: 'historical.skill',
-      name: 'Existing',
-      actor: 'old-author'
-    });
+    const skill = { id: newEntityId() };
+    await db.pool.query(
+      "INSERT INTO skills(id,tenant_id,key,name,created_by) VALUES($1,'historical','historical.skill','Existing','old-author')",
+      [skill.id]
+    );
     const content = '# Existing private draft';
     const digest = sha256Digest(JSON.stringify(['experience:old', sourceDigest, content]));
     await db.pool.query(

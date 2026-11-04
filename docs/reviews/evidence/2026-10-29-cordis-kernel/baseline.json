@@ -1,0 +1,75 @@
+{
+  "node": "v24.18.0",
+  "modulePath": "git:d5e2d345c13cf797ef265e2df72a93da42841358:packages/cordis/src (isolated transpilation)",
+  "samples": [
+    {
+      "name": "service-read-child",
+      "iterations": 20000,
+      "medianNanoseconds": 1498.09585,
+      "samplesNanoseconds": [
+        1471.9416500000002, 1495.71665, 1498.09585, 1545.0083500000005, 1551.0771000000002
+      ]
+    },
+    {
+      "name": "service-method-child",
+      "iterations": 10000,
+      "medianNanoseconds": 2103.0249999999996,
+      "samplesNanoseconds": [
+        2025.3917, 2045.8915999999988, 2103.0249999999996, 2151.1292000000026, 2298.8583999999973
+      ]
+    },
+    {
+      "name": "emit-empty",
+      "iterations": 20000,
+      "medianNanoseconds": 1533.4249999999997,
+      "samplesNanoseconds": [
+        1471.4708000000003, 1506.8187499999992, 1533.4249999999997, 1549.5499999999993,
+        1593.0437500000012
+      ]
+    },
+    {
+      "name": "emit-ten-listeners",
+      "iterations": 10000,
+      "medianNanoseconds": 6478.779200000003,
+      "samplesNanoseconds": [
+        6115.141599999993, 6363.258299999996, 6478.779200000003, 6514.470800000004,
+        6536.783399999997
+      ]
+    },
+    {
+      "name": "logger-info-ring-full",
+      "iterations": 2000,
+      "medianNanoseconds": 2426.5834999999925,
+      "samplesNanoseconds": [
+        2273.0414999999766, 2308.8124999999877, 2426.5834999999925, 2595.104499999991,
+        2693.749999999966
+      ]
+    },
+    {
+      "name": "synchronous-effect-create-release",
+      "iterations": 1000,
+      "medianNanoseconds": 44633.58299999993,
+      "samplesNanoseconds": [
+        44228.45799999993, 44615.33299999996, 44633.58299999993, 46256.24999999991,
+        46949.37500000003
+      ]
+    },
+    {
+      "name": "provider-restart-small-root",
+      "iterations": 100,
+      "medianNanoseconds": 44537.50000000127,
+      "samplesNanoseconds": [
+        44223.75000000102, 44450.40999999947, 44537.50000000127, 45577.500000001695,
+        45700.839999999516
+      ]
+    },
+    {
+      "name": "provider-restart-200-unrelated-pairs",
+      "iterations": 100,
+      "medianNanoseconds": 206316.65999999997,
+      "samplesNanoseconds": [
+        201540.41000000006, 204124.9999999991, 206316.65999999997, 208245.42000000062, 209363.75
+      ]
+    }
+  ]
+}

@@ -60,17 +60,16 @@ const describeResult = (
   result: { protocol: { major: 1, minor: 4 }, capabilities, platformLabel: 'android' }
 });
 
-const accountView = {
-  accountId: '0192abba-0000-7000-8000-000000000001',
-  displayName: 'default',
-  email: 'default.0192abba-0000-7000-8000-000000000001@accounts.invalid',
-  ownerUser: {
+const ownerView = {
+  kind: 'local-owner',
+  ownerId: '0192abba-0000-7000-8000-000000000001',
+  deviceId: '0192abba-0000-7000-8000-000000000004',
+  deviceName: 'Isolated phone',
+  accountLinks: [],
+  scope: {
     userId: '0192abba-0000-7000-8000-000000000002',
     tenantId: '0192abba-0000-7000-8000-000000000003',
-    email: 'default.0192abba-0000-7000-8000-000000000001@accounts.invalid',
-    displayName: 'default',
-    status: 'active',
-    roles: ['tenant_admin']
+    status: 'active'
   }
 };
 
@@ -93,7 +92,7 @@ afterEach(() => {
 describe('native /me login-presence projection', () => {
   it('reports loginPresence unavailable on both /me route aliases', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
     for (const path of ['/api/v1/me', '/api/center/v1/me']) {
       const response = await handleMobileNativeApiRequest('GET', path);
@@ -111,11 +110,14 @@ describe('native /me login-presence projection', () => {
           'workflowCatalog'
         ])
       );
-      // The identity projection itself is untouched — the owner-user row the
-      // trusted engine reported, verbatim.
-      expect(body['id']).toBe(accountView.ownerUser.userId);
-      expect(body['tenantId']).toBe(accountView.ownerUser.tenantId);
-      expect(body['roles']).toEqual(['tenant_admin']);
+      expect(body['kind']).toBe('local-owner');
+      expect(body['ownerId']).toBe(ownerView.ownerId);
+      expect(body['scope']).toEqual({
+        userId: ownerView.scope.userId,
+        tenantId: ownerView.scope.tenantId
+      });
+      expect(body).not.toHaveProperty('accountId');
+      expect(body).not.toHaveProperty('roles');
       expect(body['productSurface']).toBe('application');
     }
   });
@@ -128,7 +130,7 @@ describe('native /me login-presence projection', () => {
 
   it('never carries the marker on the honest 401 of a dead session', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, null) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, null) : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/v1/me');
     expect(response?.status).toBe(401);

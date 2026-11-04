@@ -156,7 +156,7 @@ describe('PgSessionStore stamps sessions.updated_at from the database clock', ()
 });
 
 describe('PgArtifactMetaStore stamps artifacts.updated_at from the database clock', () => {
-  it('insert binds 13 parameters and never sends the caller updatedAt', async () => {
+  it('insert binds contiguous parameters and stamps updated_at with the database clock', async () => {
     const { pool, calls } = recordingPool();
     const store = new PgArtifactMetaStore(pool);
     const appNow = new Date('2020-01-01T00:00:00Z');
@@ -196,7 +196,9 @@ describe('PgArtifactMetaStore stamps artifacts.updated_at from the database cloc
       .map((value) => value.trim());
     expect(values).toHaveLength(columns.length);
     expect(values[columns.indexOf('updated_at')]).toBe('now()');
-    expect(insert!.params).toHaveLength(13);
+    expect(values.filter((value) => value !== 'now()')).toEqual(
+      insert!.params.map((_, index) => `$${index + 1}`)
+    );
     expect(insert!.params).not.toContain(appNow);
   });
 

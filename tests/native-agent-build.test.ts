@@ -279,7 +279,10 @@ describePg('native Agent build (PostgreSQL)', () => {
     const before = (await db.pool.query("SELECT * FROM agent_artifact_revisions WHERE id='legacy'"))
       .rows[0];
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
-    await cp('migrations/0098_native_agent_artifacts.sql', join(directory, '0098_native_agent_artifacts.sql'));
+    await cp(
+      'migrations/0098_native_agent_artifacts.sql',
+      join(directory, '0098_native_agent_artifacts.sql')
+    );
     await migrate(db.pool, directory, db.config.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true
@@ -381,7 +384,13 @@ describe('SQLite native publication authority', () => {
   contract(async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-agent-platform-contract-'));
     const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    cleanup.push(async () => { try { await db.close(); } finally { await rm(root, { recursive: true, force: true }); } });
+    cleanup.push(async () => {
+      try {
+        await db.close();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
     return SqliteAgentPlatformStore.open(db);
   });
 });

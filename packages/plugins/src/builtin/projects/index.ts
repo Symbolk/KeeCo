@@ -22,3 +22,10 @@ export function projectManagementTools(
 export { projectContextTools, projectGitTools };
 export type { ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
+
+export { PROJECT_APPLICATION_PERMISSIONS } from './application-policy.js';
+export type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission,
+  ProjectApplicationPrincipal
+} from './application-policy.js';

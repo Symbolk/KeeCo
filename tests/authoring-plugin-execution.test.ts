@@ -26,7 +26,7 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function setup(requireApproval = false) {
+async function setup(requireApproval = false, asynchronousPrincipal = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-authoring-plugin-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -94,7 +94,7 @@ async function setup(requireApproval = false) {
     store,
     runs: async () => runs,
     targets: () => [target],
-    principal: () => user,
+    principal: asynchronousPrincipal ? async () => user : () => user,
     authorize: async () => {
       if (!allowed) throw new Error('revoked');
     },
@@ -128,6 +128,22 @@ async function setup(requireApproval = false) {
     }
   };
 }
+it('awaits the trusted host principal before composition and sealing an authoring run', async () => {
+  const f = await setup(false, true);
+  const environment = await f.port.open({
+    actor: f.actor,
+    policy: { plugins: [f.selection], tools: [f.capability], maxToolCalls: 2 },
+    signal: AbortSignal.timeout(10_000)
+  });
+  try {
+    const run = await f.store.getRun(environment.id);
+    expect(run?.binding?.principal).toEqual(f.user);
+    expect(run?.input.principal).toEqual(f.user);
+    expect(await f.store.listCalls(environment.id)).toEqual([]);
+  } finally {
+    await environment.close();
+  }
+});
 it('executes a real approved MCP package through the authoritative SQLite Run/Call/Attempt ledger and prevents ungranted operations', async () => {
   const f = await setup();
   const signal = AbortSignal.timeout(15_000);
@@ -352,7 +368,8 @@ it.runIf(process.platform === 'darwin')(
       revalidator: authority,
       instructions: authority,
       graph,
-      approvalPolicy: { waiver: async () => 'persistent-grant' }
+      // This case checks the pending → explicit approval transition below.
+      approvalPolicy: { waiver: async () => null }
     });
     cleanup.push(() => service.quiesce({ abort: true }));
     const submitted = await service.submit(

@@ -81,16 +81,12 @@ describe('personal-local model execution (A2 model-target binding slice)', () =>
       expect(target.describeCapability('demo.tool')).toBe(capability);
     });
 
-    it('refuses generation on an empty catalog with zero requests — no echo fallback', async () => {
-      // The refusal happens during default-identifier resolution, BEFORE any
-      // client is built: an empty catalog must fail closed, never answer with
-      // the trusted-local dev profile's echo stand-in or another model. The
-      // refusal lands as the honest failed receipt the ledger converges on.
+    it('refuses generation without a bound invocation on an empty catalog', async () => {
       const target = makeTarget();
       const receipt = await target.execute(modelCommand());
       expect(receipt.outcome).toBe('failed');
       expect(receipt.error?.code).toBe('model_error');
-      expect(receipt.error?.message).toBe('No authorized default model');
+      expect(receipt.error?.message).toBe('model_invocation_required');
     });
   });
 
@@ -211,6 +207,48 @@ describe('personal-local model execution (A2 model-target binding slice)', () =>
       const after = fake.dispatchCount();
       await wait(60);
       expect(fake.dispatchCount()).toBe(after);
+    });
+
+    it('drains pause without reopening admission, resumes kicks, and cannot resume a final stop', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const fake = fakeService({ gate });
+      const pump = createPersonalLocalExecutionPump({ service: fake.service, intervalMs: 10 });
+      try {
+        pump.kick();
+        pump.kick(); // Pending wake must not survive a pause as another pass.
+        let drained = false;
+        const pausing = pump.pause().then(() => {
+          drained = true;
+        });
+        pump.start();
+        pump.kick();
+        await wait(10);
+        expect(drained).toBe(false);
+        release();
+        await pausing;
+        await wait(20);
+        expect(fake.recoverCount()).toBe(1);
+        pump.resume();
+        pump.kick();
+        await wait(10);
+        expect(fake.dispatchCount()).toBe(2);
+        pump.start();
+        await wait(30);
+        expect(fake.dispatchCount()).toBeGreaterThan(2);
+        await pump.stop();
+        const count = fake.dispatchCount();
+        pump.resume();
+        pump.start();
+        pump.kick();
+        await wait(20);
+        expect(fake.dispatchCount()).toBe(count);
+      } finally {
+        release();
+        await pump.stop();
+      }
     });
   });
 

@@ -86,16 +86,16 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
     const config = await loadConfig(join(directory, 'local.yaml'));
     const runtime = await startPersonalLocal(config, options);
     runtimes.push(runtime);
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'session-lane-test'
     });
     const auth = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `keeco_session=${bootstrap.login.token}`
+      cookie: `keeco_session=${bootstrap.token}`
     };
-    return { runtime, auth, tenantId: bootstrap.tenantId, directory };
+    return { runtime, auth, tenantId: bootstrap.owner.tenantId, directory };
   };
 
   const draftToken = async (

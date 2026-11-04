@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { attr, directChildren, parseXml, parseZip, zipFromParts } from '@keeco/office-kernel';
+import { draftTemplateManifest } from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import { scopesAuthorize } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
 import { XlsxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/xlsx-format.js';
 import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
 
@@ -373,12 +376,12 @@ describe('XLSX native formatting', () => {
     ).toThrow(/style property/);
   });
 
-  test('rejects excessive ranges and retains existing protection guards', () => {
+  test('accepts resource-bounded ranges and retains existing protection guards', () => {
     expect(() =>
       engine.apply(fixture(), [
         { type: 'setRangeStyle', sheetId: 's5', range: 'A1:Z1000', style: { bold: true } }
       ])
-    ).toThrow();
+    ).not.toThrow();
     const source = fixture(
       `<worksheet xmlns="${SHEET}"><sheetData/><sheetProtection sheet="1"/></worksheet>`
     );
@@ -707,7 +710,7 @@ describe('XLSX read computation', () => {
       ['F3', 'SUM(B1,C1,A4)', '0'],
       ['F4', 'SUM(D1)'],
       ['F5', 'SUM(F5)'],
-      ['F6', 'SUM(A1:A5001)'],
+      ['F6', 'SUM(A1:A5001)', '10'],
       ['F7', 'SUM(Data!A1)'],
       ['F8', 'SUM(AVERAGE(A1:A3))', '3.33333333333333'],
       ['F9', 'SUM(A1,)', '2'],
@@ -757,7 +760,7 @@ describe('XLSX read computation', () => {
     ).toThrow();
   });
 
-  test('rejects invalid worksheet targets and keeps sparse sheets read-only', () => {
+  test('rejects invalid worksheet targets while allowing sparse sheets', () => {
     const engine = new XlsxFormatEngine();
     const content = fixture(
       `<worksheet xmlns="${SHEET}"><sheetData><row r="100001"><c r="A100001"><v>7</v></c></row></sheetData></worksheet>`
@@ -765,16 +768,13 @@ describe('XLSX read computation', () => {
     expect(engine.inspect(content).metadata).toMatchObject({
       sheets: [
         {
-          readOnlyCode: 'sparse_range_exceeded',
-          editable: false,
+          editable: true,
           truncated: false,
           cells: [expect.objectContaining({ cell: 'A100001' })]
         }
       ]
     });
-    expect(() => engine.inspect(content, { sheetId: 's5', cell: 'A100001' })).toThrow(
-      /Sparse worksheet/
-    );
+    expect(() => engine.inspect(content, { sheetId: 's5', cell: 'A100001' })).not.toThrow();
     expect(() => engine.inspect(content, { sheetId: 's99' })).toThrow(/not found/);
     expect(() => engine.inspect(content, { sheetId: 's5', rowStart: 0 })).toThrow(/window/);
   });
@@ -789,6 +789,84 @@ describe('XLSX read computation', () => {
       )
     });
     expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
+  });
+
+  test('refuses to replace a formula cell with a value', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    expect(() =>
+      engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'B1', number: 9 }])
+    ).toThrow(/单元格 B1 含有公式，没有改写/);
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'A1:B1', values: [['Hello', 9]] }
+      ])
+    ).toThrow(/单元格 B1 含有公式，没有改写/);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(original).part('xl/worksheets/sheet9.xml'))
+    ).toContain('<f>A2+1</f>');
+  });
+
+  test('reports a cached formula result that does not match recalculation', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const sheet = new TextDecoder().decode(
+      new OoxmlPackage(original).part('xl/worksheets/sheet9.xml')
+    );
+    const broken = new OoxmlPackage(original).replace(
+      'xl/worksheets/sheet9.xml',
+      bytes(sheet.replace('<f>A2+1</f><v>3</v>', '<f>A2+1</f><v>9</v>'))
+    );
+    const cellsOf = (content: Uint8Array) =>
+      (
+        engine.inspect(content).metadata['sheets'] as Array<{
+          cells: Array<Record<string, unknown>>;
+        }>
+      )[0]?.cells;
+    expect(cellsOf(broken)?.find((cell) => cell['cell'] === 'B1')).toMatchObject({
+      formula: 'A2+1',
+      calculation: 'calculated',
+      calculationMismatch: true
+    });
+    expect(cellsOf(original)?.find((cell) => cell['cell'] === 'B1')?.['calculationMismatch']).toBe(
+      undefined
+    );
+  });
+
+  test('writes only the named input area on the summary template', () => {
+    const engine = new XlsxFormatEngine();
+    const summary = readFileSync(
+      new URL(
+        '../../packages/plugins/src/builtin/office/kernel/templates/summary.xlsx',
+        import.meta.url
+      )
+    );
+    expect(() =>
+      engine.apply(summary, [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '科目' }])
+    ).toThrow(/单元格 A1 不在可填写区域「输入」内/);
+    expect(() =>
+      engine.apply(summary, [
+        { type: 'setRangeValues', sheetId: 's1', range: 'A2:B2', values: [['成本', 9]] }
+      ])
+    ).toThrow(/单元格 A2 不在可填写区域「输入」内/);
+    const before = engine.inspect(summary).metadata['styleParts'] as Record<string, string>;
+    expect(before['xl/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
+    const written = engine.apply(summary, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 12 },
+      { type: 'setCellFormula', sheetId: 's1', cell: 'D2', formula: 'B2-C2' }
+    ]);
+    expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
+    expect(written.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'A1', value: '项目' }),
+            expect.objectContaining({ cell: 'B2', value: '12' }),
+            expect.objectContaining({ cell: 'D2', formula: 'B2-C2' })
+          ])
+        }
+      ]
+    });
   });
 
   test('edits simple cells and formulas while preserving styles and unknown ZIP records', () => {
@@ -946,7 +1024,7 @@ describe('XLSX read computation', () => {
     ).toThrow(/overlaps/);
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:A5001' }])
-    ).toThrow(/range/);
+    ).toThrow(/overwrite cell content/);
     const complex = fixture(
       `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0"><extLst/></sheetView></sheetViews><sheetData/></worksheet>`
     );
@@ -1382,5 +1460,136 @@ describe('XLSX worksheet structure edits', () => {
     expect(() => engine.apply(sharedPart, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
       /shared/
     );
+  });
+
+  test('turns a theme range into a table and still accepts a later value', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]).document;
+    const tabledResult = engine.apply(filled, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '汇总表' }
+    ]);
+    const tabled = tabledResult.document;
+    expect(tabledResult.metadata).toMatchObject({
+      editable: true,
+      sheets: [{ tables: [{ name: '汇总表', ref: 'A1:B3', style: 'ThemeTable' }] }]
+    });
+    expect(JSON.parse(draftTemplateManifest('xlsx', tabledResult.metadata))).toMatchObject({
+      sheets: [{ tables: [{ name: '汇总表', ref: 'A1:B3', style: 'ThemeTable' }] }]
+    });
+    const table = partText(tabled, 'xl/tables/table1.xml');
+    expect(table).toContain('displayName="汇总表"');
+    expect(table).toContain('name="项目"');
+    expect(table).toContain('name="金额"');
+    expect(table).toContain('name="ThemeTable"');
+    expect(partText(tabled, 'xl/worksheets/sheet1.xml')).toContain('rIdTable1');
+    const edited = engine.apply(tabled, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 20 }
+    ]).document;
+    expect(partText(edited, 'xl/tables/table1.xml')).toContain('name="ThemeTable"');
+    expect(() =>
+      engine.apply(edited, [{ type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '另一张' }])
+    ).toThrow(/已经有表格/);
+    expect(() =>
+      engine.apply(created, [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B2', styleName: '没有这种样式' }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+  });
+
+  test('charts a range with the theme accent and keeps the cells editable', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]).document;
+    const chartedResult = engine.apply(filled, [
+      { type: 'insertChart', sheetId: 's1', range: 'A1:B3', title: '收支' }
+    ]);
+    const charted = chartedResult.document;
+    expect(chartedResult.metadata).toMatchObject({
+      editable: true,
+      sheets: [
+        {
+          sheetId: 's1',
+          editable: true,
+          charts: [{ name: 'Chart 1', style: '10', title: '收支', values: "'数据'!$B$2:$B$3" }]
+        }
+      ]
+    });
+    const chart = partText(charted, 'xl/charts/chart1.xml');
+    expect(chart).toContain('<c:style val="10"/>');
+    expect(chart).toContain('schemeClr val="accent1"');
+    expect(chart).toContain("'数据'!$B$2:$B$3");
+    expect(chart).toContain('收支');
+    const edited = engine.apply(charted, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 20 }
+    ]).document;
+    const saved = partText(edited, 'xl/charts/chart1.xml');
+    expect(saved).toContain('<c:style val="10"/>');
+    expect(saved).toContain('<c:v>20</c:v>');
+    expect(saved).not.toContain('<c:v>12</c:v>');
+    const stale = new OoxmlPackage(charted).replace(
+      'xl/charts/chart1.xml',
+      new TextEncoder().encode(chart.replace('<c:v>12</c:v>', '<c:v>99</c:v>'))
+    );
+    expect(engine.inspect(stale).metadata).toMatchObject({
+      sheets: [{ charts: [{ calculationMismatch: true }] }]
+    });
+    expect(() =>
+      engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:C3', chartType: 'pie' }
+      ])
+    ).toThrow(/Spreadsheet chart is invalid/);
+  });
+
+  test('allows a table or chart only inside the sealed range', () => {
+    const scope = {
+      documentId: 'doc',
+      version: 1,
+      digest: 'abc',
+      format: 'xlsx',
+      sheetId: 's1',
+      range: 'A1:C4'
+    };
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3' }
+      ])
+    ).toBe(true);
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3' }
+      ])
+    ).toBe(true);
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:D3' }
+      ])
+    ).toBe(false);
   });
 });

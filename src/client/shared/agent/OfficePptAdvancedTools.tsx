@@ -39,6 +39,12 @@ import { createClientCorrelationToken } from '../api/idempotency';
 import type { OfficeElement, OfficeSlide } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
 
+export function insertSlideLayoutIds(packageLayouts: readonly string[] | undefined): string[] {
+  const names = (packageLayouts ?? []).filter((name) => name !== '');
+  if (!names.includes('cover')) return Object.keys(officeSlideLayoutLabels);
+  return names;
+}
+
 export const officeSlideLayoutLabels: Record<string, string> = {
   get cover() {
     return interfaceCopy('封面');
@@ -230,7 +236,35 @@ export function OfficePptAdvancedTools({
           </div>
         ) : null}
       </OfficePptToolbarFrame>
+      {session.layoutNotice ? <p role="status">{session.layoutNotice}</p> : null}
       <div className="office-ppt-page-actions">
+        {(session.document?.result?.inspect?.layouts ?? []).includes('cover') ? (
+          <span className="office-ribbon-group">
+            <LayoutTemplate size={14} aria-hidden />
+            <AntSelect
+              aria-label={interfaceCopy('本页版式')}
+              size="small"
+              variant="borderless"
+              disabled={locked}
+              value={
+                (session.document?.result?.inspect?.layouts ?? []).includes(slide.layout ?? '')
+                  ? slide.layout
+                  : undefined
+              }
+              placeholder={interfaceCopy('本页版式')}
+              onChange={(selectedValue: string) => {
+                if (!selectedValue || selectedValue === slide.layout) return;
+                session.apply(`layout:${createClientCorrelationToken()}`, [
+                  { type: 'setSlideLayout', slideId: slide.slideId, layout: selectedValue }
+                ]);
+              }}
+              options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+              }))}
+            />
+          </span>
+        ) : null}
         <span className="office-ribbon-group">
           <LayoutTemplate size={14} aria-hidden />
           <AntSelect
@@ -254,9 +288,9 @@ export function OfficePptAdvancedTools({
             }
             options={[
               { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
-              ...Object.entries(officeSlideLayoutLabels).map(([key, label]) => ({
-                value: String(key),
-                label: <>{label}</>
+              ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
               }))
             ]}
           />

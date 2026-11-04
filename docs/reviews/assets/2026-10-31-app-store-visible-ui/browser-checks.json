@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "name": "default-system",
+      "count": 11,
+      "selected": "true"
+    },
+    {
+      "name": "keyboard-detail",
+      "focus": "飞书"
+    },
+    {
+      "name": "permissions",
+      "text": "飞书\n未安装\n类别\n外部应用\n发布者\nKeeCo\n版本\n2026.10.31.1\n支持平台\n桌面、Web\n\n此版本暂不支持从商店安装或打开。\n\n本版本能力\n权限声明\n安装信息\n声明的权限项\n\n目录声明不授予权限；安装也不代表已获授权。\n\n此版本未提供权限项声明，不能据此认定无需授权。"
+    },
+    {
+      "name": "return-context",
+      "url": "http://127.0.0.1:49642/market?category=external-app&search=%E9%A3%9E%E4%B9%A6",
+      "search": "飞书",
+      "focusedRow": "01a19291-fcd1-76cc-b2e8-6f42650393e9"
+    },
+    {
+      "name": "installed-empty",
+      "pass": true
+    },
+    {
+      "name": "mobile",
+      "scrollWidth": 390,
+      "viewport": 390
+    }
+  ],
+  "errors": []
+}

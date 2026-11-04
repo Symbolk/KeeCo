@@ -1,0 +1,96 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  SqliteAppStoreCredentialReferences,
+  PgAppStoreCredentialReferences
+} from '@keeco/app-store';
+import { sqliteCredentialReferenceSchema } from '../packages/app-store/src/credential-reference-schema.js';
+import { isolatedAppStorePg } from './helpers/app-store-pg.js';
+
+for (const engine of ['sqlite', 'postgres'] as const)
+  it(`preserves existing references across the forward identity migration in ${engine}`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-reference-upgrade-'));
+    let db: SqliteDatabase | undefined;
+    let pg: Awaited<ReturnType<typeof isolatedAppStorePg>> | undefined;
+    try {
+      if (engine === 'sqlite') {
+        db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+        await db.migrate('app-store-credential-references', 1, sqliteCredentialReferenceSchema);
+      } else {
+        pg = await isolatedAppStorePg();
+        await pg.pool.query(
+          await readFile('migrations/0377_app_store_credential_references.sql', 'utf8')
+        );
+      }
+      const query = (sql: string, params: string[] = []) => {
+        if (db) return db.query(sql, params);
+        let position = 0;
+        return pg!.pool.query(
+          sql.replace(/\?/g, () => `$${++position}`),
+          params
+        );
+      };
+      const id = newEntityId(),
+        owner = { kind: 'local-owner' as const, id: newEntityId() };
+      const recordId = newEntityId(),
+        itemId = newEntityId(),
+        tenantId = newEntityId();
+      const createdAt = new Date().toISOString();
+      await query(
+        `INSERT INTO store_credential_references
+        (id,owner_kind,owner_id,tenant_id,scope,record_id,authority_kind,authority_id,item_id,configuration_key,created_at)
+        VALUES (?,?,?,?,'connection',?,'connection',?,?,'credential',?)`,
+        [id, owner.kind, owner.id, tenantId, recordId, recordId, itemId, createdAt]
+      );
+      if (pg)
+        await pg.pool.query(
+          await readFile('migrations/0379_app_store_credential_identity.sql', 'utf8')
+        );
+      const store = db
+        ? await SqliteAppStoreCredentialReferences.open(db)
+        : new PgAppStoreCredentialReferences(pg!.pool);
+      const input = {
+        owner,
+        tenantId,
+        scope: 'connection' as const,
+        recordId,
+        authority: { kind: 'connection' as const, id: recordId },
+        audience: { itemId, configurationKey: 'credential' }
+      };
+      const original = { ...input, id, createdAt, revokedAt: null };
+      expect(await store.get(owner, id)).toEqual(original);
+      expect(await store.issue(input)).toEqual(original);
+      await expect(
+        store.issue({
+          ...input,
+          externalIdentity: {
+            providerId: 'feishu',
+            providerAppId: newEntityId(),
+            externalAccountId: newEntityId(),
+            identityKind: 'user'
+          }
+        })
+      ).rejects.toMatchObject({ code: 'app_store_operation_stale' });
+      await expect(
+        query(
+          'UPDATE store_credential_references SET external_identity_json=?,revoked_at=? WHERE id=?',
+          ['{}', createdAt, id]
+        )
+      ).rejects.toThrow();
+      expect(await store.get(owner, id)).toEqual(original);
+      await store.revoke(owner, id);
+      expect((await store.get(owner, id))?.revokedAt).not.toBeNull();
+      if (db)
+        expect(await (await SqliteAppStoreCredentialReferences.open(db)).get(owner, id)).toEqual(
+          await store.get(owner, id)
+        );
+    } finally {
+      await db?.close();
+      await pg?.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });

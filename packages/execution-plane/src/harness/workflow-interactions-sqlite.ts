@@ -243,6 +243,24 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
     ]);
     return result[0]!.rows.length === 1;
   }
+  async pendingHumanWaits(tenantId: string, userId: string, executionIds: string[], now: Date) {
+    if (!executionIds.length) return [];
+    if (executionIds.length > 100) throw new Error('Workflow attention batch exceeds page size');
+    await this.initialize();
+    const result = await this.db.query(
+      `SELECT w.*,e.id AS execution_id,r.status AS run_status FROM native_graph_waits w
+       JOIN workflow_executions e ON e.agent_run_id=w.run_id AND e.tenant_id=w.tenant_id
+       JOIN agent_runs r ON r.id=w.run_id AND r.tenant_id=w.tenant_id
+       WHERE e.tenant_id=? AND e.created_by=? AND e.id IN (${executionIds.map(() => '?').join(',')})
+       AND e.status='running' AND e.cancel_requested_at IS NULL AND r.status='running'
+       AND w.status='pending' AND w.node_kind IN ('Question','HumanApproval') AND w.deadline>?
+       AND COALESCE(json_extract(w.configuration,'$.runGeneration'),r.lease_generation)=r.lease_generation
+       AND json_extract(r.driver_state,'$.generation')=r.lease_generation
+       AND EXISTS(SELECT 1 FROM json_each(r.driver_state,'$.pending') p WHERE json_extract(p.value,'$.key')=w.request_key)`,
+      [tenantId, userId, ...executionIds, now.getTime()]
+    );
+    return result.rows.map((row) => workflowWaitRecord(row, true));
+  }
   async observe(tenantId: string, runId: string, now: Date) {
     await this.initialize();
     const result = await this.db.transaction([

@@ -1,3 +1,4 @@
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,6 +45,7 @@ async function fixture(database?: SqliteDatabase) {
     ...(database ? { sessionPersistence: createSqliteSessionPersistencePlugin(database) } : {})
   });
   const ctx = generation.internalContext();
+  approveFixtureTools(ctx, 'effect', 'agent.finish');
   const create = () =>
     ctx.agents.create({
       sessionId: SessionId(newEntityId()),
@@ -544,16 +546,29 @@ describe('real AgentLoop decision boundaries', () => {
     const model = new ScriptedAdapter(() => tool('finish-call', '{}', 'agent.finish'));
     h.ctx.llm.registerAdapter(['fixture'], model);
     h.ctx.tools.register({
-      name: 'agent.finish', description: 'deliver completed work', sideEffect: 'none',
-      parameters: { type: 'object' }, output: { schema: { type: 'null' }, render: () => [] },
-      execute: async (_args, exec) => { exec.concludeTurn(); return null; }
+      name: 'agent.finish',
+      description: 'deliver completed work',
+      sideEffect: 'none',
+      parameters: { type: 'object' },
+      output: { schema: { type: 'null' }, render: () => [] },
+      execute: async (_args, exec) => {
+        exec.concludeTurn();
+        return null;
+      }
     });
     const a = await h.create();
-    a.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Deliver the completed work' }] }));
+    a.agent.followup(
+      createUserMessage({
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: 'Deliver the completed work' }]
+      })
+    );
     await a.agent.whenIdle();
     expect(model.calls).toBe(1);
     expect(review).toHaveBeenCalledTimes(1);
-    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(['complete']);
+    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
+      ['complete']
+    );
   });
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {

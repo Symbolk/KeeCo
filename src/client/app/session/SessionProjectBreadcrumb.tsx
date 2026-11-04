@@ -1,3 +1,4 @@
+import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -90,7 +91,7 @@ export function SessionProjectBreadcrumb({
                     key: entry.id,
                     label: (
                       <Link to={`/session/${encodeURIComponent(entry.id)}`} title={entry.title}>
-                        {entry.title || interfaceCopy('未命名会话')}
+                        {sessionTitle(entry)}
                       </Link>
                     )
                   }))

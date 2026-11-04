@@ -345,6 +345,7 @@ export type PluginProviderSelection =
     };
 
 export interface AgentPluginView extends Omit<AssetDisplayMetadata, 'description'> {
+  installationScope?: 'tenant' | 'workspace' | 'user';
   cordisIdentity?: string;
   selectable?: boolean;
   installationHandle: string;

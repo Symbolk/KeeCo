@@ -110,7 +110,7 @@ async function setup() {
   const provisioned = await resources.provision({
     scope: testScope(),
     // The client-port tests bind ACCOUNT_A (A11): the resource must be theirs.
-    ownerAccountId: ACCOUNT_A,
+    ownerSubjectId: ACCOUNT_A,
     spec: makeSpec(),
     exclusivityKey: null
   });
@@ -120,16 +120,16 @@ async function setup() {
     const resource = await store.getResource(resourceId);
     return resource ? Number(resource.fence) : -1;
   };
-  const session = (accountId: string): { session: ViewLaneSession; sink: RecordingSink } => {
+  const session = (subjectId: string): { session: ViewLaneSession; sink: RecordingSink } => {
     const sink = new RecordingSink();
     return {
-      session: new ViewLaneSession({ gateway, control, hub, fenceOf, accountId, sink }),
+      session: new ViewLaneSession({ gateway, control, hub, fenceOf, subjectId, sink }),
       sink
     };
   };
-  const ticket = async (resourceId: string, accountId: string) => {
+  const ticket = async (resourceId: string, subjectId: string) => {
     const record = gateway.issueTicket({
-      accountId,
+      subjectId,
       resourceId,
       audience: 'account',
       fence: await fenceOf(resourceId),
@@ -211,7 +211,7 @@ describe('WP06 live lanes (§12.1)', () => {
     const staleRef = await ticket(resource.id, ACCOUNT_A);
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status === 'refused') throw new Error(taken.reason);
@@ -264,13 +264,13 @@ describe('WP06 live lanes (§12.1)', () => {
     const { session: lane, sink } = session(ACCOUNT_A);
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status === 'refused') throw new Error(taken.reason);
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });
@@ -353,7 +353,7 @@ describe('WP06 live lanes (§12.1)', () => {
       leases,
       gateway,
       control,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       context: {
         viewFacts: async () => ({
           viewTransports: ['cdp-screencast'],
@@ -398,7 +398,7 @@ describe('live lanes — continued-watch use re-verification', () => {
         control: base.control,
         hub: base.hub,
         fenceOf: base.fenceOf,
-        accountId: ACCOUNT_A,
+        subjectId: ACCOUNT_A,
         sink,
         verifyResourceUse: async () => {
           calls += 1;
@@ -466,7 +466,7 @@ describe('live lanes — continued-watch use re-verification', () => {
         control: base.control,
         hub: base.hub,
         fenceOf: base.fenceOf,
-        accountId: ACCOUNT_A,
+        subjectId: ACCOUNT_A,
         sink,
         verifyResourceUse: async () => {
           if (mode === 'down') throw new Error('store unreachable');

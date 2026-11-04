@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Select } from '@keeco/components/basic';
@@ -14,7 +15,7 @@ export function DecisionSettings() {
   useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
-  const key = ['account-decision-preferences', user?.accountId];
+  const key = ['account-decision-preferences', authSubjectId(user)];
   const query = useQuery({
     queryKey: key,
     enabled: Boolean(user),

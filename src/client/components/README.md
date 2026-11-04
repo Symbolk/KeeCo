@@ -20,7 +20,7 @@ import { AgentInputComposer, DesktopDock, ApplicationWindow } from '@keeco/compo
 import '@keeco/components/mobile';
 ```
 
-普通 `Button` 默认无边框文字样式；`type="primary"` 或 `color="primary"` 只将文字和图标设为主题色，保持透明背景。`SaveButton` 始终使用文字样式（即使旧调用传入填充 `variant`），文字和图标使用主题色，危险操作遵循 danger 语义。其他确有必要的操作才显式选择填充 `variant`。图标按钮必须提供可访问名称。删除、危险操作及退出登录使用 `ConfirmActionButton`，只有确认成功才执行回调，异步失败保留弹窗且允许重试。
+按钮按视图中的角色选择层级（见 `docs/plans/2026-10-30-design-tokens-and-page-skeletons.md` 第 2.10 节）。普通 `Button` 默认无边框文字样式，用于轻量操作；`type="primary"` 为实心主按钮，每个视图区域最多一个；`color="primary"` 为主题色文字；`variant="outlined"` 为次要命令；显式 `variant` 优先。共享弹窗的确认按钮默认实心（危险操作为实心危险色），取消为文字。`SaveButton` 默认主题色文字，作为表单唯一提交时传 `variant="solid"`。图标按钮必须提供可访问名称。删除、危险操作及退出登录使用 `ConfirmActionButton`，只有确认成功才执行回调，异步失败保留弹窗且允许重试。
 
 `createComponentThemeStyle(palette, mode)` 提供窗口、Dock 和基础控件共用的 CSS 主题变量；通过共享的 `applyThemeToDocument` 应用并在卸载时恢复，业务页无需重写内部样式。
 
@@ -41,7 +41,6 @@ Dock 的 `items` 提供标识、名称、图标、状态与激活回调；窗口
 `overlay-boundaries.test.mjs` 阻止页面重新指定弹窗尺寸、通过 Pro 表单嵌套属性绕过限制，或直接引入原生 Ant 弹窗。共享尺寸样式位于 `basic/Overlays.css`，移动适配随控件加载。
 
 全站核对不能以组件预览代替真实应用入口。应用、菜单、路由及无独立 URL 的浮层清单由 `scripts/audit/ui-surfaces.cjs` 生成，见 `docs/reviews/2026-10-13-ui-surface-inventory.md`；静态扫描和目录迁移均不表示逐页验收完成。
-
 
 `UnitInputNumber` 使用现代数字输入后缀显示单位，不拼接第二个禁用输入框。业务数值、校验与提交保留在宿主；沙箱资源配置也直接消费这一基础控件。
 

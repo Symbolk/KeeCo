@@ -336,8 +336,12 @@ export async function createWorkbuddyNativeHost(input: DesktopHostInput) {
       if (method !== 'session/update' || params.sessionId !== remoteSession || !turnActive) return;
       const update = record(params.update),
         content = record(update.content);
-      try { input.onActivity?.({ protocol: 'acp', value: update }); }
-      catch { rpc!.fail(); return; }
+      try {
+        input.onActivity?.({ protocol: 'acp', value: update });
+      } catch {
+        rpc!.fail();
+        return;
+      }
       if (
         update.sessionUpdate === 'agent_message_chunk' &&
         content.type === 'text' &&

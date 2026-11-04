@@ -40,6 +40,40 @@ it('searches icons, keeps color selections and restores focus after choosing', a
   expect(screen.getByRole('button', { name: '火箭' }).getAttribute('aria-pressed')).toBe('true');
 });
 
+it('keeps a filled icon with later color and symbol choices', async () => {
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目图标和颜色' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '填充' }));
+  expect((screen.getByRole('checkbox', { name: '填充' }) as HTMLInputElement).checked).toBe(true);
+  expect(JSON.parse(screen.getByTestId('appearance').textContent!)).toEqual({
+    kind: 'icon',
+    value: 'folder',
+    color: 'default',
+    filled: true
+  });
+  fireEvent.click(screen.getByRole('button', { name: '蓝色' }));
+  fireEvent.click(screen.getByRole('button', { name: '代码' }));
+  await waitFor(() => expect(screen.queryByRole('checkbox', { name: '填充' })).toBeNull());
+  expect(JSON.parse(screen.getByTestId('appearance').textContent!)).toEqual({
+    kind: 'icon',
+    value: 'code',
+    color: 'blue',
+    filled: true
+  });
+  expect(
+    screen
+      .getByRole('button', { name: '选择项目图标和颜色' })
+      .querySelector('[data-project-fill="filled"][data-project-symbol="code"]')
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '选择项目图标和颜色' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '填充' }));
+  expect(JSON.parse(screen.getByTestId('appearance').textContent!)).toEqual({
+    kind: 'icon',
+    value: 'code',
+    color: 'blue'
+  });
+});
+
 it('supports emoji and reset, and consumes Escape without dismissing the project', async () => {
   const onCancel = vi.fn();
   render(<Harness onCancel={onCancel} />);

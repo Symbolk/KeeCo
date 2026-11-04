@@ -1,3 +1,7 @@
+import type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission
+} from './application-policy.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
@@ -29,6 +33,25 @@ type Selection = { actor: string; folder: Folder; expiresAt: number };
 /** Desktop authority: HTTP/model arguments cannot supply a filesystem root. */
 export class LocalProjectFolders {
   private active = true;
+  private application?: ProjectApplicationGuard;
+  /** Only the trusted composition may attach the existing application authority. */
+  attachApplicationGuard(application: ProjectApplicationGuard) {
+    if (this.application) throw new Error('project_application_already_attached');
+    this.application = application;
+  }
+  withApplicationPermission<T>(
+    actor: ProjectActor,
+    permission: ProjectApplicationPermission,
+    task: () => Promise<T>
+  ): Promise<T> {
+    return this.application ? this.application.withPermissions(actor, [permission], task) : task();
+  }
+  assertApplicationPermission(
+    actor: ProjectActor,
+    permission: ProjectApplicationPermission
+  ): Promise<void> {
+    return this.withApplicationPermission(actor, permission, async () => undefined);
+  }
   private readonly lifetime = new AbortController();
   private choosing = false;
   private readonly selections = new Map<string, Selection>();
@@ -89,8 +112,15 @@ export class LocalProjectFolders {
     }
   }
   async choose(actor: ProjectActor) {
-    // Verify the active authoritative identity before opening a native dialog.
-    await this.projects.list(actor);
+    // Native dialogs can remain open while the owner or application permission
+    // changes. Revalidate before opening and before issuing a selection token.
+    const validate = async () => {
+      this.owner(actor);
+      await this.projects.list(actor);
+      await this.assertApplicationPermission(actor, 'projects.manage');
+      this.owner(actor);
+    };
+    await validate();
     if (this.choosing) throw new ProjectError('project_conflict', '文件夹选择窗口已打开。');
     this.choosing = true;
     try {
@@ -104,8 +134,10 @@ export class LocalProjectFolders {
           );
         throw error;
       });
+      this.owner(actor);
       if (!path) return null;
       const folder = await this.identify(path);
+      await validate();
       // An opaque, short-lived selection capability, never an entity ID.
       const token = randomBytes(32).toString('base64url');
       for (const [key, entry] of this.selections)
@@ -121,36 +153,42 @@ export class LocalProjectFolders {
     }
   }
   async create(actor: ProjectActor, input: z.infer<typeof projectCreateSchema>, token: string) {
-    const selection = this.selections.get(token);
-    if (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
-      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
-    const folder = await this.validate(selection.folder);
-    // Retain the token briefly so a lost HTTP response can safely retry the command.
-    return this.projects.create(actor, input, folder);
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      const selection = this.selections.get(token);
+      if (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+      const folder = await this.validate(selection.folder);
+      // Retain the token briefly so a lost HTTP response can safely retry the command.
+      return this.projects.create(actor, input, folder);
+    });
   }
   async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
-    this.owner(actor);
-    await this.projects.get(actor, id);
-    const selection = token === null ? null : this.selections.get(token);
-    if (
-      token !== null &&
-      (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
-    )
-      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
-    const validate = async () => {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
       this.owner(actor);
-      if (selection) await this.validate(selection.folder);
-    };
-    return this.projects.setLocalFolder(
-      actor,
-      id,
-      expectedRevision,
-      selection?.folder ?? null,
-      validate
-    );
+      await this.projects.get(actor, id);
+      const selection = token === null ? null : this.selections.get(token);
+      if (
+        token !== null &&
+        (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+      )
+        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+      const validate = async () => {
+        this.owner(actor);
+        if (selection) await this.validate(selection.folder);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      return this.projects.setLocalFolder(
+        actor,
+        id,
+        expectedRevision,
+        selection?.folder ?? null,
+        validate
+      );
+    });
   }
   /** Host-only child creation capability. The API supplies a chooser token, never a path. */
   async prepareChild(actor: ProjectActor, token: string, name: string) {
+    await this.assertApplicationPermission(actor, 'projects.create');
     repositoryCloneDirectorySchema.parse(name);
     const selection = this.selections.get(token);
     if (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
@@ -161,6 +199,7 @@ export class LocalProjectFolders {
     const validateParent = async () => {
       await this.projects.list(actor);
       await this.validate(parent);
+      await this.assertApplicationPermission(actor, 'projects.create');
     };
     return {
       path,
@@ -195,8 +234,10 @@ export class LocalProjectFolders {
             return { parent, folder, gitIdentity: metadata.identity };
           },
           bind: async (input: z.infer<typeof projectCreateSchema>) => {
-            await validate();
-            return this.projects.create(actor, input, folder);
+            return this.withApplicationPermission(actor, 'projects.create', async () => {
+              await validate();
+              return this.projects.create(actor, input, folder);
+            });
           }
         };
       }
@@ -212,6 +253,7 @@ export class LocalProjectFolders {
         throw unavailable();
       const metadata = await localGitMetadata(receipt.folder.path, (root) => this.identify(root));
       if (!metadata || metadata.identity !== receipt.gitIdentity) throw unavailable();
+      await this.assertApplicationPermission(actor, 'projects.create');
     };
     await validate();
     return { folder: receipt.folder, validate };
@@ -221,7 +263,25 @@ export class LocalProjectFolders {
     return !!(await this.projects.get(actor, id)).localFolder;
   }
   /** A trusted plugin may use this root only while revalidating its authority. */
-  async access(actor: ProjectActor, id: string) {
+  async access(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission = 'projects.files.read'
+  ) {
+    await this.assertApplicationPermission(actor, permission);
+    const access = await this.resourceAccess(actor, id);
+    await this.assertApplicationPermission(actor, permission);
+    return {
+      path: access.path,
+      validate: async () => {
+        await this.assertApplicationPermission(actor, permission);
+        await access.validate();
+        await this.assertApplicationPermission(actor, permission);
+      }
+    };
+  }
+  /** Resource identity is also needed by cancellation, which consumes no file content. */
+  private async resourceAccess(actor: ProjectActor, id: string) {
     const folder = await this.projects.localFolder(actor, id);
     if (!folder) throw unavailable();
     await this.validate(folder);
@@ -242,9 +302,9 @@ export class LocalProjectFolders {
     };
   }
   /** Resolve the unified account only after revalidating this local project. */
-  async accountId(actor: ProjectActor, id: string): Promise<string> {
-    await (await this.access(actor, id)).validate();
-    return this.projects.accountId(actor);
+  async ownerId(actor: ProjectActor, id: string): Promise<string> {
+    await (await this.resourceAccess(actor, id)).validate();
+    return this.projects.ownerId(actor);
   }
 
   /** Trusted span used by fixed Git operations; no HTTP/model caller supplies argv or env. */
@@ -252,9 +312,10 @@ export class LocalProjectFolders {
     actor: ProjectActor,
     id: string,
     work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
-    const access = await this.access(actor, id);
+    const access = await this.access(actor, id, permission);
     const metadata = await localGitMetadata(access.path, (path) => this.identify(path));
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;

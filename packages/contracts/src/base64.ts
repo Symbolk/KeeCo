@@ -46,7 +46,8 @@ export function decodeBase64Text(text: string): Uint8Array {
     group += 1;
   }
   if (trailing === 2) emit(units[group * 4]!, units[group * 4 + 1]!, -1, -1);
-  else if (trailing === 3) emit(units[group * 4]!, units[group * 4 + 1]!, units[group * 4 + 2]!, -1);
+  else if (trailing === 3)
+    emit(units[group * 4]!, units[group * 4 + 1]!, units[group * 4 + 2]!, -1);
   return out;
 }
 

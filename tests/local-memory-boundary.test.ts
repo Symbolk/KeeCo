@@ -1,3 +1,4 @@
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +19,7 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
   try {
     const config = configSchema.parse({
       personal: { dataRoot: root },
+      artifacts: { directory: join(root, 'attachments') },
       identity: {
         mode: 'local-default',
         localOrigin: 'http://127.0.0.1',
@@ -25,20 +27,20 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
       },
       logging: { level: 'silent' }
     });
-    host = await startPersonalLocal(config, { admissionRuns: true });
-    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    host = await startPersonalLocal(config, { admissionRuns: true, hostKey: isolatedHostKey() });
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const me = (
       await host.app.inject({
         url: '/api/v1/me',
-        headers: { host: '127.0.0.1', cookie: `${config.identity.cookieName}=${boot.login.token}` }
+        headers: { host: '127.0.0.1', cookie: `${config.identity.cookieName}=${boot.token}` }
       })
     ).json();
     const db = host.runtime.context.sqliteDatabase,
       sessions = host.runtime.context.personalLocalSessions.store;
     const actor = {
-      tenantId: me.tenantId as string,
-      userId: me.id as string,
-      accountId: me.accountId as string
+      tenantId: me.scope.tenantId as string,
+      userId: me.scope.userId as string,
+      ownerId: me.ownerId as string
     };
     const sessionId = newEntityId(),
       runId = newEntityId();
@@ -91,7 +93,7 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
       }
     });
     const source = { user: { id: actor.userId, tenantId: actor.tenantId } };
-    const scope = { kind: 'personal' as const, id: actor.accountId };
+    const scope = { kind: 'personal' as const, id: actor.ownerId };
     await memory.core.saveDocument(source, {
       scope,
       commandId: 'first',

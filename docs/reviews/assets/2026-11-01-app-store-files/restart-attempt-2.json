@@ -1,0 +1,10 @@
+{
+  "isolated": true,
+  "serviceStarts": 2,
+  "originalItemId": "01a193cc-242e-775f-ac56-005b3677930e",
+  "policyAndNamesRetained": true,
+  "attachmentBytesRetained": true,
+  "browserExecuted": false,
+  "modelInvocations": false,
+  "checkpointOnly": true
+}

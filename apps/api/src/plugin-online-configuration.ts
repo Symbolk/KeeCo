@@ -1,22 +1,17 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
-import {
-  isPlatformPluginSettingsKey,
-  platformPluginConfiguration,
-  type AppConfig
-} from '@keeco/config';
 import {
   channelCredentialKey,
   channelGrantFromPayload,
   type ChannelProvider
 } from '@keeco/channels';
-import type { CredentialStore, PgCredentialStore } from '@keeco/credentials';
 import {
-  assertTenantContext,
-  marketFail,
-  MarketError,
-  marketProblem
-} from './plugin-market-shared.js';
+  isPlatformPluginSettingsKey,
+  platformPluginConfiguration,
+  type AppConfig
+} from '@keeco/config';
+import type { CredentialStore, PgCredentialStore } from '@keeco/credentials';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { assertTenantContext, pluginFail, PluginHttpError, pluginProblem } from './plugin-http.js';
 
 type Actor = { tenantId: string; userId: string };
 const text = (title: string, description: string, secret = false) =>
@@ -135,7 +130,7 @@ function mergeChannel(
     !parsed.success ||
     Object.keys(values).some((field) => !fields.includes(field as (typeof fields)[number]))
   )
-    throw marketFail.invalid('请检查渠道配置的字段、类型和取值范围。');
+    throw pluginFail.invalid('请检查渠道配置的字段、类型和取值范围。');
   const next = {
     ...(channelGrantFromPayload(current) ?? channelGrantFromPayload({})!)
   } as unknown as Record<string, unknown>;
@@ -158,19 +153,19 @@ function mergeChannel(
           ...(provider === 'wecom' ? ['verificationToken', 'encryptKey'] : [])
         ];
   if (required.some((field) => typeof next[field] !== 'string' || !(next[field] as string).trim()))
-    throw marketFail.invalid('请填写应用标识及必需的渠道凭据。');
+    throw pluginFail.invalid('请填写应用标识及必需的渠道凭据。');
   if (provider === 'wecom' && !next['agentId'])
-    throw marketFail.invalid('企业微信必须填写 Agent ID。');
+    throw pluginFail.invalid('企业微信必须填写 Agent ID。');
   if (
     (provider === 'wecom' || provider === 'wechat') &&
     next['encryptKey'] &&
     !/^[A-Za-z0-9+/]{43}$/.test(String(next['encryptKey']))
   )
-    throw marketFail.invalid('回调加密密钥必须是渠道签发的 43 位 EncodingAESKey。');
+    throw pluginFail.invalid('回调加密密钥必须是渠道签发的 43 位 EncodingAESKey。');
   if (provider === 'wechat' && next['encryptKey'] && !next['verificationToken'])
-    throw marketFail.invalid('微信加密回调需要同时填写校验 Token。');
+    throw pluginFail.invalid('微信加密回调需要同时填写校验 Token。');
   if (provider === 'feishu' && next['groupMentions'] && !next['botOpenId'])
-    throw marketFail.invalid('启用群聊提及前请填写机器人 Open ID。');
+    throw pluginFail.invalid('启用群聊提及前请填写机器人 Open ID。');
   return { ...next, configurationVersion: version(current) + 1 };
 }
 
@@ -188,7 +183,7 @@ export function registerPluginOnlineConfiguration(
 ) {
   void app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
-      if (error instanceof MarketError) return marketProblem(reply, request, error);
+      if (error instanceof PluginHttpError) return pluginProblem(reply, request, error);
       // Never echo validation input, connection strings or decryption errors.
       return reply.code(503).send({
         error: {
@@ -199,20 +194,21 @@ export function registerPluginOnlineConfiguration(
     });
     const access = async (request: FastifyRequest) => {
       const actor = options.resolveActor(request);
-      if (!actor) throw new MarketError(401, 'plugin_market_permission_denied', '请先登录。');
+      if (!actor)
+        throw new PluginHttpError(401, 'plugin_management_permission_denied', '请先登录。');
       assertTenantContext(request, actor.tenantId);
-      if (!(await options.authorize(actor, 'plugin.manage'))) throw marketFail.denied();
+      if (!(await options.authorize(actor, 'plugin.manage'))) throw pluginFail.denied();
       const key = (request.params as { key: string }).key;
       const provider = channelProvider(key);
-      if (!provider && !isPlatformPluginSettingsKey(key)) throw marketFail.notFound();
+      if (!provider && !isPlatformPluginSettingsKey(key)) throw pluginFail.notFound();
       const platform = await options.authorize(actor, 'platform.catalog.manage');
-      if (!provider && !platform) throw marketFail.denied();
+      if (!provider && !platform) throw pluginFail.denied();
       if (provider) {
         const sole = await options.credentials?.readSole(channelCredentialKey(provider));
-        if (sole && sole.tenantId !== actor.tenantId) throw marketFail.denied();
+        if (sole && sole.tenantId !== actor.tenantId) throw pluginFail.denied();
         // Global ingress is not yet keyed by enterprise. Only the platform
         // owner may claim an empty route; the owning enterprise can rotate it.
-        if (!sole && !platform) throw marketFail.denied();
+        if (!sole && !platform) throw pluginFail.denied();
       }
       return { actor, key, provider };
     };
@@ -224,14 +220,14 @@ export function registerPluginOnlineConfiguration(
           !!options.writableCredentials
         );
       const store = platformPluginConfiguration(options.config);
-      if (!store || !isPlatformPluginSettingsKey(key)) throw marketFail.notConfigured();
+      if (!store || !isPlatformPluginSettingsKey(key)) throw pluginFail.notConfigured();
       return store.view(key);
     };
-    scope.get('/api/v1/plugin-market/online-configuration/:key', async (request) => {
+    scope.get('/api/v1/plugin-configuration/online/:key', async (request) => {
       const { actor, key, provider } = await access(request);
       return view(key, provider, actor);
     });
-    scope.post('/api/v1/plugin-market/online-configuration/:key', async (request) => {
+    scope.post('/api/v1/plugin-configuration/online/:key', async (request) => {
       const { actor, key, provider } = await access(request);
       const parsed = z
         .strictObject({
@@ -240,11 +236,11 @@ export function registerPluginOnlineConfiguration(
           validateOnly: z.boolean().default(false)
         })
         .safeParse(request.body);
-      if (!parsed.success) throw marketFail.invalid('需要配置字段和当前配置版本。');
+      if (!parsed.success) throw pluginFail.invalid('需要配置字段和当前配置版本。');
       const { values, expectedControlVersion, validateOnly } = parsed.data;
       if (provider) {
         const store = options.writableCredentials;
-        if (!store) throw marketFail.notConfigured();
+        if (!store) throw pluginFail.notConfigured();
         const credentialKey = channelCredentialKey(provider);
         const legacy = await options.credentials?.readRecord(actor.tenantId, credentialKey);
         await store.modifyRecord(
@@ -253,7 +249,7 @@ export function registerPluginOnlineConfiguration(
           (current) => {
             const prior = current ?? legacy;
             if (version(prior) !== expectedControlVersion)
-              throw marketFail.conflict('配置已更新，请刷新后重试。');
+              throw pluginFail.conflict('配置已更新，请刷新后重试。');
             const next = mergeChannel(provider, prior, values);
             return validateOnly ? undefined : next;
           },
@@ -262,7 +258,7 @@ export function registerPluginOnlineConfiguration(
         return view(key, provider, actor);
       }
       const store = platformPluginConfiguration(options.config);
-      if (!store || !isPlatformPluginSettingsKey(key)) throw marketFail.notConfigured();
+      if (!store || !isPlatformPluginSettingsKey(key)) throw pluginFail.notConfigured();
       try {
         return await store.change(key, values, expectedControlVersion, validateOnly);
       } catch (error) {
@@ -275,7 +271,7 @@ export function registerPluginOnlineConfiguration(
           '配置正在保存或配置目录不可写，请稍后重试或联系平台管理员。',
           '尚未配置受控主密钥或持久化配置路径，不能在线保存。'
         ];
-        if (safe.includes(message)) throw marketFail.conflict(message);
+        if (safe.includes(message)) throw pluginFail.conflict(message);
         throw error;
       }
     });

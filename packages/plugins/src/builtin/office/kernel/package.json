@@ -14,7 +14,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "themes"
   ],
   "dependencies": {
     "unicode-segmenter": "0.17.3"

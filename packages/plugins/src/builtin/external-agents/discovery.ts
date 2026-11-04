@@ -1,6 +1,11 @@
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { discoverNativeAcp, isNativeAcpProvider, nativeAcpDefinitions, nativeAcpProviders } from './native-acp-config.js';
+import {
+  discoverNativeAcp,
+  isNativeAcpProvider,
+  nativeAcpDefinitions,
+  nativeAcpProviders
+} from './native-acp-config.js';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
 import type { ExternalAgentAvailability, ExternalAgentProvider } from '@keeco/contracts';
 import { desktopCodexConfig, type CodexConnectionConfig } from './codex.js';
@@ -37,10 +42,14 @@ export const externalAgentDefinitions = [
     name: 'WorkBuddy',
     aliases: ['workbuddy'],
     installationUrl: 'https://www.workbuddy.ai/'
+  },
+  ...nativeAcpProviders.map((provider) => ({ provider, ...nativeAcpDefinitions[provider] })),
+  {
+    provider: 'kimi-work',
+    name: 'Kimi Work',
+    aliases: ['kimiwork', 'kimi-work', 'kimi办公'],
+    installationUrl: 'https://www.kimi.com/products/kimi-work'
   }
-  , ...nativeAcpProviders.map((provider) => ({ provider, ...nativeAcpDefinitions[provider] })),
-  { provider: 'kimi-work', name: 'Kimi Work', aliases: ['kimiwork', 'kimi-work', 'kimi办公'],
-    installationUrl: 'https://www.kimi.com/products/kimi-work' }
 ] as const;
 export type ExternalAgentConfigurations = {
   cursor?: DesktopAgentConnectionConfig | null | undefined;
@@ -65,10 +74,20 @@ export class DesktopExternalAgentDiscovery {
     return Promise.resolve([]);
   }
 
-  async configuration(provider: ExternalAgentProvider): Promise<CodexConnectionConfig | ClaudeConnectionConfig | OpenCodeConnectionConfig | DesktopAgentConnectionConfig | null> {
+  async configuration(
+    provider: ExternalAgentProvider
+  ): Promise<
+    | CodexConnectionConfig
+    | ClaudeConnectionConfig
+    | OpenCodeConnectionConfig
+    | DesktopAgentConnectionConfig
+    | null
+  > {
     if (provider === 'kimi-work') return null;
-    if (isNativeAcpProvider(provider)) return this.configured[provider] !== undefined
-      ? this.configured[provider] : (await discoverNativeAcp(provider, this.root, this.path)).config;
+    if (isNativeAcpProvider(provider))
+      return this.configured[provider] !== undefined
+        ? this.configured[provider]
+        : (await discoverNativeAcp(provider, this.root, this.path)).config;
     if (provider === 'codex')
       return desktopCodexConfig(this.configured.codex, this.root, this.path);
     if (provider === 'claude-code')
@@ -83,11 +102,21 @@ export class DesktopExternalAgentDiscovery {
     return Promise.all(
       externalAgentDefinitions.map(async (definition) => {
         if (definition.provider === 'kimi-work') {
-          const installed = await access('/Applications/Kimi.app/Contents/Resources/resources/daimon-bundle/app/daimon/dist/src/runner/cli.js').then(() => true, () => false);
-          const view: ExternalAgentAvailability = { ...definition, aliases: [...definition.aliases], installed,
-            available: false, state: installed ? 'unsupported' : 'not-installed',
+          const installed = await access(
+            '/Applications/Kimi.app/Contents/Resources/resources/daimon-bundle/app/daimon/dist/src/runner/cli.js'
+          ).then(
+            () => true,
+            () => false
+          );
+          const view: ExternalAgentAvailability = {
+            ...definition,
+            aliases: [...definition.aliases],
+            installed,
+            available: false,
+            state: installed ? 'unsupported' : 'not-installed',
             message: installed ? '可查看已有会话，受控续聊尚未接通' : '未检测到 Kimi Work 桌面版',
-            authentication: 'not-checked' };
+            authentication: 'not-checked'
+          };
           this.states.set(definition.provider, view);
           return view;
         }
@@ -106,13 +135,17 @@ export class DesktopExternalAgentDiscovery {
             .then(async () => (await stat(config.executable)).isFile())
             .catch(() => false));
         const native = isNativeAcpProvider(definition.provider)
-          ? await discoverNativeAcp(definition.provider, this.root, this.path) : null;
-        const installed = executableInstalled || bundle?.installed === true || native?.installed === true;
+          ? await discoverNativeAcp(definition.provider, this.root, this.path)
+          : null;
+        const installed =
+          executableInstalled || bundle?.installed === true || native?.installed === true;
         const supported =
           !!config &&
-          (isNativeAcpProvider(definition.provider) ? process.platform === 'darwin' : ['opencode', 'zcode', 'workbuddy'].includes(definition.provider)
-            ? probePlatformIsolation().osIsolation
-            : process.platform !== 'win32');
+          (isNativeAcpProvider(definition.provider)
+            ? process.platform === 'darwin'
+            : ['opencode', 'zcode', 'workbuddy'].includes(definition.provider)
+              ? probePlatformIsolation().osIsolation
+              : process.platform !== 'win32');
         const state = disabled
           ? 'disabled'
           : !installed
@@ -123,8 +156,9 @@ export class DesktopExternalAgentDiscovery {
         const message = {
           disabled: '已在本地配置中停用',
           'not-installed': '未检测到本地安装，请安装后重新扫描',
-          unsupported:
-            native?.installed ? '已发现本机入口；当前运行方式或系统尚未验证，请检查安装后重新扫描' : bundle?.installed && !bundle.verified
+          unsupported: native?.installed
+            ? '已发现本机入口；当前运行方式或系统尚未验证，请检查安装后重新扫描'
+            : bundle?.installed && !bundle.verified
               ? `已安装 ${bundle.version ?? '未知版本'}；最低支持版本为 ${bundle.expected ?? '待验证'}，暂不能委托执行。`
               : '当前系统暂不支持所需的受控运行方式',
           'configuration-required': '请先配置 OpenCode 模型及模型服务访问地址',

@@ -3,6 +3,7 @@ import { requireDefaultIdentityCrypto, type IdentityCryptoPort } from './platfor
 import type { LoginDeviceMetadata } from './login-devices.js';
 import {
   DeviceTrustError,
+  assertOutboundRotationSnapshot,
   PAIRING_PURPOSES,
   type DeviceConnectionView,
   type DeviceCredentialRotated,
@@ -941,6 +942,13 @@ export class SqliteDeviceTrustStore
     const expiresAt = normalizeOutboundExpiry(input.expiresAt ?? null);
     const baseUrl = validateEndpointBaseUrl(input.baseUrl);
     if (!input.targetTenantId) throw new DeviceTrustError('OUTBOUND_RECORD_INVALID', 400);
+    if (
+      input.accountLink &&
+      ![input.accountLink.linkId, input.accountLink.accountId, input.accountLink.deviceId].every(
+        (value) => typeof value === 'string' && value.length > 0
+      )
+    )
+      throw new DeviceTrustError('OUTBOUND_RECORD_INVALID', 400);
     // Seal BEFORE any durable write: a keyring refusal leaves zero trace
     // behind, and the row never holds plaintext even momentarily.
     const sealed = await this.sealOutboundKey(targetScope, input.deviceKey);
@@ -951,8 +959,8 @@ export class SqliteDeviceTrustStore
         trustFloorBump(effective),
         {
           sql: `INSERT INTO identity_outbound_target_credentials
-                  (target_scope,device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?)
+                  (target_scope,device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at,account_link_id,account_id,device_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(target_scope) DO UPDATE SET
                   device_key=excluded.device_key,
                   key_key_id=excluded.key_key_id,
@@ -961,7 +969,8 @@ export class SqliteDeviceTrustStore
                   base_url=excluded.base_url,
                   target_tenant_id=excluded.target_tenant_id,
                   learned_at=excluded.learned_at,
-                  updated_at=excluded.updated_at`,
+                  updated_at=excluded.updated_at,
+                  account_link_id=excluded.account_link_id,account_id=excluded.account_id,device_id=excluded.device_id`,
           params: [
             targetScope,
             sealed.ciphertext,
@@ -971,7 +980,10 @@ export class SqliteDeviceTrustStore
             baseUrl,
             input.targetTenantId,
             now,
-            now
+            now,
+            input.accountLink?.linkId ?? null,
+            input.accountLink?.accountId ?? null,
+            input.accountLink?.deviceId ?? null
           ]
         },
         {
@@ -996,6 +1008,15 @@ export class SqliteDeviceTrustStore
       expiresAt,
       baseUrl,
       targetTenantId: input.targetTenantId,
+      ...(input.accountLink
+        ? {
+            accountLink: {
+              linkId: input.accountLink.linkId,
+              accountId: input.accountLink.accountId,
+              deviceId: input.accountLink.deviceId
+            }
+          }
+        : {}),
       learnedAt: Date.parse(now),
       updatedAt: Date.parse(now)
     };
@@ -1017,23 +1038,67 @@ export class SqliteDeviceTrustStore
       // or who it tenants — and an unregistered target is fail-closed.
       const existing = (
         await this.db.query(
-          'SELECT base_url,target_tenant_id,learned_at FROM identity_outbound_target_credentials WHERE target_scope=?',
+          'SELECT * FROM identity_outbound_target_credentials WHERE target_scope=?',
           [targetScope]
         )
       ).rows[0];
       if (!existing) throw new DeviceTrustError('OUTBOUND_NOT_REGISTERED', 404);
-      await this.db.transaction([
-        trustFloorBump(effective),
-        {
-          sql: 'UPDATE identity_outbound_target_credentials SET device_key=?,key_key_id=?,generation=?,expires_at=?,updated_at=? WHERE target_scope=?',
-          params: [sealed.ciphertext, sealed.keyKeyId, generation, expiresAt, now, targetScope],
-          expectRows: 1
-        },
-        {
-          sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,'host',NULL,'account.outbound_credential.rotate','outbound_credential',?,?,?)",
-          params: [targetScope, JSON.stringify({ generation, expiresAt }), now]
-        }
-      ]);
+      if (!existing.key_key_id) throw new DeviceTrustError('OUTBOUND_CREDENTIAL_UNSEALED', 409);
+      assertOutboundRotationSnapshot(input, {
+        targetScope,
+        deviceKey: await this.unsealOutboundKey(targetScope, String(existing.device_key)),
+        generation: Number(existing.generation),
+        expiresAt: existing.expires_at == null ? null : String(existing.expires_at),
+        baseUrl: String(existing.base_url),
+        targetTenantId: String(existing.target_tenant_id),
+        learnedAt: Date.parse(String(existing.learned_at)),
+        updatedAt: Date.parse(String(existing.updated_at)),
+        ...(existing.account_link_id && existing.account_id && existing.device_id
+          ? {
+              accountLink: {
+                linkId: String(existing.account_link_id),
+                accountId: String(existing.account_id),
+                deviceId: String(existing.device_id)
+              }
+            }
+          : {})
+      });
+      try {
+        await this.db.transaction([
+          trustFloorBump(effective),
+          {
+            sql: 'UPDATE identity_outbound_target_credentials SET device_key=?,key_key_id=?,generation=?,expires_at=?,updated_at=? WHERE target_scope=? AND device_key IS ? AND key_key_id IS ? AND generation IS ? AND expires_at IS ? AND base_url IS ? AND target_tenant_id IS ? AND learned_at IS ? AND updated_at IS ? AND account_link_id IS ? AND account_id IS ? AND device_id IS ?',
+            params: [
+              sealed.ciphertext,
+              sealed.keyKeyId,
+              generation,
+              expiresAt,
+              now,
+              targetScope,
+              existing.device_key ?? null,
+              existing.key_key_id ?? null,
+              existing.generation ?? null,
+              existing.expires_at ?? null,
+              existing.base_url ?? null,
+              existing.target_tenant_id ?? null,
+              existing.learned_at ?? null,
+              existing.updated_at ?? null,
+              existing.account_link_id ?? null,
+              existing.account_id ?? null,
+              existing.device_id ?? null
+            ],
+            expectRows: 1
+          },
+          {
+            sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,'host',NULL,'account.outbound_credential.rotate','outbound_credential',?,?,?)",
+            params: [targetScope, JSON.stringify({ generation, expiresAt }), now]
+          }
+        ]);
+      } catch (error) {
+        if (isCompareAndSwapFailure(error))
+          throw new DeviceTrustError('OUTBOUND_CREDENTIAL_CHANGED', 409);
+        throw error;
+      }
       return {
         targetScope,
         deviceKey: input.deviceKey,
@@ -1041,6 +1106,15 @@ export class SqliteDeviceTrustStore
         expiresAt,
         baseUrl: String(existing['base_url']),
         targetTenantId: String(existing['target_tenant_id']),
+        ...(existing.account_link_id && existing.account_id && existing.device_id
+          ? {
+              accountLink: {
+                linkId: String(existing.account_link_id),
+                accountId: String(existing.account_id),
+                deviceId: String(existing.device_id)
+              }
+            }
+          : {}),
         learnedAt: Date.parse(String(existing['learned_at'])),
         updatedAt: Date.parse(now)
       };
@@ -1079,18 +1153,26 @@ export class SqliteDeviceTrustStore
     const { effective } = await effectiveTrustNow(this.db, this.now);
     const row = (
       await this.db.query(
-        'SELECT device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at FROM identity_outbound_target_credentials WHERE target_scope=?',
+        'SELECT device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at,account_link_id,account_id,device_id FROM identity_outbound_target_credentials WHERE target_scope=?',
         [targetScope]
       )
     ).rows[0];
     if (!row) return null;
-    const link = (
-      await this.db.query('SELECT state FROM identity_account_connections WHERE target_scope=?', [
-        targetScope
-      ])
-    ).rows[0];
-    if (link && link.state !== 'connected')
-      return { kind: 'unavailable', reason: '统一账号连接尚未完成或已停止。' };
+    const linkState = async () => {
+      const links = (
+        await this.db.query(
+          'SELECT id,state FROM identity_account_connections WHERE target_scope=?',
+          [targetScope]
+        )
+      ).rows;
+      const active = links.filter((entry) => entry.state !== 'revoked');
+      return {
+        usable: links.length === 0 || (active.length === 1 && active[0]!.state === 'connected'),
+        id: active[0]?.id ?? null
+      };
+    };
+    const link = await linkState();
+    if (!link.usable) return { kind: 'unavailable', reason: '统一账号连接尚未完成或已停止。' };
 
     const expiresAt =
       row['expires_at'] === null || row['expires_at'] === undefined
@@ -1112,6 +1194,32 @@ export class SqliteDeviceTrustStore
         : String(row['key_key_id']);
     if (keyKeyId === null) throw new DeviceTrustError('OUTBOUND_CREDENTIAL_UNSEALED', 409);
     const deviceKey = await this.unsealOutboundKey(targetScope, String(row['device_key']));
+    // Read the key and link in one final snapshot after OS-keystore waits.
+    const currentTime = (await effectiveTrustNow(this.db, this.now)).effective;
+    const live = (
+      await this.db.query(
+        `WITH links AS (
+      SELECT id,state FROM identity_account_connections WHERE target_scope=?
+    ) SELECT c.*,
+      (SELECT COUNT(*) FROM links) AS link_count,
+      (SELECT COUNT(*) FROM links WHERE state<>'revoked') AS active_links,
+      (SELECT id FROM links WHERE state<>'revoked' LIMIT 1) AS link_id,
+      (SELECT state FROM links WHERE state<>'revoked' LIMIT 1) AS link_state
+      FROM identity_outbound_target_credentials c WHERE c.target_scope=?`,
+        [targetScope, targetScope]
+      )
+    ).rows[0];
+    const effectiveAfterRead = Math.max(Date.parse(currentTime), this.now().getTime());
+    if (
+      !live ||
+      Object.keys(row).some((key) => row[key] !== live[key]) ||
+      (Number(live.link_count) > 0 &&
+        (Number(live.active_links) !== 1 || live.link_state !== 'connected')) ||
+      (live.link_id ?? null) !== link.id ||
+      (expiresAt !== null && Date.parse(expiresAt) <= effectiveAfterRead)
+    )
+      return { kind: 'unavailable', reason: '目标凭据或账号连接已变化。' };
+
     return {
       kind: 'ok',
       targetScope,
@@ -1120,6 +1228,15 @@ export class SqliteDeviceTrustStore
       expiresAt,
       baseUrl: String(row['base_url']),
       targetTenantId: String(row['target_tenant_id']),
+      ...(row.account_link_id && row.account_id && row.device_id
+        ? {
+            accountLink: {
+              linkId: String(row.account_link_id),
+              accountId: String(row.account_id),
+              deviceId: String(row.device_id)
+            }
+          }
+        : {}),
       learnedAt: Date.parse(String(row['learned_at'])),
       updatedAt: Date.parse(String(row['updated_at']))
     };

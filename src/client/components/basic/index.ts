@@ -1,7 +1,10 @@
 import './TabControls.css';
 import './optionControls.css';
 
+// The explicit QRCode export below overrides the wildcard with the product component.
+// eslint-disable-next-line no-restricted-imports
 export * from 'antd';
+export { QRCode, type QRCodeProps } from './QRCode';
 export { Card, type CardProps } from './Card';
 export {
   HighImpactActionButton,
@@ -19,6 +22,7 @@ export { BrandLoading, type BrandLoadingProps } from './BrandLoading';
 export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
 export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { ComponentsProvider } from './ComponentsProvider';
+export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
 export { ContentState } from './ContentState';
 export {

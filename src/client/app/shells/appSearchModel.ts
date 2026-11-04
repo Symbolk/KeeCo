@@ -1,6 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { agentCollaborationPath } from '../pages/agentCollaborationRoute';
-import { marketPluginHref, marketSkillHref } from '../pages/marketRoutes';
 
 export type AppSearchKind = 'collaboration' | 'agent' | 'skill' | 'plugin';
 
@@ -47,12 +46,12 @@ export function appCollaborationSearchHref(
   return agentCollaborationPath(collaborationId, searchParams);
 }
 
-export function appSkillSearchHref(skillId: string): string {
-  return marketSkillHref(skillId);
+export function appSkillSearchHref(name: string): string {
+  return `/market/skills?search=${encodeURIComponent(name)}`;
 }
 
 export function appPluginSearchHref(pluginId: string): string {
-  return marketPluginHref(pluginId);
+  return `/market?category=plugin&item=${encodeURIComponent(pluginId)}`;
 }
 
 export function selectAppSearchItems<T>(

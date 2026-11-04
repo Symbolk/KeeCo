@@ -46,7 +46,8 @@ async function fixture(
       await pool.end();
     }
   });
-  await migrate(pool, 'migrations', schema);
+  // Replay the historical contract before migration 0203 archives its tables and aliases.
+  await migrate(pool, 'migrations', schema, { throughVersion: '0202' });
   await pool.query(
     `INSERT INTO collaborations(id,tenant_id,workspace_id,kind,purpose,title,created_at,updated_at)
     VALUES($1,$2,'default','group','general','history',now(),now())`,

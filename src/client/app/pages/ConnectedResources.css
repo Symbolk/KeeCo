@@ -62,9 +62,6 @@
   justify-content: space-between;
   gap: 12px;
 }
-.connected-resource-submit button {
-  color: var(--app-primary, #217567);
-}
 .connected-resource-result {
   border-top: 1px solid var(--app-border, #e2e8ec);
   padding-top: 16px;

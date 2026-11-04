@@ -5,7 +5,7 @@ import {
   type AgendaTextDraft
 } from '@keeco/contracts';
 import { Button, Input, Modal, Select } from '@keeco/components/basic';
-import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@keeco/shared/api';
 import { apiCommand } from '@keeco/shared/api/client';
 
 const path = '/api/v1/meeting-agenda';
@@ -30,6 +30,7 @@ export function InvitationDialog({
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState<'parse' | 'save'>();
   const pending = useRef(false);
   const live = useRef(true);
@@ -41,7 +42,7 @@ export function InvitationDialog({
     };
   }, []);
   async function run(action: 'parse' | 'save') {
-    if (pending.current) return;
+    if (pending.current || (action === 'save' && conflict)) return;
     pending.current = true;
     setBusy(action);
     setError('');
@@ -74,12 +75,27 @@ export function InvitationDialog({
           setDraft(undefined);
           setStartsAt('');
           setEndsAt('');
+          setConflict(false);
           commandKey.current = createClientIdempotencyKey('agenda-invitation');
           onSaved();
         }
       }
     } catch (cause) {
-      if (live.current) setError(cause instanceof Error ? cause.message : '操作失败，请重试。');
+      if (live.current) {
+        if (action === 'save')
+          setConflict(
+            cause instanceof ApiError && apiProblemCode(cause) === 'agenda_command_conflict'
+          );
+        setError(
+          action === 'save' &&
+            cause instanceof ApiError &&
+            (cause.status === 0 || cause.status >= 500)
+            ? '服务暂时不可用，请重试。已填写内容已保留。'
+            : cause instanceof Error
+              ? cause.message
+              : '操作失败，请重试。'
+        );
+      }
     } finally {
       pending.current = false;
       if (live.current) setBusy(undefined);
@@ -123,6 +139,18 @@ export function InvitationDialog({
         <p>使用默认会话模型解析，原文将发送给该模型服务。</p>
         {busy === 'parse' && <p role="status">正在解析…</p>}
         {error && <p role="alert">{error}</p>}
+        {conflict && (
+          <Button
+            disabled={!!busy}
+            onClick={() => {
+              commandKey.current = createClientIdempotencyKey('agenda-invitation');
+              setConflict(false);
+              setError('已保留当前内容；点击保存日程将另外新增一条日程。');
+            }}
+          >
+            保留当前内容，另建日程
+          </Button>
+        )}
         {draft && (
           <>
             <label>
@@ -188,15 +216,17 @@ export function InvitationDialog({
         )}
         <div className="meeting-agenda-actions">
           <Button
-            type="text"
+            type="primary"
             htmlType="submit"
             loading={!!busy}
-            disabled={!text.trim() || (!!draft && (!draft.provider || !draft.title.trim()))}
+            disabled={
+              !text.trim() || (!!draft && (conflict || !draft.provider || !draft.title.trim()))
+            }
           >
             {draft ? '保存日程' : '解析日程'}
           </Button>
           {draft && (
-            <Button type="text" disabled={!!busy} onClick={() => void run('parse')}>
+            <Button variant="outlined" disabled={!!busy} onClick={() => void run('parse')}>
               重新解析
             </Button>
           )}

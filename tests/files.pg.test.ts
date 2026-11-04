@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -41,7 +42,7 @@ suite('independent file catalog over existing document and attachment identities
       );
     server = Fastify();
     registerFileRoutes(server, {
-      catalog: new PgFileCatalog(pool),
+      catalog: new PgFileCatalog(pool, testDocumentContent(pool)),
       resolveActor: (request) => ({
         tenantId: String(request.headers['x-test-tenant'] || actor.tenantId),
         userId: String(request.headers['x-test-user'] || actor.userId)
@@ -109,7 +110,7 @@ suite('independent file catalog over existing document and attachment identities
       payload: { kind: 'attachment', id: 'attachment-one', parentId: childId }
     });
     expect(placed.statusCode).toBe(200);
-    const reopened = await new PgFileCatalog(pool).list(actor, {
+    const reopened = await new PgFileCatalog(pool, testDocumentContent(pool)).list(actor, {
       parentId: childId,
       type: 'all',
       query: '',
@@ -166,7 +167,7 @@ suite('independent file catalog over existing document and attachment identities
     try {
       await client.query('BEGIN');
       await client.query('DROP TABLE file_placements, file_directories');
-      const catalog = new PgFileCatalog(client);
+      const catalog = new PgFileCatalog(client, testDocumentContent(client));
       const result = await catalog.list(actor, { type: 'all', query: '', offset: 0 });
       expect(result.directoriesReady).toBe(false);
       expect(result.data.map((file) => file.id).sort()).toEqual(['attachment-one', 'doc-one']);
@@ -184,7 +185,7 @@ suite('independent file catalog over existing document and attachment identities
         'INSERT INTO file_directories (tenant_id,owner_user_id,id,name) VALUES ($1,$2,$3,$4)',
         ['tenant-page', 'user-page', `dir-${index}`, `entry-${index}`]
       );
-    const catalog = new PgFileCatalog(pool);
+    const catalog = new PgFileCatalog(pool, testDocumentContent(pool));
     const who = { tenantId: 'tenant-page', userId: 'user-page' };
     const first = await catalog.list(who, { type: 'all', query: '', offset: 0 });
     const second = await catalog.list(who, { type: 'all', query: '', offset: 100 });
@@ -213,7 +214,7 @@ suite('file operations are transactional and actor scoped', () => {
     if (!config.database) throw new Error('Dedicated test database required');
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
-    catalog = new PgFileCatalog(pool);
+    catalog = new PgFileCatalog(pool, testDocumentContent(pool));
   }, 60000);
   afterAll(async () => {
     if (pool) {

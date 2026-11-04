@@ -570,7 +570,11 @@ describe('current Run Office working window', () => {
             ]
           },
           // This fixture authorizes its four in-memory writes; approval behavior has its own suite.
-          { principal, approvalMode: 'full_access', ...(combined ? { sessionContext: f.run.input.sessionContext! } : {}) }
+          {
+            principal,
+            approvalMode: 'full_access',
+            ...(combined ? { sessionContext: f.run.input.sessionContext! } : {})
+          }
         );
         if (submitted.outcome !== 'created') throw new Error('submit failed');
         await service.dispatchAll();
@@ -660,6 +664,17 @@ describe('current Run Office working window', () => {
               ]
             ])
           )
+        });
+        // Explicitly authorize only this in-memory context/replay fixture's tools.
+        // The test exercises context persistence, not model behavior or user approval.
+        generation.internalContext().provide('approval', {
+          check: async (execution) =>
+            ['session.office', 'session.evidence.read', 'agent.result'].includes(execution.name)
+              ? { kind: 'allow' as const }
+              : { kind: 'deny' as const, reason: 'outside Office context fixture grant' },
+          request: async () => {
+            throw new Error('No approval interaction expected');
+          }
         });
         bootstrap.registerGovernedRoutes({
           routes: { route: { name: 'fixture' } },

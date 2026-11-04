@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 // Current workspace frontend + disposable SQLite. Optional community OAuth preview is separately owned.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

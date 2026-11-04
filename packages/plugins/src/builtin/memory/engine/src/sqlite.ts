@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import { CoreMemoryError } from './core-memory.js';
@@ -12,7 +13,7 @@ import {
 
 /** Host resolves a verified actor to the authoritative account; request userId is never an account claim. */
 export interface PersonalMemoryAuthority {
-  resolve(request: ResourceMemoryRequest, write: boolean): Promise<{ accountId: string } | null>;
+  resolve(request: ResourceMemoryRequest, write: boolean): Promise<{ ownerId: string } | null>;
 }
 export class SqlitePersonalMemory
   implements MemoryCommands, MemoryWritePolicySource, ResourceMemoryProvider
@@ -34,6 +35,11 @@ export class SqlitePersonalMemory
         sql: 'CREATE TABLE personal_memory_commands(account_id TEXT NOT NULL,command_id TEXT NOT NULL,fingerprint TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(account_id,command_id))'
       }
     ]);
+    await migrateLocalOwnerTables(db, 'personal_memory', [
+      { table: 'personal_memory', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'personal_memory_versions', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'personal_memory_commands', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     return new SqlitePersonalMemory(db, authority);
   }
   close() {
@@ -45,8 +51,8 @@ export class SqlitePersonalMemory
   private async resolve(request: ResourceMemoryRequest, write: boolean) {
     request.signal?.throwIfAborted();
     const value = await this.authority.resolve(request, write);
-    if (!value || !isEntityId(value.accountId)) throw new CoreMemoryError('memory_denied');
-    return value.accountId;
+    if (!value || !isEntityId(value.ownerId)) throw new CoreMemoryError('memory_denied');
+    return value.ownerId;
   }
   async writePolicy(request: ResourceMemoryRequest) {
     const id = await this.resolve(request, true);
@@ -60,10 +66,10 @@ export class SqlitePersonalMemory
     return this.gate.run(
       () => new Error('core_memory_closed'),
       async () => {
-        const accountId = await this.resolve(request, true);
+        const ownerId = await this.resolve(request, true);
         if (
           input.scope !== 'personal' ||
-          (input.scopeId !== undefined && input.scopeId !== accountId)
+          (input.scopeId !== undefined && input.scopeId !== ownerId)
         )
           throw new CoreMemoryError('memory_denied');
         if (
@@ -77,15 +83,15 @@ export class SqlitePersonalMemory
         const fingerprint = memoryMaterialDigest(
           JSON.stringify([body, input.forget, input.expectedRevision ?? null])
         );
-        return this.db.coordinate(`personal-memory:${accountId}`, async () => {
+        return this.db.coordinate(`personal-memory:${ownerId}`, async () => {
           const prior = (
             await this.db.query(
-              'SELECT fingerprint,receipt FROM personal_memory_commands WHERE account_id=? AND command_id=?',
-              [accountId, commandId]
+              'SELECT fingerprint,receipt FROM personal_memory_commands WHERE owner_id=? AND command_id=?',
+              [ownerId, commandId]
             )
           ).rows[0];
           if (prior) {
-            if ((await this.resolve(request, true)) !== accountId)
+            if ((await this.resolve(request, true)) !== ownerId)
               throw new CoreMemoryError('memory_denied');
             if (prior.fingerprint !== fingerprint) throw new CoreMemoryError('memory_conflict');
             return {
@@ -94,8 +100,8 @@ export class SqlitePersonalMemory
             };
           }
           const row = (
-            await this.db.query('SELECT id,revision FROM personal_memory WHERE account_id=?', [
-              accountId
+            await this.db.query('SELECT id,revision FROM personal_memory WHERE owner_id=?', [
+              ownerId
             ])
           ).rows[0];
           if (
@@ -108,33 +114,33 @@ export class SqlitePersonalMemory
             revision: Number(row?.revision ?? 0) + 1,
             replayed: false
           };
-          if ((await this.resolve(request, true)) !== accountId)
+          if ((await this.resolve(request, true)) !== ownerId)
             throw new CoreMemoryError('memory_denied');
           request.signal?.throwIfAborted();
           await this.db.transaction([
             row
               ? {
-                  sql: 'UPDATE personal_memory SET revision=?,body=?,deleted=? WHERE account_id=? AND revision=? RETURNING id',
+                  sql: 'UPDATE personal_memory SET revision=?,body=?,deleted=? WHERE owner_id=? AND revision=? RETURNING id',
                   params: [
                     receipt.revision,
                     body,
                     Number(input.forget),
-                    accountId,
+                    ownerId,
                     Number(row.revision)
                   ],
                   expectRows: 1
                 }
               : {
                   sql: 'INSERT INTO personal_memory VALUES(?,?,?,?,?)',
-                  params: [accountId, receipt.id, receipt.revision, body, Number(input.forget)]
+                  params: [ownerId, receipt.id, receipt.revision, body, Number(input.forget)]
                 },
             {
               sql: 'INSERT INTO personal_memory_versions VALUES(?,?,?,?)',
-              params: [accountId, receipt.revision, body, Number(input.forget)]
+              params: [ownerId, receipt.revision, body, Number(input.forget)]
             },
             {
               sql: 'INSERT INTO personal_memory_commands VALUES(?,?,?,?)',
-              params: [accountId, commandId, fingerprint, JSON.stringify(receipt)]
+              params: [ownerId, commandId, fingerprint, JSON.stringify(receipt)]
             }
           ]);
           return receipt;
@@ -146,13 +152,13 @@ export class SqlitePersonalMemory
     return this.gate.run(
       () => new Error('core_memory_closed'),
       async () => {
-        const accountId = await this.resolve(request, false);
+        const ownerId = await this.resolve(request, false);
         const row = (
-          await this.db.query('SELECT * FROM personal_memory WHERE account_id=? AND deleted=0', [
-            accountId
+          await this.db.query('SELECT * FROM personal_memory WHERE owner_id=? AND deleted=0', [
+            ownerId
           ])
         ).rows[0];
-        if ((await this.resolve(request, false)) !== accountId)
+        if ((await this.resolve(request, false)) !== ownerId)
           throw new CoreMemoryError('memory_denied');
         return {
           format: 'keeco.resource-memory.v1',

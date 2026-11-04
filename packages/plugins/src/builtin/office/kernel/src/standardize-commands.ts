@@ -5,11 +5,10 @@ import {
   type ReplaceTextCommand,
   type SetTextBodyCommand
 } from './protocol.js';
-import { isSlideLayout, LAYOUT_LIMITS, type SlideLayout } from './templates.js';
+import { isSlideLayout, themedSlideXml, type SlideLayout } from './templates.js';
+import { isOfficeThemeId } from './theme-ids.js';
 
-/** Validator hard cap. Layout capacities are never higher than this. */
-const SLIDE_BULLET_CAP = 6;
-const BATCH_LIMIT = 100;
+import { assertOfficeControlBudget } from './resource-budget.js';
 
 /**
  * Map common PPTX tool payloads onto the canonical command fields before
@@ -18,13 +17,17 @@ const BATCH_LIMIT = 100;
  * replacement field becomes replaceText.text. A payload that is not one of
  * these aliases is left unchanged so validation still rejects it.
  */
-export function standardizeCommands(commands: readonly DocumentCommand[]): DocumentCommand[] {
+export function standardizeCommands(
+  commands: readonly DocumentCommand[],
+  singleSlide = false
+): DocumentCommand[] {
+  assertOfficeControlBudget(commands);
   const used = new Set<string>();
   const tails = new Map<string, string>();
   const next: DocumentCommand[] = [];
   for (const command of commands) {
     const retargeted = retargetAfter(command, tails);
-    const expanded = expand(retargeted, used);
+    const expanded = expand(retargeted, used, singleSlide);
     const origin = clientRefOf(retargeted);
     const tail = clientRefOf(expanded[expanded.length - 1]);
     if (origin && tail && origin !== tail) tails.set(origin, tail);
@@ -34,23 +37,24 @@ export function standardizeCommands(commands: readonly DocumentCommand[]): Docum
       next.push(item);
     }
   }
-  if (next.length > BATCH_LIMIT) {
-    throw new OfficeError(
-      'operationInvalid',
-      `These commands expand to ${next.length} entries, above the limit of ${BATCH_LIMIT}. Reduce the number of slides or bullets in this batch.`
-    );
-  }
+  assertOfficeControlBudget(next);
   return next;
 }
 
-function expand(command: DocumentCommand, used: Set<string>): DocumentCommand[] {
-  if (command.type === 'insertSlide') return splitInsertSlide(command, used);
+function expand(
+  command: DocumentCommand,
+  used: Set<string>,
+  singleSlide: boolean
+): DocumentCommand[] {
+  if (command.type === 'insertSlide')
+    return singleSlide ? [command] : splitInsertSlide(command, used);
   if (command.type === 'setTextBody') return [canonicalizeSetTextBody(command)];
   if (command.type === 'replaceText') return [canonicalizeReplaceText(command)];
   return [command];
 }
 
 function splitInsertSlide(command: InsertSlideCommand, used: Set<string>): InsertSlideCommand[] {
+  if (isOfficeThemeId(command.theme)) return [command];
   if (!canonicalKeys(command, ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets']))
     return [command];
   const bullets = command.bullets;
@@ -58,12 +62,32 @@ function splitInsertSlide(command: InsertSlideCommand, used: Set<string>): Inser
   if (!command.clientRef) return [command];
   const layout = slideLayoutOf(command);
   if (!layout) return [command];
-  const size = Math.min(SLIDE_BULLET_CAP, LAYOUT_LIMITS[layout].items);
+  const legacyTheme = isOfficeThemeId(command.theme) ? 'business' : (command.theme ?? 'business');
+  const fittingSize = (start: number, title: string | undefined) => {
+    // Search verified fitting prefixes without constructing every possible page
+    // for a large submission. Every returned candidate is checked by the renderer.
+    let low = 1;
+    let high = bullets.length - start;
+    while (low < high) {
+      const count = Math.ceil((low + high) / 2);
+      try {
+        themedSlideXml(title ?? '', bullets.slice(start, start + count), legacyTheme, layout);
+        low = count;
+      } catch (error) {
+        if (!(error instanceof OfficeError)) throw error;
+        high = count - 1;
+      }
+    }
+    return low; // Renderer reports an unplaceable individual item atomically.
+  };
+  let size = fittingSize(0, command.title);
   if (bullets.length <= size) return [command];
   const pages: InsertSlideCommand[] = [];
   let previous = command.clientRef;
   for (let start = 0; start < bullets.length; start += size) {
     const index = pages.length;
+    const title = index === 0 ? command.title : continuationTitle(command.title);
+    if (index > 0) size = fittingSize(start, title);
     const clientRef =
       index === 0 ? command.clientRef : continuationRef(command.clientRef, index + 1, used);
     const page: InsertSlideCommand = {
@@ -75,7 +99,6 @@ function splitInsertSlide(command: InsertSlideCommand, used: Set<string>): Inser
     if (index === 0) {
       if (command.afterSlideId !== undefined) page.afterSlideId = command.afterSlideId;
     } else page.afterSlideId = previous;
-    const title = index === 0 ? command.title : continuationTitle(command.title);
     if (title !== undefined) page.title = title;
     if (command.theme !== undefined) page.theme = command.theme;
     pages.push(page);
@@ -138,11 +161,7 @@ function slideLayoutOf(command: InsertSlideCommand): SlideLayout | undefined {
 
 function continuationTitle(title: string | undefined): string | undefined {
   if (!title) return title;
-  const mark = '（续）';
-  const chars = [...title];
-  const markChars = [...mark];
-  if (chars.length + markChars.length <= 64) return title + mark;
-  return chars.slice(0, 64 - markChars.length).join('') + mark;
+  return title + '（续）';
 }
 
 function continuationRef(base: string, start: number, used: Set<string>): string {

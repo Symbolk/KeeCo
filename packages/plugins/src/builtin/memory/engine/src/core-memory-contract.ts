@@ -9,5 +9,6 @@ export class CoreMemoryError extends Error {
 }
 export interface MemoryScopeAccess extends MemoryScopeView {
   accountId?: string;
+  ownerId?: string;
   tenantId?: string;
 }

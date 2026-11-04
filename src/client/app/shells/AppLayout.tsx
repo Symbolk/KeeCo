@@ -42,6 +42,7 @@ import PlatformFeedback from '../components/PlatformFeedback';
 import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
 import AppAccountCard from './AppAccountCard';
+import { WorkspaceAccountMenu } from '../workspace/WorkspaceAccountMenu';
 import { AppFrameProvider } from './AppFrame';
 import { AppSidebar } from './AppSidebar';
 import { appSidebarCollapsedStorageKey } from './appNav';
@@ -543,7 +544,9 @@ export default function AppLayout() {
   );
 
   const sidebarAccount =
-    status === 'authenticated' && user ? (
+    user?.kind === 'local-owner' ? (
+      <WorkspaceAccountMenu />
+    ) : status === 'authenticated' && user ? (
       signedAccount
     ) : status === 'loading' ? (
       <div className="app-deck-side-account app-deck-side-guest is-loading" aria-hidden />
@@ -603,7 +606,9 @@ export default function AppLayout() {
                       onClick={openSandboxMenu}
                     />
                   </Tooltip>
-                  {status === 'authenticated' && user ? (
+                  {user?.kind === 'local-owner' ? (
+                    <WorkspaceAccountMenu />
+                  ) : status === 'authenticated' && user ? (
                     <Popover
                       trigger={['click']}
                       placement="leftTop"

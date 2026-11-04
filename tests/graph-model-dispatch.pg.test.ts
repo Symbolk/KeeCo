@@ -139,6 +139,7 @@ for (const backend of ['memory', 'pg'] as const) {
           legacyModelIds: [],
           upstreamModelId: `upstream-${index}`,
           name: 'Identical display name',
+          ...(index === 1 ? { maxOutputTokens: 8192 } : {}),
           protocol: 'openai.chat'
         });
         ids.push(model.id);
@@ -214,7 +215,7 @@ for (const backend of ['memory', 'pg'] as const) {
       };
     }
 
-    it('sends only each node’s persisted parameters across worker recovery', async () => {
+    it('uses each node’s sealed parameters and its model’s output allowance across recovery', async () => {
       const f = await fixture({
         temperatureMilli: 0,
         topPMilli: 750,
@@ -229,16 +230,16 @@ for (const backend of ['memory', 'pg'] as const) {
       await replacement.dispatchAll();
       expect(f.bodies).toHaveLength(2);
       expect(f.bodies[0]).toMatchObject({
+        max_tokens: 256_000,
         temperature: 0,
         top_p: 0.75,
         frequency_penalty: -0.25,
         presence_penalty: 0.1,
         response_format: { type: 'json_object' }
       });
-      expect(f.bodies[0]).not.toHaveProperty('max_tokens');
       expect(f.bodies[1]).not.toHaveProperty('temperature');
       expect(f.bodies[1]).not.toHaveProperty('response_format');
-      expect(f.bodies[1]?.max_tokens).toBeUndefined();
+      expect(f.bodies[1]?.max_tokens).toBe(8192);
       expect(await f.resumed.getRun(run.id)).toMatchObject({ status: 'succeeded' });
     });
 

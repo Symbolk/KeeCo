@@ -31,8 +31,10 @@ const captureFailure = process.argv.includes('--capture-failure');
 const appIndex = process.argv.indexOf('--app');
 const packagedApp = appIndex >= 0 ? resolve(process.argv[appIndex + 1]) : undefined;
 assert(!nativeAudio || packagedApp, '--system-audio requires --app with a real packaged host');
-assert(!longRecording || (!nativeAudio && !backgroundRecovery && !captureFailure && !queuePauseSoak),
-  '--long-recording requires continuous test-speech capture without pause/reload scenarios');
+assert(
+  !longRecording || (!nativeAudio && !backgroundRecovery && !captureFailure && !queuePauseSoak),
+  '--long-recording requires continuous test-speech capture without pause/reload scenarios'
+);
 const root = await mkdtemp(join(tmpdir(), 'keeco-real-meeting-'));
 const data = join(root, 'data');
 const report = {
@@ -100,7 +102,10 @@ function operationEvidence(sessionId) {
 acceptance: try {
   await mkdir(evidence, { recursive: true });
   await mkdir(data, { recursive: true });
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max');
+  provider = await openConnectedCodingModel(
+    '/Users/zhpeng/.keeco-dev',
+    process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
+  );
   report.model = provider.model;
   report.calls = provider.calls;
   report.speechChecks = provider.speechChecks;
@@ -116,7 +121,10 @@ acceptance: try {
     '补充刚才的安排。播放器必须能定位到原文对应的录音。交付日期改到下周一，不再是周五。',
     '最后确认，预算还没有批准，不能写成已经通过。小王负责核对预算，下次会议前给结论。'
   ];
-  if (actionWithdrawal) phrases.push('变更刚才的安排。取消小王核对预算的任务，暂不安排核对人。预算仍未批准。播放器仍由小林负责，下周一交付。');
+  if (actionWithdrawal)
+    phrases.push(
+      '变更刚才的安排。取消小王核对预算的任务，暂不安排核对人。预算仍未批准。播放器仍由小林负责，下周一交付。'
+    );
   const parts = [];
   let format;
   for (let i = 0; i < phrases.length; i++) {
@@ -140,9 +148,19 @@ acceptance: try {
     // Real-time input, not a sped-up clock or fabricated recognition. Repeat
     // an audible checkpoint every five minutes through minute 10.
     const file = join(root, 'long-checkpoint.wav');
-    execFileSync('/usr/bin/say', ['-v', 'Tingting', '-o', file, '--file-format=WAVE',
-      '--data-format=LEI16@16000',
-      '持续录音检查。播放器仍由小林负责，下周一交付。预算仍未批准，不能写成已经通过。'], { timeout: 30000 });
+    execFileSync(
+      '/usr/bin/say',
+      [
+        '-v',
+        'Tingting',
+        '-o',
+        file,
+        '--file-format=WAVE',
+        '--data-format=LEI16@16000',
+        '持续录音检查。播放器仍由小林负责，下周一交付。预算仍未批准，不能写成已经通过。'
+      ],
+      { timeout: 30000 }
+    );
     const wav = await readFile(file);
     let checkpoint;
     for (let offset = 12; offset + 8 <= wav.length;) {
@@ -159,8 +177,12 @@ acceptance: try {
       parts.push(Buffer.alloc(padding), checkpoint);
       bytes += padding + checkpoint.length;
     }
-    parts.push(Buffer.alloc(Math.max(0, longRecordingMs / 1000 * 32000 - bytes)));
-    report.longRecording = { requiredMs: longRecordingMs, input: 'scheduled synthetic speech; real ASR/model', checkpoints: [] };
+    parts.push(Buffer.alloc(Math.max(0, (longRecordingMs / 1000) * 32000 - bytes)));
+    report.longRecording = {
+      requiredMs: longRecordingMs,
+      input: 'scheduled synthetic speech; real ASR/model',
+      checkpoints: []
+    };
   }
   const pcm = Buffer.concat(parts),
     header = Buffer.alloc(44);
@@ -347,14 +369,15 @@ acceptance: try {
   );
   assert.equal(grants.length, 4);
   const configurableGrants = grants.filter((capability) => !capability.defaultAllowed);
-  if (configurableGrants.length) await api('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: configurableGrants.map((c) => ({
-      capability: c.id,
-      revision: c.settingsRevision,
-      definitionDigest: c.definitionDigest
-    }))
-  });
+  if (configurableGrants.length)
+    await api('/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: configurableGrants.map((c) => ({
+        capability: c.id,
+        revision: c.settingsRevision,
+        definitionDigest: c.definitionDigest
+      }))
+    });
   await page.reload();
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible()) await skip.click();
@@ -362,7 +385,9 @@ acceptance: try {
   let creationResponseHeld = false;
   let creationRequests = 0;
   if (composerEntryCheck) {
-    const release = new Promise((resolve) => { releaseCreation = resolve; });
+    const release = new Promise((resolve) => {
+      releaseCreation = resolve;
+    });
     await page.locator('textarea.agent-composer__input:visible').first().fill('启动前的会议草稿');
     await page.route('**/api/v1/sessions', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
@@ -379,7 +404,10 @@ acceptance: try {
     await until(() => creationResponseHeld, 'actual session creation response held');
     await page.locator('button[aria-label="语音与会议"]:visible').click();
     assert(await page.getByRole('menuitem', { name: '会议模式', exact: true }).isDisabled());
-    await page.locator('textarea.agent-composer__input:visible').first().fill('等待创建期间修改后的会议草稿');
+    await page
+      .locator('textarea.agent-composer__input:visible')
+      .first()
+      .fill('等待创建期间修改后的会议草稿');
     await page.getByRole('button', { name: '选择执行权限', exact: true }).click();
     await page.getByRole('menuitemradio', { name: /帮我批准/ }).click();
     releaseCreation();
@@ -390,23 +418,45 @@ acceptance: try {
     await page.unroute('**/api/v1/sessions');
     assert.equal(creationRequests, 1);
     const input = page.locator('textarea.agent-composer__input:visible').first();
-    await until(async () => await input.inputValue() === '等待创建期间修改后的会议草稿', 'latest draft carried into plugin-created session');
+    await until(
+      async () => (await input.inputValue()) === '等待创建期间修改后的会议草稿',
+      'latest draft carried into plugin-created session'
+    );
     const snapshot = await page.evaluate((id) => {
-      const key = Object.keys(localStorage).find((key) => key.startsWith('keeco.session.bundle.') && key.endsWith(`.session:${id}`));
+      const key = Object.keys(localStorage).find(
+        (key) => key.startsWith('keeco.session.bundle.') && key.endsWith(`.session:${id}`)
+      );
       return key ? JSON.parse(localStorage.getItem(key)).values : undefined;
     }, sessionId);
     assert(snapshot);
-    assert.equal(JSON.parse(snapshot['keeco.session.capabilities']).executionOptions.approvalMode, 'on_demand');
+    assert.equal(
+      JSON.parse(snapshot['keeco.session.capabilities']).executionOptions.approvalMode,
+      'on_demand'
+    );
     assert.equal(snapshot['keeco.session.draft'], '等待创建期间修改后的会议草稿');
     for (const field of ['skills', 'references', 'documents', 'attachments', 'agent'])
       assert(Object.hasOwn(snapshot, `keeco.session.${field}`));
-    report.composerContribution = { creationRequests, latestDraftPreserved: true, latestExecutionOverridePreserved: true, fullSnapshotStored: true };
+    report.composerContribution = {
+      creationRequests,
+      latestDraftPreserved: true,
+      latestExecutionOverridePreserved: true,
+      fullSnapshotStored: true
+    };
     report.composerContribution.permissionOverlay = await page.evaluate(() => ({
-      triggers: [...document.querySelectorAll('button[aria-label="选择执行权限"]')].map((node) => ({ expanded: node.getAttribute('aria-expanded'), hiddenSurface: node.closest('.unified-surface')?.hidden })),
-      panels: [...document.querySelectorAll('.agent-home-permission-panel')].map((node) => ({ rootClass: node.closest('.ant-popover')?.className, visible: node.getBoundingClientRect().height > 0 }))
+      triggers: [...document.querySelectorAll('button[aria-label="选择执行权限"]')].map((node) => ({
+        expanded: node.getAttribute('aria-expanded'),
+        hiddenSurface: node.closest('.unified-surface')?.hidden
+      })),
+      panels: [...document.querySelectorAll('.agent-home-permission-panel')].map((node) => ({
+        rootClass: node.closest('.ant-popover')?.className,
+        visible: node.getBoundingClientRect().height > 0
+      }))
     }));
-    await until(async () => await page.getByRole('menu', { name: '执行权限', exact: true }).count() === 0,
-      'permission selection closes before entering the recording view', 5000);
+    await until(
+      async () => (await page.getByRole('menu', { name: '执行权限', exact: true }).count()) === 0,
+      'permission selection closes before entering the recording view',
+      5000
+    );
     report.composerContribution.permissionOverlayClosed = true;
     await input.fill('');
   }
@@ -566,8 +616,9 @@ acceptance: try {
     );
     playback = spawn('/usr/bin/afplay', ['-v', '0.3', audio]);
   }
-  const uiProjection = (await api('/api/v1/ui-plugins')).bindings
-    .filter((entry) => entry.pluginKey === 'keeco.meeting');
+  const uiProjection = (await api('/api/v1/ui-plugins')).bindings.filter(
+    (entry) => entry.pluginKey === 'keeco.meeting'
+  );
   assert.equal(uiProjection.length, 1);
   assert.equal(uiProjection[0].active, true);
   assert.equal(uiProjection[0].version, '0.1.0');
@@ -584,11 +635,20 @@ acceptance: try {
   }, 'real model live digest');
   assert.equal(first.status, 'recording');
   if (!packagedApp) {
-    assert(await host.evaluate(({ powerSaveBlocker }) => globalThis.capturePowerIds.some(id => powerSaveBlocker.isStarted(id))));
+    assert(
+      await host.evaluate(({ powerSaveBlocker }) =>
+        globalThis.capturePowerIds.some((id) => powerSaveBlocker.isStarted(id))
+      )
+    );
     report.checks.push('actual capture holds host suspension lock');
   }
   assert(first.digest.currentDiscussion?.length, 'Real model must supply cited current discussion');
-  assert(first.digest.actions.some((action) => action.owner.includes('小林') && action.due.includes('周五')), 'First real digest preserves the original assignment and deadline');
+  assert(
+    first.digest.actions.some(
+      (action) => action.owner.includes('小林') && action.due.includes('周五')
+    ),
+    'First real digest preserves the original assignment and deadline'
+  );
   report.samples.push({ stage: 'first-live', meeting: first });
   if (operationChecks) {
     const facts = operationEvidence(sessionId);
@@ -625,7 +685,9 @@ acceptance: try {
       const request = route.request();
       const body = request.method() === 'POST' ? request.postDataJSON() : undefined;
       if (body?.action !== 'append') return route.continue();
-      const response = await route.fetch({ postData: JSON.stringify({ ...body, captureId: first.id }) });
+      const response = await route.fetch({
+        postData: JSON.stringify({ ...body, captureId: first.id })
+      });
       if (response.status() === 409) rejected++;
       await route.fulfill({ response });
     };
@@ -633,34 +695,63 @@ acceptance: try {
     await until(() => rejected > 0, 'real server rejects mismatched capture with 409');
     await page.unroute(meetingUrl, rejectOldCapture);
     await strip.getByRole('button', { name: '暂停', exact: true }).click();
-    await until(async () => (await meeting()).status === 'paused', 'recording paused after rejected transcript');
+    await until(
+      async () => (await meeting()).status === 'paused',
+      'recording paused after rejected transcript'
+    );
     const text = '录音保持暂停，请只回答：CHAT_AFTER_409_OK。';
     const input = page.locator('textarea.agent-composer__input:visible').first();
     await input.fill(text);
     await input.press('Enter');
-    const accepted = await until(() => operationEvidence(sessionId).inputs.find((row) => {
-      const content = JSON.parse(row.content);
-      return row.actor_type === 'human' && (typeof content === 'string' ? content : content.text) === text;
-    }), 'chat accepted despite permanent transcript failure');
-    await until(async () => {
-      const detail = await api(`/api/v1/sessions/${sessionId}`);
-      return !detail.liveRun && detail.inputs.some((item) => item.id === accepted.id && ['applied', 'processed'].includes(item.status));
-    }, 'real reply after permanent transcript failure', 180000);
+    const accepted = await until(
+      () =>
+        operationEvidence(sessionId).inputs.find((row) => {
+          const content = JSON.parse(row.content);
+          return (
+            row.actor_type === 'human' &&
+            (typeof content === 'string' ? content : content.text) === text
+          );
+        }),
+      'chat accepted despite permanent transcript failure'
+    );
+    await until(
+      async () => {
+        const detail = await api(`/api/v1/sessions/${sessionId}`);
+        return (
+          !detail.liveRun &&
+          detail.inputs.some(
+            (item) => item.id === accepted.id && ['applied', 'processed'].includes(item.status)
+          )
+        );
+      },
+      'real reply after permanent transcript failure',
+      180000
+    );
     assert((await page.locator('body').innerText()).includes('CHAT_AFTER_409_OK'));
     await page.screenshot({ path: join(evidence, 'chat-after-409.png') });
     report.permanent409 = { rejected, chatSettled: true };
     console.log('REAL_409_CHAT_SETTLED');
     const crashedAt = Date.now();
     await host.evaluate(({ BrowserWindow }) => {
-      for (const window of BrowserWindow.getAllWindows()) window.webContents.forcefullyCrashRenderer();
+      for (const window of BrowserWindow.getAllWindows())
+        window.webContents.forcefullyCrashRenderer();
     });
     // Capture expiry is independent of analysis: the intentionally rejected
     // transcript can leave analysis incomplete, which must remain visible.
-    const expired = await until(async () => {
-      const record = (await api(meetingPath)).meeting;
-      return record.status === 'interrupted' ? record : null;
-    }, 'server expires crashed renderer heartbeat', 160000);
-    report.rendererCrash = { elapsedMs: Date.now() - crashedAt, status: expired.status, analysis: expired.analysis, analysisError: expired.error };
+    const expired = await until(
+      async () => {
+        const record = (await api(meetingPath)).meeting;
+        return record.status === 'interrupted' ? record : null;
+      },
+      'server expires crashed renderer heartbeat',
+      160000
+    );
+    report.rendererCrash = {
+      elapsedMs: Date.now() - crashedAt,
+      status: expired.status,
+      analysis: expired.analysis,
+      analysisError: expired.error
+    };
     console.log('CRASHED_RENDERER_HEARTBEAT_EXPIRED');
     report.passed = true;
     break acceptance;
@@ -668,13 +759,20 @@ acceptance: try {
   if (backgroundRecovery) {
     await page.getByRole('link', { name: '新会话', exact: true }).first().click();
     await page.waitForURL((url) => url.pathname !== `/session/${sessionId}`);
-    report.backgroundComposer = await page.locator('textarea.agent-composer__input').evaluateAll((elements) => elements.map((el) => ({
-      label: el.getAttribute('aria-label'),
-      display: getComputedStyle(el).display,
-      visibility: getComputedStyle(el).visibility,
-      bounds: { width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height },
-      hiddenSurface: el.closest('.unified-surface')?.hasAttribute('hidden') ?? null
-    })));
+    report.backgroundComposer = await page
+      .locator('textarea.agent-composer__input')
+      .evaluateAll((elements) =>
+        elements.map((el) => ({
+          label: el.getAttribute('aria-label'),
+          display: getComputedStyle(el).display,
+          visibility: getComputedStyle(el).visibility,
+          bounds: {
+            width: el.getBoundingClientRect().width,
+            height: el.getBoundingClientRect().height
+          },
+          hiddenSurface: el.closest('.unified-surface')?.hasAttribute('hidden') ?? null
+        }))
+      );
     const work = page.getByRole('textbox', { name: '消息输入', exact: true });
     await work.fill('这是隔离验收，请简短回复已收到。');
     await work.press('Enter');
@@ -760,11 +858,21 @@ acceptance: try {
   );
   report.samples.push({ stage: 'later-live', meeting: later });
   if (actionWithdrawal) {
-    assert(later.digest.actions.some((action) => action.owner.includes('小王')), 'Budget assignment must be saved before the later spoken withdrawal');
-    const withdrawn = await until(async () => {
-      const m = await meeting();
-      return m.sources.some((source) => source.text.includes('取消')) && m.processedThrough === m.sources.length ? m : null;
-    }, 'real spoken withdrawal is recognized and processed', 180_000);
+    assert(
+      later.digest.actions.some((action) => action.owner.includes('小王')),
+      'Budget assignment must be saved before the later spoken withdrawal'
+    );
+    const withdrawn = await until(
+      async () => {
+        const m = await meeting();
+        return m.sources.some((source) => source.text.includes('取消')) &&
+          m.processedThrough === m.sources.length
+          ? m
+          : null;
+      },
+      'real spoken withdrawal is recognized and processed',
+      180_000
+    );
     report.samples.push({ stage: 'withdrawal-live', meeting: withdrawn });
   }
   if (nativeAudio) {
@@ -907,14 +1015,30 @@ acceptance: try {
       const input = page.locator('textarea.agent-composer__input:visible').first();
       await input.fill(text);
       await input.press('Enter');
-      const accepted = await until(() => operationEvidence(sessionId).inputs.find((row) => {
-        const content = JSON.parse(row.content);
-        return row.actor_type === 'human' && (typeof content === 'string' ? content : content.text) === text;
-      }), 'message accepted during paused recording');
-      await until(async () => {
-        const detail = await api(`/api/v1/sessions/${sessionId}`);
-        return !detail.liveRun && detail.inputs.some((item) => item.id === accepted.id && ['applied', 'processed'].includes(item.status));
-      }, 'real answer settles while recording remains paused', 180000);
+      const accepted = await until(
+        () =>
+          operationEvidence(sessionId).inputs.find((row) => {
+            const content = JSON.parse(row.content);
+            return (
+              row.actor_type === 'human' &&
+              (typeof content === 'string' ? content : content.text) === text
+            );
+          }),
+        'message accepted during paused recording'
+      );
+      await until(
+        async () => {
+          const detail = await api(`/api/v1/sessions/${sessionId}`);
+          return (
+            !detail.liveRun &&
+            detail.inputs.some(
+              (item) => item.id === accepted.id && ['applied', 'processed'].includes(item.status)
+            )
+          );
+        },
+        'real answer settles while recording remains paused',
+        180000
+      );
       assert.equal((await meeting()).status, 'paused');
     };
     await sendWhilePaused('录音保持暂停，请直接回答17加28等于多少。');
@@ -922,8 +1046,14 @@ acceptance: try {
     while (Date.now() - pausedAt < 610000) await pause(1000);
     assert.equal((await meeting()).status, 'paused', 'heartbeat preserves a live paused capture');
     await sendWhilePaused('录音继续保持暂停，请直接回答19加26等于多少。');
-    report.queuePauseSoak = { elapsedMs: Date.now() - pausedAt, messagesSettled: 2, recordingStatus: 'paused' };
-    report.checks.push('paused recording for over ten minutes releases the conversation lane; two actual user messages settle through the real model');
+    report.queuePauseSoak = {
+      elapsedMs: Date.now() - pausedAt,
+      messagesSettled: 2,
+      recordingStatus: 'paused'
+    };
+    report.checks.push(
+      'paused recording for over ten minutes releases the conversation lane; two actual user messages settle through the real model'
+    );
   }
   if (longRecording) {
     let sampledMinute = -1;
@@ -935,21 +1065,37 @@ acceptance: try {
         denySpeechUntil = interruptedAt + 40_000;
         for (const socket of speech.clients) socket.terminate();
         await until(() => Date.now() >= denySpeechUntil, 'long capture ASR outage', 50_000);
-        await until(() => audioBytes > beforeBytes + 6400 && speech.clients.size > 0,
-          'long capture real ASR resumes');
-        report.speechGapRecovery = { outageMs: 40_000, resumedAfterMs: Date.now() - interruptedAt, audioResumed: true };
+        await until(
+          () => audioBytes > beforeBytes + 6400 && speech.clients.size > 0,
+          'long capture real ASR resumes'
+        );
+        report.speechGapRecovery = {
+          outageMs: 40_000,
+          resumedAfterMs: Date.now() - interruptedAt,
+          audioResumed: true
+        };
       }
       const minute = Math.floor(elapsedMs / 60_000);
       if (minute !== sampledMinute) {
         const current = await meeting();
         assert.equal(current.status, 'recording');
         assert.equal(current.task.submissionToken, first.task.submissionToken);
-        const sample = { elapsedMs, durationMs: current.durationMs, sources: current.sources.length,
-          processedThrough: current.processedThrough, audioSegments: current.audioSegments.length,
-          audioBytes, lastSourceMs: current.sources.at(-1)?.elapsedMs ?? 0,
-          captureIssues: current.captureIssues ?? [], modelCalls: provider.calls.length };
+        const sample = {
+          elapsedMs,
+          durationMs: current.durationMs,
+          sources: current.sources.length,
+          processedThrough: current.processedThrough,
+          audioSegments: current.audioSegments.length,
+          audioBytes,
+          lastSourceMs: current.sources.at(-1)?.elapsedMs ?? 0,
+          captureIssues: current.captureIssues ?? [],
+          modelCalls: provider.calls.length
+        };
         report.longRecording.checkpoints.push(sample);
-        await writeFile(join(evidence, 'progress.json'), JSON.stringify({ status: 'running', ...sample }, null, 2));
+        await writeFile(
+          join(evidence, 'progress.json'),
+          JSON.stringify({ status: 'running', ...sample }, null, 2)
+        );
         console.log('LONG_RECORDING_PROGRESS ' + JSON.stringify(sample));
         sampledMinute = minute;
       }
@@ -957,14 +1103,25 @@ acceptance: try {
     }
     // Persisted capture heartbeats may trail the wall clock by one chunk.
     // Keep the same recording running until its authority confirms the target.
-    await until(async () => (await meeting()).durationMs >= longRecordingMs,
-      'authority confirms eleven minutes of capture', 90_000);
+    await until(
+      async () => (await meeting()).durationMs >= longRecordingMs,
+      'authority confirms eleven minutes of capture',
+      90_000
+    );
     const current = await meeting();
-    assert(current.durationMs >= longRecordingMs, 'Authority confirms at least eleven minutes of actual capture');
-    assert(current.sources.some(source => source.elapsedMs >= longRecordingMs - 60_000), 'Actual ASR recognizes the final spoken checkpoint');
+    assert(
+      current.durationMs >= longRecordingMs,
+      'Authority confirms at least eleven minutes of actual capture'
+    );
+    assert(
+      current.sources.some((source) => source.elapsedMs >= longRecordingMs - 60_000),
+      'Actual ASR recognizes the final spoken checkpoint'
+    );
     report.longRecording.elapsedMs = Date.now() - captureStartedAt;
     report.longRecording.durationMs = current.durationMs;
-    report.checks.push('at least 11 minutes of real-time capture with real ASR/model, periodic spoken checkpoints and mid-capture ASR outage; not a human-meeting validation');
+    report.checks.push(
+      'at least 11 minutes of real-time capture with real ASR/model, periodic spoken checkpoints and mid-capture ASR outage; not a human-meeting validation'
+    );
   }
   if (speechGapCheck && !report.speechGapRecovery) {
     // Drop only the ASR transport. Original capture and the meeting owner keep running.
@@ -973,9 +1130,16 @@ acceptance: try {
     denySpeechUntil = interruptedAt + 40_000;
     for (const socket of speech.clients) socket.terminate();
     await until(() => Date.now() >= denySpeechUntil, 'forty-second ASR transport outage', 50_000);
-    await until(() => audioBytes > beforeBytes + 6400 && speech.clients.size > 0, 'real ASR audio resumes after transport outage');
+    await until(
+      () => audioBytes > beforeBytes + 6400 && speech.clients.size > 0,
+      'real ASR audio resumes after transport outage'
+    );
     assert.equal((await meeting()).status, 'recording');
-    report.speechGapRecovery = { outageMs: 40_000, resumedAfterMs: Date.now() - interruptedAt, audioResumed: true };
+    report.speechGapRecovery = {
+      outageMs: 40_000,
+      resumedAfterMs: Date.now() - interruptedAt,
+      audioResumed: true
+    };
   }
   await strip.getByRole('button', { name: '结束会议', exact: true }).click({ noWaitAfter: true });
   await page.getByRole('button', { name: '确认结束', exact: true }).click();
@@ -986,22 +1150,35 @@ acceptance: try {
       return m.status === 'ended' && detail.liveRun;
     }, 'real final meeting task begins before reload');
     let captured = false;
-    await page.route((url) => url.pathname === `/api/v1/sessions/${sessionId}`, async (route) => {
-      if (captured || route.request().method() !== 'GET') return route.continue();
-      const response = await route.fetch();
-      const original = await response.json();
-      if (!original.liveRun) return route.fulfill({ response });
-      captured = true;
-      report.settlementReadRace = { runId: original.liveRun.runId, delayedActualResponse: true };
-      await until(async () => {
-        const detail = await api(`/api/v1/sessions/${sessionId}`);
-        return !detail.liveRun && !detail.inputs.some((input) =>
-          input.kind !== 'context' && ['accepted', 'queued', 'steer_pending', 'attached'].includes(input.status));
-      }, 'real run settles while its earlier detail response is delayed', 180_000);
-      // Deliver the original real response unchanged, then let the UI read the
-      // actual committed item snapshot. No model output or state is fabricated.
-      await route.fulfill({ response });
-    });
+    await page.route(
+      (url) => url.pathname === `/api/v1/sessions/${sessionId}`,
+      async (route) => {
+        if (captured || route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        const original = await response.json();
+        if (!original.liveRun) return route.fulfill({ response });
+        captured = true;
+        report.settlementReadRace = { runId: original.liveRun.runId, delayedActualResponse: true };
+        await until(
+          async () => {
+            const detail = await api(`/api/v1/sessions/${sessionId}`);
+            return (
+              !detail.liveRun &&
+              !detail.inputs.some(
+                (input) =>
+                  input.kind !== 'context' &&
+                  ['accepted', 'queued', 'steer_pending', 'attached'].includes(input.status)
+              )
+            );
+          },
+          'real run settles while its earlier detail response is delayed',
+          180_000
+        );
+        // Deliver the original real response unchanged, then let the UI read the
+        // actual committed item snapshot. No model output or state is fabricated.
+        await route.fulfill({ response });
+      }
+    );
     await page.reload();
     await until(() => captured, 'capture a real running detail response before settlement');
   }
@@ -1036,21 +1213,30 @@ acceptance: try {
     authorityIdle: true,
     headerBefore: await sessionHeader.innerText()
   };
-  await until(async () =>
-    !(await sessionHeader.getByRole('button', { name: '停止', exact: true }).isVisible()) &&
-    !(await sessionHeader.locator('.sess-status').allTextContents()).some((text) => /进行中|排队中/.test(text)),
-    'settled meeting task clears its running header and Stop action', 30_000);
+  await until(
+    async () =>
+      !(await sessionHeader.getByRole('button', { name: '停止', exact: true }).isVisible()) &&
+      !(await sessionHeader.locator('.sess-status').allTextContents()).some((text) =>
+        /进行中|排队中/.test(text)
+      ),
+    'settled meeting task clears its running header and Stop action',
+    30_000
+  );
   report.sessionSettlement.headerAfter = await sessionHeader.innerText();
   report.sessionSettlement.visibleSettlementMs = Date.now() - settledAt;
   if (settlementReadRace) {
     const snapshot = await api(`/api/v1/sessions/${sessionId}/items?limit=500`);
-    const settled = snapshot.items.find((item) => item.itemId === `run:${report.settlementReadRace.runId}`);
+    const settled = snapshot.items.find(
+      (item) => item.itemId === `run:${report.settlementReadRace.runId}`
+    );
     assert.equal(settled?.kind, 'notice');
     assert.equal(settled.payload.status, 'succeeded');
     report.settlementReadRace.noticeConfirmed = true;
     report.settlementReadRace.headerRecovered = true;
   }
-  const delta = await api(`${meetingPath}?afterSource=${ended.sources.length}&meetingId=${ended.id}`);
+  const delta = await api(
+    `${meetingPath}?afterSource=${ended.sources.length}&meetingId=${ended.id}`
+  );
   assert.equal(delta.sourceOffset, ended.sources.length);
   assert.equal(delta.totalSources, ended.sources.length);
   assert.deepEqual(delta.meeting.sources, []);
@@ -1058,34 +1244,82 @@ acceptance: try {
   const history = (await api(`${meetingPath}?history=1`)).meeting;
   assert.equal(history.revisions.length, history.revision);
   assert(history.revisions.length > 0);
-  assert(history.revisions.some((revision) => revision.actionChanges?.items.some((change) =>
-    change.nextIndex !== null && change.sources.includes(2))), 'Actual date correction has a persisted action disposition');
-  report.actionChangeHistory = history.revisions.filter((revision) => revision.actionChanges).map((revision) => ({
-    revision: revision.revision, actionChanges: revision.actionChanges
-  }));
+  assert(
+    history.revisions.some((revision) =>
+      revision.actionChanges?.items.some(
+        (change) => change.nextIndex !== null && change.sources.includes(2)
+      )
+    ),
+    'Actual date correction has a persisted action disposition'
+  );
+  report.actionChangeHistory = history.revisions
+    .filter((revision) => revision.actionChanges)
+    .map((revision) => ({
+      revision: revision.revision,
+      actionChanges: revision.actionChanges
+    }));
   if (actionWithdrawal) {
     const source = ended.sources.find((entry) => entry.text.includes('取消'));
     assert(source, 'Actual ASR must contain the spoken withdrawal');
-    assert(history.revisions.some((revision) => {
-      const changes = revision.actionChanges;
-      const previous = history.revisions.find((item) => item.revision === changes?.previousRevision);
-      return changes?.items.some((change) => change.nextIndex === null && change.sources.includes(source.position) &&
-        previous?.digest.actions[change.previousIndex]?.owner.includes('小王'));
-    }), 'Withdrawal cites its actual transcript and the correct prior commitment');
-    assert(!ended.digest.actions.some((action) => action.owner.includes('小王')), 'Explicitly withdrawn commitment is no longer an active action');
-    report.actionWithdrawal = { source: source.position, priorCommitmentRecorded: true, withdrawn: true };
+    assert(
+      history.revisions.some((revision) => {
+        const changes = revision.actionChanges;
+        const previous = history.revisions.find(
+          (item) => item.revision === changes?.previousRevision
+        );
+        return changes?.items.some(
+          (change) =>
+            change.nextIndex === null &&
+            change.sources.includes(source.position) &&
+            previous?.digest.actions[change.previousIndex]?.owner.includes('小王')
+        );
+      }),
+      'Withdrawal cites its actual transcript and the correct prior commitment'
+    );
+    assert(
+      !ended.digest.actions.some((action) => action.owner.includes('小王')),
+      'Explicitly withdrawn commitment is no longer an active action'
+    );
+    report.actionWithdrawal = {
+      source: source.position,
+      priorCommitmentRecorded: true,
+      withdrawn: true
+    };
   }
   const database = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
   try {
-    const compact = JSON.parse(database.prepare('SELECT body FROM session_meetings WHERE session_id=?').get(ended.sessionId).body);
+    const compact = JSON.parse(
+      database.prepare('SELECT body FROM session_meetings WHERE session_id=?').get(ended.sessionId)
+        .body
+    );
     assert.deepEqual(compact.sources, []);
     assert.deepEqual(compact.revisions, []);
-    assert.equal(database.prepare('SELECT count(*) AS count FROM session_meeting_sources WHERE session_id=?').get(ended.sessionId).count, ended.sources.length);
-    assert.equal(database.prepare('SELECT count(*) AS count FROM session_meeting_revisions WHERE session_id=?').get(ended.sessionId).count, history.revisions.length);
-  } finally { database.close(); }
-  report.checks.push('real transcript and revisions append separately; incremental response omits prior evidence; full history remains readable');
+    assert.equal(
+      database
+        .prepare('SELECT count(*) AS count FROM session_meeting_sources WHERE session_id=?')
+        .get(ended.sessionId).count,
+      ended.sources.length
+    );
+    assert.equal(
+      database
+        .prepare('SELECT count(*) AS count FROM session_meeting_revisions WHERE session_id=?')
+        .get(ended.sessionId).count,
+      history.revisions.length
+    );
+  } finally {
+    database.close();
+  }
+  report.checks.push(
+    'real transcript and revisions append separately; incremental response omits prior evidence; full history remains readable'
+  );
   if (speechGapCheck) {
-    assert(ended.captureIssues?.some((issue) => issue.reason === 'speech' && issue.atMs > 0 && issue.atMs <= ended.durationMs - 30_000), 'Recovered ASR keeps its earlier interruption in meeting evidence');
+    assert(
+      ended.captureIssues?.some(
+        (issue) =>
+          issue.reason === 'speech' && issue.atMs > 0 && issue.atMs <= ended.durationMs - 30_000
+      ),
+      'Recovered ASR keeps its earlier interruption in meeting evidence'
+    );
     const restored = await meeting();
     assert.deepEqual(restored.captureIssues, ended.captureIssues);
     report.speechGapRecovery.persistedIssues = ended.captureIssues;
@@ -1147,8 +1381,10 @@ acceptance: try {
   await page.keyboard.press('Enter');
   await pane.getByRole('heading').first().waitFor();
   await strip.getByRole('button', { name: '会议设置', exact: true }).click();
-  await page.getByRole('dialog', { name: '会议设置', exact: true })
-    .getByRole('button', { name: '会议语音设置', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: '会议设置', exact: true })
+    .getByRole('button', { name: '会议语音设置', exact: true })
+    .click();
   const speechSettings = page.getByRole('dialog', { name: '会议语音设置', exact: true });
   await speechSettings.waitFor();
   await speechSettings.getByText('正在读取语音设置…', { exact: true }).waitFor({ state: 'hidden' });
@@ -1176,13 +1412,16 @@ acceptance: try {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith('keeco:workspace-layout:v1:')) continue;
       const layout = JSON.parse(localStorage.getItem(key));
-      const tab = layout.tabs?.find((entry) => entry.kind === 'plugin' && entry.pluginKey === 'keeco.meeting' && entry.view === 'record');
+      const tab = layout.tabs?.find(
+        (entry) =>
+          entry.kind === 'plugin' && entry.pluginKey === 'keeco.meeting' && entry.view === 'record'
+      );
       if (!tab) continue;
       const current = { ...tab };
       // Exercise the exact historical UI descriptor; business data stays on the real backend.
-      layout.tabs = layout.tabs.map((entry) => entry === tab
-        ? { key: tab.key, kind: 'meeting', title: '会议记录' }
-        : entry);
+      layout.tabs = layout.tabs.map((entry) =>
+        entry === tab ? { key: tab.key, kind: 'meeting', title: '会议记录' } : entry
+      );
       localStorage.setItem(key, JSON.stringify(layout));
       return { storageKey: key, current };
     }
@@ -1194,12 +1433,22 @@ acceptance: try {
   await page.getByRole('tab', { name: '会议记录', exact: true }).focus();
   await page.keyboard.press('Enter');
   await pane.getByRole('heading').first().waitFor();
-  await until(() => page.evaluate(({ storageKey, current }) => {
-    const layout = JSON.parse(localStorage.getItem(storageKey));
-    const tab = layout.tabs.find((entry) => entry.key === current.key);
-    return tab?.kind === 'plugin' && tab.pluginKey === current.pluginKey && tab.view === current.view;
-  }, workspaceMigration), 'legacy meeting tab restores as the same plugin view');
-  report.workspaceContribution = { descriptor: workspaceMigration.current, legacyRestored: true, keyboardOpened: true };
+  await until(
+    () =>
+      page.evaluate(({ storageKey, current }) => {
+        const layout = JSON.parse(localStorage.getItem(storageKey));
+        const tab = layout.tabs.find((entry) => entry.key === current.key);
+        return (
+          tab?.kind === 'plugin' && tab.pluginKey === current.pluginKey && tab.view === current.view
+        );
+      }, workspaceMigration),
+    'legacy meeting tab restores as the same plugin view'
+  );
+  report.workspaceContribution = {
+    descriptor: workspaceMigration.current,
+    legacyRestored: true,
+    keyboardOpened: true
+  };
   assert.deepEqual((await meeting()).digest, ended.digest);
   if (speechGapCheck) {
     assert.deepEqual((await meeting()).captureIssues, ended.captureIssues);
@@ -1216,7 +1465,13 @@ acceptance: try {
   );
   report.audioBytes = audioBytes;
   if (!packagedApp) {
-    assert(await host.evaluate(({ powerSaveBlocker }) => globalThis.capturePowerIds.length > 0 && globalThis.capturePowerIds.every(id => !powerSaveBlocker.isStarted(id))));
+    assert(
+      await host.evaluate(
+        ({ powerSaveBlocker }) =>
+          globalThis.capturePowerIds.length > 0 &&
+          globalThis.capturePowerIds.every((id) => !powerSaveBlocker.isStarted(id))
+      )
+    );
     report.checks.push('ending actual capture releases host suspension locks');
   }
   assert.deepEqual(report.pageErrors, []);
@@ -1300,10 +1555,20 @@ acceptance: try {
     `${name} Safe Storage`
   ]);
   report.cleaned = cleaned.status === 0 || cleaned.status === 44;
-  if (longRecording) await writeFile(join(evidence, 'progress.json'), JSON.stringify({
-    status: report.passed ? 'passed' : 'failed', cleaned: report.cleaned,
-    error: report.error, longRecording: report.longRecording
-  }, null, 2));
+  if (longRecording)
+    await writeFile(
+      join(evidence, 'progress.json'),
+      JSON.stringify(
+        {
+          status: report.passed ? 'passed' : 'failed',
+          cleaned: report.cleaned,
+          error: report.error,
+          longRecording: report.longRecording
+        },
+        null,
+        2
+      )
+    );
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
   console.log(
     JSON.stringify({

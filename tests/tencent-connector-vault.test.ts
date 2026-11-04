@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,13 +24,13 @@ async function world() {
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
-  const actor = { accountId: newEntityId(), tenantId: newEntityId() };
+  const actor = await ensureTestLocalOwner(db);
   let active = true,
     failRead = false,
     rotated = false;
   const profile = newEntityId(),
     key = credentialKey('tencent-cli-profile', profile);
-  const dir = join(root, 'accounts', actor.accountId, profile);
+  const dir = join(root, 'owners', actor.ownerId, profile);
   const bytes = Buffer.alloc(64, 7),
     next = Buffer.alloc(64, 9);
   const processDriver: TencentCliDriver = {
@@ -64,8 +65,7 @@ async function world() {
   };
   const options = { store, actor: async () => (active ? actor : null), processDriver };
   const driver = createVaultTencentCliDriver(root, options);
-  const login = () =>
-    driver.login(actor.accountId, profile, new AbortController().signal, () => {});
+  const login = () => driver.login(actor.ownerId, profile, new AbortController().signal, () => {});
   return {
     root,
     db,
@@ -89,7 +89,7 @@ async function world() {
 it('seals CLI material in unified credentials, restores across driver restart and removes transient profiles', async () => {
   const w = await world();
   await w.login();
-  expect(await readdir(join(w.root, 'accounts', w.actor.accountId))).toEqual([]);
+  expect(await readdir(join(w.root, 'owners', w.actor.ownerId))).toEqual([]);
   const stored = JSON.stringify(await w.store.readRecord(w.actor.tenantId, w.key));
   expect(stored).toContain('provider_user');
   const disk = await w.db.query('SELECT sealed_payload FROM credential_records', []);
@@ -97,35 +97,35 @@ it('seals CLI material in unified credentials, restores across driver restart an
   expect(JSON.stringify(disk.rows)).not.toContain(Buffer.alloc(64, 7).toString('base64'));
   const restarted = createVaultTencentCliDriver(w.root, w.options);
   await Promise.all([
-    restarted.identity(w.actor.accountId, w.profile),
-    restarted.identity(w.actor.accountId, w.profile)
+    restarted.identity(w.actor.ownerId, w.profile),
+    restarted.identity(w.actor.ownerId, w.profile)
   ]);
   expect(w.processDriver.identity).toHaveBeenCalledTimes(2);
-  expect(await readdir(join(w.root, 'accounts', w.actor.accountId))).toEqual([]);
+  expect(await readdir(join(w.root, 'owners', w.actor.ownerId))).toEqual([]);
 });
 it('saves refreshed ciphertext on a failed query and erases it when disconnected', async () => {
   const w = await world();
   await w.login();
   w.failRead();
-  await expect(w.driver.read(w.actor.accountId, w.profile, 'from', 'to')).rejects.toThrow(
+  await expect(w.driver.read(w.actor.ownerId, w.profile, 'from', 'to')).rejects.toThrow(
     'read failed'
   );
-  await w.driver.identity(w.actor.accountId, w.profile);
-  await w.driver.remove(w.actor.accountId, w.profile);
+  await w.driver.identity(w.actor.ownerId, w.profile);
+  await w.driver.remove(w.actor.ownerId, w.profile);
   expect(await w.store.readRecord(w.actor.tenantId, w.key)).toEqual({
-    version: 1,
-    accountId: w.actor.accountId,
+    version: 3,
+    ownerId: w.actor.ownerId,
     revoked: true
   });
-  await expect(w.driver.identity(w.actor.accountId, w.profile)).rejects.toThrow('重新授权');
+  await expect(w.driver.identity(w.actor.ownerId, w.profile)).rejects.toThrow('重新授权');
 });
 it('denies another account and permits only previously bound cleanup after an account switch', async () => {
   const w = await world();
   await w.login();
   await expect(w.driver.identity(newEntityId(), w.profile)).rejects.toThrow();
   w.revoke();
-  await expect(w.driver.identity(w.actor.accountId, w.profile)).rejects.toThrow();
-  await w.driver.remove(w.actor.accountId, w.profile);
+  await expect(w.driver.identity(w.actor.ownerId, w.profile)).rejects.toThrow();
+  await w.driver.remove(w.actor.ownerId, w.profile);
   expect(JSON.stringify(await w.store.readRecord(w.actor.tenantId, w.key))).not.toContain(
     'ciphertext'
   );
@@ -138,14 +138,12 @@ it('fails closed after a vault commit failure instead of replaying a stale refre
     await mutate(await w.store.readRecord(tenant, key));
     throw new Error('disk full');
   });
-  await expect(w.driver.read(w.actor.accountId, w.profile, 'from', 'to')).rejects.toThrow(
-    '重新授权'
-  );
+  await expect(w.driver.read(w.actor.ownerId, w.profile, 'from', 'to')).rejects.toThrow('重新授权');
   w.store.modifyRecord = original;
-  await expect(w.driver.identity(w.actor.accountId, w.profile)).rejects.toThrow('重新授权');
+  await expect(w.driver.identity(w.actor.ownerId, w.profile)).rejects.toThrow('重新授权');
   expect(w.processDriver.identity).not.toHaveBeenCalled();
-  await w.driver.remove(w.actor.accountId, w.profile);
-  expect(await readdir(join(w.root, 'accounts', w.actor.accountId))).toEqual([]);
+  await w.driver.remove(w.actor.ownerId, w.profile);
+  expect(await readdir(join(w.root, 'owners', w.actor.ownerId))).toEqual([]);
 });
 it('preserves only classified CLI errors and never exposes raw authorization output', async () => {
   const w = await world();
@@ -154,7 +152,7 @@ it('preserves only classified CLI errors and never exposes raw authorization out
     Object.assign(new Error('private provider output'), { calendarCliPublicMessage: message })
   );
   await expect(w.login()).rejects.toMatchObject({ calendarCliPublicMessage: message });
-  await w.driver.remove(w.actor.accountId, w.profile);
+  await w.driver.remove(w.actor.ownerId, w.profile);
   const second = await world();
   vi.mocked(second.processDriver.login).mockRejectedValueOnce(new Error('private token'));
   await expect(second.login()).rejects.toMatchObject({

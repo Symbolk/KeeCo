@@ -146,7 +146,7 @@ export function WorkflowPickerDrawer({
       destroyOnHidden
       extra={
         <Button
-          type="primary"
+          color="primary"
           icon={<Plus size={14} />}
           disabled={disabled}
           hidden={!workflowEditorHref}
@@ -175,7 +175,7 @@ export function WorkflowPickerDrawer({
                 >
                   <Space wrap>
                     <Button
-                      type="primary"
+                      color="primary"
                       icon={<Plus size={14} />}
                       disabled={disabled}
                       hidden={!workflowEditorHref}

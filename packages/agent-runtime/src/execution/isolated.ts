@@ -570,7 +570,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       ...nodeRuntimeReadRoots(),
       scratchDir,
       ...extra,
-      ...(this.dependencyReadRoots)
+      ...this.dependencyReadRoots
     ]);
   }
 

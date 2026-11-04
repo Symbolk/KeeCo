@@ -143,6 +143,8 @@ export interface ProviderProbePort {
 
 /** Authenticated subject and the explicit target of this catalog operation. */
 export interface CatalogActor {
+  /** Trusted root source proof, never a client field. */
+  readonly sourceAuthor?: import('./source-types.js').ModelSourceAuthor;
   readonly accountAuthentication?: import('@keeco/agent-protocol').ExecutionPrincipal['accountAuthentication'];
   readonly tenantId: string;
   readonly userId: string | null;

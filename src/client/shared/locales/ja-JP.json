@@ -265,6 +265,7 @@
       "orgApply": "同期を実行",
       "orgReplaceConfirmTitle": "このソースを正として同期しますか？",
       "orgReplaceConfirmDesc": "同じソースで今回欠落したデータだけを無効化し、ローカルや他ソースは保持します。",
+      "orgOnlineReplaceConfirmDesc": "このソースに存在せず、他のソースでも保持されていないチーム所属のみを削除します。チーム、メンバー、手動で追加した所属は保持します。",
       "orgExcelFormat": "Departments と People シートが必要で、Roles は任意です。内部 ID は自動生成されます。",
       "orgExcelFileRequired": ".xlsx ファイルを選択してください",
       "orgSyncSummary": "{{departments}} 部門、{{users}} 人、{{memberships}} 所属、{{roles}} ロール、{{assignments}} ロール割当を処理しました",
@@ -292,6 +293,7 @@
       "orgTargetHint": "同期した組織構造をどのチームの配下に配置するかを選択します。既定ではテナントの最上位チームになります。",
       "orgStrategyLabel": "同期ポリシー",
       "orgStrategyHint": "マージ：既存のチームとメンバーを保持し、追加・更新のみ行います。置換：ソースに存在しない部門とメンバーは停止されます。",
+      "orgOnlineStrategyHint": "マージは既存の所属を保持します。置換はこのソースに存在しないチーム所属を削除します。",
       "orgPreviewReady": "プレビューを生成しました。確認して「同期を実行」をクリックしてください。",
       "orgStatDepartmentsCreated": "新規部門",
       "orgStatDepartmentsUpdated": "更新部門",
@@ -572,46 +574,9 @@
     },
     "tenant": {
       "sandboxes": "Sandbox ガバナンス",
-      "pluginMarket": "Plugin Market",
       "enterpriseIntegration": "企業連携",
       "defaultPassword": "初期パスワード",
       "speechRecognition": "音声認識"
-    }
-  },
-  "pluginMarket": {
-    "page": {
-      "kicker": "エージェントとアプリ / ケイパビリティ制御",
-      "title": "Plugin Market",
-      "description": "テナントから参照できる不変のケイパビリティ・リビジョンを閲覧します。発見、インストール、アクティベーション、構成選択は別々の状態です。",
-      "hero": "発見は実行ではありません。選択には証拠が必要です。",
-      "bindingNotice": "カタログの変更で履歴バインディングが自動置換されることはありません",
-      "bindingNoticeDetail": "利用不可または縮退した項目も確認できます。新しい選択はサーバー承認で fail closed になります。",
-      "loadFailed": "ケイパビリティ・カタログを読み込めませんでした",
-      "empty": "フィルターに一致するケイパビリティはありません"
-    },
-    "filters": {
-      "search": "名前、Offer ID、概要を検索",
-      "kind": "種類",
-      "source": "ソース",
-      "availability": "可用性"
-    },
-    "intent": {
-      "inherit": "厳密なシステム既定値を使用",
-      "explicit": "カスタム選択",
-      "disabled": "無効"
-    },
-    "selector": {
-      "title": "厳密なケイパビリティ構成",
-      "description": "ポリシーが選択意図を解決し、公開前のサーバープレビューが最終判断になります。",
-      "loadFailed": "構成ポリシーを読み込めませんでした",
-      "publishSuccess": "ケイパビリティ構成を公開しました",
-      "runtimeAttachable": "実行前に追加可能",
-      "versionConflict": "別の編集者がこの構成を更新しました",
-      "versionConflictHint": "現在の構成を比較または再読込してください。自動上書きは行いません。",
-      "reload": "再読込",
-      "issueSummary": "{{count}} 件の構成問題があります",
-      "disabledHint": "この任意スロットは明示的に無効化され、既定値には戻りません。",
-      "publish": "プレビューして公開"
     }
   },
   "loginHostsPage": {}

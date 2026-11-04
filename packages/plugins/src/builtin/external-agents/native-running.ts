@@ -267,7 +267,7 @@ export class NativeRunningAgents {
             HOME: home,
             USERPROFILE: home,
             PATH: process.env.PATH,
-            SYSTEMROOT: process.env.SYSTEMROOT,
+            SystemRoot: process.env.SystemRoot,
             APPDATA: process.env.APPDATA,
             LOCALAPPDATA: process.env.LOCALAPPDATA
           },

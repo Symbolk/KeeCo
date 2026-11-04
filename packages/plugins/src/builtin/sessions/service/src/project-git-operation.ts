@@ -8,14 +8,14 @@ import {
   type ProjectGitOperationReview,
   type ProjectGitOperationResult
 } from '@keeco/contracts';
-import { ProjectError } from './projects-pg.js';
+import { ProjectError, ProjectGitPreconditionError } from './project-errors.js';
 import { ProjectGitIndex, type ProjectGitIndexPort } from './project-git-index.js';
 import { readGitBytes } from './project-git-files.js';
 import { allowedCodePath } from './project-code-path.js';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const stale = () =>
-  new ProjectError('project_conflict', 'Git 操作或文件已变化，请重新核对后操作。');
+const revisionConflictMessage = 'Git 操作或文件已变化，请重新核对后操作。';
+const stale = () => new ProjectError('project_conflict', revisionConflictMessage);
 const unavailable = (message: string) => new ProjectError('project_unavailable', message);
 const roots = [
   'MERGE_HEAD',
@@ -389,10 +389,11 @@ export class ProjectGitOperation {
   async act(value: ProjectGitOperationAction): Promise<ProjectGitOperationResult> {
     const input = projectGitOperationActionSchema.parse(value);
     const before = await this.capture();
-    if (!before.kind || before.revision !== input.expectedRevision) throw stale();
+    if (!before.kind || before.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     const reason =
       input.action === 'continue' ? before.continueUnavailable : before.abortUnavailable;
-    if (reason) throw new ProjectError('project_conflict', reason);
+    if (reason) throw new ProjectGitPreconditionError(reason);
     if (before.kind === 'sequencer') throw unavailable('当前操作不能在此执行。');
     // Recheck the complete observed state immediately before handing control to Git's locks.
     if ((await this.capture()).revision !== before.revision) throw stale();

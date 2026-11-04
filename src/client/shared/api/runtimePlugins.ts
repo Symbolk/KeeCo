@@ -21,13 +21,11 @@ export const runtimePluginListSchema = z.object({
 export type RuntimePluginView = z.infer<typeof runtimePluginListSchema>['entries'][number];
 export const runtimePluginsApi = {
   list: async (signal?: AbortSignal) =>
-    runtimePluginListSchema.parse(
-      await apiQuery('/api/v1/plugin-market/runtime-controls', { signal })
-    ),
+    runtimePluginListSchema.parse(await apiQuery('/api/v1/runtime-plugins/controls', { signal })),
   change: (command: {
     key: string;
     enabled: boolean;
     expectedRevision: number;
     idempotencyKey: string;
-  }) => apiCommand('/api/v1/plugin-market/runtime-controls', command)
+  }) => apiCommand('/api/v1/runtime-plugins/controls', command)
 };

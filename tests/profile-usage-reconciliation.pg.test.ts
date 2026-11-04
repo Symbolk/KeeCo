@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -56,7 +56,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         [tenant]
       );
       app = Fastify();
-      app.addHook('onRequest', async (req) => {
+      app.addHook('onRequest', async (req: FastifyRequest) => {
         Object.assign(req, { sessionPrincipal: { user: { id: user, tenantId: tenant } } });
       });
       registerUsageStatisticsRoutes(app, pool, async () => allowed);

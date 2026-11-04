@@ -1,3 +1,4 @@
+import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteStatement } from '@keeco/storage';
@@ -25,7 +26,7 @@ export interface ResourceHandoffPort {
   assertQuiescent?(actor: HandoffActor, id: string): Promise<void>;
   bindAccess(check: (actor: HandoffActor, id: string, write: boolean) => Promise<void>): void;
   coordinate<T>(actor: HandoffActor, id: string, work: () => Promise<T>): Promise<T>;
-  snapshot(actor: HandoffActor, id: string): Promise<string>;
+  snapshot(actor: HandoffActor, id: string, expectedDigest?: string): Promise<string>;
   assertVacant(actor: HandoffActor, id: string): Promise<void>;
   stage(actor: HandoffActor, id: string, transferId: string, snapshot: string): Promise<string>;
   activation(
@@ -37,7 +38,8 @@ export interface ResourceHandoffPort {
   discard(actor: HandoffActor, transferId: string): Promise<void>;
 }
 export type HandoffKind = 'document' | 'session' | 'artifact' | 'memory';
-type Owner = Omit<HandoffLocalOwner, 'transferId' | 'role'>;
+type Owner = Omit<HandoffLocalOwner, 'transferId' | 'role' | 'ownerId' | 'accountId'> &
+  PersonalDataOwner;
 
 /** Coordinates existing resource and handoff owners; credentials and resource policy stay outside. */
 export class LocalResourceHandoff {
@@ -48,6 +50,7 @@ export class LocalResourceHandoff {
       kind: HandoffKind;
       resources: ResourceHandoffPort;
       read(actor: HandoffActor, id: string): Promise<unknown>;
+      authorizeSource?<T>(actor: HandoffActor, id: string, task: () => Promise<T>): Promise<T>;
       describe(
         actor: HandoffActor,
         id: string,
@@ -176,6 +179,16 @@ export class LocalResourceHandoff {
     resourceId: string,
     targetNodeId: string
   ): Promise<{ record: HandoffRecord; snapshot: string }> {
+    const action = () => this.prepareSource(owner, resourceId, targetNodeId);
+    return this.deps.authorizeSource
+      ? this.deps.authorizeSource(owner, resourceId, action)
+      : action();
+  }
+  private async prepareSource(
+    owner: Owner,
+    resourceId: string,
+    targetNodeId: string
+  ): Promise<{ record: HandoffRecord; snapshot: string }> {
     const nodeId = this.deps.nodeId();
     if (!nodeId || targetNodeId === nodeId) return fail('Invalid handoff target');
     const policy = await this.deps.governance.verify({
@@ -225,7 +238,11 @@ export class LocalResourceHandoff {
     if (record.target.nodeId !== targetNodeId) return fail('Handoff target differs');
     if (record.phase === 'requested') record = await coordinator.validate(record.transferId);
     if (record.phase === 'validated') record = await coordinator.freeze(record.transferId);
-    const snapshot = await this.resources.snapshot(owner, resourceId);
+    const snapshot = await this.resources.snapshot(
+      owner,
+      resourceId,
+      record.manifest ? this.snapshotDigest(record) : undefined
+    );
     const body = this.deps.describe(owner, resourceId, snapshot);
     if (record.phase === 'freezing')
       record = await coordinator.snapshotReady(record.transferId, {
@@ -276,7 +293,8 @@ export class LocalResourceHandoff {
         const bound = await this.deps.store.localOwner(record.transferId);
         if (
           !bound ||
-          bound.accountId !== owner.accountId ||
+          personalDataOwnerId(bound) !== personalDataOwnerId(owner) ||
+          Boolean(bound.ownerId) !== Boolean(owner.ownerId) ||
           bound.userId !== owner.userId ||
           bound.tenantId !== owner.tenantId ||
           bound.pairingId !== owner.pairingId ||
@@ -315,7 +333,7 @@ export class LocalResourceHandoff {
     const record = await this.deps.store.read(transferId);
     if (!record) return fail('Handoff not found');
     const owner = await this.deps.store.localOwner(transferId);
-    if (owner?.role !== 'source') return fail('Not the source owner');
+    if (!owner || owner.role !== 'source') return fail('Not the source owner');
     const decision = await this.deps.governance.verify({
       tenantId: owner.tenantId,
       resourceKind: record.resourceKind,
@@ -342,7 +360,8 @@ export class LocalResourceHandoff {
       !local ||
       !bound ||
       bound.role !== 'target' ||
-      bound.accountId !== owner.accountId ||
+      personalDataOwnerId(bound) !== personalDataOwnerId(owner) ||
+      Boolean(bound.ownerId) !== Boolean(owner.ownerId) ||
       bound.pairingId !== owner.pairingId ||
       bound.grantId !== owner.grantId ||
       source.source.nodeId !== local.source.nodeId ||

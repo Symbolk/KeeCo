@@ -2,18 +2,25 @@ import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
 import { createSha256Hasher } from '@keeco/contracts/sha256';
 import { isEntityId } from '@keeco/ids';
 import { blobKeyForDigest } from '@keeco/artifacts/portable';
-import type { ArtifactBlobStore, ArtifactByteReader, ByteReadContext, StagingResult } from '@keeco/artifacts/portable';
+import type {
+  ArtifactBlobStore,
+  ArtifactByteReader,
+  ByteReadContext,
+  StagingResult
+} from '@keeco/artifacts/portable';
 import type { TrustedFileFacility } from '../src/trusted-files.js';
 
 const CHUNK_BYTES = 64 * 1024;
 const DIGEST = /^[0-9a-f]{64}$/u;
 
 function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('files_invalid_response');
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('files_invalid_response');
   return value as Record<string, unknown>;
 }
 function size(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('files_invalid_response');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new Error('files_invalid_response');
   return value;
 }
 function stagingId(value: unknown): asserts value is string {
@@ -25,8 +32,13 @@ function digest(value: unknown): asserts value is string {
 function blobKey(value: unknown): asserts value is string {
   if (typeof value !== 'string') throw new Error('files_invalid_blob_key');
   const match = /^objects\/([0-9a-f]{2})\/([0-9a-f]{2})\/([0-9a-f]{64})(?:\.(.+))?$/u.exec(value);
-  if (!match || match[1] !== match[3]!.slice(0, 2) || match[2] !== match[3]!.slice(2, 4)
-      || (match[4] !== undefined && !isEntityId(match[4]))) throw new Error('files_invalid_blob_key');
+  if (
+    !match ||
+    match[1] !== match[3]!.slice(0, 2) ||
+    match[2] !== match[3]!.slice(2, 4) ||
+    (match[4] !== undefined && !isEntityId(match[4]))
+  )
+    throw new Error('files_invalid_blob_key');
 }
 function stagingResult(value: unknown): StagingResult {
   const result = record(value);
@@ -41,7 +53,10 @@ export class MobileArtifactBlobStore implements ArtifactBlobStore {
 
   constructor(private readonly facility: TrustedFileFacility) {}
 
-  private call(operation: Parameters<TrustedFileFacility['call']>[0], payload: unknown = {}): unknown {
+  private call(
+    operation: Parameters<TrustedFileFacility['call']>[0],
+    payload: unknown = {}
+  ): unknown {
     if (this.disposed) throw new Error('files_closed');
     const response = this.facility.call(operation, JSON.stringify(payload));
     if (response.length > 128 * 1024) throw new Error('files_invalid_response');
@@ -68,18 +83,25 @@ export class MobileArtifactBlobStore implements ArtifactBlobStore {
       }
       const expected = { digestHex: hash.digestHex(), sizeBytes };
       const stored = await this.inspectStaging(id);
-      if (stored?.digestHex !== expected.digestHex || stored.sizeBytes !== expected.sizeBytes) throw new Error('files_integrity_mismatch');
+      if (stored?.digestHex !== expected.digestHex || stored.sizeBytes !== expected.sizeBytes)
+        throw new Error('files_integrity_mismatch');
       return expected;
     } catch (error) {
       // Preserve a cleanup failure as well: callers must know the staging file may remain.
-      try { await this.discardStaging(id); }
-      catch (cleanup) { throw new AggregateError([error, cleanup], 'files_staging_cleanup_failed', { cause: cleanup }); }
+      try {
+        await this.discardStaging(id);
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'files_staging_cleanup_failed', {
+          cause: cleanup
+        });
+      }
       throw error;
     }
   }
 
   async commit(id: string, digestHex: string): Promise<string> {
-    stagingId(id); digest(digestHex);
+    stagingId(id);
+    digest(digestHex);
     const key = this.call('commit', { stagingId: id, digestHex });
     if (key !== blobKeyForDigest(digestHex, id)) throw new Error('files_invalid_commit');
     return key;
@@ -104,25 +126,47 @@ export class MobileArtifactBlobStore implements ArtifactBlobStore {
       return closed;
     };
     // Record the failed close for explicit close()/next(); never leak an event-listener rejection.
-    const abort = () => { void close().catch(() => {}); };
+    const abort = () => {
+      void close().catch(() => {});
+    };
     const reader: ArtifactByteReader = {
       next: async () => {
-        if (ended || context.signal?.aborted) { await close(); return { done: true, value: undefined }; }
+        if (ended || context.signal?.aborted) {
+          await close();
+          return { done: true, value: undefined };
+        }
         try {
           const result = record(this.call('read', { handle }));
-          if (typeof result.done !== 'boolean' || typeof result.data !== 'string'
-            || result.data.length > Math.ceil(CHUNK_BYTES / 3) * 4) throw new Error('files_invalid_response');
+          if (
+            typeof result.done !== 'boolean' ||
+            typeof result.data !== 'string' ||
+            result.data.length > Math.ceil(CHUNK_BYTES / 3) * 4
+          )
+            throw new Error('files_invalid_response');
           const bytes = decodeBase64Text(result.data);
-          if (encodeBase64Text(bytes) !== result.data || bytes.length > CHUNK_BYTES
-            || bytes.length > remaining || (!result.done && !bytes.length)) throw new Error('files_invalid_response');
+          if (
+            encodeBase64Text(bytes) !== result.data ||
+            bytes.length > CHUNK_BYTES ||
+            bytes.length > remaining ||
+            (!result.done && !bytes.length)
+          )
+            throw new Error('files_invalid_response');
           remaining -= bytes.length;
           if (result.done && remaining !== 0) throw new Error('files_read_truncated');
           if (result.done) await close();
-          if (context.signal?.aborted) { await close(); return { done: true, value: undefined }; }
+          if (context.signal?.aborted) {
+            await close();
+            return { done: true, value: undefined };
+          }
           return bytes.length ? { done: false, value: bytes } : { done: true, value: undefined };
         } catch (error) {
-          try { await close(); }
-          catch (cleanup) { throw new AggregateError([error, cleanup], 'files_read_cleanup_failed', { cause: cleanup }); }
+          try {
+            await close();
+          } catch (cleanup) {
+            throw new AggregateError([error, cleanup], 'files_read_cleanup_failed', {
+              cause: cleanup
+            });
+          }
           throw error;
         }
       },
@@ -144,13 +188,21 @@ export class MobileArtifactBlobStore implements ArtifactBlobStore {
             if (chunk.done) return;
             yield chunk.value;
           }
-        } finally { await reader.close(); }
+        } finally {
+          await reader.close();
+        }
       }
     };
   }
 
-  async deleteBlob(key: string): Promise<void> { blobKey(key); this.call('delete', { blobKey: key }); }
-  async discardStaging(id: string): Promise<void> { stagingId(id); this.call('discard', { stagingId: id }); }
+  async deleteBlob(key: string): Promise<void> {
+    blobKey(key);
+    this.call('delete', { blobKey: key });
+  }
+  async discardStaging(id: string): Promise<void> {
+    stagingId(id);
+    this.call('discard', { stagingId: id });
+  }
   async inspectStaging(id: string): Promise<StagingResult | null> {
     stagingId(id);
     const value = this.call('inspect', { stagingId: id });
@@ -165,29 +217,50 @@ export class MobileArtifactBlobStore implements ArtifactBlobStore {
     let after: string | undefined;
     for (;;) {
       const page = record(this.call('list', { kind, after, limit: 100 }));
-      if (!Array.isArray(page.keys) || page.keys.length > 100) throw new Error('files_invalid_response');
+      if (!Array.isArray(page.keys) || page.keys.length > 100)
+        throw new Error('files_invalid_response');
       let previous = after;
       for (const key of page.keys) {
-        if (kind === 'staging') stagingId(key); else blobKey(key);
+        if (kind === 'staging') stagingId(key);
+        else blobKey(key);
         if (previous !== undefined && key <= previous) throw new Error('files_invalid_cursor');
         previous = key;
         yield key;
       }
       if (page.nextCursor === null || page.nextCursor === undefined) return;
-      if (!page.keys.length || page.nextCursor !== previous) throw new Error('files_invalid_cursor');
+      if (!page.keys.length || page.nextCursor !== previous)
+        throw new Error('files_invalid_cursor');
       after = previous;
     }
   }
-  scanStaging(): AsyncIterableIterator<string> { return this.scan('staging'); }
-  scanBlobs(): AsyncIterableIterator<string> { return this.scan('blobs'); }
-  async listStaging(): Promise<string[]> { const keys: string[] = []; for await (const key of this.scanStaging()) keys.push(key); return keys; }
-  async listBlobs(): Promise<string[]> { const keys: string[] = []; for await (const key of this.scanBlobs()) keys.push(key); return keys; }
+  scanStaging(): AsyncIterableIterator<string> {
+    return this.scan('staging');
+  }
+  scanBlobs(): AsyncIterableIterator<string> {
+    return this.scan('blobs');
+  }
+  async listStaging(): Promise<string[]> {
+    const keys: string[] = [];
+    for await (const key of this.scanStaging()) keys.push(key);
+    return keys;
+  }
+  async listBlobs(): Promise<string[]> {
+    const keys: string[] = [];
+    for await (const key of this.scanBlobs()) keys.push(key);
+    return keys;
+  }
   async close(): Promise<void> {
     if (this.disposed) return;
     const settled = await Promise.allSettled([...this.readers].map((reader) => reader.close()));
     this.call('dispose');
     this.disposed = true;
-    const failures = settled.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failures.length) throw new AggregateError(failures.map((result) => result.reason), 'files_close_failed');
+    const failures = settled.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (failures.length)
+      throw new AggregateError(
+        failures.map((result) => result.reason),
+        'files_close_failed'
+      );
   }
 }

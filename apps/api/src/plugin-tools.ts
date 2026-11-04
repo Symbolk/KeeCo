@@ -1,3 +1,4 @@
+import type { Principal } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -31,6 +32,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  */
 
 export interface PluginToolInvocation {
+  readonly principal?: Principal;
   readonly tenantId: string;
   readonly actorUserId: string;
   readonly installationId: string;
@@ -45,7 +47,8 @@ export class PluginToolFailure extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    cause?: Error
+    cause?: Error,
+    readonly publicMessage?: string
   ) {
     super(code === '' ? 'plugin tool invocation failed' : code, { cause });
     this.name = 'PluginToolFailure';
@@ -62,8 +65,13 @@ export interface PluginToolRouteOptions {
 
 const MAX_PLUGIN_TOOL_REQUEST_BYTES = 1 << 20;
 
-function writePluginToolFailure(reply: FastifyReply, status: number, code: string): FastifyReply {
-  return reply.code(status).send({ code });
+function writePluginToolFailure(
+  reply: FastifyReply,
+  status: number,
+  code: string,
+  message?: string
+): FastifyReply {
+  return reply.code(status).send({ code, ...(message ? { message } : {}) });
 }
 
 /** Legacy pluginToolPathValue (post-decode, see deviation note). */
@@ -156,6 +164,9 @@ export function registerPluginToolRoutes(
       const idempotencyHeader = request.headers['idempotency-key'];
       try {
         const payload = await invoker.invokePluginTool({
+          ...((request as { keecoPrincipal?: Principal | null }).keecoPrincipal
+            ? { principal: (request as { keecoPrincipal?: Principal | null }).keecoPrincipal! }
+            : {}),
           tenantId: principal.user.tenantId,
           actorUserId: principal.user.id,
           installationId: params.installation,
@@ -174,7 +185,7 @@ export function registerPluginToolRoutes(
           error.status <= 599 &&
           error.code !== ''
         ) {
-          return writePluginToolFailure(reply, error.status, error.code);
+          return writePluginToolFailure(reply, error.status, error.code, error.publicMessage);
         }
         return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }

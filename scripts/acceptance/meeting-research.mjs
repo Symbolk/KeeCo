@@ -195,7 +195,9 @@ try {
   await page.getByRole('button', { name: '会议设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-  report.checks.push('home starts with calendar; original meeting preserves follow-up setting at 390px');
+  report.checks.push(
+    'home starts with calendar; original meeting preserves follow-up setting at 390px'
+  );
   report.passed = true;
 } catch (error) {
   report.error = String(error);

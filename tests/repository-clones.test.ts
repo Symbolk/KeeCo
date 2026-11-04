@@ -20,14 +20,11 @@ const post = (url: string, payload: object, custom = headers) =>
   host.app.inject({ method: 'POST', url, payload, headers: custom });
 const get = (url: string) => host.app.inject({ url, headers });
 async function invokeJob(operation: string, input: Record<string, unknown> = {}) {
-  const actor = (
-    await host.runtime.context.sqliteDatabase.query(
-      'SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id'
-    )
-  ).rows[0]!;
+  const owner = await host.owners.current();
+  if (!owner) throw new Error('Missing local owner');
   return host.runtime.context.connections.service.invoke(
-    String(actor.tenant_id),
-    String(actor.id),
+    owner.tenantId,
+    owner.userId,
     {
       connectorId: 'github',
       connectionId,
@@ -145,14 +142,14 @@ beforeAll(async () => {
     { cwd: source }
   );
   await openHost();
-  const bootstrap = await host.accounts.localDefault({
+  const bootstrap = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-clone'
   });
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_clone=${bootstrap.login.token}`
+    cookie: `isolated_clone=${bootstrap.token}`
   };
   const connection = await post('/api/v1/connections', {
     connectorId: 'github',

@@ -7,12 +7,13 @@ import {
   type ProjectGitBranchResult,
   type ProjectGitBranchesReview
 } from '@keeco/contracts';
-import { ProjectError } from './projects-pg.js';
+import { ProjectError, ProjectGitPreconditionError } from './project-errors.js';
 import { ProjectGitIndex, type ProjectGitIndexPort } from './project-git-index.js';
 import { allowedCodePath } from './project-code-path.js';
 
 const conflict = (message: string) => new ProjectError('project_conflict', message);
-const stale = () => conflict('分支或暂存区已变化，请刷新分支后重试。');
+const revisionConflictMessage = '分支或暂存区已变化，请刷新分支后重试。';
+const stale = () => conflict(revisionConflictMessage);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 async function stat(path: string) {
   try {
@@ -198,7 +199,8 @@ export class ProjectGitBranches {
     if ((await this.port.run(['check-ref-format', '--branch', input.name])).exitCode !== 0)
       throw conflict('分支名称无效，请使用有效的 Git 分支名称。');
     const before = await this.review();
-    if (before.revision !== input.expectedRevision) throw stale();
+    if (before.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     if (before.unavailableReason) throw conflict(before.unavailableReason);
     if (input.action === 'switch' && input.name === before.current)
       return { branch: input.name, head: before.head };

@@ -715,13 +715,25 @@ describePg('published automation through API and independent worker', () => {
       headers
     });
     expect(available.statusCode, available.body).toBe(200);
-    for (const id of [
-      'agent.capabilities',
-      'agent.finish',
-      'automation.catalog',
-      'automation.list',
-      'automation.create'
-    ]) {
+    // Session bookkeeping is available through the session boundary and cannot
+    // be converted into an ordinary persistent account grant or disable switch.
+    for (const id of ['agent.capabilities', 'agent.finish']) {
+      const capability = available
+        .json()
+        .capabilities.find((item: { id: string }) => item.id === id);
+      expect(capability?.registered, id).toBe(true);
+      for (const enabled of [true, false]) {
+        const refused = await built!.app.inject({
+          method: 'POST',
+          url: '/api/v1/account/capability-settings',
+          headers,
+          payload: { capability: id, enabled, revision: capability.settingsRevision }
+        });
+        expect(refused.statusCode, refused.body).toBe(409);
+        expect(refused.json().error.code).toBe('capability_setting_conflict');
+      }
+    }
+    for (const id of ['automation.catalog', 'automation.list', 'automation.create']) {
       const capability = available
         .json()
         .capabilities.find((item: { id: string }) => item.id === id);

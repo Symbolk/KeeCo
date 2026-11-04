@@ -33,7 +33,7 @@ import {
   Wrench,
   type LucideIcon
 } from 'lucide-react';
-import { Button, PickerPopover, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, Checkbox, PickerPopover, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ProjectAppearance.css';
 
@@ -108,16 +108,22 @@ export function ProjectMark({
   appearance?: ProjectAppearance;
   size?: number;
 }) {
+  const filled = appearance.kind === 'icon' && appearance.filled === true;
   const Icon = appearance.kind === 'icon' ? icons[appearance.value].icon : null;
   return (
     <span
       className="sess-project-mark"
       data-project-color={appearance.color}
       data-project-symbol={appearance.value}
+      data-project-fill={filled ? 'filled' : undefined}
       aria-hidden="true"
       style={{ fontSize: size }}
     >
-      {Icon ? <Icon size={size} /> : appearance.value}
+      {Icon ? (
+        <Icon size={size} fill={filled ? 'currentColor' : 'none'} strokeWidth={filled ? 1.5 : 2} />
+      ) : (
+        appearance.value
+      )}
     </span>
   );
 }
@@ -135,6 +141,7 @@ export function ProjectAppearancePicker({
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<ProjectAppearance['kind']>('icon');
   const [query, setQuery] = useState('');
+  const [filledChoice, setFilledChoice] = useState(false);
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   function close() {
     setOpen(false);
@@ -183,6 +190,7 @@ export function ProjectAppearancePicker({
         if (visible) {
           setKind(value.kind);
           setQuery('');
+          setFilledChoice(value.kind === 'icon' && value.filled === true);
         }
       }}
       content={
@@ -197,11 +205,33 @@ export function ProjectAppearancePicker({
           }}
         >
           <Tabs
+            className="sess-project-appearance-tabs"
             activeKey={kind}
             onChange={(key) => {
               setKind(key as ProjectAppearance['kind']);
               setQuery('');
             }}
+            tabBarExtraContent={
+              kind === 'icon' ? (
+                <Checkbox
+                  className="sess-project-fill-option"
+                  checked={filledChoice}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    setFilledChoice(next);
+                    if (value.kind !== 'icon') return;
+                    onChange(
+                      next
+                        ? { ...value, filled: true }
+                        : { kind: 'icon', value: value.value, color: value.color }
+                    );
+                  }}
+                >
+                  {interfaceCopy('填充')}
+                </Checkbox>
+              ) : null
+            }
             items={[
               { key: 'icon', label: interfaceCopy('图标') },
               { key: 'emoji', label: interfaceCopy('表情符号') }
@@ -229,21 +259,29 @@ export function ProjectAppearancePicker({
                 aria-pressed={value.kind === option.kind && value.value === option.value}
                 className="sess-project-symbol-option"
                 onClick={() => {
-                  onChange({
-                    kind: option.kind,
-                    value: option.value,
-                    color: value.color
-                  } as ProjectAppearance);
+                  onChange(
+                    option.kind === 'icon'
+                      ? {
+                          kind: 'icon',
+                          value: option.value,
+                          color: value.color,
+                          ...(filledChoice ? { filled: true as const } : {})
+                        }
+                      : { kind: 'emoji', value: option.value, color: value.color }
+                  );
                   close();
                 }}
               >
                 <ProjectMark
                   appearance={
-                    {
-                      kind: option.kind,
-                      value: option.value,
-                      color: value.color
-                    } as ProjectAppearance
+                    option.kind === 'icon'
+                      ? {
+                          kind: 'icon',
+                          value: option.value,
+                          color: value.color,
+                          ...(filledChoice ? { filled: true as const } : {})
+                        }
+                      : { kind: 'emoji', value: option.value, color: value.color }
                   }
                   size={23}
                 />
@@ -254,6 +292,7 @@ export function ProjectAppearancePicker({
           <Button
             disabled={disabled}
             onClick={() => {
+              setFilledChoice(false);
               onChange(defaultProjectAppearance);
               close();
             }}

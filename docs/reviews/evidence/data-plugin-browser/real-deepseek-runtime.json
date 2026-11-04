@@ -68,9 +68,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        11
-      ],
+      "sourceEventSeqs": [11],
       "surfaceOp": "append"
     },
     {
@@ -116,9 +114,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        13
-      ],
+      "sourceEventSeqs": [13],
       "surfaceOp": "append"
     },
     {
@@ -164,9 +160,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        15
-      ],
+      "sourceEventSeqs": [15],
       "surfaceOp": "append"
     },
     {
@@ -212,9 +206,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        23
-      ],
+      "sourceEventSeqs": [23],
       "surfaceOp": "append"
     },
     {
@@ -260,9 +252,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        25
-      ],
+      "sourceEventSeqs": [25],
       "surfaceOp": "append"
     },
     {
@@ -308,9 +298,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        33
-      ],
+      "sourceEventSeqs": [33],
       "surfaceOp": "append"
     },
     {
@@ -356,9 +344,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        11
-      ],
+      "sourceEventSeqs": [11],
       "surfaceOp": "append"
     },
     {
@@ -404,9 +390,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        13
-      ],
+      "sourceEventSeqs": [13],
       "surfaceOp": "append"
     },
     {
@@ -452,9 +436,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        21
-      ],
+      "sourceEventSeqs": [21],
       "surfaceOp": "append"
     },
     {
@@ -500,9 +482,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        23
-      ],
+      "sourceEventSeqs": [23],
       "surfaceOp": "append"
     },
     {
@@ -548,9 +528,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        28
-      ],
+      "sourceEventSeqs": [28],
       "surfaceOp": "append"
     },
     {
@@ -596,9 +574,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        30
-      ],
+      "sourceEventSeqs": [30],
       "surfaceOp": "append"
     },
     {
@@ -644,9 +620,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        38
-      ],
+      "sourceEventSeqs": [38],
       "surfaceOp": "append"
     },
     {
@@ -692,9 +666,7 @@
           "concludesTurn": false
         }
       },
-      "sourceEventSeqs": [
-        11
-      ],
+      "sourceEventSeqs": [11],
       "surfaceOp": "append"
     }
   ],

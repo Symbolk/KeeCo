@@ -1,13 +1,18 @@
-import { deviceConnectionCard, readConnectionCode } from '@keeco/contracts';
+import {
+  deviceConnectionCard,
+  readConnectionCode,
+  readPeerConnectionReference,
+  peerConnectionReference
+} from '@keeco/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:https';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAccountIdentityStore,
+  SqliteLocalOwnerStore,
   SqlitePeerTrustStore,
   type PeerInvitation,
   type PeerGrant,
@@ -51,18 +56,18 @@ async function host(label: string, portable = false, automatic = false) {
     historical: async () => null
   });
   let db = await SqliteDatabase.open(join(directory, 'local.sqlite'));
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await SqliteLocalOwnerStore.open(db, {
     sessionTtlMs: 86400_000,
-    rememberMeTtlMs: 86400_000,
+    deviceName: label,
+    sealer: new SecretsAccessOutboundSealer(secrets),
     now: () => new Date(clock)
   });
-  const bootstrap = await accounts.localDefault({
+  const bootstrap = await accounts.bootstrap({
     ip: '127.0.0.1',
-    userAgent: 'isolated-peer-lan',
-    deviceKey: randomBytes(32).toString('base64url')
+    userAgent: 'isolated-peer-lan'
   });
-  const token = bootstrap.login.token;
-  const accountId = bootstrap.login.principal.authentication.accountId;
+  const token = bootstrap.token;
+  const ownerId = bootstrap.owner.ownerId;
   let trust = await SqlitePeerTrustStore.open(
     db,
     new SecretsAccessOutboundSealer(secrets),
@@ -109,19 +114,20 @@ async function host(label: string, portable = false, automatic = false) {
       : new PeerConnectionsService(trust, network, undefined, discovery);
   let service = create();
   if (automatic) await service.command(token, 'prepare', {});
-  else await service.command(token, 'configure', {
-    label,
-    interfaceName: 'isolated-loopback',
-    address: '127.0.0.1',
-    port: 0,
-    enabled: true
-  });
+  else
+    await service.command(token, 'configure', {
+      label,
+      interfaceName: 'isolated-loopback',
+      address: '127.0.0.1',
+      port: 0,
+      enabled: true
+    });
   const fixture = {
     directory,
     get cryptoCalls() {
       return cryptoCalls;
     },
-    accountId,
+    ownerId,
     token,
     get db() {
       return db;
@@ -222,15 +228,25 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     const permission = await grant(a, old.pairingId);
     const before = (await a.status()).device!;
     expect(before.certificate?.state).toBe('valid');
-    await expect(a.command('renew-certificate', { fingerprint: before.fingerprint })).rejects.toThrow('peer_request_invalid');
-    const after = await a.command<PeerConnectionsStatus>('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true });
+    await expect(
+      a.command('renew-certificate', { fingerprint: before.fingerprint })
+    ).rejects.toThrow('peer_request_invalid');
+    const after = await a.command<PeerConnectionsStatus>('renew-certificate', {
+      fingerprint: before.fingerprint,
+      confirmRePair: true
+    });
     expect(after.device!.deviceId).toBe(before.deviceId);
     expect(after.device!.fingerprint).not.toBe(before.fingerprint);
     expect(after.listener).toBe('listening');
     expect(after.pairs.find((item) => item.id === old.pairingId)?.state).toBe('revoked');
-    expect((await a.db.query('SELECT revoked_at FROM identity_peer_grants WHERE id=?', [permission.id])).rows[0]?.revoked_at).toBeTruthy();
+    expect(
+      (await a.db.query('SELECT revoked_at FROM identity_peer_grants WHERE id=?', [permission.id]))
+        .rows[0]?.revoked_at
+    ).toBeTruthy();
     await expect(b.command('inspect', { pairingId: old.pairingId })).rejects.toThrow();
-    await expect(a.command('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true })).rejects.toThrow('peer_certificate_changed');
+    await expect(
+      a.command('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true })
+    ).rejects.toThrow('peer_certificate_changed');
     await b.command('revoke', { pairingId: old.pairingId });
     const repaired = await connected(a, b);
     await grant(a, repaired.pairingId);
@@ -259,13 +275,13 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
       transport: 'TLSv1.3'
     });
     await expect(a.command('inspect', { pairingId })).rejects.toThrow('peer_grant_unavailable');
-    expect(a.accountId).not.toBe(b.accountId);
+    expect(a.ownerId).not.toBe(b.ownerId);
     for (const h of [a, b]) {
       const accounts = (await h.db.query('SELECT id FROM identity_accounts')).rows;
-      expect(accounts.map((r) => r.id)).toEqual([h.accountId]);
-      expect(
-        (await h.db.query('SELECT account_id FROM identity_local_defaults')).rows[0]?.account_id
-      ).toBe(h.accountId);
+      expect(accounts).toEqual([]);
+      expect((await h.db.query('SELECT owner_id FROM host_owners')).rows[0]?.owner_id).toBe(
+        h.ownerId
+      );
     }
   });
 
@@ -486,7 +502,7 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     expect(await b.command('preview', { code: invitation.code })).toMatchObject({ label: 'A' });
     expect((await b.status()).pairs).toHaveLength(0);
     await expect(b.service.command(a.token, 'invite')).rejects.toThrow('peer_local_auth_required');
-    await expect(b.command('status', { accountId: a.accountId })).rejects.toThrow(
+    await expect(b.command('status', { accountId: a.ownerId })).rejects.toThrow(
       'peer_request_invalid'
     );
     await expect(wire(b, a, '/v1/hello', { version: 2 })).rejects.toThrow(
@@ -527,7 +543,12 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     const after = await a.status();
     expect(after.endpoint).not.toBe(before.endpoint);
     const other = await unrelated.status();
-    await unrelated.command('configure', { ...other.settings, label: 'unrelated', enabled: true, port: Number(new URL(before.endpoint!).port) });
+    await unrelated.command('configure', {
+      ...other.settings,
+      label: 'unrelated',
+      enabled: true,
+      port: Number(new URL(before.endpoint!).port)
+    });
     expect((await unrelated.status()).endpoint).toBe(before.endpoint);
     // A stale address can now belong to another device. Discovery may recover
     // the original pin without first requiring that unrelated listener to stop.
@@ -603,7 +624,7 @@ it('runs the same pairing and grant owners through injected host facilities with
   const a = await host('portable-a', true),
     b = await host('portable-b', true);
   const { pairingId } = await connected(a, b);
-  expect(a.accountId).not.toBe(b.accountId);
+  expect(a.ownerId).not.toBe(b.ownerId);
   const approved = await grant(a, pairingId);
   await expect(
     b.command('webrtc', { pairingId, expiresAt: new Date(Date.now() + 60000).toISOString() })
@@ -618,21 +639,24 @@ it('runs the same pairing and grant owners through injected host facilities with
   await expect(b.command('inspect', { pairingId })).rejects.toThrow();
 });
 
-
 it('prepares a first-use network and pairs over real TLS without UI network configuration', async () => {
   const computer = await host('computer', false, true);
   const phone = await host('phone', true, true);
   const first = await computer.status();
   const invitation = await computer.command<{ code: string }>('invite');
   await phone.command('prepare', { code: invitation.code });
-  const preview = await phone.command<{ fingerprint: string }>('preview', { code: invitation.code });
+  const preview = await phone.command<{ fingerprint: string }>('preview', {
+    code: invitation.code
+  });
   expect(preview.fingerprint).toBeTruthy();
-  const { pairingId } = await phone.command<{ pairingId: string }>('join', { code: invitation.code });
-  const incoming = (await computer.status()).pairs.find(pair => pair.state === 'pending')!;
+  const { pairingId } = await phone.command<{ pairingId: string }>('join', {
+    code: invitation.code
+  });
+  const incoming = (await computer.status()).pairs.find((pair) => pair.state === 'pending')!;
   expect(incoming).toBeTruthy();
   await computer.command('decide', { pairingId: incoming.id, approve: true });
   await phone.command('sync', { pairingId });
-  expect((await phone.status()).pairs.find(pair => pair.id === pairingId)?.state).toBe('paired');
+  expect((await phone.status()).pairs.find((pair) => pair.id === pairingId)?.state).toBe('paired');
   await computer.command('prepare');
   expect((await computer.status()).endpoint).toBe(first.endpoint);
   expect((await computer.status()).device?.deviceId).toBe(first.device?.deviceId);
@@ -642,18 +666,89 @@ it('prepares a first-use network and pairs over real TLS without UI network conf
   expect(renamed.device?.deviceId).toBe(first.device?.deviceId);
   expect(renamed.device?.fingerprint).toBe(first.device?.fingerprint);
   expect(renamed.endpoint).toBe(first.endpoint);
-  expect(renamed.pairs.find(pair => pair.id === pairingId)?.state).toBe('paired');
+  expect(renamed.pairs.find((pair) => pair.id === pairingId)?.state).toBe('paired');
   await phone.command('sync', { pairingId });
   const namedInvitation = await computer.command<{ code: string }>('invite');
-  expect(JSON.parse(Buffer.from(namedInvitation.code, 'base64url').toString()).label).toBe('Mac Studio');
+  expect(JSON.parse(Buffer.from(namedInvitation.code, 'base64url').toString()).label).toBe(
+    'Mac Studio'
+  );
   await computer.restart();
   expect((await computer.status()).device?.label).toBe('Mac Studio');
   expect((await computer.status()).device?.deviceId).toBe(first.device?.deviceId);
   await phone.command('sync', { pairingId });
   const remote = JSON.parse(Buffer.from(invitation.code, 'base64url').toString());
   remote.endpoint = 'https://203.0.113.5:9000';
-  await expect(phone.command('prepare', { code: Buffer.from(JSON.stringify(remote)).toString('base64url') })).rejects.toMatchObject({ code: 'peer_same_network_required' });
+  await expect(
+    phone.command('prepare', { code: Buffer.from(JSON.stringify(remote)).toString('base64url') })
+  ).rejects.toMatchObject({ code: 'peer_same_network_required' });
   await expect(phone.service.command('invalid-session', 'prepare', {})).rejects.toThrow();
   computer.disconnectInterface();
-  await expect(computer.command('prepare')).rejects.toMatchObject({ code:'peer_network_unavailable' });
+  await expect(computer.command('prepare')).rejects.toMatchObject({
+    code: 'peer_network_unavailable'
+  });
+});
+
+it('resolves a compact QR over pinned TLS, rejects a wrong pin before sending the secret, and keeps consent explicit', async () => {
+  const a = await host('二维码电脑', true),
+    b = await host('扫码设备', true);
+  const issued = await a.command<{ code: string; qrCode: string }>('invite');
+  expect(issued.qrCode.length).toBeLessThan(160);
+  expect(issued.qrCode).not.toContain('CERTIFICATE');
+  const reference = readPeerConnectionReference(issued.qrCode)!;
+  const resolve = vi.spyOn(a.trust, 'resolveInvitation');
+  await expect(
+    b.command('preview', {
+      code: peerConnectionReference({ ...reference, fingerprint: '0'.repeat(64) })
+    })
+  ).rejects.toMatchObject({ code: 'peer_tls_identity_failed' });
+  expect(resolve).not.toHaveBeenCalled();
+  expect(await b.command('preview', { code: issued.qrCode })).toMatchObject({
+    label: '二维码电脑',
+    deviceId: (await a.status()).device!.deviceId
+  });
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect((await b.status()).pairs).toHaveLength(0);
+  const joined = await b.command<{ pairingId: string }>('join', { code: issued.qrCode });
+  const incoming = (await a.status()).pairs.find((p) => p.id === joined.pairingId)!;
+  expect(incoming.state).toBe('pending');
+  expect(incoming.grants).toHaveLength(0);
+  await a.command('decide', { pairingId: joined.pairingId, approve: true });
+  await b.command('sync', { pairingId: joined.pairingId });
+  expect((await b.status()).pairs.find((p) => p.id === joined.pairingId)).toMatchObject({
+    state: 'paired',
+    grants: []
+  });
+  expect(await b.command('preview', { code: issued.qrCode })).toMatchObject({
+    label: '二维码电脑'
+  });
+  const outsider = await host('其他设备', true);
+  await expect(outsider.command('preview', { code: issued.qrCode })).rejects.toMatchObject({
+    code: 'peer_invitation_unavailable'
+  });
+});
+
+it('checks compact QR expiry, revocation, secret and local network scope at the trusted issuer', async () => {
+  const a = await host('电脑', true),
+    b = await host('手机', true);
+  const issued = await a.command<{ qrCode: string }>('invite');
+  const reference = readPeerConnectionReference(issued.qrCode)!;
+  await expect(
+    b.command('preview', {
+      code: peerConnectionReference({ ...reference, secret: randomBytes(32).toString('base64url') })
+    })
+  ).rejects.toMatchObject({ code: 'peer_invitation_unavailable' });
+  await expect(
+    b.command('preview', {
+      code: peerConnectionReference({ ...reference, endpoint: 'https://192.0.2.1:1234' })
+    })
+  ).rejects.toMatchObject({ code: 'peer_same_network_required' });
+  await a.command('cancel-invite');
+  await expect(b.command('preview', { code: issued.qrCode })).rejects.toMatchObject({
+    code: 'peer_invitation_unavailable'
+  });
+  const next = await a.command<{ qrCode: string }>('invite');
+  a.advance(601000);
+  await expect(b.command('preview', { code: next.qrCode })).rejects.toMatchObject({
+    code: 'peer_invitation_unavailable'
+  });
 });

@@ -73,7 +73,7 @@ import { buildRuntimeModeCatalog, nativeRuntimeModeReadiness } from '@keeco/plug
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 
 /** The UserDefaultModel wire shape both default reads answer (desktop parity). */
 interface DefaultModelView {
@@ -109,7 +109,7 @@ const isModelRefusal = (value: unknown): value is TrustedModelRefusal =>
  * CatalogActor the desktop model routes resolve.
  */
 interface ModelOwnerPrincipal {
-  accountId: string;
+  ownerId: string;
   tenantId: string;
   userId: string;
   actor: CatalogActor;
@@ -167,34 +167,34 @@ function refusalOf(error: unknown): TrustedModelRefusal {
 /**
  * Builds the authorized-model entry handlers. `services` is a GETTER (the
  * engine may suspend/close between calls; the core refuses calls while not
- * initialized); `resolveAccount` revalidates the live session on every call —
- * the same authority `account.current` uses.
+ * initialized); `resolveOwner` revalidates the live session on every call —
+ * the same authority `owner.current` uses.
  */
 export function buildTrustedModelEntries(
   services: () => TrustedChatServices,
-  resolveAccount: () => Promise<TrustedAccountView | null>
+  resolveOwner: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
   const requireOwner = async () => {
-    const account = await resolveAccount();
-    if (account === null) {
+    const localOwner = await resolveOwner();
+    if (localOwner === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'no live local account session; bootstrap first'
+        'no live local owner session; bootstrap first'
       );
     }
-    if (account.ownerUser === null) {
+    if (localOwner.scope === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'the local account has no owner user projection; the model entries require one'
+        'the local owner has no user scope; the model entries require one'
       );
     }
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId,
+      ownerId: localOwner.ownerId,
+      tenantId: localOwner.scope.tenantId,
+      userId: localOwner.scope.userId,
       actor: {
-        tenantId: account.ownerUser.tenantId,
-        userId: account.ownerUser.userId,
+        tenantId: localOwner.scope.tenantId,
+        userId: localOwner.scope.userId,
         admin: false
       } as const
     };
@@ -354,7 +354,7 @@ export function buildTrustedModelEntries(
         ...view,
         status: view.defaultModelId && view.defaultModelId !== 'auto' ? 'unavailable' : 'empty'
       };
-    const key = JSON.stringify([owner.accountId, owner.tenantId, owner.userId, identifier]);
+    const key = JSON.stringify([owner.ownerId, owner.tenantId, owner.userId, identifier]);
     let pending = checking.get(key);
     if (!pending) {
       pending = (async () => {

@@ -59,7 +59,12 @@ export function peerCertificateLifecycle(pem: string, now = Date.now()) {
   readPeerCertificate(pem, from + Math.floor((until - from) / 2));
   return {
     expiresAt: new Date(until).toISOString(),
-    state: now < from || now >= until ? 'expired' as const : until - now <= 30 * 86400_000 ? 'expiring' as const : 'valid' as const
+    state:
+      now < from || now >= until
+        ? ('expired' as const)
+        : until - now <= 30 * 86400_000
+          ? ('expiring' as const)
+          : ('valid' as const)
   };
 }
 
@@ -89,7 +94,8 @@ export async function peerTlsRequest(input: {
   socket?: Duplex;
   certificate: string;
   privateKey: string;
-  peerCertificate: string;
+  peerCertificate?: string;
+  peerFingerprint?: string;
   path: string;
   body: unknown;
   token?: string;
@@ -98,14 +104,65 @@ export async function peerTlsRequest(input: {
   signal?: AbortSignal;
 }): Promise<unknown> {
   const url = peerEndpoint(input.endpoint);
-  const expected = readPeerCertificate(input.peerCertificate);
+  const expected = input.peerCertificate ? readPeerCertificate(input.peerCertificate) : null;
+  if (!expected && !/^[a-f0-9]{64}$/.test(input.peerFingerprint ?? ''))
+    throw new PeerTrustError('peer_certificate_required', 400);
+  if (expected && input.peerFingerprint && expected.fingerprint !== input.peerFingerprint)
+    throw new PeerTrustError('peer_certificate_mismatch');
   const payload = Buffer.from(JSON.stringify(input.body));
-  if (payload.length > (input.path === '/v1/sessions/attachments' ? 393216 : 32768) || !/^\/v1\/[a-z/]+$/.test(input.path))
+  if (
+    payload.length > (input.path === '/v1/sessions/attachments' ? 393216 : 32768) ||
+    !/^\/v1\/[a-z/]+$/.test(input.path)
+  )
     throw new PeerTrustError('peer_request_invalid', 400);
-  const agent = input.socket ? new Agent({ keepAlive: false }) : undefined;
-  if (agent)
+  const agent = input.socket || !expected ? new Agent({ keepAlive: false }) : undefined;
+  if (agent && expected)
     agent.createConnection = (options: ConnectionOptions) =>
       connect({ ...options, socket: input.socket! });
+  if (agent && !expected) {
+    // Do not hand the socket to HTTP (or send the invitation secret) before pin verification.
+    agent.createConnection = (options: ConnectionOptions, callback) => {
+      let settled = false;
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(5000),
+        ...(input.signal ? [input.signal] : [])
+      ]);
+      const socket = connect({
+        ...options,
+        ...(input.socket ? { socket: input.socket } : {}),
+        rejectUnauthorized: false
+      });
+      const abort = () => fail(new Error('peer_tls_connection_failed'));
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', abort);
+        socket.destroy();
+        callback?.(error, socket);
+      };
+      socket.once('error', fail);
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      socket.once('secureConnect', () => {
+        if (settled) return;
+        try {
+          const cert = socket.getPeerX509Certificate();
+          if (
+            !cert ||
+            socket.getProtocol() !== 'TLSv1.3' ||
+            readPeerCertificate(cert.toString()).fingerprint !== input.peerFingerprint
+          )
+            throw new Error('peer_certificate_mismatch');
+          settled = true;
+          signal.removeEventListener('abort', abort);
+          callback?.(null, socket);
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error('peer_certificate_mismatch'));
+        }
+      });
+      return undefined;
+    };
+  }
   return new Promise((resolve, reject) => {
     let submitted = false;
     const req = request(
@@ -120,12 +177,13 @@ export async function peerTlsRequest(input: {
         maxVersion: 'TLSv1.3',
         cert: input.certificate,
         key: input.privateKey,
-        ca: expected.certificate,
-        rejectUnauthorized: true,
+        ca: expected?.certificate,
+        rejectUnauthorized: Boolean(expected),
         checkServerIdentity: (_hostname, cert) => {
           try {
             const actual = readPeerCertificate(new X509Certificate(cert.raw).toString());
-            if (actual.fingerprint !== expected.fingerprint) throw new Error();
+            if (actual.fingerprint !== (expected?.fingerprint ?? input.peerFingerprint))
+              throw new Error();
             return undefined;
           } catch {
             return new Error('peer_certificate_mismatch');
@@ -150,7 +208,11 @@ export async function peerTlsRequest(input: {
             size >
             Math.min(
               input.responseLimit ?? (input.binaryResponse ? 262144 : 65536),
-              input.binaryResponse ? 262144 : input.path.startsWith('/v1/sessions/') ? 1048576 : 65536
+              input.binaryResponse
+                ? 262144
+                : input.path.startsWith('/v1/sessions/')
+                  ? 1048576
+                  : 65536
             )
           ) {
             response.destroy();
@@ -193,15 +255,36 @@ export async function peerTlsRequest(input: {
         });
       }
     );
-    req.once('finish', () => { submitted = true; });
+    req.once('finish', () => {
+      submitted = true;
+    });
     req.on('error', (error: Error & { code?: string }) => {
       if (error.name === 'AbortError' || error.code === 'ABORT_ERR') {
-        reject(new PeerTrustError(input.signal?.aborted ? 'peer_request_aborted' : submitted ? 'peer_result_unknown' : 'peer_tls_connection_failed', 504));
+        reject(
+          new PeerTrustError(
+            input.signal?.aborted
+              ? 'peer_request_aborted'
+              : submitted
+                ? 'peer_result_unknown'
+                : 'peer_tls_connection_failed',
+            504
+          )
+        );
         return;
       }
-      const identityFailure = error.message.includes('peer_certificate') ||
+      const identityFailure =
+        error.message.includes('peer_certificate') ||
         /CERT|SELF_SIGNED|ISSUER|SIGNATURE|ALTNAME|UNKNOWN_CA/.test(error.code ?? '');
-      reject(new PeerTrustError(identityFailure ? 'peer_tls_identity_failed' : submitted ? 'peer_result_unknown' : 'peer_tls_connection_failed', 503));
+      reject(
+        new PeerTrustError(
+          identityFailure
+            ? 'peer_tls_identity_failed'
+            : submitted
+              ? 'peer_result_unknown'
+              : 'peer_tls_connection_failed',
+          503
+        )
+      );
     });
     req.end(payload);
   });
@@ -275,7 +358,7 @@ export async function openPeerTlsListener(input: {
             throw new PeerTrustError('peer_certificate_required', 401);
           const peer = readPeerCertificate(certificate.toString());
           const remote = socket.remoteAddress ?? '';
-          const paired = await input.isPaired?.(peer) ?? false;
+          const paired = (await input.isPaired?.(peer)) ?? false;
           const sessionRequest = req.url === '/v1/sessions/request';
           const directoryRequest = req.url === '/v1/sessions/directory';
           const attachmentRequest = req.url === '/v1/sessions/attachments';
@@ -283,12 +366,23 @@ export async function openPeerTlsListener(input: {
           // or consume the map/call slots reserved for paired devices.
           const buckets = paired ? rates : unknownRates;
           const rateKey = paired
-            ? peer.fingerprint + (wantsData || attachmentRequest ? ':data' : sessionRequest ? ':session' : directoryRequest ? ':directory' : ':control')
+            ? peer.fingerprint +
+              (wantsData || attachmentRequest
+                ? ':data'
+                : sessionRequest
+                  ? ':session'
+                  : directoryRequest
+                    ? ':directory'
+                    : ':control')
             : remote;
           const now = Date.now();
           for (const [key, rate] of buckets) if (rate.since + 60_000 <= now) buckets.delete(key);
           const rate = buckets.get(rateKey) ?? { since: now, count: 0 };
-          if (++rate.count > (paired ? wantsData || attachmentRequest ? 512 : sessionRequest ? 180 : 60 : 30) || (!buckets.has(rateKey) && buckets.size >= 128))
+          if (
+            ++rate.count >
+              (paired ? (wantsData || attachmentRequest ? 512 : sessionRequest ? 180 : 60) : 30) ||
+            (!buckets.has(rateKey) && buckets.size >= 128)
+          )
             throw new PeerTrustError('peer_rate_limited', 429);
           buckets.set(rateKey, rate);
           if (!paired && (wantsData || attachmentRequest || sessionRequest || directoryRequest))
@@ -302,7 +396,8 @@ export async function openPeerTlsListener(input: {
           let size = 0;
           for await (const chunk of req) {
             size += chunk.length;
-            if (size > (attachmentRequest ? 393216 : 32768)) throw new PeerTrustError('peer_request_too_large', 413);
+            if (size > (attachmentRequest ? 393216 : 32768))
+              throw new PeerTrustError('peer_request_too_large', 413);
             parts.push(Buffer.from(chunk));
           }
           let body: unknown;
@@ -332,7 +427,8 @@ export async function openPeerTlsListener(input: {
             return;
           }
           const json = JSON.stringify(value);
-          if (req.url === '/v1/sessions/request' && Buffer.byteLength(json) > 1048576) throw new PeerTrustError('peer_response_too_large', 413);
+          if (req.url === '/v1/sessions/request' && Buffer.byteLength(json) > 1048576)
+            throw new PeerTrustError('peer_response_too_large', 413);
           res.writeHead(200, {
             'content-type': 'application/json',
             'cache-control': 'no-store',

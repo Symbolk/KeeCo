@@ -1,0 +1,74 @@
+{
+  "node": "v24.18.0",
+  "modulePath": "packages/cordis/dist/index.js (workspace build)",
+  "samples": [
+    {
+      "name": "service-read-child",
+      "iterations": 20000,
+      "medianNanoseconds": 264.84795000000025,
+      "samplesNanoseconds": [
+        263.80210000000017, 264.51874999999984, 264.84795000000025, 269.17500000000024, 340.7771
+      ]
+    },
+    {
+      "name": "service-method-child",
+      "iterations": 10000,
+      "medianNanoseconds": 988.25,
+      "samplesNanoseconds": [
+        883.0749999999995, 890.7499999999998, 988.25, 1007.9166, 1121.3291999999997
+      ]
+    },
+    {
+      "name": "emit-empty",
+      "iterations": 20000,
+      "medianNanoseconds": 381.9333499999999,
+      "samplesNanoseconds": [
+        365.4021, 367.99165000000045, 381.9333499999999, 391.66875000000016, 428.5312500000004
+      ]
+    },
+    {
+      "name": "emit-ten-listeners",
+      "iterations": 10000,
+      "medianNanoseconds": 2022.3124999999982,
+      "samplesNanoseconds": [
+        1992.1208000000008, 2018.9875, 2022.3124999999982, 2049.0916, 2169.3416000000016
+      ]
+    },
+    {
+      "name": "logger-info-ring-full",
+      "iterations": 2000,
+      "medianNanoseconds": 2079.437500000012,
+      "samplesNanoseconds": [
+        1919.2084999999963, 1975.7710000000088, 2079.437500000012, 2129.645500000009,
+        2669.6039999999925
+      ]
+    },
+    {
+      "name": "synchronous-effect-create-release",
+      "iterations": 1000,
+      "medianNanoseconds": 27852.292000000034,
+      "samplesNanoseconds": [
+        26593.25000000001, 26907.040999999994, 27852.292000000034, 28101.540999999997,
+        30453.041999999983
+      ]
+    },
+    {
+      "name": "provider-restart-small-root",
+      "iterations": 100,
+      "medianNanoseconds": 25997.499999999716,
+      "samplesNanoseconds": [
+        25091.659999999934, 25540.419999999813, 25997.499999999716, 26949.99999999993,
+        26950.829999999543
+      ]
+    },
+    {
+      "name": "provider-restart-200-unrelated-pairs",
+      "iterations": 100,
+      "medianNanoseconds": 25971.250000000055,
+      "samplesNanoseconds": [
+        25680.41999999991, 25852.909999999836, 25971.250000000055, 26342.08000000001,
+        26558.75000000037
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "checkpoint": "task-7-fix-1/build-03",
+  "sha256": "e5455f4711e6783a044ef3d96ebab43a89711472e0352c51e2f501c775bd8294",
+  "accepted": true,
+  "method": "Root view_image of actual HTTP PNG",
+  "observed": [
+    "源图 A/B and 图片 C remain legible",
+    "Original red raster retained",
+    "Rectangle and ellipse geometry retained"
+  ],
+  "browserExecuted": false,
+  "realModel": false
+}

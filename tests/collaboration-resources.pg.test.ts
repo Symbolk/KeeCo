@@ -1,3 +1,6 @@
+import { newEntityId } from '@keeco/ids';
+import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
+import { testDocumentContent } from './helpers/document-content.js';
 /** Historical metadata remains readable under Session membership; retired writes stay closed. */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -23,31 +26,38 @@ describePg('historical resource catalog with Session authority', () => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('Integration database required');
     const schema = `resources_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...config.database, schema }, () => {});
+    const current = createPool({ ...config.database, schema }, () => {});
+    const historical = await withRetiredTables({ ...config.database, schema });
+    const pool = historical.reader;
     const app = Fastify();
     const owner = { tenantId: 'tenant', userId: 'owner' };
     const peer = { ...owner, userId: 'peer' };
     const cid = 'historical-collaboration';
     let reader: string | null = owner.userId;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(current, resolve('migrations'), schema, { throughVersion: '0202' });
       // Historical SQL fixture only: live product writes use the Session API.
-      await pool.query(
+      await historical.legacy.query(
         `INSERT INTO collaborations(id,tenant_id,workspace_id,kind,purpose,title,created_at,updated_at)
         VALUES($1,$2,'default','group','general','History',now(),now())`,
         [cid, owner.tenantId]
       );
-      const sessions = new PgSessionStore(pool);
-      const { session } = await sessions.ensureSessionByAlias({
-        tenantId: owner.tenantId,
-        workspaceId: 'default',
-        sourceKind: 'collaboration',
-        sourceId: cid,
-        ownerType: 'human',
-        ownerId: owner.userId,
-        title: 'History',
-        now: new Date()
-      });
+      const session = { id: cid };
+      await current.query(
+        "INSERT INTO sessions(id,tenant_id,workspace_id,owner_id,title) VALUES($1,$2,'default',$3,'History')",
+        [cid, owner.tenantId, owner.userId]
+      );
+      await current.query(
+        "INSERT INTO session_memberships(id,session_id,tenant_id,principal_type,principal_id,role,history_grant) VALUES($4,$1,$2,'human',$3,'owner',true)",
+        [cid, owner.tenantId, owner.userId, newEntityId()]
+      );
+      // Preserve a pre-retirement alias for the historical reader.
+      await pool.query(
+        "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id) VALUES($1,'collaboration',$2,$3)",
+        [owner.tenantId, cid, session.id]
+      );
+      await migrate(current, resolve('migrations'), schema);
+      const sessions = new PgSessionStore(current);
       await sessions.addMembership({
         tenantId: owner.tenantId,
         sessionId: session.id,
@@ -57,7 +67,7 @@ describePg('historical resource catalog with Session authority', () => {
         historyGrant: true,
         now: new Date()
       });
-      const documents = new PgDocumentStore(pool);
+      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
       const meta = new PgArtifactMetaStore(pool);
       const attachments = new DocumentHostAttachments(
         new ArtifactService(meta, new InMemoryBlobStore()),
@@ -220,8 +230,9 @@ describePg('historical resource catalog with Session authority', () => {
       });
     } finally {
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await pool.end();
+      await historical.close();
+      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await current.end();
     }
   });
 });

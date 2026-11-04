@@ -23,7 +23,7 @@ import {
 import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 
 export interface TrustedMemoryServices {
@@ -38,7 +38,7 @@ export interface TrustedMemoryServices {
 interface TrustedMemoryOptions {
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
-  resolveCurrent(): Promise<TrustedAccountView | null>;
+  resolveCurrent(): Promise<TrustedLocalOwnerView | null>;
   permissions(): Pick<CapabilityPermissions, 'identity'> | null;
   calls(): MemoryCallReader | undefined;
   selection?(): Pick<ContextPolicyService, 'select'> | undefined;
@@ -70,11 +70,11 @@ async function openMemoryEntries(options: TrustedMemoryOptions): Promise<Trusted
   const actor = async () => {
     if (disposed) throw new Error('core_memory_closed');
     const account = await options.resolveCurrent();
-    if (!account?.ownerUser) throw new CoreMemoryError('memory_denied');
+    if (!account?.scope) throw new CoreMemoryError('memory_denied');
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId
+      ownerId: account.ownerId,
+      tenantId: account.scope.tenantId,
+      userId: account.scope.userId
     };
   };
   const owner = await openLocalMemoryOwner({
@@ -223,7 +223,7 @@ async function openMemoryEntries(options: TrustedMemoryOptions): Promise<Trusted
       const sameActor = async () => {
         const current = await actor();
         if (
-          current.accountId !== initial.accountId ||
+          current.ownerId !== initial.ownerId ||
           current.tenantId !== initial.tenantId ||
           current.userId !== initial.userId
         )

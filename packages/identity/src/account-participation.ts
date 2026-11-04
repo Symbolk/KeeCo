@@ -145,6 +145,36 @@ export class AccountParticipationService {
     return account ? account.account_id : null;
   }
 
+  /** Called inside the owning domain transaction. Locks the original account,
+   * tenant and membership facts; it creates neither a grant nor a new identity. */
+  async lockAuthorizationContexts(
+    source: IdentityAuthentication,
+    contextIds: readonly string[],
+    client: PoolClient
+  ): Promise<void> {
+    const { accountId, independent } = await this.accountFor(source, client, true);
+    const ids = [...new Set(contextIds)].sort();
+    if (!independent && ids.some((id) => id !== source))
+      throw new ParticipationError('account_authentication_required');
+    // Match the account → tenant → member order used by membership governance.
+    await client.query(
+      `SELECT t.id FROM identity_tenants t
+       WHERE t.id IN (SELECT m.tenant_id FROM identity_account_memberships m
+         WHERE m.account_id=$1 AND m.user_id=ANY($2::text[])) ORDER BY t.id FOR SHARE`,
+      [accountId, ids]
+    );
+    const current = await client.query(
+      `SELECT m.user_id FROM identity_account_memberships m
+       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id
+       JOIN identity_tenants t ON t.id=m.tenant_id
+       WHERE m.account_id=$1 AND m.user_id=ANY($2::text[]) AND m.status='linked'
+         AND u.status='active' AND t.status='active' AND NOT t.sso_required
+       ORDER BY m.user_id FOR SHARE OF m,u`,
+      [accountId, ids]
+    );
+    if (current.rows.length !== ids.length) throw new ParticipationError('context_unavailable');
+  }
+
   /**
    * The account's canonical owner context — the sanctioned conversion for
    * legacy USER-scoped planes (artifact attribution, tenant placement) that

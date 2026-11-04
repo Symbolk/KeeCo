@@ -38,7 +38,7 @@ export class LocalConnectedSpeechModels extends PortableConnectedModels {
   async speechModels(principal: ConnectedPrincipal): Promise<ConnectedSpeechModelView[]> {
     const actor = await this.owner(principal);
     const result: ConnectedSpeechModelView[] = [];
-    for (const connection of await this.deps.links.list(actor.accountId)) {
+    for (const connection of await this.deps.links.list(actor.ownerId)) {
       if (connection.state !== 'connected') continue;
       try {
         const response = z
@@ -74,7 +74,7 @@ export class LocalConnectedSpeechModels extends PortableConnectedModels {
     const [connectionId, deviceId, tenantId, resourceId] = parts;
     const current = async () => {
       await this.owner(principal);
-      const connection = (await this.deps.links.list(actor.accountId)).find(
+      const connection = (await this.deps.links.list(actor.ownerId)).find(
         (item) =>
           item.id === connectionId && item.deviceId === deviceId && item.state === 'connected'
       );

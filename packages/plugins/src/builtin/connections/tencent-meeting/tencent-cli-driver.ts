@@ -177,11 +177,11 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
     });
     return installing;
   }
-  function directory(accountId: string, profileId: string) {
-    return join(root, 'accounts', reference.parse(accountId), reference.parse(profileId));
+  function directory(ownerId: string, profileId: string) {
+    return join(root, 'owners', reference.parse(ownerId), reference.parse(profileId));
   }
-  function env(accountId: string, profileId: string) {
-    const dir = directory(accountId, profileId);
+  function env(ownerId: string, profileId: string) {
+    const dir = directory(ownerId, profileId);
     return {
       // macOS security resolves the user's keychain through HOME. The desktop
       // backend has a contained HOME with no login keychain. Only this trusted
@@ -196,11 +196,11 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
       TMEET_CLI_DATA_DIR: join(dir, 'data')
     };
   }
-  async function run(accountId: string, profileId: string, args: string[], signal?: AbortSignal) {
+  async function run(ownerId: string, profileId: string, args: string[], signal?: AbortSignal) {
     try {
       return (
         await execute(await executable(signal), args, {
-          env: env(accountId, profileId),
+          env: env(ownerId, profileId),
           signal,
           timeout: 60000,
           maxBuffer: 8 * 1024 * 1024
@@ -218,12 +218,12 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
   }
   return {
     available,
-    async login(accountId, profileId, signal, onUrl) {
+    async login(ownerId, profileId, signal, onUrl) {
       const path = await executable(signal);
-      await mkdir(directory(accountId, profileId), { recursive: true, mode: 0o700 });
+      await mkdir(directory(ownerId, profileId), { recursive: true, mode: 0o700 });
       await new Promise<void>((resolve, reject) => {
         const child = spawn(path, ['auth', 'login', '--no-browser'], {
-          env: env(accountId, profileId),
+          env: env(ownerId, profileId),
           signal,
           stdio: ['ignore', 'pipe', 'pipe']
         });
@@ -268,7 +268,7 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
           else {
             // The CLI replaces detailed failures with a generic stderr error;
             // classify its bounded private log before profile cleanup, never emit it.
-            const logs = join(directory(accountId, profileId), 'auth', 'logs');
+            const logs = join(directory(ownerId, profileId), 'auth', 'logs');
             try {
               for (const name of (await readdir(logs))
                 .filter((name) => /^tmeet-\d{4}-\d{2}-\d{2}(\.\d+)?\.log$/.test(name))
@@ -288,8 +288,8 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
         });
       });
     },
-    async identity(accountId, profileId, signal) {
-      const output = await run(accountId, profileId, ['auth', 'status'], signal);
+    async identity(ownerId, profileId, signal) {
+      const output = await run(ownerId, profileId, ['auth', 'status'], signal);
       const openId = output.match(/^\s*OpenId:\s*([A-Za-z0-9_]+)\s*$/mu)?.[1];
       if (!/^Logged in\s*$/mu.test(output) || !openId || /RefreshToken:\s*expired/u.test(output))
         throw failure('腾讯会议授权已失效，请重新授权。');
@@ -302,7 +302,7 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
             .slice(0, 100) || '腾讯会议'
       };
     },
-    async read(accountId, profileId, from, to, signal) {
+    async read(ownerId, profileId, from, to, signal) {
       const events: SystemCalendarEvent[] = [],
         seen = new Set<string>();
       let token = '';
@@ -323,7 +323,7 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
         ];
         if (token) args.push('--page-token', token);
         const result = parseTencentMeetings(
-          await run(accountId, profileId, args, signal),
+          await run(ownerId, profileId, args, signal),
           new Date().toISOString()
         );
         events.push(
@@ -337,9 +337,9 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
       }
       throw failure('腾讯会议分页超过同步上限。');
     },
-    async remove(accountId, profileId) {
+    async remove(ownerId, profileId) {
       // Deleting only this host-owned encrypted profile revokes local use, not the provider grant.
-      await rm(directory(accountId, profileId), { recursive: true, force: true });
+      await rm(directory(ownerId, profileId), { recursive: true, force: true });
     }
   };
 }

@@ -52,7 +52,7 @@ export const stateResponseSchema = z.strictObject({
   controlMode: z.enum(['agent', 'human', 'paused', 'closed']),
   controller: z
     .strictObject({
-      accountId: z.string().min(1).max(128),
+      subjectId: z.string().min(1).max(128),
       since: z.string().min(1).max(64)
     })
     .nullable(),

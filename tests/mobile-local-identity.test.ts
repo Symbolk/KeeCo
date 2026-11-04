@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,15 +15,14 @@ import {
 import type { IdentityCryptoPort } from '@keeco/identity/portable';
 
 import {
-  localDefaultAccountId,
-  mobileLocalDefaultMetadata,
+  mobileLocalOwnerMetadata,
   openMobileLocalIdentity
 } from '../apps/mobile/host/local-identity.js';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
 /**
- * M1 local-default identity seam (A05 host side).
+ * M1 local-owner identity seam (A05 host side).
  *
  * Asserts only what the seam owns: A02's local-default bootstrap runs on the
  * mobile owner driver, a restart over the same file yields the SAME account,
@@ -45,10 +45,15 @@ const testCrypto: IdentityCryptoPort = {
   }
 };
 
-const ttl = { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000, crypto: testCrypto };
+const ttl = {
+  ...mobileTestOwnerOptions('mobile-local-identity'),
+  sessionTtlMs: 60_000,
+  rememberMeTtlMs: 600_000,
+  crypto: testCrypto
+};
 
 function metadata() {
-  return mobileLocalDefaultMetadata({ userAgent: 'keeco-mobile-test' });
+  return mobileLocalOwnerMetadata({ userAgent: 'keeco-mobile-test' });
 }
 
 async function withDriver(
@@ -69,38 +74,38 @@ async function withDriver(
   }
 }
 
-describe('data: mobile local-default identity', () => {
-  it('bootstraps one local default and keeps returning the same account', async () => {
+describe('data: mobile local-owner identity', () => {
+  it('bootstraps one local owner and keeps returning the same owner', async () => {
     await withDriver(async ({ driver }) => {
       const store = await openMobileLocalIdentity(driver, ttl);
-      const first = await store.localDefault(metadata());
-      expect(localDefaultAccountId(first)).not.toBe('');
-      expect(first.tenantId).not.toBe('');
+      const first = await store.bootstrap(metadata());
+      expect(first.owner.ownerId).not.toBe('');
+      expect(first.owner.tenantId).not.toBe('');
 
-      const second = await store.localDefault(metadata());
+      const second = await store.bootstrap(metadata());
       // Same account, a NEW session: the singleton made a second default
       // structurally impossible.
-      expect(localDefaultAccountId(second)).toBe(localDefaultAccountId(first));
-      expect(second.login.principal.session.id).not.toBe(first.login.principal.session.id);
-      expect(second.tenantId).toBe(first.tenantId);
+      expect(second.owner.ownerId).toBe(first.owner.ownerId);
+      expect(second.session.id).not.toBe(first.session.id);
+      expect(second.owner.tenantId).toBe(first.owner.tenantId);
     });
   });
 
-  it('answers the same account after a restart of the same owner file', async () => {
+  it('answers the same owner after a restart of the same owner file', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-mobile-local-identity-'));
     const path = join(directory, 'keeco.sqlite3');
     try {
       const first = new DatabaseSync(path);
       const firstDriver = await MobileSqliteDriver.open(new NodeSqliteBinding(path, first));
       const firstStore = await openMobileLocalIdentity(firstDriver, ttl);
-      const accountId = localDefaultAccountId(await firstStore.localDefault(metadata()));
+      const accountId = (await firstStore.bootstrap(metadata())).owner.ownerId;
       await firstDriver.close();
 
       const second = new DatabaseSync(path);
       const secondDriver = await MobileSqliteDriver.open(new NodeSqliteBinding(path, second));
       const secondStore = await openMobileLocalIdentity(secondDriver, ttl);
       // Reopening re-runs migrations idempotently and reuses the saved default.
-      expect(localDefaultAccountId(await secondStore.localDefault(metadata()))).toBe(accountId);
+      expect((await secondStore.bootstrap(metadata())).owner.ownerId).toBe(accountId);
       await secondDriver.close();
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -110,18 +115,14 @@ describe('data: mobile local-default identity', () => {
   it('refuses session settings that would mean nothing', async () => {
     await withDriver(async ({ driver }) => {
       await expect(openMobileLocalIdentity(driver, { ...ttl, sessionTtlMs: 0 })).rejects.toThrow(
-        /sessionTtlMs/u
+        /local_owner_session_ttl_invalid/u
       );
       await expect(openMobileLocalIdentity(driver, { ...ttl, sessionTtlMs: 1.5 })).rejects.toThrow(
-        /sessionTtlMs/u
+        /local_owner_session_ttl_invalid/u
       );
-      await expect(
-        openMobileLocalIdentity(driver, {
-          sessionTtlMs: 60_000,
-          rememberMeTtlMs: 1_000,
-          crypto: testCrypto
-        })
-      ).rejects.toThrow(/rememberMeTtlMs/u);
+      // Legacy remember-me settings do not create or govern a local account.
+      const store = await openMobileLocalIdentity(driver, { ...ttl, rememberMeTtlMs: 1_000 });
+      expect((await store.bootstrap(metadata())).owner.kind).toBe('local-owner');
     });
   });
 
@@ -135,30 +136,31 @@ describe('data: mobile local-default identity', () => {
   });
 
   it('builds metadata without inventing request facts', () => {
-    expect(mobileLocalDefaultMetadata({})).toEqual({ ip: null, userAgent: null });
-    expect(mobileLocalDefaultMetadata({ deviceKey: 'dk', userAgent: 'app/1' })).toEqual({
+    expect(mobileLocalOwnerMetadata({})).toEqual({ ip: null, userAgent: null });
+    expect(mobileLocalOwnerMetadata({ userAgent: 'app/1' })).toEqual({
       ip: null,
-      userAgent: 'app/1',
-      deviceKey: 'dk'
+      userAgent: 'app/1'
     });
   });
 
   it('uses the explicit crypto capability for tokens the same bridge can resolve', async () => {
     await withDriver(async ({ driver }) => {
       const store = await openMobileLocalIdentity(driver, ttl);
-      const { login } = await store.localDefault(metadata());
+      const login = await store.bootstrap(metadata());
       // resolve() hashes the presented token with the SAME injected
       // capability: a principal comes back, proving token mint and hash went
       // through the host bridge (a mismatched capability yields null).
       const principal = await store.resolve(login.token);
-      expect(principal?.authentication.accountId).toBe(login.principal.authentication.accountId);
+      expect(principal?.owner.ownerId).toBe(login.owner.ownerId);
       // And a foreign capability that hashes differently cannot resolve it.
       const shifted: IdentityCryptoPort = {
         sha256Hex: (text) => testCrypto.sha256Hex(`${text}!`),
         randomUrlSafeToken: testCrypto.randomUrlSafeToken
       };
-      const store2 = await openMobileLocalIdentity(driver, { ...ttl, crypto: shifted });
-      expect(await store2.resolve(login.token)).toBeNull();
+      await expect(openMobileLocalIdentity(driver, { ...ttl, crypto: shifted })).rejects.toThrow(
+        'local_owner_device_key_invalid'
+      );
+      expect((await store.resolve(login.token))?.owner.ownerId).toBe(login.owner.ownerId);
     });
   });
 
@@ -173,7 +175,7 @@ describe('data: mobile local-default identity', () => {
               // schema migrations (CREATE TABLE / table rebuilds) must pass
               // through untouched.
               const isBootstrap = statements.some((s) =>
-                s.sql.startsWith('INSERT INTO identity_local_defaults(singleton')
+                s.sql.startsWith('INSERT INTO host_owners(singleton')
               );
               if (failBootstrap && isBootstrap) {
                 // A failing statement inside the SAME batch: the driver must
@@ -189,22 +191,18 @@ describe('data: mobile local-default identity', () => {
           return Reflect.get(target, property, receiver);
         }
       });
-      const store = await openMobileLocalIdentity(owner, ttl);
-      await expect(store.localDefault(metadata())).rejects.toThrow();
+      await expect(openMobileLocalIdentity(owner, ttl)).rejects.toThrow();
       const accounts = (await driver.query('SELECT count(*) AS n FROM identity_accounts')).rows[0];
-      const defaults = (
-        await driver.query('SELECT count(*) AS n FROM identity_local_defaults')
-      ).rows[0];
+      const defaults = (await driver.query('SELECT count(*) AS n FROM host_owners')).rows[0];
       expect(Number(accounts?.['n'])).toBe(0);
       expect(Number(defaults?.['n'])).toBe(0);
 
       // Recovery: the next attempt bootstraps exactly one default.
       failBootstrap = false;
-      const recovered = await store.localDefault(metadata());
-      expect(localDefaultAccountId(recovered)).not.toBe('');
-      const after = (
-        await driver.query('SELECT count(*) AS n FROM identity_local_defaults')
-      ).rows[0];
+      const store = await openMobileLocalIdentity(owner, ttl);
+      const recovered = await store.bootstrap(metadata());
+      expect(recovered.owner.ownerId).not.toBe('');
+      const after = (await driver.query('SELECT count(*) AS n FROM host_owners')).rows[0];
       expect(Number(after?.['n'])).toBe(1);
     });
   });
@@ -215,8 +213,8 @@ describe('data: mobile local-default identity', () => {
       // the real isolated driver, so every id below is the owner's own
       // UUIDv7 allocation — no fixture entity ids anywhere.
       const winnerStore = await openMobileLocalIdentity(driver, ttl);
-      const winner = await winnerStore.localDefault(metadata());
-      const winnerAccountId = localDefaultAccountId(winner);
+      const winner = await winnerStore.bootstrap(metadata());
+      const winnerAccountId = winner.owner.ownerId;
 
       // The loser sees ONE stale singleton read (exactly the cross-process
       // race the retry exists for): its first localDefault misses the saved
@@ -232,10 +230,7 @@ describe('data: mobile local-default identity', () => {
         get(target, property, receiver) {
           if (property === 'query') {
             return (sql: string, params?: readonly SqliteDriverValue[]) => {
-              if (
-                staleReadsLeft > 0 &&
-                sql === 'SELECT account_id FROM identity_local_defaults WHERE singleton=1'
-              ) {
+              if (staleReadsLeft > 0 && sql.includes('FROM host_owners h JOIN identity_users')) {
                 staleReadsLeft -= 1;
                 return Promise.resolve({ rows: [], changes: 0 });
               }
@@ -244,7 +239,7 @@ describe('data: mobile local-default identity', () => {
           }
           if (property === 'coordinate') {
             return async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-              if (held && key === 'identity-local-default') reenteredWhileHeld = true;
+              if (held && key === 'host-owner-bootstrap') reenteredWhileHeld = true;
               held = true;
               try {
                 return await target.coordinate(key, work);
@@ -257,10 +252,10 @@ describe('data: mobile local-default identity', () => {
         }
       });
       const loserStore = await openMobileLocalIdentity(owner, ttl);
-      const loser = await loserStore.localDefault(metadata());
+      const loser = await loserStore.bootstrap(metadata());
       // The bounded retry read the REAL winner, logged in against it, and
       // never re-acquired the coordination key while still holding it.
-      expect(localDefaultAccountId(loser)).toBe(winnerAccountId);
+      expect(loser.owner.ownerId).toBe(winnerAccountId);
       expect(staleReadsLeft).toBe(0);
       expect(reenteredWhileHeld).toBe(false);
 
@@ -276,18 +271,17 @@ describe('data: mobile local-default identity', () => {
         [winnerAccountId]
       );
       expect(Number(credentials.rows[0]?.['n'])).toBe(0);
-      const marker = (
-        await driver.query('SELECT account_id FROM identity_local_defaults WHERE singleton=1')
-      ).rows[0];
-      expect(String(marker?.['account_id'])).toBe(winnerAccountId);
+      const marker = (await driver.query('SELECT owner_id FROM host_owners WHERE singleton=1'))
+        .rows[0];
+      expect(String(marker?.['owner_id'])).toBe(winnerAccountId);
 
-      // Concurrent in-process creation stays guarded to the same default.
+      // Concurrent in-process creation stays guarded to the same owner.
       const [a, b] = await Promise.all([
-        winnerStore.localDefault(metadata()),
-        loserStore.localDefault(metadata())
+        winnerStore.bootstrap(metadata()),
+        loserStore.bootstrap(metadata())
       ]);
-      expect(localDefaultAccountId(a)).toBe(winnerAccountId);
-      expect(localDefaultAccountId(b)).toBe(winnerAccountId);
+      expect(a.owner.ownerId).toBe(winnerAccountId);
+      expect(b.owner.ownerId).toBe(winnerAccountId);
     });
   });
 });

@@ -469,7 +469,7 @@ it.each(['registry', 'replacement'] as const)(
     const material = { id: 'memory', version: '1', content: 'authorized fact' };
     const service = new AgentContextService(
       new Context(),
-      agentContextConfigSchema.parse({}),
+      agentContextConfigSchema.parse({ strategy: 'full' }),
       mode === 'replacement'
         ? {
             assembleReferences: async (facts) => createReferenceAssembly(facts, [material]),

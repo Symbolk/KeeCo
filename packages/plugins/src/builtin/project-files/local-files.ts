@@ -1,3 +1,4 @@
+import type { ProjectApplicationPermission } from '../projects/application-policy.js';
 import { LocalCodeTree } from './local-tree.js';
 import { constants } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -55,9 +56,13 @@ export class LocalCodeFiles {
   dispose() {
     this.active = false;
   }
-  private async access(actor: ProjectActor, id: string) {
+  private async access(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission = 'projects.files.read'
+  ) {
     if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
-    const access = await this.folders.access(actor, id);
+    const access = await this.folders.access(actor, id, permission);
     return {
       path: access.path,
       validate: async () => {
@@ -78,12 +83,16 @@ export class LocalCodeFiles {
       }
     ]);
   }
-  async validateAccess(actor: ProjectActor, id: string): Promise<void> {
-    await (await this.access(actor, id)).validate();
+  async validateAccess(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission = 'projects.files.read'
+  ): Promise<void> {
+    await (await this.access(actor, id, permission)).validate();
   }
-  async accountId(actor: ProjectActor, id: string): Promise<string> {
-    await this.validateAccess(actor, id);
-    return this.folders.accountId(actor, id);
+  async ownerId(actor: ProjectActor, id: string): Promise<string> {
+    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    return this.folders.ownerId(actor, id);
   }
   private async path(access: Access, path: string, createParents = false) {
     if (!allowedCodePath(path)) throw denied();
@@ -186,89 +195,96 @@ export class LocalCodeFiles {
   private treeOperation<T>(
     actor: ProjectActor,
     id: string,
+    permission: ProjectApplicationPermission,
     operation: (tree: LocalCodeTree) => Promise<T>
   ) {
-    return this.db.coordinate(`local-code:${id}`, async () => {
-      const access = await this.access(actor, id);
-      return operation(
-        new LocalCodeTree(access, {
-          path: (owner, path, parents) => this.path(owner, path, parents),
-          allowed: allowedCodePath,
-          bytes: (owner, path) => this.bytes(owner, path),
-          moving: async (nodes, destination) => {
-            const source = nodes[0]!.path;
-            for (const node of nodes)
-              if (node.kind === 'file') {
-                await this.observe(id, node.path, null);
-                const path = destination + node.path.slice(source.length);
-                // Invalidate both observations before the filesystem commit. A
-                // metadata failure cannot turn a completed move into a failed API response.
-                await this.observe(id, path, null);
-              }
-          },
-          copying: async (nodes, destination) => {
-            const source = nodes[0]!.path;
-            for (const node of nodes)
-              if (node.kind === 'file')
-                await this.observe(id, destination + node.path.slice(source.length), null);
-          },
-          removed: async (nodes) => {
-            for (const node of nodes)
-              if (node.kind === 'file') await this.observe(id, node.path, null);
-          }
-        })
-      ).catch((reason: unknown) => {
-        if (reason instanceof ProjectError) throw reason;
-        const code = (reason as NodeJS.ErrnoException).code;
-        if (code === 'ENOENT')
-          throw new ProjectError(
-            'project_file_not_found',
-            '文件或目标文件夹不存在，请刷新后重试。'
-          );
-        if (code === 'EEXIST')
-          throw new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
-        if (code === 'ENOTEMPTY')
-          throw new ProjectError(
-            'project_file_version_conflict',
-            '文件夹中出现了其他内容，剩余文件已保留，请刷新后核对。'
-          );
-        if (code === 'EACCES' || code === 'EPERM')
-          throw new ProjectError(
-            'project_denied',
-            '系统拒绝了文件操作，请检查文件权限或占用状态。'
-          );
-        throw reason;
-      });
-    });
+    return this.folders.withApplicationPermission(actor, permission, () =>
+      this.db.coordinate(`local-code:${id}`, async () => {
+        const access = await this.access(actor, id, permission);
+        return operation(
+          new LocalCodeTree(access, {
+            path: (owner, path, parents) => this.path(owner, path, parents),
+            allowed: allowedCodePath,
+            bytes: (owner, path) => this.bytes(owner, path),
+            moving: async (nodes, destination) => {
+              const source = nodes[0]!.path;
+              for (const node of nodes)
+                if (node.kind === 'file') {
+                  await this.observe(id, node.path, null);
+                  const path = destination + node.path.slice(source.length);
+                  // Invalidate both observations before the filesystem commit. A
+                  // metadata failure cannot turn a completed move into a failed API response.
+                  await this.observe(id, path, null);
+                }
+            },
+            copying: async (nodes, destination) => {
+              const source = nodes[0]!.path;
+              for (const node of nodes)
+                if (node.kind === 'file')
+                  await this.observe(id, destination + node.path.slice(source.length), null);
+            },
+            removed: async (nodes) => {
+              for (const node of nodes)
+                if (node.kind === 'file') await this.observe(id, node.path, null);
+            }
+          })
+        ).catch((reason: unknown) => {
+          if (reason instanceof ProjectError) throw reason;
+          const code = (reason as NodeJS.ErrnoException).code;
+          if (code === 'ENOENT')
+            throw new ProjectError(
+              'project_file_not_found',
+              '文件或目标文件夹不存在，请刷新后重试。'
+            );
+          if (code === 'EEXIST')
+            throw new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
+          if (code === 'ENOTEMPTY')
+            throw new ProjectError(
+              'project_file_version_conflict',
+              '文件夹中出现了其他内容，剩余文件已保留，请刷新后核对。'
+            );
+          if (code === 'EACCES' || code === 'EPERM')
+            throw new ProjectError(
+              'project_denied',
+              '系统拒绝了文件操作，请检查文件权限或占用状态。'
+            );
+          throw reason;
+        });
+      })
+    );
   }
   observeNode(actor: ProjectActor, id: string, path: string) {
-    return this.treeOperation(actor, id, (tree) => tree.observe(path));
+    return this.treeOperation(actor, id, 'projects.files.read', (tree) => tree.observe(path));
   }
   copy(
     actor: ProjectActor,
     id: string,
     input: { path: string; destination: string; expectedRevision: string }
   ) {
-    return this.treeOperation(actor, id, (tree) => tree.copy(input));
+    return this.treeOperation(actor, id, 'projects.files.write', (tree) => tree.copy(input));
   }
   exportTree(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
-    return this.treeOperation(actor, id, (tree) => tree.exportTree(input));
+    return this.treeOperation(actor, id, 'projects.files.read', (tree) => tree.exportTree(input));
   }
   importTree(actor: ProjectActor, id: string, snapshot: ProjectTreeTransfer, destination: string) {
-    return this.treeOperation(actor, id, (tree) => tree.importTree(snapshot, destination));
+    return this.treeOperation(actor, id, 'projects.files.write', (tree) =>
+      tree.importTree(snapshot, destination)
+    );
   }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
-    return this.treeOperation(actor, id, (tree) => tree.createDirectory(input));
+    return this.treeOperation(actor, id, 'projects.files.write', (tree) =>
+      tree.createDirectory(input)
+    );
   }
   move(
     actor: ProjectActor,
     id: string,
     input: { path: string; destination: string; expectedRevision: string }
   ) {
-    return this.treeOperation(actor, id, (tree) => tree.move(input));
+    return this.treeOperation(actor, id, 'projects.files.write', (tree) => tree.move(input));
   }
   removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
-    return this.treeOperation(actor, id, (tree) => tree.remove(input));
+    return this.treeOperation(actor, id, 'projects.files.write', (tree) => tree.remove(input));
   }
   async list(actor: ProjectActor, id: string, prefix = '') {
     const access = await this.access(actor, id);
@@ -322,6 +338,7 @@ export class LocalCodeFiles {
           if (text !== null) instructions.push({ path: instructionPath, text });
         }
       }
+      await access.validate();
       const text = textOf(found.bytes);
       if (text === null)
         return {
@@ -359,6 +376,7 @@ export class LocalCodeFiles {
         ])
       ).rows[0];
       if (!row) throw new Error('project_file_observation_missing');
+      await access.validate();
       return { file, fileId: String(row.id), bytes: found.bytes };
     });
   }
@@ -475,65 +493,67 @@ export class LocalCodeFiles {
     version: number,
     update: (text: string | null) => string | null
   ) {
-    return this.db.coordinate(`local-code:${id}`, async () => {
-      const access = await this.access(actor, id);
-      const found = await this.bytes(access, path);
-      const previous = await this.observe(id, path, found?.bytes ?? null);
-      if ((found && (version === 0 || version !== previous.version)) || (!found && version !== 0))
-        throw conflict();
-      const text = found ? textOf(found.bytes) : null;
-      if (found && text === null)
-        throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
-      const next = update(text);
-      if (next !== null && Buffer.byteLength(next) > MAX_FILE)
-        throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
-      const absolute = await this.path(access, path, next !== null);
-      const parent = await lstat(dirname(absolute));
-      const current = await this.bytes(access, path);
-      if ((current ? digest(current.bytes) : '') !== previous.digest) throw conflict();
-      let temporary: string | undefined;
-      try {
-        if (next !== null) {
-          temporary = join(dirname(absolute), `.keeco-write-${randomBytes(16).toString('hex')}`);
-          const staged = await open(temporary, 'wx', found?.mode ?? 0o600);
-          try {
-            await staged.writeFile(next, 'utf8');
-            await staged.sync();
-          } finally {
-            await staged.close();
-          }
-        }
-        await this.path(access, path);
-        const parentNow = await lstat(dirname(absolute));
-        const latest = await this.bytes(access, path);
-        if (
-          parentNow.dev !== parent.dev ||
-          parentNow.ino !== parent.ino ||
-          (latest ? digest(latest.bytes) : '') !== previous.digest
-        )
+    return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
+      this.db.coordinate(`local-code:${id}`, async () => {
+        const access = await this.access(actor, id, 'projects.files.write');
+        const found = await this.bytes(access, path);
+        const previous = await this.observe(id, path, found?.bytes ?? null);
+        if ((found && (version === 0 || version !== previous.version)) || (!found && version !== 0))
           throw conflict();
-        await access.validate();
-        if (next === null) await rm(absolute);
-        else if (!found) {
-          try {
-            await link(temporary!, absolute);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
-            throw error;
+        const text = found ? textOf(found.bytes) : null;
+        if (found && text === null)
+          throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
+        const next = update(text);
+        if (next !== null && Buffer.byteLength(next) > MAX_FILE)
+          throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
+        const absolute = await this.path(access, path, next !== null);
+        const parent = await lstat(dirname(absolute));
+        const current = await this.bytes(access, path);
+        if ((current ? digest(current.bytes) : '') !== previous.digest) throw conflict();
+        let temporary: string | undefined;
+        try {
+          if (next !== null) {
+            temporary = join(dirname(absolute), `.keeco-write-${randomBytes(16).toString('hex')}`);
+            const staged = await open(temporary, 'wx', found?.mode ?? 0o600);
+            try {
+              await staged.writeFile(next, 'utf8');
+              await staged.sync();
+            } finally {
+              await staged.close();
+            }
           }
-          await rm(temporary!);
-          temporary = undefined;
-        } else {
-          await rename(temporary!, absolute);
-          temporary = undefined;
+          await this.path(access, path);
+          const parentNow = await lstat(dirname(absolute));
+          const latest = await this.bytes(access, path);
+          if (
+            parentNow.dev !== parent.dev ||
+            parentNow.ino !== parent.ino ||
+            (latest ? digest(latest.bytes) : '') !== previous.digest
+          )
+            throw conflict();
+          await access.validate();
+          if (next === null) await rm(absolute);
+          else if (!found) {
+            try {
+              await link(temporary!, absolute);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
+              throw error;
+            }
+            await rm(temporary!);
+            temporary = undefined;
+          } else {
+            await rename(temporary!, absolute);
+            temporary = undefined;
+          }
+          const verified = await this.bytes(access, path);
+          if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
+          return this.observe(id, path, verified?.bytes ?? null);
+        } finally {
+          if (temporary) await rm(temporary, { force: true });
         }
-        const verified = await this.bytes(access, path);
-        if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
-        return this.observe(id, path, verified?.bytes ?? null);
-      } finally {
-        if (temporary) await rm(temporary, { force: true });
-      }
-    });
+      })
+    );
   }
   write(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['write']>[2]) {
     return this.mutate(actor, id, input.path, input.expectedVersion, () => input.content);

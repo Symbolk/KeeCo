@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ButtonProps, MenuProps } from 'antd';
-import { Alert, Dropdown, Space, Tooltip, Typography } from 'antd';
+import { Dropdown, Space, Tooltip, Typography } from 'antd';
 import { Button } from './Controls';
 import { MoreHorizontal } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
@@ -55,12 +55,6 @@ export function HighImpactConfirmModal({
       onOk={onConfirm}
     >
       <div className={`tm-high-impact-confirm tm-high-impact-confirm-${tone}`}>
-        <Alert
-          showIcon
-          type={tone === 'danger' ? 'error' : 'warning'}
-          title={interfaceCopy('高影响操作确认')}
-          description={interfaceCopy('请确认对象、影响范围、可恢复性和审计记录后再执行。')}
-        />
         <dl className="tm-high-impact-confirm-detail">
           {confirm.subject ? (
             <div>

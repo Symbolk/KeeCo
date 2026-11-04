@@ -1,3 +1,5 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
+import { OfficeTaskPermissionEvidence, officeTaskResourceKey } from './office-task-permission.js';
 import { newEntityId } from '@keeco/ids';
 import { permissionDigest, permissionSource } from '@keeco/plugins/builtin/permissions';
 import type { IdentityAuthentication } from '@keeco/identity';
@@ -6,13 +8,14 @@ import type {
   SqliteDriverPort,
   SqliteDriverStatement as SqliteStatement
 } from '@keeco/storage/driver';
-type PermissionRuns = Pick<RunStore, 'getRun' | 'listCalls'> &
+type PermissionRuns = Pick<RunStore, 'getRun' | 'listCalls' | 'revalidateSessionRun'> &
   Partial<
     Pick<import('@keeco/agent-runtime/portable').SqliteRunStore, 'decideApprovalWithAuthorization'>
   >;
 type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string }[]>;
 type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
-type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>;
+type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
+  Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
 import type {
   CapabilityPermissionStorage,
   CapabilityAuthorizationScope,
@@ -22,6 +25,20 @@ import type {
 
 /** Storage only. Grant semantics and runtime checks remain in CapabilityPermissions. */
 export class SqliteCapabilityPermissionStorage implements CapabilityPermissionStorage {
+  get officeTasks() {
+    return new OfficeTaskPermissionEvidence(
+      async (sql, values) => {
+        const params: unknown[] = [];
+        const query = sql.replace(/\$(\d+)/g, (_, index: string) => {
+          params.push(values[Number(index) - 1]);
+          return '?';
+        });
+        return this.db.query(query, params as Parameters<SqliteDatabase['query']>[1]);
+      },
+      this.runs,
+      true
+    );
+  }
   private constructor(
     private readonly db: SqliteDatabase,
     private readonly runs: PermissionRuns,
@@ -120,46 +137,64 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     `
         }
       ]);
-    await db.migrate('capability-permissions', 6, [
-      {
-        script: true,
-        sql: `
+    if (version <= 6)
+      await db.migrate('capability-permissions', 6, [
+        {
+          script: true,
+          sql: `
       CREATE TABLE capability_permission_decisions (
         run_id TEXT NOT NULL REFERENCES agent_runs(id),call_id TEXT NOT NULL,principal_id TEXT NOT NULL,
         request_digest TEXT NOT NULL,offer_digest TEXT NOT NULL,task_only INTEGER NOT NULL,
         authorization_id TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,
         PRIMARY KEY(run_id,call_id));
     `
+        }
+      ]);
+    await db.migrate('capability-permissions', 7, [
+      {
+        script: true,
+        sql: `
+      CREATE TABLE capability_task_delegations_resources (
+        id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES agent_runs(id),executor_key TEXT NOT NULL,
+        capability TEXT NOT NULL,scope TEXT NOT NULL,settings_revision INTEGER NOT NULL,
+        policy_revision INTEGER NOT NULL,source_call_id TEXT NOT NULL,created_at TEXT NOT NULL,
+        resource_key TEXT NOT NULL DEFAULT '',UNIQUE(run_id,executor_key,capability,resource_key));
+      INSERT INTO capability_task_delegations_resources SELECT *,'' FROM capability_task_delegations;
+      DROP TABLE capability_task_delegations;
+      ALTER TABLE capability_task_delegations_resources RENAME TO capability_task_delegations;
+    `
+      }
+    ]);
+    await migrateLocalOwnerTables(db, 'capability_permissions', [
+      { table: 'account_capability_settings', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      {
+        table: 'account_capability_setting_events',
+        legacyColumn: 'account_id',
+        ownerColumn: 'owner_id'
+      },
+      {
+        table: 'capability_authorization_records',
+        legacyColumn: 'account_id',
+        ownerColumn: 'owner_id'
       }
     ]);
     return new SqliteCapabilityPermissionStorage(db, runs, installedExecutors);
   }
   async identity(source: IdentityAuthentication) {
-    // Local authority only: no enterprise discovery or implicit federation. The
-    // user subject is server-derived; account-session proofs are rechecked.
-    const accountSession = typeof source !== 'string';
-    const rows = (
+    // Account-session proofs cannot authenticate a device owner.
+    if (typeof source !== 'string') throw new Error('local_owner_authentication_required');
+    const row = (
       await this.db.query(
-        `SELECT a.id AS account_id,u.id,u.tenant_id,u.display_name AS name
-      FROM identity_local_defaults d JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-      JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
-      JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
-      JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.tenant_id=t.id AND m.status='linked'
-      WHERE ${
-        accountSession
-          ? `a.id=? AND EXISTS (SELECT 1 FROM identity_account_sessions s
-        JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
-        WHERE s.account_id=a.id AND s.id=? AND s.revoked_at IS NULL AND s.expires_at>?
-        AND NOT EXISTS(SELECT 1 FROM identity_login_devices ld WHERE ld.id=s.device_id AND ld.blocked_at IS NOT NULL))`
-          : 'u.id=?'
-      }`,
-        accountSession ? [source.accountId, source.sessionId, new Date().toISOString()] : [source]
+        `SELECT h.owner_id,u.id,u.tenant_id,u.display_name AS name
+      FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE u.id=?`,
+        [source]
       )
-    ).rows;
-    if (rows.length !== 1) throw new Error('account_authentication_required');
-    const row = rows[0]!;
+    ).rows[0];
+    if (!row) throw new Error('local_owner_authentication_required');
     return {
-      accountId: String(row.account_id),
+      ownerId: String(row.owner_id),
       contexts: [
         {
           id: String(row.id),
@@ -172,12 +207,32 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
       ]
     };
   }
-  async settings(accountId: string, ids: string[], executorKey = 'builtin:assistant') {
+  async withPolicyGuard<T>(
+    ownerId: string,
+    key: string,
+    capability: string,
+    revision: number,
+    task: () => Promise<T>
+  ) {
+    if (!this.db.withCommitGuard) throw new Error('application_policy_guard_unavailable');
+    return this.db.withCommitGuard(
+      [
+        {
+          sql: "SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=? AND NOT EXISTS(SELECT 1 FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=? AND mode='deny')",
+          repeatableRead: true,
+          params: [ownerId, key, capability, revision, ownerId, key, capability],
+          expectRows: 1
+        }
+      ],
+      task
+    );
+  }
+  async settings(ownerId: string, ids: string[], executorKey = 'builtin:assistant') {
     if (!ids.length) return [];
     const rows = (
       await this.db.query(
-        `SELECT * FROM account_capability_settings WHERE account_id=? AND executor_key=? AND capability IN (${ids.map(() => '?').join(',')})`,
-        [accountId, executorKey, ...ids]
+        `SELECT * FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability IN (${ids.map(() => '?').join(',')})`,
+        [ownerId, executorKey, ...ids]
       )
     ).rows;
     return rows.map((r) => ({
@@ -196,28 +251,37 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     return [];
   }
   async updateSettings(
-    accountId: string,
+    ownerId: string,
     updates: { capability: string; revision: number; scope: CapabilityAuthorizationScope | null }[],
     enabled: boolean,
-    verify: () => void,
+    verify: () => void | Promise<void>,
     mode: CapabilitySettingMode = enabled ? 'allow' : 'deny',
     executorKey = 'builtin:assistant'
   ) {
-    return this.db.coordinate(`capability-settings:${accountId}`, async () => {
-      verify();
+    return this.db.coordinate(`capability-settings:${ownerId}`, async () => {
+      await verify();
       const now = new Date().toISOString();
-      const statements: SqliteStatement[] = [];
+      const statements: SqliteStatement[] = [
+        {
+          sql: `SELECT h.owner_id FROM host_owners h
+          JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+          JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+          WHERE h.owner_id=?`,
+          params: [ownerId],
+          expectRows: 1
+        }
+      ];
       for (const item of updates) {
         const scope = item.scope ? JSON.stringify(item.scope) : null;
         statements.push(
           {
-            sql: `INSERT INTO account_capability_settings(account_id,capability,enabled,revision,authorization_scope,updated_at,mode,executor_key)
-          SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM account_capability_settings WHERE account_id=? AND capability=? AND revision=? AND executor_key=?)
-          ON CONFLICT(account_id,executor_key,capability) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,
+            sql: `INSERT INTO account_capability_settings(owner_id,capability,enabled,revision,authorization_scope,updated_at,mode,executor_key)
+          SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM account_capability_settings WHERE owner_id=? AND capability=? AND revision=? AND executor_key=?)
+          ON CONFLICT(owner_id,executor_key,capability) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,
             authorization_scope=excluded.authorization_scope,updated_at=excluded.updated_at,mode=excluded.mode,migrated_from=NULL
           WHERE account_capability_settings.revision=excluded.revision-1 RETURNING revision`,
             params: [
-              accountId,
+              ownerId,
               item.capability,
               Number(enabled),
               item.revision + 1,
@@ -226,7 +290,7 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
               mode,
               executorKey,
               item.revision,
-              accountId,
+              ownerId,
               item.capability,
               item.revision,
               executorKey
@@ -234,10 +298,10 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
             expectRows: 1
           },
           {
-            sql: 'INSERT INTO account_capability_setting_events(id,account_id,capability,enabled,revision,authorization_scope,created_at,mode,executor_key) VALUES(?,?,?,?,?,?,?,?,?)',
+            sql: 'INSERT INTO account_capability_setting_events(id,owner_id,capability,enabled,revision,authorization_scope,created_at,mode,executor_key) VALUES(?,?,?,?,?,?,?,?,?)',
             params: [
               newEntityId(),
-              accountId,
+              ownerId,
               item.capability,
               Number(enabled),
               item.revision + 1,
@@ -274,19 +338,19 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     if (previous) return;
     const accounts = (
       await this.db
-        .query(`SELECT DISTINCT s.account_id,u.tenant_id FROM legacy_account_capability_settings s
-      JOIN identity_accounts a ON a.id=s.account_id JOIN identity_users u ON u.id=a.owner_user_id`)
+        .query(`SELECT DISTINCT m.owner_id,h.tenant_id FROM legacy_account_capability_settings s
+      JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id JOIN host_owners h ON h.owner_id=m.owner_id`)
     ).rows;
     const statements: SqliteStatement[] = [];
     for (const account of accounts) {
       for (const executor of await this.installedExecutors([String(account.tenant_id)])) {
         if (!executor.key.startsWith('agent:')) continue;
         statements.push({
-          sql: `INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,authorization_scope,mode,migrated_from,updated_at)
-          SELECT account_id,?,capability,CASE WHEN mode='ask' THEN 0 ELSE enabled END,revision,authorization_scope,
+          sql: `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,migrated_from,updated_at)
+          SELECT owner_id,?,capability,CASE WHEN mode='ask' THEN 0 ELSE enabled END,revision,authorization_scope,
           CASE WHEN mode='ask' THEN 'unset' ELSE COALESCE(mode,CASE WHEN enabled=1 THEN 'allow' ELSE 'deny' END) END,'account:agents',updated_at
-          FROM legacy_account_capability_settings WHERE account_id=? ON CONFLICT(account_id,executor_key,capability) DO NOTHING`,
-          params: [executor.key, String(account.account_id)]
+          FROM (SELECT m.owner_id,s.capability,s.mode,s.enabled,s.revision,s.authorization_scope,s.updated_at FROM legacy_account_capability_settings s JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id) WHERE owner_id=? ON CONFLICT(owner_id,executor_key,capability) DO NOTHING`,
+          params: [executor.key, String(account.owner_id)]
         });
       }
     }
@@ -294,7 +358,7 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
   }
   // This fresh local authority has no historical per-agent grants. New grants
   // are the account settings above, shared by the UI and runtime.
-  async list(_accountId: string) {
+  async list(_ownerId: string) {
     return [];
   }
   getRun(id: string) {
@@ -316,13 +380,13 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     ).rows[0];
     return row ? (JSON.parse(String(row.facts)) as { input: unknown; prepared: unknown }) : null;
   }
-  async recordBasis(accountId: string, record: CapabilityAuthorizationRecord) {
+  async recordBasis(ownerId: string, record: CapabilityAuthorizationRecord) {
     await this.db.query(
-      `INSERT INTO capability_authorization_records(id,account_id,run_id,call_id,capability,executor_key,basis,revision,created_at)
+      `INSERT INTO capability_authorization_records(id,owner_id,run_id,call_id,capability,executor_key,basis,revision,created_at)
       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,call_id,executor_key,revision,basis) DO NOTHING`,
       [
         record.id,
-        accountId,
+        ownerId,
         record.runId,
         record.callId,
         record.capability,
@@ -333,11 +397,11 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
       ]
     );
   }
-  async records(accountId: string, executorKey: string): Promise<CapabilityAuthorizationRecord[]> {
+  async records(ownerId: string, executorKey: string): Promise<CapabilityAuthorizationRecord[]> {
     const result = await this.db.query(
       `SELECT id,run_id AS runId,call_id AS callId,capability,executor_key AS executorKey,basis,revision,created_at AS createdAt
-      FROM capability_authorization_records WHERE account_id=? AND executor_key=? ORDER BY created_at DESC LIMIT 100`,
-      [accountId, executorKey]
+      FROM capability_authorization_records WHERE owner_id=? AND executor_key=? ORDER BY created_at DESC LIMIT 100`,
+      [ownerId, executorKey]
     );
     return result.rows as unknown as CapabilityAuthorizationRecord[];
   }
@@ -377,7 +441,7 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
   async taskGrant(runId: string, executorKey: string, capability: string) {
     const row = (
       await this.db.query(
-        'SELECT * FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=?',
+        "SELECT * FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=''",
         [runId, executorKey, capability]
       )
     ).rows[0];
@@ -424,13 +488,15 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
       (taskOnly ? !offer.canAllowTask : !offer.canRemember)
     )
       throw new Error('permission_offer_changed');
+    const taskCapability = offer.scope.officeTask ? 'office.create' : offer.capability;
+    const resourceKey = officeTaskResourceKey(offer.scope, callId);
     const identity = await this.identity(permissionSource(principal));
     const revision = (offer.settingsRevision ?? 0) + 1;
     const existing = taskOnly
       ? (
           await this.db.query(
-            'SELECT id FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=?',
-            [run.id, offer.executorKey, offer.capability]
+            'SELECT id FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=?',
+            [run.id, offer.executorKey, taskCapability, resourceKey]
           )
         ).rows[0]
       : undefined;
@@ -439,25 +505,26 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     if (taskOnly)
       statements.push(
         {
-          sql: `INSERT INTO capability_task_delegations(id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,executor_key,capability) DO UPDATE SET
+          sql: `INSERT INTO capability_task_delegations(id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,created_at,resource_key)
+          VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,executor_key,capability,resource_key) DO UPDATE SET
           scope=excluded.scope,settings_revision=excluded.settings_revision,policy_revision=excluded.policy_revision,source_call_id=excluded.source_call_id`,
           params: [
             id,
             run.id,
             offer.executorKey,
-            offer.capability,
+            taskCapability,
             JSON.stringify(offer.scope),
             offer.settingsRevision ?? 0,
             current.approvalPolicy?.revision ?? 0,
             callId,
-            now
+            now,
+            resourceKey
           ]
         },
         {
-          sql: `SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE account_id=? AND executor_key=? AND capability=?),0)=?`,
+          sql: `SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=?`,
           params: [
-            identity.accountId,
+            identity.ownerId,
             offer.executorKey,
             offer.capability,
             offer.settingsRevision ?? 0
@@ -475,25 +542,17 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
       });
       statements.push(
         {
-          sql: `INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,authorization_scope,mode,updated_at)
-            VALUES(?,?,?,1,?,?,'allow',?) ON CONFLICT(account_id,executor_key,capability) DO UPDATE SET
+          sql: `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,updated_at)
+            VALUES(?,?,?,1,?,?,'allow',?) ON CONFLICT(owner_id,executor_key,capability) DO UPDATE SET
             enabled=1,revision=excluded.revision,authorization_scope=excluded.authorization_scope,mode='allow',migrated_from=NULL,updated_at=excluded.updated_at
             WHERE account_capability_settings.revision=excluded.revision-1 RETURNING revision`,
-          params: [identity.accountId, offer.executorKey, offer.capability, revision, scope, now],
+          params: [identity.ownerId, offer.executorKey, offer.capability, revision, scope, now],
           expectRows: 1
         },
         {
-          sql: `INSERT INTO account_capability_setting_events(id,account_id,executor_key,capability,enabled,revision,authorization_scope,mode,created_at)
+          sql: `INSERT INTO account_capability_setting_events(id,owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,created_at)
             VALUES(?,?,?,?,1,?,?,'allow',?)`,
-          params: [
-            id,
-            identity.accountId,
-            offer.executorKey,
-            offer.capability,
-            revision,
-            scope,
-            now
-          ]
+          params: [id, identity.ownerId, offer.executorKey, offer.capability, revision, scope, now]
         }
       );
     }

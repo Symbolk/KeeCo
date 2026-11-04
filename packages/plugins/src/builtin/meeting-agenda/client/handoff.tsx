@@ -6,7 +6,7 @@ import { Button } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 
 export interface AgendaHandoffProps {
-  accountId: string;
+  subjectId: string;
   sessionId: string;
   meeting: Pick<
     UnifiedMeeting,
@@ -17,7 +17,7 @@ export interface AgendaHandoffProps {
 
 /** A contribution inside the existing meeting controls. It never owns a second recorder. */
 export default function AgendaHandoff({
-  accountId,
+  subjectId,
   sessionId,
   meeting,
   assertActive
@@ -28,7 +28,7 @@ export default function AgendaHandoff({
   const [launchRequested, setLaunchRequested] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const scope = useMemo(() => ({}), [accountId, sessionId]);
+  const scope = useMemo(() => ({}), [subjectId, sessionId]);
   const active = useRef<object | null>(scope);
   active.current = scope;
   const current = () => active.current === scope;
@@ -62,7 +62,7 @@ export default function AgendaHandoff({
   }, [scope, attempt]);
   useEffect(() => {
     if (!handoff || meeting.busy || meeting.recording || pending.current) return;
-    const request = takeAgendaRecording(accountId, sessionId);
+    const request = takeAgendaRecording(subjectId, sessionId);
     if (!request) return;
     if (request.eventId !== handoff.event.id) {
       request.audio?.dispose();
@@ -70,7 +70,7 @@ export default function AgendaHandoff({
       return;
     }
     void join(request);
-  }, [handoff, meeting.busy, meeting.recording, accountId, sessionId]);
+  }, [handoff, meeting.busy, meeting.recording, subjectId, sessionId]);
   if (loadError)
     return (
       <section className="meeting-agenda-handoff" role="alert">
@@ -134,6 +134,7 @@ export default function AgendaHandoff({
       {meeting.startError && <p role="alert">会议录制未启动：{meeting.startError}</p>}
       {handoff.event.joinUrl ? (
         <Button
+          type="primary"
           disabled={
             busy ||
             meeting.busy ||

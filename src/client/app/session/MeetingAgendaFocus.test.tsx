@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { ReactElement } from 'react';
+import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Page from '../../../../packages/plugins/src/builtin/meeting-agenda/client/page';
 
@@ -219,8 +221,12 @@ it('retains cards after disconnect while blocking new meeting handoff', async ()
     }
   ];
   render(<Page embedded assertActive={() => {}} onOpenSession={() => {}} />);
-  await screen.findByRole('heading', { name: '产品例会' });
-  expect(screen.getByText('连接已断开')).toBeTruthy();
+  await screen.findByRole('article', { name: '产品例会' });
+  expect(screen.getByText('日历来源不可用，请检查外部应用授权。')).toBeTruthy();
   expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
   expect(state.command).not.toHaveBeenCalled();
 });
+
+function render(element: ReactElement) {
+  return renderView(element, { wrapper: MemoryRouter });
+}

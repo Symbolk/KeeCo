@@ -62,7 +62,7 @@ describe('WP04 interaction authority', () => {
       }
       return {
         facts: {
-          accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+          subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
           policyRevision: 'policy-1',
           grantRef: `grant:${input.runId}`,
           selection: this.selection
@@ -88,7 +88,7 @@ describe('WP04 interaction authority', () => {
     // The dispatch context is exactly what the authority resolved — there is
     // no API surface through which a model or client could inject these.
     expect(admitted.dispatch).toEqual({
-      accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
       policyRevision: 'policy-1',
       grantRef: `grant:${RUN_ID}`
     });

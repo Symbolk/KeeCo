@@ -1,6 +1,7 @@
 import { SqliteDocumentStore } from '@keeco/document';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import type { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { codingDocumentApprovalAllowed } from './coding-operation-approvals.js';
 
 export const discussionMarker = '晨雾-37';
 export const discussionText = `先讨论需求，不修改任何文件：我要修复项目的 mergeRanges。区间需要排序并合并重叠或相邻项，支持负数和空数组，不能修改输入数组或内部区间，返回的区间不能引用输入。只能修改 ranges.mjs，不能修改测试和说明，也不要提交 Git。请用两句话确认理解，并记住这份需求的校验标记是「${discussionMarker}」。`;
@@ -21,6 +22,8 @@ export type PreludeStage = {
   sessionId: string;
   runId: string | null;
   status: string;
+  pendingApprovals: { capability: string; actionable: boolean }[];
+  approvedOperations: { capability: string }[];
   tools: {
     name: string;
     outcome: string | null;
@@ -97,7 +100,15 @@ export async function runCodingSessionPrelude(options: {
     check(`${name} stays in the original session`, !sessionId || sessionId === turn.sessionId);
     sessionId = turn.sessionId;
     options.onSession(sessionId);
-    const stage: PreludeStage = { name, sessionId, runId: null, status: 'pending', tools: [] };
+    const stage: PreludeStage = {
+      name,
+      sessionId,
+      runId: null,
+      status: 'pending',
+      tools: [],
+      pendingApprovals: [],
+      approvedOperations: []
+    };
     options.stages.push(stage);
     const previousRuns = new Set(options.runIds);
     const deadline = Date.now() + (options.turnTimeoutMs ?? 180000);
@@ -117,10 +128,64 @@ export async function runCodingSessionPrelude(options: {
         const run = await host.runs!.store.getRun(id);
         stage.status = run?.status ?? 'missing';
         if (['succeeded', 'failed', 'canceled'].includes(stage.status)) break;
+        if (name === 'document') {
+          // Scope the review to the successful create receipt from this run,
+          // never a document ID supplied by model text or a different session.
+          const created = (await ledger.loadCorrelations(id)).find((row) => {
+            const input = row.intent?.arguments;
+            const args = input?.arguments;
+            return (
+              row.kind === 'tool' &&
+              row.providerOrTool === 'session.office' &&
+              row.receipt?.outcome === 'succeeded' &&
+              input?.operation === 'create' &&
+              args &&
+              typeof args === 'object' &&
+              !Array.isArray(args) &&
+              (args as Record<string, unknown>).title === '区间合并需求.txt' &&
+              (args as Record<string, unknown>).format === 'text'
+            );
+          });
+          const createdId = created ? versionOf(created.receipt)?.documentId : undefined;
+          if (createdId) {
+            const { approvals } = await call<{
+              approvals: {
+                callId: string;
+                capabilityId: string;
+                arguments: unknown;
+                requestDigest: string;
+                status: string;
+                actionable: boolean;
+              }[];
+            }>('GET', `/api/v1/runs/${id}/approvals`);
+            for (const approval of approvals) {
+              if (
+                approval.status !== 'pending' ||
+                !approval.actionable ||
+                !codingDocumentApprovalAllowed(approval.capabilityId, approval.arguments, createdId)
+              )
+                continue;
+              await call('POST', `/api/v1/runs/${id}/approvals/${approval.callId}`, {
+                requestDigest: approval.requestDigest,
+                decision: 'approved'
+              });
+              stage.approvedOperations.push({ capability: approval.capabilityId });
+            }
+          }
+        }
       }
       await new Promise((done) => setTimeout(done, 100));
     }
     if (stage.runId) {
+      const { approvals } = await call<{
+        approvals: { capabilityId: string; status: string; actionable: boolean }[];
+      }>('GET', `/api/v1/runs/${stage.runId}/approvals`);
+      stage.pendingApprovals = approvals
+        .filter((approval) => approval.status === 'pending')
+        .map((approval) => ({
+          capability: approval.capabilityId,
+          actionable: approval.actionable
+        }));
       const calls = await ledger.loadCorrelations(stage.runId);
       const toolCalls = calls.filter((row) => row.kind === 'tool');
       stage.tools = toolCalls.map((row) => ({

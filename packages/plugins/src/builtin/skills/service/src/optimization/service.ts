@@ -628,7 +628,7 @@ export class AkoService {
       throw new AkoError('ako_base_invalid', 'Base is no longer the current usable revision');
     const canonical = canonicalSkillManifest(base.manifest as SkillManifest);
     let manifest: SkillManifest;
-    if (canonical.schemaVersion.endsWith('/v1')) {
+    if (typeof canonical.manifest.instructionTemplate === 'string') {
       manifest = { ...canonical.manifest, instructionTemplate: candidate.instruction };
     } else {
       if (!this.options.assetWriter)

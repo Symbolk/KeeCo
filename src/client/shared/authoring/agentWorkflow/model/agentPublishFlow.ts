@@ -72,6 +72,7 @@ type AgentPublishErrorCode =
   | 'candidate_missing'
   | 'plugin_catalog_unavailable'
   | 'plugin_provider_missing'
+  | 'plugin_provider_ambiguous'
   | 'admission_denied';
 
 export class AgentPublishFlowError extends Error {
@@ -252,12 +253,33 @@ export function buildPublishPluginProviderSelections(
   }
 ): PluginProviderSelection[] {
   return spec.pluginBindings.map((binding) => {
-    if (binding.id.startsWith('plugin-')) {
-      const plugin = catalogs.plugins.find(
+    if (
+      binding.packageSource ||
+      binding.id.startsWith('plugin-') ||
+      binding.id.startsWith('mcp-')
+    ) {
+      const matches = catalogs.plugins.filter(
         (item) =>
           normalizePluginIdentity(item.pluginKey) ===
-          normalizePluginIdentity(binding.pluginDependencyId)
+            normalizePluginIdentity(binding.pluginDependencyId) &&
+          (!binding.packageSource ||
+            (item.installationHandle === binding.packageSource.installationHandle &&
+              item.componentKey === binding.packageSource.componentKey))
       );
+      const unique = [
+        ...new Map(
+          matches.map((item) => [
+            JSON.stringify([item.installationHandle, item.componentKey]),
+            item
+          ])
+        ).values()
+      ];
+      if (unique.length > 1)
+        throw new AgentPublishFlowError(
+          'plugin_provider_ambiguous',
+          '该插件有多个安装，请选择要使用的安装后重试。'
+        );
+      const plugin = unique[0];
       if (!plugin) {
         throw new AgentPublishFlowError(
           'plugin_provider_missing',

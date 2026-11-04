@@ -13,7 +13,7 @@ import {
   createArtifactOwnedAttachmentPort,
   createLedgerAuthoritySource,
   ledgerAuthorityFacts,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 import { DeterministicProvider } from './helpers/deterministic.js';
 import { makeSpec, testScope } from './helpers/fixtures.js';
@@ -38,7 +38,7 @@ interface World {
   proofs: Set<string>;
   /** Resolution counters — prove which path ran (and that none is a fallback). */
   calls: { authentication: number; user: number };
-  directory: InteractionAccountDirectory;
+  directory: InteractionIdentityDirectory;
 }
 
 function worldOf(): World {
@@ -48,17 +48,18 @@ function worldOf(): World {
     proofs: new Set(),
     calls: { authentication: 0, user: 0 },
     directory: {
-      async accountOfAuthentication(auth) {
+      kind: 'account',
+      async subjectOfAuthentication(auth) {
         world.calls.authentication += 1;
         const ok = world.proofs.has(`${auth.accountId} ${auth.sessionId}`);
         return ok && world.accounts.has(auth.accountId) ? auth.accountId : null;
       },
-      async accountOfUser(userId) {
+      async subjectOfUser(userId) {
         world.calls.user += 1;
         const accountId = world.members.get(userId);
         return accountId !== undefined && world.accounts.has(accountId) ? accountId : null;
       },
-      async ownerContextOfAccount(accountId) {
+      async ownerContextOfSubject(accountId) {
         return world.accounts.get(accountId) ?? null;
       }
     }
@@ -153,8 +154,8 @@ describe('ledgerAuthorityFacts — authoritative account derivation', () => {
     };
 
     const facts = await ledgerAuthorityFacts(runOf(principal), world.directory);
-    expect(facts?.accountId).toBe(ids.accountPersonal);
-    expect(facts?.accountId).not.toBe(ids.userPersonal);
+    expect(facts?.subjectId).toBe(ids.accountPersonal);
+    expect(facts?.subjectId).not.toBe(ids.userPersonal);
     expect(world.calls.authentication).toBe(1);
 
     // The proof dies (session revoked / account disabled): refusal — the
@@ -174,7 +175,7 @@ describe('ledgerAuthorityFacts — authoritative account derivation', () => {
       runOf(legacySubject(ids.userPersonal)),
       world.directory
     );
-    expect(facts?.accountId).toBe(ids.accountPersonal);
+    expect(facts?.subjectId).toBe(ids.accountPersonal);
     expect(facts?.grantRef).toMatch(/^run:/);
 
     expect(
@@ -199,11 +200,11 @@ describe('ledgerAuthorityFacts — authoritative account derivation', () => {
       runOf(legacySubject(ids.userOrg)),
       world.directory
     );
-    expect(ownerFacts?.accountId).toBe(ids.accountMulti);
-    expect(memberFacts?.accountId).toBe(ids.accountMulti);
+    expect(ownerFacts?.subjectId).toBe(ids.accountMulti);
+    expect(memberFacts?.subjectId).toBe(ids.accountMulti);
     // Membership never leaks the acting user into the authority facts.
-    expect(ownerFacts?.accountId).not.toBe(ids.userOwner);
-    expect(memberFacts?.accountId).not.toBe(ids.userOrg);
+    expect(ownerFacts?.subjectId).not.toBe(ids.userOwner);
+    expect(memberFacts?.subjectId).not.toBe(ids.userOrg);
   });
 
   it('a personal account with no enterprise membership resolves on its own', async () => {
@@ -212,7 +213,7 @@ describe('ledgerAuthorityFacts — authoritative account derivation', () => {
       runOf(legacySubject(ids.userPersonal)),
       world.directory
     );
-    expect(facts?.accountId).toBe(ids.accountPersonal);
+    expect(facts?.subjectId).toBe(ids.accountPersonal);
   });
 
   it('after an enterprise membership is dropped the member subject stops resolving, but the account and its owner context survive', async () => {
@@ -229,8 +230,8 @@ describe('ledgerAuthorityFacts — authoritative account derivation', () => {
       runOf(legacySubject(ids.userOwner)),
       world.directory
     );
-    expect(ownerStill?.accountId).toBe(ids.accountMulti);
-    expect(await world.directory.ownerContextOfAccount(ids.accountMulti)).toEqual({
+    expect(ownerStill?.subjectId).toBe(ids.accountMulti);
+    expect(await world.directory.ownerContextOfSubject(ids.accountMulti)).toEqual({
       userId: ids.userOwner,
       tenantId: ids.tenantOwner
     });
@@ -254,7 +255,7 @@ describe('attachment compat boundary — account → owner-context conversion', 
 
     const runId = newEntityId();
     const written = await port.write({
-      ownerAccountId: ids.accountMulti,
+      ownerSubjectId: ids.accountMulti,
       runId,
       mimeType: 'image/png',
       byteSize: bytes.length,
@@ -270,7 +271,7 @@ describe('attachment compat boundary — account → owner-context conversion', 
     // Same content from the SAME account (a different acting member) is the
     // same attachment within this execution lifetime.
     const replay = await port.write({
-      ownerAccountId: ids.accountMulti,
+      ownerSubjectId: ids.accountMulti,
       runId,
       mimeType: 'image/png',
       byteSize: bytes.length,
@@ -282,7 +283,7 @@ describe('attachment compat boundary — account → owner-context conversion', 
     // The same content under a DIFFERENT account is a different attachment —
     // two accounts never share an idempotency slot even for identical bytes.
     const foreign = await port.write({
-      ownerAccountId: ids.accountPersonal,
+      ownerSubjectId: ids.accountPersonal,
       runId,
       mimeType: 'image/png',
       byteSize: bytes.length,
@@ -300,7 +301,7 @@ describe('attachment compat boundary — account → owner-context conversion', 
     // an unknown account id.
     const { port } = portFor(world);
     const written = await port.write({
-      ownerAccountId: ids.accountMulti,
+      ownerSubjectId: ids.accountMulti,
       runId: newEntityId(),
       mimeType: 'image/png',
       byteSize: bytes.length,
@@ -310,21 +311,21 @@ describe('attachment compat boundary — account → owner-context conversion', 
 
     const owner = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: ids.accountMulti
+      asSubjectId: ids.accountMulti
     });
     expect('refused' in owner).toBe(false);
 
     // Cross-tenant reader: sees nothing at all (A11 — no existence leak).
     const crossTenant = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: ids.accountForeign
+      asSubjectId: ids.accountForeign
     });
     expect(crossTenant).toMatchObject({ refused: 'not-found' });
 
     // Unknown account: not-found, never an error leaking existence.
     const unknown = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: newEntityId()
+      asSubjectId: newEntityId()
     });
     expect(unknown).toMatchObject({ refused: 'not-found' });
 
@@ -332,7 +333,7 @@ describe('attachment compat boundary — account → owner-context conversion', 
     world.accounts.delete(ids.accountForeign);
     await expect(
       port.write({
-        ownerAccountId: ids.accountForeign,
+        ownerSubjectId: ids.accountForeign,
         runId: newEntityId(),
         mimeType: 'image/png',
         byteSize: 1,
@@ -350,7 +351,7 @@ describe('human takeover and agent admission agree on the authoritative account'
     const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ids.accountPersonal,
+      ownerSubjectId: ids.accountPersonal,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -367,7 +368,7 @@ describe('human takeover and agent admission agree on the authoritative account'
       runOf(legacySubject(ids.userPersonal)),
       world.directory
     );
-    expect(agentFacts?.accountId).toBe(ids.accountPersonal);
+    expect(agentFacts?.subjectId).toBe(ids.accountPersonal);
 
     // Human side: the session-resolved account takes over the same resource.
     const leases = new LeaseManager({ store });
@@ -382,7 +383,7 @@ describe('human takeover and agent admission agree on the authoritative account'
       leases,
       gateway: new ViewGateway(),
       control,
-      accountId: ids.accountPersonal,
+      subjectId: ids.accountPersonal,
       context: {
         viewFacts: async () => ({
           viewTransports: [],
@@ -395,10 +396,10 @@ describe('human takeover and agent admission agree on the authoritative account'
     });
     await ownerPort.takeover(resourceId);
     const state = await ownerPort.stateFacts(resourceId);
-    expect(state.controller?.accountId).toBe(ids.accountPersonal);
+    expect(state.controller?.subjectId).toBe(ids.accountPersonal);
     // THE boundary invariant: human controller and agent dispatch name the
     // SAME authoritative account — one id space across both control modes.
-    expect(state.controller?.accountId).toBe(agentFacts?.accountId);
+    expect(state.controller?.subjectId).toBe(agentFacts?.subjectId);
     expect(authority).toBeDefined();
 
     // A foreign account's port sees nothing of this resource (A11).
@@ -407,7 +408,7 @@ describe('human takeover and agent admission agree on the authoritative account'
       leases,
       gateway: new ViewGateway(),
       control,
-      accountId: ids.accountForeign,
+      subjectId: ids.accountForeign,
       context: {
         viewFacts: async () => ({
           viewTransports: [],

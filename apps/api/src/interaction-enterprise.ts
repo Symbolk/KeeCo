@@ -53,7 +53,7 @@ export function createEnterpriseAttachResolver(input: {
   store: EnterpriseAttachEndpointStore;
 }): EnterpriseAttachResolver {
   return {
-    async resolve({ accountId, ref }) {
+    async resolve({ subjectId: accountId, ref }) {
       const contexts = await input.contextsOfAccount(accountId);
       const active = await input.store.listActive(contexts.map((context) => context.tenantId));
       const matches = active.filter((endpoint) => endpoint.ref === ref);
@@ -77,7 +77,7 @@ export function createEnterpriseAttachResolver(input: {
      * answers both in one read — a revoked row drops out of it, and a
      * same-ref re-registered row is a NEW id that never matches the seal.
      */
-    async recheck({ accountId, endpointId, tenantId }) {
+    async recheck({ subjectId: accountId, endpointId, tenantId }) {
       const contexts = await input.contextsOfAccount(accountId);
       if (!contexts.some((context) => context.tenantId === tenantId)) return false;
       const active = await input.store.listActive([tenantId]);

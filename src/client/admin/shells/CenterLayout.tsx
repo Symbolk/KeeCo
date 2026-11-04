@@ -1,7 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { buildCenterNavigation, resolveAdminActiveKey } from '../navigation';
-import { AdminProLayout } from './AdminProLayout';
+import { AdminConsoleLayout } from './AdminConsoleLayout';
 
 export default function CenterLayout() {
   const location = useLocation();
@@ -16,7 +16,7 @@ export default function CenterLayout() {
   const activeKey = resolveAdminActiveKey(location.pathname, navItems, navItems[0]?.key ?? '');
 
   return (
-    <AdminProLayout
+    <AdminConsoleLayout
       surface="platform"
       activeKey={activeKey}
       items={navItems}
@@ -29,6 +29,6 @@ export default function CenterLayout() {
       }}
     >
       <Outlet />
-    </AdminProLayout>
+    </AdminConsoleLayout>
   );
 }

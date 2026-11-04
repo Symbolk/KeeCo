@@ -1,0 +1,6 @@
+# Search exclusions for ripgrep-based tools (agents and editors). Files stay in git
+# and can still be opened by path; see docs/plans/README.md.
+docs/archive/
+docs/sucai/
+docs/marketing/
+docs/灵玑/

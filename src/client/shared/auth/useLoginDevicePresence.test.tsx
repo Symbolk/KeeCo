@@ -130,9 +130,7 @@ describe('useLoginDevicePresence web heartbeat preserved', () => {
   it('derives ws from an http origin', () => {
     // Default jsdom location is http://localhost/ (the real reader).
     renderHook(() => useLoginDevicePresence(true));
-    expect(FakeWebSocket.constructed).toEqual([
-      'ws://localhost/api/v1/account/devices/presence'
-    ]);
+    expect(FakeWebSocket.constructed).toEqual(['ws://localhost/api/v1/account/devices/presence']);
   });
 
   it('derives wss from an https origin', () => {

@@ -38,7 +38,24 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const january = record('2024-01-15T08:00:00.000Z');
       const february = record('2024-02-01T08:00:00.000Z');
       january.revision = 2;
-      january.revisions = [{ revision: 2, at: january.updatedAt, callId: 'legacy-stored-call', modelId: 'persistence-only', through: 1, final: false, digest: meetingDigestSchema.parse({ notes: [], overview: [], decisions: [], actions: [], questions: [] }), captureIssues: [] }];
+      january.revisions = [
+        {
+          revision: 2,
+          at: january.updatedAt,
+          callId: 'legacy-stored-call',
+          modelId: 'persistence-only',
+          through: 1,
+          final: false,
+          digest: meetingDigestSchema.parse({
+            notes: [],
+            overview: [],
+            decisions: [],
+            actions: [],
+            questions: []
+          }),
+          captureIssues: []
+        }
+      ];
       january.sources.push({ position: 1, elapsedMs: 1, text: 'Stored transcript fixture' });
       await pool.query('INSERT INTO session_meetings VALUES($1,$2,$3::jsonb)', [
         january.sessionId,
@@ -78,10 +95,41 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await store.list(accountId, undefined, 20, true, { until: january.createdAt })
       ).toEqual([]);
       expect(await store.list(accountId, undefined, 20, false)).toEqual([]);
+      // Final domain checks abort the original acquired-client transaction, including appended parts.
+      await expect(
+        store.save(accountId, { ...january, durationMs: 999 }, undefined, async () => {
+          throw new Error('current-policy-denied');
+        })
+      ).rejects.toThrow('current-policy-denied');
+      expect((await store.read(january.sessionId))?.meeting.durationMs).toBe(january.durationMs);
+      await pool.query(
+        'CREATE TABLE session_meeting_calls(session_id text,status text,finished_at timestamptz,created_at timestamptz)'
+      );
+      await expect(
+        store.coordinate(
+          january.sessionId,
+          async (scoped) => {
+            await scoped.save(accountId, {
+              ...january,
+              sources: [...january.sources, { position: 3, elapsedMs: 3, text: 'must roll back' }]
+            });
+          },
+          async () => {
+            throw new Error('revoked-before-commit');
+          }
+        )
+      ).rejects.toThrow('revoked-before-commit');
+      expect((await store.read(january.sessionId))?.meeting.sources).toEqual(january.sources);
       await pool.query(
         await readFile('migrations/rollback/0330_meeting_append_parts.down.sql', 'utf8')
       );
-      expect((await pool.query('SELECT body FROM session_meetings WHERE session_id=$1', [january.sessionId])).rows[0].body.revisions).toEqual(january.revisions);
+      expect(
+        (
+          await pool.query('SELECT body FROM session_meetings WHERE session_id=$1', [
+            january.sessionId
+          ])
+        ).rows[0].body.revisions
+      ).toEqual(january.revisions);
       expect(
         (
           await pool.query('SELECT body FROM session_meetings WHERE session_id=$1', [

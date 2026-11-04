@@ -113,17 +113,35 @@ export class SkillPublicationService {
   }
 
   async resolve(tenantId: string, digest: string): Promise<SkillPublicationRevision> {
-    const stored = await this.store.read(tenantId, digest);
-    if (!stored) throw new SkillError('revision_not_found', 'Skill publication not found');
-    const current = await this.current(tenantId, stored.revisionId);
-    if (current.revisionDigest !== digest)
-      throw new SkillError('invalid_revision', 'Skill revision no longer matches the publication');
-    return current;
+    return this.resolveWithReader(tenantId, digest, this.skills);
   }
 
-  private async current(tenantId: string, revisionId: string): Promise<SkillPublicationRevision> {
-    const revision = await this.skills.getRevision(tenantId, revisionId);
-    const document = await this.skills.readInstruction(tenantId, revisionId);
+  async resolveReadOnly(tenantId: string, digest: string): Promise<SkillPublicationRevision> {
+    return this.resolveWithReader(tenantId, digest, this.skills.readOnly());
+  }
+
+  private async resolveWithReader(
+    tenantId: string,
+    digest: string,
+    reader: Pick<SkillService, 'getRevision' | 'readInstruction'>
+  ): Promise<SkillPublicationRevision> {
+    const stored = await this.store.read(tenantId, digest);
+    if (!stored) throw new SkillError('revision_not_found', 'Skill publication not found');
+    const current = await this.current(tenantId, stored.revisionId, reader);
+    if (current.revisionDigest !== digest)
+      throw new SkillError('invalid_revision', 'Skill revision no longer matches the publication');
+    // Keep the persisted pin representation used by capture/source artifacts.
+    // The fresh digest above proves every identity/content field without changing wire order.
+    return stored;
+  }
+
+  private async current(
+    tenantId: string,
+    revisionId: string,
+    reader: Pick<SkillService, 'getRevision' | 'readInstruction'> = this.skills
+  ): Promise<SkillPublicationRevision> {
+    const revision = await reader.getRevision(tenantId, revisionId);
+    const document = await reader.readInstruction(tenantId, revisionId);
     if (revision.revoked) throw new SkillError('skill_revoked', 'Skill revision was revoked');
     if (revision.manifestDigest !== document.manifestDigest)
       throw new SkillError('invalid_revision', 'Skill changed during publication resolution');

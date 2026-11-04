@@ -129,9 +129,11 @@ it('rejects URLs, traversal, unknown operations and malformed provider data befo
     await expect(f.adapter.invoke('repository', credential, input, {})).rejects.toMatchObject({
       code: 'repository_invalid_input'
     });
-  await expect(f.adapter.invoke('unsupported-operation', credential, {}, {})).rejects.toMatchObject({
-    code: 'repository_invalid_input'
-  });
+  await expect(f.adapter.invoke('unsupported-operation', credential, {}, {})).rejects.toMatchObject(
+    {
+      code: 'repository_invalid_input'
+    }
+  );
   expect(f.get).toHaveBeenCalledTimes(calls);
   f.get.mockResolvedValue({ status: 200, json: [{ id: 12, name: 'bad' }] });
   await expect(f.adapter.invoke('repositories', credential, {}, {})).rejects.toMatchObject({

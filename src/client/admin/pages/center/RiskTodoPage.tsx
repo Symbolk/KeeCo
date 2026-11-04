@@ -36,6 +36,7 @@ import {
   type TableActionItem
 } from '@keeco/components';
 import {
+  isAccountMeResponse,
   type AuditEntry,
   type ObservabilityRiskTodo,
   type ObservabilityScope,
@@ -323,7 +324,9 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
     message.success('风险筛选视图已保存到本地');
   };
   const filterMine = () => {
-    const candidates = [meQuery.data?.displayName, meQuery.data?.email]
+    const current = meQuery.data;
+    const account = isAccountMeResponse(current) ? current : undefined;
+    const candidates = [account?.displayName, account?.email]
       .filter(Boolean)
       .map((value) => value!.trim().toLowerCase());
     if (candidates.length === 0) {
@@ -971,8 +974,7 @@ function RiskDetailPanel({
     return (
       <div className="risk-detail-empty">
         <FileSearch size={22} />
-        <strong>暂无可查看的风险</strong>
-        <small>点击处理队列中的风险行后，会在这里展示详情。</small>
+        <strong>选择风险查看详情</strong>
       </div>
     );
   }
@@ -1180,13 +1182,13 @@ function riskTodoCopy(item: ObservabilityRiskTodo) {
     },
     'metrics.collection.disabled': {
       title: '指标采集未启用',
-      reason: '当前运行指标未纳入 Prometheus 采集和交付验收。',
+      reason: '当前未启用运行指标采集。',
       suggestedAction: '启用运行指标，并确认 Prometheus 可以抓取 API /metrics。'
     },
     'notification.channel.missing': {
       title: '未启用告警通知渠道',
       reason: '当前仅能在控制台查看告警，尚未启用钉钉、企业微信、接口回调或邮箱。',
-      suggestedAction: '请至少配置一个告警通知渠道用于交付验收。'
+      suggestedAction: '请至少配置一个告警通知渠道。'
     }
   };
   const alertKey = item.alertKey ?? item.key.replace(/^alert-/, '');
@@ -1210,7 +1212,7 @@ function translateKnownRiskText(value: string) {
     'Alerts can be shown in the console, but no DingTalk, WeCom, webhook, or email channel is enabled.':
       '当前仅能在控制台查看告警，尚未启用钉钉、企业微信、接口回调或邮箱。',
     'Configure at least one notification channel for delivery acceptance.':
-      '请至少配置一个告警通知渠道用于交付验收。',
+      '请至少配置一个告警通知渠道。',
     'Running capacity is high': '运行容量接近上限',
     'Running instances are approaching the configured capacity limit.':
       '运行实例正在接近已配置的容量上限。',
@@ -1231,7 +1233,7 @@ function translateKnownRiskText(value: string) {
       '检查运行事件、Docker 访问和容器健康检查。',
     'Metrics collection is disabled': '指标采集未启用',
     'RUNTIME_OPS_METRICS_ENABLED is false, so Prometheus scraping is not part of delivery acceptance.':
-      '当前未启用运行指标采集，Prometheus 抓取尚未纳入交付验收。',
+      '当前未启用运行指标采集。',
     'Enable runtime metrics and verify Prometheus can scrape the API /metrics endpoint.':
       '启用运行指标，并确认 Prometheus 可以抓取 Worker :8082/metrics。',
     'Review observability evidence and route to the owning operator.':

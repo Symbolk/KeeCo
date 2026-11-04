@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useEffect, useRef, useState } from 'react';
 import { BellOff, ListTodo } from 'lucide-react';
 import { useAuth } from '@keeco/shared/auth';
@@ -20,10 +21,10 @@ export default function CompanionWidget() {
   const [isOpening, setOpening] = useState(false);
   const { dragging, suppressClick, ...dragHandlers } = useCompanionDrag(host.command);
   const { user, status } = useAuth();
-  const actor = `${user?.accountId ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`;
+  const actor = `${authSubjectId(user) ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`;
   const signals = useCompanionSignals(
     actor,
-    host.available && !!host.state?.enabled && status === 'authenticated' && !!user?.accountId
+    host.available && !!host.state?.enabled && status === 'authenticated' && !!authSubjectId(user)
   );
   const meetings = useCompanionMeetings(actor, signals.visible).filter((meeting) =>
     signals.sessionIds?.includes(meeting.sessionId)
@@ -55,7 +56,7 @@ export default function CompanionWidget() {
       const { companion } = await personalCompanionApi.ensure();
       await host.command({ action: 'open', route: `/session/${companion.sessionId}` });
     } catch {
-      setOpenError('会话打开失败，点击考拉重试');
+      setOpenError('会话打开失败，点击KeeCo重试');
     } finally {
       opening.current = false;
       setOpening(false);
@@ -82,7 +83,7 @@ export default function CompanionWidget() {
   if (!host.available)
     return (
       <p>
-        请在 KeeCo 桌面客户端打开考拉浮窗。<a href="/">返回 KeeCo</a>
+        请在 KeeCo 桌面客户端打开KeeCo浮窗。<a href="/">返回 KeeCo</a>
       </p>
     );
   return (
@@ -116,8 +117,8 @@ export default function CompanionWidget() {
             !!meeting && (meeting.stale || ['pending', 'interrupted'].includes(meeting.state))
           }
           data-new-todo={signals.todoPulse}
-          aria-label="打开考拉会话"
-          title="打开考拉会话"
+          aria-label="打开KeeCo会话"
+          title="打开KeeCo会话"
           aria-haspopup="menu"
           onContextMenu={(event) => {
             event.preventDefault();
@@ -162,7 +163,7 @@ export default function CompanionWidget() {
         </button>
         <div
           className="companion-signals"
-          aria-label="考拉状态"
+          aria-label="KeeCo状态"
           hidden={!(hovered || keyboardFocus) || menuOpen || dragging}
         >
           <button
@@ -191,7 +192,7 @@ export default function CompanionWidget() {
                 ? companionMeetingLabel(meeting)
                 : runningIds.length
                   ? `${runningIds.length} 个会话执行中`
-                  : !user?.accountId
+                  : !authSubjectId(user)
                     ? '账号未连接'
                     : signals.runningReady
                       ? '暂无执行会话'

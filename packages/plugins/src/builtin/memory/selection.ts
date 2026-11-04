@@ -58,7 +58,8 @@ export function selectingMemoryContributor(
           query,
           materials,
           maxBytes:
-            options.maxBytes ?? materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0)
+            options.maxBytes ??
+            materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0)
         },
         request.signal ?? new AbortController().signal,
         policy
@@ -109,9 +110,11 @@ export function selectingMemoryContributor(
         text: m.text
       }));
       const maxBytes =
-        options.maxBytes ?? materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0);
+        options.maxBytes ??
+        materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0);
       if (
-        expected.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0) > maxBytes ||
+        expected.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0) >
+          maxBytes ||
         trace.inputDigest !==
           sealModelDispatchInput({ strategyInput: { query, materials, maxBytes } }).requestDigest
       )

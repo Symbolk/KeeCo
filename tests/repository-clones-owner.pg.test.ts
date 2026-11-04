@@ -126,7 +126,7 @@ testPg(
           lifetime: new AbortController().signal,
           revalidate: async (reader) => {
             const current = reader
-              ? await reader.resolveAccountId(actor.tenantId, actor.userId)
+              ? await reader.resolveAccountId!(actor.tenantId, actor.userId)
               : await projectOwnerAccount(world.pool, actor);
             expect(current).toBe(accountId);
           }

@@ -1,0 +1,479 @@
+import {
+  DOCUMENT_TASK_OPERATIONS,
+  documentTaskOperations,
+  FORMATS,
+  formatForDocumentName,
+  isOfficeFormat,
+  type OfficeFormat
+} from '@keeco/office/task-policy';
+import { z } from 'zod';
+import type { RunRecord, RunStore } from '@keeco/agent-runtime/portable';
+
+/** These are native Office owner operations. Export publishes a private attachment;
+ * filesystem writes, sharing and permission changes are not in this scope. */
+export const PPT_TASK_OPERATIONS = [
+  'create',
+  'startgeneration',
+  'updateoutline',
+  'generatepage',
+  'inspect',
+  'render',
+  'export',
+  'transact',
+  'compose',
+  'undo'
+] as const;
+export const WORD_TASK_OPERATIONS = [
+  'create',
+  'inspect',
+  'render',
+  'export',
+  'transact',
+  'compose',
+  'undo'
+] as const;
+export type OfficeTaskFormat = OfficeFormat;
+export { FORMATS, isOfficeFormat };
+export function officeTaskOperations(format: OfficeTaskFormat, version = 2): readonly string[] {
+  if (version === 2) return documentTaskOperations(format);
+  return format === 'docx' ? WORD_TASK_OPERATIONS : PPT_TASK_OPERATIONS;
+}
+export const officeTaskScopeSchema = z.strictObject({
+  version: z.union([z.literal(1), z.literal(2)]),
+  // Absent on existing grants: these retain their original PPT-only scope.
+  format: z
+    .custom<OfficeFormat>((value) => typeof value === 'string' && isOfficeFormat(value))
+    .optional(),
+  entry: z.enum(['create', 'open']).optional(),
+  attachment: z.strictObject({ id: z.string(), digest: z.string() }).optional(),
+  document: z
+    .strictObject({
+      documentId: z.string(),
+      version: z.number().int().positive(),
+      digest: z.string()
+    })
+    .optional(),
+  existingDraft: z.strictObject({ documentId: z.string(), creationCallId: z.string() }).optional(),
+  title: z.string(),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  actions: z.record(
+    z.string(),
+    z.strictObject({
+      settingsRevision: z.number(),
+      scopeDigest: z.string(),
+      policyDigest: z.string()
+    })
+  )
+});
+export type OfficeTaskScope = z.infer<typeof officeTaskScopeSchema>;
+export function officeArguments(args: Record<string, unknown>): Record<string, unknown> {
+  const value = args.arguments;
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : args;
+}
+export const OFFICE_TASK_ENVELOPES = [
+  'session.office',
+  'collaboration.office',
+  'plugin.keeco-office'
+] as const;
+export function officeTaskOperation(capability: string, args: Record<string, unknown> = {}) {
+  const operation = capability.startsWith('office.')
+    ? capability.slice(7)
+    : OFFICE_TASK_ENVELOPES.some((id) => id === capability)
+      ? args.operation
+      : '';
+  return DOCUMENT_TASK_OPERATIONS.find((entry) => entry === operation);
+}
+/** Only the trusted tool owner supplies this after execution, before ledger settlement. */
+export interface OfficeTaskCompletion {
+  runId: string;
+  callId: string;
+  capability: string;
+  result: Record<string, unknown>;
+}
+export interface OfficeTaskGrant {
+  id: string;
+  runId: string;
+  executorKey: string;
+  scope: { officeTask?: OfficeTaskScope };
+  policyRevision: number;
+  callId: string;
+}
+type Query = (sql: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+type Runs = Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
+const object = (value: unknown): Record<string, unknown> => {
+  if (typeof value === 'string') {
+    try {
+      return object(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+};
+
+/** Adapter over existing permission decisions, sealed Session admission and receipts.
+ * No task registry or in-memory authorization state. */
+export class OfficeTaskPermissionEvidence {
+  constructor(
+    private readonly query: Query,
+    private readonly runs: Runs,
+    private readonly sqlite = false
+  ) {}
+  private json(column: string, key: string) {
+    return this.sqlite ? `json_extract(${column},'$.${key}')` : `${column}->>'${key}'`;
+  }
+  private decode(row: Record<string, unknown>): OfficeTaskGrant {
+    return {
+      id: String(row.id),
+      runId: String(row.run_id),
+      executorKey: String(row.executor_key),
+      scope: object(row.scope),
+      policyRevision: Number(row.policy_revision),
+      callId: String(row.source_call_id)
+    };
+  }
+  async grants(runId: string, executorKey: string) {
+    return (
+      await this.query(
+        `SELECT * FROM capability_task_delegations
+      WHERE run_id=$1 AND executor_key=$2 AND capability='office.create'`,
+        [runId, executorKey]
+      )
+    ).rows.map((row) => this.decode(row));
+  }
+  async list(owners: { id: string; tenantId: string }[], executorKey: string) {
+    const result: OfficeTaskGrant[] = [];
+    for (const owner of owners) {
+      const rows = (
+        await this.query(
+          `SELECT d.* FROM capability_task_delegations d JOIN agent_runs r ON r.id=d.run_id
+        WHERE r.tenant_id=$1 AND d.executor_key=$2 AND d.capability='office.create'`,
+          [owner.tenantId, executorKey]
+        )
+      ).rows;
+      for (const row of rows) {
+        const grant = this.decode(row);
+        const run = await this.runs.getRun(grant.runId);
+        if (grant.scope.officeTask && run?.input.principal?.subject.id === owner.id)
+          result.push(grant);
+      }
+    }
+    return result;
+  }
+  async revoke(id: string, owners: { id: string; tenantId: string }[]) {
+    const row = (await this.query('SELECT * FROM capability_task_delegations WHERE id=$1', [id]))
+      .rows[0];
+    if (!row) throw new Error('authorization_not_found');
+    const grant = this.decode(row),
+      run = await this.runs.getRun(grant.runId);
+    if (
+      !grant.scope.officeTask ||
+      !run ||
+      !owners.some(
+        (owner) => owner.tenantId === run.tenantId && owner.id === run.input.principal?.subject.id
+      )
+    )
+      throw new Error('authorization_owner_required');
+    if (grant.scope.officeTask.revokedAt) return;
+    const scope = {
+      ...grant.scope,
+      officeTask: { ...grant.scope.officeTask, revokedAt: new Date().toISOString() }
+    };
+    // Compare the complete original scope: revocation cannot overwrite a concurrent new approval.
+    const result = await this.query(
+      `UPDATE capability_task_delegations SET scope=$2 WHERE id=$1 AND scope=$3 RETURNING id`,
+      [id, JSON.stringify(scope), this.sqlite ? JSON.stringify(grant.scope) : grant.scope]
+    );
+    if (!result.rows.length) throw new Error('authorization_changed');
+  }
+  async lineage(destination: RunRecord): Promise<RunRecord[]> {
+    const principal = destination.input.principal,
+      context = destination.input.sessionContext;
+    if (
+      !principal ||
+      principal.subject.kind !== 'user' ||
+      principal.delegatedBy ||
+      !context ||
+      context.parentRunId ||
+      destination.input.context ||
+      destination.status !== 'running'
+    )
+      return [];
+    const result: RunRecord[] = [],
+      seen = new Set<string>();
+    let run: RunRecord | null = destination;
+    while (run && result.length < 64) {
+      const current = run.input.sessionContext;
+      if (
+        seen.has(run.id) ||
+        !current ||
+        current.parentRunId ||
+        run.barrier.active ||
+        run.tenantId !== destination.tenantId ||
+        run.workspaceId !== destination.workspaceId ||
+        current.sessionId !== context.sessionId ||
+        run.sessionStopEpoch !== destination.sessionStopEpoch ||
+        run.input.principal?.subject.id !== principal.subject.id ||
+        run.input.principal?.subject.kind !== 'user' ||
+        run.input.principal?.delegatedBy ||
+        (run.id !== destination.id && run.status !== 'succeeded') ||
+        !(await this.runs.revalidateSessionRun?.(run.id))?.ok
+      )
+        return [];
+      seen.add(run.id);
+      result.push(run);
+      if (!current.continuationRunId) return result;
+      // The input and answered question are durable Session authority, not model text or history.
+      const proof = await this.query(
+        `SELECT i.id FROM session_inputs i JOIN session_questions q
+        ON q.session_id=i.session_id AND q.tenant_id=i.tenant_id AND q.question_id=${this.json('i.content', 'questionId')}
+        WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.actor_type='service' AND i.actor_id='delegation'
+        AND ${this.json('i.authority_ceiling', 'continuationRunId')}=$3 AND q.asked_by_run=$3
+        AND q.status='answered' AND q.follow_up_requested=${this.sqlite ? '1' : 'true'}
+        AND ${this.json('i.claim', 'claimedByRun')}=$4`,
+        [context.sessionId, destination.tenantId, current.continuationRunId, run.id]
+      );
+      if (proof.rows.length !== 1) return [];
+      const prior: RunRecord | null = await this.runs.getRun(current.continuationRunId);
+      if (
+        !prior ||
+        (prior.input.sessionContext?.answeringInputSeq ?? Infinity) >=
+          (current.answeringInputSeq ?? 0)
+      )
+        return [];
+      run = prior;
+    }
+    return [];
+  }
+  async importedDocument(grant: OfficeTaskGrant, run: RunRecord, attachmentId: unknown) {
+    const scope = grant.scope.officeTask;
+    if (
+      typeof attachmentId !== 'string' ||
+      scope?.version !== 2 ||
+      scope.entry !== 'open' ||
+      scope.attachment?.id !== attachmentId ||
+      (await this.attachment(run, attachmentId))?.digest !== scope.attachment.digest
+    )
+      return null;
+    const rows = (
+      await this.query(
+        `SELECT intent,receipt FROM agent_call_correlations
+      WHERE run_id=$1 AND call_id IN ($2,$3) AND kind='tool' AND dispatch_state='completed'`,
+        [grant.runId, grant.callId, `tool:${grant.callId}`]
+      )
+    ).rows;
+    if (rows.length !== 1) return null;
+    const intent = object(rows[0]!.intent),
+      pin = object(intent.executionPin),
+      receipt = object(rows[0]!.receipt);
+    const arguments_ = {
+      ...object(intent.arguments),
+      ...(typeof pin.operation === 'string' ? { operation: pin.operation } : {})
+    };
+    const wrapped = object(receipt.result),
+      result = object(wrapped.value ?? wrapped);
+    return officeTaskOperation(String(pin.capability ?? ''), arguments_) === 'open' &&
+      officeArguments(arguments_).attachmentId === attachmentId &&
+      receipt.outcome === 'succeeded' &&
+      result.format === scope.format &&
+      typeof result.documentId === 'string'
+      ? result.documentId
+      : null;
+  }
+
+  async documentCovered(
+    grant: Pick<OfficeTaskGrant, 'runId' | 'scope' | 'callId'>,
+    lineage: RunRecord[],
+    documentId: string,
+    completion?: OfficeTaskCompletion
+  ): Promise<boolean> {
+    const origin = lineage.find((run) => run.id === grant.runId);
+    if (!origin) return false;
+    const draft = grant.scope.officeTask?.existingDraft;
+    if (draft && draft.documentId !== documentId) return false;
+    const format = grant.scope.officeTask?.format ?? 'pptx';
+    const operations: readonly string[] = officeTaskOperations(
+      format,
+      grant.scope.officeTask?.version ?? 1
+    );
+    const scope = grant.scope.officeTask;
+    const anchor = scope?.document;
+    if (anchor && anchor.documentId !== documentId) return false;
+    const versions = new Map<number, string>();
+    if (anchor) versions.set(anchor.version, anchor.digest.replace(/^sha256:/, ''));
+    let startVersion = anchor?.version ?? 1;
+    let created = !!anchor;
+    for (const run of lineage) {
+      const rows = (
+        await this.query(
+          `SELECT call_id,intent,receipt FROM agent_call_correlations
+        WHERE run_id=$1 AND kind='tool' AND dispatch_state='completed'`,
+          [run.id]
+        )
+      ).rows;
+      for (const row of rows) {
+        const intent = object(row.intent),
+          pin = object(intent.executionPin),
+          receipt = object(row.receipt);
+        const operation = officeTaskOperation(String(pin.capability ?? ''), {
+          ...object(intent.arguments),
+          ...(typeof pin.operation === 'string' ? { operation: pin.operation } : {})
+        });
+        if (!operation || !operations.includes(operation) || receipt.outcome !== 'succeeded')
+          continue;
+        const wrapped = object(receipt.result),
+          result = object(wrapped.value ?? wrapped);
+        if (result.documentId !== documentId || result.format !== format) continue;
+        if (operation === (scope?.entry ?? 'create')) {
+          if (anchor) continue;
+          if (
+            run.id !== grant.runId ||
+            (row.call_id !== (draft?.creationCallId ?? grant.callId) &&
+              row.call_id !== `tool:${draft?.creationCallId ?? grant.callId}`) ||
+            (!scope?.attachment && result.version !== 1) ||
+            !Number.isSafeInteger(result.version) ||
+            Number(result.version) < 1
+          )
+            continue;
+          if (
+            scope?.attachment &&
+            officeArguments(object(intent.arguments)).attachmentId !== scope.attachment.id
+          )
+            continue;
+          startVersion = Number(result.version);
+          created = true;
+        } else if (
+          ![
+            'startgeneration',
+            'updateoutline',
+            'generatepage',
+            'transact',
+            'compose',
+            'undo'
+          ].includes(operation)
+        )
+          continue;
+        if (Number(result.version) < startVersion) continue;
+        if (Number.isSafeInteger(result.version) && typeof result.digest === 'string')
+          versions.set(Number(result.version), result.digest.replace(/^sha256:/, ''));
+      }
+    }
+    if (!created) return false;
+    if (completion) {
+      // The returned result can bridge only this in-flight mutation, never an
+      // arbitrary gap or copied tool result. The durable receipt is still written
+      // by the normal ledger after this post-execution authorization succeeds.
+      const current = lineage[0];
+      if (!current || completion.runId !== current.id) return false;
+      const pending = (
+        await this.query(
+          `SELECT intent FROM agent_call_correlations
+        WHERE run_id=$1 AND call_id IN ($2,$3) AND kind='tool' AND dispatch_state='in-flight'`,
+          [current.id, completion.callId, `tool:${completion.callId}`]
+        )
+      ).rows;
+      if (pending.length !== 1) return false;
+      const intent = object(pending[0]!.intent),
+        pin = object(intent.executionPin);
+      const operation = officeTaskOperation(completion.capability, object(intent.arguments));
+      const result = object(completion.result.value ?? completion.result);
+      if (
+        pin.capability !== completion.capability ||
+        !operation ||
+        !operations.includes(operation) ||
+        ![
+          'startgeneration',
+          'updateoutline',
+          'generatepage',
+          'transact',
+          'compose',
+          'undo'
+        ].includes(operation) ||
+        officeArguments(object(intent.arguments)).documentId !== documentId ||
+        result.documentId !== documentId ||
+        result.format !== format ||
+        !Number.isSafeInteger(result.version) ||
+        typeof result.digest !== 'string' ||
+        completion.result.isError === true
+      )
+        return false;
+      versions.set(Number(result.version), result.digest.replace(/^sha256:/, ''));
+    }
+    const principal = origin.input.principal!;
+    const head = (
+      await this.query(
+        this.sqlite
+          ? `SELECT version,content_digest FROM document_sync_heads WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3`
+          : `SELECT version,content_digest FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1`,
+        [origin.tenantId, principal.subject.id, documentId]
+      )
+    ).rows[0];
+    if (!head || !Number.isSafeInteger(Number(head.version)) || Number(head.version) < 1)
+      return false;
+    if (Number(head.version) < startVersion) return false;
+    // Any external write leaves a hole, even if a later authorized edit is the latest receipt.
+    for (let version = startVersion; version <= Number(head.version); version++)
+      if (!versions.has(version)) return false;
+    return versions.get(Number(head.version)) === head.content_digest;
+  }
+
+  async documentHead(run: RunRecord, documentId: string) {
+    if (!(await this.lineage(run)).length) return null;
+    const row = (
+      await this.query(
+        this.sqlite
+          ? 'SELECT version,content_digest,format,source_name FROM document_sync_heads WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3'
+          : 'SELECT version,content_digest,format,source_name FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
+        [run.tenantId, run.input.principal!.subject.id, documentId]
+      )
+    ).rows[0];
+    if (
+      !row ||
+      !isOfficeFormat(String(row.format)) ||
+      !Number.isSafeInteger(Number(row.version)) ||
+      Number(row.version) < 1 ||
+      typeof row.content_digest !== 'string'
+    )
+      return null;
+    return {
+      documentId,
+      format: String(row.format) as OfficeFormat,
+      version: Number(row.version),
+      digest: row.content_digest,
+      title: String(row.source_name || '文档')
+    };
+  }
+  async attachment(run: RunRecord, attachmentId: string) {
+    if (!run.input.principal) return null;
+    const row = (
+      await this.query(
+        "SELECT id,name,media_type,digest FROM artifacts WHERE tenant_id=$1 AND created_by=$2 AND id=$3 AND status='available'",
+        [run.tenantId, run.input.principal.subject.id, attachmentId]
+      )
+    ).rows[0];
+    if (!row || typeof row.digest !== 'string') return null;
+    const name = String(row.name);
+    const format =
+      formatForDocumentName(name) ??
+      Object.values(FORMATS).find((f) => f.available && f.mediaType === row.media_type)?.name;
+    if (!format) return null;
+    return { id: attachmentId, digest: row.digest, title: name, format };
+  }
+}
+
+export function officeTaskResourceKey(
+  scope: { officeTask?: OfficeTaskScope | undefined },
+  callId: string
+) {
+  const task = scope.officeTask;
+  return task?.version === 2
+    ? task.document
+      ? 'document:' + task.document.documentId
+      : 'call:' + callId
+    : '';
+}

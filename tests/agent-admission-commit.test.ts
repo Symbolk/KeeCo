@@ -1,4 +1,5 @@
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
+import { historicalAgentStore } from './helpers/historical-agent-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -329,7 +330,7 @@ describePg('admission commit (PostgreSQL)', () => {
         await cp(join('migrations', name), join(oldMigrations, name));
     }
     await migrate(db.pool, oldMigrations, db.schema);
-    const h = await seed(new PgAgentPlatformStore(db.pool));
+    const h = await seed(historicalAgentStore(db.pool));
     // Low-level inserts represent an existing pre-upgrade database.
     const decision = buildAdmissionDecision({
       ...proof,

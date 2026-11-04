@@ -108,6 +108,7 @@ export function useOfficeSession(source: OfficeSource) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [layoutNotice, setLayoutNotice] = useState('');
   const [refreshError, setRefreshError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const refreshOwner = useRef<object | undefined>(undefined);
@@ -676,6 +677,7 @@ export function useOfficeSession(source: OfficeSource) {
     persistDraft();
     setBusy(request.operation);
     setError('');
+    setLayoutNotice('');
     try {
       let result: OfficeDocument;
       try {
@@ -722,6 +724,11 @@ export function useOfficeSession(source: OfficeSource) {
         if (mounted.current) accept(view, resumed);
       }
       if (mounted.current) {
+        const stayed = result.result?.allocatedIds?.unmatched
+          ?.split('\n')
+          .map((name) => name.trim())
+          .filter((name) => name !== '');
+        setLayoutNotice(stayed && stayed.length > 0 ? `留在页上：${stayed.join('、')}` : '');
         setUncertain(false);
         void listOfficeProposals(result.documentId)
           .then((queue) => {
@@ -945,6 +952,7 @@ export function useOfficeSession(source: OfficeSource) {
     loading,
     busy,
     error: recoveryError || error,
+    layoutNotice,
     refreshError,
     refreshing,
     recovered,

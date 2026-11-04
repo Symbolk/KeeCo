@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import {
   PgChannelEnterpriseTenantReader,
   PgExternalIdentityBindingRepository,
@@ -34,14 +34,7 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
   it('resolves the enabled-provider corp to the active tenant through the binding', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
+    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
     const store = new PgIdentityStore(pool);
     const reader = new PgChannelEnterpriseTenantReader(pool);
     const bindings = new PgExternalIdentityBindingRepository(pool);
@@ -167,11 +160,5 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
     await expect(resolveChannelActor(access, 'telegram', '', 'feishu-b44-open')).rejects.toBe(
       CHANNEL_IDENTITY_UNBOUND
     );
-
-    await pool.query(`DELETE FROM identity_external_identities WHERE provider = 'feishu'`);
-    await pool.query(`DELETE FROM enterprise_auth_settings WHERE tenant_id = 'b44-tenant'`);
-    await pool.query(`DELETE FROM identity_sessions WHERE user_id IN ('b44-user-1','b44-user-2')`);
-    await pool.query(`DELETE FROM identity_users WHERE id IN ('b44-user-1','b44-user-2')`);
-    await pool.query(`DELETE FROM identity_tenants WHERE id = 'b44-tenant'`);
   });
 });

@@ -1,7 +1,20 @@
-import { companionNotificationBatchSchema, companionNotificationReceiptSchema, type CompanionNotificationBatch } from '@keeco/contracts';
-import { systemCalendarRequest, systemCalendarReply, type SystemCalendarRequest, type SystemCalendarReply } from '@keeco/contracts';
+import {
+  companionNotificationBatchSchema,
+  companionNotificationReceiptSchema,
+  type CompanionNotificationBatch
+} from '@keeco/contracts';
+import {
+  systemCalendarRequest,
+  systemCalendarReply,
+  type SystemCalendarRequest,
+  type SystemCalendarReply
+} from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkRoute } from '@keeco/contracts';
-import type { AgendaReminderBatch, AgendaReminderReceipt, MeetingLaunchReceipt } from '@keeco/contracts';
+import type {
+  AgendaReminderBatch,
+  AgendaReminderReceipt,
+  MeetingLaunchReceipt
+} from '@keeco/contracts';
 /**
  * OS-keychain master-key port for the managed backend.
  *
@@ -207,12 +220,19 @@ export class SocketHostControlTransport implements HostControlTransport {
         cleanup();
         reject(error);
       };
-      const closed = () => failed(
-        new HostKeyError('host_control_closed', 'The host-control channel closed while connecting.')
-      );
+      const closed = () =>
+        failed(
+          new HostKeyError(
+            'host_control_closed',
+            'The host-control channel closed while connecting.'
+          )
+        );
       const timer = setTimeout(() => {
         failed(
-          new HostKeyError('host_control_timeout', 'Connecting to the host-control channel timed out.')
+          new HostKeyError(
+            'host_control_timeout',
+            'Connecting to the host-control channel timed out.'
+          )
         );
         socket.destroy();
       }, this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -437,44 +457,83 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     // A native dialog may remain open while the normal vault channel serves requests.
     const transport = this.options.projectTransport?.() ?? this.transport;
     let result: unknown;
-    try { result = await transport.request('project.choose', {}, 180_000); }
-    finally { if (transport !== this.transport) await transport.close(); }
-    if (!result || typeof result !== 'object' ||
-        !('path' in result) || (result.path !== null && typeof result.path !== 'string'))
+    try {
+      result = await transport.request('project.choose', {}, 180_000);
+    } finally {
+      if (transport !== this.transport) await transport.close();
+    }
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('path' in result) ||
+      (result.path !== null && typeof result.path !== 'string')
+    )
       throw new HostKeyError('host_control_protocol_error', 'Invalid project selection.');
     return result.path as string | null;
   }
 
   async userTerminalsAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    return !!info && typeof info === 'object' && 'userTerminals' in info && info.userTerminals === true;
+    return (
+      !!info && typeof info === 'object' && 'userTerminals' in info && info.userTerminals === true
+    );
   }
 
   async deferHeavyMaintenance(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    return !!info && typeof info === 'object' && 'onBatteryPower' in info && info.onBatteryPower === true;
+    return (
+      !!info && typeof info === 'object' && 'onBatteryPower' in info && info.onBatteryPower === true
+    );
   }
 
   async companionNotificationsAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    return !!info && typeof info === 'object' && 'companionNotifications' in info && info.companionNotifications === true;
+    return (
+      !!info &&
+      typeof info === 'object' &&
+      'companionNotifications' in info &&
+      info.companionNotifications === true
+    );
   }
   async syncCompanionNotifications(batch: CompanionNotificationBatch) {
-    if (!(await this.companionNotificationsAvailable())) return { supported: false, shown: [], failed: [] };
-    const result = await this.transport.request('companion.notifications', {
-      batch: companionNotificationBatchSchema.parse(batch)
-    }, this.timeoutMs);
+    if (!(await this.companionNotificationsAvailable()))
+      return { supported: false, shown: [], failed: [] };
+    const result = await this.transport.request(
+      'companion.notifications',
+      {
+        batch: companionNotificationBatchSchema.parse(batch)
+      },
+      this.timeoutMs
+    );
     return companionNotificationReceiptSchema.parse(result);
   }
 
   async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
     if (this.agendaRemindersSupported === undefined) {
       const info = await this.transport.request('host.info', {}, this.timeoutMs);
-      this.agendaRemindersSupported = !!info && typeof info === 'object' && 'agendaReminders' in info && info.agendaReminders === true;
+      this.agendaRemindersSupported =
+        !!info &&
+        typeof info === 'object' &&
+        'agendaReminders' in info &&
+        info.agendaReminders === true;
     }
     if (!this.agendaRemindersSupported) return { supported: false, shown: [], failed: [] };
     const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
-    if (!result || typeof result !== 'object' || !('supported' in result) || typeof result.supported !== 'boolean' || !('shown' in result) || !Array.isArray(result.shown) || result.shown.length > 32 || !('failed' in result) || !Array.isArray(result.failed) || result.failed.length > 32 || [...result.shown, ...result.failed].some(item => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'))
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('supported' in result) ||
+      typeof result.supported !== 'boolean' ||
+      !('shown' in result) ||
+      !Array.isArray(result.shown) ||
+      result.shown.length > 32 ||
+      !('failed' in result) ||
+      !Array.isArray(result.failed) ||
+      result.failed.length > 32 ||
+      [...result.shown, ...result.failed].some(
+        (item) => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'
+      )
+    )
       throw new HostKeyError('host_control_protocol_error', 'Invalid agenda notification receipt.');
     return result as AgendaReminderReceipt;
   }
@@ -482,22 +541,52 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   async systemCalendar(body: SystemCalendarRequest): Promise<SystemCalendarReply> {
     const request = systemCalendarRequest.parse(body);
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    if (!info || typeof info !== 'object' || !('systemCalendar' in info) || info.systemCalendar !== true)
+    if (
+      !info ||
+      typeof info !== 'object' ||
+      !('systemCalendar' in info) ||
+      info.systemCalendar !== true
+    )
       return { permission: 'unavailable' };
     const transport = this.options.projectTransport?.() ?? this.transport;
     try {
-      return systemCalendarReply.parse(await transport.request('agenda.calendar', { request }, request.action === 'authorize' ? 185_000 : 35_000));
-    } finally { if (transport !== this.transport) await transport.close(); }
+      return systemCalendarReply.parse(
+        await transport.request(
+          'agenda.calendar',
+          { request },
+          request.action === 'authorize' ? 185_000 : 35_000
+        )
+      );
+    } finally {
+      if (transport !== this.transport) await transport.close();
+    }
   }
 
   async openMeetingUrl(url: string, meetingCode?: string): Promise<MeetingLaunchReceipt> {
     try {
-      const result = await this.transport.request('meeting.open', { url, ...(meetingCode ? { meetingCode } : {}) }, this.timeoutMs);
-      if (!result || typeof result !== 'object' || !('requested' in result) || result.requested !== true)
+      const result = await this.transport.request(
+        'meeting.open',
+        { url, ...(meetingCode ? { meetingCode } : {}) },
+        this.timeoutMs
+      );
+      if (
+        !result ||
+        typeof result !== 'object' ||
+        !('requested' in result) ||
+        result.requested !== true
+      )
         throw new Error('meeting_open_unconfirmed');
-      return { requested: true, target: 'target' in result && (result.target === 'client' || result.target === 'web') ? result.target : 'external' };
+      return {
+        requested: true,
+        target:
+          'target' in result && (result.target === 'client' || result.target === 'web')
+            ? result.target
+            : 'external'
+      };
     } catch {
-      throw Object.assign(new Error('无法确认桌面宿主已打开会议，请检查客户端版本并重试。'), { statusCode: 503 });
+      throw Object.assign(new Error('无法确认桌面宿主已打开会议，请检查客户端版本并重试。'), {
+        statusCode: 503
+      });
     }
   }
 
@@ -506,9 +595,19 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     const transport = this.options.projectTransport?.() ?? this.transport;
     try {
       const info = await transport.request('host.info', {}, this.timeoutMs);
-      if (!info || typeof info !== 'object' || !('systemProxy' in info) || info.systemProxy !== true)
-        throw new HostKeyError('system_proxy_unavailable', 'The desktop host does not support system proxy resolution.');
-      return hostNetworkRoute.parse(await transport.request('network.resolveProxy', { url: target }, this.timeoutMs));
+      if (
+        !info ||
+        typeof info !== 'object' ||
+        !('systemProxy' in info) ||
+        info.systemProxy !== true
+      )
+        throw new HostKeyError(
+          'system_proxy_unavailable',
+          'The desktop host does not support system proxy resolution.'
+        );
+      return hostNetworkRoute.parse(
+        await transport.request('network.resolveProxy', { url: target }, this.timeoutMs)
+      );
     } finally {
       if (transport !== this.transport) await transport.close();
     }

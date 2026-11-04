@@ -4,6 +4,7 @@ import { PgProjectFileTree } from './project-file-tree-pg.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
 import {
   projectFilePathSchema,
   type ProjectFileEntry,
@@ -251,10 +252,10 @@ export class PgProjectFiles {
     offset = 0,
     expectedVersion?: number
   ): Promise<ProjectFileRead> {
-    await this.requireFiles(this.pool);
-    await this.requireProject(this.pool, actor, projectId);
+    await this.requireFiles(pgExecutor(this.pool));
+    await this.requireProject(pgExecutor(this.pool), actor, projectId);
     requirePath(path);
-    const result = await this.pool.query<FileRow & { content: Buffer }>(
+    const result = await pgExecutor(this.pool).query<FileRow & { content: Buffer }>(
       'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1',
       [actor.tenantId, projectId, path]
     );
@@ -301,14 +302,14 @@ export class PgProjectFiles {
     projectId: string,
     input: { query: string; prefix?: string; limit?: number }
   ): Promise<{ hits: ProjectFileSearchHit[]; scannedFiles: number; truncated: boolean }> {
-    await this.requireFiles(this.pool);
-    await this.requireProject(this.pool, actor, projectId);
+    await this.requireFiles(pgExecutor(this.pool));
+    await this.requireProject(pgExecutor(this.pool), actor, projectId);
     const prefix = normalizePrefix(input.prefix);
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
     // is_text=false rows (binary bytes stored by workspace sync-back) are
     // filtered out before convert_from, so the UTF-8 cast below only ever sees
     // rows the text sniff already accepted.
-    const result = await this.pool.query<{ path: string; text: string }>(
+    const result = await pgExecutor(this.pool).query<{ path: string; text: string }>(
       `SELECT path,convert_from(content,'UTF8') AS text FROM project_files
        WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL AND is_text AND path LIKE $3 ESCAPE '\\'
          AND size_bytes <= $4 AND strpos(lower(convert_from(content,'UTF8')),lower($5))>0
@@ -625,19 +626,8 @@ export class PgProjectFiles {
       throw new ProjectError('project_archived', '项目已归档，恢复后才能修改文件。');
   }
 
-  private async transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
-    const db = await this.pool.connect();
-    try {
-      await db.query('BEGIN');
-      const result = await work(db);
-      await db.query('COMMIT');
-      return result;
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    } finally {
-      db.release();
-    }
+  private transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
+    return pgTransaction(this.pool, work);
   }
 
   /** A coherent tree snapshot under the same project lock used by file mutations. */
@@ -671,9 +661,9 @@ export class PgProjectFiles {
 
   /** Alive row metadata without bytes (sync-back compares digests, not contents). */
   async aliveVersions(actor: ProjectActor, projectId: string): Promise<Map<string, number>> {
-    await this.requireFiles(this.pool);
-    await this.requireProject(this.pool, actor, projectId);
-    const result = await this.pool.query<{ path: string; version: number }>(
+    await this.requireFiles(pgExecutor(this.pool));
+    await this.requireProject(pgExecutor(this.pool), actor, projectId);
+    const result = await pgExecutor(this.pool).query<{ path: string; version: number }>(
       'SELECT path,version FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL',
       [actor.tenantId, projectId]
     );

@@ -59,6 +59,8 @@ function listQuery(request: FastifyRequest): TraceListQuery {
     ...(query['search'] ? { search: query['search'] } : {}),
     ...(query['status'] ? { status: query['status'] } : {}),
     ...(query['callerType'] ? { callerType: query['callerType'] } : {}),
+    ...(query['gatewayRevision'] ? { gatewayRevision: query['gatewayRevision'] } : {}),
+    ...(query['gatewayInstance'] ? { gatewayInstance: query['gatewayInstance'] } : {}),
     ...(query['agentId'] ? { agentId: query['agentId'] } : {}),
     ...(parseDate(query['from']) ? { from: parseDate(query['from']) } : {}),
     ...(parseDate(query['to']) ? { to: parseDate(query['to']) } : {}),
@@ -91,7 +93,9 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
     const to = parseDate(query['to']) ?? new Date();
     const from = parseDate(query['from']) ?? new Date(to.getTime() - 30 * 86_400_000);
     const interval = query['interval'] === 'hour' ? 'hour' : 'day';
-    return reply.send(await store.statistics(principal.user.tenantId, { from, to }, interval));
+    return reply.send(
+      await store.statistics(principal.user.tenantId, { from, to }, interval, listQuery(request))
+    );
   });
 
   const detail =

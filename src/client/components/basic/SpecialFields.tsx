@@ -8,20 +8,38 @@ import './SpecialFields.css';
 export function ChoiceInput({
   type = 'checkbox',
   presentation = 'plain',
+  marker,
   className,
+  children,
   ...props
 }: Omit<CheckboxProps & RadioProps, 'type'> & {
   type?: 'checkbox' | 'radio';
-  presentation?: 'plain' | 'card';
+  presentation?: 'plain' | 'card' | 'compact';
+  marker?: string;
 }) {
   useInterfaceLanguage();
-  const classes = [presentation === 'card' && 'keeco-choice-input-card', className]
+  const classes = [presentation !== 'plain' && `keeco-choice-input-${presentation}`, className]
     .filter(Boolean)
     .join(' ');
   return type === 'radio' ? (
-    <Radio {...props} className={classes} />
+    <Radio {...props} className={classes}>
+      {presentation === 'compact' ? (
+        <>
+          {marker ? (
+            <span className="keeco-choice-marker" aria-hidden>
+              {marker}
+            </span>
+          ) : null}
+          <span>{children}</span>
+        </>
+      ) : (
+        children
+      )}
+    </Radio>
   ) : (
-    <Checkbox {...props} className={classes} />
+    <Checkbox {...props} className={classes}>
+      {children}
+    </Checkbox>
   );
 }
 export interface ColorInputProps {

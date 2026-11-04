@@ -188,3 +188,20 @@ it('can cancel removal and blocks duplicate moves while saving', async () => {
   finish();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+it('keeps resident history pinnable and renamable without offering forbidden project moves', async () => {
+  const { container } = render(
+    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
+      <a href="/session/resident">KeeCo</a>
+    </SessionProjectMenu>
+  );
+  expect(container.querySelector('[draggable="true"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
+  await screen.findByRole('menuitem', { name: '重命名会话' });
+  expect(screen.queryByRole('menuitem', { name: '添加到项目' })).toBeNull();
+  fireEvent.click(screen.getByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'resident'
+  ]);
+  expect(api.assign).not.toHaveBeenCalled();
+});

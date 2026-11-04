@@ -1,15 +1,16 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage';
 import { createHash } from 'node:crypto';
-import { newEntityId } from '@keeco/ids';
+import { newEntityId, isEntityId } from '@keeco/ids';
 import type { BusinessWorkflowView } from '@keeco/contracts';
 import type { BusinessContract, BusinessAssertion } from '@keeco/browser-use';
 
 export interface BusinessOwner {
-  accountId: string;
+  ownerId: string;
   sessionId: string;
 }
 export interface BusinessWorkflow extends BusinessWorkflowView {
-  accountId: string;
+  ownerId: string;
   creationKey: string;
   creationDigest?: string;
   compiled: {
@@ -21,7 +22,7 @@ export interface BusinessWorkflow extends BusinessWorkflowView {
 }
 export function businessWorkflowView(value: BusinessWorkflow): BusinessWorkflowView {
   const {
-    accountId: _account,
+    ownerId: _account,
     compiled: _compiled,
     creationKey: _key,
     creationDigest: _creationDigest,
@@ -33,8 +34,37 @@ export function businessWorkflowView(value: BusinessWorkflow): BusinessWorkflowV
 
 /** Domain artifacts and progress only. Run/Call authority and browser receipts remain in their existing ledgers. */
 export class BusinessWorkflowStore {
-  constructor(private readonly db: SqliteDatabase) {}
+  constructor(
+    private readonly db: SqliteDatabase,
+    private readonly isolatedOwnerId?: string
+  ) {}
+  private assertOwner(ownerId: string) {
+    if (!isEntityId(ownerId) || (this.isolatedOwnerId && ownerId !== this.isolatedOwnerId))
+      throw new Error('business_workflow_unavailable');
+  }
   async initialize() {
+    // Authoring uses a disposable database bound to the already authenticated
+    // host owner. It creates no identity, credentials or account in that database.
+    if (this.isolatedOwnerId) {
+      this.assertOwner(this.isolatedOwnerId);
+      if (
+        (
+          await this.db.query(
+            "SELECT 1 FROM keeco_schema_versions WHERE domain='business-web-workflows'"
+          )
+        ).rows.length
+      )
+        throw new Error('business_isolation_database_not_empty');
+      await this.db.migrate('business-web-workflows-isolated', 1, [
+        {
+          sql: `CREATE TABLE business_web_workflows (
+          id TEXT PRIMARY KEY, owner_id TEXT NOT NULL CHECK(owner_id='${this.isolatedOwnerId}'), session_id TEXT NOT NULL,
+          creation_key TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL,
+          UNIQUE(owner_id,session_id,creation_key))`
+        }
+      ]);
+      return;
+    }
     await this.db.migrate('business-web-workflows', 1, [
       {
         sql: `CREATE TABLE business_web_workflows (
@@ -43,20 +73,29 @@ export class BusinessWorkflowStore {
       UNIQUE(account_id,session_id,creation_key))`
       }
     ]);
+    await migrateLocalOwnerTables(this.db, 'business_workflows', [
+      { table: 'business_web_workflows', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
+    await this.db.migrate('business-workflow-owner-body', 1, [
+      {
+        sql: `UPDATE business_web_workflows SET body=json_set(json_remove(body,'$.accountId'),'$.ownerId',owner_id)`
+      }
+    ]);
   }
   async create(
     owner: BusinessOwner,
     key: string,
     input: Pick<BusinessWorkflow, 'name' | 'goal' | 'entryUrl'>
   ) {
+    this.assertOwner(owner.ownerId);
     const creationDigest = createHash('sha256')
       .update(JSON.stringify({ name: input.name, goal: input.goal, entryUrl: input.entryUrl }))
       .digest('hex');
-    return this.db.coordinate(`business-create:${owner.accountId}:${owner.sessionId}`, async () => {
+    return this.db.coordinate(`business-create:${owner.ownerId}:${owner.sessionId}`, async () => {
       const existing = (
         await this.db.query(
-          'SELECT body FROM business_web_workflows WHERE account_id=? AND session_id=? AND creation_key=?',
-          [owner.accountId, owner.sessionId, key]
+          'SELECT body FROM business_web_workflows WHERE owner_id=? AND session_id=? AND creation_key=?',
+          [owner.ownerId, owner.sessionId, key]
         )
       ).rows[0];
       if (existing) {
@@ -86,7 +125,7 @@ export class BusinessWorkflowStore {
       };
       await this.db.query('INSERT INTO business_web_workflows VALUES(?,?,?,?,?,?)', [
         row.id,
-        owner.accountId,
+        owner.ownerId,
         owner.sessionId,
         key,
         row.version,
@@ -96,35 +135,39 @@ export class BusinessWorkflowStore {
     });
   }
   async read(owner: BusinessOwner, id: string): Promise<BusinessWorkflow> {
+    this.assertOwner(owner.ownerId);
     const row = (
       await this.db.query(
-        'SELECT body FROM business_web_workflows WHERE id=? AND account_id=? AND session_id=?',
-        [id, owner.accountId, owner.sessionId]
+        'SELECT body FROM business_web_workflows WHERE id=? AND owner_id=? AND session_id=?',
+        [id, owner.ownerId, owner.sessionId]
       )
     ).rows[0];
     if (!row) throw new Error('business_workflow_unavailable');
     return JSON.parse(String(row.body)) as BusinessWorkflow;
   }
   async list(owner: BusinessOwner) {
+    this.assertOwner(owner.ownerId);
     const rows = await this.db.query(
-      'SELECT body FROM business_web_workflows WHERE account_id=? AND session_id=? ORDER BY id DESC LIMIT 50',
-      [owner.accountId, owner.sessionId]
+      'SELECT body FROM business_web_workflows WHERE owner_id=? AND session_id=? ORDER BY id DESC LIMIT 50',
+      [owner.ownerId, owner.sessionId]
     );
     return rows.rows.map((row) =>
       businessWorkflowView(JSON.parse(String(row.body)) as BusinessWorkflow)
     );
   }
-  async find(accountId: string, id: string) {
+  async find(ownerId: string, id: string) {
+    this.assertOwner(ownerId);
     const row = (
-      await this.db.query('SELECT body FROM business_web_workflows WHERE id=? AND account_id=?', [
+      await this.db.query('SELECT body FROM business_web_workflows WHERE id=? AND owner_id=?', [
         id,
-        accountId
+        ownerId
       ])
     ).rows[0];
     if (!row) throw new Error('business_workflow_unavailable');
     return JSON.parse(String(row.body)) as BusinessWorkflow;
   }
   async update(owner: BusinessOwner, id: string, change: (row: BusinessWorkflow) => void) {
+    this.assertOwner(owner.ownerId);
     return this.db.coordinate(`business-workflow:${id}`, async () => {
       const row = await this.read(owner, id);
       const version = row.version;

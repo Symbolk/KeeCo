@@ -1,7 +1,10 @@
+import type { Principal, AuthorizationRequest } from '@keeco/contracts';
 import type { SystemCalendarEvent } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { executionValueDigest } from '@keeco/agent-runtime';
 import {
   supportedAgendaProviders,
   isSupportedAgendaProvider,
@@ -26,6 +29,14 @@ import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
 import { agendaTextDraftSchema, agendaTextPrompt, parseAgendaTextOutput } from './text-parser.js';
 import { agendaSyncFailure } from './sync-failure.js';
+import type {
+  ExternalAgendaCalendars,
+  AgendaPersonalState,
+  AgendaSnapshotConsumer,
+  AgendaSnapshotReader
+} from './external-calendars.js';
+
+import { agendaEventMutationSchema, agendaWriteUnconfirmed } from './mutations.js';
 
 const instant = z.iso
   .datetime({ offset: true })
@@ -59,14 +70,41 @@ const sourceInput = z
   .strict();
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, agendaPublicMessage: message });
+const commandConflict = () =>
+  Object.assign(fail(409, '原请求已创建日程，当前修改尚未保存。'), {
+    code: 'agenda_command_conflict'
+  });
+function assertOriginalCommand(event: AgendaEvent, digest: string, legacyMatches: () => boolean) {
+  if (event.commandPayloadDigest ? event.commandPayloadDigest !== digest : !legacyMatches())
+    throw commandConflict();
+}
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw fail(400, '日程参数无效，请检查标题和带时区的起止时间。');
   return parsed.data;
 }
 
+export type AgendaInvocation =
+  | { kind: 'human'; principal: Exclude<Principal, { kind: 'agent-run' }> }
+  | {
+      kind: 'agent';
+      principal: Extract<Principal, { kind: 'agent-run' }>;
+      context: NonNullable<AuthorizationRequest['context']>;
+      withCommitGuard<T>(action: () => Promise<T>): Promise<T>;
+    }
+  | { kind: 'background'; principal: Extract<Principal, { kind: 'local-owner' }> };
+
 export interface AgendaServiceOptions {
+  manualLocalOnly?: boolean;
+  admission?<T>(
+    invocation: AgendaInvocation,
+    operation: string,
+    args: readonly unknown[],
+    action: () => Promise<T>
+  ): Promise<T>;
+
   store: AgendaStore;
+  externalCalendars?: ExternalAgendaCalendars;
   /** Host revalidates the authoritative account on every read and mutation. */
   validateAccount: (accountId: string) => Promise<void>;
   now?: () => Date;
@@ -85,6 +123,19 @@ export interface AgendaServiceOptions {
 }
 
 export function createAgendaService(options: AgendaServiceOptions) {
+  // Request-local result classification only; the original admission/run ledger
+  // remains the execution authority and owns any durable effect evidence.
+  const invocations = new AsyncLocalStorage<{
+    invocation: AgendaInvocation;
+    meetingLaunchAttempted: boolean;
+    agendaWriteAttempted: boolean;
+    reminderFailureHandled: boolean;
+  }>();
+  const unconfirmedLaunch = () =>
+    Object.assign(fail(503, '会议打开结果尚未确认，请先检查会议应用。'), {
+      code: 'agenda_meeting_launch_unconfirmed'
+    });
+  const incarnation = newEntityId();
   let closed = false;
   const parsing = new Map<string, AbortController>();
   const now = () => (options.now?.() ?? new Date()).toISOString();
@@ -97,7 +148,12 @@ export function createAgendaService(options: AgendaServiceOptions) {
     return options.store.coordinate(accountId, async () => {
       active();
       await options.validateAccount(accountId);
-      return action();
+      active();
+      const result = await action();
+      active();
+      await options.validateAccount(accountId);
+      active();
+      return result;
     });
   }
   async function projectFor(accountId: string, create = false) {
@@ -122,12 +178,82 @@ export function createAgendaService(options: AgendaServiceOptions) {
   async function eventFor(accountId: string, eventId: string) {
     const event = (await options.store.events(accountId)).find((item) => item.id === eventId);
     if (!event) throw fail(404, '日程不存在。');
+    const source = await sourceFor(accountId, event.sourceId);
+    if (source.providerCalendar) await assertProvider(accountId, source);
     return event;
+  }
+  function personalStateOf(event: AgendaEvent): AgendaPersonalState {
+    return {
+      dismissedUntil: event.dismissedUntil,
+      ...(event.meetingBinding ? { meetingBinding: event.meetingBinding } : {}),
+      ...(event.launchRequestedAt ? { launchRequestedAt: event.launchRequestedAt } : {}),
+      ...(event.nativeReminderKey ? { nativeReminderKey: event.nativeReminderKey } : {})
+    };
+  }
+  async function saveObservedEvent(
+    accountId: string,
+    event: AgendaEvent,
+    source: AgendaSource,
+    previous: AgendaEvent | null,
+    revalidateConsumer?: () => Promise<void>
+  ) {
+    active();
+    await options.validateAccount(accountId);
+    if (source.providerCalendar) await assertProvider(accountId, source);
+    active();
+    await revalidateConsumer?.();
+    active();
+    await options.store.saveEvent(accountId, event, { source, event: previous });
+  }
+  async function savePersonalState(
+    accountId: string,
+    event: AgendaEvent,
+    changes: Partial<AgendaPersonalState>,
+    revalidateConsumer?: () => Promise<void>
+  ) {
+    const expected = personalStateOf(event);
+    const local = (await options.store.sources(accountId)).some(
+      (source) => source.id === event.sourceId
+    );
+    if (local) {
+      const current = await eventFor(accountId, event.id);
+      if (JSON.stringify(personalStateOf(current)) !== JSON.stringify(expected))
+        throw fail(409, '日程个人状态已变化，请刷新后重试。');
+      const source = await sourceFor(accountId, current.sourceId);
+      await saveObservedEvent(
+        accountId,
+        { ...current, ...changes },
+        source,
+        current,
+        revalidateConsumer
+      );
+      return;
+    }
+    const invocation = invocations.getStore()?.invocation;
+    if (!options.externalCalendars || !invocation) throw fail(403, '日程调用缺少受信主体。');
+    await options.externalCalendars.updateState(
+      invocation,
+      accountId,
+      event.sourceId,
+      event.id,
+      expected,
+      changes,
+      async () => {
+        active();
+        await options.validateAccount(accountId);
+        active();
+        await revalidateConsumer?.();
+        active();
+      }
+    );
   }
   async function joinable(accountId: string, eventId: string, requireLink = true) {
     const event = await eventFor(accountId, eventId);
     const source = await sourceFor(accountId, event.sourceId);
     if (source.providerCalendar) await assertProvider(accountId, source);
+    return assertJoinable(event, source, requireLink);
+  }
+  function assertJoinable(event: AgendaEvent, source: AgendaSource, requireLink = true) {
     if (!source.enabled || !['manual', 'connected'].includes(source.connection))
       throw fail(409, '日程来源已停用或失去授权。');
     if (event.calendarMissing) throw fail(409, '日程已移出同步范围或被删除，请同步后重试。');
@@ -161,7 +287,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
     input: z.infer<typeof observation>,
     evidence: AgendaEvidenceKind,
     joinUrl: string | null,
-    calendar?: SystemCalendarEvent
+    calendar?: SystemCalendarEvent,
+    commandPayloadDigest?: string
   ) {
     const source = await sourceFor(accountId, sourceId);
     if (!source.enabled || (evidence !== 'manual' && source.connection !== 'connected'))
@@ -175,6 +302,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
     if (!calendar && previous && input.revisionAt <= previous.revisionAt) return previous;
     if (options.meeting) await projectFor(accountId, true);
     const event: AgendaEvent = {
+      ...((commandPayloadDigest ?? previous?.commandPayloadDigest)
+        ? { commandPayloadDigest: commandPayloadDigest ?? previous!.commandPayloadDigest! }
+        : {}),
       ...(previous?.nativeReminderKey && previous.status === input.status
         ? { nativeReminderKey: previous.nativeReminderKey }
         : {}),
@@ -206,7 +336,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
       dismissedUntil:
         previous && previous.startsAt === input.startsAt ? previous.dismissedUntil : null
     };
-    await options.store.saveEvent(accountId, event);
+    await saveObservedEvent(accountId, event, source, previous ?? null);
     return event;
   }
   const syncFlights = new Map<string, Promise<void>>();
@@ -229,6 +359,32 @@ export function createAgendaService(options: AgendaServiceOptions) {
     );
   }
   async function syncCalendar(accountId: string, sourceId: string): Promise<void> {
+    if (
+      options.externalCalendars &&
+      !(await authorized(accountId, async () =>
+        (await options.store.sources(accountId)).some((source) => source.id === sourceId)
+      ))
+    ) {
+      const invocation = invocations.getStore()?.invocation;
+      if (!invocation) throw fail(403, '日程调用缺少受信主体。');
+      const from = new Date(Date.parse(now()) - 86400000).toISOString();
+      const to = new Date(Date.parse(from) + 31 * 86400000).toISOString();
+      // Installed source synchronization never shares another invocation's flight.
+      await options.externalCalendars.sync(
+        invocation,
+        accountId,
+        sourceId,
+        { from, to },
+        async () => {
+          active();
+          await options.validateAccount(accountId);
+          active();
+        }
+      );
+      await authorized(accountId, async () => {});
+      return;
+    }
+    if (restrictedLocalSources()) throw fail(503, '此日历尚未接入已安装应用来源。');
     const key = `${accountId}:${sourceId}`;
     const existing = syncFlights.get(key);
     if (existing) return existing;
@@ -294,13 +450,18 @@ export function createAgendaService(options: AgendaServiceOptions) {
           // Absence does not prove cancellation: an event may have moved outside this window.
           for (const event of await options.store.events(accountId)) {
             if (event.sourceId === sourceId && cancelledIds.has(event.externalId)) {
-              await options.store.saveEvent(accountId, {
-                ...event,
-                status: 'cancelled',
-                calendarMissing: false,
-                revisionAt: now(),
-                observedAt: now()
-              });
+              await saveObservedEvent(
+                accountId,
+                {
+                  ...event,
+                  status: 'cancelled',
+                  calendarMissing: false,
+                  revisionAt: now(),
+                  observedAt: now()
+                },
+                current,
+                event
+              );
               continue;
             }
             if (
@@ -310,7 +471,12 @@ export function createAgendaService(options: AgendaServiceOptions) {
               event.startsAt < to &&
               !seen.has(event.externalId)
             )
-              await options.store.saveEvent(accountId, { ...event, calendarMissing: true });
+              await saveObservedEvent(
+                accountId,
+                { ...event, calendarMissing: true },
+                current,
+                event
+              );
           }
           current.lastSyncedAt = now();
           delete current.syncError;
@@ -367,31 +533,168 @@ export function createAgendaService(options: AgendaServiceOptions) {
     });
   }
   let reminderStatus: 'unavailable' | 'ready' | 'failed' = 'unavailable';
+  // Explicit installed sources have their own original invocation and resource
+  // guards. Enabling that port must not admit the legacy local provider cache.
+  const restrictedLocalSources = () =>
+    options.manualLocalOnly &&
+    (!!options.externalCalendars || invocations.getStore()?.invocation.kind === 'agent');
   async function snapshotSources(accountId: string) {
     const sources = (await options.store.sources(accountId))
       .filter((source) => source.provider === 'keeco' || isSupportedAgendaProvider(source.provider))
+      .filter((source) => !restrictedLocalSources() || source.provider === 'keeco')
       .map((source) => ({ ...source }));
     for (const source of sources)
-      if (source.enabled && source.providerCalendar) {
+      if (source.providerCalendar) {
         try {
           await assertProvider(accountId, source);
+          if (source.syncErrorKind === 'authorization') {
+            delete source.syncError;
+            delete source.syncErrorKind;
+          }
         } catch {
           source.connection = 'disconnected';
+          source.label = agendaProviderLabels[source.provider];
           source.syncError = '日历授权已失效，请重新连接';
           source.syncErrorKind = 'authorization';
         }
       }
     return sources;
   }
-  async function dueOccurrences(accountId: string) {
+  async function localSnapshot(accountId: string): Promise<AgendaSnapshot> {
+    const events = await options.store.events(accountId);
+    // Provider authority is checked after the awaited cache read, including
+    // disabled sources. Retain the stored cache for an authorized reconnection.
     const sources = await snapshotSources(accountId);
+    const readable = new Set(
+      sources
+        .filter((source) => !source.providerCalendar || source.syncErrorKind !== 'authorization')
+        .map((source) => source.id)
+    );
+    return {
+      sources,
+      events: events
+        .filter((event) => readable.has(event.sourceId))
+        .sort((a, b) => (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt))
+    };
+  }
+  async function withSnapshot<T>(
+    accountId: string,
+    consume: AgendaSnapshotConsumer<T>
+  ): Promise<T> {
+    // Refresh inside the existing account coordinate: reacquiring it would
+    // deadlock, while selecting sources again could switch installation pins.
+    async function readLocal<R>(
+      next: AgendaSnapshotConsumer<R>,
+      external?: AgendaSnapshot,
+      revalidateExternal?: () => Promise<void>,
+      readExternal?: AgendaSnapshotReader
+    ): Promise<R> {
+      active();
+      await options.validateAccount(accountId);
+      const own = await localSnapshot(accountId);
+      const observed = JSON.stringify(own);
+      let consuming = true;
+      const checkActive = () => {
+        active();
+        if (!consuming) throw fail(409, '日程读取已结束。');
+      };
+      const revalidate = async () => {
+        checkActive();
+        await options.validateAccount(accountId);
+        if (JSON.stringify(await localSnapshot(accountId)) !== observed)
+          throw fail(409, '日程已变化，请刷新后重试。');
+        await revalidateExternal?.();
+        checkActive();
+      };
+      const readCurrent: AgendaSnapshotReader = async (consumer) => {
+        checkActive();
+        const result = readExternal
+          ? await readExternal((snapshot, validate, reader) =>
+              readLocal(consumer, snapshot, validate, reader)
+            )
+          : await readLocal(consumer);
+        checkActive();
+        return result;
+      };
+      try {
+        const sources = [...own.sources, ...(external?.sources ?? [])];
+        const events = [...own.events, ...(external?.events ?? [])];
+        if (
+          new Set(sources.map((source) => source.id)).size !== sources.length ||
+          new Set(events.map((event) => event.id)).size !== events.length
+        )
+          throw fail(409, '日历来源标识冲突，请检查来源配置。');
+        const result = await next(
+          {
+            sources,
+            events: events.sort((a, b) =>
+              (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt)
+            )
+          },
+          revalidate,
+          readCurrent
+        );
+        checkActive();
+        await options.validateAccount(accountId);
+        checkActive();
+        return result;
+      } finally {
+        consuming = false;
+      }
+    }
+    const local = (
+      external?: AgendaSnapshot,
+      validate?: () => Promise<void>,
+      reader?: AgendaSnapshotReader
+    ) => authorized(accountId, () => readLocal(consume, external, validate, reader));
+    const invocation = invocations.getStore()?.invocation;
+    if (!options.externalCalendars) return local();
+    if (!invocation) throw fail(403, '日程调用缺少受信主体。');
+    await authorized(accountId, async () => {});
+    const result = await options.externalCalendars.withSnapshot(invocation, accountId, local);
+    active();
+    return result;
+  }
+  function selectedEvent(snapshot: AgendaSnapshot, eventId: string, requireLink = false) {
+    const event = snapshot.events.find((item) => item.id === eventId);
+    if (!event) throw fail(404, '日程不存在。');
+    const source = snapshot.sources.find((item) => item.id === event.sourceId);
+    if (!source) throw fail(409, '日程来源不存在。');
+    return assertJoinable(event, source, requireLink);
+  }
+  function boundEvent(snapshot: AgendaSnapshot, eventId: string, sessionId: string, ready = false) {
+    const event = selectedEvent(snapshot, eventId);
+    if (
+      event.meetingBinding?.sessionId !== sessionId ||
+      (ready && event.meetingBinding.state !== 'ready')
+    )
+      throw fail(409, '会议会话关联已变化，请重新打开日程。');
+    return event;
+  }
+  async function withJoinableEvent<T>(
+    accountId: string,
+    eventId: string,
+    consume: (event: AgendaEvent) => Promise<T>
+  ): Promise<T> {
+    if (!options.externalCalendars)
+      return authorized(accountId, async () => consume(await joinable(accountId, eventId)));
+    return withSnapshot(accountId, async (snapshot, revalidate) => {
+      const event = snapshot.events.find((item) => item.id === eventId);
+      if (!event) throw fail(404, '日程不存在。');
+      const source = snapshot.sources.find((item) => item.id === event.sourceId);
+      if (!source) throw fail(409, '日程来源不存在。');
+      await revalidate();
+      return consume(assertJoinable(event, source));
+    });
+  }
+  function dueFromSnapshot({ sources, events }: AgendaSnapshot) {
     const enabled = new Set(
       sources
         .filter((item) => item.enabled && ['manual', 'connected'].includes(item.connection))
         .map((item) => item.id)
     );
     const time = Date.parse(now());
-    return groupAgendaOccurrences(await options.store.events(accountId), sources)
+    return groupAgendaOccurrences(events, sources)
       .map((group) => {
         const dismissedUntil =
           group.members
@@ -421,13 +724,22 @@ export function createAgendaService(options: AgendaServiceOptions) {
         return start <= time + 5 * 60_000 && start >= time - 15 * 60_000;
       });
   }
-  return {
+  const implementation = {
+    async probe() {
+      active();
+      if (!options.store.health || !options.meeting) throw fail(503, '日程宿主尚未就绪。');
+      await options.store.health();
+      active();
+      return { version: '0.1.0', abi: 'keeco-agenda-local-v1', incarnation };
+    },
     feishu: options.feishu,
     'tencent-meeting': options.tencentMeeting,
     tencentCli: options.tencentCli,
     capabilities: () => ({
-      meetingSession: !!options.meeting,
-      nativeLaunch: !!options.meeting?.openExternal,
+      manualCreate: true,
+      externalSourcesAvailable: !options.manualLocalOnly,
+      meetingSession: !options.manualLocalOnly && !!options.meeting,
+      nativeLaunch: !options.manualLocalOnly && !!options.meeting?.openExternal,
       feishuCalendar: !!options.feishu,
       tencentMeetingCalendar: !!options.tencentMeeting,
       tencentMeetingCli: !!options.tencentCli,
@@ -502,9 +814,34 @@ export function createAgendaService(options: AgendaServiceOptions) {
       connectProviderCalendar(accountId, 'feishu', connectionId, calendarId),
     async syncCalendars(accountId: string) {
       const sources = await authorized(accountId, () => options.store.sources(accountId));
-      for (const source of sources) {
-        if (isSupportedAgendaProvider(source.provider) && source.enabled && source.providerCalendar)
-          await syncCalendar(accountId, source.id).catch(() => {});
+      const invocation = invocations.getStore()?.invocation;
+      const syncOne = (id: string) =>
+        invocation ? facade(invocation).syncCalendar(accountId, id) : syncCalendar(accountId, id);
+      if (!restrictedLocalSources()) {
+        for (const source of sources) {
+          if (
+            isSupportedAgendaProvider(source.provider) &&
+            source.enabled &&
+            source.providerCalendar
+          )
+            await syncOne(source.id).catch(() => {});
+        }
+      }
+      if (options.externalCalendars) {
+        if (!invocation) throw fail(403, '日程调用缺少受信主体。');
+        const installed = await options.externalCalendars.withSnapshot(
+          invocation,
+          accountId,
+          async (snapshot) =>
+            snapshot.sources.filter((source) => source.enabled).map((source) => source.id)
+        );
+        // Close the observed cache read before a sync writes its next version.
+        // Each sync re-enters the original invocation's installed source guard.
+        for (const id of installed) {
+          if (sources.some((source) => source.id === id))
+            throw fail(409, '日历来源标识冲突，请检查来源配置。');
+          await syncOne(id);
+        }
       }
     },
     async project(accountId: string, create = false) {
@@ -515,16 +852,49 @@ export function createAgendaService(options: AgendaServiceOptions) {
     async available(accountId: string) {
       return authorized(accountId, async () => true);
     },
-    async snapshot(accountId: string): Promise<AgendaSnapshot> {
-      return authorized(accountId, async () => {
-        const sources = await snapshotSources(accountId);
-        return {
-          sources,
-          events: (await options.store.events(accountId))
-            .filter((event) => sources.some((source) => source.id === event.sourceId))
-            .sort((a, b) => (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt))
-        };
-      });
+    async snapshot(
+      accountId: string,
+      range?: { from: string; until: string }
+    ): Promise<AgendaSnapshot> {
+      if (range && options.externalCalendars) {
+        const invocation = invocations.getStore()?.invocation;
+        const from = Date.parse(range.from),
+          until = Date.parse(range.until);
+        if (
+          !invocation ||
+          invocation.kind !== 'agent' ||
+          invocation.context.capabilityId !== 'agenda.events.read' ||
+          invocation.context.argumentsDigest !== executionValueDigest(range) ||
+          !Number.isFinite(from) ||
+          !Number.isFinite(until) ||
+          until <= from ||
+          until - from > 366 * 86400000
+        )
+          throw fail(403, '日程查询缺少有效的原始调用或时间范围。');
+        const selected = await options.externalCalendars.withSnapshot(
+          invocation,
+          accountId,
+          async (snapshot) =>
+            snapshot.sources.filter((source) => source.enabled).map((source) => source.id)
+        );
+        // The original Run pin selects sources. Query the requested range in
+        // provider-sized pages; never borrow the background actor or its flight.
+        for (const sourceId of selected) {
+          for (let start = from; start < until; start += 31 * 86400000) {
+            await options.externalCalendars.sync(
+              invocation,
+              accountId,
+              sourceId,
+              {
+                from: new Date(start).toISOString(),
+                to: new Date(Math.min(until, start + 31 * 86400000)).toISOString()
+              },
+              () => authorized(accountId, async () => {})
+            );
+          }
+        }
+      }
+      return withSnapshot(accountId, async (snapshot) => snapshot);
     },
     async createSource(
       accountId: string,
@@ -609,11 +979,33 @@ export function createAgendaService(options: AgendaServiceOptions) {
         (new URL(joinUrl).hostname === 'meeting.tencent.com') !== (provider === 'tencent-meeting')
       )
         throw fail(400, '会议平台与入会链接不一致。');
+      const digest = createHash('sha256')
+        .update(JSON.stringify({ kind: 'save-invitation', draft: { ...draft, joinUrl } }))
+        .digest('hex');
       return authorized(accountId, async () => {
-        const previous = (await options.store.events(accountId)).find(
+        const matches = (await options.store.events(accountId)).filter(
           (event) => event.externalId === `invitation:${key}`
         );
-        if (previous) return { event: previous };
+        // This command has no selected source. Ambiguous historical keys cannot
+        // choose one source's event or silently replace either original intent.
+        if (matches.length > 1) throw commandConflict();
+        const previous = matches[0];
+        if (previous) {
+          const source = await sourceFor(accountId, previous.sourceId);
+          if (source.provider !== provider) throw commandConflict();
+          if (!source.enabled || source.connection !== 'manual')
+            throw fail(409, '日程来源已停用或尚未连接。');
+          assertOriginalCommand(
+            previous,
+            digest,
+            () =>
+              previous.title === draft.title &&
+              previous.startsAt === draft.startsAt &&
+              previous.endsAt === draft.endsAt &&
+              previous.joinUrl === joinUrl
+          );
+          return { event: previous };
+        }
         let source = (await options.store.sources(accountId)).find(
           (item) => item.provider === provider && item.enabled && item.connection === 'manual'
         );
@@ -642,7 +1034,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
             revisionAt: now()
           },
           'manual',
-          joinUrl
+          joinUrl,
+          undefined,
+          digest
         );
         return { event };
       });
@@ -677,89 +1071,211 @@ export function createAgendaService(options: AgendaServiceOptions) {
         const previous = (await options.store.events(accountId)).find(
           (item) => item.sourceId === sourceId && item.externalId === externalId
         );
-        if (previous) return previous;
-        return writeObservation(accountId, source.id, observationInput, 'manual', null);
+        const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+        if (previous) {
+          assertOriginalCommand(
+            previous,
+            digest,
+            () =>
+              previous.title === input.title &&
+              previous.startsAt === input.startsAt &&
+              previous.endsAt === input.endsAt &&
+              input.text === ''
+          );
+          return previous;
+        }
+        return writeObservation(
+          accountId,
+          source.id,
+          observationInput,
+          'manual',
+          null,
+          undefined,
+          digest
+        );
       });
     },
     async createEvent(accountId: string, sourceId: string, commandKey: string, body: unknown) {
       const input = parse(newEventInput, body);
       const key = parse(z.string().trim().min(1).max(200), commandKey);
       // This is an idempotency reference, not a client-assigned entity identity.
-      return ingest(
+      const value = parse(observation, {
+        ...input,
+        externalId: `invitation:${key}`,
+        revisionAt: now()
+      });
+      const links = extractMeetingLinks(input.text);
+      const joinUrl = links.length === 1 ? links[0]! : null;
+      const digest = createHash('sha256')
+        .update(JSON.stringify({ kind: 'create-event', sourceId, input }))
+        .digest('hex');
+      return authorized(accountId, async () => {
+        const source = await sourceFor(accountId, sourceId);
+        if (!source.enabled || source.connection !== 'manual')
+          throw fail(409, '日程来源已停用或尚未连接。');
+        const previous = (await options.store.events(accountId)).find(
+          (event) => event.sourceId === sourceId && event.externalId === value.externalId
+        );
+        if (previous) {
+          assertOriginalCommand(
+            previous,
+            digest,
+            () =>
+              previous.title === input.title &&
+              previous.startsAt === input.startsAt &&
+              previous.endsAt === input.endsAt &&
+              previous.joinUrl === joinUrl &&
+              input.text === ''
+          );
+          return previous;
+        }
+        return writeObservation(accountId, sourceId, value, 'manual', joinUrl, undefined, digest);
+      });
+    },
+    async mutateEvent(accountId: string, sourceId: string, eventId: string, body: unknown) {
+      const parsed = agendaEventMutationSchema.safeParse(body);
+      if (!parsed.success) throw fail(400, '日程修改参数无效。');
+      const request = invocations.getStore();
+      if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');
+      if (request.invocation.kind === 'agent') {
+        const invocation = request.invocation;
+        const capability = `agenda.events.${parsed.data.kind}`;
+        const original = {
+          sourceId,
+          eventId,
+          expectedRevisionAt: parsed.data.expectedRevisionAt,
+          ...(parsed.data.kind === 'update' ? { changes: parsed.data.changes } : {})
+        };
+        if (
+          invocation.context.capabilityId !== capability ||
+          invocation.context.argumentsDigest !== executionValueDigest(original) ||
+          !invocation.context.callId?.startsWith('tool:') ||
+          parsed.data.commandKey !==
+            `${invocation.principal.runId}:${invocation.context.callId.slice(5)}`
+        )
+          throw fail(403, '日程修改缺少有效的原始调用。');
+      }
+      // The external lane owns its source fences. Do not hold the account's
+      // local storage coordinate during an external network operation.
+      await authorized(accountId, async () => {
+        if ((await options.store.sources(accountId)).some((source) => source.id === sourceId))
+          throw fail(503, '当前来源暂不支持修改日程。');
+      });
+      const receipt = await options.externalCalendars.writeEvent(
+        request.invocation,
         accountId,
         sourceId,
-        { ...input, externalId: `invitation:${key}`, revisionAt: now() },
-        'manual'
+        eventId,
+        parsed.data,
+        async () => {
+          active();
+          await options.validateAccount(accountId);
+          active();
+        },
+        () => {
+          request.agendaWriteAttempted = true;
+        }
       );
+      active();
+      return { sourceId, eventId, receipt, synchronization: 'required' as const };
     },
     async dismiss(accountId: string, eventId: string, until: unknown) {
       const dismissedUntil = parse(instant, until);
-      return authorized(accountId, async () => {
+      return withSnapshot(accountId, async ({ sources, events }, revalidate) => {
         if (dismissedUntil <= now()) throw fail(400, '提醒时间必须晚于当前时间。');
-        const event = await eventFor(accountId, eventId);
-        const group = groupAgendaOccurrences(
-          await options.store.events(accountId),
-          await snapshotSources(accountId)
-        ).find((item) => item.members.some((member) => member.id === event.id))!;
+        const event = events.find((item) => item.id === eventId);
+        if (!event) throw fail(404, '日程不存在。');
+        const group = groupAgendaOccurrences(events, sources).find((item) =>
+          item.members.some((member) => member.id === event.id)
+        );
+        if (!group) throw fail(409, '日程来源已失去授权。');
+        await revalidate();
         for (const member of group.members) {
-          member.dismissedUntil = dismissedUntil;
-          await options.store.saveEvent(accountId, member);
+          await savePersonalState(accountId, member, { dismissedUntil });
         }
         return { ...event, dismissedUntil };
       });
     },
     async join(accountId: string, eventId: string) {
-      return authorized(accountId, async () => {
-        const event = await joinable(accountId, eventId);
+      return withJoinableEvent(accountId, eventId, async (event) => {
         // This is a validated handoff, not evidence that the external application joined or recorded.
         return { event };
       });
     },
     async openMeeting(accountId: string, eventId: string) {
-      return authorized(accountId, async () => {
-        const event = await joinable(accountId, eventId);
-        active();
-        const launch = options.meeting?.openExternal
-          ? ((await options.meeting.openExternal(event.joinUrl!, event.meetingCode)) ?? {
-              requested: true as const,
-              target: 'external' as const
-            })
-          : null;
-        return { event, launch };
-      });
+      let attempted = false;
+      try {
+        return await withJoinableEvent(accountId, eventId, async (event) => {
+          active();
+          if (!options.meeting?.openExternal) return { event, launch: null };
+          attempted = true;
+          const request = invocations.getStore();
+          if (request) request.meetingLaunchAttempted = true;
+          const launch = (await options.meeting.openExternal(
+            event.joinUrl!,
+            event.meetingCode
+          )) ?? {
+            requested: true as const,
+            target: 'external' as const
+          };
+          return { event, launch };
+        });
+      } catch (error) {
+        if (!attempted) throw error;
+        // A host handoff cannot be rolled back by a later source/account failure.
+        // Do not disclose the event or imply that an unconfirmed request is safe to replay.
+        throw unconfirmedLaunch();
+      }
     },
     async prepareMeeting(accountId: string, eventId: string) {
-      return authorized(accountId, async () => {
+      return withSnapshot(accountId, async (snapshot, revalidate, readCurrent) => {
         const meeting = options.meeting;
         if (!meeting) throw fail(503, '会议会话服务暂不可用。');
-        const requested = await joinable(accountId, eventId, false);
-        const group = groupAgendaOccurrences(
-          await options.store.events(accountId),
-          await snapshotSources(accountId)
-        ).find((item) => item.members.some((member) => member.id === requested.id))!;
-        const event = await joinable(accountId, group.event.id, false);
-        if (!event.meetingBinding) {
-          event.meetingBinding = { sessionId: newEntityId(), state: 'reserved' };
-          await options.store.saveEvent(accountId, event);
-        }
-        const projectId = (await projectFor(accountId, true))!;
-        const binding = event.meetingBinding;
-        if (binding.state === 'reserved') {
-          await meeting.ensureSession(accountId, {
-            id: binding.sessionId,
-            title: event.title,
-            projectId
+        const requested = selectedEvent(snapshot, eventId);
+        const group = groupAgendaOccurrences(snapshot.events, snapshot.sources).find((item) =>
+          item.members.some((member) => member.id === requested.id)
+        );
+        if (!group) throw fail(409, '日程来源已失去授权。');
+        const event = selectedEvent(snapshot, group.event.id);
+        const binding = event.meetingBinding ?? {
+          sessionId: newEntityId(),
+          state: 'reserved' as const
+        };
+        await revalidate();
+        if (!event.meetingBinding)
+          await savePersonalState(accountId, event, { meetingBinding: binding });
+        return readCurrent(async (current, validate, refresh) => {
+          const selected = boundEvent(current, event.id, binding.sessionId);
+          const projectId = (await projectFor(accountId, true))!;
+          await validate();
+          if (selected.meetingBinding!.state === 'reserved') {
+            await meeting.ensureSession(accountId, {
+              id: binding.sessionId,
+              title: selected.title,
+              projectId
+            });
+            await validate();
+            await savePersonalState(accountId, selected, {
+              meetingBinding: { sessionId: binding.sessionId, state: 'ready' }
+            });
+          } else {
+            await meeting.assertSession(accountId, binding.sessionId, projectId);
+            await validate();
+          }
+          return refresh(async (latest, check) => {
+            const ready = boundEvent(latest, event.id, binding.sessionId, true);
+            if ((await projectFor(accountId)) !== projectId)
+              throw fail(409, '日程项目关联已变化，请重新打开日程。');
+            await meeting.assertSession(accountId, binding.sessionId, projectId);
+            await check();
+            return { event: ready, sessionId: binding.sessionId };
           });
-          active();
-          binding.state = 'ready';
-          await options.store.saveEvent(accountId, event);
-        } else await meeting.assertSession(accountId, binding.sessionId, projectId);
-        return { event, sessionId: binding.sessionId };
+        });
       });
     },
     async sessionMeeting(accountId: string, sessionId: string) {
-      return authorized(accountId, async () => {
-        const event = (await options.store.events(accountId)).find(
+      return withSnapshot(accountId, async (snapshot, revalidate) => {
+        const event = snapshot.events.find(
           (item) =>
             item.meetingBinding?.sessionId === sessionId && item.meetingBinding.state === 'ready'
         );
@@ -768,50 +1284,62 @@ export function createAgendaService(options: AgendaServiceOptions) {
         const projectId = await projectFor(accountId);
         if (!projectId) throw fail(409, '日程项目关联不存在。');
         await options.meeting.assertSession(accountId, sessionId, projectId);
+        await revalidate();
         return { event, nativeLaunch: !!options.meeting.openExternal };
       });
     },
     async launchMeeting(accountId: string, eventId: string, sessionId: string) {
-      return authorized(accountId, async () => {
-        const meeting = options.meeting;
-        if (!meeting?.openExternal) throw fail(503, '当前桌面宿主不支持打开会议，请更新客户端。');
-        const event = await joinable(accountId, eventId);
-        if (event.meetingBinding?.sessionId !== sessionId || event.meetingBinding.state !== 'ready')
-          throw fail(409, '会议会话关联已变化，请重新打开日程。');
-        const projectId = await projectFor(accountId);
-        if (!projectId) throw fail(409, '日程项目关联不存在。');
-        await meeting.assertSession(accountId, sessionId, projectId);
-        active();
-        if (
-          !event.launchRequestedAt ||
-          Date.parse(now()) - Date.parse(event.launchRequestedAt) >= 5000
-        ) {
-          await meeting.openExternal(event.joinUrl!, event.meetingCode);
-          event.launchRequestedAt = now();
-          await options.store.saveEvent(accountId, event);
-        }
-        return { event, launch: 'requested' as const };
-      });
+      let attempted = false;
+      try {
+        return await withSnapshot(accountId, async (snapshot, revalidate, readCurrent) => {
+          const meeting = options.meeting;
+          if (!meeting?.openExternal) throw fail(503, '当前桌面宿主不支持打开会议，请更新客户端。');
+          const event = boundEvent(snapshot, eventId, sessionId, true);
+          selectedEvent(snapshot, eventId, true);
+          const projectId = await projectFor(accountId);
+          if (!projectId) throw fail(409, '日程项目关联不存在。');
+          await meeting.assertSession(accountId, sessionId, projectId);
+          await revalidate();
+          if (
+            !event.launchRequestedAt ||
+            Date.parse(now()) - Date.parse(event.launchRequestedAt) >= 5000
+          ) {
+            attempted = true;
+            const request = invocations.getStore();
+            if (request) request.meetingLaunchAttempted = true;
+            await meeting.openExternal(event.joinUrl!, event.meetingCode);
+            await revalidate();
+            await savePersonalState(accountId, event, { launchRequestedAt: now() });
+            return readCurrent(async (latest, check) => {
+              const current = boundEvent(latest, eventId, sessionId, true);
+              await check();
+              return { event: current, launch: 'requested' as const };
+            });
+          }
+          return { event, launch: 'requested' as const };
+        });
+      } catch (error) {
+        if (attempted) throw unconfirmedLaunch();
+        throw error;
+      }
     },
     async due(accountId: string) {
-      return authorized(accountId, async () =>
-        (await dueOccurrences(accountId)).map((group) => group.event)
+      return withSnapshot(accountId, async (snapshot) =>
+        dueFromSnapshot(snapshot).map((group) => group.event)
       );
     },
     async syncReminders(
       accountId: string,
-      send: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>
+      send: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>,
+      /** Trusted pump lifetime; additive to original owner/source/write authority. */
+      revalidateConsumer?: () => Promise<void>
     ) {
-      return authorized(accountId, async () => {
-        try {
+      try {
+        await withSnapshot(accountId, async (snapshot, revalidate) => {
           // A restored or archived project is resolved by the native project authority.
-          const projectId = await projectFor(accountId);
-          if (!projectId) {
-            const receipt = await send({ accountId, reminders: [] });
-            reminderStatus = receipt.supported ? 'ready' : 'unavailable';
-            return;
-          }
-          const entries = (await dueOccurrences(accountId)).map(({ event, members }) => ({
+          // An installed calendar does not need to create a project to send a reminder.
+          if (await options.store.projectId(accountId)) await projectFor(accountId);
+          const entries = dueFromSnapshot(snapshot).map(({ event, members }) => ({
             event,
             members,
             revision: createHash('sha256')
@@ -832,6 +1360,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
             entry.members.some((member) => member.nativeReminderKey === entry.revision);
           entries.sort((a, b) => Number(acknowledged(a)) - Number(acknowledged(b)));
           const selected = entries.slice(0, 32);
+          await revalidate();
           const receipt = await send({
             accountId,
             reminders: selected.map((entry) => ({
@@ -842,13 +1371,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
               announce: !acknowledged(entry)
             }))
           });
-          active();
-          await options.validateAccount(accountId);
-          reminderStatus = !receipt.supported
-            ? 'unavailable'
-            : receipt.failed.length
-              ? 'failed'
-              : 'ready';
+          await revalidate();
+          await revalidateConsumer?.();
           for (const entry of selected) {
             const { event, revision, members } = entry;
             if (
@@ -863,22 +1387,93 @@ export function createAgendaService(options: AgendaServiceOptions) {
             ) {
               for (const member of members)
                 if (member.nativeReminderKey !== revision) {
-                  member.nativeReminderKey = revision;
-                  await options.store.saveEvent(accountId, member);
+                  await savePersonalState(
+                    accountId,
+                    member,
+                    { nativeReminderKey: revision },
+                    revalidateConsumer
+                  );
                 }
             }
           }
-        } catch (error) {
-          reminderStatus = 'failed';
-          await send({ accountId: null, reminders: [] }).catch(() => {});
-          throw error;
-        }
-      });
+          reminderStatus = !receipt.supported
+            ? 'unavailable'
+            : receipt.failed.length
+              ? 'failed'
+              : 'ready';
+        });
+      } catch (error) {
+        reminderStatus = 'failed';
+        const request = invocations.getStore();
+        if (request) request.reminderFailureHandled = true;
+        await send({ accountId: null, reminders: [] }).catch(() => {});
+        throw error;
+      }
     },
     dispose() {
       closed = true;
       for (const controller of parsing.values()) controller.abort();
     }
   };
+  const facade = (invocation?: AgendaInvocation): typeof implementation =>
+    new Proxy(implementation, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (
+          typeof value !== 'function' ||
+          ['probe', 'dispose', 'capabilities', 'forInvocation'].includes(String(property))
+        )
+          return value;
+        return (...args: unknown[]) => {
+          if (!options.admission && !options.externalCalendars)
+            return Reflect.apply(value, target, args);
+          if (!invocation) throw fail(403, '日程调用缺少受信主体。');
+          const request = {
+            invocation,
+            meetingLaunchAttempted: false,
+            agendaWriteAttempted: false,
+            reminderFailureHandled: false
+          };
+          const action = () =>
+            invocations.run(request, async () => {
+              const result = await Reflect.apply(value, target, args);
+              return result;
+            });
+          return (async () => {
+            try {
+              const result = options.admission
+                ? await options.admission(invocation, String(property), args, action)
+                : await action();
+              // Include awaited admission finalizers in the host lifetime boundary.
+              active();
+              return result;
+            } catch (error) {
+              if (property === 'mutateEvent' && request.agendaWriteAttempted)
+                throw agendaWriteUnconfirmed();
+              if (property === 'syncReminders' && !request.reminderFailureHandled) {
+                reminderStatus = 'failed';
+                const send = args[1];
+                if (typeof send === 'function') {
+                  try {
+                    await Reflect.apply(send, undefined, [{ accountId: null, reminders: [] }]);
+                  } catch {
+                    /* The original failure remains authoritative; the pump retries cleanup. */
+                  }
+                }
+              }
+              if (
+                ['openMeeting', 'launchMeeting'].includes(String(property)) &&
+                request.meetingLaunchAttempted
+              )
+                throw unconfirmedLaunch();
+              throw error;
+            }
+          })();
+        };
+      }
+    });
+  return Object.assign(facade(), {
+    forInvocation: (invocation: AgendaInvocation) => facade(invocation)
+  });
 }
 export type AgendaService = ReturnType<typeof createAgendaService>;

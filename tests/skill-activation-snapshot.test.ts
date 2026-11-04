@@ -11,33 +11,34 @@ import {
 } from '@keeco/session';
 
 describe('skill activation snapshots', () => {
-  it('only attributes uniquely matched revision bytes, preserving reference placement', () => {
-    const skillId = newEntityId(),
-      revisionId = newEntityId();
-    const pins = [{ skillId, revisionId }];
-    expect(
-      snapshotLoadedSkills(pins, ['anonymous', { revisionId: newEntityId(), text: 'other' }])
-    ).toEqual([]);
-    expect(snapshotLoadedSkills(pins, [{ revisionId, text: '' }])).toEqual([]);
-    expect(
-      snapshotLoadedSkills(pins, [
-        { revisionId, text: 'one' },
-        { revisionId, text: 'two' }
-      ])
-    ).toEqual([]);
-    expect(
-      snapshotLoadedSkills(pins, [{ revisionId, text: '技能内容', sourceTrust: 'hub' }])
-    ).toEqual([
-      {
-        skillId,
-        revisionId,
-        digest: createHash('sha256').update('技能内容').digest('hex'),
-        characters: 4,
-        placement: 'reference',
-        stage: 'registered'
-      }
-    ]);
-  });
+  it.each(['hub', 'external'] as const)(
+    'only attributes uniquely matched revision bytes, preserving %s reference placement',
+    (sourceTrust) => {
+      const skillId = newEntityId(),
+        revisionId = newEntityId();
+      const pins = [{ skillId, revisionId }];
+      expect(
+        snapshotLoadedSkills(pins, ['anonymous', { revisionId: newEntityId(), text: 'other' }])
+      ).toEqual([]);
+      expect(snapshotLoadedSkills(pins, [{ revisionId, text: '' }])).toEqual([]);
+      expect(
+        snapshotLoadedSkills(pins, [
+          { revisionId, text: 'one' },
+          { revisionId, text: 'two' }
+        ])
+      ).toEqual([]);
+      expect(snapshotLoadedSkills(pins, [{ revisionId, text: '技能内容', sourceTrust }])).toEqual([
+        {
+          skillId,
+          revisionId,
+          digest: createHash('sha256').update('技能内容').digest('hex'),
+          characters: 4,
+          placement: 'reference',
+          stage: 'registered'
+        }
+      ]);
+    }
+  );
   it('replays one immutable fact and reads snapshots without consulting the current catalog', async () => {
     const store = new InMemorySessionStore(createMemorySessionCore());
     const tenantId = newEntityId(),

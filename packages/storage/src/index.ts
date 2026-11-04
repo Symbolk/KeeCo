@@ -332,3 +332,5 @@ export type { FairScheduler, SchedulingRequest } from './fair-scheduler.js';
 export { assertPersistentMountLimits, type PersistentMountLimit } from './persistent-mounts.js';
 
 export { pgExecutor, pgTransaction, pgCoordinatedTransaction } from './pg-transaction.js';
+
+export { FsObjectStore } from './fs-object-store.js';

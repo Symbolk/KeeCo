@@ -66,6 +66,22 @@ const authorizationStateSchema = z.object({
 
 export function parseDeviceAuthorization(value: string) {
   if (!value.startsWith('keeco-connect:')) throw new Error('请粘贴 Web 页面生成的完整授权码。');
+  if (value.startsWith('keeco-connect:https://')) {
+    const url = new URL(value.slice('keeco-connect:'.length));
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.pathname !== '/' ||
+      !/^[A-Za-z0-9_-]{1,512}$/.test(url.hash.slice(1))
+    )
+      throw new Error('授权码格式无效。');
+    return {
+      version: 1 as const,
+      origin: authorizationOrigin(url.origin),
+      code: url.hash.slice(1)
+    };
+  }
   const parsed = z
     .object({
       version: z.literal(1),
@@ -218,29 +234,22 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
     return facts;
   };
   const completeConnection = async (
-    localAccountId: string,
+    ownerId: string,
     code: ReturnType<typeof parseDeviceAuthorization>,
     action: 'preview' | 'connect',
     confirmAccountId?: string
   ) => {
     const facts = await preview(code);
-    const links = await deps.links.list(localAccountId);
+    const links = await deps.links.list(ownerId);
     if (
       links.some(
         (link) =>
-          (!facts.instanceId || link.instanceId === facts.instanceId) &&
-          link.accountId !== facts.accountId
+          link.state !== 'revoked' &&
+          (link.baseUrl === code.origin ||
+            (facts.instanceId && link.instanceId === facts.instanceId))
       )
     )
-      throw new Error('本地主体已关联其他统一账号，请先单独处理数据归属。');
-    const previous = links.find((c) => c.baseUrl === code.origin);
-    if (
-      previous &&
-      (previous.accountId !== facts.accountId ||
-        previous.instanceId !== facts.instanceId ||
-        previous.state !== 'revoked')
-    )
-      throw new Error('请先撤销原连接；更换账号需要单独处理本地数据归属。');
+      throw new Error('请先断开此服务的现有连接。');
     if (action === 'preview') return { ...facts, baseUrl: code.origin };
     if (confirmAccountId !== facts.accountId && confirmAccountId !== 'web-approved')
       throw new Error('请确认经 Web 核验的账号后再连接。');
@@ -253,7 +262,7 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
     const key = deps.newDeviceKey();
     const proof = { key, code: code.code };
     let connection = await deps.links.begin({
-      localAccountId,
+      ownerId,
       ...(facts.instanceId ? { instanceId: facts.instanceId } : {}),
       accountId: facts.accountId,
       deviceId: null,
@@ -291,6 +300,11 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       }
       connection = await deps.links.recordDevice(connection, consumed.deviceId);
       await deps.credentials.recordOutboundCredential({
+        accountLink: {
+          linkId: connection.id,
+          accountId: facts.accountId,
+          deviceId: consumed.deviceId
+        },
         targetScope,
         deviceKey: key,
         generation: consumed.generation,
@@ -314,62 +328,58 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
   const pending = new Map<string, PendingAuthorization>();
   return {
     async listConnections(
-      localAccountId: string
+      ownerId: string
     ): Promise<{ mode: 'local'; connections: ConnectionListItem[] }> {
       const connections = await Promise.all(
-        (await deps.links.list(localAccountId)).map(
-          async (connection): Promise<ConnectionListItem> => {
-            const view = {
-              id: connection.id,
-              accountId: connection.accountId,
-              deviceId: connection.deviceId,
-              baseUrl: connection.baseUrl,
-              ...(connection.instanceId ? { instanceId: connection.instanceId } : {}),
-              state: connection.state
-            };
-            if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
-            try {
-              const credential = await deps.credentials.outboundCredentialOf(
-                connection.targetScope
-              );
-              if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
-              const response = await remote(
-                connection.baseUrl,
-                '/api/v1/device-access/identity',
-                undefined,
-                credential.deviceKey,
-                connection.instanceId
-              );
-              if (response.status === 401) {
-                await deps.links.finish(connection);
-                return { ...view, state: 'revoked', availability: 'stopped' };
-              }
-              if (!response.ok) return { ...view, availability: 'unavailable' };
-              const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
-              if (
-                (connection.instanceId !== undefined &&
-                  identity.instanceId !== connection.instanceId) ||
-                identity.accountId !== connection.accountId ||
-                identity.deviceId !== connection.deviceId
-              )
-                return { ...view, availability: 'unavailable' };
-              return { ...view, availability: 'available', enterprises: identity.enterprises };
-            } catch {
-              return { ...view, availability: 'unavailable' };
+        (await deps.links.list(ownerId)).map(async (connection): Promise<ConnectionListItem> => {
+          const view = {
+            id: connection.id,
+            accountId: connection.accountId,
+            deviceId: connection.deviceId,
+            baseUrl: connection.baseUrl,
+            ...(connection.instanceId ? { instanceId: connection.instanceId } : {}),
+            state: connection.state
+          };
+          if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
+          try {
+            const credential = await deps.credentials.outboundCredentialOf(connection.targetScope);
+            if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
+            const response = await remote(
+              connection.baseUrl,
+              '/api/v1/device-access/identity',
+              undefined,
+              credential.deviceKey,
+              connection.instanceId
+            );
+            if (response.status === 401) {
+              await deps.links.finish(connection);
+              return { ...view, state: 'revoked', availability: 'stopped' };
             }
+            if (!response.ok) return { ...view, availability: 'unavailable' };
+            const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
+            if (
+              (connection.instanceId !== undefined &&
+                identity.instanceId !== connection.instanceId) ||
+              identity.accountId !== connection.accountId ||
+              identity.deviceId !== connection.deviceId
+            )
+              return { ...view, availability: 'unavailable' };
+            return { ...view, availability: 'available', enterprises: identity.enterprises };
+          } catch {
+            return { ...view, availability: 'unavailable' };
           }
-        )
+        })
       );
       return { mode: 'local', connections };
     },
     async authorizationStart(
-      localAccountId: string,
+      ownerId: string,
       input: { origin: string }
     ): Promise<AuthorizationStartOutcome> {
-      let current = pending.get(localAccountId);
+      let current = pending.get(ownerId);
       const origin = authorizationOrigin(input.origin);
       if (
-        (await deps.links.list(localAccountId)).some(
+        (await deps.links.list(ownerId)).some(
           (link) => link.baseUrl === origin && link.state !== 'revoked'
         )
       )
@@ -388,7 +398,7 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       if (!response.ok) throw Error('暂时无法发起授权，请确认企业提供的 KeeCo Web 地址。');
       const result = authorizationStartResultSchema.parse(await response.json());
       current = { ...result, origin, verificationUrl: `${origin}/device/authorize` };
-      pending.set(localAccountId, current);
+      pending.set(ownerId, current);
       return {
         userCode: current.userCode,
         expiresAt: current.expiresAt,
@@ -396,8 +406,8 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
         state: 'pending'
       };
     },
-    async authorizationStatus(localAccountId: string): Promise<AuthorizationStateOutcome> {
-      const current = pending.get(localAccountId);
+    async authorizationStatus(ownerId: string): Promise<AuthorizationStateOutcome> {
+      const current = pending.get(ownerId);
       if (!current) return { state: 'idle' };
       if (current.connected) return { state: 'connected' };
       const response = await remote(current.origin, '/api/v1/device-access/authorization/status', {
@@ -407,32 +417,32 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       const result = authorizationStateSchema.parse(await response.json());
       if (result.state !== 'approved') return { state: result.state };
       const code = { version: 1 as const, origin: current.origin, code: current.secret };
-      await completeConnection(localAccountId, code, 'connect', 'web-approved');
+      await completeConnection(ownerId, code, 'connect', 'web-approved');
       current.connected = true;
       current.secret = '';
       return { state: 'connected' };
     },
-    async authorizationCancel(localAccountId: string): Promise<AuthorizationStateOutcome> {
-      const current = pending.get(localAccountId);
+    async authorizationCancel(ownerId: string): Promise<AuthorizationStateOutcome> {
+      const current = pending.get(ownerId);
       if (!current) return { state: 'idle' };
       if (current.connected) return { state: 'connected' };
       const response = await remote(current.origin, '/api/v1/device-access/authorization/cancel', {
         secret: current.secret
       });
       if (!response.ok && response.status !== 404) throw Error('取消尚未确认，请重试。');
-      pending.delete(localAccountId);
+      pending.delete(ownerId);
       return { state: 'canceled' };
     },
     async connectWithCode(
-      localAccountId: string,
+      ownerId: string,
       input: z.infer<typeof deviceAuthorizationInputSchema>,
       action: 'preview' | 'connect'
     ) {
       const code = parseDeviceAuthorization(input.authorizationCode.trim());
-      return completeConnection(localAccountId, code, action, input.confirmAccountId);
+      return completeConnection(ownerId, code, action, input.confirmAccountId);
     },
-    async revokeConnection(localAccountId: string, connectionId: string): Promise<RevokeOutcome> {
-      const connection = (await deps.links.list(localAccountId)).find((c) => c.id === connectionId);
+    async revokeConnection(ownerId: string, connectionId: string): Promise<RevokeOutcome> {
+      const connection = (await deps.links.list(ownerId)).find((c) => c.id === connectionId);
       if (!connection) return { kind: 'missing' };
       if (connection.state === 'revoked') return { kind: 'revoked' };
       const pendingProof = await deps.links.revocationKey(connection);

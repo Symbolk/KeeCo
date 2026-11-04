@@ -397,15 +397,21 @@ try {
   await migrationResources.click();
   await pa.getByText('授权文档.txt', { exact: true }).last().click();
   await migrationResources.press('Escape');
-  const migrationKind=pa.getByRole('dialog').getByRole('combobox',{name:'内容类型'});
-  assert.equal(await migrationKind.isDisabled(),false);
-  for(const label of ['会话','制品','记忆','文档']) {
+  const migrationKind = pa.getByRole('dialog').getByRole('combobox', { name: '内容类型' });
+  assert.equal(await migrationKind.isDisabled(), false);
+  for (const label of ['会话', '制品', '记忆', '文档']) {
     await migrationKind.click();
-    await pa.getByText(label,{exact:true}).last().click();
-    assert.equal(await pa.getByRole('dialog').getByRole('button',{name:'确认授权',exact:true}).isDisabled(),true);
+    await pa.getByText(label, { exact: true }).last().click();
+    assert.equal(
+      await pa
+        .getByRole('dialog')
+        .getByRole('button', { name: '确认授权', exact: true })
+        .isDisabled(),
+      true
+    );
   }
   await migrationResources.click();
-  await pa.getByText('授权文档.txt',{exact:true}).last().click();
+  await pa.getByText('授权文档.txt', { exact: true }).last().click();
   await migrationResources.press('Escape');
   report.checks.push('four-handoff-kinds-selectable-and-scope-reset');
   await pa

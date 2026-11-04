@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DataInvocation } from './contracts.js';
@@ -16,22 +17,25 @@ export class SqliteDataModelBudget {
         sql: 'CREATE TABLE data_model_admissions(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,operation_id TEXT NOT NULL,kind TEXT NOT NULL)'
       }
     ]);
+    await migrateLocalOwnerTables(db, 'data_budget', [
+      { table: 'data_model_admissions', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     return new SqliteDataModelBudget(db, { ...limits });
   }
   reserve(inv: DataInvocation, kind: 'generation' | 'embedding') {
-    return this.db.coordinate(`data-budget:${inv.accountId}:${inv.operationId}`, async () => {
+    return this.db.coordinate(`data-budget:${inv.subjectId}:${inv.operationId}`, async () => {
       inv.signal.throwIfAborted();
       const row = (
         await this.db.query(
-          'SELECT count(*) AS count FROM data_model_admissions WHERE account_id=? AND operation_id=? AND kind=?',
-          [inv.accountId, inv.operationId, kind]
+          'SELECT count(*) AS count FROM data_model_admissions WHERE owner_id=? AND operation_id=? AND kind=?',
+          [inv.subjectId, inv.operationId, kind]
         )
       ).rows[0]!;
       if (Number(row.count) >= this.limits[kind]) throw new Error('data_model_budget_exhausted');
       await this.db.transaction([
         {
           sql: 'INSERT INTO data_model_admissions VALUES(?,?,?,?)',
-          params: [newEntityId(), inv.accountId, inv.operationId, kind]
+          params: [newEntityId(), inv.subjectId, inv.operationId, kind]
         }
       ]);
     });

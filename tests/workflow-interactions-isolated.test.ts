@@ -128,6 +128,8 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         const observe = () => interactions.observe(scope.tenantId, execution.id, submitted.run.id);
         return { service, makeService, run: submitted.run, execution, observe, node, plan };
       };
+      const attention = async (executionId: string) =>
+        (await interactions.attention(scope.tenantId, owner, [executionId])).get(executionId);
       const event = await startGraph({
         ...baseNode('event'),
         kind: 'EventReceive',
@@ -172,6 +174,22 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         }
       });
       const questionWait = (await question.observe()).waits[0]!;
+      expect(await attention(question.execution.id)).toEqual({
+        approvals: 0,
+        questions: 1,
+        actionable: 1
+      });
+      expect(
+        await store.pendingHumanWaits(scope.tenantId, newEntityId(), [question.execution.id], now)
+      ).toEqual([]);
+      expect(
+        await store.pendingHumanWaits(newEntityId(), owner, [question.execution.id], now)
+      ).toEqual([]);
+      expect(await attention(event.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
       const answer = { waitSubscriptionId: questionWait.id, answer: 'yes', expectedVersion: 1 };
       await expect(
         interactions.signal(
@@ -198,6 +216,11 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       ).toBe(2);
       await question.makeService().recover();
       expect((await runs.getRun(question.run.id))?.status).toBe('succeeded');
+      expect(await attention(question.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
 
       const approvalNode: NodeSpec = {
         ...baseNode('approval'),
@@ -213,6 +236,11 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       };
       const approval = await startGraph(approvalNode);
       const task = (await approval.observe()).humanTasks[0]!;
+      expect(await attention(approval.execution.id)).toEqual({
+        approvals: 1,
+        questions: 0,
+        actionable: 0
+      });
       const decision = (key: string, expectedVersion: number, approved = true) => ({
         approved,
         decisionKey: key,
@@ -256,6 +284,43 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         ).decisionCount
       ).toBe(2);
 
+      const mine = await startGraph({
+        ...baseNode('mine'),
+        kind: 'HumanApproval',
+        config: {
+          humanApproval: {
+            policyRef: 'named',
+            approverUserIds: [owner, approvers[0]!],
+            approvalMode: 'all',
+            timeoutSeconds: 60
+          }
+        }
+      });
+      const mineTask = (await mine.observe()).humanTasks[0]!;
+      expect(await attention(mine.execution.id)).toEqual({
+        approvals: 1,
+        questions: 0,
+        actionable: 1
+      });
+      await interactions.decide(scope.tenantId, owner, String(mineTask.id), decision('mine', 1));
+      expect(await attention(mine.execution.id)).toEqual({
+        approvals: 1,
+        questions: 0,
+        actionable: 0
+      });
+      await interactions.decide(
+        scope.tenantId,
+        approvers[0]!,
+        String(mineTask.id),
+        decision('peer', 2)
+      );
+      expect(await attention(mine.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
+      await mine.makeService().recover();
+
       const rejected = await startGraph(approvalNode),
         rejectedTask = (await rejected.observe()).humanTasks[0]!;
       await interactions.decide(
@@ -270,6 +335,12 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       const cancelled = await startGraph(approvalNode),
         cancelTask = (await cancelled.observe()).humanTasks[0]!;
       const stale = (await store.wait(scope.tenantId, String(cancelTask.id)))!;
+      await queue.requestCancel(scope.tenantId, cancelled.execution.id);
+      expect(await attention(cancelled.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
       await cancelled.service.cancel(cancelled.run.id);
       await expect(
         interactions.decide(scope.tenantId, approvers[0]!, stale.id, decision('late', 1))
@@ -313,6 +384,11 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           decision('stale-branch', 1)
         )
       ).rejects.toMatchObject({ code: 'workflow_interaction_conflict' });
+      expect(await attention(rewound.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
       expect((await rewound.observe()).humanTasks[0]?.status).toBe('cancelled');
       await rewound.makeService().recover();
       const newTasks = (await rewound.observe()).humanTasks;
@@ -334,6 +410,25 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       await rewound.makeService().recover();
       expect((await runs.getRun(rewound.run.id))?.status).toBe('succeeded');
 
+      const expiredHuman = await startGraph({
+        ...baseNode('expired-question'),
+        kind: 'Question',
+        config: {
+          question: { question: literal('Still here?'), options: ['yes', 'no'], timeoutSeconds: 1 }
+        }
+      });
+      expect(await attention(expiredHuman.execution.id)).toEqual({
+        approvals: 0,
+        questions: 1,
+        actionable: 1
+      });
+      now = new Date(now.getTime() + 2000);
+      expect(await attention(expiredHuman.execution.id)).toEqual({
+        approvals: 0,
+        questions: 0,
+        actionable: 0
+      });
+      await expiredHuman.service.cancel(expiredHuman.run.id);
       const expired = await startGraph({
         ...baseNode('event'),
         kind: 'EventReceive',

@@ -37,14 +37,14 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
         }
       );
     runtime = await boot();
-    const login = await runtime.accounts.localDefault({
+    const login = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'appearance-test'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `project_appearance_test=${login.login.token}`
+      cookie: `project_appearance_test=${login.token}`
     };
     const post = (url: string, payload: unknown) =>
       runtime!.app.inject({ method: 'POST', url, headers, payload: payload as object });
@@ -128,6 +128,9 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
     expect((await get(created.id)).json().project.appearance).toEqual(defaultProjectAppearance);
     await runtime.close();
     runtime = await boot();
+    await expect
+      .poll(() => runtime!.runtime.context.appStore.projectsHost?.admitted())
+      .toBeTruthy();
     const restarted = await get(created.id);
     expect(restarted.statusCode, restarted.body).toBe(200);
     expect(restarted.json().project.appearance).toEqual(defaultProjectAppearance);

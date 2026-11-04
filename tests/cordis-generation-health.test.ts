@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { type Fiber, type Message, type Plugin } from '@keeco/cordis';
+import { HarnessHost, type GenerationSpec } from '@keeco/harness';
+import { newEntityId } from '@keeco/ids';
+
+// These tests exercise real Cordis lifecycle/admission only. No model adapter,
+// model call, database, or business account is involved.
+function spec(plugin: Plugin): GenerationSpec {
+  return {
+    publicationId: newEntityId(),
+    entries: [{ id: 'owned', name: 'owned' }],
+    moduleResolver: {
+      import: async () => plugin,
+      list: () => []
+    }
+  };
+}
+
+describe('generation release confirmation', () => {
+  it('reports actual cleanup failure even with disabled log retention, and supports retry', async () => {
+    const host = new HarnessHost({ export() {} });
+    let failing = true;
+    const generation = await host.prepare(
+      spec((ctx) => {
+        ctx.effect(() => () => {
+          if (failing) throw new Error('resource still held');
+        });
+      })
+    );
+    generation.internalContext().logger.bufferSize = 0;
+    try {
+      const first = await host.release(generation);
+      expect(first.released).toBe(false);
+      expect(first.errors.length).toBeGreaterThan(0);
+      expect(host.generation(generation.id)).toBe(generation);
+      failing = false;
+      expect((await host.release(generation)).released).toBe(true);
+      expect(host.generation(generation.id)).toBeUndefined();
+    } finally {
+      failing = false;
+      await host.close();
+    }
+  });
+
+  it('does not treat an observer log as an unconfirmed resource release', async () => {
+    const messages: Message[] = [];
+    const host = new HarnessHost({
+      export(message) {
+        messages.push(message);
+      }
+    });
+    const generation = await host.prepare(
+      spec((ctx) => {
+        ctx.effect(() => () => {
+          ctx.logger.error('observer diagnostic, resource released');
+        });
+      })
+    );
+    try {
+      const report = await host.release(generation);
+      expect(report).toMatchObject({ released: true, errors: [] });
+      expect(
+        messages.some((message) => message.args[0] === 'observer diagnostic, resource released')
+      ).toBe(true);
+    } finally {
+      await host.close();
+    }
+  });
+});
+
+describe('generation runtime admission', () => {
+  it('refuses new leases after failure, preserves held leases, and keeps drain irreversible', async () => {
+    const host = new HarnessHost({ export() {} });
+    let failure = false;
+    let owned: Fiber | undefined;
+    const generation = await host.prepare(
+      spec((ctx) => {
+        owned = ctx.fiber;
+        if (failure) throw new Error('activation failed');
+      })
+    );
+    try {
+      await host.activate(generation, { publicationId: generation.publicationId });
+      const request = {
+        publicationId: generation.publicationId,
+        bindingId: newEntityId(),
+        kind: 'background' as const
+      };
+      const lease = await host.acquire(request);
+      failure = true;
+      await expect(owned!.restart()).rejects.toThrow('activation failed');
+      await expect(host.acquire(request)).rejects.toThrow('entry owned: failed');
+      expect(generation.snapshot(true)).toMatchObject({ admissionClosed: true, inFlight: 1 });
+      expect((await host.release(generation)).released).toBe(false);
+      await lease.release();
+      failure = false;
+      await owned!.restart();
+      // release() explicitly closed admission above; health recovery cannot reopen it.
+      expect(generation.healthIssues()).toEqual([]);
+      await expect(host.acquire(request)).rejects.toThrow('closed to new calls');
+    } finally {
+      failure = false;
+      await host.close();
+    }
+  });
+
+  it('allows new leases after explicit repair when admission has not been drained', async () => {
+    const host = new HarnessHost({ export() {} });
+    let failure = false;
+    let owned: Fiber | undefined;
+    const generation = await host.prepare(
+      spec((ctx) => {
+        owned = ctx.fiber;
+        if (failure) throw new Error('activation failed');
+      })
+    );
+    try {
+      await host.activate(generation, { publicationId: generation.publicationId });
+      failure = true;
+      await expect(owned!.restart()).rejects.toThrow();
+      failure = false;
+      await owned!.restart();
+      const lease = await host.acquire({
+        publicationId: generation.publicationId,
+        bindingId: newEntityId(),
+        kind: 'background'
+      });
+      await lease.release();
+    } finally {
+      failure = false;
+      await host.close();
+    }
+  });
+
+  it('does not replace a healthy default with a candidate that lost a required service', async () => {
+    const host = new HarnessHost({ export() {} });
+    let candidateFiber: Fiber | undefined;
+    const active = await host.prepare(spec(() => {}));
+    const candidate = await host.prepare(
+      spec((ctx) => {
+        candidateFiber = ctx.fiber;
+      })
+    );
+    try {
+      await host.activate(active, { publicationId: active.publicationId });
+      await candidateFiber!.dispose();
+      await expect(
+        host.activate(candidate, { publicationId: candidate.publicationId })
+      ).rejects.toThrow('disposed');
+      expect(host.activeGenerationId).toBe(active.id);
+      const lease = await host.acquire({
+        publicationId: active.publicationId,
+        bindingId: newEntityId(),
+        kind: 'background'
+      });
+      await lease.release();
+    } finally {
+      await host.close();
+    }
+  });
+});

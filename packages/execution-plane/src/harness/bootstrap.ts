@@ -36,7 +36,7 @@ import {
 } from '@keeco/harness';
 import type { ModuleResolver } from '@keeco/harness';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader';
-import type { Plugin } from '@keeco/cordis';
+import type { Exporter, Plugin } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { LlmRuntime, type AdapterRegistrationHandle } from '@keeco/harness/runtime/models';
 import type { ModelClient, ExecutionTarget } from '@keeco/agent-runtime';
@@ -280,7 +280,7 @@ export type SlottedGenerationSnapshot = GenerationSnapshot & {
  * the bridges (C04.9) — callers receive ports and snapshots only.
  */
 export class HarnessBootstrap {
-  readonly host = new HarnessHost();
+  readonly host: HarnessHost;
   readonly role: HarnessRole;
   readonly ownerId: string;
   /** R05: generations by owner key — the process default plus installations. */
@@ -310,6 +310,7 @@ export class HarnessBootstrap {
   constructor(input: {
     readonly role: HarnessRole;
     readonly ownerId: string;
+    readonly logExporter?: Exporter;
     /**
      * F01 (§28.2): the production session-persistence backend threaded into
      * EVERY generation this process mounts — the process default AND every
@@ -321,6 +322,7 @@ export class HarnessBootstrap {
      */
     readonly sessionPersistence?: Plugin;
   }) {
+    this.host = new HarnessHost(input.logExporter);
     this.role = input.role;
     this.ownerId = input.ownerId;
     this.sessionPersistence = input.sessionPersistence;

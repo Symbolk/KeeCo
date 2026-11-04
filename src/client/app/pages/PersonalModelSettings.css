@@ -22,9 +22,6 @@
 .personal-model-empty h2 {
   font-size: 18px;
 }
-.personal-model-connect {
-  color: var(--app-primary) !important;
-}
 .personal-model-toolbar {
   display: flex;
   align-items: center;

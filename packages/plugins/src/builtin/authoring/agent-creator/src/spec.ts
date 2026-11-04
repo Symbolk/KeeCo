@@ -24,6 +24,7 @@ export interface CreatorAgentResources {
 }
 
 export interface CreatorAgentContent {
+  sourceCandidate?: import('@keeco/agent-platform').AgentDerivationSource | undefined;
   authoringExecution?: import('@keeco/contracts').AuthoringExecution | undefined;
   target?: { agentId: string; expectedDraftVersion: number } | undefined;
   research?: import('@keeco/contracts').AgentResearch | undefined;
@@ -214,6 +215,10 @@ export function creatorAgentSpec(input: {
     pluginBindings: resources.plugins.map((plugin) => ({
       id: plugin.bindingId,
       pluginDependencyId: plugin.dependencyId,
+      packageSource: {
+        installationHandle: plugin.selection.package.installationHandle,
+        componentKey: plugin.selection.package.componentKey
+      },
       operations: plugin.operations
     })),
     stateContract: { slots: [] },

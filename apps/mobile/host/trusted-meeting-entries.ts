@@ -10,7 +10,7 @@ import {
 import { createMeetingTaskPort } from '@keeco/execution-plane/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
@@ -41,7 +41,7 @@ async function openMeetingEntries(
   driver: MobileSqliteDriver,
   stores: TrustedSessionStores,
   chat: TrustedChatServices,
-  resolve: () => Promise<TrustedAccountView | null>,
+  resolve: () => Promise<TrustedLocalOwnerView | null>,
   attachments?: Pick<
     import('@keeco/execution-plane/portable').PortableDocumentHostAttachments,
     'metadata'
@@ -49,12 +49,11 @@ async function openMeetingEntries(
 ) {
   const actor = async (): Promise<MeetingActor> => {
     const account = await resolve();
-    if (!account?.ownerUser)
-      throw Object.assign(new Error('请重新打开 KeeCo。'), { statusCode: 401 });
+    if (!account?.scope) throw Object.assign(new Error('请重新打开 KeeCo。'), { statusCode: 401 });
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId
+      ownerId: account.ownerId,
+      tenantId: account.scope.tenantId,
+      userId: account.scope.userId
     };
   };
   const service = await createMeetingService({
@@ -64,7 +63,7 @@ async function openMeetingEntries(
     validateActor: async (expected) => {
       const current = await actor();
       if (
-        current.accountId !== expected.accountId ||
+        current.ownerId !== expected.ownerId ||
         current.tenantId !== expected.tenantId ||
         current.userId !== expected.userId
       )
@@ -84,7 +83,7 @@ async function openMeetingEntries(
       ledger: () => new SqliteRunLedgerPort(driver),
       ceiling: async (expected) => {
         const current = await actor();
-        if (current.accountId !== expected.accountId)
+        if (current.ownerId !== expected.ownerId)
           throw Object.assign(new Error('无权访问该会议。'), { statusCode: 403 });
         return { tenantId: current.tenantId, workspaceId: 'personal' };
       }

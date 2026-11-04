@@ -162,6 +162,23 @@ export interface SessionDelegationRecord {
 
 export type QuestionBlocking = 'none' | 'dependencies' | 'run';
 
+/** A choice is the answer text, or that text plus a preview attachment. */
+export type SessionQuestionOption = string | { label: string; imageAttachmentId?: string };
+
+export function questionOptionLabel(option: SessionQuestionOption): string {
+  return typeof option === 'string' ? option : option.label;
+}
+
+export function questionOffersOption(
+  options: readonly SessionQuestionOption[] | null | undefined,
+  answer: unknown
+): boolean {
+  return (
+    typeof answer === 'string' &&
+    (options?.some((option) => questionOptionLabel(option) === answer) ?? false)
+  );
+}
+
 export interface SessionQuestionRecord {
   tenantId: string;
   sessionId: string;
@@ -169,7 +186,7 @@ export interface SessionQuestionRecord {
   sourceKey?: string | null;
   responseMode?: 'continue' | 'respond';
   question: string;
-  options: readonly string[] | null;
+  options: readonly SessionQuestionOption[] | null;
   blocking: QuestionBlocking;
   askedByRun: string | null;
   sourceInputSeq?: number | null;
@@ -362,7 +379,7 @@ export interface SessionDelegationStore {
       sourceKey?: string;
       responseMode?: 'continue' | 'respond';
       question: string;
-      options: readonly string[] | null;
+      options: readonly SessionQuestionOption[] | null;
       blocking: QuestionBlocking;
       askedByRun: string | null;
       sourceInputSeq?: number | null;
@@ -658,7 +675,12 @@ export class SessionDelegation {
        *  agentId the delegating actor's ceiling does not carry, so no lane
        *  (and no agent actor) ever picks an agent on its own. Per-agent
        *  execution options ride this child's own binding. */
-      agent?: { agentId: string; executionOptions?: SessionExecutionOptions };
+      agent?: {
+        agentId: string;
+        installationId?: string;
+        installationRevisionId?: string;
+        executionOptions?: SessionExecutionOptions;
+      };
       /** W5-N2: `cloud:<tenantId>` / `device:<id>` ⇒ execute on that peer.
        *  Absent = the local child-run path (byte-identical behaviour). */
       targetScope?: string;
@@ -747,6 +769,10 @@ export class SessionDelegation {
       sessionId,
       parentRunId: input.parentRunId,
       ...(input.agent ? { agentId: input.agent.agentId } : {}),
+      ...(input.agent?.installationId ? { agentInstallationId: input.agent.installationId } : {}),
+      ...(input.agent?.installationRevisionId
+        ? { agentInstallationRevisionId: input.agent.installationRevisionId }
+        : {}),
       ...(input.agent?.executionOptions ? { executionOptions: input.agent.executionOptions } : {})
     });
     if (!parent.ok)
@@ -1064,7 +1090,13 @@ export class SessionDelegation {
     }
     for (const record of candidates) {
       const selection = (
-        record.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+        record.authorityCeiling as {
+          agentSelection?: {
+            agentId: string;
+            installationId?: string;
+            installationRevisionId?: string;
+          }[];
+        } | null
       )?.agentSelection;
       if (!selection?.length) continue;
       // Inline delivery runs before the input's claim evidence is written,
@@ -1225,7 +1257,7 @@ export class SessionDelegation {
       sourceKey?: string;
       responseMode?: 'continue' | 'respond';
       question: string;
-      options?: readonly string[];
+      options?: readonly SessionQuestionOption[];
       blocking?: QuestionBlocking;
       askedByRun?: string;
       waitingDelegationIds?: readonly string[];
@@ -1413,10 +1445,7 @@ export class SessionDelegation {
       if (!question) return { outcome: 'not_found', message: '问题不存在。' };
       if (!position || !contentVisible(position, 'members', question.sourceInputSeq ?? null))
         return { outcome: 'permission_denied', message: '无权访问问题来源。' };
-      if (
-        !roleAllows(role, 'input.submit') &&
-        (typeof answer !== 'string' || !question.options?.includes(answer))
-      )
+      if (!roleAllows(role, 'input.submit') && !questionOffersOption(question.options, answer))
         return { outcome: 'invalid_answer', message: '当前权限仅允许选择问题预设的选项。' };
       if (question.options !== null) {
         // Options are suggestions for members who may submit conversation input.
@@ -2011,9 +2040,19 @@ export class SessionDelegation {
     // the narrowed selection in this durable ceiling is the only agent it
     // can ever resolve (the port refuses anything else).
     const agentSelection = (
-      record.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+      record.authorityCeiling as {
+        agentSelection?: {
+          agentId: string;
+          installationId?: string;
+          installationRevisionId?: string;
+        }[];
+      } | null
     )?.agentSelection;
     const agentId = agentSelection?.length === 1 ? agentSelection[0]!.agentId : undefined;
+    const agentInstallationId =
+      agentSelection?.length === 1 ? agentSelection[0]!.installationId : undefined;
+    const agentInstallationRevisionId =
+      agentSelection?.length === 1 ? agentSelection[0]!.installationRevisionId : undefined;
     {
       const preflight = await this.execution.preflight({
         idempotencyKey: `delegation-preflight:${record.id}`,
@@ -2022,7 +2061,9 @@ export class SessionDelegation {
         plugins: [],
         sessionId,
         parentRunId: record.parentRunId,
-        ...(agentId ? { agentId } : {})
+        ...(agentId ? { agentId } : {}),
+        ...(agentInstallationId ? { agentInstallationId } : {}),
+        ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})
       });
       if (!preflight.ok) {
         await this.settleChildFailed(scope, sessionId, record.id, {

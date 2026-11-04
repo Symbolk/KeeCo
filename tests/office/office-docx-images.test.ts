@@ -78,7 +78,7 @@ describe('native Word picture editing', () => {
     });
     const archive = new OoxmlPackage(result.document);
     expect(new WordImageReader(archive).render(image.imageId).imageBytes).toEqual(
-      assets.get('book')
+      new Uint8Array(assets.get('book')!)
     );
     for (const name of new OoxmlPackage(original)
       .names()
@@ -129,8 +129,12 @@ describe('native Word picture editing', () => {
       assets
     ).document;
     const reader = new WordImageReader(new OoxmlPackage(result));
-    expect(reader.render(picture(result).imageId).imageBytes).toEqual(assets.get('green'));
-    expect(reader.render(picture(result, 1).imageId).imageBytes).toEqual(assets.get('book'));
+    expect(reader.render(picture(result).imageId).imageBytes).toEqual(
+      new Uint8Array(assets.get('green')!)
+    );
+    expect(reader.render(picture(result, 1).imageId).imageBytes).toEqual(
+      new Uint8Array(assets.get('book')!)
+    );
     expect(picture(result)).toMatchObject({ widthPt: 90, heightPt: 60 });
     for (const name of archive
       .names()
@@ -169,7 +173,7 @@ describe('native Word picture editing', () => {
       )
     ).toMatchObject({ text: '图前😀图后说明' });
     expect(new OoxmlPackage(removed.document).part('word/media/officeImage1.png')).toEqual(
-      assets.get('book')
+      new Uint8Array(assets.get('book')!)
     );
   });
   test('inserts on both empty sides and between two pictures inside a shared native run', () => {

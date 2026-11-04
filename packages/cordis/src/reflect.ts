@@ -112,6 +112,8 @@ export namespace Property {
     type: 'accessor';
     /** Compute the property value; `error` carries the caller stack for diagnostics. */
     get: (this: Context, receiver: any, error: Error) => any;
+    /** Internal accessors that never consume a caller error may avoid capturing a stack. */
+    getWithoutError?: (this: Context, receiver: any) => any;
     /** Optional setter; return `false` to reject the write. */
     set?: (this: Context, value: any, receiver: any, error: Error) => boolean;
   }
@@ -146,32 +148,40 @@ export class ReflectService {
         return getTraceable(ctx, Reflect.get(target, prop, ctx));
       }
 
-      const error = new Error(`cannot get property "${prop}" without inject`);
+      let error: Error | undefined;
+      const callerError = () =>
+        (error ??= new Error(`cannot get property "${prop}" without inject`));
 
       try {
         const def = target.reflect.props[prop];
         if (def?.type === 'accessor') {
-          return def.get.call(ctx, ctx[symbols.receiver], error);
+          return def.getWithoutError
+            ? def.getWithoutError.call(ctx, ctx[symbols.receiver])
+            : def.get.call(ctx, ctx[symbols.receiver], callerError());
         }
 
         if (!ctx.fiber.runtime) return ctx.reflect.get(prop, false);
-        return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
+        const resolve = () => {
           const key = target[symbols.isolate][prop];
           let fiber = ((ctx[symbols.shadow] as Context) ?? ctx).fiber;
           while (true) {
             const impl = fiber.store?.[prop];
             if (impl) return getTraceable(ctx, impl.value);
             if (prop in fiber.inject) {
-              error.message = `cannot get required service "${prop}" in inactive context`;
+              callerError().message = `cannot get required service "${prop}" in inactive context`;
               throw error;
             }
-            if (!fiber.runtime) throw error;
-            if (fiber.parent[symbols.isolate][prop] !== key) throw error;
+            if (!fiber.runtime) throw callerError();
+            if (fiber.parent[symbols.isolate][prop] !== key) throw callerError();
             fiber = fiber.parent.fiber;
           }
-        });
+        };
+        const events = ctx.events;
+        return events._hooks['internal/get']?.length
+          ? events.waterfall('internal/get', ctx, prop, callerError(), resolve)
+          : resolve();
       } catch (e: any) {
-        throw e === error ? enhanceError(e) : e;
+        throw error && e === error ? enhanceError(e) : e;
       }
     },
 
@@ -214,6 +224,35 @@ export class ReflectService {
   public store: Dict<Impl, symbol> = Object.create(null);
   /** Declared context properties (services and accessors), by name. */
   public props: Dict<Property> = Object.create(null);
+  private readonly injectors = new Map<string, Set<Fiber>>();
+  private readonly subscriptions = new WeakMap<Fiber, Set<string>>();
+
+  /** Maintain the reverse dependency index, including Loader-added injection declarations. */
+  watch(fiber: Fiber) {
+    const names = new Set(Object.keys(fiber.inject));
+    const previous = this.subscriptions.get(fiber);
+    for (const name of previous ?? []) {
+      if (names.has(name)) continue;
+      const fibers = this.injectors.get(name)!;
+      fibers.delete(fiber);
+      if (!fibers.size) this.injectors.delete(name);
+    }
+    for (const name of names) {
+      let fibers = this.injectors.get(name);
+      if (!fibers) this.injectors.set(name, (fibers = new Set()));
+      fibers.add(fiber);
+    }
+    this.subscriptions.set(fiber, names);
+  }
+
+  unwatch(fiber: Fiber) {
+    for (const name of this.subscriptions.get(fiber) ?? []) {
+      const fibers = this.injectors.get(name)!;
+      fibers.delete(fiber);
+      if (!fibers.size) this.injectors.delete(name);
+    }
+    this.subscriptions.delete(fiber);
+  }
 
   constructor(public ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -287,7 +326,6 @@ export class ReflectService {
         } else if (this.props[name].type !== 'service') {
           throw new Error(`property "${name}" is already declared as ${this.props[name].type}`);
         }
-        this.props[name] = { type: 'service' };
 
         this.ctx.root[symbols.isolate][name] ??= Symbol(name);
         const key = this.ctx[symbols.isolate][name];
@@ -298,12 +336,14 @@ export class ReflectService {
           );
         }
         this.store[key] = impl;
+        this.ctx.fiber._provided.add(impl);
         this.ctx.fiber.store![name] = impl;
         if (this.ctx.fiber.state === FiberState.ACTIVE) {
           this.notify([name]);
         }
         return async () => {
           delete this.store[key];
+          this.ctx.fiber._provided.delete(impl);
           const fibers = this.notify([name]);
           await Promise.allSettled(fibers.map((fiber) => fiber.await()));
           // ensure self access before dependencies cleanup
@@ -327,19 +367,22 @@ export class ReflectService {
       ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]
   ) {
     const fibers: Fiber[] = [];
-    for (const runtime of this.ctx.registry.values()) {
-      for (const fiber of runtime.fibers) {
-        let hasUpdate = false;
-        for (const name of names) {
-          if (!(name in fiber.inject)) continue;
-          if (!filter(fiber.ctx, name)) continue;
-          hasUpdate = true;
-          fiber._checkImpl(name);
-        }
-        if (!hasUpdate) continue;
-        fiber._refresh();
-        fibers.push(fiber);
+    const candidates = new Set<Fiber>();
+    for (const name of names) {
+      for (const fiber of this.injectors.get(name) ?? []) candidates.add(fiber);
+    }
+    for (const fiber of candidates) {
+      if (fiber.uid === null) continue;
+      let hasUpdate = false;
+      for (const name of names) {
+        if (!(name in fiber.inject)) continue;
+        if (!filter(fiber.ctx, name)) continue;
+        hasUpdate = true;
+        fiber._checkImpl(name);
       }
+      if (!hasUpdate) continue;
+      fiber._refresh();
+      fibers.push(fiber);
     }
     for (const name of names) {
       const self: Context = Object.create(this.ctx);
@@ -385,22 +428,20 @@ export class ReflectService {
         const entries = Array.isArray(mixins)
           ? mixins.map((key) => [key, key])
           : Object.entries(mixins);
-        const getTarget = (ctx: Context, error: Error) => {
-          // TODO enhance error message
-          return ctx[source];
-        };
         for (const [key, value] of entries) {
+          const get = function (this: Context, receiver: any) {
+            const service = this[source];
+            if (isNullable(service)) return service;
+            const mixin = receiver ? withProps(receiver, service) : service;
+            const value = Reflect.get(service, key, mixin);
+            if (typeof value !== 'function') return value;
+            return value.bind(mixin ?? service);
+          };
           yield self.accessor(value, {
-            get(receiver, error) {
-              const service = getTarget(this, error);
-              if (isNullable(service)) return service;
-              const mixin = receiver ? withProps(receiver, service) : service;
-              const value = Reflect.get(service, key, mixin);
-              if (typeof value !== 'function') return value;
-              return value.bind(mixin ?? service);
-            },
+            get,
+            getWithoutError: get,
             set(value, receiver, error) {
-              const service = getTarget(this, error);
+              const service = this[source];
               const mixin = receiver ? withProps(receiver, service) : service;
               return Reflect.set(service, key, value, mixin);
             }

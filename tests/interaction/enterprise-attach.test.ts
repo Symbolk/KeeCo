@@ -55,7 +55,7 @@ const resolverOver = async (tenantIds: string[]) => {
 describe('enterprise attach resolver (WP12 step 1, A23)', () => {
   it('resolves exactly one active match among the caller enterprises', async () => {
     const { resolver, store } = await resolverOver(['org-a']);
-    const resolved = await resolver.resolve({ accountId: ACCOUNT, ref: 'company-browser' });
+    const resolved = await resolver.resolve({ subjectId: ACCOUNT, ref: 'company-browser' });
     // The endpoint carries its authoritative entity identity (the seal the
     // use-boundary recheck quotes) next to the connection URL.
     const row = (await store.listActive(['org-a'])).find(
@@ -74,20 +74,20 @@ describe('enterprise attach resolver (WP12 step 1, A23)', () => {
 
   it('misses when the caller has no enterprise contexts (left everywhere)', async () => {
     const { resolver } = await resolverOver([]);
-    const resolved = await resolver.resolve({ accountId: ACCOUNT, ref: 'company-browser' });
+    const resolved = await resolver.resolve({ subjectId: ACCOUNT, ref: 'company-browser' });
     expect(resolved.endpoint).toBeNull();
     expect(resolved.ambiguous).toBe(false);
   });
 
   it('misses when the endpoint belongs to a tenant the caller is not in', async () => {
     const { resolver } = await resolverOver(['org-a']);
-    const resolved = await resolver.resolve({ accountId: ACCOUNT, ref: 'other-browser' });
+    const resolved = await resolver.resolve({ subjectId: ACCOUNT, ref: 'other-browser' });
     expect(resolved.endpoint).toBeNull();
   });
 
   it('refuses honestly when two of the caller enterprises share the ref', async () => {
     const { resolver } = await resolverOver(['org-a', 'org-b']);
-    const resolved = await resolver.resolve({ accountId: ACCOUNT, ref: 'company-browser' });
+    const resolved = await resolver.resolve({ subjectId: ACCOUNT, ref: 'company-browser' });
     expect(resolved.endpoint).toBeNull();
     expect(resolved.ambiguous).toBe(true);
   });
@@ -102,7 +102,7 @@ describe('enterprise attach resolver (WP12 step 1, A23)', () => {
       now: '2026-10-16T01:00:00.000Z'
     });
     expect(revoked?.revokedAt).toBe('2026-10-16T01:00:00.000Z');
-    const resolved = await resolver.resolve({ accountId: ACCOUNT, ref: 'company-browser' });
+    const resolved = await resolver.resolve({ subjectId: ACCOUNT, ref: 'company-browser' });
     expect(resolved.endpoint).toBeNull();
     expect(resolved.ambiguous).toBe(false);
   });

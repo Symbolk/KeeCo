@@ -34,6 +34,8 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
         'migrations/0012_plugin_platform.sql',
         'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
+        'migrations/0371_artifact_guarded_import_recovery.sql',
+        'migrations/0372_artifact_personal_provenance.sql',
         'migrations/0047_plugin_standard_install.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));

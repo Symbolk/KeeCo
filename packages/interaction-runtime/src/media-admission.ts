@@ -55,7 +55,7 @@ export function defaultMediaLimits(): MediaAdmissionLimits {
  */
 export interface OwnedAttachmentPort {
   write(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     runId: string;
     mimeType: string;
     byteSize: number;
@@ -64,7 +64,7 @@ export interface OwnedAttachmentPort {
   }): Promise<{ attachmentId: string }>;
   open(input: {
     attachmentId: string;
-    asAccountId: string;
+    asSubjectId: string;
   }): Promise<
     { bytes: Uint8Array; mimeType: string; digest: string } | { refused: 'not-found' | 'not-owner' }
   >;
@@ -74,7 +74,7 @@ export interface OwnedAttachmentPort {
    * planes without deletion simply keep attachments; the frame source treats
    * absence as "nothing to reap", never a failure.
    */
-  remove?(input: { attachmentId: string; ownerAccountId: string }): Promise<void>;
+  remove?(input: { attachmentId: string; ownerSubjectId: string }): Promise<void>;
 }
 
 /**
@@ -257,7 +257,7 @@ export function imageDimensions(
  * admitted budget); no raw bytes or data URLs appear in messages.
  */
 export async function admitMedia(input: {
-  ownerAccountId: string;
+  ownerSubjectId: string;
   runId: string;
   mimeType: string;
   /** Wire form providers emit (MCP image content): base64 without padding. */
@@ -310,7 +310,7 @@ export async function admitMedia(input: {
   }
   const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
   const written = await input.attachments.write({
-    ownerAccountId: input.ownerAccountId,
+    ownerSubjectId: input.ownerSubjectId,
     runId: input.runId,
     mimeType: input.mimeType,
     byteSize: bytes.byteLength,

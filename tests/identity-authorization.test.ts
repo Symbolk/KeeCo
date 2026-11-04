@@ -682,11 +682,15 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
     });
     // D3 presentation layering (2026-09-22): the matrix view for tenant
     // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
-    // platform.*) — 44 - 12 = 32 rows. Judgment is unchanged; this is the
+    // platform.*) — 45 - 12 = 33 rows. Judgment is unchanged; this is the
     // catalog VIEW. Row shape keeps the legacy split-domain semantics.
-    // Enterprise delegation policy is a governance permission added after
-    // the original 31-row catalog, and must remain visible on the Web.
-    expect(body.permissionMatrix).toHaveLength(32);
+    // Enterprise delegation policy and app-store management remain visible.
+    expect(body.permissionMatrix).toHaveLength(33);
+    expect(
+      body.permissionMatrix.some(
+        (row: { permissionCode: string }) => row.permissionCode === 'app-store.manage'
+      )
+    ).toBe(true);
     expect(
       body.permissionMatrix.some(
         (row: { permissionCode: string }) => row.permissionCode === 'capability.policy.manage'

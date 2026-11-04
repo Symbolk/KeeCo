@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,13 +18,11 @@ it('moves complete memory versions under the original ID into an independently a
       const db = await SqliteDatabase.open(join(root, `${name}.sqlite`));
       databases.push(db);
       const owner = {
-        tenantId: newEntityId(),
-        userId: newEntityId(),
-        accountId: newEntityId(),
+        ...(await ensureTestLocalOwner(db)),
         pairingId: newEntityId(),
         grantId: newEntityId()
       };
-      const scope = { kind: 'personal' as const, id: owner.accountId };
+      const scope = { kind: 'personal' as const, id: owner.ownerId };
       const principal = { user: { id: owner.userId, tenantId: owner.tenantId } };
       const core = await SqliteCoreMemory.open<ScopedMemoryActor>(db, async (actor) =>
         actor.user?.id === owner.userId ? [{ ...scope, label: 'Personal', writable: true }] : []
@@ -96,7 +95,7 @@ it('moves complete memory versions under the original ID into an independently a
     expect(changed.id).toBe(first.id);
     expect(changed.revision).toBe(3);
     const conflict = await a.core.scopes(a.principal);
-    expect(conflict[0]?.id).toBe(a.owner.accountId);
+    expect(conflict[0]?.id).toBe(a.owner.ownerId);
   } finally {
     for (const db of databases.reverse()) await db.close();
     await rm(root, { recursive: true, force: true });

@@ -49,7 +49,7 @@ final class KeePeerSessionTests: XCTestCase {
       XCTFail("Trusted engine initialize failed: \(failure.code): \(failure.detail)")
       throw failure
     }
-    let account = try await invoke(engine, "account.bootstrap", ["userAgent": "isolated-ios-peer"])
+    let account = try await invoke(engine, "owner.bootstrap", ["userAgent": "isolated-ios-peer"])
     func fixture(_ path: String) async throws -> [String: Any] {
       let configuration = URLSessionConfiguration.ephemeral
       configuration.waitsForConnectivity = true

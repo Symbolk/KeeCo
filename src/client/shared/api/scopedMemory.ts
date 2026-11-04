@@ -27,14 +27,12 @@ export const scopedMemoryApi = {
     revision: number,
     options?: Pick<RequestOptions, 'signal'>
   ) =>
-    z
-      .object({ version: memoryDocumentHistorySchema })
-      .parse(
-        await apiQuery('/api/v1/memory/document/history/version', {
-          query: { kind: scope.kind, id: scope.id, revision },
-          ...options
-        })
-      ).version,
+    z.object({ version: memoryDocumentHistorySchema }).parse(
+      await apiQuery('/api/v1/memory/document/history/version', {
+        query: { kind: scope.kind, id: scope.id, revision },
+        ...options
+      })
+    ).version,
   history: async (scope: MemoryScopeRef, options?: Pick<RequestOptions, 'signal'>) =>
     z
       .object({ history: z.array(memoryDocumentHistorySchema) })

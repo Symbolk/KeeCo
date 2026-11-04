@@ -64,12 +64,12 @@ export type OperationState = (typeof OPERATION_STATES)[number];
 export type LeaseMode = 'agent' | 'human' | 'paused';
 export type LeaseHolder =
   | { readonly kind: 'run'; readonly runId: string }
-  | { readonly kind: 'controller'; readonly accountId: string };
+  | { readonly kind: 'controller'; readonly subjectId: string };
 
 export interface ResourceRecord {
   readonly id: string;
   readonly scope: InteractionScope;
-  readonly ownerAccountId: string;
+  readonly ownerSubjectId: string;
   readonly nodeId: string;
   readonly kind: InteractionKind;
   /**
@@ -169,7 +169,7 @@ export interface ResourceEventRow {
 export interface TargetAnnotationRecord {
   readonly id: string;
   readonly resourceId: string;
-  readonly ownerAccountId: string;
+  readonly ownerSubjectId: string;
   readonly targetRef: string;
   readonly observationId: string;
   readonly revision: number;
@@ -187,7 +187,7 @@ export interface DeliveryRecord {
   readonly id: string;
   readonly callId: string;
   readonly resourceId: string;
-  readonly ownerAccountId: string;
+  readonly ownerSubjectId: string;
   readonly attachmentId: string;
   readonly filename: string;
   readonly byteSize: number;
@@ -253,7 +253,7 @@ export interface InteractionStore {
   openResource(input: {
     resourceId: string;
     scope: InteractionScope;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     nodeId: string;
     kind: InteractionKind;
     exclusivityKey: string | null;
@@ -277,7 +277,7 @@ export interface InteractionStore {
    * column is the whole authorization — no cross-account rows ever leave.
    */
   listResourcesByOwner(
-    ownerAccountId: string,
+    ownerSubjectId: string,
     filter?: { kind?: InteractionKind; statuses?: readonly ResourceStatus[] }
   ): Promise<ResourceRecord[]>;
   /**
@@ -496,7 +496,7 @@ export interface InteractionStore {
   recordAnnotation(input: {
     annotationId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     targetRef: string;
     observationId: string;
     revision: number;
@@ -506,7 +506,7 @@ export interface InteractionStore {
   }): Promise<TargetAnnotationRecord>;
   /** Newest-first, owner column filtered — no cross-account rows leave. */
   listAnnotations(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<TargetAnnotationRecord[]>;
@@ -521,17 +521,17 @@ export interface InteractionStore {
     deliveryId: string;
     callId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     attachmentId: string;
     filename: string;
     byteSize: number;
     now: Date;
   }): Promise<DeliveryRecord>;
   /** Owner-scoped delivery rows for one call id (empty when none). */
-  deliveriesForCall(input: { callId: string; ownerAccountId: string }): Promise<DeliveryRecord[]>;
+  deliveriesForCall(input: { callId: string; ownerSubjectId: string }): Promise<DeliveryRecord[]>;
   /** Newest-first delivery rows across the owner's resources. */
   listDeliveries(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<DeliveryRecord[]>;
@@ -547,7 +547,7 @@ export interface InteractionStore {
   associateSessionResource(input: {
     sessionId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     now: Date;
   }): Promise<void>;
   /**
@@ -557,7 +557,7 @@ export interface InteractionStore {
    * existence leak.
    */
   listSessionResources(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     sessionId: string;
     limit?: number;
   }): Promise<ResourceRecord[]>;

@@ -1,8 +1,17 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import { Button, ContentState, Select } from '@keeco/components/basic';
-import { ManagementScopeContext } from './ManagementScopeContext';
-import { Link } from 'react-router-dom';
+import { ManagementScopeContext, ManagementToolbarContext } from './ManagementScopeContext';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { hasPermission } from './rbac';
 import { AuthContext, type AuthUser } from './AuthContext';
 import { apiRequest } from '../api/client';
 import {
@@ -20,23 +29,41 @@ const endpoint = '/api/v1/auth/management-session';
 /** Only rendered inside the Web product boundary. Personal pages never mount it. */
 export function ManagementCredentialBoundary({
   children,
-  scope
+  scope,
+  requestedTenant,
+  toolbarInShell = false
 }: {
   children: ReactNode;
   scope?: 'tenant' | 'platform';
+  toolbarInShell?: boolean;
+  requestedTenant?: string;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const auth = useContext(AuthContext);
   const foreground = useDesktopWindow()?.foreground !== false;
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<
+    (Status & { hasPlatform: boolean; hasEnterprise: boolean }) | null
+  >(null);
   const [selected, setSelected] = useState<string>();
-  const autoEnter = useRef(true);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const autoEnter = useRef(location.state?.chooseManagementScope !== true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const allowed = (item: Scope) =>
-    scope === 'platform' ? item.tenantId === '' : scope === 'tenant' ? item.tenantId !== '' : true;
+  const allowed = useCallback(
+    (item: Scope) => {
+      if (scope === 'platform') return !item.tenantId;
+      if (scope !== 'tenant') return true;
+      if (!requestedTenant) return Boolean(item.tenantId);
+      return (
+        item.tenantId === requestedTenant ||
+        (!item.tenantId && hasPermission(item.roles as AuthUser['roles'], 'tenant.manage'))
+      );
+    },
+    [scope, requestedTenant]
+  );
   useEffect(() => {
     let live = true;
     let generation = 0;
@@ -48,13 +75,7 @@ export function ManagementCredentialBoundary({
       void apiRequest<Status>(endpoint)
         .then(async (result) => {
           if (!live || current !== generation) return;
-          const scopes = result.scopes.filter((item) =>
-            scope === 'platform'
-              ? item.tenantId === ''
-              : scope === 'tenant'
-                ? item.tenantId !== ''
-                : true
-          );
+          const scopes = result.scopes.filter(allowed);
           let active =
             result.active &&
             scopes.some(
@@ -71,7 +92,12 @@ export function ManagementCredentialBoundary({
             if (!live || current !== generation) return;
             active = issued.active;
           }
-          setStatus({ scopes, active });
+          setStatus({
+            scopes,
+            active,
+            hasPlatform: result.scopes.some((item) => !item.tenantId),
+            hasEnterprise: result.scopes.some((item) => !!item.tenantId)
+          });
           setSelected(active?.tenantId ?? scopes[0]?.tenantId);
         })
         .catch(() => {
@@ -84,7 +110,7 @@ export function ManagementCredentialBoundary({
       live = false;
       window.removeEventListener(MANAGEMENT_SESSION_EXPIRED, load);
     };
-  }, [auth?.user?.accountId, scope, foreground, retry]);
+  }, [auth?.user?.accountId, allowed, foreground, retry]);
   const active = status?.active;
   useLayoutEffect(() => {
     if (active && foreground) return beginManagementCredentialSelection();
@@ -110,6 +136,8 @@ export function ManagementCredentialBoundary({
     try {
       await apiRequest(endpoint, { method: 'DELETE' });
       autoEnter.current = false;
+      if (toolbarInShell)
+        navigate('/admin', { replace: true, state: { chooseManagementScope: true } });
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
     } catch {
       setError('暂时无法退出管理，请重试。');
@@ -126,20 +154,33 @@ export function ManagementCredentialBoundary({
       tenantId: active.tenantId,
       roles: active.roles as AuthUser['roles']
     };
+    const toolbar = (
+      <div className="management-credential-toolbar" aria-label={interfaceCopy('当前管理范围')}>
+        <span>{active.name}</span>
+        <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
+          {interfaceCopy('退出管理 / 切换范围')}
+        </Button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    );
     return (
       <AuthContext.Provider value={{ ...auth, user }}>
-        <div className="management-credential-content">
-          <div className="management-credential-toolbar" aria-label={interfaceCopy('当前管理范围')}>
-            <span>{active.name}</span>
-            <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
-              {interfaceCopy('退出管理 / 切换范围')}
-            </Button>
-            {error && <p role="alert">{error}</p>}
+        <ManagementToolbarContext.Provider
+          value={toolbarInShell ? { name: active.name, busy, error, leave: leaveManagement } : null}
+        >
+          <div className="management-credential-content">
+            {!toolbarInShell && toolbar}
+            <ManagementScopeContext.Provider
+              value={{
+                tenantId: active.tenantId,
+                hasPlatform: status.hasPlatform,
+                hasEnterprise: status.hasEnterprise
+              }}
+            >
+              <div className="management-credential-body">{children}</div>
+            </ManagementScopeContext.Provider>
           </div>
-          <ManagementScopeContext.Provider value={{ tenantId: active.tenantId }}>
-            <div className="management-credential-body">{children}</div>
-          </ManagementScopeContext.Provider>
-        </div>
+        </ManagementToolbarContext.Provider>
       </AuthContext.Provider>
     );
   }
@@ -212,7 +253,7 @@ export function ManagementCredentialBoundary({
               options={status.scopes.map((item) => ({ value: item.tenantId, label: item.name }))}
             />
           </div>
-          <Button type="text" htmlType="submit" loading={busy} disabled={selected === undefined}>
+          <Button type="primary" htmlType="submit" loading={busy} disabled={selected === undefined}>
             {interfaceCopy('进入管理')}
           </Button>
         </form>

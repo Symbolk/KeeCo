@@ -18,7 +18,13 @@ const port = socket.address().port;
 await new Promise((done) => socket.close(done));
 const origin = `http://127.0.0.1:${port}`;
 const key = randomBytes(32);
-const report = { isolated: true, checks: [], unavailableRequests: [], passed: false, cleaned: false };
+const report = {
+  isolated: true,
+  checks: [],
+  unavailableRequests: [],
+  passed: false,
+  cleaned: false
+};
 let host, browser, page;
 const errors = [];
 try {
@@ -111,7 +117,13 @@ try {
   page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => errors.push(String(error)));
-  page.on('response', (response) => { if (response.status() >= 500) report.unavailableRequests.push({ path: new URL(response.url()).pathname, status: response.status() }); });
+  page.on('response', (response) => {
+    if (response.status() >= 500)
+      report.unavailableRequests.push({
+        path: new URL(response.url()).pathname,
+        status: response.status()
+      });
+  });
   page.on('console', (message) => {
     if (message.type() === 'error') console.error('browser:', message.text());
   });

@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -78,6 +79,13 @@ function proposal(
   return { id, baseVersion, digest: documentDigest(content), content, metadata: {}, status };
 }
 
+function expectRevision(actual: DocumentRevision, expected: DocumentRevision): void {
+  expect({ ...actual, content: new Uint8Array(actual.content) }).toEqual({
+    ...expected,
+    content: new Uint8Array(expected.content)
+  });
+}
+
 function contractSuite(label: string, make: () => Promise<DocumentStore>): void {
   describe(`document authority (${label})`, () => {
     it('resolves overlapping alias groups atomically without deadlock or duplicate allocation', async () => {
@@ -114,8 +122,8 @@ function contractSuite(label: string, make: () => Promise<DocumentStore>): void 
           { aliasDigest: hex('f'), legacyDocumentId: right.id }
         ])
       ).rejects.toMatchObject({ code: 'document_identity_conflict' });
-      expect(await store.readDocument(ACTOR, left.id, 0)).toEqual(left);
-      expect(await store.readDocument(ACTOR, right.id, 0)).toEqual(right);
+      expectRevision(await store.readDocument(ACTOR, left.id, 0), left);
+      expectRevision(await store.readDocument(ACTOR, right.id, 0), right);
       expect(await store.resolveIdentity(ACTOR, hex('e'), left.id)).toBe(left.id);
       expect(await store.resolveIdentity(ACTOR, hex('f'), right.id)).toBe(right.id);
       await expect(
@@ -164,7 +172,7 @@ function contractSuite(label: string, make: () => Promise<DocumentStore>): void 
       );
       const bound = await store.resolveIdentity(ACTOR, hex('d'), historical.id);
       expect(bound).toBe(historical.id);
-      expect(await store.readDocument(ACTOR, bound, 1)).toEqual(historical);
+      expectRevision(await store.readDocument(ACTOR, bound, 1), historical);
       expect((await store.readReceipt(ACTOR, bound, 'legacy-create')).response).toEqual({
         ok: true
       });
@@ -187,7 +195,7 @@ function contractSuite(label: string, make: () => Promise<DocumentStore>): void 
 
       const latest = await store.readDocument(ACTOR, 'doc-1', 0);
       expect(latest.version).toBe(1);
-      expect(latest.content.toString('utf8')).toBe('v1 body');
+      expect(Buffer.from(latest.content).toString('utf8')).toBe('v1 body');
       expect(latest.format).toBe('docx');
       const exact = await store.readDocument(ACTOR, 'doc-1', 1);
       expect(exact.digest).toBe(latest.digest);
@@ -245,10 +253,10 @@ function contractSuite(label: string, make: () => Promise<DocumentStore>): void 
       );
       const latest = await store.readDocument(ACTOR, 'doc-1', 0);
       expect(latest.version).toBe(2);
-      expect(latest.content.toString('utf8')).toBe('v2 body');
+      expect(Buffer.from(latest.content).toString('utf8')).toBe('v2 body');
       // History is immutable: version 1 still reads back byte-identical.
       const first = await store.readDocument(ACTOR, 'doc-1', 1);
-      expect(first.content.toString('utf8')).toBe('v1 body');
+      expect(Buffer.from(first.content).toString('utf8')).toBe('v1 body');
     });
 
     it('commits proposals with base-version gating and pending-only transitions', async () => {
@@ -587,7 +595,7 @@ describePg('document authority (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return new PgDocumentStore(pool);
+    return new PgDocumentStore(pool, testDocumentContent(pool));
   }
 
   contractSuite('pg', makePg);

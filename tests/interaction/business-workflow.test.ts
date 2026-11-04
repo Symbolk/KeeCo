@@ -48,9 +48,9 @@ async function fixture() {
     await db.close();
     await rm(root, { recursive: true, force: true });
   });
-  let store = new BusinessWorkflowStore(db);
+  const owner = { ownerId: newEntityId(), sessionId: newEntityId() };
+  let store = new BusinessWorkflowStore(db, owner.ownerId);
   await store.initialize();
-  const owner = { accountId: newEntityId(), sessionId: newEntityId() };
   const resourceId = newEntityId();
   const state = { value: '', result: '', unknown: false, allowed: true };
   const invoke = vi.fn(async (name: string, args: Record<string, unknown>) => {
@@ -127,7 +127,7 @@ async function fixture() {
     async restart() {
       await db.close();
       db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-      store = new BusinessWorkflowStore(db);
+      store = new BusinessWorkflowStore(db, owner.ownerId);
       await store.initialize();
       await store.recover();
     }
@@ -327,7 +327,7 @@ describe('durable business compilation and execution', () => {
     await expect(
       f.call({ operation: 'advance', id: f.id, executionId: start.executionId, stepIndex: 0 })
     ).rejects.toThrow('step_not_ready');
-    await expect(f.store().read({ ...f.owner, accountId: newEntityId() }, f.id)).rejects.toThrow(
+    await expect(f.store().read({ ...f.owner, ownerId: newEntityId() }, f.id)).rejects.toThrow(
       'unavailable'
     );
     f.state.allowed = false;

@@ -153,12 +153,7 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
       });
       expect(catalog.statusCode).toBe(201);
       await b.post('/api/self/v1/models/default', { defaultModelId: catalog.json().data.id });
-      const row = (
-        await b.runtime.runtime.context.sqliteDatabase.query(
-          'SELECT a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=?',
-          [b.accountId]
-        )
-      ).rows[0]!;
+      const owner = b.owner;
       if (execution) {
         await writeFile(join(b.directory, 'project', 'numbers.json'), JSON.stringify(values));
         const capabilities = (
@@ -205,10 +200,10 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
       } else
         await b.runtime.runtime.context.personalLocalSessions.store.createSession({
           sessionId,
-          tenantId: String(row.tenant_id),
+          tenantId: owner.tenantId,
           workspaceId: configSchema.parse({}).runtime.workspaceId,
           ownerType: 'human',
-          ownerId: String(row.owner_user_id),
+          ownerId: owner.userId,
           title: 'Native remote session',
           now: new Date()
         });

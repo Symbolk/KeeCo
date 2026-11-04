@@ -112,10 +112,10 @@ export interface EnterpriseAttachEndpoint {
  */
 export interface EnterpriseAttachResolver {
   resolve(input: {
-    accountId: string;
+    subjectId: string;
     ref: string;
   }): Promise<{ endpoint: EnterpriseAttachEndpoint | null; ambiguous: boolean }>;
-  recheck(input: { accountId: string; endpointId: string; tenantId: string }): Promise<boolean>;
+  recheck(input: { subjectId: string; endpointId: string; tenantId: string }): Promise<boolean>;
 }
 
 /**
@@ -129,7 +129,7 @@ export interface EnterpriseAttachResolver {
  * identity is not a per-enterprise alias.
  */
 export interface RemoteNodeEntitlementResolver {
-  entitledNodeIds(accountId: string): Promise<readonly string[]>;
+  entitledNodeIds(subjectId: string): Promise<readonly string[]>;
 }
 
 export type OpenResult =
@@ -146,7 +146,7 @@ export type OpenResult =
 export interface RunContext {
   /** Authority facts resolved by the WP04 source at the call boundary. */
   readonly runId: string;
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly policyRevision: string;
   readonly grantRef: string;
 }
@@ -266,7 +266,7 @@ export class BrowserUseService {
       actionKind: 'activate'
     });
     if ('refused' in admitted) return { opened: false, error: admitted.refused.error };
-    if (admitted.dispatch.accountId !== input.context.accountId)
+    if (admitted.dispatch.subjectId !== input.context.subjectId)
       return {
         opened: false,
         error: {
@@ -284,7 +284,7 @@ export class BrowserUseService {
     // in-flight uses.
     const executionNodeId = this.deps.remoteNodeOf?.(capabilities.providerId) ?? null;
     const openGuard = await this.remoteNodeUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       alias: capabilities.providerId
     });
     if ('refused' in openGuard) return { opened: false, error: openGuard.refused };
@@ -321,7 +321,7 @@ export class BrowserUseService {
       let enterpriseEndpoint: EnterpriseAttachEndpoint | null = null;
       if (this.deps.enterpriseAttach) {
         const resolved = await this.deps.enterpriseAttach.resolve({
-          accountId: input.context.accountId,
+          subjectId: input.context.subjectId,
           ref: input.attachRef
         });
         if (resolved.ambiguous)
@@ -376,7 +376,7 @@ export class BrowserUseService {
     };
     const provisioned = await this.resources.provision({
       scope: input.scope,
-      ownerAccountId: admitted.dispatch.accountId,
+      ownerSubjectId: admitted.dispatch.subjectId,
       spec,
       exclusivityKey: null
     });
@@ -464,7 +464,7 @@ export class BrowserUseService {
    * recovery 'stop'): the run's authorizations changed mid-flight.
    */
   async enterpriseUseGuard(input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }): Promise<
     { allowed: true } | { refused: { code: string; message: string; recovery: string } }
@@ -485,7 +485,7 @@ export class BrowserUseService {
         }
       };
     const live = await this.deps.enterpriseAttach.recheck({
-      accountId: input.accountId,
+      subjectId: input.subjectId,
       endpointId: seal.attachEndpointId,
       tenantId: seal.attachTenantId
     });
@@ -514,7 +514,7 @@ export class BrowserUseService {
    * seam cannot host remote aliases at all, so its resources pass.
    */
   async remoteNodeUseGuard(input: {
-    accountId: string;
+    subjectId: string;
     alias: string;
   }): Promise<
     { allowed: true } | { refused: { code: string; message: string; recovery: string } }
@@ -530,7 +530,7 @@ export class BrowserUseService {
           recovery: 'stop'
         }
       };
-    const entitled = await this.deps.remoteNodeEntitlement.entitledNodeIds(input.accountId);
+    const entitled = await this.deps.remoteNodeEntitlement.entitledNodeIds(input.subjectId);
     if (entitled.includes(nodeId)) return { allowed: true };
     return {
       refused: {
@@ -542,9 +542,9 @@ export class BrowserUseService {
   }
 
   /** Shared live authorization for tools, human control and view lanes. */
-  async resourceUseGuard(input: { accountId: string; resourceId: string }) {
+  async resourceUseGuard(input: { subjectId: string; resourceId: string }) {
     const resource = await this.deps.store.getResource(input.resourceId);
-    if (!resource || resource.ownerAccountId !== input.accountId)
+    if (!resource || resource.ownerSubjectId !== input.subjectId)
       return {
         refused: {
           code: 'authorization_revoked',
@@ -565,7 +565,7 @@ export class BrowserUseService {
         }
       };
     return this.remoteNodeUseGuard({
-      accountId: input.accountId,
+      subjectId: input.subjectId,
       alias: resource.launchSpec.providerId
     });
   }
@@ -583,7 +583,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return { error: claimed.error };
     const guarded = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
@@ -597,7 +597,7 @@ export class BrowserUseService {
       actionKind: 'activate'
     });
     if ('refused' in admitted) return { error: admitted.refused.error };
-    if (admitted.dispatch.accountId !== input.context.accountId)
+    if (admitted.dispatch.subjectId !== input.context.subjectId)
       return {
         error: {
           code: 'authorization_revoked',
@@ -625,7 +625,7 @@ export class BrowserUseService {
       });
       if (publish.outcome !== 'valid') return { error: publish.error };
       const finalGuard = await this.resourceUseGuard({
-        accountId: publish.snapshot.facts.accountId,
+        subjectId: publish.snapshot.facts.subjectId,
         resourceId: input.resourceId
       });
       if ('refused' in finalGuard) return { error: finalGuard.refused };
@@ -657,7 +657,7 @@ export class BrowserUseService {
     // Enterprise use-boundary at the call stage: a revoked endpoint refuses
     // BEFORE the operation is submitted — nothing new enters the ledger.
     const useGuard = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in useGuard) return { error: useGuard.refused };
@@ -667,7 +667,7 @@ export class BrowserUseService {
       actionKind: parsedAction.data.kind
     });
     if ('refused' in admitted) return { error: admitted.refused.error };
-    if (admitted.dispatch.accountId !== input.context.accountId)
+    if (admitted.dispatch.subjectId !== input.context.subjectId)
       return {
         error: {
           code: 'authorization_revoked',
@@ -729,7 +729,7 @@ export class BrowserUseService {
     });
     if (dequeue.outcome === 'refused') return { error: dequeue.error };
     const dequeueGuard = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in dequeueGuard) return { error: dequeueGuard.refused };
@@ -737,7 +737,7 @@ export class BrowserUseService {
     const dispatched = await this.operations.dispatchOne(input.resourceId, {
       workerId: `browser:${this.deps.node.nodeId}`,
       context: {
-        accountId: admitted.dispatch.accountId,
+        subjectId: admitted.dispatch.subjectId,
         policyRevision: admitted.dispatch.policyRevision,
         grantRef: admitted.dispatch.grantRef
       },
@@ -772,7 +772,7 @@ export class BrowserUseService {
       epoch: dequeue.outcome === 'valid' ? dequeue.snapshot.epoch : admitted.snapshot.epoch
     });
     const publishGuard = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     // The ledger stores the receipt opaquely — parse it back before claiming it.
@@ -807,7 +807,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return { error: claimed.error };
     const guard = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guard) return { error: guard.refused };
@@ -835,7 +835,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
@@ -846,7 +846,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
@@ -861,7 +861,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
@@ -879,7 +879,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId, { input: true });
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
@@ -903,7 +903,7 @@ export class BrowserUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return claimed;
     const guard = await this.resourceUseGuard({
-      accountId: input.context.accountId,
+      subjectId: input.context.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guard) return { error: guard.refused };
@@ -1011,7 +1011,7 @@ export class BrowserUseService {
     return {
       invocationId: newEntityId(),
       operationId: newEntityId(),
-      accountId: context.accountId,
+      subjectId: context.subjectId,
       runId: context.runId,
       binding,
       leaseId,

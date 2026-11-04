@@ -172,7 +172,10 @@ export const meetingOrganizationRequestSchema = z.strictObject({
   meetingId: z.string().uuid(),
   sessionId: z.string().min(1),
   operation: z.enum(['start', 'retry']),
-  requestedBy: z.strictObject({ accountId: z.string().min(1), userId: z.string().min(1) }),
+  requestedBy: z.union([
+    z.strictObject({ accountId: z.string().min(1), userId: z.string().min(1) }),
+    z.strictObject({ ownerId: z.uuidv7(), userId: z.string().min(1) })
+  ]),
   requestedAt: z.string().datetime()
 });
 export type MeetingOrganizationRequest = z.infer<typeof meetingOrganizationRequestSchema>;
@@ -262,13 +265,16 @@ export function meetingCaptureIssueLabel(reason: CaptureInterruptionReason): str
 }
 
 /** Source fence, not a new task identity or an access grant. */
-export const meetingResearchBasisSchema = z.strictObject({
-  accountId: z.uuidv7(),
+const meetingResearchBasisFields = {
   meetingId: z.uuidv7(),
   revision: z.number().int().positive(),
   through: z.number().int().positive(),
   epoch: z.number().int().nonnegative()
-});
+};
+export const meetingResearchBasisSchema = z.union([
+  z.strictObject({ accountId: z.uuidv7(), ...meetingResearchBasisFields }),
+  z.strictObject({ ownerId: z.uuidv7(), ...meetingResearchBasisFields })
+]);
 export type MeetingResearchBasis = z.infer<typeof meetingResearchBasisSchema>;
 export interface MeetingResearchTask {
   submissionToken: string;
@@ -355,7 +361,7 @@ export function meetingResearchCurrent(
   sourceCount = meeting.sources.length
 ): boolean {
   return (
-    basis.accountId === accountId &&
+    ('ownerId' in basis ? basis.ownerId : basis.accountId) === accountId &&
     basis.meetingId === meeting.id &&
     meeting.research?.enabled === true &&
     basis.epoch === meeting.research.epoch &&
@@ -433,4 +439,19 @@ export function mergeMeetingSnapshot(
   )
     throw new Error('会议转写有缺口，请重新读取。');
   return { ...value.meeting, sources };
+}
+
+/** Dependency evidence sealed by the original Session context, never an access grant. */
+export interface MeetingContextSource {
+  kind: 'meeting-context';
+  owner: { ownerId: string } | { accountId: string };
+  sessionId: string;
+  meetingId: string;
+  revision: number;
+  through: number;
+  textDigest: string;
+}
+export interface MeetingContextNotice {
+  text: string;
+  meetingSource: MeetingContextSource;
 }

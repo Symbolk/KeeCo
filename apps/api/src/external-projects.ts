@@ -35,7 +35,7 @@ export function registerExternalProjectRoutes(
       url: `/api/v1/external-agents/:provider/projects${action === 'choose' ? '/choose' : `/:id${action === 'view' ? '' : `/${action}`}`}`,
       async handler(request, reply) {
         reply.header('Cache-Control', 'no-store');
-        const accountId = request.localActor?.accountId;
+        const accountId = request.localActor?.ownerId;
         if (!accountId) return reply.code(401).send({ error: { code: 'authentication_required' } });
         if (action !== 'view' && request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send({ error: { code: 'origin_required' } });
@@ -85,7 +85,9 @@ export function registerExternalProjectRoutes(
                 await access.validate();
                 path = access.path;
               } else path = await pick();
-              return { grant: path ? await grants.propose(accountId, provider, path, sessionId) : null };
+              return {
+                grant: path ? await grants.propose(accountId, provider, path, sessionId) : null
+              };
             } finally {
               choosing = false;
             }

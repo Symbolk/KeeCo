@@ -1,3 +1,4 @@
+import type { PersonalDataOwner } from '@keeco/identity/portable';
 import { readPlanForReview, reviewedPlanPrompt } from './plan-review.js';
 import type { SessionPlanReference, SessionPlanReview } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
@@ -48,11 +49,17 @@ export interface SessionExecutionPort {
     externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
     externalProjectGrantId?: string;
     agentId?: string;
+    agentInstallationId?: string;
+    agentInstallationRevisionId?: string;
     agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
     /** G1: validate a multi-agent selection up front (each entry resolved for
      *  real, honest refusal otherwise). Nothing here binds the MAINLINE run —
      *  each entry becomes a delegation child with its own binding. */
-    agents?: readonly { agentId: string }[];
+    agents?: readonly {
+      agentId: string;
+      installationId?: string;
+      installationRevisionId?: string;
+    }[];
     knowledgeBaseIds?: readonly string[];
     documentReferences?: readonly SessionDocumentReference[];
     resourceReferences?: readonly { resourceId: string; versionRef: string }[];
@@ -68,7 +75,7 @@ export interface SessionExecutionPort {
     | {
         ok: true;
         executionBinding?: unknown;
-        companionPolicy?: {accountId:string;revision:number};
+        companionPolicy?: PersonalDataOwner & { revision: number };
         commandBinding?: unknown;
         debugRunLimit?: number;
         historyFromInputSeq?: number;
@@ -131,6 +138,16 @@ export interface SessionServiceOptions {
   store: SessionStore;
   admission: SessionAdmissionStore;
   execution: SessionExecutionPort;
+  /** Current application authority, supplied by the host for all entry paths. */
+  application?: {
+    withPermissions<T>(
+      principal: { tenantId: string; userId: string },
+      permissions: readonly (
+        'sessions.read' | 'sessions.create' | 'sessions.send' | 'sessions.manage'
+      )[],
+      task: () => Promise<T>
+    ): Promise<T>;
+  };
   draftTtlMs?: number;
   now?: () => Date;
   /** Kicked after a run intent lands (the app wires this to the pump). */
@@ -176,11 +193,19 @@ export type SubmitBody = {
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider | undefined;
   externalProjectGrantId?: string | undefined;
   agentId?: string | undefined;
+  agentInstallationId?: string | undefined;
+  agentInstallationRevisionId?: string | undefined;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference | undefined;
   /** G1: multi-agent selection — one delegation child per entry under this
    *  input's mainline run; per-agent execution options ride the child. */
   agents?:
-    { agentId: string; executionOptions?: SessionExecutionOptions | undefined }[] | undefined;
+    | {
+        agentId: string;
+        installationId?: string | undefined;
+        installationRevisionId?: string | undefined;
+        executionOptions?: SessionExecutionOptions | undefined;
+      }[]
+    | undefined;
   knowledgeBaseIds?: string[] | undefined;
   documentReferences?: SessionDocumentReference[] | undefined;
   resourceReferences?: { resourceId: string; versionRef: string }[] | undefined;
@@ -213,7 +238,7 @@ export type ControlBody = {
 
 export type ControlResult =
   | { ok: true; outcome: string; runId: string | null; controlRevision: number; stopEpoch: number }
-  | { ok: false; code: string; status: number; message: string };
+  | { ok: false; code: string; status: number; message: string; controlRevision?: number };
 
 const DEFAULT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -226,6 +251,7 @@ export class SessionService {
   private readonly kick: () => void;
   private readonly fanoutAgents: SessionServiceOptions['fanoutAgents'];
   private readonly onInputAccepted: SessionServiceOptions['onInputAccepted'];
+  private readonly application: SessionServiceOptions['application'];
 
   constructor(options: SessionServiceOptions) {
     this.store = options.store;
@@ -236,6 +262,25 @@ export class SessionService {
     this.kick = options.kick ?? (() => undefined);
     this.fanoutAgents = options.fanoutAgents;
     this.onInputAccepted = options.onInputAccepted;
+    this.application = options.application;
+  }
+
+  private async withApplication<T>(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    permissions: readonly (
+      'sessions.read' | 'sessions.create' | 'sessions.send' | 'sessions.manage'
+    )[],
+    task: () => Promise<T>,
+    application = this.application
+  ): Promise<T> {
+    if (!application) return task();
+    const represented = (actor.authorityCeiling as { onBehalfOf?: { userId?: unknown } } | null)
+      ?.onBehalfOf?.userId;
+    const userId = actor.type === 'human' ? actor.id : represented;
+    if (typeof userId !== 'string' || !userId)
+      throw new SessionError('permission_denied', '会话权限主体缺失。');
+    return application.withPermissions({ tenantId: scope.tenantId, userId }, permissions, task);
   }
 
   // ---- Drafts and submission status (T1 entry) --------------------------------
@@ -309,7 +354,14 @@ export class SessionService {
   }
 
   planForReview(scope: { tenantId: string }, actor: SessionActorRef, sessionId: string) {
-    return readPlanForReview({ store: this.store, admission: this.admission, execution: this.execution }, scope, actor, sessionId);
+    return this.withApplication(scope, actor, ['sessions.read'], () =>
+      readPlanForReview(
+        { store: this.store, admission: this.admission, execution: this.execution },
+        scope,
+        actor,
+        sessionId
+      )
+    );
   }
 
   // ---- Submit (T1) ---------------------------------------------------------------
@@ -317,7 +369,17 @@ export class SessionService {
   async submit(
     scope: { tenantId: string; workspaceId: string },
     actor: SessionActorRef,
-    body: SubmitBody
+    body: SubmitBody,
+    application = this.application
+  ): Promise<ServiceSubmitResult> {
+    return this.submitAuthorized(scope, actor, body, application);
+  }
+
+  private async submitAuthorized(
+    scope: { tenantId: string; workspaceId: string },
+    actor: SessionActorRef,
+    body: SubmitBody,
+    application: SessionServiceOptions['application']
   ): Promise<ServiceSubmitResult> {
     const represented = (actor.authorityCeiling as { onBehalfOf?: { userId?: string } } | undefined)
       ?.onBehalfOf?.userId;
@@ -397,8 +459,14 @@ export class SessionService {
       skills: body.skills ?? [],
       modelId: body.modelId ?? null,
       ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
-      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
+      ...(body.externalProjectGrantId
+        ? { externalProjectGrantId: body.externalProjectGrantId }
+        : {}),
       agentId: body.agentId ?? null,
+      ...(body.agentInstallationId ? { agentInstallationId: body.agentInstallationId } : {}),
+      ...(body.agentInstallationRevisionId
+        ? { agentInstallationRevisionId: body.agentInstallationRevisionId }
+        : {}),
       ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
       agents: body.agents ?? null,
       knowledgeBaseIds: body.knowledgeBaseIds ?? [],
@@ -416,14 +484,45 @@ export class SessionService {
       actor.id,
       body.submissionToken
     );
+    const admit = <T>(task: () => Promise<T>) =>
+      prior?.status === 'accepted'
+        ? task()
+        : this.withApplication(
+            scope,
+            actor,
+            body.sessionId ? ['sessions.send'] : ['sessions.create', 'sessions.send'],
+            task,
+            application
+          );
+    // Durable replay remains the original admission transaction's decision;
+    // no new input or dispatch can happen on an accepted token.
     let reviewedPlan: SessionPlanReview | undefined;
     if (body.reviewedPlan && prior?.status !== 'accepted') {
-      if (!body.sessionId || body.kind !== 'advance' || actor.type !== 'human' ||
-          body.executionOptions?.taskMode !== 'execute')
-        return { ok: false, code: 'plan_review_invalid', status: 422, message: '请在同一会话中以执行方式确认方案。' };
+      if (
+        !body.sessionId ||
+        body.kind !== 'advance' ||
+        actor.type !== 'human' ||
+        body.executionOptions?.taskMode !== 'execute'
+      )
+        return {
+          ok: false,
+          code: 'plan_review_invalid',
+          status: 422,
+          message: '请在同一会话中以执行方式确认方案。'
+        };
       const current = await this.planForReview(scope, actor, body.sessionId);
-      if (!current || !Object.entries(current.reference).every(([key, value]) => body.reviewedPlan?.[key as keyof SessionPlanReference] === value))
-        return { ok: false, code: 'plan_review_stale', status: 409, message: '方案或会话已变化，请重新审阅后执行。' };
+      if (
+        !current ||
+        !Object.entries(current.reference).every(
+          ([key, value]) => body.reviewedPlan?.[key as keyof SessionPlanReference] === value
+        )
+      )
+        return {
+          ok: false,
+          code: 'plan_review_stale',
+          status: 409,
+          message: '方案或会话已变化，请重新审阅后执行。'
+        };
       reviewedPlan = current;
       prompt = reviewedPlanPrompt(prompt, current);
     }
@@ -442,30 +541,52 @@ export class SessionService {
     if (body.kind !== 'context' && prior?.status !== 'accepted') {
       const continuationRunId = (acceptedActor.authorityCeiling as { continuationRunId?: string })
         .continuationRunId;
-      const preflight = await this.execution.preflight({
-        kind: body.kind,
-        idempotencyKey: `session-preflight:${body.submissionToken}`,
-        prompt,
-        actor: acceptedActor,
-        ...(continuationRunId ? { continuationRunId } : {}),
-        plugins: body.plugins ?? [],
-        ...(body.attachmentVersionIds?.length ? { attachmentVersionIds: body.attachmentVersionIds } : {}),
-        ...(body.connectors?.length ? { connectors: body.connectors } : {}),
-        ...(body.skills?.length ? { skills: body.skills } : {}),
-        ...(body.sessionId ? { sessionId: body.sessionId } : {}),
-        ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
-        ...(body.modelId ? { modelId: body.modelId } : {}),
-        ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
-      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
-        ...(body.agentId ? { agentId: body.agentId } : {}),
-        ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
-        ...(body.agents?.length ? { agents: body.agents.map(({ agentId }) => ({ agentId })) } : {}),
-        ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
-        ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
-        ...(body.resourceReferences?.length ? { resourceReferences: body.resourceReferences } : {}),
-        ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
-        ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
-      });
+      const preflight = await admit(() =>
+        this.execution.preflight({
+          kind: body.kind,
+          idempotencyKey: `session-preflight:${body.submissionToken}`,
+          prompt,
+          actor: acceptedActor,
+          ...(continuationRunId ? { continuationRunId } : {}),
+          plugins: body.plugins ?? [],
+          ...(body.attachmentVersionIds?.length
+            ? { attachmentVersionIds: body.attachmentVersionIds }
+            : {}),
+          ...(body.connectors?.length ? { connectors: body.connectors } : {}),
+          ...(body.skills?.length ? { skills: body.skills } : {}),
+          ...(body.sessionId ? { sessionId: body.sessionId } : {}),
+          ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
+          ...(body.modelId ? { modelId: body.modelId } : {}),
+          ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
+          ...(body.externalProjectGrantId
+            ? { externalProjectGrantId: body.externalProjectGrantId }
+            : {}),
+          ...(body.agentId ? { agentId: body.agentId } : {}),
+          ...(body.agentInstallationId ? { agentInstallationId: body.agentInstallationId } : {}),
+          ...(body.agentInstallationRevisionId
+            ? { agentInstallationRevisionId: body.agentInstallationRevisionId }
+            : {}),
+          ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
+          ...(body.agents?.length
+            ? {
+                agents: body.agents.map(({ agentId, installationId, installationRevisionId }) => ({
+                  agentId,
+                  ...(installationId ? { installationId } : {}),
+                  ...(installationRevisionId ? { installationRevisionId } : {})
+                }))
+              }
+            : {}),
+          ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
+          ...(body.documentReferences?.length
+            ? { documentReferences: body.documentReferences }
+            : {}),
+          ...(body.resourceReferences?.length
+            ? { resourceReferences: body.resourceReferences }
+            : {}),
+          ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
+          ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
+        })
+      );
       if (!preflight.ok) {
         if (body.documentReferences?.length) {
           const stale = preflight.reason === 'document_selection_stale';
@@ -511,6 +632,7 @@ export class SessionService {
             'plugin_operation_revoked',
             'skill_revoked',
             'skill_selection_unauthorized',
+            'skill_plugin_unavailable',
             'graph_semantics_unsupported',
             'binding_digest_drift',
             'history_invalid',
@@ -532,13 +654,15 @@ export class SessionService {
                 : 'model_admission_refused',
           status: continuationRefused ? 403 : 422,
           message:
-            preflight.reason === 'debug_quota_exceeded'
-              ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
-              : preflight.reason === 'session_command_requires_next_turn'
-                ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
-                : preflight.reason === 'session_command_requires_default_assistant'
-                  ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
-                  : preflight.reason
+            preflight.reason === 'skill_plugin_unavailable'
+              ? '所需插件未启用，无法使用该技能。'
+              : preflight.reason === 'debug_quota_exceeded'
+                ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
+                : preflight.reason === 'session_command_requires_next_turn'
+                  ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
+                  : preflight.reason === 'session_command_requires_default_assistant'
+                    ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
+                    : preflight.reason
         };
       }
       debugRunLimit = preflight.debugRunLimit;
@@ -554,12 +678,14 @@ export class SessionService {
             ? { executionOptions: preflight.executionOptions ?? body.executionOptions }
             : {}),
           ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
-      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
+          ...(body.externalProjectGrantId
+            ? { externalProjectGrantId: body.externalProjectGrantId }
+            : {}),
           ...(body.agents === undefined ? {} : { agentSelection: body.agents }),
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
-          ...(preflight.companionPolicy ? {companionPolicy:preflight.companionPolicy} : {}),
+          ...(preflight.companionPolicy ? { companionPolicy: preflight.companionPolicy } : {}),
           ...(preflight.commandBinding === undefined
             ? {}
             : { commandBinding: preflight.commandBinding }),
@@ -577,27 +703,29 @@ export class SessionService {
       };
     }
 
-    const accepted = await this.admission.accept({
-      tenantId: scope.tenantId,
-      workspaceId: scope.workspaceId,
-      actor: acceptedActor,
-      ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {}),
-      ...(debugRunLimit === undefined ? {} : { debugRunLimit }),
-      submissionToken: body.submissionToken,
-      payloadDigest,
-      ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
-      ...(body.projectId ? { projectId: body.projectId } : {}),
-      kind: body.kind,
-      ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
-      ...(body.expectedControlRevision === undefined
-        ? {}
-        : { expectedControlRevision: body.expectedControlRevision }),
-      content: body.content ?? body.text ?? null,
-      ...(body.attachmentVersionIds === undefined
-        ? {}
-        : { attachmentVersionIds: body.attachmentVersionIds }),
-      now: this.now()
-    });
+    const accepted = await admit(() =>
+      this.admission.accept({
+        tenantId: scope.tenantId,
+        workspaceId: scope.workspaceId,
+        actor: acceptedActor,
+        ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {}),
+        ...(debugRunLimit === undefined ? {} : { debugRunLimit }),
+        submissionToken: body.submissionToken,
+        payloadDigest,
+        ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
+        ...(body.projectId ? { projectId: body.projectId } : {}),
+        kind: body.kind,
+        ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
+        ...(body.expectedControlRevision === undefined
+          ? {}
+          : { expectedControlRevision: body.expectedControlRevision }),
+        content: body.content ?? body.text ?? null,
+        ...(body.attachmentVersionIds === undefined
+          ? {}
+          : { attachmentVersionIds: body.attachmentVersionIds }),
+        now: this.now()
+      })
+    );
     const mapped = this.mapAccept(accepted);
     if (!mapped.ok || accepted.outcome === 'replay') return mapped;
     if (!debugAgentOf(acceptedActor.authorityCeiling) && !isCompanionGreetingActor(acceptedActor))
@@ -611,13 +739,18 @@ export class SessionService {
     // Delivery happens AFTER the durable accept: submit the run intent and
     // bind it as the session's mainline run.
     if (mapped.disposition === 'scheduled' || mapped.disposition === 'steer_pending') {
-      await this.deliver(scope, acceptedActor, {
-        sessionId: mapped.sessionId,
-        inputId: mapped.inputId,
-        prompt,
-        kind: body.kind,
-        ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
-      });
+      await this.deliver(
+        scope,
+        acceptedActor,
+        {
+          sessionId: mapped.sessionId,
+          inputId: mapped.inputId,
+          prompt,
+          kind: body.kind,
+          ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
+        },
+        application
+      );
     }
     return mapped;
   }
@@ -636,24 +769,60 @@ export class SessionService {
       prompt: string;
       kind: 'advance' | 'steer' | 'queue' | 'context';
       targetRunId?: string;
-    }
+    },
+    application = this.application
   ): Promise<void> {
     const current = await this.store.getSession(scope, input.sessionId);
     if (!current || current.lifecycle !== 'open' || current.dispatchPaused) {
       await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
       return;
     }
-    const submitted = await this.execution.submitRun({
-      idempotencyKey: `session-input:${input.inputId}`,
-      sessionId: input.sessionId,
-      inputId: input.inputId,
-      prompt: input.prompt,
+    const submitted = await this.withApplication(
+      scope,
       actor,
-      ...(input.targetRunId ? { targetRunId: input.targetRunId } : {}),
-      kind: input.kind,
-      stopEpoch: current.stopEpoch,
-      runRole: current.mainRunId ? 'continuation' : 'root'
-    }).catch(async () => {
+      ['sessions.read', 'sessions.send'],
+      () =>
+        this.execution.submitRun({
+          idempotencyKey: `session-input:${input.inputId}`,
+          sessionId: input.sessionId,
+          inputId: input.inputId,
+          prompt: input.prompt,
+          actor,
+          ...(input.targetRunId ? { targetRunId: input.targetRunId } : {}),
+          kind: input.kind,
+          stopEpoch: current.stopEpoch,
+          runRole: current.mainRunId ? 'continuation' : 'root'
+        }),
+      application
+    ).catch(async (error: unknown) => {
+      const denied = (failure: unknown) =>
+        (failure instanceof Error &&
+          typeof (failure as { applicationPublicMessage?: unknown }).applicationPublicMessage ===
+            'string') ||
+        (failure instanceof SessionError && failure.code === 'permission_denied');
+      let applicationDenied = denied(error);
+      if (!applicationDenied && application) {
+        // A retained policy predicate may fail at the ledger commit. Recheck
+        // outside that expired interval; an unrelated failure keeps its original
+        // retry accounting unless the live authority now confirms denial.
+        try {
+          await this.withApplication(
+            scope,
+            actor,
+            ['sessions.read', 'sessions.send'],
+            async () => undefined,
+            application
+          );
+        } catch (currentError) {
+          applicationDenied = denied(currentError);
+        }
+      }
+      if (applicationDenied) {
+        // Current application denial pauses delivery, not the original user's
+        // input. Keep its durable identity/claim recoverable after re-grant.
+        await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+        return null;
+      }
       // An ambiguous transport failure may already have committed the run.
       // The admission owner checks that binding before changing input state.
       await this.recordDeliveryFailure(scope, actor, input, 'delivery_unavailable');
@@ -669,7 +838,13 @@ export class SessionService {
       ) {
         if (['missing_service', 'unknown_capability'].includes(submitted.reason))
           await this.recordDeliveryFailure(scope, actor, input, submitted.reason);
-        else await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+        else
+          await this.admission.requeueIfUnclaimed(
+            scope,
+            input.sessionId,
+            input.inputId,
+            this.now()
+          );
         return;
       }
       // A refusal is terminal evidence. A deferral changes NO status: the
@@ -700,8 +875,11 @@ export class SessionService {
           occurredAt: this.now()
         }
       ]);
-      if (submitted.outcome === 'deferred')
-        await this.recordDeliveryFailure(scope, actor, input, submitted.reason);
+      if (submitted.outcome === 'deferred') {
+        if (input.kind === 'steer' && submitted.reason === 'steer_run_input_adoption_pending')
+          this.kick();
+        else await this.recordDeliveryFailure(scope, actor, input, submitted.reason);
+      }
       return;
     }
     // G1: a multi-agent input fans its selection out to per-agent delegation
@@ -795,19 +973,36 @@ export class SessionService {
   }
 
   private async recordDeliveryFailure(
-    scope: { tenantId: string }, actor: SessionActorRef,
-    input: { sessionId: string; inputId: string }, reason: string
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    input: { sessionId: string; inputId: string },
+    reason: string
   ): Promise<void> {
-    const changed = await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now(), reason);
+    const changed = await this.admission.requeueIfUnclaimed(
+      scope,
+      input.sessionId,
+      input.inputId,
+      this.now(),
+      reason
+    );
     if (!changed) return;
     const current = await this.admission.getInput(scope, input.sessionId, input.inputId);
     if (current?.status === 'rejected') {
-      await this.store.appendEvents(scope, input.sessionId, [{
-        eventId: `input:${input.inputId}:rejected`, type: 'input.rejected',
-        source: { kind: 'session', id: input.sessionId, eventId: `input:${input.inputId}:rejected` },
-        actor: { type: actor.type, id: actor.id }, itemId: `input:${input.inputId}`,
-        payload: { inputId: input.inputId, reason: current.blockedReason }, occurredAt: this.now()
-      }]);
+      await this.store.appendEvents(scope, input.sessionId, [
+        {
+          eventId: `input:${input.inputId}:rejected`,
+          type: 'input.rejected',
+          source: {
+            kind: 'session',
+            id: input.sessionId,
+            eventId: `input:${input.inputId}:rejected`
+          },
+          actor: { type: actor.type, id: actor.id },
+          itemId: `input:${input.inputId}`,
+          payload: { inputId: input.inputId, reason: current.blockedReason },
+          occurredAt: this.now()
+        }
+      ]);
     }
     this.kick();
   }
@@ -841,11 +1036,19 @@ export class SessionService {
     source: import('@keeco/contracts').SessionGoalSource
   ): Promise<void> {
     const [input] = await this.admission.listInputs(scope, sessionId, {
-      afterSeq: source.inputSeq - 1, limit: 1
+      afterSeq: source.inputSeq - 1,
+      limit: 1
     });
-    if (actor.type !== 'human' || !input || input.id !== source.inputId ||
-        input.inputSeq !== source.inputSeq || input.actorType !== 'human' ||
-        input.actorId !== actor.id || input.kind !== 'context' || input.status !== 'attached')
+    if (
+      actor.type !== 'human' ||
+      !input ||
+      input.id !== source.inputId ||
+      input.inputSeq !== source.inputSeq ||
+      input.actorType !== 'human' ||
+      input.actorId !== actor.id ||
+      input.kind !== 'context' ||
+      input.status !== 'attached'
+    )
       throw new SessionError('goal_revision_conflict', '目标来源已变化，请重新确认任务内容。');
   }
 
@@ -882,6 +1085,19 @@ export class SessionService {
     sessionId: string,
     body: ControlBody
   ): Promise<ControlResult> {
+    if (body.action === 'continue' || body.action === 'edit_queued')
+      return this.withApplication(scope, actor, ['sessions.send'], () =>
+        this.controlAuthorized(scope, actor, sessionId, body)
+      );
+    return this.controlAuthorized(scope, actor, sessionId, body);
+  }
+
+  private async controlAuthorized(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    body: ControlBody
+  ): Promise<ControlResult> {
     const session = await this.store.getSession(scope, sessionId);
     if (!session) {
       return { ok: false, code: 'session_not_found', status: 404, message: '会话不存在。' };
@@ -905,8 +1121,19 @@ export class SessionService {
     if (body.action === 'edit_queued' && (!body.text?.trim() || body.text.length > 100_000))
       return { ok: false, code: 'invalid_request', status: 400, message: '请输入有效的消息内容。' };
     const intent: import('./admission.js').SessionControlIntent = {
-      ...((actor.authorityCeiling as { peerAccess?: import('./peer-access-sqlite.js').SessionPeerBinding } | null)?.peerAccess
-        ? { peerAccess: (actor.authorityCeiling as { peerAccess: import('./peer-access-sqlite.js').SessionPeerBinding }).peerAccess } : {}),
+      ...((
+        actor.authorityCeiling as {
+          peerAccess?: import('./peer-access-sqlite.js').SessionPeerBinding;
+        } | null
+      )?.peerAccess
+        ? {
+            peerAccess: (
+              actor.authorityCeiling as {
+                peerAccess: import('./peer-access-sqlite.js').SessionPeerBinding;
+              }
+            ).peerAccess
+          }
+        : {}),
       controlToken: body.controlToken,
       sessionId,
       tenantId: scope.tenantId,
@@ -929,6 +1156,12 @@ export class SessionService {
       return {
         ok: false,
         code: receipt.outcome,
+        // Cancellation recovery exposes only the original authorized receipt's
+        // revision. Never use a protected detail read or omit the next CAS.
+        ...(receipt.outcome === 'control_revision_conflict' &&
+        (body.action === 'stop' || body.action === 'cancel_queued')
+          ? { controlRevision: receipt.controlRevision }
+          : {}),
         status:
           receipt.outcome === 'permission_denied'
             ? 403
@@ -937,7 +1170,9 @@ export class SessionService {
               : 409,
         message:
           receipt.outcome === 'control_revision_conflict'
-            ? '控制状态已变化，请刷新后重试。'
+            ? body.action === 'stop' || body.action === 'cancel_queued'
+              ? '控制状态已变化，请重试。'
+              : '控制状态已变化，请刷新后重试。'
             : '该控制请求未生效。'
       };
     }
@@ -1030,7 +1265,12 @@ export class SessionService {
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
     if (accepted.outcome === 'goal_state_changed')
-      return { ok: false, code: 'goal_state_changed', status: 409, message: '目标状态、授权或有效期已变化，本次续行未接收。' };
+      return {
+        ok: false,
+        code: 'goal_state_changed',
+        status: 409,
+        message: '目标状态、授权或有效期已变化，本次续行未接收。'
+      };
     if (accepted.outcome === 'session_busy')
       return {
         ok: false,
@@ -1067,7 +1307,13 @@ export class SessionService {
         message: '无权向该会话发送内容。'
       };
     }
-    if (accepted.outcome === 'plan_review_stale') return { ok: false, code: 'plan_review_stale', status: 409, message: '方案或会话已变化，请重新审阅后执行。' };
+    if (accepted.outcome === 'plan_review_stale')
+      return {
+        ok: false,
+        code: 'plan_review_stale',
+        status: 409,
+        message: '方案或会话已变化，请重新审阅后执行。'
+      };
     if (accepted.outcome === 'submission_conflict') {
       return {
         ok: false,
@@ -1153,6 +1399,14 @@ function promptOf(body: SubmitBody): string {
  *  recorded content, never derived history (B09: the task, not the log). */
 export function promptOfRecord(record: SessionInputRecord): string {
   const content = record.content as { text?: string } | string | null;
-  const text = typeof content === 'string' ? content : content && typeof content.text === 'string' ? content.text : JSON.stringify(content ?? '');
-  return reviewedPlanPrompt(text, (record.authorityCeiling as { reviewedPlan?: SessionPlanReview } | null)?.reviewedPlan);
+  const text =
+    typeof content === 'string'
+      ? content
+      : content && typeof content.text === 'string'
+        ? content.text
+        : JSON.stringify(content ?? '');
+  return reviewedPlanPrompt(
+    text,
+    (record.authorityCeiling as { reviewedPlan?: SessionPlanReview } | null)?.reviewedPlan
+  );
 }

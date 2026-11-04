@@ -63,8 +63,7 @@ export interface TurnEntry {
   files: TimelineEntry[];
   notices: TimelineEntry[];
   running: boolean;
-  /** While running, the latest plan stays beside the live status instead of
-   * in the step flow; it returns to its place once the turn settles. */
+  /** The active checklist is also retained in its chronological step position. */
   plan?: TimelineEntry;
   /** Present while running. */
   live?: LiveActivity;
@@ -417,7 +416,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       if (e.kind !== 'item') return false;
       const decision = record(record(e.item.payload)?.decision);
       return (
-        ['surface', 'delivery', 'question'].includes(e.item.kind) ||
+        ['surface', 'delivery'].includes(e.item.kind) ||
         // Resolving a decision replaces its card in place; it must not jump
         // ahead of the answer when the receipt becomes applied or canceled.
         decision?.providerKind === 'human'
@@ -432,6 +431,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       latestFiles = newestFile(latestFiles, entry);
     }
     const files = [...latestFiles, ...fileNotices];
+    // Question receipts stay where the question was asked, before resumed work.
+    // They are part of the conversation sequence, not end-of-turn deliverables.
     const flow = entries.filter(
       (entry) =>
         !notices.includes(entry) &&
@@ -466,15 +467,39 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         entry.item.kind === 'agent_message' &&
         record(entry.item.payload)?.phase === 'final_answer'
     );
+    const lastRunActive =
+      lastRunId &&
+      (record(state.liveRun)?.id === lastRunId ||
+        Object.values(state.previews).some((preview) => preview.runId === lastRunId) ||
+        all.some(
+          (item) =>
+            record(item.payload)?.runId === lastRunId && record(item.payload)?.status === 'running'
+        ));
+    // A human supplement splits the organizer's continuous work into a chat
+    // turn. Its committed reply remains visible while the next transcript waits.
+    const meetingReply =
+      respondingToHuman && key.startsWith('operation:meeting-organizer:')
+        ? flow.find(
+            (entry) =>
+              entry.kind === 'item' &&
+              entry.item.kind === 'agent_message' &&
+              record(entry.item.payload)?.status === 'succeeded' &&
+              !!record(entry.item.payload)?.text &&
+              record(entry.item.payload)?.phase !== 'commentary'
+          )
+        : undefined;
     const answer = background
       ? undefined
-      : (explicitFinal ??
+      : (meetingReply ??
+        explicitFinal ??
         (last &&
-        ((last.kind === 'preview' && !isDraft(last)) ||
-          (last.kind === 'item' &&
-            last.item.kind === 'agent_message' &&
-            record(last.item.payload)?.phase !== 'commentary' &&
-            !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)))
+        last.kind === 'item' &&
+        last.item.kind === 'agent_message' &&
+        (!lastRunActive ||
+          TERMINAL.includes(String(record(finalSettlement?.payload)?.status)) ||
+          (externalHistory && TERMINAL.includes(String(externalState?.status)))) &&
+        record(last.item.payload)?.phase !== 'commentary' &&
+        !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)
           ? last
           : confirmedAnswer));
     const isPlan = (entry: TimelineEntry) =>
@@ -491,7 +516,6 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         ? [e.item]
         : []
     );
-    const drafts = allSteps.filter(isDraft);
     const settlements = runIds.map(settlementOf);
     const terminal =
       runIds.length > 0 &&
@@ -553,7 +577,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     const plan = running
       ? allSteps.findLast((entry) => isPlan(entry) && runOf(entry) === activeRunId)
       : undefined;
-    const steps = allSteps.filter((entry) => entry !== plan);
+    const steps = allSteps;
     const attention =
       !!pendingDecision || !!pendingQuestion || family.some((i) => hasPendingApproval(i.payload));
     let live: LiveActivity | undefined;
@@ -618,7 +642,10 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     let process: ProcessEntry | undefined;
     if (
       calls.length ||
-      drafts.length ||
+      steps.some(
+        (entry) =>
+          entry.kind === 'preview' || (entry.kind === 'item' && entry.item.kind === 'agent_message')
+      ) ||
       (background && steps.length) ||
       externalHistory ||
       steps.some((entry) => entry.kind === 'item' && record(entry.item.payload)?.externalActivity)
@@ -711,7 +738,9 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (!turn) return;
     const first = turn.entries[0]!;
     // A steer message can split one input's work into two visible turns.
-    const firstId = first.kind === 'item' ? first.item.itemId : `preview:${first.itemId}`;
+    // A preview and its durable projection are the same item. Changing this
+    // key on persistence would remount the whole turn and reset disclosures.
+    const firstId = first.kind === 'item' ? first.item.itemId : first.itemId;
     result.push(
       buildTurn(turn.entries, `${turn.key ?? 'turn'}:${firstId}`, askedAt, respondingToHuman)
     );

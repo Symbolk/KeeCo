@@ -126,7 +126,7 @@ function DeviceAuthorizationPage() {
                 <p>{window.location.origin}</p>
                 <p>{interfaceCopy('使用当前登录账号加入，个人资料和会话不会自动转入企业。')}</p>
                 <Button
-                  type="text"
+                  type="primary"
                   loading={busy}
                   onClick={async () => {
                     setBusy(true);
@@ -229,7 +229,7 @@ function DeviceAuthorizationPage() {
             />
             <div className="device-authorization-action">
               <Button
-                type="primary"
+                color="primary"
                 htmlType="submit"
                 loading={busy}
                 disabled={!/^[A-Z0-9]{16}$/.test(code)}

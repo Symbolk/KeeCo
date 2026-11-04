@@ -1,7 +1,4 @@
-import type { CordisNativeManagement } from './cordis-native-management.js';
-import { MarketError } from './plugin-market-shared.js';
 import { HarnessOperationError } from '@keeco/harness';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   PluginPlatformError,
   pluginInstallSchema,
@@ -9,6 +6,9 @@ import {
   pluginPackageRegisterSchema,
   type PluginPlatformService
 } from '@keeco/plugin-platform';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { CordisNativeManagement } from './cordis-native-management.js';
+import { PluginHttpError, idempotencyKey, readJsonObjectBody } from './plugin-http.js';
 
 /**
  * Plugin platform REST surface (P10 batch 2). Tenant-admin only. Mutations
@@ -116,7 +116,7 @@ export function registerPluginPlatformRoutes(
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof MarketError)
+      if (error instanceof PluginHttpError)
         return fail(reply, request, error.status, error.code, error.message);
       if (error instanceof HarnessOperationError)
         return fail(
@@ -267,6 +267,42 @@ export function registerPluginPlatformRoutes(
       return reply.code(result.replayed ? 200 : 201).send({ data: result.installation });
     });
   });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/plugin-installations/:id/versions',
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      return handle(request, reply, async () => {
+        if (!options.nativeManagement)
+          throw new PluginPlatformError(
+            'plugin_invalid_state',
+            'Native plugin management is unavailable'
+          );
+        return options.nativeManagement.versions(who, request.params.id);
+      });
+    }
+  );
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/plugin-installations/:id/version',
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      return handle(request, reply, async () => {
+        if (!options.nativeManagement)
+          throw new PluginPlatformError(
+            'plugin_invalid_state',
+            'Native plugin management is unavailable'
+          );
+        return options.nativeManagement.changeVersion(
+          who,
+          request.params.id,
+          readJsonObjectBody(request),
+          idempotencyKey(request)
+        );
+      });
+    }
+  );
 
   for (const action of ['enable', 'disable', 'uninstall'] as const) {
     app.post(`/api/v1/plugin-installations/${action}`, async (request, reply) => {

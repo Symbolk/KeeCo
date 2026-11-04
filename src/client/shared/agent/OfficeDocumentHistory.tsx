@@ -212,7 +212,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           ) : null}
         </>
       ) : (
-        <p>{interfaceCopy('当前是第一个保存版本，后续修改保存后可在这里比较。')}</p>
+        <p>{interfaceCopy('当前只有一个保存版本。')}</p>
       )}
     </section>
   );

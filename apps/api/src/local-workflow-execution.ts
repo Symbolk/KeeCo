@@ -2,7 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
-import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import {
+  AgentPlatformError,
+  type AgentPlatformStore,
+  type WorkflowInstallationService
+} from '@keeco/plugins/builtin/agents';
 import type { SessionStore, SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
 import {
   WorkflowRuntime,
@@ -16,13 +20,14 @@ import { createLocalGraphPort } from './local-graph.js';
 import { registerWorkflowExecutionRoutes } from './workflow-executions.js';
 import type { WorkflowRouteOptions } from './workflows.js';
 
-type Actor = { tenantId: string; userId: string };
+type Actor = { tenantId: string; userId: string; ownerId?: string };
 
 /** The desktop host supplies its existing Run service, targets, identity and session owner. */
 export async function openLocalWorkflowExecution(options: {
   app: FastifyInstance;
   db: SqliteDatabase;
   platform: AgentPlatformStore;
+  installations: WorkflowInstallationService;
   models: ModelCatalogStore;
   runs: RunStore;
   sessions: SessionStore;
@@ -92,6 +97,30 @@ export async function openLocalWorkflowExecution(options: {
     executions,
     workflowRuntime: runtime,
     wakeWorkflow: options.wake,
+    async resolveInstallation(request, id, version) {
+      const current = await options.currentActor();
+      const actor = request.localActor;
+      if (
+        !actor?.ownerId ||
+        actor.ownerId !== current?.ownerId ||
+        actor.tenantId !== current.tenantId ||
+        actor.userId !== current.userId
+      )
+        throw new AgentPlatformError(
+          'workflow_installation_not_authorized',
+          'Verified account required'
+        );
+      const { runtime } = await options.installations.resolve(
+        {
+          ownerId: actor.ownerId,
+          tenantId: actor.tenantId,
+          subjectId: actor.userId
+        },
+        id,
+        version
+      );
+      return { workflowId: runtime.workflowId, runtimeRevisionId: runtime.id };
+    },
     async resolveActor(request) {
       const current = await options.currentActor();
       const actor = request.localActor;

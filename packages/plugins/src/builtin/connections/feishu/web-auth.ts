@@ -33,19 +33,26 @@ export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthori
         user_code: z.string().min(1).max(256),
         verification_uri_complete: z.string().optional(),
         verification_uri: z.string().optional(),
-        expire_in: z.number().optional(),
-        expires_in: z.number().optional(),
-        interval: z.number().optional()
+        expire_in: z.number().int().positive().max(3600).optional(),
+        expires_in: z.number().int().positive().max(3600).optional(),
+        interval: z.number().int().positive().max(300).optional()
       })
       .parse(raw);
-    const lifetime = data.expire_in || data.expires_in || 600;
-    const interval = data.interval && data.interval > 0 ? data.interval * 1000 : 5000;
+    const lifetime = data.expire_in ?? data.expires_in;
+    if (
+      lifetime === undefined ||
+      (data.expire_in !== undefined &&
+        data.expires_in !== undefined &&
+        data.expire_in !== data.expires_in)
+    )
+      throw new Error('飞书授权有效期无效，请重试');
+    // RFC 8628 requires an authoritative lifetime; only an omitted interval
+    // defaults to five seconds. A zero/invalid lifetime is never a fresh grant.
+    const interval = (data.interval ?? 5) * 1000;
     const authorizeUrl =
       stage === 'application'
         ? `https://open.feishu.cn/page/cli?${new URLSearchParams({ user_code: data.user_code })}`
         : data.verification_uri_complete || data.verification_uri || '';
-    if (lifetime <= 0 || lifetime > 3600 || interval > 300_000)
-      throw new Error('飞书授权有效期无效，请重试');
     return {
       stage,
       deviceCode: data.device_code,

@@ -1,3 +1,4 @@
+import { assertExternalSkillTransition } from './external-source.js';
 import {
   assetLocalization,
   mergeAssetLocalization,
@@ -18,6 +19,13 @@ const clone = <T>(value: T): T => structuredClone(value);
 
 /** Shared deterministic domain transitions; SQLite reloads this state per transaction. */
 export class SkillState implements SkillStore {
+  readOnly(): Pick<SkillStore, 'getSkill' | 'getRevision' | 'listRevisions'> {
+    return {
+      getSkill: this.getSkill.bind(this),
+      getRevision: this.getRevision.bind(this),
+      listRevisions: this.listRevisions.bind(this)
+    };
+  }
   private skills = new Map<string, SkillRecord>();
   private drafts = new Map<string, SkillDraftRecord>();
   private revisions = new Map<string, SkillRevisionRecord>();
@@ -139,7 +147,8 @@ export class SkillState implements SkillStore {
     skillId: string;
     now: Date;
     make: (
-      revisionNumber: number
+      revisionNumber: number,
+      predecessorRevisionId: string | null
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
     expectedLatestRevisionId?: string | null;
@@ -186,11 +195,17 @@ export class SkillState implements SkillStore {
       if (latest) return { revision: clone(latest), action: 'skipped' };
     }
     const revision: SkillRevisionRecord = {
-      ...input.make(skill.latestRevisionNumber + 1),
+      ...input.make(skill.latestRevisionNumber + 1, skill.latestRevisionId),
       revisionNumber: skill.latestRevisionNumber + 1,
       tenantId: input.tenantId,
       skillId: input.skillId
     };
+    assertExternalSkillTransition(
+      [...this.revisions.values()].filter(
+        (row) => row.tenantId === input.tenantId && row.skillId === input.skillId
+      ),
+      revision
+    );
     this.revisions.set(revision.id, clone(revision));
     skill.latestRevisionId = revision.id;
     skill.latestRevisionNumber = revision.revisionNumber;

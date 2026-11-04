@@ -9,6 +9,20 @@ export function uploadAgentAttachment(file: File): Promise<AgentAttachmentView> 
   });
 }
 
+/** Meeting identity is a request claim; the trusted host validates it before publication. */
+export function uploadMeetingAudio(
+  file: File,
+  sessionId: string,
+  captureId: string
+): Promise<AgentAttachmentView> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return apiRequest<AgentAttachmentView>('/api/self/v1/agent-attachments', {
+    rawBody: form,
+    query: { meetingSessionId: sessionId, meetingCaptureId: captureId }
+  });
+}
+
 export function getAgentAttachment(attachmentId: string): Promise<AgentAttachmentView> {
   return apiQuery<AgentAttachmentView>('/api/self/v1/agent-attachments/detail', {
     query: { attachmentId }

@@ -52,6 +52,87 @@ async function fixture() {
 }
 
 describe('cross-Run Office resource restoration', () => {
+  it.each(['open', 'export'] as const)(
+    'refuses %s resources without the authorized historical source reference',
+    async (operation) => {
+      const f = await fixture();
+      f.live.totalResources = 1;
+      f.live.resources.push({
+        callId: 'current',
+        operation,
+        documentId: 'document',
+        version: 2,
+        digest: 'a'.repeat(64),
+        recordedAt: new Date(0).toISOString()
+      });
+      await expect(f.contributor.contribute(f.request)).rejects.toThrow(
+        'office_working_context_invalid_source'
+      );
+    }
+  );
+
+  it.each(['open', 'export'])(
+    'restores the authorized %s historical revision without invalidating working context',
+    async (operation) => {
+      const f = await fixture();
+      const section = {
+        ...f.section,
+        text: JSON.stringify({
+          traceReference: f.fold.itemId,
+          trace: {
+            ...f.trace,
+            invocation: {
+              ...f.trace.invocation,
+              arguments: JSON.stringify({
+                operation,
+                arguments:
+                  operation === 'open'
+                    ? { attachmentId: 'source-attachment' }
+                    : { documentId: 'document' }
+              })
+            },
+            result: {
+              ...f.trace.result,
+              ...(operation === 'export'
+                ? {
+                    attachmentId: 'export-attachment',
+                    name: 'document.docx',
+                    mediaType:
+                      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    sizeBytes: 100,
+                    contentDigest: `sha256:${'c'.repeat(64)}`
+                  }
+                : {})
+            }
+          }
+        })
+      };
+      f.run.input.sessionContext!.sections = [section];
+      const evidence = sessionToolEvidence([section]);
+      const readMany = vi.fn(async () => evidence);
+      const contributor = officeWorkingResourceContributor(
+        f.runs,
+        sessionOfficeWorkingResourceSource(f.current, f.runs, { readMany }),
+        f.documents
+      );
+      const content = await contributor.contribute(f.request);
+      expect(JSON.parse(content!)).toMatchObject({
+        totalResources: 1,
+        resources: [
+          {
+            documentId: 'document',
+            observed: { runId: 'previous', version: 2 }
+          }
+        ]
+      });
+      expect(readMany).toHaveBeenCalledWith(expect.anything(), evidence, undefined);
+      readMany.mockRejectedValue(new Error('files_read_revoked'));
+      await expect(contributor.validate!(f.request, content!)).rejects.toThrow(
+        'files_read_revoked'
+      );
+    }
+  );
+
   it('rebuilds an authorized historical observation, retaining its origin and checking current head', async () => {
     const f = await fixture();
     const content = (await f.contributor.contribute(f.request))!;

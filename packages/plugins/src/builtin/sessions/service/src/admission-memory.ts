@@ -131,8 +131,17 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         const readable =
           member?.historyGrant ||
           (row && row.inputSeq >= (member?.historyFromInputSeq ?? Number.MAX_SAFE_INTEGER));
-        const unclaimed = row && input.action === 'cancel_queued' && ['accepted','attached'].includes(row.status) && !this.core.runs.hasInputRun(input.sessionId, row.id);
-        receipt.outcome = !row || !readable ? 'not_found' : row.status !== 'queued' && !unclaimed ? 'not_queued' : 'withdrawn';
+        const unclaimed =
+          row &&
+          input.action === 'cancel_queued' &&
+          ['accepted', 'attached'].includes(row.status) &&
+          !this.core.runs.hasInputRun(input.sessionId, row.id);
+        receipt.outcome =
+          !row || !readable
+            ? 'not_found'
+            : row.status !== 'queued' && !unclaimed
+              ? 'not_queued'
+              : 'withdrawn';
         if (row && receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
           if (row.actorType !== input.actorType || row.actorId !== input.actorId)
             receipt.outcome = 'permission_denied';
@@ -368,7 +377,8 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
-    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
+    if (isGoalContinuationActor(input.actor) && !input.sessionId)
+      return { outcome: 'goal_state_changed' };
     // This store has no project authority; never accept an unchecked association.
     if (input.projectId) return { outcome: 'permission_denied' };
     return this.core.lock(
@@ -397,11 +407,18 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
 
     const pending = [...this.inputs.values()]
       .flat()
-      .filter((row) =>
-        row.tenantId === input.tenantId && ['queued', 'accepted', 'attached', 'blocked'].includes(row.status)
+      .filter(
+        (row) =>
+          row.tenantId === input.tenantId &&
+          ['queued', 'accepted', 'attached', 'blocked'].includes(row.status)
       );
     const owned = pending.filter(
-      (row) => row.actorType === input.actor.type && inputQuotaOwner({ type: row.actorType, id: row.actorId, authorityCeiling: row.authorityCeiling }, row.tenantId) === inputQuotaOwner(input.actor, input.tenantId)
+      (row) =>
+        row.actorType === input.actor.type &&
+        inputQuotaOwner(
+          { type: row.actorType, id: row.actorId, authorityCeiling: row.authorityCeiling },
+          row.tenantId
+        ) === inputQuotaOwner(input.actor, input.tenantId)
     );
     const bytes = (rows: SessionInputRecord[]) =>
       rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.content)), 0);
@@ -541,7 +558,10 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           return { outcome: 'goal_state_changed' } as const;
       }
 
-      const resumeOnInput = session.dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+      const resumeOnInput =
+        session.dispatchPaused &&
+        input.actor.type === 'human' &&
+        ['advance', 'queue'].includes(input.kind);
 
       // 4. Steer validation against the exact target run.
       if (input.kind === 'steer' && session.dispatchPaused)
@@ -607,7 +627,10 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         (this.inputs.get(sessionId) ?? []).some(
           (row) =>
             ['advance', 'queue'].includes(row.kind) &&
-            (['accepted', 'attached'].includes(row.status) || (!answer && row.status === 'queued') || (isGoalContinuationActor(input.actor) && ['runtime_received', 'applied'].includes(row.status)))
+            (['accepted', 'attached'].includes(row.status) ||
+              (!answer && row.status === 'queued') ||
+              (isGoalContinuationActor(input.actor) &&
+                ['runtime_received', 'applied'].includes(row.status)))
         ) ||
         (!answer && this.pendingAnswer(sessionId))
       ) {
@@ -647,10 +670,24 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         session.controlRevision += 1;
         const log = this.core.events.get(sessionId) ?? [];
         this.core.events.set(sessionId, log);
-        log.push({ sessionId, seq: session.nextEventSeq++, eventId: 'resume:' + inputId, schemaVersion: 1,
+        log.push({
+          sessionId,
+          seq: session.nextEventSeq++,
+          eventId: 'resume:' + inputId,
+          schemaVersion: 1,
           source: { kind: 'session', id: sessionId, eventId: 'resume:' + inputId },
-          actor: { type: input.actor.type, id: input.actor.id }, type: 'control.acknowledged', itemId: null,
-          payload: { action: 'continue', outcome: 'continued', controlRevision: session.controlRevision, dispatchPaused: false, sourceInputId: inputId }, occurredAt: input.now });
+          actor: { type: input.actor.type, id: input.actor.id },
+          type: 'control.acknowledged',
+          itemId: null,
+          payload: {
+            action: 'continue',
+            outcome: 'continued',
+            controlRevision: session.controlRevision,
+            dispatchPaused: false,
+            sourceInputId: inputId
+          },
+          occurredAt: input.now
+        });
       }
       const inputSeq = session.nextInputSeq;
       const eventSeq = session.nextEventSeq;
@@ -939,7 +976,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       ) !== null
     )
       return false;
-    const failure = failureReason ? deliveryFailureEvidence(record.blockedReason, failureReason) : undefined;
+    const failure = failureReason
+      ? deliveryFailureEvidence(record.blockedReason, failureReason)
+      : undefined;
     record.status = failure?.status ?? 'queued';
     if (failure) record.blockedReason = failure.blockedReason;
     record.claim = null;
@@ -969,9 +1008,13 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       );
       // A root submitted by a workflow can settle without any queued Session input.
       // Keep it discoverable until the shared projection has recorded its terminal fact.
-      const unsettledMain = session.lifecycle === 'open' && session.mainRunId !== null &&
-        !(this.core.events.get(sessionId) ?? []).some((event) =>
-          event.type === 'run.settled' && event.eventId === `run:${session.mainRunId}:settled`);
+      const unsettledMain =
+        session.lifecycle === 'open' &&
+        session.mainRunId !== null &&
+        !(this.core.events.get(sessionId) ?? []).some(
+          (event) =>
+            event.type === 'run.settled' && event.eventId === `run:${session.mainRunId}:settled`
+        );
       const needs =
         unsettledMain ||
         (await this.unsettledControls({ tenantId: session.tenantId }, sessionId)).length > 0 ||

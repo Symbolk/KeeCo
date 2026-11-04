@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { DesktopAgentRpc, record } from './desktop-rpc.js';
 
-export type DesktopProvider = 'zcode' | 'workbuddy' | import('./native-acp-config.js').NativeAcpProvider;
+export type DesktopProvider =
+  'zcode' | 'workbuddy' | import('./native-acp-config.js').NativeAcpProvider;
 export interface DesktopPermissionRequest {
   requestId: string;
   toolCallId: string;
@@ -301,8 +302,13 @@ export function desktopProtocol(
           const eventTurn = text(params.turnId);
           if (observedTurn && eventTurn && eventTurn !== observedTurn) return;
           if (eventTurn) observedTurn = eventTurn;
-          try { input.onActivity?.({ protocol: 'zcode', value: params }); }
-          catch (error) { cleanup(); reject(error); return; }
+          try {
+            input.onActivity?.({ protocol: 'zcode', value: params });
+          } catch (error) {
+            cleanup();
+            reject(error);
+            return;
+          }
           if (!['turn.completed', 'turn.failed', 'turn.interrupted'].includes(text(params.type)))
             return;
           const payload = record(params.payload);

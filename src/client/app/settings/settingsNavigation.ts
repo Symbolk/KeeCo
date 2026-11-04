@@ -5,7 +5,9 @@ import {
   CircleHelp,
   Download,
   KeyRound,
+  Link2,
   Monitor,
+  PanelsTopLeft,
   Settings2,
   ChartNoAxesCombined,
   ReceiptText
@@ -18,15 +20,16 @@ export const settingsGroups = [
     label: '基础设置',
     items: [
       { id: 'general', label: '常规', href: '/settings', Icon: Settings2 },
-      { id: 'companion', label: '考拉', href: '/settings/companion', Icon: Bot },
+      { id: 'companion', label: '常驻会话', href: '/settings/companion', Icon: Bot },
       { id: 'notifications', label: '通知', href: '/notifications', Icon: Bell }
     ]
   },
   {
-    label: '账号与企业资源',
+    label: '账号与设备',
     items: [
-      { id: 'account', label: '账号与企业资源', href: '/profile', Icon: UserRound },
+      { id: 'account', label: '账号', href: '/profile', Icon: UserRound },
       { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: Monitor },
+      { id: 'connections', label: '服务连接', href: '/profile/connections', Icon: Link2 },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: KeyRound },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: ChartNoAxesCombined },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: ReceiptText }
@@ -45,13 +48,10 @@ export function isSettingsManagedPath(path: string): boolean {
   if (
     /^\/(market|memory|knowledge)(\/|$)/.test(path) ||
     path === '/profile/model-access' ||
-    path === '/profile/connections' ||
     path === '/authorizations'
   )
     return false;
-  return /^\/(settings|notifications|profile)(\/|$)/.test(
-    path
-  );
+  return /^\/(settings|notifications|profile)(\/|$)/.test(path);
 }
 
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
@@ -69,14 +69,29 @@ export function settingsSectionFor(path: string, search = '', hash = ''): string
   return path.split('/')[1] || 'general';
 }
 
-export function translatedSettingsGroups(options?: { native?: boolean; local?: boolean }) {
-  return settingsGroups.map((group) => ({
-    label: interfaceCopy(group.label),
-    items: group.items
-      .filter((item) => !(options?.local && ['token', 'billing'].includes(item.id)))
-      .filter((item) => !options?.native || ['general', 'account', 'devices', 'about'].includes(item.id))
-      .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
-  })).filter((group) => group.items.length > 0);
+export function translatedSettingsGroups(options?: {
+  native?: boolean;
+  local?: boolean;
+  management?: boolean;
+}) {
+  const local = options?.local || options?.native;
+  return settingsGroups
+    .map((group) => ({
+      label: interfaceCopy(local && group.label === '账号与设备' ? '设备与连接' : group.label),
+      items: [
+        ...group.items,
+        ...(group.label === '账号与设备' && options?.management && !local
+          ? [{ id: 'management', label: '管理后台', href: '/admin', Icon: PanelsTopLeft }]
+          : [])
+      ]
+        .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
+        .filter(
+          (item) =>
+            !options?.native || ['general', 'devices', 'connections', 'about'].includes(item.id)
+        )
+        .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
+    }))
+    .filter((group) => group.items.length > 0);
 }
 
 /** The compact shell and settings content share one route-derived title. */

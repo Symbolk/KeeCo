@@ -10,6 +10,7 @@
 // credential store is exercised by the existing credential seam suites.
 import { newEntityId } from '@keeco/ids';
 import { randomBytes } from 'node:crypto';
+import { Context } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import { parseAgentSpec } from '@keeco/agent-platform';
 import {
@@ -19,11 +20,16 @@ import {
   LocalTrustedTarget,
   buildExecutionBinding,
   type ExecutionBinding,
+  type BoundTool,
   type ExecutionTarget,
   type ModelClient
 } from '@keeco/agent-runtime';
 import {
   ConnectionError,
+  ConnectionInvocationService,
+  ConnectorRegistry,
+  EgressService,
+  type ConnectionCoreStore,
   HTTP_REQUEST_CONNECTOR_ID,
   createHttpRequestConnector,
   ConnectionsService,
@@ -31,12 +37,15 @@ import {
   createInMemoryTestConnector
 } from '@keeco/connections';
 import { InMemoryCredentialStore } from '@keeco/credentials';
+import { AuthorizationPortService, DELEGATION_RESOURCE_TYPE } from '@keeco/identity';
 import {
   ConnectorToolTarget,
+  createConnectorRunAuthority,
+  connectionToolPins,
   parseConnectorCapability,
   resolveSessionConnectors
 } from '@keeco/execution-plane';
-import { sessionSubmissionRequestSchema } from '@keeco/contracts';
+import { type HostFacts, sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { graphDigest, graphPrincipal } from './helpers/graph-bound-fixture.js';
 
 const TENANT = graphPrincipal.tenantId;
@@ -102,6 +111,37 @@ function domainFixture() {
 // ---- Domain lifecycle ----------------------------------------------------------------
 
 describe('connector authorization domain (T6)', () => {
+  it('rechecks the legacy operation after awaiting the credential authority', async () => {
+    const f = domainFixture();
+    const connection = await f.connect();
+    const read = f.store.readRecord.bind(f.store);
+    f.store.readRecord = async (tenantId, key) => {
+      const value = await read(tenantId, key);
+      Object.assign(f.handle.adapter, {
+        operations: f.handle.adapter.operations.map((operation) =>
+          operation.id === 'echo' ? { ...operation, version: '2.0.0' } : operation
+        )
+      });
+      return value;
+    };
+    await expect(
+      f.service.invoke(
+        TENANT,
+        USER,
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          connectionId: connection.connectionId,
+          operations: ['echo']
+        },
+        'echo',
+        { message: 'version race' },
+        { operationVersion: '1.0.0' }
+      )
+    ).rejects.toMatchObject({ code: 'connector_operation_updated' });
+    expect(f.handle.controller.invokeCount()).toBe(0);
+    f.service.close();
+  });
+
   it('rejects nonstandard prefixed connection IDs', async () => {
     const f = domainFixture();
     const view = await f.connect();
@@ -684,10 +724,42 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
  * ConnectorToolTarget over the in-memory ledger, with a recording wrapper so
  * dispatch envelopes and receipts are observable (workflow-target suite shape).
  */
-function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
+function e2eFixture(overrides?: {
+  toolName?: string;
+  toolArguments?: string;
+  beforeDispatch?: (adapter: ReturnType<typeof domainFixture>['handle']['adapter']) => void;
+  native?: { lane: ConnectionInvocationService; pins: readonly BoundTool[] };
+  signal?: AbortSignal;
+}) {
   const f = domainFixture();
   const store = new InMemoryRunStore();
-  const target = new ConnectorToolTarget({ store, connections: () => f.service });
+  const runAuthority = createConnectorRunAuthority({
+    store,
+    hostAuthority: 'account',
+    proofActive: async () => true,
+    operationOf: (connectorId, operationId) =>
+      overrides?.native?.lane.operationOf(connectorId, operationId) ?? null
+  });
+  const executionPrincipal = overrides?.native
+    ? {
+        ...graphPrincipal,
+        accountAuthentication: {
+          kind: 'account-session' as const,
+          accountId: ACCOUNT,
+          sessionId: newEntityId()
+        }
+      }
+    : graphPrincipal;
+  const target = new ConnectorToolTarget({
+    store,
+    connections: () => (overrides?.native ? null : f.service),
+    ...(overrides?.native
+      ? {
+          connectionInvocation: () => overrides.native!.lane,
+          connectionPrincipalOf: (facts) => runAuthority.principalOf(facts.runId)
+        }
+      : {})
+  });
   const toolName = overrides?.toolName ?? `connector.${TEST_CONNECTOR_ID}.echo`;
   const toolArguments = overrides?.toolArguments ?? JSON.stringify({ message: 'ping' });
   const modelRequests: { tools: { id: string }[] }[] = [];
@@ -712,14 +784,18 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
     canExecute: (capabilityId) => target.canExecute(capabilityId),
     describeCapability: (capabilityId) => target.describeCapability(capabilityId),
     execute: (command, runtime) => {
-      const job = target.execute(command, runtime);
+      overrides?.beforeDispatch?.(f.handle.adapter);
+      const job = target.execute(
+        command,
+        overrides?.signal ? { ...runtime, signal: overrides.signal } : runtime
+      );
       receipts.push(job as Promise<{ outcome: string }>);
       return job;
     }
   };
   const targets = [new LocalTrustedTarget(model, []), dispatching];
   const authority = new ExecutionBindingAuthority({
-    scope: graphPrincipal,
+    scope: executionPrincipal,
     account: { userById: async () => ({ status: 'active' }) },
     agents: null,
     model: {
@@ -740,7 +816,10 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
     sessionConnectors: (
       principal: Parameters<typeof resolveSessionConnectors>[1],
       selections: Parameters<typeof resolveSessionConnectors>[2]
-    ) => resolveSessionConnectors(() => f.service, principal, selections)
+    ) =>
+      overrides?.native
+        ? Promise.resolve(overrides.native.pins)
+        : resolveSessionConnectors(() => f.service, principal, selections)
   });
   const service = new AgentRunService({
     store,
@@ -760,7 +839,7 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
         approvalMode: 'full_access'
       },
       {
-        principal: graphPrincipal,
+        principal: executionPrincipal,
         connectors: [{ connectorId: TEST_CONNECTOR_ID, connectionId, operations }]
       }
     );
@@ -769,6 +848,7 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
     service,
     store,
     target,
+    runAuthority,
     modelRequests,
     receipts,
     submit,
@@ -777,6 +857,152 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
 }
 
 describe('connector dispatch E2E (T6)', () => {
+  it.each(['same', 'updated', 'canceled-after-write'] as const)(
+    'dispatches a native-only sealed operation with %s semantics through the ledger',
+    async (change) => {
+      const registry = new ConnectorRegistry();
+      registry.provider({
+        id: 'native-fixture',
+        title: 'Native',
+        appTypes: ['product'],
+        clientTypes: ['public'],
+        authMethods: ['secret-input'],
+        scopes: {},
+        endpoints: { origins: ['https://fixture.invalid'] },
+        hooks: {}
+      });
+      const abort = new AbortController();
+      const operation = {
+        id: 'echo',
+        title: 'Echo',
+        version: '1.0.0',
+        effect:
+          change === 'canceled-after-write' ? ('external-unknown' as const) : ('none' as const),
+        requiredScopes: [],
+        dataClasses: [],
+        resourceType: 'fixture.read',
+        inputSchema: {},
+        timeoutMs: 1000
+      };
+      let executions = 0;
+      registry.connector({
+        id: TEST_CONNECTOR_ID,
+        provider: 'native-fixture',
+        version: '1.0.0',
+        operations: [operation],
+        invoke: async (_op, _input, exec) => {
+          executions++;
+          if (change === 'canceled-after-write') {
+            exec.markEffectStarted();
+            abort.abort();
+            throw new Error('unknown remote result');
+          }
+          return { native: true };
+        }
+      });
+      const id = newEntityId();
+      const record = {
+        connectionId: id,
+        tenantId: TENANT,
+        userId: USER,
+        providerId: 'native-fixture',
+        providerAppId: null,
+        externalAccountId: null,
+        authMethod: 'secret-input',
+        grantedScopes: [],
+        enabledOperations: [],
+        status: 'active',
+        credentialRevision: 1,
+        expiresAt: null,
+        createdAt: '',
+        updatedAt: ''
+      };
+      const core = {
+        connectionOf: async () => record,
+        listConnections: async () => [record],
+        preferenceOf: async () => null
+      } as unknown as ConnectionCoreStore;
+      const host: HostFacts = {
+        profile: 'desktop',
+        platform: 'darwin',
+        arch: 'arm64',
+        clis: {},
+        publicIngress: false,
+        loopbackCallback: true,
+        keystore: 'keychain'
+      };
+      const authorizationPort = new AuthorizationPortService(new Context(), {
+        hostAuthority: 'account'
+      });
+      authorizationPort.evaluator('fixture.read', {
+        authority: 'account',
+        evaluate: async () => ({
+          effect: 'allow',
+          decisionId: newEntityId(),
+          policyVersion: 'fixture-owner',
+          expiresAt: null,
+          obligations: []
+        })
+      });
+      const lane = new ConnectionInvocationService({
+        registry,
+        store: core,
+        credentials: new InMemoryCredentialStore(),
+        egress: new EgressService(new Context()),
+        hostFacts: host,
+        authorization: authorizationPort
+      });
+      const f = e2eFixture({
+        native: { lane, pins: connectionToolPins(registry, host) },
+        signal: abort.signal,
+        beforeDispatch: () => {
+          if (change === 'updated') operation.version = '2.0.0';
+        }
+      });
+      authorizationPort.evaluator(DELEGATION_RESOURCE_TYPE, f.runAuthority.evaluator);
+      try {
+        const submitted = await f.submit(f.key('native-version'), id);
+        if (submitted.outcome !== 'created') throw new Error('expected created');
+        await f.service.dispatchAll();
+        const call = (await f.store.listCalls(submitted.run.id)).find(
+          (entry) => entry.kind === 'tool'
+        );
+        expect(call?.status).toBe(
+          change === 'same' ? 'succeeded' : change === 'updated' ? 'failed' : 'unknown'
+        );
+        expect(call?.capabilityVersion).toBe('1.0.0');
+        expect(executions).toBe(change === 'updated' ? 0 : 1);
+        if (change === 'updated') expect(call?.error?.code).toBe('connector_operation_updated');
+        if (change === 'canceled-after-write')
+          expect((await Promise.all(f.receipts))[0]).toMatchObject({ outcome: 'external-unknown' });
+      } finally {
+        await f.service.quiesce();
+        await f.target.close();
+      }
+    }
+  );
+
+  it('rejects a changed operation version after admission without invoking the adapter', async () => {
+    const f = e2eFixture({
+      beforeDispatch: (adapter) => {
+        const operation = adapter.operations.find((entry) => entry.id === 'echo')!;
+        Object.assign(operation, { version: '2.0.0' });
+      }
+    });
+    try {
+      const auth = await f.f.connect({ account: { operations: ['echo'] } });
+      const submitted = await f.submit(f.key('version-change'), auth.connectionId);
+      if (submitted.outcome !== 'created') throw new Error('expected created');
+      await f.service.dispatchAll();
+      const call = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
+      expect(call?.error).toMatchObject({ code: 'connector_operation_updated' });
+      expect(f.f.handle.controller.invokeCount()).toBe(0);
+    } finally {
+      await f.service.quiesce();
+      await f.target.close();
+    }
+  });
+
   it('preserves an unconfirmed adapter receipt without reporting a completed effect', async () => {
     const f = e2eFixture();
     f.f.handle.adapter.resultFailure = () => ({

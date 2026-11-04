@@ -1020,7 +1020,9 @@ html.theme-dark .os-mobile-navigation {
   background: transparent;
   color: var(--sess-muted);
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
 }
 .home-mobile-header-button:hover {
   color: var(--sess-text);

@@ -93,11 +93,9 @@ it('never sends the private summary to a shared destination', async () => {
   expect(screen.queryByRole('textbox', { name: '带入的摘要' })).toBeNull();
 });
 it('uncertain results keep the exact original selection for retry', async () => {
-  api.apiCommand
-    .mockRejectedValueOnce(new Error('网络中断'))
-    .mockResolvedValueOnce({
-      destination: { kind: 'session_draft', summary: '继续学习', projectId: 'project' }
-    });
+  api.apiCommand.mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce({
+    destination: { kind: 'session_draft', summary: '继续学习', projectId: 'project' }
+  });
   show();
   fireEvent.click(await screen.findByRole('button', { name: '打开新对话 · 学习计划' }));
   await screen.findByRole('alert');

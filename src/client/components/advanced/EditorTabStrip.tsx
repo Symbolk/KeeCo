@@ -83,7 +83,7 @@ export const EditorTab = forwardRef<
     selected: boolean;
     dirty?: boolean;
     tabProps: Omit<ButtonProps, 'children' | 'className' | 'style' | 'styles' | 'role'>;
-    onClose: () => void;
+    onClose?: () => void;
   }
 >(function EditorTab(
   {
@@ -118,7 +118,7 @@ export const EditorTab = forwardRef<
         if (event.button !== 1 || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        onClose?.();
       }}
     >
       <Button
@@ -136,14 +136,16 @@ export const EditorTab = forwardRef<
         {icon}
         <span>{title}</span>
       </Button>
-      <EditorTabAction
-        className="keeco-editor-tab-close"
-        aria-label={interfaceCopy('关闭标签页：{{v0}}', { v0: title })}
-        onClick={onClose}
-      >
-        {dirty && <span className="keeco-editor-tab-dirty" aria-hidden="true" />}
-        <X size={13} />
-      </EditorTabAction>
+      {onClose && (
+        <EditorTabAction
+          className="keeco-editor-tab-close"
+          aria-label={interfaceCopy('关闭标签页：{{v0}}', { v0: title })}
+          onClick={onClose}
+        >
+          {dirty && <span className="keeco-editor-tab-dirty" aria-hidden="true" />}
+          <X size={13} />
+        </EditorTabAction>
+      )}
     </div>
   );
 });

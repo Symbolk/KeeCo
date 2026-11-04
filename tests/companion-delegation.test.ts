@@ -1,3 +1,7 @@
+import {
+  approveLocalToolCall,
+  grantLocalApplicationPermissions
+} from './helpers/local-application-permissions.js';
 import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -124,11 +128,11 @@ it('delegates a companion task through the native child ledger and revokes the i
         }
       }
     );
-    const login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
+    const login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `companion_execution=${login.login.token}`
+      cookie: `companion_execution=${login.token}`
     };
     const send = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
@@ -136,7 +140,7 @@ it('delegates a companion task through the native child ledger and revokes the i
     const providerId = newEntityId();
     await catalog.createProvider({
       id: providerId,
-      tenantId: login.tenantId,
+      tenantId: login.owner.tenantId,
       providerKey: 'isolated-companion',
       name: 'Protocol fixture',
       baseUrl: `http://127.0.0.1:${address.port}`,
@@ -151,7 +155,7 @@ it('delegates a companion task through the native child ledger and revokes the i
     for (const [index, id] of modelIds.entries()) {
       await catalog.createModel({
         id,
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         providerId,
         ownerUserId: null,
         modelId: `fixture-${index}`,
@@ -172,7 +176,7 @@ it('delegates a companion task through the native child ledger and revokes the i
         status: 'enabled'
       });
       await catalog.createManualRoute({
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         modelCatalogId: id,
         providerId,
         upstreamModelId: `fixture-${index}`,
@@ -184,28 +188,9 @@ it('delegates a companion task through the native child ledger and revokes the i
         status: 'enabled'
       });
     }
-    const capabilities = (
-      await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const allowed = [
-      'agent.capabilities',
-      'session.delegate',
-      'session.delegations',
-      'project.create'
-    ];
-    const grant = await send('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: allowed.map((id) => {
-        const item = capabilities.find((capability: { id: string }) => capability.id === id);
-        expect(item, id).toBeDefined();
-        return {
-          capability: id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        };
-      })
-    });
-    expect(grant.statusCode, grant.body).toBe(200);
+    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'projects', [
+      'projects.create'
+    ]);
     const ensured = await send('/api/v1/personal-companion', {});
     expect(ensured.statusCode, ensured.body).toBe(200);
     const sessionId = ensured.json().companion.sessionId;
@@ -258,13 +243,30 @@ it('delegates a companion task through the native child ledger and revokes the i
       false
     );
     await expect
-      .poll(async () => (await host!.runs!.store.getRun(parent!.id))?.status, { timeout: 15000 })
+      .poll(
+        async () => {
+          await approveLocalToolCall(
+            host!,
+            headers,
+            parent!.id,
+            'session.delegations',
+            'project.create'
+          );
+          return (await host!.runs!.store.getRun(parent!.id))?.status;
+        },
+        { timeout: 15000 }
+      )
       .toBe('succeeded');
     expect(
       (await db.query('SELECT id FROM projects WHERE name=?', ['子任务真实产物'])).rows,
       JSON.stringify({ results: [...new Set(results)] })
     ).toHaveLength(1);
-    expect(results.some((value) => value.includes('需要由当前账号的主会话执行'))).toBe(true);
+    expect(results).toContain('Error: application_call_declaration_required');
+    expect(
+      (await host.runs!.store.listCalls(child!.id)).filter(
+        (call) => call.capabilityId === 'project.create' && call.status === 'succeeded'
+      )
+    ).toHaveLength(0);
     expect(
       results.some((value) => value.includes('"resultValid":true')),
       results.join('\n')

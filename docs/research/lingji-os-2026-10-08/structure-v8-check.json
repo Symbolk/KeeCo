@@ -244,8 +244,5 @@
     ]
   },
   "upperOverlap": null,
-  "lowerOverlap": [
-    2790,
-    2970
-  ]
+  "lowerOverlap": [2790, 2970]
 }

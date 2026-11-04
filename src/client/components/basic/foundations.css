@@ -1,41 +1,84 @@
-/* Shared rhythm and type scale. Pages own layout; these tokens own the visual language. */
+/* Shared rhythm and type scale. Pages own layout; these tokens own the visual language.
+   Scale and rules: docs/plans/2026-10-30-design-tokens-and-page-skeletons.md.
+   Font tokens are republished at runtime by appearanceTypography.ts for the user's
+   font size; colors and floating shadows come from theme.ts. */
 :root {
-  --tlaic-page-padding: 24px;
-  --tlaic-section-gap: 20px;
-  --tlaic-page-title-size: 24px;
-  --tlaic-section-title-size: 15px;
-  --tlaic-body-size: 14px;
-  --tlaic-label-size: 13px;
-  --tlaic-caption-size: 12px;
-  --tlaic-content-width: 1280px;
+  /* QR symbols retain scan contrast in both light and dark themes. */
+  --tlaic-color-qr-ink: #171717;
+  --tlaic-color-qr-paper: #ffffff;
+  --keeco-font-caption: 12px;
+  --keeco-leading-caption: 18px;
+  --keeco-font-label: 13px;
+  --keeco-leading-label: 20px;
+  --keeco-font-body: 14px;
+  --keeco-leading-body: 22px;
   --keeco-font-content: 15px;
   --keeco-leading-content: 26px;
+  --keeco-font-section: 16px;
+  --keeco-leading-section: 24px;
+  --keeco-font-title: 20px;
+  --keeco-leading-title: 28px;
+  --keeco-font-display: 24px;
+  --keeco-leading-display: 32px;
+  /* Conversation-specific: single-line controls and run process text. */
   --keeco-font-control: 14px;
   --keeco-leading-control: 20px;
   --keeco-font-process: 13px;
   --keeco-leading-process: 24px;
-  --keeco-font-caption: 12px;
-  --keeco-leading-caption: 18px;
+
+  --keeco-weight-regular: 400;
+  --keeco-weight-medium: 500;
+  --keeco-weight-strong: 600;
+
   --keeco-space-1: 4px;
   --keeco-space-2: 8px;
   --keeco-space-3: 12px;
   --keeco-space-4: 16px;
+  --keeco-space-5: 20px;
   --keeco-space-6: 24px;
   --keeco-space-8: 32px;
-  --keeco-conversation-width: 880px;
+  --keeco-space-12: 48px;
+
+  --keeco-radius-sm: 6px;
+  --keeco-radius-md: 8px;
+  --keeco-radius-lg: 12px;
+  --keeco-radius-xl: 20px;
+  --keeco-radius-round: 50%;
+  --keeco-radius-pill: 999px;
+
+  --keeco-width-reading: 880px;
+  --keeco-width-form: 720px;
+  --keeco-width-page: 1280px;
+  --keeco-width-side: 320px;
+  --keeco-page-padding: 24px;
+
+  --keeco-conversation-width: var(--keeco-width-reading);
   --keeco-conversation-gutter: 24px;
   --keeco-composer-inset: 16px;
-  --keeco-composer-radius: 20px;
+  --keeco-composer-radius: var(--keeco-radius-xl);
+  /* Touch attachment menu shape, aligned to the supplied mobile design. */
+  --keeco-composer-menu-radius: 48px;
   --keeco-composer-shadow:
     0 0 0 1px var(--tlaic-color-split, #e5e5e5),
     0 4px 16px color-mix(in srgb, var(--tlaic-color-text-body, #171717) 5%, transparent);
+  --keeco-shadow-composer: var(--keeco-composer-shadow);
+
+  /* Legacy names; migrate to --keeco-* (title sizes change with the shared components batch). */
+  --tlaic-page-padding: var(--keeco-page-padding);
+  --tlaic-section-gap: 20px;
+  --tlaic-page-title-size: var(--keeco-font-title);
+  --tlaic-section-title-size: var(--keeco-font-section);
+  --tlaic-body-size: 14px;
+  --tlaic-label-size: 13px;
+  --tlaic-caption-size: 12px;
+  --tlaic-content-width: var(--keeco-width-page);
 }
 
 @media (max-width: 767px) {
   :root {
-    --tlaic-page-padding: 16px;
+    --keeco-page-padding: 16px;
     --tlaic-section-gap: 16px;
-    --tlaic-page-title-size: 22px;
+
     --keeco-conversation-gutter: 20px;
   }
 }

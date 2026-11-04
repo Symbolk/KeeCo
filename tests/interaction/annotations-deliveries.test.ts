@@ -26,14 +26,14 @@ async function setup() {
   const resources = new ResourceManager({ store, provider });
   const provisioned = await resources.provision({
     scope: testScope(),
-    ownerAccountId: ACCOUNT_A,
+    ownerSubjectId: ACCOUNT_A,
     spec: makeSpec(),
     exclusivityKey: null
   });
   if (provisioned.status !== 'ready') throw new Error('provision failed');
   const resource = provisioned.resource;
 
-  const makePort = (accountId: string, extra: Record<string, unknown> = {}) =>
+  const makePort = (subjectId: string, extra: Record<string, unknown> = {}) =>
     new ClientPortService({
       store,
       leases: new LeaseManager({ store }),
@@ -53,7 +53,7 @@ async function setup() {
         },
         { currentTransformRevision: () => 7 }
       ),
-      accountId,
+      subjectId,
       context: {
         viewFacts: async () => ({
           viewTransports: ['cdp-screencast'],
@@ -195,7 +195,7 @@ describe('WP09 step 4 — file deliveries (receiveFiles)', () => {
         deliveryId: newEntityId(),
         callId: 'call-9',
         resourceId: resource.id,
-        ownerAccountId: ACCOUNT_A,
+        ownerSubjectId: ACCOUNT_A,
         attachmentId,
         filename,
         byteSize,
@@ -225,7 +225,7 @@ describe('WP09 step 4 — file deliveries (receiveFiles)', () => {
       deliveryId: newEntityId(),
       callId: 'call-1',
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       attachmentId: 'att-1',
       filename: 'first.txt',
       byteSize: 10,
@@ -235,7 +235,7 @@ describe('WP09 step 4 — file deliveries (receiveFiles)', () => {
       deliveryId: newEntityId(),
       callId: 'call-2',
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       attachmentId: 'att-2',
       filename: 'second.txt',
       byteSize: 20,
@@ -271,7 +271,7 @@ describe('Browser Use ④-2 — explicit session ↔ resource association', () =
     for (let index = 0; index < 2; index++) {
       const provisioned = await resources.provision({
         scope: testScope(),
-        ownerAccountId: ACCOUNT_A,
+        ownerSubjectId: ACCOUNT_A,
         spec: makeSpec(),
         exclusivityKey: null
       });
@@ -288,17 +288,17 @@ describe('Browser Use ④-2 — explicit session ↔ resource association', () =
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[0]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: first
     });
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[0]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: replay
     });
     const rows = await store.listSessionResources({
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       sessionId: 'sess-1'
     });
     expect(rows.map((row) => row.id)).toEqual([opened[0]]);
@@ -310,31 +310,31 @@ describe('Browser Use ④-2 — explicit session ↔ resource association', () =
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[0]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: base
     });
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[1]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: new Date(base.getTime() + 5_000)
     });
     // Newest association first.
     expect(
-      (await store.listSessionResources({ ownerAccountId: ACCOUNT_A, sessionId: 'sess-1' })).map(
+      (await store.listSessionResources({ ownerSubjectId: ACCOUNT_A, sessionId: 'sess-1' })).map(
         (row) => row.id
       )
     ).toEqual([opened[1], opened[0]]);
     // Another session of the same owner lists only its own links.
     expect(
-      (await store.listSessionResources({ ownerAccountId: ACCOUNT_A, sessionId: 'sess-2' })).map(
+      (await store.listSessionResources({ ownerSubjectId: ACCOUNT_A, sessionId: 'sess-2' })).map(
         (row) => row.id
       )
     ).toEqual([]);
     // Another account reading the SAME session id gets nothing — the owner
     // column is the whole authorization, with no existence leak.
     expect(
-      await store.listSessionResources({ ownerAccountId: ACCOUNT_B, sessionId: 'sess-1' })
+      await store.listSessionResources({ ownerSubjectId: ACCOUNT_B, sessionId: 'sess-1' })
     ).toEqual([]);
   });
 
@@ -343,13 +343,13 @@ describe('Browser Use ④-2 — explicit session ↔ resource association', () =
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[0]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: new Date()
     });
     await store.associateSessionResource({
       sessionId: 'sess-1',
       resourceId: opened[1]!,
-      ownerAccountId: ACCOUNT_A,
+      ownerSubjectId: ACCOUNT_A,
       now: new Date()
     });
     // A closed resource drops out of the session face (same discovery state
@@ -369,7 +369,7 @@ describe('Browser Use ④-2 — explicit session ↔ resource association', () =
       control: new ControlChannel(store, { execute: async () => ({ receipt: null }) } as never, {
         currentTransformRevision: () => 7
       }),
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       context: {
         viewFacts: async () => ({
           viewTransports: [],

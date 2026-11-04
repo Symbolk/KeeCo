@@ -127,22 +127,7 @@ function runDisposable(dispose: Disposable) {
 
 /** Notify plugin teardown without allowing one observer to break ownership cleanup. */
 function emitPluginDisposed(context: Context, fiber: Fiber) {
-  const args: any[] = ['internal/plugin', fiber];
-  let callbacks: Function[];
-  try {
-    callbacks = context.events.dispatch('emit', args);
-  } catch (error) {
-    context.logger.error(error);
-    return;
-  }
-  for (const callback of callbacks) {
-    try {
-      const returned = callback(...args);
-      void Promise.resolve(returned).catch((error) => context.logger.error(error));
-    } catch (error) {
-      context.logger.error(error);
-    }
-  }
+  context.events.emitSafe('internal/plugin', fiber);
 }
 
 /**
@@ -213,6 +198,8 @@ export class Fiber {
 
   public readonly _hooks: Dict<DisposableList<Function>> = Object.create(null);
   public readonly _disposables = new DisposableList<Disposable>();
+  /** Implementations owned by this fiber, independent of injection and isolation labels. */
+  public readonly _provided = new Set<Impl>();
 
   // Same as `this.ctx`, but with a more specific type.
   protected context: Context;
@@ -251,6 +238,26 @@ export class Fiber {
     if (runtime) {
       this.uid = parent.registry.counter;
       this.ctx = this.context = parent.extend({ fiber: this });
+      const updateSubscriptions = () => {
+        if (this.uid !== null) this.ctx.reflect.watch(this);
+      };
+      this.inject = new Proxy(inject, {
+        set(target, prop, value) {
+          const result = Reflect.set(target, prop, value);
+          updateSubscriptions();
+          return result;
+        },
+        deleteProperty(target, prop) {
+          const result = Reflect.deleteProperty(target, prop);
+          updateSubscriptions();
+          return result;
+        },
+        defineProperty(target, prop, descriptor) {
+          const result = Reflect.defineProperty(target, prop, descriptor);
+          updateSubscriptions();
+          return result;
+        }
+      });
 
       const injectEntries = Object.entries(this.inject);
       if (injectEntries.length) {
@@ -266,7 +273,6 @@ export class Fiber {
         getOuterStack,
         execute: function () {
           if (isConstructor(runtime.callback)) {
-            // eslint-disable-next-line new-cap
             const instance = new runtime.callback(this.ctx, this.config);
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook();
@@ -283,6 +289,7 @@ export class Fiber {
         const remove = runtime.fibers.push(this);
         return async () => {
           this.uid = null;
+          this.ctx.reflect.unwatch(this);
           emitPluginDisposed(this.context, this);
           if (this.ctx.registry.has(runtime.callback)) {
             remove();
@@ -330,6 +337,7 @@ export class Fiber {
       // only after publication. A reentrant parent unload makes the child
       // disposer responsible for draining any PENDING effects instead.
       if (this.uid !== null && parent.fiber.state !== FiberState.UNLOADING) {
+        this.ctx.reflect.watch(this);
         for (const name of Object.keys(this.inject)) {
           this._checkImpl(name);
         }
@@ -669,13 +677,11 @@ export class Fiber {
     this.state = nextState ?? this._getState();
     if (oldState === this.state) return;
     // FIXME internal/fiber-info
-    this.context.emit('internal/status', this, oldState);
+    this.context.events.emitSafe('internal/status', this, oldState);
 
     // only notify changes between ACTIVE and NON-ACTIVE states
     if (oldState !== FiberState.ACTIVE && this.state !== FiberState.ACTIVE) return;
-    for (const key of Reflect.ownKeys(this.ctx.reflect.store)) {
-      const impl = this.ctx.reflect.store[key as symbol];
-      if (impl.fiber !== this) continue;
+    for (const impl of [...this._provided]) {
       this.ctx.reflect.notify([impl.name]);
     }
   }
@@ -770,29 +776,26 @@ export class Fiber {
     // clear() already returns reverse registration order. Await each cleanup
     // before releasing the resources it may still depend on.
     for (const dispose of this._disposables.clear()) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const cleanup = composeError(async (info) => {
-            await Promise.resolve();
-            info.error = new Error();
-            await runDisposable(dispose);
-          }, this._runner.getOuterStack);
-          await Promise.race([
-            cleanup,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(
-                () => reject(new Error(`Cleanup unconfirmed after ${this.cleanupTimeoutMs}ms`)),
-                this.cleanupTimeoutMs
-              );
-            })
-          ]);
-        } catch (reason) {
-          failures.push(reason);
-          retry.push(dispose);
-          this.ctx.logger.error(reason);
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const cleanup = composeError(() => runDisposable(dispose), this._runner.getOuterStack);
+        if (!isObject(cleanup) || !('then' in cleanup)) continue;
+        await Promise.race([
+          cleanup,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Cleanup unconfirmed after ${this.cleanupTimeoutMs}ms`)),
+              this.cleanupTimeoutMs
+            );
+          })
+        ]);
+      } catch (reason) {
+        failures.push(reason);
+        retry.push(dispose);
+        this.ctx.logger.error(reason);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     // Preserve that same order on a later retry.
     for (const dispose of retry.reverse()) this._disposables.push(dispose);

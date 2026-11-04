@@ -1,3 +1,4 @@
+import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
@@ -143,7 +144,9 @@ function mapSession(row: Row, recovery?: SessionSqlValue | undefined): SessionRe
   const origin = json(row['fork_origin']) as SessionRecord['forkOrigin'];
   return {
     id: text(row['id']),
-    importOrigin:row['import_origin']?sessionImportOriginSchema.parse(json(row['import_origin'])):null,
+    importOrigin: row['import_origin']
+      ? sessionImportOriginSchema.parse(json(row['import_origin']))
+      : null,
     conversationRecovery: (json(recovery) as SessionRecord['conversationRecovery']) ?? {
       version: 1,
       ranges: []
@@ -557,12 +560,22 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
       ]);
     if (version <= 3)
-      await this.database.migrate('sessions', 3, [{
-        sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
-      }]);
+      await this.database.migrate('sessions', 3, [
+        {
+          sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
+        }
+      ]);
     if (version <= 4)
-      await this.database.migrate('sessions', 4, [{ sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))' }]);
-    await this.database.migrate('session-import-origin',1,[{sql:'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'}]);
+      await this.database.migrate('sessions', 4, [
+        {
+          sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))'
+        }
+      ]);
+    await this.database.migrate('session-import-origin', 1, [
+      {
+        sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'
+      }
+    ]);
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -738,18 +751,26 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
   }
 
   async createSession(input: CreateSessionInput): Promise<SessionRecord> {
-    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
-    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
+    const imported = input.importOrigin
+      ? sessionImportOriginSchema.parse(input.importOrigin)
+      : null;
+    if (imported && (imported.sourceSessionId === input.sessionId || input.ownerType !== 'human'))
+      throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     return this.database.coordinate(
       input.management
         ? `session-management:${input.tenantId}:${input.ownerId}:${input.management.commandKey}`
         : this.lockKey(input.tenantId, input.sessionId),
       async () => {
-        if(imported) {
-          const prior=await this.getSession({tenantId:input.tenantId},input.sessionId);
-          if(prior) {
-            if(prior.ownerId!==input.ownerId || prior.lifecycle==='tombstoned' || JSON.stringify(prior.importOrigin)!==JSON.stringify(imported)) throw new Error('session_import_identity_conflict');
+        if (imported) {
+          const prior = await this.getSession({ tenantId: input.tenantId }, input.sessionId);
+          if (prior) {
+            if (
+              prior.ownerId !== input.ownerId ||
+              prior.lifecycle === 'tombstoned' ||
+              JSON.stringify(prior.importOrigin) !== JSON.stringify(imported)
+            )
+              throw new Error('session_import_identity_conflict');
             return prior;
           }
         }
@@ -825,7 +846,12 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             input.now.getTime()
           ]
         });
-        if(imported) statements.push({sql:'UPDATE sessions SET import_origin=? WHERE id=? AND tenant_id=? AND owner_id=? AND import_origin IS NULL RETURNING id',params:[JSON.stringify(imported),input.sessionId,input.tenantId,input.ownerId],expectRows:1});
+        if (imported)
+          statements.push({
+            sql: 'UPDATE sessions SET import_origin=? WHERE id=? AND tenant_id=? AND owner_id=? AND import_origin IS NULL RETURNING id',
+            params: [JSON.stringify(imported), input.sessionId, input.tenantId, input.ownerId],
+            expectRows: 1
+          });
         if (input.management) {
           const admission = await new SqliteProjects(this.database).admit({
             tenantId: input.tenantId,
@@ -1008,6 +1034,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     principalId: string,
     options?: {
       runningOnly?: boolean;
+      attentionOnly?: boolean;
+      sessionIds?: readonly string[];
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
@@ -1025,6 +1053,23 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       const stamp = new Date(at).getTime();
       params.push(stamp, stamp, id);
     }
+    // Data-only hosts have no execution ledger. Never require model setup to read questions.
+    const hasRunLedger =
+      options?.attentionOnly &&
+      (
+        await this.database.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+        )
+      ).rows.length > 0;
+    let attentionFilter = options?.attentionOnly
+      ? ` AND ${attentionSessionsSql('sqlite', !!hasRunLedger)}`
+      : '';
+    if (options?.sessionIds) {
+      attentionFilter += options.sessionIds.length
+        ? ` AND s.id IN (${options.sessionIds.map(() => '?').join(',')})`
+        : ' AND 0';
+      params.push(...options.sessionIds);
+    }
     params.push(limit + 1);
     const result = await this.database.query(
       `SELECT s.* FROM sessions s
@@ -1035,7 +1080,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
          AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
            AND i.input_seq=1 AND json_extract(i.authority_ceiling,'$.executionBinding.agentDebug.agentId') IS NOT NULL)
          ${options?.runningOnly ? "AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation') AND r.parent_run_id IS NULL AND r.status='running')" : ''}
-         ${cursorFilter}
+         ${cursorFilter} ${attentionFilter}
        ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       params
     );
@@ -1665,6 +1710,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
@@ -1691,6 +1737,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
          AND (NOT ? OR json_extract(payload,'$.compacted')='true')
          AND (NOT ? OR (kind='question' AND json_extract(payload,'$.status')='open')
            OR (kind='call' AND json_extract(payload,'$.approval.status')='pending'))
+         ${options?.attentionOnly ? `AND ${attentionSql('sqlite', 'session_items')}` : ''}
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
        LIMIT ?`,
       params
@@ -1920,8 +1967,16 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
       const fence = patch.sessionFence;
-      const condition = fence ? " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_goals.session_id AND s.tenant_id=session_goals.tenant_id AND s.lifecycle='open' AND s.dispatch_paused=0 AND s.policy_revision=? AND s.control_revision=? AND s.stop_epoch=? AND s.next_input_seq=?)" : '';
-      if (fence) params.push(fence.policyRevision, fence.controlRevision, fence.stopEpoch, fence.nextInputSeq);
+      const condition = fence
+        ? " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_goals.session_id AND s.tenant_id=session_goals.tenant_id AND s.lifecycle='open' AND s.dispatch_paused=0 AND s.policy_revision=? AND s.control_revision=? AND s.stop_epoch=? AND s.next_input_seq=?)"
+        : '';
+      if (fence)
+        params.push(
+          fence.policyRevision,
+          fence.controlRevision,
+          fence.stopEpoch,
+          fence.nextInputSeq
+        );
       const statements: SessionSqlStatement[] = [
         {
           sql: `UPDATE session_goals SET ${sets.join(',')} WHERE id=? AND session_id=? AND tenant_id=? AND revision=?${condition}`,

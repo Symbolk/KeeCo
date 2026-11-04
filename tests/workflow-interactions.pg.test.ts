@@ -211,7 +211,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           signalKey: 'changed',
           signalDigest: digest({ signalKey: 'changed' })
         })
-      ).rejects.toThrow('no longer pending');
+      ).rejects.toMatchObject({ code: 'workflow_interaction_conflict' });
       await f.makeService().recover();
       expect((await f.store.getRun(f.run.id))?.status).toBe('succeeded');
     });

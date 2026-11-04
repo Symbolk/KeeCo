@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { packagePath as posix } from './package-path.js';
 import {
   OfficeError,
   applyBytePatches,
@@ -36,6 +36,8 @@ export interface XlsxStylePatch {
   vertical?: string;
   border?: string;
   numberFormat?: string;
+  /** Named cell style already stored in the workbook, such as Header or Total. */
+  styleName?: string;
 }
 
 export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
@@ -76,14 +78,46 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
       typeof item === 'string' && ['left', 'center', 'right', 'justify', 'general'].includes(item),
     vertical: (item) => typeof item === 'string' && ['top', 'center', 'bottom'].includes(item),
     border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
-    numberFormat: (item) => validText(item, 256, true)
+    numberFormat: (item) => validText(item, 256, true),
+    styleName: (item) => validText(item, 128)
   };
   if (
     !Object.keys(value).length ||
     Object.entries(value).some(([key, item]) => !Object.hasOwn(tests, key) || !tests[key]!(item))
   )
     throw new OfficeError('operationInvalid', 'Spreadsheet style property is invalid.');
+  if (typeof value['styleName'] === 'string' && Object.keys(value).length > 1)
+    throw new OfficeError('operationInvalid', '样式名不能和其它样式项一起写。');
   return value as XlsxStylePatch;
+}
+
+/** cellXfs index for a named style. The index is a spreadsheet format id, not an entity id. */
+export function namedCellStyleIndex(styles: Uint8Array, styleName: string): number {
+  const root = parseXml(styles);
+  const catalog = child(root, 'cellStyles');
+  const named = catalog?.children.find(
+    (item): item is XmlElement =>
+      item.kind === 'element' && item.localName === 'cellStyle' && attr(item, 'name') === styleName
+  );
+  const xfId = named ? attr(named, 'xfId') : undefined;
+  const styleXfs = child(root, 'cellStyleXfs');
+  const cellXfs = child(root, 'cellXfs');
+  const styleXf = xfId !== undefined ? children(styleXfs ?? root, 'xf')[Number(xfId)] : undefined;
+  if (!named || !styleXf || !cellXfs)
+    throw new OfficeError('operationInvalid', `样式 ${styleName} 不在这份工作簿里。`);
+  const same = (left: XmlElement, right: XmlElement, key: string) =>
+    (attr(left, key) ?? '0') === (attr(right, key) ?? '0');
+  const index = children(cellXfs, 'xf').findIndex(
+    (item) =>
+      attr(item, 'xfId') === xfId &&
+      same(item, styleXf, 'numFmtId') &&
+      same(item, styleXf, 'fontId') &&
+      same(item, styleXf, 'fillId') &&
+      same(item, styleXf, 'borderId')
+  );
+  if (index < 0)
+    throw new OfficeError('packageInvalid', `样式 ${styleName} 没有可套用的单元格格式。`);
+  return index;
 }
 
 /** OPC relationship targets, style indexes and numFmtIds are file-format identifiers, not entity IDs. */

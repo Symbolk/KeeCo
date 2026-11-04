@@ -282,7 +282,6 @@ export function CollaborationMemberWorkspace({
             <header>
               <div>
                 <strong>{interfaceCopy('成员列表')}</strong>
-                <small>{interfaceCopy('查看当前会话的成员与智能体')}</small>
               </div>
             </header>
             <div className="collaboration-member-table-empty">
@@ -320,7 +319,6 @@ export function CollaborationMemberWorkspace({
             <header>
               <div>
                 <strong>{interfaceCopy('成员列表')}</strong>
-                <small>{interfaceCopy('查看当前会话的成员与智能体')}</small>
               </div>
             </header>
             <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
@@ -400,12 +398,11 @@ export function CollaborationMemberWorkspace({
           </span>
           <div className="collaboration-member-invite-copy">
             <strong>{interfaceCopy('邀请成员')}</strong>
-            <small>{interfaceCopy('邀请团队成员或添加新的智能体能力')}</small>
           </div>
           <div className="collaboration-member-invite-actions">
             <ControlButton
               htmlType="button"
-              className="collaboration-member-btn is-primary"
+              type="primary"
               disabled={!canInvite}
               onClick={onInvite}
             >
@@ -414,7 +411,7 @@ export function CollaborationMemberWorkspace({
             </ControlButton>
             <ControlButton
               htmlType="button"
-              className="collaboration-member-btn is-soft"
+              variant="outlined"
               disabled={!canInvite}
               onClick={onInviteAgents}
             >

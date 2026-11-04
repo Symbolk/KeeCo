@@ -29,11 +29,22 @@ export interface ResourceDescription {
   documentVersion?: number;
 }
 
+export interface ResourceExportAccess {
+  tenantId: string;
+  actor?: SessionActorRef;
+  items: DeliveryManifest['items'];
+  validate?: () => Promise<void>;
+}
 export interface ResourceAuthority {
+  /** Hold original resource authorization through the complete publication action. */
+  withExport?<T>(input: ResourceExportAccess, action: () => Promise<T>): Promise<T>;
   /** Fixed-version metadata incl. content digest; null = unknown version. */
   describe(input: {
     tenantId: string;
     actor?: SessionActorRef;
+    /** Original domain proof, supplied only by the resource owner. */
+    validate?: () => Promise<void>;
+    purpose?: 'export';
     resourceId: string;
     versionRef: string;
   }): Promise<ResourceDescription | null>;
@@ -41,6 +52,9 @@ export interface ResourceAuthority {
   read(input: {
     tenantId: string;
     actor?: SessionActorRef;
+    /** Original domain proof, supplied only by the resource owner. */
+    validate?: () => Promise<void>;
+    purpose?: 'export';
     resourceId: string;
     versionRef: string;
   }): Promise<Uint8Array>;
@@ -51,9 +65,12 @@ export interface DeliveryChannel {
   readonly replaySafe?: boolean;
   deliver(input: {
     idempotencyKey: string;
+    /** Only the authenticated human execute entry may request a terminal retry. */
+    retryRetired?: boolean;
     actor?: SessionActorRef;
     target: DeliveryTarget;
     items: DeliveryManifest['items'];
+    validate?: () => Promise<void>;
     /** Tenant owning the manifest — an external effect may never cross it. */
     tenantId: string;
   }): Promise<
@@ -99,12 +116,23 @@ export interface SessionDeliveryStore {
   }): Promise<DeliveryManifest>;
 }
 
+export type DeliveryAccessGuard = <T>(
+  input: {
+    scope: SessionTenantScope;
+    actor: SessionActorRef;
+    manifest: DeliveryManifest;
+    validate: () => Promise<void>;
+  },
+  action: () => Promise<T>
+) => Promise<T>;
+
 export class SessionDelivery {
   private readonly store: SessionStore;
   private readonly deliveries: SessionDeliveryStore;
   private readonly authority: ResourceAuthority;
   private readonly channels: ReadonlyMap<string, DeliveryChannel>;
   private readonly now: () => Date;
+  private readonly withAccess: DeliveryAccessGuard | undefined;
 
   constructor(options: {
     store: SessionStore;
@@ -112,7 +140,9 @@ export class SessionDelivery {
     authority: ResourceAuthority;
     channels?: ReadonlyMap<string, DeliveryChannel>;
     now?: () => Date;
+    withAccess?: DeliveryAccessGuard;
   }) {
+    this.withAccess = options.withAccess;
     this.store = options.store;
     this.deliveries = options.deliveries;
     this.authority = options.authority;
@@ -125,6 +155,25 @@ export class SessionDelivery {
    * resource authority NOW — a version that cannot be described is refused,
    * so a manifest can never pin a version that does not exist.
    */
+  private async assertAccess(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    action: 'resource.bind' | 'delivery.approve' | 'session.read'
+  ) {
+    const session = await this.store.getSession(scope, sessionId),
+      members = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(members, actor.type, actor.id);
+    if (
+      !session ||
+      (action === 'delivery.approve' && (session.lifecycle !== 'open' || session.dispatchPaused)) ||
+      !role ||
+      !roleAllows(role, action) ||
+      !readingPositionOf(session, members, actor.type, actor.id)
+    )
+      throw new Error('session_delivery_access_revoked');
+  }
+
   async draft(
     scope: SessionTenantScope,
     actor: SessionActorRef,
@@ -154,7 +203,12 @@ export class SessionDelivery {
       return { outcome: 'refused', code: 'permission_denied', message: '无交付起草权限。' };
     }
     for (const item of input.items) {
-      const described = await this.authority.describe({ ...item, tenantId: scope.tenantId, actor });
+      const described = await this.authority.describe({
+        ...item,
+        tenantId: scope.tenantId,
+        actor,
+        validate: () => this.assertAccess(scope, actor, sessionId, 'resource.bind')
+      });
       if (!described) {
         return {
           outcome: 'refused',
@@ -348,7 +402,8 @@ export class SessionDelivery {
       const authorized = await this.authority.describe({
         ...item,
         tenantId: scope.tenantId,
-        actor
+        actor,
+        validate: () => this.assertAccess(scope, actor, manifest.sessionId, 'delivery.approve')
       });
       if (!authorized || authorized.digest !== item.digest) return { outcome: 'not_approved' };
     }
@@ -359,35 +414,52 @@ export class SessionDelivery {
     }
     // Only an explicitly idempotent owner may retry a lost acknowledgement.
     // Other channels retain their claim and unknown effect for reconciliation.
-    const result = await channel
-      .deliver({
-        idempotencyKey: `delivery:${manifestId}:${targetId}`,
-        target,
-        actor,
-        items: manifest.items,
-        tenantId: scope.tenantId
-      })
-      .catch(() => ({
-        outcome: 'unknown' as const,
-        evidenceRef: 'delivery acknowledgement unavailable'
-      }));
-    const updated = await this.deliveries.appendReceipt({
-      scope,
-      manifestId,
-      receipt: {
-        targetId,
-        outcome: result.outcome,
-        ...('externalKey' in result && result.externalKey !== undefined
-          ? { externalKey: result.externalKey }
-          : {}),
-        ...('evidenceRef' in result && result.evidenceRef !== undefined
-          ? { evidenceRef: result.evidenceRef }
-          : {})
-      },
-      now: this.now()
-    });
-    await this.projectReceipt(scope, updated, targetId);
-    return { outcome: 'delivered', manifest: updated };
+    const validate = () => this.assertAccess(scope, actor, manifest.sessionId, 'delivery.approve');
+    const publish = async () => {
+      await validate();
+      const result = await channel
+        .deliver({
+          retryRetired: caller?.type === 'human',
+          idempotencyKey: `delivery:${manifestId}:${targetId}`,
+          target,
+          actor,
+          items: manifest.items,
+          validate,
+          tenantId: scope.tenantId
+        })
+        .catch(() => ({
+          outcome: 'unknown' as const,
+          evidenceRef: 'delivery acknowledgement unavailable'
+        }));
+      await validate();
+      const updated = await this.deliveries.appendReceipt({
+        scope,
+        manifestId,
+        receipt: {
+          targetId,
+          outcome: result.outcome,
+          ...('externalKey' in result && result.externalKey !== undefined
+            ? { externalKey: result.externalKey }
+            : {}),
+          ...('evidenceRef' in result && result.evidenceRef !== undefined
+            ? { evidenceRef: result.evidenceRef }
+            : {})
+        },
+        now: this.now()
+      });
+      await this.projectReceipt(scope, updated, targetId);
+      return { outcome: 'delivered' as const, manifest: updated };
+    };
+    const resources = () =>
+      this.authority.withExport
+        ? this.authority.withExport(
+            { tenantId: scope.tenantId, actor, items: manifest.items, validate },
+            publish
+          )
+        : publish();
+    return this.withAccess
+      ? this.withAccess({ scope, actor, manifest, validate }, resources)
+      : resources();
   }
 
   private async projectReceipt(
@@ -454,7 +526,14 @@ export class SessionDelivery {
     if (!position || !contentVisible(position, 'members', manifest.sourceInputSeq ?? null))
       return null;
     for (const item of manifest.items) {
-      if (!(await this.authority.describe({ ...item, tenantId: scope.tenantId, actor })))
+      if (
+        !(await this.authority.describe({
+          ...item,
+          tenantId: scope.tenantId,
+          actor,
+          validate: () => this.assertAccess(scope, actor, manifest.sessionId, 'session.read')
+        }))
+      )
         return null;
     }
     return manifest;
@@ -481,9 +560,22 @@ export class SessionDelivery {
     if (!role || !roleAllows(role, 'session.read')) {
       return { outcome: 'refused', code: 'permission_denied', message: '无权下载该交付内容。' };
     }
-    if (!(await this.authority.describe({ ...item, tenantId: scope.tenantId, actor })))
+    if (
+      !(await this.authority.describe({
+        ...item,
+        tenantId: scope.tenantId,
+        actor,
+        validate: () => this.assertAccess(scope, actor, manifest.sessionId, 'session.read')
+      }))
+    )
       return { outcome: 'refused', code: 'permission_denied', message: '无权读取该资源版本。' };
-    const bytes = await this.authority.read({ ...item, tenantId: scope.tenantId, actor });
+    const bytes = await this.authority.read({
+      ...item,
+      purpose: 'export',
+      tenantId: scope.tenantId,
+      actor,
+      validate: () => this.assertAccess(scope, actor, manifest.sessionId, 'session.read')
+    });
     return { outcome: 'content', bytes, digest: item.digest };
   }
 }

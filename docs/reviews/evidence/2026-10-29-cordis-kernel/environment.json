@@ -1,0 +1,11 @@
+{
+  "measuredAt": "2026-10-29T11:37:42.002Z",
+  "node": "v24.18.0",
+  "typescript": "5.9.3",
+  "platform": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M4 Max",
+  "baselineRevision": "d5e2d345c13cf797ef265e2df72a93da42841358",
+  "currentKernelSha256": "94ed919bb96c48d267d71a5abf564bfd75efb762cc4ac2b88a5f80dcd7d689c8",
+  "method": "5 samples after warmup; median ns/op; GC before each sample; baseline then current; same current cosmokit dependency; current build must be up to date"
+}

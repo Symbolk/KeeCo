@@ -31,6 +31,7 @@ run('production model mapping in isolated schemas', () => {
       await pool.query(`CREATE SCHEMA ${source};
         CREATE TABLE ${source}.model_providers (LIKE model_providers INCLUDING DEFAULTS);
         CREATE TABLE ${source}.models (LIKE models INCLUDING DEFAULTS);
+        ALTER TABLE ${source}.models DROP COLUMN name, ADD COLUMN display_name text NOT NULL;
         ALTER TABLE ${source}.models ADD model_spec_id text, ADD price_currency text, ADD input_price_currency text, ADD output_price_currency text, ADD cache_price_currency text,
           ADD inference_pricing jsonb, ADD input_price_per_1k numeric, ADD output_price_per_1k numeric, ADD cache_price_cents_per_1k numeric,
           ADD implicit_cache_hit_price_per_1k numeric, ADD explicit_cache_read_price_per_1k numeric, ADD cache_creation_price_per_1k numeric,
@@ -64,6 +65,7 @@ run('production model mapping in isolated schemas', () => {
       ).toBe(true);
       expect(model).toMatchObject({
         model_id: 'unchanged-client-name',
+        name: 'Model',
         provider_id: provider.id,
         legacy_model_spec_id: 'old-spec',
         pricing: { inputPer1k: '0.123456789' }

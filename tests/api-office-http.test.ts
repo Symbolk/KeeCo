@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   InMemoryDocumentStore,
+  assertDocumentResources,
   type DocumentActor,
   type DocumentAttachments
 } from '@keeco/document';
@@ -97,6 +98,26 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it('returns the resource owner reason through the HTTP error boundary', async () => {
+    const attachments = memoryDocumentAttachments();
+    attachments.read = async () => {
+      assertDocumentResources(Number.MAX_SAFE_INTEGER, 'Office 附件读取');
+      throw new Error('Expected the resource owner to reject this allocation');
+    };
+    const app = await officeApp(attachments);
+    const response = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/open`,
+      headers: { ...AUTHED, 'idempotency-key': 'resource-error' },
+      payload: { input: { attachmentId: 'attachment' } }
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: 'compute_unavailable',
+      message: expect.stringContaining('Office 附件读取需要处理')
+    });
+    expect(response.json().message).toContain('原文件未修改');
+  });
   it('opens a legacy attachment alias and its canonical artifact UUID as one saved document', async () => {
     const attachments = memoryDocumentAttachments();
     const bytes = new DocxFormatEngine().create('同一份原件', '').document;

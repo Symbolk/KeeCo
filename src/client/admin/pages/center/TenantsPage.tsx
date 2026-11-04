@@ -669,9 +669,6 @@ export default function TenantsPage() {
           >
             <Input placeholder="例如：星云科技有限公司" maxLength={80} showCount />
           </Form.Item>
-          <Text type="secondary">
-            创建后使用“调整配额”设置资源上限，其他能力在租户管理台中配置。
-          </Text>
         </Form>
       </Modal>
 
@@ -1207,15 +1204,15 @@ function TenantGovernanceDrawer({
           </Card>
 
           <Space wrap>
-            <Button
-              type="primary"
-              icon={<ArrowRight size={15} />}
-              onClick={() => onEnter(tenant.id)}
-            >
+            <Button type="link" icon={<ArrowRight size={15} />} onClick={() => onEnter(tenant.id)}>
               进入租户场景
             </Button>
-            <Button onClick={() => onEdit(tenant)}>编辑信息</Button>
-            <Button onClick={() => onQuota(tenant)}>调整配额</Button>
+            <Button variant="outlined" onClick={() => onEdit(tenant)}>
+              编辑信息
+            </Button>
+            <Button variant="outlined" onClick={() => onQuota(tenant)}>
+              调整配额
+            </Button>
           </Space>
         </Space>
       ) : null}

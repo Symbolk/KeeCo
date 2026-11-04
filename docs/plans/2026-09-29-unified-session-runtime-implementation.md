@@ -14,7 +14,7 @@
 
 **Tech Stack:** 当前 Node 24 / TypeScript ESM、Fastify、PostgreSQL、现有对象存储端口、本地 Cordis/Harness、React 和现有编辑/输入组件。Redis 仅通知/缓存，不作为权威队列。研究版本见 runtime/four-project-reference-lock.json，不自动升级上游。
 
-**深读补充：**  已纳入本计划。优化对象包括 Harness 的通用准备/准入/执行/等待/释放机制，不能只实现新的 Session API。复用现有机制，不新增第二套执行权威。
+**深读补充：** 已纳入本计划。优化对象包括 Harness 的通用准备/准入/执行/等待/释放机制，不能只实现新的 Session API。复用现有机制，不新增第二套执行权威。
 
 ---
 

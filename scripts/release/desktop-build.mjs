@@ -183,7 +183,8 @@ async function prepareBackend(destination, platform, arch) {
       await rm(join(terminalPrebuilds, entry), { recursive: true });
   }
   const terminalNative = join(terminalPrebuilds, `${platform}-${arch}`);
-  if (!existsSync(terminalNative)) throw new Error(`Missing target terminal runtime: ${platform}-${arch}`);
+  if (!existsSync(terminalNative))
+    throw new Error(`Missing target terminal runtime: ${platform}-${arch}`);
   if (platform === 'darwin') await chmod(join(terminalNative, 'spawn-helper'), 0o755);
   if (existsSync(esbuildDir)) {
     const executable = platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild';
@@ -260,21 +261,41 @@ async function main() {
     throw new Error('Expected --distribution direct, mas or mas-dev.');
   const store = distribution !== 'direct';
   const buildNumber = value('build-number', null);
-  if (store && (platform !== 'darwin' || !/^\d+\.\d+\.\d+$/.test(version) || !/^[1-9]\d{0,8}$/.test(buildNumber ?? '')))
+  if (
+    store &&
+    (platform !== 'darwin' ||
+      !/^\d+\.\d+\.\d+$/.test(version) ||
+      !/^[1-9]\d{0,8}$/.test(buildNumber ?? ''))
+  )
     throw new Error('Mac store builds require darwin, a numeric version and --build-number.');
   const signed = store || args.includes('--signed');
   const updateConfigPath = value('update-config', null);
-  if (store && updateConfigPath) throw new Error('Mac store apps update through Apple, not a DMG update feed.');
+  if (store && updateConfigPath)
+    throw new Error('Mac store apps update through Apple, not a DMG update feed.');
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
-  const desktopConfig = yaml.load(await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8'));
-  const storeSigning = store ? await requireMacStoreSigning({
-    appId: desktopConfig.appId,
-    profilePath: value('provisioning-profile', null),
-    development: distribution === 'mas-dev'
-  }) : null;
+  const desktopConfig = yaml.load(
+    await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8')
+  );
+  const storeSigning = store
+    ? await requireMacStoreSigning({
+        appId: desktopConfig.appId,
+        profilePath: value('provisioning-profile', null),
+        development: distribution === 'mas-dev'
+      })
+    : null;
   if (signed && platform === 'darwin' && !store) assertMacSigning();
   const target = `${platform}-${arch}`;
-  const work = resolve(value('work', join(repo, '.local/desktop-release', version, store ? `${target}-${distribution}-${buildNumber}` : target)));
+  const work = resolve(
+    value(
+      'work',
+      join(
+        repo,
+        '.local/desktop-release',
+        version,
+        store ? `${target}-${distribution}-${buildNumber}` : target
+      )
+    )
+  );
   if (existsSync(work))
     throw new Error(`Build directory already exists; choose a new --work: ${work}`);
   await mkdir(work, { recursive: true });
@@ -348,7 +369,8 @@ async function main() {
     ...(updateConfigPath ? [{ target: 'zip', arch: [arch] }] : [])
   ];
   config.win.target = [{ target: 'nsis', arch: [arch] }];
-  if (storeSigning) configureMacStore(config, { channel: distribution, buildNumber, signing: storeSigning, repo });
+  if (storeSigning)
+    configureMacStore(config, { channel: distribution, buildNumber, signing: storeSigning, repo });
   let updateChannel = null;
   if (updateConfigPath) {
     const { parseUpdateConfig } = await import('../../apps/desktop/dist/update-feed.js');
@@ -419,8 +441,8 @@ async function main() {
     signing: store
       ? 'Mac store signing required; full desktop parity and TestFlight installation remain separate acceptance gates'
       : signed
-      ? 'publisher signing required; validate installation separately'
-      : 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
+        ? 'publisher signing required; validate installation separately'
+        : 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
     updateChannel
   });
   run(

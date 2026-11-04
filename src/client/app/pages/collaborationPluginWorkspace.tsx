@@ -50,11 +50,6 @@ export function CollaborationPluginWorkspace({
               {interfaceCopy('下一轮搭配')}
             </ControlButton>
           </div>
-          <p>
-            {runtime
-              ? interfaceCopy('能力与调用记录对应本轮任务。')
-              : interfaceCopy('为下一次提交搭配工具与能力。')}
-          </p>
         </div>
       ) : null}
       {runtime ? (

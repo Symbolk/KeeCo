@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -39,14 +39,14 @@ afterEach(async () => {
 const dg = (fill: string) => `sha256:${fill.repeat(64)}`;
 const NOW = new Date('2026-09-18T00:00:00.000Z');
 
-const MCP: McpProviderSnapshot = {
+const MCP = {
   serverIdentity: 'mcp.web-search',
   transport: 'streamable-http',
   endpoint: 'https://mcp.example.com/search',
   authorizationPolicyRef: 'policy/web-search',
   discoverySchemaDigest: dg('2'),
   allowedMethods: ['fetch', 'search']
-};
+} satisfies McpProviderSnapshot;
 
 describe('MCP provider endpoint boundary', () => {
   it('accepts approved loopback HTTP without accepting public HTTP or URL credentials', () => {
@@ -54,8 +54,8 @@ describe('MCP provider endpoint boundary', () => {
       normalizeMcpProviderSnapshot({ ...MCP, endpoint: 'http://127.0.0.1:4311/mcp' }, 'mcp', [
         'fetch',
         'search'
-      ])?.endpoint
-    ).toBe('http://127.0.0.1:4311/mcp');
+      ])
+    ).toMatchObject({ transport: 'streamable-http', endpoint: 'http://127.0.0.1:4311/mcp' });
     expect(() =>
       normalizeMcpProviderSnapshot({ ...MCP, endpoint: 'http://example.com/mcp' }, 'mcp', [
         'fetch',
@@ -910,19 +910,7 @@ describePg('candidate plugin resolution (PostgreSQL)', () => {
   async function makePg(): Promise<Harness> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
-       agent_admission_decisions, agent_candidates, agent_revisions,
-       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-    );
+    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
     const store = new PgAgentPlatformStore(pool);
     return {
       authoring: new AgentAuthoringService(store),

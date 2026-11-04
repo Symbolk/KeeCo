@@ -79,7 +79,14 @@ it('restores Hermes only to its advertised named route for the exact same model'
   const request = rpc.request.getMockImplementation()!;
   rpc.request.mockImplementation(async (method, params) => {
     if (method === 'session/resume') {
-      for (const callback of rpc.notifications) callback('session/update', {sessionId: 'native-ref', update: {sessionUpdate: 'available_commands_update', availableCommands: [{name: 'model'}]}});
+      for (const callback of rpc.notifications)
+        callback('session/update', {
+          sessionId: 'native-ref',
+          update: {
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [{ name: 'model' }]
+          }
+        });
       return {
         sessionId: 'native-ref',
         models: {
@@ -89,8 +96,15 @@ it('restores Hermes only to its advertised named route for the exact same model'
       };
     }
     if (method === 'session/prompt') {
-      for (const callback of rpc.notifications) callback('session/update', {sessionId: 'native-ref', update: {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'Model switched to: provider/model\nProvider: custom'}}});
-      return {stopReason: 'end_turn'};
+      for (const callback of rpc.notifications)
+        callback('session/update', {
+          sessionId: 'native-ref',
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: 'Model switched to: provider/model\nProvider: custom' }
+          }
+        });
+      return { stopReason: 'end_turn' };
     }
     return request(method, params);
   });
@@ -101,7 +115,10 @@ it('restores Hermes only to its advertised named route for the exact same model'
   }).prepare();
   expect(rpc.request).toHaveBeenCalledWith(
     'session/prompt',
-    { sessionId: 'native-ref', prompt: [{type: 'text', text: '/model custom:provider:provider/model'}] },
+    {
+      sessionId: 'native-ref',
+      prompt: [{ type: 'text', text: '/model custom:provider:provider/model' }]
+    },
     30_000
   );
   expect(
@@ -428,17 +445,35 @@ it('forwards only active owned-session presentation events, excluding resumed hi
   const rpc = peer();
   const request = rpc.request.getMockImplementation()!;
   rpc.request.mockImplementation(async (method, params) => {
-    if (method === 'session/resume') for (const callback of rpc.notifications)
-      callback('session/update', { sessionId: 'native-ref', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old history' } } });
+    if (method === 'session/resume')
+      for (const callback of rpc.notifications)
+        callback('session/update', {
+          sessionId: 'native-ref',
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: 'old history' }
+          }
+        });
     return request(method, params);
   });
   const onActivity = vi.fn();
-  const protocol = nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, { ...options(), nativeSessionRef: 'native-ref', onActivity });
+  const protocol = nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+    ...options(),
+    nativeSessionRef: 'native-ref',
+    onActivity
+  });
   await protocol.prepare();
   expect(onActivity).not.toHaveBeenCalled();
   await protocol.execute('task', 'm', async () => {});
   expect(onActivity).toHaveBeenCalledTimes(1);
-  expect(onActivity).toHaveBeenCalledWith({ protocol: 'acp', value: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } });
-  for (const callback of rpc.notifications) callback('session/update', { sessionId: 'native-ref', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late' } } });
+  expect(onActivity).toHaveBeenCalledWith({
+    protocol: 'acp',
+    value: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } }
+  });
+  for (const callback of rpc.notifications)
+    callback('session/update', {
+      sessionId: 'native-ref',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late' } }
+    });
   expect(onActivity).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+/* global document */
 /** Current workspace UI + isolated SQLite. Native chooser is an explicit test port. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';

@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -20,6 +21,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
+const tenantId = newEntityId();
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
@@ -45,6 +47,7 @@ async function waitForRun(
 describePg('metered model call path (PostgreSQL)', () => {
   async function setup(): Promise<{ server: FastifyInstance; adminCookie: string }> {
     const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
+      runtime: { tenantId },
       secrets: { masterKey: TEST_MASTER_KEY }
     });
     const built = { app };
@@ -68,7 +71,7 @@ describePg('metered model call path (PostgreSQL)', () => {
         app,
         `${config.identity.cookieName}=${login.token}`,
         'admin-password-1',
-        'local'
+        tenantId
       )
     };
   }
@@ -117,7 +120,7 @@ describePg('metered model call path (PostgreSQL)', () => {
         ...(rpmLimit !== undefined ? { rpmLimit } : {})
       }
     });
-    expect(provider.statusCode).toBe(201);
+    expect(provider.statusCode, provider.body).toBe(201);
     const providerId = (provider.json() as { data: { id: string } }).data.id;
     const model = await server.inject({
       method: 'POST',
@@ -127,11 +130,27 @@ describePg('metered model call path (PostgreSQL)', () => {
         providerId,
         modelId: 'metered-model',
         upstreamModelId: 'metered-upstream',
-        name: { zh: 'Metered' },
+        name: 'Metered',
         pricing: { currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.01' }
       }
     });
-    expect(model.statusCode).toBe(201);
+    expect(model.statusCode, model.body).toBe(201);
+    const modelCatalogId = model.json().data.id;
+    const management = { cookie: adminCookie, 'x-keeco-credential-audience': 'management' };
+    const grant = await server.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: management,
+      payload: { modelCatalogId, scope: 'tenant', subjectId: tenantId }
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const preferred = await server.inject({
+      method: 'POST',
+      url: '/api/v1/models/catalog-default',
+      headers: management,
+      payload: { modelCatalogId }
+    });
+    expect(preferred.statusCode, preferred.body).toBe(200);
   }
 
   it('meters a settled run exactly once with catalog pricing, readable via HTTP', async () => {
@@ -145,7 +164,7 @@ describePg('metered model call path (PostgreSQL)', () => {
       headers: { cookie: adminCookie },
       payload: { idempotencyKey: 'metered-loop-0001', prompt: 'bill me', tools: [] }
     });
-    expect(submitted.statusCode).toBe(202);
+    expect(submitted.statusCode, submitted.body).toBe(202);
     const { run } = submitted.json() as { run: { runId: string } };
     const settled = await waitForRun(server, run.runId, adminCookie);
     expect(settled.status).toBe('succeeded');
@@ -157,7 +176,7 @@ describePg('metered model call path (PostgreSQL)', () => {
     const rows = (events.json() as { data: Record<string, unknown>[] }).data;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      tenantId: 'local',
+      tenantId,
       modelId: 'metered-model',
       protocol: 'openai.chat',
       status: 'succeeded',
@@ -192,6 +211,7 @@ describePg('metered model call path (PostgreSQL)', () => {
       headers: { cookie: adminCookie },
       payload: { idempotencyKey: 'quota-loop-0001', prompt: 'first', tools: [] }
     });
+    expect(first.statusCode, first.body).toBe(202);
     const firstRun = (first.json() as { run: { runId: string } }).run;
     expect((await waitForRun(server, firstRun.runId, adminCookie)).status).toBe('succeeded');
 
@@ -203,6 +223,7 @@ describePg('metered model call path (PostgreSQL)', () => {
       headers: { cookie: adminCookie },
       payload: { idempotencyKey: 'quota-loop-0002', prompt: 'second', tools: [] }
     });
+    expect(second.statusCode, second.body).toBe(202);
     const secondRun = (second.json() as { run: { runId: string } }).run;
     expect((await waitForRun(server, secondRun.runId, adminCookie)).status).toBe('failed');
 

@@ -20,7 +20,7 @@ import {
  * business tables, remote mutations or any public/private-network egress. */
 export function createLocalAuthoringBrowser(options: {
   authorize: AuthoringExecutionPort['validate'];
-  accountId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
+  subjectId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
 }): AuthoringExecutionPort {
   const attachments: OwnedAttachmentPort = {
     async write() {
@@ -55,7 +55,7 @@ export function createLocalAuthoringBrowser(options: {
     async open(input) {
       if (!input.policy.browserFixture) throw new Error('authoring_browser_fixture_required');
       await options.authorize(input.actor, input.policy);
-      const accountId = await options.accountId(input.actor);
+      const subjectId = await options.subjectId(input.actor);
       const root = await mkdtemp(join(tmpdir(), 'keeco-authoring-browser-'));
       const server = createServer((_request, response) => {
         response.writeHead(200, {
@@ -72,7 +72,7 @@ export function createLocalAuthoringBrowser(options: {
       const close = async () => {
         closed = true;
         const outcomes = await Promise.allSettled(
-          (await store.listResourcesByOwner(accountId))
+          (await store.listResourcesByOwner(subjectId))
             .filter((resource) => resource.status !== 'closed')
             .map(async (resource) => {
               const result = await service?.stop({
@@ -92,7 +92,7 @@ export function createLocalAuthoringBrowser(options: {
       };
       try {
         workflowDatabase = await SqliteDatabase.open(join(root, 'workflows.sqlite'));
-        const workflowStore = new BusinessWorkflowStore(workflowDatabase);
+        const workflowStore = new BusinessWorkflowStore(workflowDatabase, subjectId);
         await workflowStore.initialize();
         await new Promise<void>((resolve, reject) => {
           server.once('error', reject);
@@ -119,7 +119,7 @@ export function createLocalAuthoringBrowser(options: {
             if (closed) throw new Error('authoring_environment_closed');
             await options.authorize(input.actor, input.policy);
             return {
-              facts: { accountId, grantRef, policyRevision, selection: {} },
+              facts: { subjectId, grantRef, policyRevision, selection: {} },
               epoch: policyRevision
             };
           },
@@ -140,11 +140,12 @@ export function createLocalAuthoringBrowser(options: {
           isolated: true,
           service,
           workflowStore,
+          workflowOwnerId: subjectId,
           sourceFiles: { 'fixture.html': input.policy.browserFixture.html },
           defaultUrl: `http://127.0.0.1:${address.port}/`,
           context: {
             scope: { tenantId: input.actor.tenantId, workspaceId: newEntityId() },
-            run: { runId, accountId, grantRef, policyRevision }
+            run: { runId, subjectId, grantRef, policyRevision }
           },
           close
         };

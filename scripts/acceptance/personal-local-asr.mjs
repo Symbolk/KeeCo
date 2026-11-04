@@ -1484,9 +1484,7 @@ try {
             draft,
             meeting: sessionId ? await get('/meeting') : null,
             detail,
-            approvals: runId
-              ? await (await fetch(`/api/v1/runs/${runId}/approvals`)).json()
-              : null,
+            approvals: runId ? await (await fetch(`/api/v1/runs/${runId}/approvals`)).json() : null,
             items: sessionId ? await get('/items?before=9007199254740991&limit=200') : null
           };
         })

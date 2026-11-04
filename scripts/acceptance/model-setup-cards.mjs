@@ -1,0 +1,193 @@
+/* global document, localStorage, window, StorageEvent, requestAnimationFrame */
+// Real local-owner host and shared UI; isolated SQLite, attachments, cookie and key.
+// No model calls or substitutes. Native installation is a separate acceptance boundary.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+
+const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-model-cards-')));
+const evidence = resolve(process.argv[2] || '.local/model-setup-cards/browser');
+const report = {
+  passed: false,
+  cleaned: false,
+  isolated: true,
+  modelCalls: 0,
+  checks: [],
+  pageErrors: []
+};
+let host, browser, page;
+try {
+  await mkdir(evidence, { recursive: true });
+  const socket = createServer();
+  await new Promise((done) => socket.listen(0, '127.0.0.1', done));
+  const port = socket.address().port;
+  await new Promise((done) => socket.close(done));
+  const origin = `http://127.0.0.1:${port}`;
+  const key = randomBytes(32);
+  host = await startPersonalLocal(
+    configSchema.parse({
+      server: { host: '127.0.0.1', port },
+      identity: {
+        mode: 'local-default',
+        localOrigin: origin,
+        cookieName: `model_cards_${process.pid}`
+      },
+      personal: { dataRoot: join(root, 'data') },
+      artifacts: { directory: join(root, 'attachments') },
+      logging: { level: 'silent' },
+      dev: { ui: { upstream: 'http://127.0.0.1:5173' } }
+    }),
+    {
+      admissionRuns: true,
+      hostKey: {
+        id: 'model-cards-acceptance',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'model-cards-acceptance', key }),
+        historical: async () => null,
+        close: async () => {}
+      }
+    }
+  );
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const bootstrap = await context.request.post(`${origin}/api/v1/auth/local-host`, {
+    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    data: {}
+  });
+  assert.equal(bootstrap.status(), 200);
+  const me = await (await context.request.get(`${origin}/api/v1/me`)).json();
+  assert.equal(me.kind, 'local-owner');
+  for (const field of ['accountId', 'email', 'displayName']) assert.equal(field in me, false);
+  const connection = await (
+    await context.request.get(`${origin}/api/v1/account/connection`)
+  ).json();
+  assert.equal(connection.mode, 'local');
+  assert.deepEqual(connection.connections, []);
+  report.checks.push('real local owner has no account fields or remote connections');
+  page = await context.newPage();
+  page.on('pageerror', (error) => report.pageErrors.push(String(error)));
+  page.setDefaultTimeout(15_000);
+  const screenshot = async (name) => {
+    if (await page.getByRole('dialog').count()) {
+      await page.locator('.ant-modal:not(.ant-zoom-appear):not(.ant-zoom-enter)').waitFor();
+      await page
+        .getByRole('dialog')
+        .evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        );
+    }
+    await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+    const sizes = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      return {
+        pageWidth: document.documentElement.clientWidth,
+        pageScroll: document.documentElement.scrollWidth,
+        dialogWidth: dialog?.clientWidth,
+        dialogScroll: dialog?.scrollWidth
+      };
+    });
+    assert.ok(sizes.pageScroll <= sizes.pageWidth + 1, name);
+    if (sizes.dialogWidth) assert.ok(sizes.dialogScroll <= sizes.dialogWidth + 1, name);
+    report.checks.push({ name, ...sizes });
+  };
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+  await screenshot('initial-state');
+  report.initialDefault = await (
+    await context.request.get(`${origin}/api/self/v1/models/default`)
+  ).json();
+  report.initialText = await page.locator('body').innerText();
+  await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
+  await screenshot('initial-cards');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.sess-model-recovery').count(), 0);
+  const input = page.getByRole('textbox', { name: '消息输入', exact: true });
+  await input.fill('保留这份尚未发送的草稿');
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await input.inputValue(), '保留这份尚未发送的草稿');
+  await screenshot('homepage');
+  report.checks.push(
+    'automatic guide only once; homepage has no recovery banner; draft survives reload'
+  );
+  for (const mode of ['light', 'dark']) {
+    await page.evaluate((value) => {
+      localStorage.setItem('tlaic.app.themeMode', value);
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'tlaic.app.themeMode', newValue: value })
+      );
+    }, mode);
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const trigger = page.getByRole('button', { name: '配置模型与执行偏好', exact: true });
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
+      await screenshot(`${mode}-${width}-cards`);
+      await page.getByRole('button', { name: '个人使用', exact: true }).click();
+      await screenshot(`${mode}-${width}-personal`);
+      await page.getByRole('button', { name: '配置模型', exact: true }).click();
+      const address = page.getByRole('textbox', { name: 'API 地址', exact: true });
+      await address.fill('https://example.test/v1');
+      await page.getByLabel('API Key', { exact: true }).fill('not-submitted-draft');
+      await screenshot(`${mode}-${width}-form`);
+      await page.getByRole('button', { name: '上一步', exact: true }).click();
+      await page.getByRole('button', { name: '配置模型', exact: true }).click();
+      assert.equal(await address.inputValue(), 'https://example.test/v1');
+      assert.equal(
+        await page.getByLabel('API Key', { exact: true }).inputValue(),
+        'not-submitted-draft'
+      );
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      assert.equal(await input.inputValue(), '保留这份尚未发送的草稿');
+    }
+  }
+  // Abort actual reads to exercise failure/retry; no invented catalog or model response.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.route('**/api/**/models/default*', (route) => route.abort());
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page
+    .getByRole('button', { name: '配置模型与执行偏好', exact: true })
+    .filter({ hasText: '默认模型读取失败' })
+    .waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: '配置模型与执行偏好', exact: true }).click();
+  report.errorDialogText = await page.locator('body').innerText();
+  await screenshot('error-open');
+  await page.getByText('默认模型读取失败，请重试。', { exact: true }).waitFor();
+  await screenshot('read-error');
+  await page.unroute('**/api/**/models/default*');
+  await page.getByRole('button', { name: '刷新模型', exact: true }).click();
+  await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
+  report.checks.push(
+    'read failure remains distinct from setup and refresh recovers existing cards'
+  );
+  assert.deepEqual(report.pageErrors, []);
+  report.passed = true;
+} catch (error) {
+  report.error = String(error?.stack || error);
+  console.error(report.error);
+  if (page) {
+    report.failureText = await page
+      .locator('body')
+      .innerText()
+      .catch(() => 'page unavailable');
+    await page.screenshot({ path: join(evidence, 'failure.png'), timeout: 5000 }).catch(() => {});
+  }
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  await host?.close();
+  await rm(root, { recursive: true, force: true });
+  report.cleaned = true;
+  await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+}

@@ -1,5 +1,6 @@
 import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
-import { FiberState, Inject, symbols, type Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { FiberState, Inject, symbols, type Context, type Fiber } from '@keeco/cordis';
+import type { Plugin } from '@keeco/plugin-metadata';
 import {
   readRuntimeProjection,
   type RuntimePluginProjection,
@@ -51,6 +52,8 @@ export interface Composition {
   }[];
   /** The original registered entrypoint, never reconstructed from tool pins. */
   sessionRegistration(id: string): PluginRegistration | undefined;
+  /** Host-selected required entries; optional entries do not close unrelated admission. */
+  healthIssues(requiredIds: readonly string[]): readonly string[];
   /** Closes admission, waits for accepted mounts, then disposes the official Loader. */
   dispose(): Promise<void>;
 }
@@ -77,6 +80,11 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
 
   // Public EntryTree.import override, without spoofing Node's internal ModuleLoader.
   class TrustedLoader extends Loader {
+    protected override resolveEntryConfig(_ctx: Context, config: unknown): unknown {
+      assertLiteralCompositionConfig(config);
+      return structuredClone(config);
+    }
+
     override import(name: string): Plugin {
       const plugin = modules.get(name);
       if (!plugin) throw new Error(`No trusted plugin registered for ${name}`);
@@ -221,6 +229,21 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     return { active, owner };
   };
   return {
+    healthIssues(requiredIds) {
+      return requiredIds.flatMap((id) => {
+        const entry = profile.find((row) => row.id === id);
+        const fiber = fibers.get(id);
+        if (entry && liveEntry(entry).active) return [];
+        const missing = fiber
+          ? Object.keys(fiber.inject).filter((name) => fiber.ctx.get(name) === undefined)
+          : [];
+        return [
+          `${id}: ${closed ? 'closed' : fiber ? FiberState[fiber.state] : 'not-mounted'}${
+            missing.length ? ` (missing ${missing.join(', ')})` : ''
+          }`
+        ];
+      });
+    },
     sessionRegistration(id) {
       const entry = profile.find((row) => row.id === id);
       if (!entry || !liveEntry(entry).active) return undefined;

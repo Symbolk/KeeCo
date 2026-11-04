@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { useMatches, useSearchParams } from 'react-router-dom';
 import { useContext } from 'react';
 import { ManagementScopeContext } from '../shared/auth/ManagementScopeContext';
 
@@ -46,4 +46,15 @@ export function useAdminRouteQuery(): Required<AdminRouteQuery> {
     section: params.get('section')?.trim() || '',
     host: params.get('host')?.trim() || ''
   };
+}
+
+/** The route owns detail/editor names; ordinary list pages use their menu label. */
+export function useAdminPageTitle() {
+  const matches = useMatches();
+  const [params] = useSearchParams();
+  const handle = matches.at(-1)?.handle as
+    { adminPageTitle?: string | ((params: URLSearchParams) => string | undefined) } | undefined;
+  return typeof handle?.adminPageTitle === 'function'
+    ? handle.adminPageTitle(params)
+    : handle?.adminPageTitle;
 }

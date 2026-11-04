@@ -41,9 +41,6 @@ export default function HighlightsPage() {
       onChange={(next) => setParams(next === 'all' ? {} : { origin: next })}
     >
       <div className="personal-highlights">
-        <p className="sess-hl-source">
-          {interfaceCopy('汇总你当前有权查看的收藏内容，来源权限始终生效。')}
-        </p>
         <HighlightsList scope={{ kind: 'personal' }} origin={origin} />
       </div>
     </ResourceExplorer>

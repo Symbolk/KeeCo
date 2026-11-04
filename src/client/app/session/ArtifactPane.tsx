@@ -77,7 +77,7 @@ function ArtifactDetail({
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
 }) {
- const { downloadSessionResource } = useSessionApi();
+  const { downloadSessionResource } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -352,7 +352,7 @@ function ArtifactFileList({
   onOpen: (resourceId: string) => void;
   onClose?: () => void;
 }) {
- const { describeSessionResource, downloadSessionResource } = useSessionApi();
+  const { describeSessionResource, downloadSessionResource } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

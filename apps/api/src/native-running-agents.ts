@@ -11,7 +11,7 @@ import type {
   NativeRunningSession
 } from '@keeco/plugins/builtin/external-agents';
 
-type Actor = { tenantId: string; userId: string; accountId?: string };
+type Actor = { tenantId: string; userId: string; ownerId?: string };
 /** Observation is read-only. A click imports just that verified session through existing owners. */
 export class LocalNativeRunningAgents {
   private readonly seen = new Map<string, { expires: number; session: NativeRunningSession }>();
@@ -24,23 +24,23 @@ export class LocalNativeRunningAgents {
     }
   ) {}
   private key(actor: Actor, provider: ExternalAgentProvider, ref: string) {
-    return JSON.stringify([actor.tenantId, actor.userId, actor.accountId, provider, ref]);
+    return JSON.stringify([actor.tenantId, actor.userId, actor.ownerId, provider, ref]);
   }
   async read(
     actor: Actor,
     agents: RunningAgentGroup[]
   ): Promise<RunningAgentsSnapshot['originalApps']> {
-    if (!actor.accountId) return [];
+    if (!actor.ownerId) return [];
     for (const [key, value] of this.seen) if (value.expires < Date.now()) this.seen.delete(key);
     const providers = await this.options.installed();
     const observations = await Promise.all(
       providers.map((provider) => this.options.observer.read(provider))
     );
-    // Managed profiles belong to their account, even if an original app exposes them globally.
+    // Managed profiles belong to their local owner, even if an original app exposes them globally.
     const managed = (
       await this.options.db.query(
-        "SELECT DISTINCT provider,thread_id FROM external_agent_calls WHERE thread_id IS NOT NULL AND (account_id<>? OR state IN ('prepared','dispatched','unknown'))",
-        [actor.accountId]
+        "SELECT DISTINCT provider,thread_id FROM external_agent_calls WHERE thread_id IS NOT NULL AND (owner_id<>? OR state IN ('prepared','dispatched','unknown'))",
+        [actor.ownerId]
       )
     ).rows;
     const excluded = new Set(
@@ -88,7 +88,7 @@ export class LocalNativeRunningAgents {
     }));
   }
   async open(actor: Actor, provider: ExternalAgentProvider, ref: string) {
-    if (!actor.accountId || !(await this.options.installed()).includes(provider)) return undefined;
+    if (!actor.ownerId || !(await this.options.installed()).includes(provider)) return undefined;
     const observed = this.seen.get(this.key(actor, provider, ref));
     if (!observed || observed.expires < Date.now()) return undefined;
     return this.options.links.linkObservedSession(actor, provider, observed.session);

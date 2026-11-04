@@ -1,4 +1,3 @@
-
 @container admin-content (max-width: 1320px) {
   .admin-console-topbar {
     grid-template-columns: minmax(0, 1fr) auto;

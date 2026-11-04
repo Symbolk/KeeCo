@@ -118,6 +118,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
         {tenantActionsEnabled ? (
           <Space wrap>
             <Button
+              type="primary"
               loading={fleetDryRun.isPending}
               onClick={() => {
                 fleetDryRun.mutate(undefined, {
@@ -207,6 +208,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
             {tenantActionsEnabled ? (
               <Space wrap>
                 <Button
+                  variant="outlined"
                   loading={diagnose.isPending}
                   onClick={() => {
                     diagnose.mutate(selected.id, {
@@ -221,6 +223,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
                   Diagnose
                 </Button>
                 <Button
+                  variant="outlined"
                   loading={repairPreview.isPending}
                   onClick={() => {
                     repairPreview.mutate(selected.id, {

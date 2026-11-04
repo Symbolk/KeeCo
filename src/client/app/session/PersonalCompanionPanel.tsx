@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { useCompanionMeetings, companionMeetingLabel } from '../companion/meetingActivity';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -10,8 +11,8 @@ import './personalCompanion.css';
 export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
   const { user } = useAuth();
   const meetings = useCompanionMeetings(
-    `${user?.accountId ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`,
-    !!user?.accountId
+    `${authSubjectId(user) ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`,
+    !!authSubjectId(user)
   );
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -48,11 +49,9 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
       document.removeEventListener('visibilitychange', visible);
     };
   }, [sessionId, reload]);
+  if (!error && meetings.length === 0) return null;
   return (
-    <section className="personal-companion-panel" aria-label={interfaceCopy('考拉')}>
-      <Link className="sess-text-button" to="/settings/companion">
-        {interfaceCopy('考拉设置')}
-      </Link>
+    <section className="personal-companion-panel" aria-label={interfaceCopy('KeeCo')}>
       {meetings.map((meeting) => (
         <Link
           key={meeting.sessionId}

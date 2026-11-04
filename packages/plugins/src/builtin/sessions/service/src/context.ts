@@ -24,6 +24,9 @@ import type { SessionItemView } from '@keeco/contracts';
 import type { SessionStore, SessionTenantScope } from './ports.js';
 import type { SessionAdmissionStore, SessionInputRecord } from './admission.js';
 import { SessionItemProjection, type SessionProjectionStore } from './projection.js';
+import { sessionItemEvidence } from './item-evidence.js';
+import { sessionSummaryProvenance, validateSummaryProvenanceBudget } from './summary-provenance.js';
+import type { SessionSummarySource, SessionSummaryProvenance } from '@keeco/agent-protocol';
 
 /** Read-only run text from the execution ledger (no second authority). */
 export interface ContextRunPort {
@@ -57,6 +60,7 @@ export interface ContextRunPort {
 export type ContextSectionRole = 'input' | 'agent' | 'summary' | 'notice';
 
 export interface ContextSection {
+  readonly summarySource?: SessionSummarySource;
   /** Owner-visible attachment references; they do not authorize byte access. */
   readonly attachmentVersionIds?: readonly string[];
   readonly contentParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
@@ -280,6 +284,11 @@ export class SessionContextService {
             runId: null,
             adoptedByRequest: null,
             text: String(this.payloadOf(activeSummary).summary ?? ''),
+            summarySource: {
+              sessionId,
+              itemId: activeSummary.itemId,
+              fingerprint: sessionItemEvidence(activeSummary).fingerprint
+            },
             seq: compactedThroughSeq
           }
         ]
@@ -323,15 +332,18 @@ export class SessionContextService {
     keptEntries.reverse();
     const inputSections: ContextSection[] = keptEntries.map(({ input, seq }) => {
       const claim = input.claim as { requestRef?: string } | null;
-      const meetingOperation = input.actorType === 'service' && input.actorId === 'meeting-organizer';
+      const meetingOperation =
+        input.actorType === 'service' && input.actorId === 'meeting-organizer';
       return {
-        role: meetingOperation ? 'notice' as const : 'input' as const,
+        role: meetingOperation ? ('notice' as const) : ('input' as const),
         sourceItemId: `input:${input.id}`,
         inputId: input.id,
         runId: input.targetRunId,
         adoptedByRequest: claim?.requestRef ?? null,
         text: meetingOperation ? JSON.stringify(input.content) : textOf(input.content),
-        ...(input.attachmentVersionIds.length ? {attachmentVersionIds:[...input.attachmentVersionIds]} : {}),
+        ...(input.attachmentVersionIds.length
+          ? { attachmentVersionIds: [...input.attachmentVersionIds] }
+          : {}),
         seq
       };
     });
@@ -438,10 +450,12 @@ export class SessionContextService {
           item.kind === 'call' &&
           !item.parentItemId &&
           this.payloadOf(item).kind !== 'model' &&
-          // Keep plan receipts as historical progress, never as the new
-          // Run's active plan. Other run-local control tools stay excluded.
+          // Keep plans as historical progress and result pages as source
+          // evidence. Other run-local control tools stay excluded.
           (!String(this.payloadOf(item).tool).startsWith('agent.') ||
-            ['agent.plan', 'agent.finish'].includes(String(this.payloadOf(item).tool))) &&
+            ['agent.plan', 'agent.finish', 'agent.result'].includes(
+              String(this.payloadOf(item).tool)
+            )) &&
           this.seqOfItem(item) > compactedThroughSeq
       )
       .sort(conversationOrder);
@@ -519,6 +533,12 @@ export class SessionContextService {
                 : {})
             }
           : undefined;
+      // An unsuccessful Data call has no readable result in the evidence ledger.
+      // Carry its status forward without forwarding its arguments or error payload.
+      const failedDataCall =
+        typeof facts.tool === 'string' &&
+        facts.tool.startsWith('data.') &&
+        (facts.outcome === 'failed' || facts.outcome === 'cancelled');
       noticeSections.push({
         role: 'notice',
         sourceItemId: item.itemId,
@@ -526,12 +546,19 @@ export class SessionContextService {
         runId: payload.runId,
         adoptedByRequest: null,
         seq: this.seqOfItem(item),
-        text: canonical({
-          traceReference: item.itemId,
-          ...(documentReference ? { documentReference } : {}),
-          trace,
-          truncated: false
-        })
+        // Evidence digests cover the original ledger result encoding. Sorting
+        // nested result keys here would produce a different digest when the
+        // summary reader later hydrates that same receipt from its owner.
+        text: JSON.stringify(
+          failedDataCall
+            ? { tool: facts.tool, outcome: facts.outcome, callId: payload.callId }
+            : {
+                traceReference: item.itemId,
+                ...(documentReference ? { documentReference } : {}),
+                trace,
+                truncated: false
+              }
+        )
       });
     }
     noticeSections.push(...historicalPlans.values());
@@ -549,8 +576,14 @@ export class SessionContextService {
     let inheritedChars = 0;
     for (let index = inherited.length - 1; index >= 0; index--) {
       const section = inherited[index]!;
+      const { summarySource, attachmentVersionIds, ...rest } = {
+        attachmentVersionIds: undefined,
+        ...section
+      };
       inheritedSections.unshift({
-        ...section,
+        ...rest,
+        ...(summarySource ? { summarySource: { ...summarySource } } : {}),
+        ...(attachmentVersionIds ? { attachmentVersionIds: [...attachmentVersionIds] } : {}),
         sourceItemId: null,
         runId: null,
         adoptedByRequest: null,
@@ -653,7 +686,7 @@ export class SessionContextService {
     at: { inputSeq: number; placement: 'after' | 'before' }
   ): Promise<{
     throughSeq: number;
-    context: { role: ContextSectionRole; text: string; inputId: string | null }[];
+    context: Pick<ContextSection, 'role' | 'text' | 'inputId' | 'summarySource'>[];
   } | null> {
     if (!contentVisible(position, 'members', at.inputSeq)) return null;
     const inputs = await this.loadInputs(scope, sessionId);
@@ -698,13 +731,18 @@ export class SessionContextService {
       throughEventSeq: throughSeq
     });
     // Newest sections win when an old conversation outgrows one session row.
-    const context: { role: ContextSectionRole; text: string; inputId: string | null }[] = [];
+    const context: Pick<ContextSection, 'role' | 'text' | 'inputId' | 'summarySource'>[] = [];
     let characters = 0;
     for (let index = snapshot.sections.length - 1; index >= 0; index--) {
       const section = snapshot.sections[index]!;
       characters += section.text.length;
       if (characters > FORK_CONTEXT_CHARS && context.length) break;
-      context.unshift({ role: section.role, text: section.text, inputId: section.inputId });
+      context.unshift({
+        role: section.role,
+        text: section.text,
+        inputId: section.inputId,
+        ...(section.summarySource ? { summarySource: { ...section.summarySource } } : {})
+      });
     }
     return { throughSeq, context };
   }
@@ -754,6 +792,7 @@ export class SessionContextService {
       modelId: input.modelId,
       beforeInputSeq: input.beforeInputSeq,
       audience: input.audience ?? 'members',
+      provenance: sessionSummaryProvenance(snapshot, input.throughSeq),
       ...(input.trigger ? { trigger: input.trigger } : {})
     });
   }
@@ -762,7 +801,14 @@ export class SessionContextService {
     scope: SessionTenantScope,
     sessionId: string,
     input: CompactContextInput,
-    automatic?: { sourceDigest: string; modelId: string; beforeInputSeq: number; audience: 'members' | 'owner'; trigger?: 'manual' }
+    automatic?: {
+      sourceDigest: string;
+      modelId: string;
+      beforeInputSeq: number;
+      audience: 'members' | 'owner';
+      trigger?: 'manual';
+      provenance: SessionSummaryProvenance;
+    }
   ): Promise<{ eventId: string }> {
     const session = await this.store.getSession(scope, sessionId);
     const members = await this.store.listMemberships(scope, sessionId);
@@ -806,6 +852,66 @@ export class SessionContextService {
     const audience = automatic?.audience === 'members' ? 'members' : inheritAudience(audiences);
     const digest = requireDefaultSessionsHash().sha256Hex(summaryText).slice(0, 16);
     const eventId = `context:compaction:${input.throughSeq}:${digest}`;
+    const payload = {
+      summary: summaryText,
+      throughSeq: input.throughSeq,
+      compacted: true,
+      sourceInputSeq: 1,
+      createdAtInputSeq: automatic
+        ? automatic.beforeInputSeq - 1
+        : Math.max(1, session.nextInputSeq - 1),
+      ...(automatic
+        ? {
+            automatic: true,
+            sourceDigest: automatic.sourceDigest,
+            summaryProvenance: automatic.provenance,
+            modelId: automatic.modelId,
+            text:
+              automatic.trigger === 'manual'
+                ? '已由模型总结并压缩会话上下文，原始记录仍可查看。'
+                : '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。'
+          }
+        : {})
+    };
+    if (automatic) {
+      const itemId = `compaction:${input.throughSeq}`;
+      const previous = (
+        await this.store.listItems(scope, sessionId, {
+          afterSeq: -1,
+          limit: 2,
+          itemIds: [itemId]
+        })
+      )[0];
+      const previousPayload = previous ? this.payloadOf(previous) : {};
+      // Reserve maximum safe counter widths for the event/projection that is
+      // about to be persisted. All other fields match the original item fold.
+      await validateSummaryProvenanceBudget(
+        {
+          itemId,
+          sessionId,
+          kind: 'notice',
+          parentItemId: null,
+          audience,
+          revision: Number.MAX_SAFE_INTEGER,
+          throughCursor: String(Number.MAX_SAFE_INTEGER),
+          payload: {
+            ...previousPayload,
+            ...payload,
+            lastEventType: 'context.compacted',
+            timelineAt: previousPayload.timelineAt ?? input.now.toISOString(),
+            firstSeq: previousPayload.firstSeq ?? String(Number.MAX_SAFE_INTEGER)
+          }
+        },
+        async (source) => {
+          const items = await this.store.listItems(scope, sessionId, {
+            afterSeq: -1,
+            limit: 2,
+            itemIds: [source.itemId]
+          });
+          return items.length === 1 ? items[0] : undefined;
+        }
+      );
+    }
     await this.store.appendEvents(scope, sessionId, [
       {
         eventId,
@@ -814,25 +920,7 @@ export class SessionContextService {
         source: { kind: 'session', id: sessionId, eventId },
         actor: automatic ? CONTEXT_ACTOR : input.actor,
         itemId: `compaction:${input.throughSeq}`,
-        payload: {
-          summary: summaryText,
-          throughSeq: input.throughSeq,
-          compacted: true,
-          sourceInputSeq: 1,
-          createdAtInputSeq: automatic
-            ? automatic.beforeInputSeq - 1
-            : Math.max(1, session.nextInputSeq - 1),
-          ...(automatic
-            ? {
-                automatic: true,
-                sourceDigest: automatic.sourceDigest,
-                modelId: automatic.modelId,
-                text: automatic.trigger === 'manual'
-                  ? '已由模型总结并压缩会话上下文，原始记录仍可查看。'
-                  : '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。'
-              }
-            : {})
-        },
+        payload,
         occurredAt: input.now
       }
     ]);

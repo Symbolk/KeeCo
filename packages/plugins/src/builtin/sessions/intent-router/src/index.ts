@@ -1,4 +1,5 @@
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { newEntityId } from '@keeco/ids';
 import { readResourceIdentity } from '@keeco/identity';
 import { PgProjects, canonicalJson } from '@keeco/session';
@@ -303,7 +304,7 @@ export class IntentRouterService extends Service {
     return destination;
   }
 }
-export function createIntentRouterPlugin(pool: Pool): Plugin.Object {
+export function createIntentRouterPlugin(pool: Pool): PluginObject {
   return {
     name: '@keeco/intent-router',
     apply(ctx) {

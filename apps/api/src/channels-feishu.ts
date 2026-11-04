@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
+import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
@@ -9,6 +9,8 @@ import {
   type ChannelContent,
   type FeishuCardV2,
   type OutboundReceipt,
+  type OutboundDelivery,
+  type ChannelCredentialsView,
   type ChannelAdapter,
   type ChannelCredentialsReader,
   type ChannelDecodeOutcome,
@@ -42,8 +44,8 @@ import {
  *    (token-only webhook mode is valid legacy configuration);
  *  - url_verification: the challenge is echoed verbatim (wire {challenge});
  *    a challenge on a non-verification type is invalid, as legacy;
- *  - schema "2.0" and the app-id match (when both sides are known) are
- *    enforced before any event is normalized;
+ *  - schema "2.0" and the event's app-id match the configured app before
+ *    normalization; a missing event app-id cannot adopt the configured identity;
  *  - Normalize keeps the legacy admission policy: sender must be a user,
  *    text only, group chats require the group-mentions policy + a known bot
  *    open id + a bot mention (mention keys stripped from the text), empty
@@ -131,10 +133,10 @@ function firstNonEmpty(values: string[]): string {
 
 /** Legacy secureEqual: trim both sides; empty or unequal length never matches. */
 function secureEqual(left: string, right: string): boolean {
-  const l = left.trim();
-  const r = right.trim();
-  if (l === '' || r === '' || l.length !== r.length) return false;
-  return timingSafeEqual(Buffer.from(l, 'utf8'), Buffer.from(r, 'utf8'));
+  const l = Buffer.from(left.trim(), 'utf8');
+  const r = Buffer.from(right.trim(), 'utf8');
+  if (l.length === 0 || r.length === 0 || l.length !== r.length) return false;
+  return timingSafeEqual(l, r);
 }
 
 function sha256Hex(value: string): string {
@@ -155,21 +157,18 @@ function decryptEvent(encrypted: string, encryptKey: string): Buffer {
   const iv = decoded.subarray(0, 16);
   const ciphertext = decoded.subarray(16);
   const decipher = createDecipheriv('aes-256-cbc', key, iv);
-  let plaintext: Buffer;
+  let partial: Buffer | undefined;
   try {
-    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    partial = decipher.update(ciphertext);
+    // Node validates and removes the single PKCS#7 padding layer at final().
+    // Removing it again corrupts valid platform JSON and challenges.
+    return Buffer.concat([partial, decipher.final()]);
   } catch {
     throw new ChannelError('channel_invalid', 'Feishu encrypted event failed to decrypt.');
+  } finally {
+    partial?.fill(0);
+    key.fill(0);
   }
-  // crypto's final() already validates PKCS#7 padding; keep the legacy
-  // explicit padding-shape check so a valid pad is asserted, not assumed.
-  const padding = plaintext[plaintext.length - 1]!;
-  if (padding < 1 || padding > 16 || padding > plaintext.length)
-    throw new ChannelError('channel_invalid', 'Feishu encrypted event has invalid padding.');
-  for (const value of plaintext.subarray(plaintext.length - padding))
-    if (value !== padding)
-      throw new ChannelError('channel_invalid', 'Feishu encrypted event has invalid padding.');
-  return plaintext.subarray(0, plaintext.length - padding);
 }
 
 /** Legacy validTimestamp: |now - timestamp| <= window; window <= 0 disables. */
@@ -334,28 +333,69 @@ export function decodeFeishuEvent(
   if (asText(envelope['schema']) !== '2.0')
     throw new ChannelError('channel_invalid', 'Feishu event schema is not 2.0.');
   const headerAppId = asText(envelope.header?.['app_id']);
-  if (credentials.appId !== '' && headerAppId !== '' && headerAppId !== credentials.appId)
+  if (credentials.appId !== '' && headerAppId !== credentials.appId)
     throw new ChannelError('channel_event_unauthorized', 'Feishu event app id mismatch.');
   if (asText(envelope.header?.['event_type']) !== RECEIVE_MESSAGE_EVENT)
     return { ignored: 'unsupported_event' };
   return normalize(eventFromEnvelope(envelope), credentials);
 }
 
-/** Test/encryption helper: the exact inverse of decryptEvent. */
-export function encryptFeishuEvent(plaintext: string, encryptKey: string): string {
-  const key = createHash('sha256').update(encryptKey, 'utf8').digest();
-  const iv = createHash('sha256').update(`iv:${encryptKey}`, 'utf8').digest().subarray(0, 16);
-  const data = Buffer.from(plaintext, 'utf8');
-  const padding = 16 - (data.length % 16);
-  const padded = Buffer.concat([data, Buffer.alloc(padding, padding)]);
-  const cipher = createCipheriv('aes-256-cbc', key, iv);
-  const ciphertext = Buffer.concat([cipher.update(padded), cipher.final()]);
-  return Buffer.concat([iv, ciphertext]).toString('base64');
-}
-
 export interface FeishuChannelAdapterOptions {
   credentials: ChannelCredentialsReader;
   apiBase?: string;
+  /** Legacy adapters retain their existing transport. Installed adapters must
+   * supply the trusted installation/resource authority below. */
+  withDelivery?: FeishuDeliveryAuthority;
+}
+
+export type FeishuChannelRequest = typeof channelRequestJson;
+/** Only a trusted platform router may attest this exact cross-scope mapping,
+ * after checking the bound actor and this application's delivery permission.
+ * It is never accepted from a delivery body or interpreted as a wildcard. */
+export interface FeishuPlatformCredentialBinding {
+  credentialTenantId: '';
+  deliveryTenantId: string;
+  provider: 'feishu';
+  appId: string;
+}
+/** The trusted host binds installation, actor, selected destination/message,
+ * current domain permissions and the original execution/outbox receipt. It
+ * supplies the existing authorized egress gateway, checks every token/send
+ * request at actual dispatch, and owns gateway settlement/cleanup. The adapter
+ * does not turn credential presence into permission or retry unknown effects. */
+export type FeishuDeliveryAuthority = <T>(
+  delivery: Readonly<OutboundDelivery & { messageId?: string }>,
+  task: (
+    request: FeishuChannelRequest,
+    platformBinding?: FeishuPlatformCredentialBinding
+  ) => Promise<T>
+) => Promise<T>;
+
+function assertFeishuDeliveryBinding(
+  view: ChannelCredentialsView | null,
+  delivery: OutboundDelivery,
+  platformBinding?: FeishuPlatformCredentialBinding
+): asserts view is ChannelCredentialsView {
+  const platformMatches =
+    view?.tenantId === '' &&
+    platformBinding?.credentialTenantId === '' &&
+    platformBinding.deliveryTenantId === delivery.tenantId &&
+    platformBinding.provider === 'feishu' &&
+    platformBinding.appId === delivery.accountId;
+  if (
+    !view ||
+    view.provider !== 'feishu' ||
+    delivery.provider !== 'feishu' ||
+    !delivery.tenantId.trim() ||
+    (view.tenantId !== delivery.tenantId && !platformMatches) ||
+    view.appId !== delivery.accountId ||
+    !view.appId.trim() ||
+    !view.appSecret.trim()
+  )
+    throw new ChannelError(
+      'channel_event_credentials',
+      'Feishu delivery credentials do not match the selected application.'
+    );
 }
 
 /** All generated cards use the current JSON 2.0 envelope and behaviors. */
@@ -388,9 +428,10 @@ export function renderFeishuCard(content: ChannelContent): FeishuCardV2 {
 
 async function feishuTenantToken(
   credentials: { appId: string; appSecret: string },
-  apiBase: string
+  apiBase: string,
+  request: FeishuChannelRequest
 ): Promise<string> {
-  const result = await channelRequestJson(
+  const result = await request(
     apiBase + '/open-apis/auth/v3/tenant_access_token/internal',
     jsonPost({ app_id: credentials.appId, app_secret: credentials.appSecret }),
     'token'
@@ -407,7 +448,8 @@ async function feishuTenantToken(
 export async function sendFeishuMessage(
   credentials: { appId: string; appSecret: string },
   delivery: ChannelDeliveryBody,
-  apiBase = 'https://open.feishu.cn'
+  apiBase = 'https://open.feishu.cn',
+  request: FeishuChannelRequest = channelRequestJson
 ): Promise<OutboundReceipt> {
   const text = deliveryText(delivery);
   const destination = delivery.providerConversation.trim();
@@ -426,10 +468,10 @@ export async function sendFeishuMessage(
               : { text: part }
           )
         }));
-  const token = await feishuTenantToken(credentials, apiBase);
+  const token = await feishuTenantToken(credentials, apiBase, request);
   const messageIds: string[] = [];
   await sendChannelParts(parts, async (part) => {
-    const result = await channelRequestJson(
+    const result = await request(
       apiBase + '/open-apis/im/v1/messages?receive_id_type=' + type,
       jsonPost({ receive_id: receiveId, ...part }, { authorization: 'Bearer ' + token })
     );
@@ -446,12 +488,13 @@ export async function updateFeishuCard(
   credentials: { appId: string; appSecret: string },
   messageId: string,
   content: ChannelContent,
-  apiBase = 'https://open.feishu.cn'
+  apiBase = 'https://open.feishu.cn',
+  request: FeishuChannelRequest = channelRequestJson
 ): Promise<void> {
   if (!messageId.trim()) throw new Error('invalid_request');
   const card = renderFeishuCard(content);
-  const token = await feishuTenantToken(credentials, apiBase);
-  const result = await channelRequestJson(
+  const token = await feishuTenantToken(credentials, apiBase, request);
+  const result = await request(
     apiBase + '/open-apis/im/v1/messages/' + encodeURIComponent(messageId),
     {
       ...jsonPost({ content: JSON.stringify(card) }, { authorization: 'Bearer ' + token }),
@@ -463,27 +506,60 @@ export async function updateFeishuCard(
 
 export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions): ChannelAdapter {
   const { credentials } = options;
+  async function deliver<T>(
+    input: OutboundDelivery & { messageId?: string },
+    work: (
+      view: ChannelCredentialsView,
+      delivery: OutboundDelivery & { messageId?: string },
+      request: FeishuChannelRequest
+    ) => Promise<T>
+  ): Promise<T> {
+    // Capture before any credential lookup yields. Neither the original object
+    // nor an authority callback can retarget the request after it was selected.
+    const selected = structuredClone(input);
+    const resolved = await credentials.resolve('feishu');
+    const view = resolved ? { ...resolved } : null;
+    const send = async (
+      request: FeishuChannelRequest,
+      platform?: FeishuPlatformCredentialBinding
+    ) => {
+      const platformBinding = platform ? { ...platform } : undefined;
+      assertFeishuDeliveryBinding(view, selected, platformBinding);
+      return work(view, selected, async (url, init, phase) => {
+        const current = await credentials.resolve('feishu');
+        assertFeishuDeliveryBinding(current, selected, platformBinding);
+        if (current.appSecret !== view.appSecret)
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Feishu delivery credentials changed.'
+          );
+        return request(url, init, phase);
+      });
+    };
+    return options.withDelivery
+      ? options.withDelivery(structuredClone(selected), send)
+      : send(channelRequestJson);
+  }
   return {
     provider: 'feishu',
     capabilities: channelCapabilities('feishu'),
     sender: {
       async update(delivery) {
-        const view = await credentials.resolve('feishu');
-        if (!view || !view.appId.trim() || !view.appSecret.trim() || !delivery.content)
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu card update credentials or content are incomplete.'
+        await deliver(delivery, async (view, selected, request) => {
+          if (!selected.content || !selected.messageId) throw new Error('invalid_request');
+          await updateFeishuCard(
+            view,
+            selected.messageId,
+            selected.content,
+            options.apiBase,
+            request
           );
-        await updateFeishuCard(view, delivery.messageId, delivery.content, options.apiBase);
+        });
       },
       async send(delivery) {
-        const view = await credentials.resolve('feishu');
-        if (!view || !view.appId.trim() || !view.appSecret.trim())
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu sending credentials are incomplete.'
-          );
-        return sendFeishuMessage(view, delivery, options.apiBase);
+        return deliver(delivery, (view, selected, request) =>
+          sendFeishuMessage(view, selected, options.apiBase, request)
+        );
       }
     },
     decoder: {
@@ -523,4 +599,14 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
       }
     }
   };
+}
+
+/** No default transport for new installation-bound use. Registration/routing is
+ * owned by the application composition root and remains separate. */
+export function createInstalledFeishuChannelAdapter(
+  options: FeishuChannelAdapterOptions & { withDelivery: FeishuDeliveryAuthority }
+): ChannelAdapter {
+  if (typeof options.withDelivery !== 'function')
+    throw new Error('feishu_delivery_authority_required');
+  return createFeishuChannelAdapter(options);
 }

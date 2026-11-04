@@ -152,9 +152,10 @@ export class BackendSupervisor {
     const child = spawn(this.options.nodeBinary, [this.options.entry, ...this.options.args], {
       cwd: this.options.cwd,
       env: this.options.env,
-      stdio: (this.options.platform ?? process.platform) === 'win32'
-        ? ['ignore', 'pipe', 'pipe', 'ipc']
-        : ['ignore', 'pipe', 'pipe'],
+      stdio:
+        (this.options.platform ?? process.platform) === 'win32'
+          ? ['ignore', 'pipe', 'pipe', 'ipc']
+          : ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
     this.child = child;
@@ -162,9 +163,13 @@ export class BackendSupervisor {
     child.stdout?.pipe(logStream, { end: false });
     child.stderr?.pipe(logStream, { end: false });
     const parentIpc = (this.options.platform ?? process.platform) === 'win32';
-    const outputEnded = parentIpc ? Promise.all(
-      [child.stdout, child.stderr].map(stream => stream ? finished(stream).catch(() => undefined) : Promise.resolve())
-    ).then(() => undefined) : Promise.resolve();
+    const outputEnded = parentIpc
+      ? Promise.all(
+          [child.stdout, child.stderr].map((stream) =>
+            stream ? finished(stream).catch(() => undefined) : Promise.resolve()
+          )
+        ).then(() => undefined)
+      : Promise.resolve();
 
     const exitReport = new Promise<BackendExitReport>((resolve) => {
       child.once('error', (error) => {

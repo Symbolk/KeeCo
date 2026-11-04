@@ -2,6 +2,8 @@ import type { SqliteDatabase } from '@keeco/storage';
 import {
   CreatorError,
   mergeCreatorCheckpoint,
+  validateCreatorCreationJob,
+  assertCreatorCreationReplay,
   type CreatorActor,
   type CreatorJob,
   type CreatorStore,
@@ -26,6 +28,7 @@ export class SqliteCreatorStore implements CreatorStore {
   }
   constructor(private readonly db: SqliteDatabase) {}
   async create(job: CreatorJob) {
+    validateCreatorCreationJob(job);
     const results = await this.db.transaction([
       {
         sql: 'INSERT INTO session_creations VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant_id,owner_user_id,session_id,request_key) DO NOTHING',
@@ -37,8 +40,7 @@ export class SqliteCreatorStore implements CreatorStore {
       }
     ]);
     const saved = JSON.parse(String(results[1]!.rows[0]!.body)) as CreatorJob;
-    if (saved.requestDigest !== job.requestDigest)
-      throw new CreatorError('creator_request_conflict');
+    assertCreatorCreationReplay(job, saved);
     return saved;
   }
   async get(actor: CreatorActor, id: string): Promise<CreatorJob | null> {
@@ -48,15 +50,17 @@ export class SqliteCreatorStore implements CreatorStore {
         [id, ...values(actor)]
       )
     ).rows[0];
-    return row ? JSON.parse(String(row.body)) : null;
+    return row ? validateCreatorCreationJob(JSON.parse(String(row.body)), actor, id) : null;
   }
   async list(actor: CreatorActor): Promise<CreatorJob[]> {
     return (
       await this.db.query(
-        'SELECT body FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=? ORDER BY created_at,id',
+        'SELECT id,body FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=? ORDER BY created_at,id',
         values(actor)
       )
-    ).rows.map((row) => JSON.parse(String(row.body)));
+    ).rows.map((row) =>
+      validateCreatorCreationJob(JSON.parse(String(row.body)), actor, String(row.id))
+    );
   }
   async requestCancellation(
     actor: CreatorActor,

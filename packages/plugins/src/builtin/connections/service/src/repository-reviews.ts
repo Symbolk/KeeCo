@@ -229,7 +229,9 @@ export async function invokeRepositoryReview(
     const response = await get(`${root}?${query}`);
     if (!Array.isArray(response.json) || response.json.length > params.perPage) throw invalid();
     return {
-      pulls: response.json.map((row) => parseRepositoryPull(provider, params.owner, params.repo, row)),
+      pulls: response.json.map((row) =>
+        parseRepositoryPull(provider, params.owner, params.repo, row)
+      ),
       page: params.page,
       hasMore: hasMore(provider, response, response.json.length, params.perPage)
     };

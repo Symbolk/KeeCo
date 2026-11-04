@@ -28,7 +28,7 @@ import { createUserMessage } from '@keeco/harness/runtime/types';
 import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
 import type { NativeProcessScenario } from './fixtures/native-process-recovery.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const schema = `nativecrash_${randomUUID().replaceAll('-', '')}`;
 type Message = {
   kind: string;
@@ -132,11 +132,38 @@ describe.skipIf(!existsSync(configPath))(
             });
           const message = messages.shift();
           if (!message) throw new Error(`Child exited before a barrier: ${diagnostics}`);
+          if (!scenario.resume && message.kind === 'refused')
+            throw new Error(
+              `Child refused before ${scenario.boundary}: ${JSON.stringify(message)}`
+            );
           return message;
         }
       };
       workers.add(worker);
       return worker;
+    }
+
+    async function expectUnrecoverable(
+      runId: string,
+      before: Awaited<ReturnType<typeof ledger.loadCorrelations>>
+    ) {
+      expect(await store.getRun(runId)).toMatchObject({
+        status: 'failed',
+        failure: { code: 'recovery_unavailable' }
+      });
+      const after = await ledger.loadCorrelations(runId);
+      expect(after.filter((call) => call.providerOrTool === 'bridge-settlement')).toEqual([
+        expect.objectContaining({
+          callId: `bridge:${runId}:settlement`,
+          dispatchState: 'completed',
+          receipt: { outcome: 'failed' }
+        })
+      ]);
+      const external = after.filter((call) => call.providerOrTool !== 'bridge-settlement');
+      expect(external.map((call) => call.callId).sort()).toEqual(
+        before.map((call) => call.callId).sort()
+      );
+      return external;
     }
 
     async function killAndExpire(worker: Worker, runId: string) {
@@ -225,7 +252,11 @@ describe.skipIf(!existsSync(configPath))(
           ...(failedTool ? { toolBehavior: 'fail' as const } : {})
         };
         const first = launch({ ...scenario, resume: false, boundary: 'compaction-written' });
-        expect(await first.next()).toMatchObject({
+        const firstEvent = await first.next();
+        expect(
+          firstEvent,
+          JSON.stringify({ event: firstEvent, failure: (await store.getRun(runId))?.failure })
+        ).toMatchObject({
           kind: 'paused',
           boundary: 'compaction-written'
         });
@@ -389,7 +420,8 @@ describe.skipIf(!existsSync(configPath))(
         const runId = submitted.run.id;
         const base = { runId, hasTool: true, references: false };
         const first = launch({ ...base, resume: false, boundary });
-        expect(await first.next()).toMatchObject({ kind: 'paused', boundary });
+        const barrier = await first.next();
+        expect(barrier, JSON.stringify(barrier)).toMatchObject({ kind: 'paused', boundary });
         const before = await ledger.loadCorrelations(runId);
         const old = (await ledger.resolveRunForSession(`session:${runId}`))!;
         expect(await ledger.loadRunInputs(runId)).toHaveLength(1);
@@ -399,7 +431,7 @@ describe.skipIf(!existsSync(configPath))(
         expect(await resumed.exit).toEqual({ code: 0, signal: null });
         if (boundary === 'model-entered-unconfirmed' || boundary === 'tool-intent-unconfirmed') {
           expect(result.kind).toBe('refused');
-          const unknown = await ledger.loadCorrelations(runId);
+          const unknown = await expectUnrecoverable(runId, before);
           expect(unknown).toHaveLength(boundary === 'model-entered-unconfirmed' ? 1 : 2);
           expect(unknown.filter((call) => !call.receipt)).toHaveLength(1);
           expect((await ledger.loadRunInputs(runId))[0]?.processedAt).toBeUndefined();
@@ -417,7 +449,23 @@ describe.skipIf(!existsSync(configPath))(
         }
         if (boundary === 'settled') expect(result.kind).toBe('refused');
         else {
-          expect(result, JSON.stringify(result)).toMatchObject({
+          const diagnostics = result.settlement?.settled
+            ? result
+            : {
+                result,
+                calls: (await ledger.loadCorrelations(runId)).map((call) => ({
+                  kind: call.kind,
+                  tool: call.providerOrTool,
+                  receipt: call.receipt
+                })),
+                endings: (
+                  await pool.query<{ event: SessionEvent }>(
+                    "SELECT event FROM agent_session_events WHERE runtime_session_id=$1 AND event->>'type'='turn/end' ORDER BY seq",
+                    [`session:${runId}`]
+                  )
+                ).rows
+              };
+          expect(result, JSON.stringify(diagnostics)).toMatchObject({
             kind: 'done',
             settlement: { settled: true, outcome: 'succeeded' }
           });
@@ -935,14 +983,16 @@ describe.skipIf(!existsSync(configPath))(
           expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
           expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
           expect(inputs.every((row) => !row.processedAt)).toBe(true);
-          expect((await store.getRun(runId))?.status).toBe('running');
+          if (mode === 'tool-receipt-unknown' || mode === 'tool-receipt-invalid')
+            await expectUnrecoverable(runId, before);
+          else expect((await store.getRun(runId))?.status).toBe('running');
           return;
         }
         if (mode === 'model-consumed-invalid' || mode === 'model-consumed-content-mismatch') {
           expect(result.kind).toBe('refused');
           expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
           expect(inputs.every((row) => !row.processedAt)).toBe(true);
-          expect((await store.getRun(runId))?.status).toBe('running');
+          await expectUnrecoverable(runId, before);
           return;
         }
         if (mode === 'model-receipt-invalid') {
@@ -950,10 +1000,10 @@ describe.skipIf(!existsSync(configPath))(
           expect(result.error).toContain('input_reconciliation_required');
           expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
           expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(0);
-          expect(calls).toHaveLength(1);
-          expect(calls[0]!.dispatchState).toBe('completed');
+          const external = await expectUnrecoverable(runId, before);
+          expect(external).toHaveLength(1);
+          expect(external[0]!.dispatchState).toBe('completed');
           expect(inputs.every((row) => !row.processedAt)).toBe(true);
-          expect((await store.getRun(runId))?.status).toBe('running');
           return;
         }
         if (toolReceipt)
@@ -985,14 +1035,14 @@ describe.skipIf(!existsSync(configPath))(
         if (unsafe) {
           expect(result.kind).toBe('refused');
           expect(result.error).toContain('input_reconciliation_required');
-          expect(calls).toHaveLength(1);
-          expect(calls[0]).toMatchObject({
+          const external = await expectUnrecoverable(runId, before);
+          expect(external).toHaveLength(1);
+          expect(external[0]).toMatchObject({
             dispatchState: 'external-unknown',
             modelInput: { entry: { phase: 'entered' } }
           });
-          expect(calls[0]!.receipt).toBeUndefined();
+          expect(external[0]!.receipt).toBeUndefined();
           expect(inputs.every((row) => !row.processedAt)).toBe(true);
-          expect((await store.getRun(runId))?.status).toBe('running');
           return;
         }
         expect(result).toMatchObject({

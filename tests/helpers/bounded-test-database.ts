@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { createPool, migrate } from '@keeco/storage';
 import type { Pool } from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
 
@@ -24,4 +27,23 @@ export async function dropTestSchema(pool: Pool, schema: string): Promise<void> 
     await pool.query(`DROP TABLE IF EXISTS ${names.join(',')} CASCADE`);
   }
   await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+}
+
+/** Each contract fixture owns its migrated schema, including when suites run concurrently. */
+export async function openMigratedTestPool(
+  base: DatabaseConfig,
+  cleanup: (() => Promise<unknown>)[],
+  throughVersion?: string
+) {
+  const schema = `fixture_${randomBytes(8).toString('hex')}`;
+  const pool = createPool(boundedTestDatabase(base, schema), () => {});
+  cleanup.push(async () => {
+    try {
+      await dropTestSchema(pool, schema);
+    } finally {
+      await pool.end();
+    }
+  });
+  await migrate(pool, resolve('migrations'), schema, throughVersion ? { throughVersion } : {});
+  return pool;
 }

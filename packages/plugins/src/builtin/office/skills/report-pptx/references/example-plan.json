@@ -1,0 +1,9 @@
+{
+  "audience": "部门负责人",
+  "pages": [
+    { "layout": "cover", "title": "本季度交付回顾", "purpose": "说明场合" },
+    { "layout": "agenda", "title": "目录", "purpose": "三条主线" },
+    { "layout": "bullets", "title": "收入按计划完成", "purpose": "一页一个结论" },
+    { "layout": "end", "title": "下季度先补齐两个缺口", "purpose": "下一步" }
+  ]
+}

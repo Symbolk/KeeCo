@@ -6,7 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defaultCompanionSettings, type CompanionSettingsView } from '@keeco/contracts';
 import { CompanionSettingsForm } from './CompanionSettings';
 
-const state = vi.hoisted(() => ({ request: vi.fn() }));
+const state = vi.hoisted(() => ({ request: vi.fn(), read: vi.fn(), ensure: vi.fn() }));
+vi.mock('../session/personalCompanionApi', () => ({
+  personalCompanionApi: { read: state.read, ensure: state.ensure }
+}));
 vi.mock('@keeco/shared/api/client', () => ({
   apiRequest: (...args: unknown[]) => state.request(...args)
 }));
@@ -15,6 +18,10 @@ vi.mock('@keeco/shared/hooks', () => ({
 }));
 let view: CompanionSettingsView;
 beforeEach(() => {
+  state.ensure.mockReset();
+  state.read
+    .mockReset()
+    .mockResolvedValue({ companion: { sessionId: 'resident-session' }, handoffs: [] });
   view = {
     record: {
       accountId: 'test-owner',
@@ -61,7 +68,7 @@ function setup() {
     >
       <ComponentsProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <CompanionSettingsForm accountId="test-owner" />
+          <CompanionSettingsForm subjectId="test-owner" />
         </MemoryRouter>
       </ComponentsProvider>
     </QueryClientProvider>
@@ -94,8 +101,8 @@ it('saves through the API and restores on reopening', async () => {
   expect(screen.getByRole('switch', { name: '持续推进' }).getAttribute('aria-checked')).toBe(
     'true'
   );
-  expect(screen.getByRole('link', { name: '打开考拉' }).getAttribute('href')).toBe(
-    '/session/companion'
+  expect(screen.getByRole('link', { name: '打开会话' }).getAttribute('href')).toBe(
+    '/session/resident-session'
   );
 });
 it('keeps edits after a conflict and only discards them on explicit reload', async () => {
@@ -138,4 +145,24 @@ it('shows a native delivery failure without claiming notification success', asyn
   view.systemNotificationFailed = true;
   setup();
   expect(await screen.findByText('系统未确认显示通知，请检查系统通知权限。')).toBeTruthy();
+});
+
+it('reads legacy goals without creating a session when none exists', async () => {
+  state.read.mockResolvedValue({ companion: null, handoffs: [] });
+  setup();
+  await screen.findByRole('switch', { name: '任务执行' });
+  expect(screen.queryByRole('link', { name: '打开会话' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '持续目标' }));
+  await screen.findByText('暂无常驻会话');
+  expect(state.ensure).not.toHaveBeenCalled();
+});
+it('retries the history lookup without creating a new resident session', async () => {
+  state.read.mockRejectedValueOnce(new Error('offline'));
+  setup();
+  await screen.findByText('会话读取失败');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect((await screen.findByRole('link', { name: '打开会话' })).getAttribute('href')).toBe(
+    '/session/resident-session'
+  );
+  expect(state.ensure).not.toHaveBeenCalled();
 });

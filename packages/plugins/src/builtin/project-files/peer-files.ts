@@ -40,7 +40,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 const inside = (prefix: string, path: string) =>
   !prefix || path === prefix || path.startsWith(prefix + '/');
-type Actor = ProjectActor & { accountId: string };
+type Actor = ProjectActor & { ownerId: string };
 export interface PeerFileExecution {
   readonly actor: Actor;
   readonly sessionId: string;
@@ -66,7 +66,7 @@ export class PeerFiles implements PeerFilePort {
     const actor = await this.options.actor();
     if (
       !actor ||
-      (token && (await this.options.peer.trust.session(token)).accountId !== actor.accountId)
+      (token && (await this.options.peer.trust.session(token)).ownerId !== actor.ownerId)
     )
       throw new PeerTrustError('peer_local_auth_required', 401);
     return actor;
@@ -79,7 +79,7 @@ export class PeerFiles implements PeerFilePort {
   private async project(actor: Actor, projectId: string) {
     const files = this.files();
     await files.validateAccess(actor, projectId);
-    if ((await files.accountId(actor, projectId)) !== actor.accountId)
+    if ((await files.ownerId(actor, projectId)) !== actor.ownerId)
       throw new PeerTrustError('peer_resource_denied');
     const project = await this.options.projects.get(actor, projectId);
     if (project.lifecycle !== 'active' || !project.localFolder)
@@ -97,7 +97,7 @@ export class PeerFiles implements PeerFilePort {
       this.descriptor(
         actor,
         { name: 'file', mediaType: 'application/octet-stream', digest: 'sha256:' + '0'.repeat(64) },
-        actor.accountId
+        actor.ownerId
       )
     );
     if (!review.allowed || review.disposition !== 'fixed-copy')
@@ -146,7 +146,7 @@ export class PeerFiles implements PeerFilePort {
   }
   private async visible(execution: PeerFileExecution, pairingId: string) {
     await this.assertExecution(execution);
-    const pair = await this.options.peer.trust.ownedByAccount(execution.actor.accountId, pairingId);
+    const pair = await this.options.peer.trust.ownedByOwner(execution.actor.ownerId, pairingId);
     if (pair.state !== 'paired') throw new PeerTrustError('peer_not_authorized');
     const hello = parse(
       PeerHelloSchema,
@@ -229,7 +229,7 @@ export class PeerFiles implements PeerFilePort {
     await execution.assert();
     const local = await this.actor();
     if (
-      local.accountId !== execution.actor.accountId ||
+      local.ownerId !== execution.actor.ownerId ||
       local.tenantId !== execution.actor.tenantId ||
       local.userId !== execution.actor.userId
     )
@@ -237,7 +237,7 @@ export class PeerFiles implements PeerFilePort {
   }
   private async record(execution: PeerFileExecution, id: string) {
     await this.assertExecution(execution);
-    const record = await this.options.transfers.status(execution.actor.accountId, id);
+    const record = await this.options.transfers.status(execution.actor.ownerId, id);
     if (record.direction !== 'incoming' || record.descriptor.sessionId !== execution.sessionId)
       throw new PeerTrustError('peer_resource_denied');
     return record;
@@ -249,7 +249,7 @@ export class PeerFiles implements PeerFilePort {
     switch (action) {
       case 'files-devices': {
         parse(z.strictObject({}), input);
-        return (await this.options.peer.trust.pairsForAccount(actor.accountId))
+        return (await this.options.peer.trust.pairsForOwner(actor.ownerId))
           .filter((p) => p.state === 'paired')
           .map((p) => ({ pairingId: p.id, deviceId: p.peerDeviceId, label: p.label }));
       }
@@ -275,7 +275,7 @@ export class PeerFiles implements PeerFilePort {
       case 'files-receive': {
         const i = parse(PeerFileReceiveSchema, input);
         const existing = await this.options.transfers.find(
-          actor.accountId,
+          actor.ownerId,
           i.pairingId,
           'incoming',
           i.requestKey
@@ -308,13 +308,13 @@ export class PeerFiles implements PeerFilePort {
         )
           throw new PeerTrustError('peer_response_invalid', 502);
         const descriptor = {
-          ...this.descriptor(actor, snap.manifest, actor.accountId),
+          ...this.descriptor(actor, snap.manifest, actor.ownerId),
           sessionId: execution.sessionId
         };
         await this.assertExecution(execution);
         // Never copy external fields into target tenant/creator authority.
         const r = await this.options.transfers.prepare({
-          accountId: actor.accountId,
+          ownerId: actor.ownerId,
           pairingId: i.pairingId,
           grantId: i.grantId,
           sourceId: snap.transferId,
@@ -329,7 +329,7 @@ export class PeerFiles implements PeerFilePort {
       }
       case 'transfer-list':
         parse(z.strictObject({}), input);
-        return (await this.options.transfers.list(actor.accountId))
+        return (await this.options.transfers.list(actor.ownerId))
           .filter(
             (r) => r.direction === 'incoming' && r.descriptor.sessionId === execution.sessionId
           )
@@ -346,7 +346,7 @@ export class PeerFiles implements PeerFilePort {
         const job = this.jobs.get(i.transferId);
         job?.abort.abort();
         await job?.done;
-        return this.view(await this.options.transfers.abort(actor.accountId, i.transferId));
+        return this.view(await this.options.transfers.abort(actor.ownerId, i.transferId));
       }
       default:
         throw new PeerTrustError('peer_operation_unavailable', 404);
@@ -363,7 +363,7 @@ export class PeerFiles implements PeerFilePort {
       .catch(async (error) => {
         await this.options.transfers
           .setState(
-            r.accountId,
+            r.ownerId,
             r.id,
             'paused',
             error instanceof PeerTrustError
@@ -388,8 +388,8 @@ export class PeerFiles implements PeerFilePort {
       signal.throwIfAborted();
       await this.assertExecution(execution);
       if (
-        (await this.options.peer.trust.ownedByAccount(execution.actor.accountId, r.pairingId))
-          .state !== 'paired'
+        (await this.options.peer.trust.ownedByOwner(execution.actor.ownerId, r.pairingId)).state !==
+        'paired'
       )
         throw new PeerTrustError('peer_not_authorized');
       if (Date.parse(remote.credential.expiresAt) < Date.now() + 1000)
@@ -408,7 +408,7 @@ export class PeerFiles implements PeerFilePort {
     if (JSON.stringify(source.manifest) !== JSON.stringify(r.manifest))
       throw new PeerTrustError('peer_transfer_conflict', 409);
     if (!['verified', 'committing'].includes(r.state)) {
-      await this.options.transfers.setState(r.accountId, r.id, 'transferring');
+      await this.options.transfers.setState(r.ownerId, r.id, 'transferring');
       for (const chunk of r.manifest.chunks) {
         await guard();
         if (r.confirmed.includes(chunk.index)) continue;
@@ -422,9 +422,9 @@ export class PeerFiles implements PeerFilePort {
         );
         await guard();
         if (!Buffer.isBuffer(bytes)) throw new PeerTrustError('peer_response_invalid', 502);
-        await this.options.transfers.putChunk(r.accountId, r.id, chunk.index, bytes);
+        await this.options.transfers.putChunk(r.ownerId, r.id, chunk.index, bytes);
       }
-      await this.options.transfers.verify(r.accountId, r.id);
+      await this.options.transfers.verify(r.ownerId, r.id);
     }
     // Revalidate source grant at commit, rather than treating verified bytes as approval.
     await guard();
@@ -434,7 +434,7 @@ export class PeerFiles implements PeerFilePort {
       { ...remote.body, transferId: r.sourceId },
       remote.credential.token
     );
-    await this.options.transfers.commit(r.accountId, r.id, guard);
+    await this.options.transfers.commit(r.ownerId, r.id, guard);
   }
   async remote(
     deviceId: string,
@@ -520,7 +520,7 @@ export class PeerFiles implements PeerFilePort {
           );
         }
       );
-    const r = await this.options.transfers.status(actor.accountId, String(i.transferId));
+    const r = await this.options.transfers.status(actor.ownerId, String(i.transferId));
     if (
       r.direction !== 'outgoing' ||
       r.pairingId !== grant.pairingId ||
@@ -534,7 +534,7 @@ export class PeerFiles implements PeerFilePort {
     if (path === '/v1/files/status')
       return { transferId: r.id, manifest: r.manifest, expiresAt: r.expiresAt };
     if (path === '/v1/files/chunk')
-      return this.options.transfers.readChunk(actor.accountId, r.id, Number(i.index));
+      return this.options.transfers.readChunk(actor.ownerId, r.id, Number(i.index));
     throw new PeerTrustError('peer_operation_unavailable', 404);
   }
   private async snapshot(
@@ -560,7 +560,7 @@ export class PeerFiles implements PeerFilePort {
       throw new PeerTrustError('peer_resource_denied');
     if (!inside(grant.scope.pathPrefix, filePath)) throw new PeerTrustError('peer_resource_denied');
     const existing = await this.options.transfers.find(
-      actor.accountId,
+      actor.ownerId,
       grant.pairingId,
       'outgoing',
       requestKey
@@ -594,7 +594,7 @@ export class PeerFiles implements PeerFilePort {
       source.bytes
     );
     const r = await this.options.transfers.prepare({
-      accountId: actor.accountId,
+      ownerId: actor.ownerId,
       pairingId: grant.pairingId,
       grantId: grant.id,
       sourceId: null,
@@ -609,7 +609,7 @@ export class PeerFiles implements PeerFilePort {
     for (const c of manifest.chunks) {
       await assert();
       await this.options.transfers.putChunk(
-        actor.accountId,
+        actor.ownerId,
         r.id,
         c.index,
         source.bytes.subarray(
@@ -618,7 +618,7 @@ export class PeerFiles implements PeerFilePort {
         )
       );
     }
-    await this.options.transfers.verify(actor.accountId, r.id);
+    await this.options.transfers.verify(actor.ownerId, r.id);
     return { transferId: r.id, manifest, expiresAt: r.expiresAt };
   }
   /** Trusted task preparation, using the same source grant and snapshot owner as P2. */
@@ -630,10 +630,7 @@ export class PeerFiles implements PeerFilePort {
   ) {
     const assert = async () => {
       await this.assertExecution(execution);
-      const pair = await this.options.peer.trust.ownedByAccount(
-        execution.actor.accountId,
-        pairingId
-      );
+      const pair = await this.options.peer.trust.ownedByOwner(execution.actor.ownerId, pairingId);
       const grant = (await this.options.peer.authorization.grants(pairingId)).find(
         (g) => g.id === grantId
       );
@@ -676,7 +673,7 @@ export class PeerFiles implements PeerFilePort {
   ) {
     await this.assertExecution(execution);
     let r = await this.options.transfers.find(
-      execution.actor.accountId,
+      execution.actor.ownerId,
       pairingId,
       'incoming',
       execution.requestKey
@@ -710,7 +707,7 @@ export class PeerFiles implements PeerFilePort {
       )
         throw new PeerTrustError('peer_transfer_conflict', 409);
       r = await this.options.transfers.prepare({
-        accountId: execution.actor.accountId,
+        ownerId: execution.actor.ownerId,
         pairingId,
         grantId: ref.grantId,
         sourceId: ref.transferId,
@@ -718,14 +715,14 @@ export class PeerFiles implements PeerFilePort {
         requestKey: execution.requestKey,
         manifest: snap.manifest,
         descriptor: {
-          ...this.descriptor(execution.actor, snap.manifest, execution.actor.accountId),
+          ...this.descriptor(execution.actor, snap.manifest, execution.actor.ownerId),
           resourceId
         },
         expiresAt: snap.expiresAt
       });
     }
     await this.start(execution, r);
-    const result = await this.options.transfers.status(execution.actor.accountId, r.id);
+    const result = await this.options.transfers.status(execution.actor.ownerId, r.id);
     if (result.state !== 'committed')
       throw new PeerTrustError(result.error ?? 'peer_material_pending', 503);
     return this.view(result);

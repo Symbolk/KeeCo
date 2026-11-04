@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "stage": "restart",
+  "childPid": 45173,
+  "parentPid": 43622,
+  "isolated": true,
+  "itemId": "01a193da-f87f-747c-94a9-f260a5898ac3",
+  "documentId": "01a193db-522c-71d5-b29e-f89b264b9f6b",
+  "checks": [
+    "updated_effective_version_survives_new_process",
+    "original_document_id_name_preview_retained",
+    "manage_denial_retained_and_consumed",
+    "one_read_permission_row"
+  ],
+  "browserExecuted": false,
+  "modelCalls": 0
+}

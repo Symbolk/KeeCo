@@ -34,14 +34,14 @@ it('uses the same conditional tree API for real directories and persisted projec
   };
   let runtime = await startPersonalLocal(config, options);
   try {
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-tree-api'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_tree_api=${bootstrap.login.token}`
+      cookie: `isolated_tree_api=${bootstrap.token}`
     };
     const post = (url: string, payload: object) =>
       runtime.app.inject({ method: 'POST', url, payload, headers });
@@ -266,6 +266,9 @@ it('uses the same conditional tree API for real directories and persisted projec
     expect(protectedNode.statusCode).toBe(400);
     await runtime.close();
     runtime = await startPersonalLocal(config, options);
+    await expect
+      .poll(() => runtime!.runtime.context.appStore.projectsHost?.admitted())
+      .toBeTruthy();
     const again = await get(
       `/api/v1/projects/${persisted.json().project.id}/files/entry?path=src/a.ts`
     );

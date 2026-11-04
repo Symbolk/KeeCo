@@ -102,6 +102,7 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuthChallenge: () => ({ requestLogin: mocks.login })
 }));
 vi.mock('../../shared/agent/OfficePreview', () => ({
+  useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => mocks.recent(options) }));
@@ -214,7 +215,10 @@ it('shows three recent conversations including projects before phone tasks witho
   expect(within(recent).getByRole('link', { name: '项目里的最近会话' }).getAttribute('href')).toBe(
     '/session/project-recent'
   );
-  expect(within(recent).queryByText('考拉')).toBeNull();
+  expect(within(recent).getByRole('link', { name: 'KeeCo' }).getAttribute('href')).toBe(
+    '/session/companion'
+  );
+  expect(within(recent).queryByText('第三条会话')).toBeNull();
   expect(within(recent).queryByText('第四条会话')).toBeNull();
   expect(
     recent.compareDocumentPosition(screen.getByRole('region', { name: '首页任务与日程' })) &
@@ -400,3 +404,24 @@ it.each([true, false])(
     expect(mocks.recent.mock.lastCall![0].enabled).toBe(true);
   }
 );
+
+it.each([{ background: true }, { composerHidden: true }])(
+  'does not prompt for model setup from an inactive home surface: %j',
+  (props) => {
+    render(
+      <MemoryRouter>
+        <DesktopHome {...props} />
+      </MemoryRouter>
+    );
+    expect(adapterProps().promptForModelSetup).toBe(false);
+  }
+);
+
+it('does not prompt for local models when browsing a remote home', () => {
+  render(
+    <MemoryRouter initialEntries={['/?homeDevice=remote']}>
+      <DesktopHome />
+    </MemoryRouter>
+  );
+  expect(adapterProps().promptForModelSetup).toBe(false);
+});

@@ -23,6 +23,7 @@
     "pg": "8.23.0",
     "yaml": "2.9.1",
     "zod": "4.6.5",
-    "@keeco/storage": "0.1.0"
+    "@keeco/storage": "0.1.0",
+    "@keeco/identity": "0.1.0"
   }
 }

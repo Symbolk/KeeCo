@@ -238,7 +238,7 @@ export function MemoryReview({
                   </pre>
                 )}
                 <Button
-                  type="text"
+                  type="primary"
                   disabled={
                     !active ||
                     versionLoading ||
@@ -281,13 +281,13 @@ export function MemoryReview({
                   {proposal.proposed.text}
                 </pre>
                 <Button
-                  type="text"
+                  type="primary"
                   onClick={() => {
                     review(proposal.base, proposal.proposed.text);
                     close();
                   }}
                 >
-                  {interfaceCopy('审阅并保存')}
+                  {interfaceCopy('继续编辑')}
                 </Button>
               </>
             )}

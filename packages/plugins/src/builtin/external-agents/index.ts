@@ -9,9 +9,11 @@ export * from './model-relay.js';
 export * from './native-acp-library.js';
 import { DesktopAgentConnection, type DesktopAgentConnectionConfig } from './desktop-connection.js';
 import type { ExternalFileApproval } from './file-permission.js';
+import { Ai4sConnection, type Ai4sConnectionConfig, type Ai4sServiceSpec } from './ai4s.js';
 import type { ProjectAccess } from './project-grants.js';
 export * from './project-grants.js';
 export * from './desktop-connection.js';
+export * from './ai4s.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { EXTERNAL_AGENT_DLP_NOTICE, EXTERNAL_AGENT_MODEL_CONTENT_POLICY } from '@keeco/contracts';
@@ -124,6 +126,42 @@ declare module '@keeco/cordis' {
     };
     claudeConnection: { tools: readonly BuiltinToolContribution[]; connection: ClaudeConnection };
     codexConnection: { tools: readonly BuiltinToolContribution[]; connection: CodexConnection };
+    ai4sLaserHealthMonitorConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sSteelFaultDiagnosisConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sMultiagentVerificationConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sMarketRegulationConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sEquityValuationConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sSpaceDataQualityConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sCapacitySchedulingConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sImpellerProcessConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
+    ai4sKaryotypeConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: Ai4sConnection;
+    };
   }
 }
 
@@ -286,6 +324,41 @@ export function createDesktopAgentCordisPlugin(
   });
 }
 
+export function createAi4sCordisPlugin(
+  input: SharedPluginInput & {
+    config: Ai4sConnectionConfig;
+    service: Ai4sServiceSpec;
+    resolveConfig?: (accountId: string) => Promise<Ai4sConnectionConfig>;
+  }
+): Plugin.Object {
+  const spec = input.service;
+  return createConnectionPlugin({
+    ...input,
+    provider: spec.name,
+    service: spec.cordisServiceKey,
+    name: `keeco-ai4s-${spec.agentName}-connection`,
+    capabilities: {
+      run: `external.${spec.provider}.run`,
+      status: `external.${spec.provider}.status`,
+      reconcile: `external.${spec.provider}.reconcile`
+    },
+    create: () =>
+      new Ai4sConnection(input.config, input.store.forProvider(spec.provider)),
+    ...(input.resolveConfig
+      ? {
+          refresh: async (accountId: string) =>
+            new Ai4sConnection(
+              await input.resolveConfig!(accountId),
+              input.store.forProvider(spec.provider)
+            )
+        }
+      : {}),
+    runDescription: `AI4S 算法服务（${spec.name}）：输入为任务 JSON 透传，输出为算法结果；推理为本地纯算法（external-private），不自动共享记忆。`,
+    reconcileDescription:
+      '核对本会话未知任务；不重发、不重新执行，无法确认的终态保留未知。'
+  });
+}
+
 function createConnectionPlugin(
   input: SharedPluginInput & {
     config: { timeoutMs: number };
@@ -299,13 +372,29 @@ function createConnectionPlugin(
       | 'claudeConnection'
       | 'openCodeConnection'
       | 'zcodeConnection'
-      | 'workbuddyConnection';
+      | 'workbuddyConnection'
+      | 'ai4sLaserHealthMonitorConnection'
+      | 'ai4sSteelFaultDiagnosisConnection'
+      | 'ai4sMultiagentVerificationConnection'
+      | 'ai4sMarketRegulationConnection'
+      | 'ai4sEquityValuationConnection'
+      | 'ai4sSpaceDataQualityConnection'
+      | 'ai4sCapacitySchedulingConnection'
+      | 'ai4sImpellerProcessConnection'
+      | 'ai4sKaryotypeConnection';
     name: string;
     capabilities: { run: string; status: string; reconcile: string };
-    create(): CodexConnection | ClaudeConnection | OpenCodeConnection | DesktopAgentConnection;
+    create():
+      | CodexConnection
+      | ClaudeConnection
+      | OpenCodeConnection
+      | DesktopAgentConnection
+      | Ai4sConnection;
     refresh?: (
       ownerId: string
-    ) => Promise<CodexConnection | ClaudeConnection | OpenCodeConnection | DesktopAgentConnection>;
+    ) => Promise<
+      CodexConnection | ClaudeConnection | OpenCodeConnection | DesktopAgentConnection | Ai4sConnection
+    >;
     runDescription: string;
     reconcileDescription: string;
   }

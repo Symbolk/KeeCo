@@ -1,0 +1,63 @@
+{
+  "schema_version": "gt-s6-1.2",
+  "structural": {
+    "orders": 120,
+    "lots": 214,
+    "operations": 1498,
+    "machines": 23,
+    "molds": 20,
+    "events": 10,
+    "total_quantity": 3240
+  },
+  "event_expectations": {
+    "E1": {
+      "min_affected_orders": 1
+    },
+    "E2": {
+      "min_affected_orders": 1
+    },
+    "E3": {
+      "min_affected_orders": 0
+    },
+    "E4": {
+      "min_affected_orders": 1
+    },
+    "E5": {
+      "min_affected_orders": 1
+    },
+    "E6": {
+      "min_affected_orders": 1
+    },
+    "E7": {
+      "min_affected_orders": 1
+    },
+    "E8": {
+      "min_affected_orders": 0
+    },
+    "E9": {
+      "min_affected_orders": 1
+    },
+    "E10": {
+      "min_affected_orders": 1
+    }
+  },
+  "official_b0": {
+    "on_time_rate": 0.608,
+    "total_tardiness_order_hours": 1192.4,
+    "late_orders": 47,
+    "p0_all_on_time": true,
+    "tx_utilization": 0.56,
+    "plate_utilization": 0.534,
+    "setups": 223,
+    "max_completion_day": "D30",
+    "source": "1.2 B0_推荐排程_KPI.json"
+  },
+  "acceptance": {
+    "hard_violations": 0,
+    "tardiness_reduction_min": 0.15,
+    "changed_ratio_max": 0.2,
+    "replan_wall_max_s": 120.0,
+    "schedule_wall_max_s": 600.0,
+    "replan_success_rate": 1.0
+  }
+}

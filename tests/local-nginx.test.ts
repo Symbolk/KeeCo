@@ -38,7 +38,7 @@ describe('KeeCo edge proxy', () => {
       }
     }
     expect(read('nginx.conf')).toContain('api:4310');
-    expect(read('nginx.local-dev.conf')).toContain('127.0.0.1:4310');
+    expect(read('nginx.local-dev.conf')).toContain('127.0.0.1:4320');
     expect(read('Caddyfile')).toContain('api:4310');
   });
 
@@ -77,6 +77,6 @@ describe('KeeCo edge proxy', () => {
     expect(rendered).toContain('include /opt/homebrew/etc/nginx/community.conf');
     expect(rendered).not.toContain('__OPTIONAL_');
     expect(rendered).not.toMatch(/28080|5173|tongminglaic|linkeedeck/i);
-    expect(rendered).toContain('server 127.0.0.1:4310;');
+    expect(rendered).toContain('server 127.0.0.1:4320;');
   });
 });

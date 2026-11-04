@@ -1,0 +1,973 @@
+[
+  {
+    "event_id": "E1",
+    "type": "urgent_order_insert",
+    "occurred_at": 4800,
+    "params": {
+      "orders": [
+        {
+          "order_id": "ORD-121-L1",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 1,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L1-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L1-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L1-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L1-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L1-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L1-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L1-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L2",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 2,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L2-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L2-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L2-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L2-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L2-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L2-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L2-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L3",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 3,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L3-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L3-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L3-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L3-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L3-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L3-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L3-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L4",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 4,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L4-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L4-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L4-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L4-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L4-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L4-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L4-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L5",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 5,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L5-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L5-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L5-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L5-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L5-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L5-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L5-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L6",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 6,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L6-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L6-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L6-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L6-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L6-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L6-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L6-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L7",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 7,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L7-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L7-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L7-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L7-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L7-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L7-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L7-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        },
+        {
+          "order_id": "ORD-121-L8",
+          "parent_id": "ORD-121",
+          "priority": 3,
+          "priority_label": "P0",
+          "shell_size": "25",
+          "plating": "W",
+          "quantity": 5,
+          "due_min": 11160,
+          "release_min": 4800,
+          "due_label": "D6",
+          "release_label": "D4",
+          "product_code": "J599/25-128-W",
+          "lot_index": 8,
+          "operations": [
+            {
+              "op_id": "OP-ORD-121-L8-1",
+              "seq": 1,
+              "capability": "turn",
+              "proc_min": 60,
+              "mold_id": null,
+              "eligible_machines": [
+                "LAT-01",
+                "LAT-02",
+                "LAT-03",
+                "LAT-04",
+                "LAT-05",
+                "LAT-06"
+              ],
+              "setup_group": "LAT-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L8-2",
+              "seq": 2,
+              "capability": "thread",
+              "proc_min": 45,
+              "mold_id": "FIX-THR-25",
+              "eligible_machines": [
+                "TX-01",
+                "TX-02",
+                "TX-03",
+                "TX-04"
+              ],
+              "setup_group": "TX-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L8-3",
+              "seq": 3,
+              "capability": "mill",
+              "proc_min": 35,
+              "mold_id": "FIX-MC-25",
+              "eligible_machines": [
+                "MC-01",
+                "MC-02",
+                "MC-03"
+              ],
+              "setup_group": "MC-SHELL-25"
+            },
+            {
+              "op_id": "OP-ORD-121-L8-4",
+              "seq": 4,
+              "capability": "drill",
+              "proc_min": 20,
+              "mold_id": null,
+              "eligible_machines": [
+                "DR-01",
+                "DR-02"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L8-5",
+              "seq": 5,
+              "capability": "deburr",
+              "proc_min": 25,
+              "mold_id": null,
+              "eligible_machines": [
+                "DB-01",
+                "DB-02",
+                "DB-03"
+              ]
+            },
+            {
+              "op_id": "OP-ORD-121-L8-6",
+              "seq": 6,
+              "capability": "plate",
+              "proc_min": 20,
+              "mold_id": "BATH-PL-A-W",
+              "eligible_machines": [
+                "PL-A"
+              ],
+              "batch_qty": 5
+            },
+            {
+              "op_id": "OP-ORD-121-L8-7",
+              "seq": 7,
+              "capability": "inspect",
+              "proc_min": 15,
+              "mold_id": null,
+              "eligible_machines": [
+                "QC-01",
+                "QC-02",
+                "QC-03"
+              ]
+            }
+          ],
+          "note": "官方 E1：自产 40 件，另借用成品 40 件"
+        }
+      ]
+    },
+    "note": "官方 E1：D4 08:00 红线插单 ORD-121（J599/25-128-W，交付 80 = 自产 40 + 借用成品 40，D6 18:00 前完成）"
+  },
+  {
+    "event_id": "E2",
+    "type": "machine_breakdown",
+    "occurred_at": 13800,
+    "params": {
+      "machine_id": "TX-02",
+      "start": 13800,
+      "duration": 480
+    },
+    "note": "官方 E2：D8 14:00 车铣中心 TX-02 主轴故障，停机 8 h"
+  },
+  {
+    "event_id": "E3",
+    "type": "machine_recovery",
+    "occurred_at": 7920,
+    "params": {
+      "machine_id": "PL-A",
+      "original_window": [
+        23640,
+        23760
+      ],
+      "new_window": [
+        23640,
+        23700
+      ]
+    },
+    "note": "PL-A 在 D13 化验窗由 2 h 缩短为 1 h"
+  },
+  {
+    "event_id": "E4",
+    "type": "order_cancel",
+    "occurred_at": 7920,
+    "params": {
+      "order_id": "ORD-015"
+    },
+    "note": "取消官方订单 ORD-015（其全部流转批一并移除）"
+  },
+  {
+    "event_id": "E5",
+    "type": "due_change",
+    "occurred_at": 7920,
+    "params": {
+      "order_id": "ORD-014",
+      "new_due_min": 26880
+    },
+    "note": "ORD-014 交期提前到 D15"
+  },
+  {
+    "event_id": "E6",
+    "type": "material_delay",
+    "occurred_at": 7920,
+    "params": {
+      "order_id": "ORD-008",
+      "new_release_min": 14910
+    },
+    "note": "ORD-008 毛坯齐套由 D2 推迟到 D9"
+  },
+  {
+    "event_id": "E7",
+    "type": "mold_maintenance",
+    "occurred_at": 7920,
+    "params": {
+      "mold_id": "BATH-PL-B-K",
+      "window": [
+        20670,
+        22560
+      ]
+    },
+    "note": "K 镀槽 D11—D12 停槽检修，K 镀层订单需改线或顺延"
+  },
+  {
+    "event_id": "E8",
+    "type": "shift_adjustment",
+    "occurred_at": 7920,
+    "params": {
+      "machine_id": "LAT-01",
+      "add_windows": [
+        [
+          21120,
+          21300
+        ]
+      ]
+    },
+    "note": "LAT-01 D11 加晚班 3 h（16:00—19:00）"
+  },
+  {
+    "event_id": "E9",
+    "type": "rework",
+    "occurred_at": 7920,
+    "params": {
+      "op_id": "OP-ORD-010-L1-2",
+      "extra_ratio": 0.5
+    },
+    "note": "ORD-010 首流转批三头螺纹首检不合格，追加 50% 工时返工"
+  },
+  {
+    "event_id": "E10",
+    "type": "batch_change",
+    "occurred_at": 7920,
+    "params": {
+      "order_id": "ORD-012",
+      "qty_factor": 1.2
+    },
+    "note": "ORD-012 全部流转批批量上调 20%，各工序工时同比例放大"
+  }
+]

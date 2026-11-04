@@ -1,0 +1,23 @@
+{
+  "part_id": "impeller_AL_300",
+  "material": "AL7075-T6",
+  "blank": {
+    "type": "forging_near_net",
+    "envelope_margin_mm": 3.0,
+    "mass_kg": 4.42,
+    "price_yuan": 420.0
+  },
+  "machine_id": "DMU-125P",
+  "quality": {
+    "Ra_target_um": 1.6,
+    "allowance_mm": 0.5,
+    "allowance_tol_mm": 0.1
+  },
+  "constraints": {
+    "cost_max_yuan": 1500.0,
+    "rough_time_max_min": 45.0
+  },
+  "aux_cost_yuan": 120.0,
+  "inspect_cost_yuan": 90.0,
+  "route_template": "RT-IMPELLER-5AX"
+}

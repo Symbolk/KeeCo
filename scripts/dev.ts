@@ -31,6 +31,8 @@ if (
 const electronBinary = desktopLocal
   ? prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;
+// Windows ships npm only as npm.cmd; spawn() refuses bare .cmd without a shell.
+const npmBinary = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
 let docsRebuild: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +53,10 @@ const stop = (code: number) => {
   force.unref();
 };
 function runBinary(command: string, args: string[]) {
-  const child = spawn(command, args, { stdio: 'inherit' });
+  const child = spawn(command, args, {
+    stdio: 'inherit',
+    shell: process.platform === 'win32'
+  });
   children.push(child);
   child.once('error', () => stop(1));
   child.once('exit', (code) => {
@@ -185,7 +190,7 @@ for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
 // client dev server, so this script owns its lifecycle too. Do not also run
 // `npm run dev:client` separately in that mode — the port is already taken.
 if (config.dev?.ui) {
-  runBinary('npm', ['run', 'dev', '--workspace', '@keeco/client']);
+  runBinary(npmBinary, ['run', 'dev', '--workspace', '@keeco/client']);
   // Serve the current workspace documentation through the authenticated API.
   // Serialize builds so rapid edits cannot race when writing the static bundle.
   let buildingDocs = false;
@@ -198,7 +203,10 @@ if (config.dev?.ui) {
     }
     buildingDocs = true;
     docsDirty = false;
-    const child = spawn('npm', ['run', 'build:docs'], { stdio: 'inherit' });
+    const child = spawn(npmBinary, ['run', 'build:docs'], {
+      stdio: 'inherit',
+      shell: process.platform === 'win32'
+    });
     children.push(child);
     child.once('error', () => stop(1));
     child.once('exit', (code) => {

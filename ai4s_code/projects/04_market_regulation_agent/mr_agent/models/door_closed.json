@@ -1,0 +1,7 @@
+{
+  "labels": ["door_closed", "door_open", "person"],
+  "weights": "door_closed.pt",
+  "model_id": "6136d408b3fe442da2e13926a1c4f207",
+  "endpoint": "http://192.168.110.70:8090",
+  "conf": 0.03
+}

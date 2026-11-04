@@ -1,0 +1,329 @@
+{
+  "total": 24000,
+  "faults": 12937,
+  "normal": 11063,
+  "fault_rate": 0.539,
+  "by_fault_type": {
+    "正常": 11063,
+    "轴承磨损": 4857,
+    "转子不平衡": 3550,
+    "润滑故障": 2681,
+    "齿轮异常": 1849
+  },
+  "by_risk_level": {
+    "预警": 8781,
+    "正常": 11063,
+    "报警": 3717,
+    "危险": 439
+  },
+  "by_priority": {
+    "P2": 8781,
+    "P3": 11063,
+    "P1": 3717,
+    "P0": 439
+  },
+  "top_risk_records": [
+    {
+      "record_id": "REC-GE-20260402-00324",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "齿轮异常",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "二级齿轮齿根裂纹扩展，啮合频率边带密集"
+    },
+    {
+      "record_id": "REC-GE-20260405-00376",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "轴承磨损",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "高速级轴承外圈剥落，特征频率96.8Hz幅值明显"
+    },
+    {
+      "record_id": "REC-GE-20260408-00438",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "齿轮异常",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "二级齿轮齿根裂纹扩展，啮合频率边带密集"
+    },
+    {
+      "record_id": "REC-GE-20260424-00700",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "轴承磨损",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "高速级轴承外圈剥落，特征频率96.8Hz幅值明显"
+    },
+    {
+      "record_id": "REC-GE-20260505-00881",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "齿轮异常",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "二级齿轮齿根裂纹扩展，啮合频率边带密集"
+    },
+    {
+      "record_id": "REC-GE-20260509-00964",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "齿轮异常",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "二级齿轮齿根裂纹扩展，啮合频率边带密集"
+    },
+    {
+      "record_id": "REC-GE-20260512-01002",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "轴承磨损",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "高速级轴承外圈剥落，特征频率96.8Hz幅值明显"
+    },
+    {
+      "record_id": "REC-GE-20260521-01168",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "轴承磨损",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "高速级轴承外圈剥落，特征频率96.8Hz幅值明显"
+    },
+    {
+      "record_id": "REC-GE-20260525-01226",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "轴承磨损",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "高速级轴承外圈剥落，特征频率96.8Hz幅值明显"
+    },
+    {
+      "record_id": "REC-GE-20260614-01568",
+      "device_type": "主减速机_齿轮箱",
+      "fault_type": "齿轮异常",
+      "severity": 5,
+      "risk_level": "危险",
+      "priority": "P0",
+      "root_cause": "齿轮断齿（1-2齿），啮合频率处出现明显调制+冲击"
+    }
+  ],
+  "model_version": "steel-team-v1.0",
+  "device_models": [
+    "主减速机_齿轮箱",
+    "主轧机电机",
+    "冷却水循环泵",
+    "加热炉助燃风机",
+    "连铸机扇形段驱动电机",
+    "高压除鳞泵"
+  ],
+  "knowledge_sources": [
+    "KB-01_设备知识图谱.docx",
+    "KB-02_故障模式诊断知识库.docx",
+    "KB-03_操作规程与技术手册.docx",
+    "KB-04_专家经验与典型案例.docx",
+    "KB-05_设备关联关系.docx",
+    "KB-06_RAG检索知识库.docx"
+  ],
+  "data_validation": {
+    "total_rows": 24000,
+    "devices": {
+      "主轧机电机": 4000,
+      "主减速机_齿轮箱": 4000,
+      "冷却水循环泵": 4000,
+      "加热炉助燃风机": 4000,
+      "高压除鳞泵": 4000,
+      "连铸机扇形段驱动电机": 4000
+    },
+    "missing_rate_over_20pct": {},
+    "duplicate_record_ids": [],
+    "duplicate_record_id_count": 0,
+    "numeric_parse_errors": {},
+    "out_of_range": {},
+    "unknown_columns": [],
+    "label_columns_present": [
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度"
+    ]
+  },
+  "evaluation": {
+    "scope": "开发集（模型已在该集上训练，属拟合优度；样本外指标见 reports/train.json 的交叉验证）",
+    "counts": {
+      "predictions": 24000,
+      "true_faults": 11967,
+      "predicted_faults": 12937,
+      "tp": 11965,
+      "fp": 972,
+      "fn": 2,
+      "tn": 11061,
+      "normal_samples": 12033,
+      "root_cause_samples": 11967,
+      "location_samples": 11967
+    },
+    "metrics": {
+      "detection_precision": 0.9249,
+      "detection_recall": 0.9998,
+      "detection_f1": 0.9609,
+      "normal_false_positive_rate": 0.0808,
+      "type_macro_f1": 0.9619,
+      "severity_mae": 0.2916,
+      "severity_exact_accuracy": 0.7374,
+      "severity_within_one": 0.9738,
+      "risk_agreement": 0.7939,
+      "root_cause_top3_hit_rate": 0.9627,
+      "location_accuracy": 0.5192,
+      "evidence_completeness": 1.0
+    },
+    "acceptance_checks": {
+      "normal_false_positive_le_10pct": true,
+      "type_macro_f1_ge_0_70": true,
+      "root_cause_top3_ge_0_75": true,
+      "severity_mae_le_0_60": true,
+      "evidence_completeness_100pct": true
+    },
+    "per_device": {
+      "主减速机_齿轮箱": {
+        "n": 4000,
+        "missed_faults": 0,
+        "false_alarms": 150,
+        "type_macro_f1": 0.9664,
+        "top_confusions": {
+          "预警->正常": 432,
+          "报警->预警": 386,
+          "预警->报警": 161,
+          "正常->预警": 133,
+          "危险->报警": 64
+        }
+      },
+      "主轧机电机": {
+        "n": 4000,
+        "missed_faults": 0,
+        "false_alarms": 163,
+        "type_macro_f1": 0.9638,
+        "top_confusions": {
+          "报警->预警": 313,
+          "预警->正常": 262,
+          "正常->预警": 242,
+          "预警->报警": 164,
+          "危险->报警": 10
+        }
+      },
+      "冷却水循环泵": {
+        "n": 4000,
+        "missed_faults": 0,
+        "false_alarms": 165,
+        "type_macro_f1": 0.9635,
+        "top_confusions": {
+          "正常->预警": 931,
+          "报警->预警": 128,
+          "预警->报警": 121,
+          "正常->报警": 9,
+          "报警->危险": 3
+        }
+      },
+      "加热炉助燃风机": {
+        "n": 4000,
+        "missed_faults": 0,
+        "false_alarms": 170,
+        "type_macro_f1": 0.9594,
+        "top_confusions": {
+          "正常->预警": 170,
+          "报警->预警": 123,
+          "预警->报警": 80,
+          "危险->报警": 33,
+          "报警->危险": 23
+        }
+      },
+      "连铸机扇形段驱动电机": {
+        "n": 4000,
+        "missed_faults": 2,
+        "false_alarms": 159,
+        "type_macro_f1": 0.9585,
+        "top_confusions": {
+          "预警->报警": 184,
+          "报警->预警": 159,
+          "正常->预警": 159,
+          "危险->报警": 64,
+          "报警->危险": 18
+        }
+      },
+      "高压除鳞泵": {
+        "n": 4000,
+        "missed_faults": 0,
+        "false_alarms": 165,
+        "type_macro_f1": 0.9598,
+        "top_confusions": {
+          "报警->预警": 247,
+          "正常->预警": 165,
+          "预警->报警": 63,
+          "危险->报警": 33,
+          "报警->危险": 16
+        }
+      }
+    }
+  }
+}

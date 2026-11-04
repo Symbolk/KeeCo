@@ -12,7 +12,16 @@ const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> =
   workbuddy: '处理文件、整理资料与协助办公',
   'deepseek-harness': '编写代码、执行任务与验证结果',
   openclaw: '处理日常任务与自动化工作',
-  'hermes-agent': '检索资料、使用工具与执行任务'
+  'hermes-agent': '检索资料、使用工具与执行任务',
+  'ai4s-laser-health-monitor': '激光器健康监测与故障预警',
+  'ai4s-steel-fault-diagnosis': '钢铁设备故障诊断分析',
+  'ai4s-multiagent-verification': '多智能体可信研判与交叉验证',
+  'ai4s-market-regulation': '市场监管巡检分析',
+  'ai4s-equity-valuation': '股权投资估值分析',
+  'ai4s-space-data-quality': '空间科学数据集质量评价',
+  'ai4s-capacity-scheduling': '有限产能排产优化',
+  'ai4s-impeller-process': '开式叶轮工艺参数推荐',
+  'ai4s-karyotype': '染色体核型智能分析'
 };
 
 const agentStateLabels: Record<ExternalAgentAvailability['state'], string> = {

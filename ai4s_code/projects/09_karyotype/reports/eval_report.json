@@ -1,0 +1,37 @@
+{
+  "slides": {
+    "normal": {
+      "slide": "slide_normal.bmp",
+      "detected": 38,
+      "expected": 40,
+      "count_error": 0.05,
+      "count_ok": true,
+      "anomaly_detected": 0,
+      "anomaly_expected": 0,
+      "anomaly_ok": true,
+      "quality_passed": true,
+      "quality_ok": true,
+      "by_type": {},
+      "passed": true
+    },
+    "abnormal": {
+      "slide": "slide_abnormal.bmp",
+      "detected": 40,
+      "expected": 42,
+      "count_error": 0.0476,
+      "count_ok": true,
+      "anomaly_detected": 2,
+      "anomaly_expected": 3,
+      "anomaly_ok": true,
+      "quality_passed": true,
+      "quality_ok": true,
+      "by_type": {
+        "ring": 1,
+        "deletion": 1
+      },
+      "passed": true
+    }
+  },
+  "passed": true,
+  "count_tolerance": 0.05
+}

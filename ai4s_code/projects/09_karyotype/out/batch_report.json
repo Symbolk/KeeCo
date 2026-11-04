@@ -1,0 +1,10 @@
+{
+  "total": 2,
+  "success": 2,
+  "failed": 0,
+  "failures": [],
+  "slides": [
+    "slide_abnormal.bmp",
+    "slide_normal.bmp"
+  ]
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "ts": 1793677188.4876473,
+    "slide_id": "test_slide",
+    "operator": "tester",
+    "instance_id": "C-0001",
+    "action": "relabel",
+    "old": "normal",
+    "new": "deletion"
+  }
+]

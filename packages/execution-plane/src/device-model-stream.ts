@@ -161,8 +161,18 @@ export async function readDeviceModelResponse(
       if (!response.ok) {
         const envelope = z.object({ error: z.object({ code: z.string() }) }).safeParse(parsed);
         const code = deviceModelErrorCode(envelope.success ? envelope.data.error : undefined);
+        console.error(
+          `[keeco-diag] device-model-stream status=${response.status} url=${response.url} body=${String(
+            pending
+          ).slice(0, 400)}`
+        );
         throw terminalModelFailure(code);
       }
+      console.error(
+        `[keeco-diag] device-model-stream 2xx status=${response.status} url=${response.url} body=${String(
+          pending
+        ).slice(0, 400)}`
+      );
       return parsed;
     }
     if (pending.trim()) await accept(pending);

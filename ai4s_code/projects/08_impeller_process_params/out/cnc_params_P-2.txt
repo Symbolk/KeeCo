@@ -1,0 +1,15 @@
+# CNC 参数 · impeller_AL_300 · P-2
+# 刀具: T-D6-BN
+[open]
+n_rpm = 3183
+vf_mm_min = 955
+ap_mm = 20.0
+ae_mm = 5.0
+fz_mm = 0.15
+
+[narrow]
+n_rpm = 3183
+vf_mm_min = 764
+ap_mm = 4.799385494079253
+ae_mm = 2.9999725566615156
+fz_mm = 0.12

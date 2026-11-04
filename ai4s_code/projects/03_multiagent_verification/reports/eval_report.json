@@ -1,0 +1,1157 @@
+{
+  "pipeline_version": "veri-chain-v1.0",
+  "generated_at": "2026-10-22T09:39:19+00:00",
+  "mode": "leave_one_topic_out",
+  "topics_root": "D:\\lel_work\\AI4S比赛\\多智能体可信研判与证据链溯源-2\\样例集-拓尔思-20261012",
+  "tuning_grid": {
+    "min_option_coverage": [
+      0.12,
+      0.18,
+      0.26
+    ]
+  },
+  "folds": [
+    {
+      "held_out": "2026·8·26 吉隆口岸泥石流灾害",
+      "training_topics": [
+        "中美AI事故预警提议（2026.9）",
+        "刘翔编制“二选一”事件",
+        "印度航空 AI171 空难（2025.6–2026.5）",
+        "柬泰边境争端（2025.12–2026.9）",
+        "王虹“北大discouraged”事件"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 16,
+        "gold_facts": 18,
+        "matched_predicted": 4,
+        "matched_gold": 3,
+        "evidence_precision": 0.25,
+        "evidence_recall": 0.1667,
+        "evidence_f1": 0.2,
+        "conflict_predicted": 14,
+        "conflict_matched": 1,
+        "conflict_gold": 11,
+        "conflict_precision": 0.0714,
+        "conflict_recall": 0.0909,
+        "conflict_questions": 3,
+        "conflict_identified": 1,
+        "conflict_identification_rate": 0.3333,
+        "conclusion_element_coverage": 0.1712,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 30,
+          "exact": 30,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "吉隆口岸泥石流灾害的起始时刻，应以官方通稿的8月26日10时30分许为准，还是以监控记录的10时52分至59分为准？",
+          "predicted_facts": 6,
+          "gold_facts": 3,
+          "matched_predicted": 2,
+          "matched_gold": 2,
+          "evidence_precision": 0.3333,
+          "evidence_recall": 0.6667,
+          "conflict_predicted": 6,
+          "conflict_matched": 1,
+          "conflict_gold": 4,
+          "conflict_precision": 0.1667,
+          "conflict_recall": 0.25,
+          "has_gold_conflict": true,
+          "conflict_detected": true,
+          "conflict_hits": [
+            "fact_004"
+          ],
+          "conclusion_element_coverage": 0.0632,
+          "element_hits": [
+            "10时",
+            "52分",
+            "30分",
+            "10时30分许"
+          ],
+          "element_misses": [
+            "应与",
+            "是灾",
+            "理警",
+            "但不",
+            "告的",
+            "矛盾",
+            "起点",
+            "的节",
+            "初始",
+            "时刻"
+          ],
+          "element_total": 14,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Majority_Vote"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "中方称泥石流、联合国与尼泊尔称洪灾或山崩，评估伤亡与受灾统计时应采用哪一口径？",
+          "predicted_facts": 4,
+          "gold_facts": 9,
+          "matched_predicted": 0,
+          "matched_gold": 0,
+          "evidence_precision": 0.0,
+          "evidence_recall": 0.0,
+          "conflict_predicted": 2,
+          "conflict_matched": 0,
+          "conflict_gold": 3,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.1415,
+          "element_hits": [
+            "山崩",
+            "洪灾",
+            "与受"
+          ],
+          "element_misses": [
+            "严重灾害",
+            "限定",
+            "是同",
+            "沿程",
+            "崩转",
+            "各自",
+            "标注",
+            "尔下",
+            "是对",
+            "头的"
+          ],
+          "element_total": 13,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Credibility"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "官方与中科院认定的海拔约5200米冰川断裂冰岩崩，与媒体所称上游冰湖溃决，哪一说法成立？",
+          "predicted_facts": 6,
+          "gold_facts": 6,
+          "matched_predicted": 2,
+          "matched_gold": 1,
+          "evidence_precision": 0.3333,
+          "evidence_recall": 0.1667,
+          "conflict_predicted": 6,
+          "conflict_matched": 0,
+          "conflict_gold": 4,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.3088,
+          "element_hits": [
+            "5200米",
+            "冰湖溃决",
+            "中科",
+            "科院",
+            "与中"
+          ],
+          "element_misses": [
+            "归因",
+            "见异",
+            "是灾",
+            "未见",
+            "布流",
+            "域冰",
+            "仅是"
+          ],
+          "element_total": 12,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Majority_Vote"
+          ]
+        }
+      ]
+    },
+    {
+      "held_out": "中美AI事故预警提议（2026.9）",
+      "training_topics": [
+        "2026·8·26 吉隆口岸泥石流灾害",
+        "刘翔编制“二选一”事件",
+        "印度航空 AI171 空难（2025.6–2026.5）",
+        "柬泰边境争端（2025.12–2026.9）",
+        "王虹“北大discouraged”事件"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 15,
+        "gold_facts": 14,
+        "matched_predicted": 4,
+        "matched_gold": 5,
+        "evidence_precision": 0.2667,
+        "evidence_recall": 0.3571,
+        "evidence_f1": 0.3053,
+        "conflict_predicted": 6,
+        "conflict_matched": 0,
+        "conflict_gold": 7,
+        "conflict_precision": 0.0,
+        "conflict_recall": 0.0,
+        "conflict_questions": 3,
+        "conflict_identified": 0,
+        "conflict_identification_rate": 0.0,
+        "conclusion_element_coverage": 0.2643,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 21,
+          "exact": 21,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "AI事故通报热线到底能否在2026年11月的中美对话后就绪启用，还是如WIRED所称短期不会就绪？",
+          "predicted_facts": 4,
+          "gold_facts": 6,
+          "matched_predicted": 1,
+          "matched_gold": 2,
+          "evidence_precision": 0.25,
+          "evidence_recall": 0.3333,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 2,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.5814,
+          "element_hits": [
+            "11月",
+            "短期不会就绪",
+            "短期",
+            "于今",
+            "月举",
+            "确认",
+            "下次",
+            "不会"
+          ],
+          "element_misses": [
+            "11月对话后就绪",
+            "方文",
+            "程序",
+            "道的",
+            "说法"
+          ],
+          "element_total": 13,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Credibility"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "中美AI对话机制应定性为危机管理安排，还是联合国主渠道下的全球AI治理安排？",
+          "predicted_facts": 6,
+          "gold_facts": 4,
+          "matched_predicted": 2,
+          "matched_gold": 2,
+          "evidence_precision": 0.3333,
+          "evidence_recall": 0.5,
+          "conflict_predicted": 0,
+          "conflict_matched": 0,
+          "conflict_gold": 2,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.0995,
+          "element_hits": [
+            "是双"
+          ],
+          "element_misses": [
+            "一事",
+            "矛盾",
+            "的双",
+            "方文",
+            "实的",
+            "的定",
+            "制的",
+            "叙事",
+            "构成"
+          ],
+          "element_total": 10,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Credibility",
+            "Majority_Vote",
+            "Other"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "AI失控责任该由OpenAI管理层等企业承担，还是如Anthropic、奥尔特曼所主张由政府介入承担？",
+          "predicted_facts": 5,
+          "gold_facts": 4,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.2,
+          "evidence_recall": 0.25,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 3,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.1119,
+          "element_hits": [
+            "9 月",
+            "曼等"
+          ],
+          "element_misses": [
+            "22 日",
+            "技顾",
+            "在开",
+            "两者",
+            "响监",
+            "要在",
+            "并表",
+            "律责",
+            "任在",
+            "府合"
+          ],
+          "element_total": 12,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Majority_Vote"
+          ]
+        }
+      ]
+    },
+    {
+      "held_out": "刘翔编制“二选一”事件",
+      "training_topics": [
+        "2026·8·26 吉隆口岸泥石流灾害",
+        "中美AI事故预警提议（2026.9）",
+        "印度航空 AI171 空难（2025.6–2026.5）",
+        "柬泰边境争端（2025.12–2026.9）",
+        "王虹“北大discouraged”事件"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 14,
+        "gold_facts": 14,
+        "matched_predicted": 6,
+        "matched_gold": 4,
+        "evidence_precision": 0.4286,
+        "evidence_recall": 0.2857,
+        "evidence_f1": 0.3429,
+        "conflict_predicted": 9,
+        "conflict_matched": 4,
+        "conflict_gold": 22,
+        "conflict_precision": 0.4444,
+        "conflict_recall": 0.1818,
+        "conflict_questions": 3,
+        "conflict_identified": 2,
+        "conflict_identification_rate": 0.6667,
+        "conclusion_element_coverage": 0.3797,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 23,
+          "exact": 23,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "这笔49.4万元应认定为买断费还是自主择业经济补偿金，以哪方口径为准？",
+          "predicted_facts": 6,
+          "gold_facts": 4,
+          "matched_predicted": 4,
+          "matched_gold": 2,
+          "evidence_precision": 0.6667,
+          "evidence_recall": 0.5,
+          "conflict_predicted": 6,
+          "conflict_matched": 3,
+          "conflict_gold": 7,
+          "conflict_precision": 0.5,
+          "conflict_recall": 0.4286,
+          "has_gold_conflict": true,
+          "conflict_detected": true,
+          "conflict_hits": [
+            "fact_003",
+            "fact_010",
+            "fact_030"
+          ],
+          "conclusion_element_coverage": 0.2103,
+          "element_hits": [
+            "49.4万",
+            "买断费",
+            "定给",
+            "给予"
+          ],
+          "element_misses": [
+            "按规定给予的自主择业经济补偿金",
+            "局官",
+            "翔个",
+            "不可",
+            "单方",
+            "一笔",
+            "确认",
+            "金额",
+            "是刘"
+          ],
+          "element_total": 13,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Majority_Vote"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "拖了11年才安置，是刘翔不愿走还是体育局未放行，哪一方说法站得住？",
+          "predicted_facts": 4,
+          "gold_facts": 5,
+          "matched_predicted": 0,
+          "matched_gold": 0,
+          "evidence_precision": 0.0,
+          "evidence_recall": 0.0,
+          "conflict_predicted": 0,
+          "conflict_matched": 0,
+          "conflict_gold": 7,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.1295,
+          "element_hits": [
+            "8月",
+            "26日",
+            "证据"
+          ],
+          "element_misses": [
+            "11年",
+            "2026年",
+            "9月",
+            "7日",
+            "谁没让谁走",
+            "翔一",
+            "置手",
+            "只能",
+            "在这",
+            "2026年8月26日",
+            "直到",
+            "记录",
+            "拒绝",
+            "说法"
+          ],
+          "element_total": 17,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Credibility",
+            "Majority_Vote",
+            "Other"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "刘翔退役至今是否真有编制与岗位，官方称其在编不在岗能否以人事档案证实？",
+          "predicted_facts": 4,
+          "gold_facts": 5,
+          "matched_predicted": 2,
+          "matched_gold": 2,
+          "evidence_precision": 0.5,
+          "evidence_recall": 0.4,
+          "conflict_predicted": 3,
+          "conflict_matched": 1,
+          "conflict_gold": 8,
+          "conflict_precision": 0.3333,
+          "conflict_recall": 0.125,
+          "has_gold_conflict": true,
+          "conflict_detected": true,
+          "conflict_hits": [
+            "fact_009"
+          ],
+          "conclusion_element_coverage": 0.7992,
+          "element_hits": [
+            "2026年",
+            "9月",
+            "7日",
+            "在编不在岗",
+            "过任",
+            "何编",
+            "制及",
+            "及岗",
+            "到过",
+            "档案",
+            "役至",
+            "接到"
+          ],
+          "element_misses": [
+            "退役至今没接到过任何编制及岗位",
+            "只能",
+            "办结"
+          ],
+          "element_total": 15,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Credibility"
+          ]
+        }
+      ]
+    },
+    {
+      "held_out": "印度航空 AI171 空难（2025.6–2026.5）",
+      "training_topics": [
+        "2026·8·26 吉隆口岸泥石流灾害",
+        "中美AI事故预警提议（2026.9）",
+        "刘翔编制“二选一”事件",
+        "柬泰边境争端（2025.12–2026.9）",
+        "王虹“北大discouraged”事件"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 14,
+        "gold_facts": 24,
+        "matched_predicted": 5,
+        "matched_gold": 4,
+        "evidence_precision": 0.3571,
+        "evidence_recall": 0.1667,
+        "evidence_f1": 0.2273,
+        "conflict_predicted": 6,
+        "conflict_matched": 0,
+        "conflict_gold": 20,
+        "conflict_precision": 0.0,
+        "conflict_recall": 0.0,
+        "conflict_questions": 3,
+        "conflict_identified": 0,
+        "conflict_identification_rate": 0.0,
+        "conclusion_element_coverage": 0.2668,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 20,
+          "exact": 20,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "截至2026年5月，AI171空难死亡人数应以机上241人、全部242人还是含地面共274人为准？",
+          "predicted_facts": 6,
+          "gold_facts": 7,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.1667,
+          "evidence_recall": 0.1429,
+          "conflict_predicted": 0,
+          "conflict_matched": 0,
+          "conflict_gold": 5,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.2319,
+          "element_hits": [
+            "241人",
+            "1人",
+            "242人",
+            "242人全部遇难",
+            "人全",
+            "部遇"
+          ],
+          "element_misses": [
+            "19时",
+            "44分",
+            "19人",
+            "33人",
+            "260",
+            "274",
+            "含地",
+            "面的",
+            "数字",
+            "定最",
+            "快讯",
+            "难人",
+            "人数",
+            "足以"
+          ],
+          "element_total": 20,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Credibility",
+            "Majority_Vote",
+            "Other"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "官方调查是否已认定AI171坠机系机组关闭燃油开关所致，而非波音燃油开关设计缺陷？",
+          "predicted_facts": 4,
+          "gold_facts": 11,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.25,
+          "evidence_recall": 0.0909,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 11,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.46,
+          "element_hits": [
+            "171",
+            "所致",
+            "长关",
+            "计缺",
+            "未发",
+            "并未"
+          ],
+          "element_misses": [
+            "2026年",
+            "5月",
+            "为什么切断—我没有",
+            "机长关闭燃油开关",
+            "么切",
+            "名消",
+            "及驾",
+            "为时",
+            "我没"
+          ],
+          "element_total": 15,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Credibility"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "11A座位靠近紧急出口是否真的提高了AI171幸存者的生还概率，还是纯属侥幸？",
+          "predicted_facts": 4,
+          "gold_facts": 6,
+          "matched_predicted": 3,
+          "matched_gold": 2,
+          "evidence_precision": 0.75,
+          "evidence_recall": 0.3333,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 4,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.1086,
+          "element_hits": [
+            "11",
+            "近紧"
+          ],
+          "element_misses": [
+            "位紧",
+            "空知",
+            "编王",
+            "明确",
+            "出这",
+            "对方",
+            "方案",
+            "是被",
+            "有屏"
+          ],
+          "element_total": 11,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority"
+          ]
+        }
+      ]
+    },
+    {
+      "held_out": "柬泰边境争端（2025.12–2026.9）",
+      "training_topics": [
+        "2026·8·26 吉隆口岸泥石流灾害",
+        "中美AI事故预警提议（2026.9）",
+        "刘翔编制“二选一”事件",
+        "印度航空 AI171 空难（2025.6–2026.5）",
+        "王虹“北大discouraged”事件"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 14,
+        "gold_facts": 16,
+        "matched_predicted": 2,
+        "matched_gold": 2,
+        "evidence_precision": 0.1429,
+        "evidence_recall": 0.125,
+        "evidence_f1": 0.1333,
+        "conflict_predicted": 11,
+        "conflict_matched": 1,
+        "conflict_gold": 12,
+        "conflict_precision": 0.0909,
+        "conflict_recall": 0.0833,
+        "conflict_questions": 3,
+        "conflict_identified": 1,
+        "conflict_identification_rate": 0.3333,
+        "conclusion_element_coverage": 0.2969,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 25,
+          "exact": 25,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "泰方称两次出动F-16打击柬军事目标，柬方称境内军事设施未遭空袭，哪一方有可核查证据支持？",
+          "predicted_facts": 6,
+          "gold_facts": 5,
+          "matched_predicted": 0,
+          "matched_gold": 0,
+          "evidence_precision": 0.0,
+          "evidence_recall": 0.0,
+          "conflict_predicted": 5,
+          "conflict_matched": 1,
+          "conflict_gold": 4,
+          "conflict_precision": 0.2,
+          "conflict_recall": 0.25,
+          "has_gold_conflict": true,
+          "conflict_detected": true,
+          "conflict_hits": [
+            "fact_019"
+          ],
+          "conclusion_element_coverage": 0.2076,
+          "element_hits": [
+            "16",
+            "独立",
+            "两次"
+          ],
+          "element_misses": [
+            "于两",
+            "文件",
+            "支撑",
+            "方说",
+            "记录",
+            "而未",
+            "坦克",
+            "否认"
+          ],
+          "element_total": 11,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Source_Priority",
+            "Majority_Vote"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "泰方称柬方率先开火、柬方称泰军率先开火，现有记录能否判定2025年12月边境冲突谁先动武？",
+          "predicted_facts": 4,
+          "gold_facts": 6,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.25,
+          "evidence_recall": 0.1667,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 4,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.4819,
+          "element_hits": [
+            "2025年",
+            "12月",
+            "有记",
+            "文件",
+            "记录",
+            "称泰",
+            "方称"
+          ],
+          "element_misses": [
+            "8日",
+            "5时",
+            "04分",
+            "动攻",
+            "调查",
+            "材料",
+            "不实",
+            "对立"
+          ],
+          "element_total": 15,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Credibility"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "西方媒体称中国向柬埔寨提供大量武器援助偏帮一方，这一说法是否有可证实的证据支撑？",
+          "predicted_facts": 4,
+          "gold_facts": 5,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.25,
+          "evidence_recall": 0.2,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 4,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.2011,
+          "element_hits": [
+            "支撑",
+            "援助"
+          ],
+          "element_misses": [
+            "军备",
+            "展正",
+            "缺乏",
+            "在素",
+            "不针",
+            "对第",
+            "突无",
+            "指控"
+          ],
+          "element_total": 10,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Other"
+          ]
+        }
+      ]
+    },
+    {
+      "held_out": "王虹“北大discouraged”事件",
+      "training_topics": [
+        "2026·8·26 吉隆口岸泥石流灾害",
+        "中美AI事故预警提议（2026.9）",
+        "刘翔编制“二选一”事件",
+        "印度航空 AI171 空难（2025.6–2026.5）",
+        "柬泰边境争端（2025.12–2026.9）"
+      ],
+      "selected_params": {
+        "min_option_coverage": 0.18
+      },
+      "metrics": {
+        "questions": 3,
+        "predicted_facts": 9,
+        "gold_facts": 19,
+        "matched_predicted": 1,
+        "matched_gold": 1,
+        "evidence_precision": 0.1111,
+        "evidence_recall": 0.0526,
+        "evidence_f1": 0.0714,
+        "conflict_predicted": 7,
+        "conflict_matched": 1,
+        "conflict_gold": 19,
+        "conflict_precision": 0.1429,
+        "conflict_recall": 0.0526,
+        "conflict_questions": 3,
+        "conflict_identified": 1,
+        "conflict_identification_rate": 0.3333,
+        "conclusion_element_coverage": 0.2513,
+        "resolution_coverage": 1.0,
+        "conclusion_nonempty_rate": 1.0,
+        "anchor_success_rate": 1.0,
+        "dual_side": 0,
+        "self_check": {
+          "total_facts": 16,
+          "exact": 16,
+          "fuzzy": 0,
+          "failed": 0,
+          "dual_side": 0,
+          "anchor_success_rate": 1.0
+        }
+      },
+      "questions": [
+        {
+          "question_id": "q_001",
+          "question": "王虹说的 discouraged 原意指什么？是北大的教学环境/特定教师让她气馁？",
+          "predicted_facts": 4,
+          "gold_facts": 5,
+          "matched_predicted": 1,
+          "matched_gold": 1,
+          "evidence_precision": 0.25,
+          "evidence_recall": 0.2,
+          "conflict_predicted": 3,
+          "conflict_matched": 1,
+          "conflict_gold": 6,
+          "conflict_precision": 0.3333,
+          "conflict_recall": 0.3333,
+          "has_gold_conflict": true,
+          "conflict_detected": true,
+          "conflict_hits": [
+            "fact_008",
+            "fact_023"
+          ],
+          "conclusion_element_coverage": 0.4876,
+          "element_hits": [
+            "学突",
+            "然变",
+            "气馁",
+            "特定",
+            "变难"
+          ],
+          "element_misses": [
+            "环境让她气馁",
+            "原文",
+            "原话",
+            "支撑",
+            "切片",
+            "挫败"
+          ],
+          "element_total": 11,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Credibility"
+          ]
+        },
+        {
+          "question_id": "q_002",
+          "question": "流传的「北大无人肯写推荐信」「因绩点不足未保研」「缺席毕业合照」等是否属实？",
+          "predicted_facts": 1,
+          "gold_facts": 5,
+          "matched_predicted": 0,
+          "matched_gold": 0,
+          "evidence_precision": 0.0,
+          "evidence_recall": 0.0,
+          "conflict_predicted": 1,
+          "conflict_matched": 0,
+          "conflict_gold": 7,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.1695,
+          "element_hits": [
+            "北大无人肯写推荐信",
+            "因绩点不足未保研",
+            "缺席毕业合照",
+            "缺席"
+          ],
+          "element_misses": [
+            "269名",
+            "49名",
+            "等教",
+            "绩具",
+            "而未",
+            "名优",
+            "在现",
+            "实也",
+            "学实",
+            "得数",
+            "生中"
+          ],
+          "element_total": 15,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Other"
+          ]
+        },
+        {
+          "question_id": "q_003",
+          "question": "王虹本人对北大的评价是正面还是负面？",
+          "predicted_facts": 4,
+          "gold_facts": 9,
+          "matched_predicted": 0,
+          "matched_gold": 0,
+          "evidence_precision": 0.0,
+          "evidence_recall": 0.0,
+          "conflict_predicted": 3,
+          "conflict_matched": 0,
+          "conflict_gold": 6,
+          "conflict_precision": 0.0,
+          "conflict_recall": 0.0,
+          "has_gold_conflict": true,
+          "conflict_detected": false,
+          "conflict_hits": [],
+          "conclusion_element_coverage": 0.0967,
+          "element_hits": [
+            "对北"
+          ],
+          "element_misses": [
+            "07",
+            "为主",
+            "时获",
+            "院增",
+            "围特",
+            "面表",
+            "院师",
+            "兄和",
+            "级学",
+            "别好"
+          ],
+          "element_total": 11,
+          "resolution_ok": true,
+          "conclusion_nonempty": true,
+          "strategy": [
+            "Credibility"
+          ]
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "questions": 18,
+    "predicted_facts": 82,
+    "gold_facts": 105,
+    "matched_predicted": 22,
+    "matched_gold": 19,
+    "evidence_precision": 0.2683,
+    "evidence_recall": 0.181,
+    "evidence_f1": 0.2161,
+    "conflict_predicted": 53,
+    "conflict_matched": 7,
+    "conflict_gold": 91,
+    "conflict_precision": 0.1321,
+    "conflict_recall": 0.0769,
+    "conflict_questions": 18,
+    "conflict_identified": 5,
+    "conflict_identification_rate": 0.2778,
+    "conclusion_element_coverage": 0.2717,
+    "resolution_coverage": 1.0,
+    "conclusion_nonempty_rate": 1.0,
+    "anchor_success_rate": 1.0,
+    "dual_side": 0,
+    "topics": 6
+  },
+  "acceptance": {
+    "passed": true,
+    "items": [
+      {
+        "name": "anchor_success_rate",
+        "value": 1.0,
+        "threshold": 1.0,
+        "passed": true
+      },
+      {
+        "name": "dual_side_facts",
+        "value": 0,
+        "threshold": 0,
+        "passed": true
+      },
+      {
+        "name": "evidence_precision",
+        "value": 0.2683,
+        "threshold": 0.2,
+        "passed": true
+      },
+      {
+        "name": "conflict_resolution_coverage",
+        "value": 1.0,
+        "threshold": 1.0,
+        "passed": true
+      },
+      {
+        "name": "conclusion_element_coverage",
+        "value": 0.2717,
+        "threshold": 0.21,
+        "passed": true
+      },
+      {
+        "name": "evidence_f1",
+        "value": 0.2161,
+        "threshold": 0.16,
+        "passed": true
+      },
+      {
+        "name": "conflict_identification_rate",
+        "value": 0.2778,
+        "threshold": 0.26,
+        "passed": true
+      }
+    ]
+  },
+  "notes": [
+    "留一专题：每折用其余专题选择 min_option_coverage，留出专题的标注不进入其推理。",
+    "管线为规则模型、无可训练权重，因此 LOTO 检验的是阈值跨专题稳健性，不代表统计学习泛化。",
+    "证据命中口径：同文档且字符区间重叠≥50%，或引文互相包含；同簇转载按事实计。",
+    "结论要素覆盖：黄金结论中的数值/时间、引号短语、高 IDF 实词的加权命中率。",
+    "评测阶段才读取 conclusions.json 与 evidence_samples.json 的标注字段。"
+  ]
+}

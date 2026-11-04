@@ -1,0 +1,69 @@
+{
+  "version": "kb-1.0.0",
+  "machines": [
+    {
+      "machine_id": "DMU-125P",
+      "name": "DMU 125 P 五轴加工中心",
+      "axes": 5,
+      "n_max_rpm": 18000,
+      "p_rated_kw": 35.0,
+      "torque_max_nm": 413.0,
+      "travel_mm": [
+        1250,
+        900,
+        800
+      ],
+      "a_travel_deg": [
+        -120.0,
+        120.0
+      ],
+      "load_limit": 0.9,
+      "rate_yuan_per_min": 7.0,
+      "coolant": [
+        "乳化液",
+        "高压内冷"
+      ]
+    },
+    {
+      "machine_id": "VMC-850",
+      "name": "VMC-850 三轴加工中心",
+      "axes": 3,
+      "n_max_rpm": 8000,
+      "p_rated_kw": 11.0,
+      "torque_max_nm": 95.0,
+      "travel_mm": [
+        850,
+        500,
+        500
+      ],
+      "load_limit": 0.85,
+      "rate_per_min": 3.0,
+      "rate_yuan_per_min": 3.0,
+      "coolant": [
+        "乳化液"
+      ]
+    },
+    {
+      "machine_id": "VARIAXIS-C600",
+      "name": "马扎克 VARIAXIS C-600 五轴立式加工中心",
+      "axes": 5,
+      "n_max_rpm": 12000,
+      "p_rated_kw": 18.5,
+      "torque_max_nm": 119.4,
+      "table_mm": [600, 500],
+      "max_workpiece_mm": [730, 450],
+      "max_load_kg": 500,
+      "atc_tools": 30,
+      "tool_length_max_mm": 300,
+      "tool_diameter_max_mm": 80,
+      "load_limit": 0.9,
+      "rate_yuan_per_min": 7.0,
+      "coolant": [
+        "大流量喷淋",
+        "冷却系统"
+      ],
+      "source": "机床及加工能力.pdf",
+      "note": "标准主轴 12000 r/min、18.5 kW、119.4 N·m 来自手册。行程在尺寸图里，文本没有抽出。手册没有加工费率，7 元/分钟只是占位，默认设备仍是 DMU-125P。"
+    }
+  ]
+}

@@ -147,6 +147,14 @@ Node 24 下先执行 `node_modules/.bin/tsc -b packages/execution-plane apps/api
 
 断连与重启扩展：`node --import tsx scripts/acceptance/external-agent-recovery-real.mjs .local/external-recovery-real sophnet/qwen3.7-max`。入口构建当前生产前端，创建独立 Node 后端进程和隔离数据库；实际断开浏览器网络、终止只读观察进程、SIGKILL 后端并重启、SIGKILL Codex 执行进程并显式续写。核验原 cookie／文档不变、事件前缀不丢失、源完成事实补齐、条目 ID／revision 稳定、无重复可见消息、无自动任务重跑；同时覆盖后端重启时源仍离线的组合故障。最终一轮 8 次真实模型请求及其计量回执通过，临时环境已清理。范围与失败记录见 [恢复验收](../../docs/reviews/2026-10-28-external-agent-recovery-real.md)。
 
+## AI4S 插件 A2A 接入真实验收（2026-11-03）
+
+先构建 `tsc -b`，再运行 `node --import tsx scripts/acceptance/ai4s-plugin-a2a-real.mjs .local/ai4s-e-run`（第一参数为证据目录，第二参数或 `ACCEPTANCE_MODEL_ID` 为已授权模型）。入口自启 9 个 AI4S `serve.py`（默认端口 18001–18009；02 用位置参数传端口、09 不支持 `--port` 覆盖），并新建独立 SQLite、附件目录、独立 cookie 与随机主密钥的隔离 personal-local 宿主；结束 kill 全部 python serve 与隔离宿主进程，删除 `mkdtemp` 临时目录，不写日常共享库或真实配置。
+
+Layer 2 是无模型的 A2A 真实互操作：逐一校验 agent-card（`protocolBinding=JSONRPC`、url 以 `/a2a/v1` 结尾、skills 非空）、`SendMessage`→终态、同 messageId 幂等同 taskId、`GetTask`、`CancelTask`、未知 taskId 返回 `-32602`；06／07 用真实长任务验证 working→轮询→completed。7 个 completed，04／05 按各项目契约走 failed 路径。Layer 3 在隔离宿主内经 HTTP 验证 9 个 ai4s provider 列表、setup（keeco 拒绝、api-key 保存）、能力授权开关、`linkObservedSession` 后端 UUID v7 关联及一次真实 connection.run 与审计账本行。Layer 4 才是真实模型会话级联调（选择／提及 ai4s 智能体→会话模型经授权网关调用 `external.*.run`→结果回传）；隔离宿主无已授权网关凭据时如实标记「未验证」，全程禁止 mock／固定回复／预录响应。启用真实会话层：在命令追加 `--session <modelId>`（或复用第二参数）；模型不可用（未提供 modelId 或默认模型探测 available=false）时该项标 unverified 并写明「模型网关/授权不可用」，不冒充通过。
+
+报告须同时 `passed=true`、`cleaned=true`、`errors=[]`，并核对 `unverified` 与逐项目结果。机器证据在 `.local/<evidence>/report.json`（含 layer2／layer3／projectResults／modelSession）；完整范围、逐项目通过／不支持／未验证表、实施偏差与缺陷见 [AI4S 插件 A2A 接入验收](../../docs/reviews/2026-11-03-ai4s-plugin-a2a-acceptance.md)。该入口不代表已完成真实模型会话层联调或本地 8080 ingress 探测，二者按实际结果标记，不据隔离层通过冒充。
+
 ## Harness 真实模型恢复调试（2026-10-28）
 
 按当前 AGENTS.md，涉及模型的调试只允许真实调用；下文历史使用模型夹具的入口不适用于当前调试要求。

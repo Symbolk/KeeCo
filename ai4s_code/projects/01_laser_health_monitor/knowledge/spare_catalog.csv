@@ -1,0 +1,17 @@
+﻿spare_id,part_or_service,specification_required,lead_time_min_calendar_days,lead_time_max_calendar_days,substitution_condition,oem_part_number,lead_time_origin,stock_status,currency_and_price,procurement_action
+SP01,授权光路检查/调整服务,原厂服务工单；对应现场序列号,14,30,无未经批准的替代服务,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP02,腔镜/镜架服务组件,曲率、镀膜、口径、安装接口均按原厂BOM,45,90,须经原厂确认,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP03,原厂批准的光学清洁耗材包,仅按具体晶体/镀膜服务规程选型,7,21,无通用溶剂自动替代,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP04,钛宝石晶体服务组件,掺杂、尺寸、切向、镀膜与安装按原厂BOM,60,120,原厂服务评估，禁止凭曲线直接换晶体,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP05,泵浦源模块服务件,泵浦具体型号及序列号绑定，未知时仅询价,45,90,核查功率、波长、光束和控制兼容性,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP06,泵浦电流驱动服务件,接口、额定电流、电源匹配须原厂确认,30,75,不允许普通驱动器直接替代,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP07,外部冷却过滤/维护耗材,冷却机型号、接液材料及维护规程匹配,7,21,由授权维护确认兼容,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP08,激光头测温服务组件,型号、精度、位置和控制系统兼容,21,60,原厂批准型号,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP09,功率探头/校准服务,量程、波长响应、功率密度及接口兼容,14,45,可选等效校准方案，经工程师批准,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP10,快速光电探测器服务件,波长响应、带宽、饱和功率、50ohm接口匹配,14,45,验证响应及量程后批准,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP11,光谱仪校准/维修服务,波长范围、分辨率和响应校准一致,14,45,外部替代测量需重新建立基线,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP12,数据采集连接/隔离组件,只读接口、电气隔离、驱动协议兼容,7,30,经接口与安全核验后使用,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；当前信息不能直接下单
+SP13,冷却水管,手册19页：FESTO PUN，内径4mm/外径6mm；需核对接液材料与本机接头,7,21,受训工程师/原厂确认兼容后使用,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；示例交期不是供应商承诺
+SP14,光学清洁纸与防护耗材,手册52–53页；光学级清洁纸、无粉手套等；按镀膜/厂家要求确认,7,21,受训工程师/原厂确认兼容后使用,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；示例交期不是供应商承诺
+SP15,光谱仪服务/替代测量,手册54页建议600–1000nm，分辨率<2nm；更换后重建基线,14,45,受训工程师/原厂确认兼容后使用,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；示例交期不是供应商承诺
+SP16,示波器/探测器检验服务,手册39/54页：快速探测器约1ns响应、示波器至少500MHz；匹配取样及负载,14,45,受训工程师/原厂确认兼容后使用,UNCONFIRMED,BENCHMARK_ASSUMPTION_NOT_VENDOR_QUOTE,UNKNOWN,NOT_PROVIDED,询价与适配确认后采购；示例交期不是供应商承诺

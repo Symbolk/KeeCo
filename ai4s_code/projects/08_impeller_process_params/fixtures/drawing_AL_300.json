@@ -1,0 +1,22 @@
+{
+  "part_id": "impeller_AL_300",
+  "source": "合成叶轮设计尺寸。官方 STEP 没有随包图纸时不要套用本表。",
+  "min_rate": 0.9,
+  "items": {
+    "blades": 12,
+    "inlet_d_mm": 60.0,
+    "outlet_d_mm": 300.0,
+    "twist_deg": 38.0,
+    "wall_min_mm": 2.4,
+    "channel_min_mm": 8.0,
+    "fillet_r_mm": 2.0
+  },
+  "tol": {
+    "blades": 0,
+    "diameter_rel": 0.03,
+    "twist_deg": 1.5,
+    "wall_rel": 0.15,
+    "channel_rel": 0.1,
+    "fillet_rel": 0.35
+  }
+}

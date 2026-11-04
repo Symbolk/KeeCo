@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2026 怀柔科学城 AI for Science · 揭榜挂帅赛道 01–09 交付总览</title>
+<style>
+  :root{
+    --ink:#12181f; --ink-2:#3d4b5c; --ink-3:#6b7a8d;
+    --bg:#f6f7f9; --card:#ffffff; --line:#e2e6ec;
+    --brand:#1b4d8f; --brand-2:#2e7cc4; --brand-3:#e8f0fa;
+    --ok:#17794c; --ok-bg:#e6f5ee;
+    --warn:#9a6300; --warn-bg:#fdf3e2;
+    --bad:#a4221f; --bad-bg:#fceaea;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:15px; line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+  /* ---------- 页头 ---------- */
+  header{
+    background:linear-gradient(135deg,#12335e 0%,#1b4d8f 45%,#2e7cc4 100%);
+    color:#fff; padding:64px 0 56px; position:relative; overflow:hidden;
+  }
+  header::after{
+    content:""; position:absolute; right:-120px; top:-120px;
+    width:460px; height:460px; border-radius:50%;
+    background:radial-gradient(circle,rgba(255,255,255,.16),transparent 68%);
+  }
+  .eyebrow{font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.82;font-weight:600}
+  header h1{font-size:34px;line-height:1.28;margin:14px 0 10px;font-weight:700;letter-spacing:-.01em}
+  header .sub{font-size:16px;opacity:.9;max-width:760px;margin:0}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:36px;position:relative;z-index:1}
+  .kpi{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:18px 20px;backdrop-filter:blur(4px)}
+  .kpi b{display:block;font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+  .kpi span{font-size:13px;opacity:.85}
+
+  /* ---------- 区块 ---------- */
+  section{padding:56px 0 8px}
+  h2{font-size:23px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+  h2 .num{color:var(--brand-2);font-variant-numeric:tabular-nums;margin-right:10px;font-weight:700}
+  .lead{color:var(--ink-2);margin:0 0 26px;max-width:820px;font-size:14.5px}
+
+  /* ---------- 卡片 ---------- */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 20px 18px;box-shadow:var(--shadow)}
+  .card h3{margin:0 0 4px;font-size:16px;font-weight:700}
+  .card .tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:20px;margin-bottom:12px}
+  .tag-a{background:var(--ok-bg);color:var(--ok)}
+  .tag-b{background:var(--warn-bg);color:var(--warn)}
+  .tag-c{background:var(--bad-bg);color:var(--bad)}
+  .card p{margin:0 0 12px;color:var(--ink-2);font-size:13.5px}
+  .card ul{margin:0;padding-left:18px;color:var(--ink-2);font-size:13px}
+  .card li{margin:4px 0}
+  .card li b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+  /* ---------- 表格 ---------- */
+  .tablewrap{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  thead th{
+    background:#f0f3f7;color:var(--ink-2);text-align:left;font-weight:700;
+    padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12.5px;
+  }
+  tbody td{padding:11px 14px;border-bottom:1px solid #eef1f5;vertical-align:top}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#fafbfd}
+  td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .pill{display:inline-block;padding:1px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+  .pill-ok{background:var(--ok-bg);color:var(--ok)}
+  .pill-warn{background:var(--warn-bg);color:var(--warn)}
+  .pill-bad{background:var(--bad-bg);color:var(--bad)}
+  .src-a{color:var(--ok);font-weight:600}
+  .src-b{color:var(--warn);font-weight:600}
+
+  /* ---------- 复用矩阵 ---------- */
+  .matrix{overflow-x:auto}
+  .matrix table{font-size:13px;min-width:820px}
+  .matrix th:first-child,.matrix td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+  .matrix th:not(:first-child),.matrix td:not(:first-child){text-align:center}
+  .matrix thead th:not(:first-child){background:#f0f3f7}
+  .dot{color:var(--brand-2);font-size:17px;line-height:1}
+
+  /* ---------- 风险 ---------- */
+  .risks{display:grid;gap:12px}
+  .risk{display:grid;grid-template-columns:64px 1fr;gap:16px;background:var(--card);border:1px solid var(--line);border-left-width:4px;border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+  .risk.p0{border-left-color:var(--bad)}
+  .risk.p1{border-left-color:var(--warn)}
+  .risk.p2{border-left-color:var(--brand-2)}
+  .risk .lv{font-weight:700;font-size:13px;letter-spacing:.04em}
+  .risk.p0 .lv{color:var(--bad)}
+  .risk.p1 .lv{color:var(--warn)}
+  .risk.p2 .lv{color:var(--brand-2)}
+  .risk h4{margin:0 0 4px;font-size:14.5px;font-weight:700}
+  .risk p{margin:0;color:var(--ink-2);font-size:13.5px}
+
+  /* ---------- 流程 ---------- */
+  .flow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:var(--shadow);overflow-x:auto}
+  .flow-track{display:flex;gap:0;align-items:stretch;min-width:900px}
+  .step{flex:1;position:relative;padding:0 14px 0 30px;border-left:1px dashed var(--line)}
+  .step:first-child{border-left:none;padding-left:0}
+  .step .idx{font-size:11.5px;font-weight:700;color:var(--brand-2);letter-spacing:.08em}
+  .step h5{margin:5px 0 4px;font-size:13.5px;font-weight:700}
+  .step p{margin:0;font-size:12.5px;color:var(--ink-3);line-height:1.55}
+
+  footer{margin-top:56px;padding:28px 0 44px;border-top:1px solid var(--line);color:var(--ink-3);font-size:13px}
+  footer b{color:var(--ink-2)}
+
+  @media (max-width:980px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .cards{grid-template-columns:repeat(2,1fr)}
+  }
+  @media (max-width:680px){
+    .cards{grid-template-columns:1fr}
+    header h1{font-size:26px}
+    .wrap{padding:0 18px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">2026 怀柔科学城 AI for Science · OPC 创新挑战赛 · 揭榜挂帅赛道</div>
+    <h1>赛道 01–09 交付总览与横向复盘</h1>
+    <p class="sub">九个榜单全部完成可运行交付，共用一套零第三方依赖的工程底座。本页所有指标均来自各项目本地实跑评测产物，未作任何修饰。</p>
+    <div class="kpis">
+      <div class="kpi"><b>9 / 9</b><span>赛道交付完成</span></div>
+      <div class="kpi"><b>0</b><span>第三方依赖</span></div>
+      <div class="kpi"><b>28,735</b><span>行 Python 代码</span></div>
+      <div class="kpi"><b>177</b><span>个源文件</span></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ 1. 赛道卡片 ============ -->
+<section>
+  <h2><span class="num">01</span>赛道卡片</h2>
+  <p class="lead">每张卡片标注了数据来源等级：<span class="src-a">A 级</span>＝基于官方数据包实跑，可对外声称已验证；<span class="src-b">B 级</span>＝官方未下发数据，基于自建可复现 fixture 打通全链路。</p>
+
+  <div class="cards">
+
+    <div class="card">
+      <span class="tag tag-a">A 级 · 官方数据包</span>
+      <h3>01 激光器健康监测与故障预测</h3>
+      <p>遥测/光谱/RF 多源融合，健康度评估 + 退化预警 + 根因 Top-3 + 备件建议。</p>
+      <ul>
+        <li>健康一致率 <b>97.50%</b>（702/720，门槛 ≥80%）</li>
+        <li>事件检出 <b>5/5</b>，退化提前预警 <b>4/4</b></li>
+        <li>正常窗口误报 <b>0.617%</b>（门槛 ≤10%）</li>
+        <li>Top-3 根因命中 <b>5/5</b></li>
+        <li>官方评分脚本 <b>7/7</b> 项检查全过</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-a">A 级 · 官方开发集</span>
+      <h3>02 钢铁设备故障预测与根因诊断</h3>
+      <p>24,000 行 × 34 列标注表，30 维白名单特征，6 类设备独立模型。</p>
+      <ul>
+        <li>类型 macro-F1 <b>0.9606</b>（门槛 ≥0.70）</li>
+        <li>检出 F1 <b>0.9601</b>，召回 <b>99.98%</b></li>
+        <li>正常误报 <b>8.24%</b>（门槛 ≤10%）</li>
+        <li>根因 Top-3 <b>95.0%</b>（门槛 ≥75%）</li>
+        <li>位置准确率 <b>48.95%</b> — 偏弱项</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-a">A 级 · 官方样例集</span>
+      <h3>03 多智能体可信研判与证据链溯源</h3>
+      <p>6 专题 486 原文，去重聚类 + 混合检索 + 冲突消解 + 逐字锚定。</p>
+      <ul>
+        <li>证据锚定成功率 <b>100%</b>（硬指标）</li>
+        <li>证据 F1 <b>0.2161</b>（门槛 ≥0.16）</li>
+        <li>冲突识别率 <b>27.78%</b>（门槛 ≥26%）</li>
+        <li>结论要素覆盖 <b>27.17%</b>（门槛 ≥21%）</li>
+        <li>冲突消解覆盖 <b>100%</b></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-c">部分未达标</span>
+      <h3>04 市场监管业务平台自主执行</h3>
+      <p>视觉工具 + 智能体闭环 + ROI 配置 + 全链路审计回放。</p>
+      <ul>
+        <li>ROI 定位 <b>100%</b>、自主执行 <b>100%</b></li>
+        <li>工具成功率 / 恢复率 / 确定性 <b>1.00</b></li>
+        <li>单帧分割时延 <b>15 ms</b>（门槛 ≤5000ms）</li>
+        <li>视觉精确率 <b>22.2%</b>、召回 <b>40.0%</b> — ✗ 低于 85%/80%</li>
+        <li>评测结论 <b>INCONCLUSIVE</b>（标注仅 30 帧）</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-a">A 级 · 官方资料</span>
+      <h3>05 股权投资被投企业估值辅助</h3>
+      <p>20 个标的资料解析 → 三表勾稽 → 可比公司 → 估值 → 底稿公式化。</p>
+      <ul>
+        <li>标的解析 <b>100%</b>（20/20），三表完整 <b>85%</b></li>
+        <li>资产负债勾稽通过 <b>95%</b></li>
+        <li>溯源覆盖率 <b>100%</b>，底稿公式 <b>517</b> 条</li>
+        <li>PB 复算 MAPE <b>1.24%</b></li>
+        <li>评估值差异率 <b>29.00%</b> — 偏大，已备 32 条复核清单</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-b">B 级 · 自建 fixture</span>
+      <h3>06 空间科学智能就绪数据集质量评价</h3>
+      <p>四类格式（NetCDF/FITS/CSV/图像）文件级 + 跨文件级 + 文档级 三类检查。</p>
+      <ul>
+        <li>缺陷检出 <b>D = 1.00</b>，分级一致 <b>R = 0.97</b></li>
+        <li>质量评分 <b>S_Q = 1.00</b>，综合 <b>0.99</b></li>
+        <li>金标缺陷召回 <b>38/38</b>，误报 <b>0</b></li>
+        <li>全 10 数据集耗时 <b>0.51 s</b></li>
+        <li>官方仅下发赛题 PPT，数据为等价 fixture</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-b">B 级 · 自建 fixture</span>
+      <h3>07 有限产能智能排产与动态重排</h3>
+      <p>自研 LNS 求解 + 硬约束校验器 + 10 类扰动事件动态重排 + 解释生成。</p>
+      <ul>
+        <li>验收检查 <b>31/31</b> 全过</li>
+        <li>准时率 <b>1.0000</b>（基线 0.9000）</li>
+        <li>总延期 <b>270 → 0</b>，降幅 100%</li>
+        <li>瓶颈利用率 <b>0.6030</b>（基线 0.4516）</li>
+        <li>整集排产 <b>1.576 s</b>（门槛 ≤600s）</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-b">B 级 · 自建 fixture</span>
+      <h3>08 开式叶轮机加工工艺参数智能推荐</h3>
+      <p>STL 几何特征提取 + 可加工性评估 + 自研 NSGA-II + 代理模型 + 闭环校核。</p>
+      <ul>
+        <li>验收检查 <b>14/14</b> 全过</li>
+        <li>几何特征 <b>7/7</b> 在容差内</li>
+        <li>代理模型留出集最大偏差 <b>6.79%</b>（门槛 ≤10%）</li>
+        <li>闭环 <b>1 轮</b>收敛，帕累托 <b>5 组</b></li>
+        <li>最优案例成本 <b>1393.46 元</b>（≤1500）</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-b">B 级 · 自建 fixture</span>
+      <h3>09 染色体核型分析辅助</h3>
+      <p>切片接入 → 质量筛选 → 检出/分割 → 重叠拆分 → 分组配对 → 异常识别 → 渲染复核。</p>
+      <ul>
+        <li>正常切片计数误差 <b>5.00%</b>（38/40，临界达标）</li>
+        <li>异常切片计数误差 <b>4.76%</b>（40/42）</li>
+        <li>结构异常检出 <b>2</b> 例（真值 3）</li>
+        <li>冒烟测试 <b>17/17</b></li>
+        <li>自研 PNG/BMP 编解码，无 PIL</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<!-- ============ 2. 指标总表 ============ -->
+<section>
+  <h2><span class="num">02</span>验收指标实跑总表</h2>
+  <p class="lead">以发榜方《榜单需求书》门槛为基准逐项核对。绿色＝达标，黄色＝达标但余量小或口径偏弱，红色＝未达标。</p>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>赛道</th><th>指标</th><th>实测</th><th>门槛</th><th>状态</th><th>数据来源</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>01</td><td>健康一致率</td><td class="num">97.50%（702/720）</td><td class="num">≥80%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方数据包</td></tr>
+        <tr><td>01</td><td>事件检出</td><td class="num">5/5</td><td class="num">≥2/3</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方数据包</td></tr>
+        <tr><td>01</td><td>退化提前预警</td><td class="num">4/4</td><td class="num">≥70%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方数据包</td></tr>
+        <tr><td>01</td><td>正常窗口误报率</td><td class="num">0.617%（5/810）</td><td class="num">≤10%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方数据包</td></tr>
+        <tr><td>01</td><td>Top-3 根因命中</td><td class="num">5/5</td><td class="num">≥70%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方数据包</td></tr>
+        <tr><td>02</td><td>故障类型 macro-F1</td><td class="num">0.9606</td><td class="num">≥0.70</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方开发集</td></tr>
+        <tr><td>02</td><td>正常样本误报率</td><td class="num">8.24%</td><td class="num">≤10%</td><td><span class="pill pill-warn">余量小</span></td><td class="src-a">官方开发集</td></tr>
+        <tr><td>02</td><td>根因 Top-3 命中</td><td class="num">95.0%</td><td class="num">≥75%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方开发集</td></tr>
+        <tr><td>02</td><td>严重度 MAE</td><td class="num">0.306</td><td class="num">≤0.60</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方开发集</td></tr>
+        <tr><td>02</td><td>故障位置准确率</td><td class="num">48.95%</td><td class="num">未设门槛</td><td><span class="pill pill-warn">偏弱</span></td><td class="src-a">官方开发集</td></tr>
+        <tr><td>03</td><td>证据锚定成功率</td><td class="num">100%</td><td class="num">=100%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>03</td><td>证据 F1</td><td class="num">0.2161</td><td class="num">≥0.16</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>03</td><td>证据精确率</td><td class="num">26.83%</td><td class="num">≥20%</td><td><span class="pill pill-warn">余量小</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>03</td><td>冲突识别率</td><td class="num">27.78%</td><td class="num">≥26%</td><td><span class="pill pill-warn">余量小</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>03</td><td>结论要素覆盖</td><td class="num">27.17%</td><td class="num">≥21%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>03</td><td>冲突消解覆盖</td><td class="num">100%</td><td class="num">=100%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方样例集</td></tr>
+        <tr><td>04</td><td>ROI 定位准确率</td><td class="num">100%</td><td class="num">≥90%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>自主执行率</td><td class="num">100%</td><td class="num">≥80%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>工具成功率</td><td class="num">100%</td><td class="num">≥90%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>故障恢复率</td><td class="num">100%</td><td class="num">≥80%</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>确定性</td><td class="num">1.00</td><td class="num">≥0.95</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>单帧分割时延</td><td class="num">15 ms</td><td class="num">≤5000 ms</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方 Mock 平台</td></tr>
+        <tr><td>04</td><td>视觉精确率 / 召回</td><td class="num">22.2% / 40.0%</td><td class="num">≥85% / ≥80%</td><td><span class="pill pill-bad">未达标</span></td><td class="src-b">自建 30 帧标注</td></tr>
+        <tr><td>05</td><td>标的解析成功率</td><td class="num">100%（20/20）</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>三表完整率</td><td class="num">85.0%</td><td class="num">—</td><td><span class="pill pill-ok">可用</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>资产负债勾稽通过率</td><td class="num">95.0%</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>市场法覆盖</td><td class="num">80.0%</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>溯源覆盖率</td><td class="num">100%</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>PB 复算 MAPE</td><td class="num">1.24%</td><td class="num">—</td><td><span class="pill pill-ok">优</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>05</td><td>评估值差异率</td><td class="num">29.00%</td><td class="num">—</td><td><span class="pill pill-warn">偏大</span></td><td class="src-a">官方资料</td></tr>
+        <tr><td>06</td><td>缺陷检出 D</td><td class="num">1.00</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>06</td><td>分级一致 R</td><td class="num">0.97</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>06</td><td>质量评分 S_Q</td><td class="num">1.00</td><td class="num">—</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>06</td><td>金标缺陷召回 / 误报</td><td class="num">38/38 · 0 FP</td><td class="num">=100% · =0</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>验收检查项</td><td class="num">31/31</td><td class="num">全过</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>准时率</td><td class="num">1.0000（基线 0.9000）</td><td class="num">≥基线</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>总延期降幅</td><td class="num">270 → 0（100%）</td><td class="num">≥15%</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>瓶颈利用率</td><td class="num">0.6030（基线 0.4516）</td><td class="num">≥基线</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>整集排产耗时</td><td class="num">1.576 s</td><td class="num">≤600 s</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>07</td><td>扰动事件成功率</td><td class="num">10/10</td><td class="num">10/10</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 fixture</td></tr>
+        <tr><td>08</td><td>验收检查项</td><td class="num">14/14</td><td class="num">全过</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 STL fixture</td></tr>
+        <tr><td>08</td><td>几何特征识别</td><td class="num">7/7 在容差内</td><td class="num">7/7</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 STL fixture</td></tr>
+        <tr><td>08</td><td>代理模型留出集最大偏差</td><td class="num">6.79%</td><td class="num">≤10%</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 STL fixture</td></tr>
+        <tr><td>08</td><td>闭环收敛轮次</td><td class="num">1 轮</td><td class="num">≤5 轮</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建 STL fixture</td></tr>
+        <tr><td>09</td><td>计数误差（正常切片）</td><td class="num">5.00%（38/40）</td><td class="num">≤5%</td><td><span class="pill pill-warn">临界</span></td><td class="src-b">自建合成切片</td></tr>
+        <tr><td>09</td><td>计数误差（异常切片）</td><td class="num">4.76%（40/42）</td><td class="num">≤5%</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建合成切片</td></tr>
+        <tr><td>09</td><td>结构异常检出</td><td class="num">2 例（真值 3）</td><td class="num">&gt;0</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建合成切片</td></tr>
+        <tr><td>09</td><td>冒烟测试</td><td class="num">17/17</td><td class="num">≥12</td><td><span class="pill pill-ok">达标</span></td><td class="src-b">自建合成切片</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ 3. 统一底座 ============ -->
+<section>
+  <h2><span class="num">03</span>统一工程底座</h2>
+  <p class="lead">九个赛道用的是同一条链路。换领域只替换「领域模块」，底座六层不动——这是本次参赛最可复用的资产，也是新赛道上手成本被压到最低的原因。</p>
+  <div class="flow">
+    <div class="flow-track">
+      <div class="step">
+        <div class="idx">LAYER 1</div>
+        <h5>接入解析</h5>
+        <p>纯标准库解析 xlsx / docx / pptx / CSV / JSON / PNG / BMP / FITS / NetCDF / STL</p>
+      </div>
+      <div class="step">
+        <div class="idx">LAYER 2</div>
+        <h5>质量与校验</h5>
+        <p>完整性、一致性、勾稽、字段白名单、结构不变量、越界检查</p>
+      </div>
+      <div class="step">
+        <div class="idx">LAYER 3</div>
+        <h5>推理内核</h5>
+        <p>规则引擎 / 统计检测 / 监督分类 / 组合优化 / 数值求解，按赛道插拔</p>
+      </div>
+      <div class="step">
+        <div class="idx">LAYER 4</div>
+        <h5>证据留痕</h5>
+        <p>逐字锚定、file/sheet/cell 溯源、审计日志、人工复核回写</p>
+      </div>
+      <div class="step">
+        <div class="idx">LAYER 5</div>
+        <h5>导出渲染</h5>
+        <p>单文件 HTML（无 CDN）、xlsx 公式底稿、PNG 叠加图、SVG 热力图</p>
+      </div>
+      <div class="step">
+        <div class="idx">LAYER 6</div>
+        <h5>服务运维</h5>
+        <p>stdlib http.server、批量处理失败隔离、Dockerfile、冒烟测试</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. 复用矩阵 ============ -->
+<section>
+  <h2><span class="num">04</span>跨赛道技术复用矩阵</h2>
+  <p class="lead">● 表示该赛道使用到此能力。行列交叉处即"底座复用点"。</p>
+  <div class="tablewrap matrix">
+    <table>
+      <thead>
+        <tr>
+          <th>可复用能力</th>
+          <th>01</th><th>02</th><th>03</th><th>04</th><th>05</th><th>06</th><th>07</th><th>08</th><th>09</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>纯标准库文件解析</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+        <tr><td>图像编解码</td><td></td><td></td><td></td><td><span class="dot">●</span></td><td></td><td><span class="dot">●</span></td><td></td><td></td><td><span class="dot">●</span></td></tr>
+        <tr><td>规则引擎 / 知识库驱动</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+        <tr><td>阈值 / 统计检测（无监督）</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td></td><td><span class="dot">●</span></td><td></td><td><span class="dot">●</span></td><td></td><td></td><td><span class="dot">●</span></td></tr>
+        <tr><td>监督式分类（白名单 + 交叉验证）</td><td></td><td><span class="dot">●</span></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>组合优化（LNS / NSGA-II / 贪心）</td><td></td><td></td><td></td><td></td><td></td><td></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td></td></tr>
+        <tr><td>数值计算（矩阵 / 最小二乘）</td><td></td><td></td><td></td><td></td><td><span class="dot">●</span></td><td></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td></td></tr>
+        <tr><td>证据链 / 逐字锚定 / 审计</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+        <tr><td>单文件 HTML 可视化</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+        <tr><td>HTTP 服务（stdlib）</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+        <tr><td>批量处理 + 失败隔离</td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td><td><span class="dot">●</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ 5. 风险 ============ -->
+<section>
+  <h2><span class="num">05</span>短板与风险</h2>
+  <p class="lead">如实列出。评审最容易追问的正是这几处，提前准备好解释比藏起来更安全。</p>
+  <div class="risks">
+    <div class="risk p0">
+      <div class="lv">P0</div>
+      <div>
+        <h4>04 市场监管 · 视觉精确率 22.2% / 召回 40.0%，远低于 85% / 80%</h4>
+        <p>评测结论为 INCONCLUSIVE（人工标注仅 30 帧，样本不足）。处置：扩充标注至 ≥200 帧；或调整战术——Demo 主打"智能体闭环 + ROI 配置 + 全链路审计"，视觉定位为可替换插件并如实声明当前为轻量规则视觉。</p>
+      </div>
+    </div>
+    <div class="risk p1">
+      <div class="lv">P1</div>
+      <div>
+        <h4>03 多智能体研判 · 证据精确率 26.8%、冲突识别率 27.8%，仅小幅超门槛</h4>
+        <p>与发榜方"高可信研判"的预期仍有落差。处置：强化同源簇合并与冲突候选召回；路演主推"100% 逐字锚定"这一确定性硬指标作为差异点。</p>
+      </div>
+    </div>
+    <div class="risk p1">
+      <div class="lv">P1</div>
+      <div>
+        <h4>02 钢铁诊断 · 故障位置准确率 48.95%</h4>
+        <p>验收未设位置门槛，但工程可信度受影响。处置：补充位置相关特征，或降级为"位置建议"并附置信度说明。</p>
+      </div>
+    </div>
+    <div class="risk p2">
+      <div class="lv">P2</div>
+      <div>
+        <h4>05 股权投资 · 评估值差异率 29.00%（4 个可比标的）</h4>
+        <p>主观验收项，差异大易被质疑。已生成 32 条复核清单，路演时逐项说明差异来自口径、可比选择或折扣假设，把"差异"转成"可解释性"。</p>
+      </div>
+    </div>
+    <div class="risk p2">
+      <div class="lv">P2</div>
+      <div>
+        <h4>09 染色体核型 · 计数误差 5.00% 正卡门槛</h4>
+        <p>余量为零，且 1 例 fragment 被归为 deletion。处置：官方数据到位后重标定 <code>MAX_CHROMOSOME_AREA</code> 与重叠系数。</p>
+      </div>
+    </div>
+    <div class="risk p2">
+      <div class="lv">P2</div>
+      <div>
+        <h4>06 / 07 / 08 / 09 · 指标来自自建 fixture</h4>
+        <p>官方未随包下发数据。答辩统一话术：已按榜单验收指标构造等价 fixture 完成全链路打通，数据到位后仅替换输入即可复跑 <code>eval.py</code> 刷新指标，底座无需改动。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. Demo 资源 ============ -->
+<section>
+  <h2><span class="num">06</span>Demo 资源盘点</h2>
+  <p class="lead">以下产物均已生成，可直接用于现场 Demo，无需临时准备。</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>赛道</th><th>可直接展示的产物</th><th>路径</th></tr></thead>
+      <tbody>
+        <tr><td>01</td><td>官方式评分结果（6 项检查全过）</td><td><code>01_laser_health_monitor/runs/score_official.json</code></td></tr>
+        <tr><td>02</td><td>训练与验收指标、6 类设备模型</td><td><code>02_steel_fault_diagnosis/reports/train.json</code></td></tr>
+        <tr><td>03</td><td>单文件 HTML 证据链（逐字高亮可点击）</td><td><code>03_multiagent_verification/out/*.html</code></td></tr>
+        <tr><td>04</td><td>智能体执行回放 + 证据帧</td><td><code>04_market_regulation_agent/out/demo-*.html</code></td></tr>
+        <tr><td>05</td><td>20 份估值底稿 xlsx（517 条活公式）</td><td><code>05_equity_valuation/out/标的*/</code></td></tr>
+        <tr><td>06</td><td>10 份数据质量报告（json + md）</td><td><code>06_space_data_quality/reports/*/report.md</code></td></tr>
+        <tr><td>07</td><td>排产甘特与 10 事件重排解释</td><td><code>07_capacity_scheduling/out/</code></td></tr>
+        <tr><td>08</td><td>工艺卡片 HTML + CNC 参数表</td><td><code>08_impeller_process_params/out/</code></td></tr>
+        <tr><td>09</td><td>检测叠加图 + 单条裁剪图集</td><td><code>09_karyotype/out/*_overlay.png</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ 7. 下一步 ============ -->
+<section>
+  <h2><span class="num">07</span>下一步</h2>
+  <p class="lead">按优先级排列，逐条可执行。</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>优先级</th><th>动作</th><th>预期效果</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill pill-bad">P0</span></td><td>补 04 视觉标注至 ≥200 帧，或重定位 Demo 主线</td><td>消除九赛道中唯一"硬指标未达标"项</td></tr>
+        <tr><td><span class="pill pill-warn">P1</span></td><td>提升 03 证据精确率与冲突召回</td><td>拉开与门槛的余量，支撑"高可信"叙事</td></tr>
+        <tr><td><span class="pill pill-warn">P1</span></td><td>补 02 故障位置特征或降级为建议项</td><td>提升工程可信度</td></tr>
+        <tr><td><span class="pill pill-ok">P2</span></td><td>等 06–09 官方数据到位后替换输入重跑 eval</td><td>指标升级为 A 级，底座零改动</td></tr>
+        <tr><td><span class="pill pill-ok">P2</span></td><td>按《路演PPT大纲》组装 10 分钟材料</td><td>闭环 10 分钟 PPT + 5 分钟 Demo + 5 分钟答辩</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <b>口径声明</b>：本页所有数值取自各项目 <code>reports/</code> 下本地实跑产物（<code>score_official.json</code>、<code>train.json</code>、<code>eval_report.json</code>、<code>summary.json</code> 等），未做任何修饰或推算。<br>
+    标 <b>A 级</b> 者为官方数据包实测；标 <b>B 级</b> 者为官方未下发数据、基于自建可复现 fixture 的实测。两者不可混同对外声称。<br>
+    生成日期：2026-11-05 ｜ 工程约束：零第三方依赖、可离线运行、推理链路不读真值标注。
+  </div>
+</footer>
+
+</body>
+</html>

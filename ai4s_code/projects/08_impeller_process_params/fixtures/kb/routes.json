@@ -1,0 +1,77 @@
+{
+  "version": "kb-1.0.0",
+  "templates": [
+    {
+      "route_id": "RT-IMPELLER-5AX",
+      "name": "开式叶轮五轴标准路线",
+      "ops": [
+        {
+          "seq": 1,
+          "op": "粗车",
+          "type": "turning",
+          "allowance_mm": 2.0,
+          "strategy": "外圆/端面/中心孔",
+          "coolant": "乳化液",
+          "time_est_min": 15.0
+        },
+        {
+          "seq": 2,
+          "op": "五轴粗铣",
+          "type": "milling_rough",
+          "allowance_mm": 0.8,
+          "strategy": "分层",
+          "coolant": "高压内冷",
+          "tool_hint": "T-D20-EM"
+        },
+        {
+          "seq": 3,
+          "op": "半精铣",
+          "type": "milling_semi",
+          "allowance_mm": 0.5,
+          "strategy": "偏移 0.3~0.5mm 修正型面",
+          "coolant": "高压内冷",
+          "tool_hint": "T-D12-BN",
+          "time_est_min": 12.0
+        },
+        {
+          "seq": 4,
+          "op": "精铣",
+          "type": "milling_finish",
+          "allowance_mm": 0.0,
+          "strategy": "球头刀型面跟随",
+          "coolant": "高压内冷",
+          "tool_hint": "T-D12-BN",
+          "time_est_min": 20.0
+        },
+        {
+          "seq": 5,
+          "op": "根部清根",
+          "type": "milling_fillet",
+          "allowance_mm": 0.0,
+          "strategy": "R 角清根",
+          "coolant": "高压内冷",
+          "tool_hint": "T-D6-BN",
+          "time_est_min": 6.0
+        },
+        {
+          "seq": 6,
+          "op": "去毛刺",
+          "type": "deburr",
+          "allowance_mm": 0.0,
+          "strategy": "手工/机器人",
+          "coolant": "-",
+          "time_est_min": 5.0
+        },
+        {
+          "seq": 7,
+          "op": "检测/动平衡",
+          "type": "inspect",
+          "allowance_mm": 0.0,
+          "strategy": "三坐标+动平衡 G1.0",
+          "coolant": "-",
+          "time_est_min": 20.0
+        }
+      ]
+    }
+  ]
+}

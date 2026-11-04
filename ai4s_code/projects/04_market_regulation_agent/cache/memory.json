@@ -1,0 +1,224 @@
+{
+ "baselines": {
+  "cam1073|r4803": {
+   "features": {
+    "luma_mean": 110.61,
+    "luma_std": 26.96,
+    "edge_density": 0.0851,
+    "sat_mean": 0.0,
+    "dark_ratio": 0.0029,
+    "skin_ratio": 0.0,
+    "bottom_dark_ratio": 0.0089,
+    "cells": [
+     7,
+     6,
+     5,
+     5,
+     7,
+     7,
+     6,
+     5,
+     5,
+     7,
+     7,
+     5,
+     6,
+     8,
+     8,
+     6
+    ]
+   },
+   "frame": "211016488_cam1073_algo3_r4803.jpg",
+   "ts": 1788181816.488
+  },
+  "cam133|r4780": {
+   "features": {
+    "luma_mean": 106.17,
+    "luma_std": 61.85,
+    "edge_density": 0.1421,
+    "sat_mean": 0.0,
+    "dark_ratio": 0.2715,
+    "skin_ratio": 0.0,
+    "bottom_dark_ratio": 0.183,
+    "cells": [
+     6,
+     9,
+     7,
+     3,
+     4,
+     8,
+     5,
+     3,
+     5,
+     8,
+     5,
+     2,
+     7,
+     13,
+     11,
+     4
+    ]
+   },
+   "frame": "214819143_cam133_algo2_r4780.jpg",
+   "ts": 1788097699.143
+  },
+  "cam133|r4845": {
+   "features": {
+    "luma_mean": 139.02,
+    "luma_std": 59.05,
+    "edge_density": 0.1728,
+    "sat_mean": 0.0,
+    "dark_ratio": 0.0684,
+    "skin_ratio": 0.0,
+    "bottom_dark_ratio": 0.0,
+    "cells": [
+     4,
+     5,
+     6,
+     7,
+     6,
+     7,
+     9,
+     7,
+     7,
+     8,
+     8,
+     9,
+     13,
+     12,
+     12,
+     12
+    ]
+   },
+   "frame": "214822030_cam133_algo2_r4845.jpg",
+   "ts": 1788356902.03
+  },
+  "cam133|r4867": {
+   "features": {
+    "luma_mean": 67.12,
+    "luma_std": 52.72,
+    "edge_density": 0.0956,
+    "sat_mean": 0.0,
+    "dark_ratio": 0.584,
+    "skin_ratio": 0.0,
+    "bottom_dark_ratio": 0.4152,
+    "cells": [
+     5,
+     3,
+     1,
+     2,
+     5,
+     3,
+     1,
+     2,
+     9,
+     5,
+     2,
+     1,
+     10,
+     6,
+     3,
+     1
+    ]
+   },
+   "frame": "214823678_cam133_algo2_r4867.jpg",
+   "ts": 1788443303.678
+  },
+  "cam136|r4780": {
+   "features": {
+    "luma_mean": 82.55,
+    "luma_std": 49.97,
+    "edge_density": 0.1014,
+    "sat_mean": 0.041,
+    "dark_ratio": 0.3818,
+    "skin_ratio": 0.0078,
+    "bottom_dark_ratio": 0.4062,
+    "cells": [
+     13,
+     6,
+     3,
+     5,
+     5,
+     3,
+     3,
+     5,
+     4,
+     3,
+     4,
+     4,
+     5,
+     3,
+     4,
+     4
+    ]
+   },
+   "frame": "214817580_cam136_algo2_r4780.jpg",
+   "ts": 1788097697.58
+  },
+  "cam136|r4845": {
+   "features": {
+    "luma_mean": 107.74,
+    "luma_std": 35.7,
+    "edge_density": 0.114,
+    "sat_mean": 0.093,
+    "dark_ratio": 0.085,
+    "skin_ratio": 0.0439,
+    "bottom_dark_ratio": 0.0,
+    "cells": [
+     6,
+     5,
+     6,
+     5,
+     4,
+     6,
+     5,
+     5,
+     6,
+     8,
+     6,
+     7,
+     7,
+     10,
+     8,
+     6
+    ]
+   },
+   "frame": "214814554_cam136_algo2_r4845.jpg",
+   "ts": 1788356894.554
+  },
+  "cam136|r4867": {
+   "features": {
+    "luma_mean": 127.01,
+    "luma_std": 50.2,
+    "edge_density": 0.1529,
+    "sat_mean": 0.038,
+    "dark_ratio": 0.0859,
+    "skin_ratio": 0.0,
+    "bottom_dark_ratio": 0.2902,
+    "cells": [
+     8,
+     7,
+     10,
+     10,
+     7,
+     12,
+     11,
+     11,
+     5,
+     8,
+     7,
+     5,
+     5,
+     5,
+     4,
+     4
+    ]
+   },
+   "frame": "214817417_cam136_algo2_r4867.jpg",
+   "ts": 1788443297.417
+  }
+ },
+ "false_positives": {},
+ "experience": {},
+ "version": 1
+}

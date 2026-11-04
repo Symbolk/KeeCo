@@ -12,6 +12,11 @@ import { runClaudeProcess } from './claude-process.js';
 import { codexLaunchArgs, readCodexAccount } from './codex.js';
 import { workbuddyBroker } from './workbuddy-native.js';
 import { isNativeAcpProvider } from './native-acp-config.js';
+import { isAi4sProvider, type Ai4sConnectionConfig } from './ai4s.js';
+import type { CodexConnectionConfig } from './codex.js';
+import type { ClaudeConnectionConfig } from './claude.js';
+import type { OpenCodeConnectionConfig } from './opencode.js';
+import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 import { NativeAcpLibrary } from './native-acp-library.js';
 
 type Provider = ExternalAgentProvider;
@@ -146,6 +151,29 @@ export class DesktopExternalAgentSetup {
     const saved = await this.settings(ownerId, provider);
     if (provider === 'cursor' && saved?.auth_mode === 'keeco')
       throw new Error('external_agent_model_source_unsupported');
+    if (isAi4sProvider(provider)) {
+      // HTTP/A2A service: base_url is required at run time; the discovery default
+      // loopback port stands in until the user overrides it. A sealed access token
+      // is attached as Bearer when present; zero-auth services omit it entirely.
+      if (saved?.auth_mode === 'keeco')
+        throw new Error('external_agent_model_source_unsupported');
+      const ai4sConfig = config as Ai4sConnectionConfig;
+      const resolvedBaseUrl =
+        (saved?.base_url ? String(saved.base_url) : '').replace(/\/+$/, '') ||
+        ai4sConfig.baseUrl;
+      if (!resolvedBaseUrl) throw new Error('external_agent_unavailable');
+      const token =
+        credentials && saved?.auth_mode === 'api-key' && saved.sealed_key && this.vault
+          ? await this.vault.unseal(String(saved.sealed_key), Buffer.from(this.key(ownerId, provider)))
+          : undefined;
+      return {
+        provider,
+        baseUrl: resolvedBaseUrl,
+        timeoutMs: ai4sConfig.timeoutMs,
+        modelSource: 'external-private' as const,
+        ...(token ? { tokenRef: token } : {})
+      };
+    }
     if (isNativeAcpProvider(provider))
       return {
         ...config,
@@ -154,6 +182,7 @@ export class DesktopExternalAgentSetup {
         ...(saved?.auth_mode === 'keeco' ? { model: String(saved.model) } : {}),
         egressHosts: 'egressHosts' in config ? config.egressHosts : []
       };
+    const c = config as CodexConnectionConfig | ClaudeConnectionConfig | OpenCodeConnectionConfig | DesktopAgentConnectionConfig;
     if (credentials && saved?.auth_mode === 'api-key' && (!saved.sealed_key || !this.vault))
       throw new Error('external_agent_key_required');
     // The desktop backend has a contained HOME. Native profiles belong to the
@@ -196,7 +225,7 @@ export class DesktopExternalAgentSetup {
           }
         : undefined;
     return {
-      ...config,
+      ...c,
       ...(provider === 'codex' && !local ? { credentialStore: 'keyring' as const } : {}),
       // OpenCode already owns an account subdirectory in its protocol adapter.
       nativeConfiguration: local,
@@ -205,9 +234,9 @@ export class DesktopExternalAgentSetup {
         local && provider !== 'workbuddy'
           ? join(userInfo().homedir, provider === 'codex' ? '.codex' : '.claude')
           : ['opencode', 'zcode', 'workbuddy'].includes(provider)
-            ? config.home
-            : join(config.home, legacyProfile ? 'accounts' : 'owners', profileDirectoryKey),
-      model: saved ? String(saved.model) || undefined : config.model,
+            ? c.home
+            : join(c.home, legacyProfile ? 'accounts' : 'owners', profileDirectoryKey),
+      model: saved ? String(saved.model) || undefined : c.model,
       ...(['opencode', 'zcode', 'workbuddy'].includes(provider) && saved?.auth_mode === 'api-key'
         ? { egressHosts: [new URL(String(saved.base_url)).origin] }
         : {}),
@@ -241,6 +270,43 @@ export class DesktopExternalAgentSetup {
       throw new Error('external_agent_auth_mode_unsupported');
     if (!/^(?:[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159})?$/.test(input.model))
       throw new Error('external_agent_invalid_model');
+    if (isAi4sProvider(provider)) {
+      // AI4S HTTP/A2A services: only api-key mode is meaningful (Bearer token is
+      // optional for zero-auth services). model stays empty; no OAuth/local/keeco.
+      if (input.authMode !== 'api-key') throw new Error('external_agent_auth_mode_unsupported');
+      await this.configuration(ownerId, provider, false);
+      const prior = await this.settings(ownerId, provider);
+      const url = new URL(input.baseUrl ?? '');
+      if (
+        !(
+          url.protocol === 'https:' ||
+          (url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
+        ) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      )
+        throw new Error('external_agent_invalid_endpoint');
+      const ai4sBaseUrl = url.href.replace(/\/+$/, '');
+      let sealedKey: string | null = null;
+      if (input.apiKey) {
+        if (input.apiKey.length > 16_384 || /[\r\n\0]/.test(input.apiKey))
+          throw new Error('external_agent_invalid_key');
+        if (!this.vault) throw new Error('external_agent_vault_unavailable');
+        sealedKey = await this.vault.seal(input.apiKey, Buffer.from(this.key(ownerId, provider)));
+      } else if (prior?.auth_mode === 'api-key' && prior.base_url === ai4sBaseUrl && prior.sealed_key) {
+        sealedKey = String(prior.sealed_key);
+      }
+      await this.cancel(ownerId, provider);
+      await this.db.query(
+        `INSERT INTO external_agent_settings (owner_id,provider,model,auth_mode,base_url,sealed_key) VALUES (?,?,?,?,?,?)
+       ON CONFLICT(owner_id,provider) DO UPDATE SET model=excluded.model,auth_mode=excluded.auth_mode,base_url=excluded.base_url,sealed_key=excluded.sealed_key`,
+        [ownerId, provider, '', 'api-key', ai4sBaseUrl, sealedKey]
+      );
+      this.invalidate(this.key(ownerId, provider));
+      return this.check(ownerId, provider);
+    }
     await this.configuration(ownerId, provider, false);
     const prior = await this.settings(ownerId, provider);
     let baseUrl = '';
@@ -295,7 +361,7 @@ export class DesktopExternalAgentSetup {
       throw new Error('external_agent_native_login_managed_by_runtime');
     if (model.length > 160 || (model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(model)))
       throw new Error('external_agent_invalid_model');
-    const config = await this.configuration(ownerId, provider);
+    const config = (await this.configuration(ownerId, provider)) as { nativeConfiguration?: boolean };
     if (
       !model &&
       ((!config.nativeConfiguration && ['opencode', 'zcode', 'workbuddy'].includes(provider)) ||
@@ -313,7 +379,7 @@ export class DesktopExternalAgentSetup {
 
   async view(ownerId: string, provider: Provider): Promise<ExternalAgentSetup> {
     const key = this.key(ownerId, provider);
-    const config = await this.configuration(ownerId, provider, false);
+    const config = (await this.configuration(ownerId, provider, false)) as { model?: string };
     const saved = await this.settings(ownerId, provider);
     const cached = this.checks.get(key);
     return {
@@ -340,7 +406,7 @@ export class DesktopExternalAgentSetup {
   }
 
   private async launch(ownerId: string, provider: Provider) {
-    const config = await this.configuration(ownerId, provider);
+    const config = (await this.configuration(ownerId, provider)) as { home: string; executable: string; nativeConfiguration: boolean; apiCredentials?: { apiKey: string; baseUrl: string } };
     await mkdir(config.home, { recursive: true, mode: 0o700 });
     if ((await realpath(config.home)) !== config.home)
       throw new Error('external_agent_profile_symlink_refused');
@@ -372,7 +438,7 @@ export class DesktopExternalAgentSetup {
 
   private async codex(ownerId: string, probe = false) {
     const launch = await this.launch(ownerId, 'codex');
-    const args = codexLaunchArgs(await this.configuration(ownerId, 'codex'));
+    const args = codexLaunchArgs(await this.configuration(ownerId, 'codex') as CodexConnectionConfig);
     this.shutdown.signal.throwIfAborted();
     const rpc = new AgentRpc({ ...launch, args }, 30_000);
     if (probe) this.probeClients.add(rpc);
@@ -419,6 +485,15 @@ export class DesktopExternalAgentSetup {
     const revision = this.revisions.get(key) ?? 0;
     try {
       const view = await this.view(ownerId, provider);
+      if (isAi4sProvider(provider)) {
+        // No native process to inspect. Authentication is configured only when a
+        // sealed Bearer token exists; zero-auth services report not-checked.
+        view.authentication = view.hasApiKey ? 'configured' : 'not-checked';
+        delete view.message;
+        if ((this.revisions.get(key) ?? 0) !== revision) return this.view(ownerId, provider);
+        this.checks.set(key, view);
+        return view;
+      }
       if (provider === 'cursor') {
         const config = await this.discovery.configuration(provider);
         if (!config || !('nativeAcp' in config)) throw new Error('external_agent_not_installed');
@@ -507,7 +582,7 @@ export class DesktopExternalAgentSetup {
           await rpc.close();
         }
       } else {
-        const config = await this.configuration(ownerId, provider);
+        const config = (await this.configuration(ownerId, provider)) as { nativeConfiguration: boolean; home: string };
         const result = await runClaudeProcess({
           ...(await this.launch(ownerId, provider)),
           args: [
@@ -551,6 +626,7 @@ export class DesktopExternalAgentSetup {
   }
 
   async start(ownerId: string, provider: Provider) {
+    if (isAi4sProvider(provider)) throw new Error('external_agent_auth_mode_unsupported');
     if (isNativeAcpProvider(provider))
       throw new Error('external_agent_native_login_managed_by_runtime');
     if (['opencode', 'zcode', 'workbuddy'].includes(provider))

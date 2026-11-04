@@ -1,0 +1,15 @@
+# CNC 参数 · impeller_AL_300 · P-4
+# 刀具: T-D12-BN
+[open]
+n_rpm = 1061
+vf_mm_min = 212
+ap_mm = 17.265347410332684
+ae_mm = 1.5
+fz_mm = 0.05
+
+[narrow]
+n_rpm = 1061
+vf_mm_min = 403
+ap_mm = 4.578743256672592
+ae_mm = 3.0
+fz_mm = 0.0949900780749549

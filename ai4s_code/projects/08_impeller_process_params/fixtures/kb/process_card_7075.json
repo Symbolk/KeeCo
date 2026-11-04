@@ -1,0 +1,17 @@
+{
+  "version": "card-7075-1",
+  "source": "刀具参数.png",
+  "material": "7075铝合金",
+  "material_id": "AL7075-T6",
+  "note": "进给列是 mm/r，不是每齿进给。单组 161.6 min，8 组合计 1292.8 min。这是参考工艺卡，不直接替换合成案例的搜索区间。",
+  "rows": [
+    {"tool": "T01", "op": "D12立铣开粗", "d_mm": 12, "flutes": 4, "grade": "HM", "vc_m_min": 90, "feed_mm_rev": 0.26, "ae_mm": 5.4, "ap_mm": 5, "stock_mm": 0.5, "time_min": 31},
+    {"tool": "T02", "op": "D10立铣开粗", "d_mm": 10, "flutes": 4, "grade": "HM", "vc_m_min": 90, "feed_mm_rev": 0.22, "ae_mm": 4, "ap_mm": 3.6, "stock_mm": 0.5, "time_min": 22},
+    {"tool": "T03", "op": "D8立铣开粗", "d_mm": 8, "flutes": 4, "grade": "HM", "vc_m_min": 90, "feed_mm_rev": 0.2, "ae_mm": 3.2, "ap_mm": 3, "stock_mm": 0.5, "time_min": 17},
+    {"tool": "T04", "op": "R3锥球刀开粗", "d_mm": 6, "flutes": 2, "grade": "HM", "vc_m_min": 90, "feed_mm_rev": 0.2, "ae_mm": 2.4, "ap_mm": 1.3, "stock_mm": 0.5, "time_min": 18},
+    {"tool": "T05", "op": "R3锥球刀半精侧刃铣叶片", "d_mm": 6, "flutes": 4, "grade": "HM", "vc_m_min": 90, "feed_mm_rev": 0.3, "ae_mm": 0.3, "ap_mm": 20, "stock_mm": 0.2, "time_min": 1.5},
+    {"tool": "T05", "op": "R3锥球刀精铣叶片", "d_mm": 6, "flutes": 4, "grade": "HM", "vc_m_min": 150, "feed_mm_rev": 0.26, "ae_mm": 0.2, "stock_mm": 0, "time_min": 31}
+  ],
+  "group_time_min": 161.6,
+  "total_time_min": 1292.8
+}

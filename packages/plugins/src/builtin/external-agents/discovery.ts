@@ -16,6 +16,14 @@ import {
   desktopAgentInstallation,
   type DesktopAgentConnectionConfig
 } from './desktop-connection.js';
+import {
+  AI4S_SERVICES,
+  Ai4sHttpClient,
+  ai4sDefaultBaseUrl,
+  ai4sServiceFor,
+  isAi4sProvider,
+  type Ai4sConnectionConfig
+} from './ai4s.js';
 
 export const externalAgentDefinitions = [
   {
@@ -50,6 +58,13 @@ export const externalAgentDefinitions = [
     aliases: ['kimiwork', 'kimi-work', 'kimi办公'],
     installationUrl: 'https://www.kimi.com/products/kimi-work'
   }
+  ,
+  ...AI4S_SERVICES.map((service) => ({
+    provider: service.provider,
+    name: service.name,
+    aliases: [service.agentName],
+    installationUrl: ''
+  }))
 ] as const;
 export type ExternalAgentConfigurations = {
   cursor?: DesktopAgentConnectionConfig | null | undefined;
@@ -61,6 +76,15 @@ export type ExternalAgentConfigurations = {
   zcode?: DesktopAgentConnectionConfig | null | undefined;
   workbuddy?: DesktopAgentConnectionConfig | null | undefined;
   opencode?: OpenCodeConnectionConfig | null | undefined;
+  'ai4s-laser-health-monitor'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-steel-fault-diagnosis'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-multiagent-verification'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-market-regulation'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-equity-valuation'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-space-data-quality'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-capacity-scheduling'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-impeller-process'?: Ai4sConnectionConfig | null | undefined;
+  'ai4s-karyotype'?: Ai4sConnectionConfig | null | undefined;
 };
 export class DesktopExternalAgentDiscovery {
   private states = new Map<ExternalAgentProvider, ExternalAgentAvailability>();
@@ -81,13 +105,26 @@ export class DesktopExternalAgentDiscovery {
     | ClaudeConnectionConfig
     | OpenCodeConnectionConfig
     | DesktopAgentConnectionConfig
+    | Ai4sConnectionConfig
     | null
   > {
     if (provider === 'kimi-work') return null;
+    if (isAi4sProvider(provider)) {
+      const service = ai4sServiceFor(provider)!;
+      const staticConfig = (this.configured as Record<string, Ai4sConnectionConfig | null | undefined>)[provider];
+      return {
+        provider,
+        baseUrl: staticConfig?.baseUrl || ai4sDefaultBaseUrl(service.port),
+        timeoutMs: service.timeoutMs,
+        modelSource: 'external-private' as const,
+        ...(staticConfig?.tokenRef ? { tokenRef: staticConfig.tokenRef } : {})
+      };
+    }
     if (isNativeAcpProvider(provider))
       return this.configured[provider] !== undefined
         ? this.configured[provider]
         : (await discoverNativeAcp(provider, this.root, this.path)).config;
+
     if (provider === 'codex')
       return desktopCodexConfig(this.configured.codex, this.root, this.path);
     if (provider === 'claude-code')
@@ -120,7 +157,43 @@ export class DesktopExternalAgentDiscovery {
           this.states.set(definition.provider, view);
           return view;
         }
-        const config = await this.configuration(definition.provider);
+        if (isAi4sProvider(definition.provider)) {
+          // HTTP service liveness probe, not a local executable check.
+          const config = (await this.configuration(definition.provider)) as
+            | Ai4sConnectionConfig
+            | null;
+          let state: ExternalAgentAvailability['state'] = 'connection-required';
+          let message = '请在设置中配置服务地址后重新扫描';
+          if (config && config.baseUrl) {
+            const reachable = await new Ai4sHttpClient(config)
+              .fetchCard()
+              .then(() => true, () => false);
+            if (reachable) {
+              state = 'available';
+              message = '服务可达；推理为本地纯算法，不自动共享记忆';
+            } else {
+              state = 'connection-required';
+              message = `服务不可达：${config.baseUrl}`;
+            }
+          }
+          const ai4sView: ExternalAgentAvailability = {
+            ...definition,
+            aliases: [...definition.aliases],
+            installed: state === 'available',
+            available: state === 'available',
+            state,
+            message,
+            authentication: config?.tokenRef ? 'configured' : 'not-checked'
+          };
+          this.states.set(definition.provider, ai4sView);
+          return ai4sView;
+        }
+        const config = (await this.configuration(definition.provider)) as
+          | CodexConnectionConfig
+          | ClaudeConnectionConfig
+          | OpenCodeConnectionConfig
+          | DesktopAgentConnectionConfig
+          | null;
         const disabled =
           this.configured[
             definition.provider === 'claude-code' ? 'claudeCode' : definition.provider

@@ -224,7 +224,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
           ? candidate
           : 500;
     app.log.error(
-      { requestId: request.id, statusCode, url: request.url.split('?')[0] },
+      { err: error, requestId: request.id, statusCode, url: request.url.split('?')[0] },
       'Request failed'
     );
     reply.code(statusCode).send({

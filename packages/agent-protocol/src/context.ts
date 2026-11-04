@@ -39,17 +39,7 @@ export interface SessionSummaryProvenance {
 /** Authorized, immutable Session history captured before Run admission. */
 export interface RunSessionContext {
   /** Explicit desktop provider selection, sealed by Session admission. */
-  externalAgent?:
-    | 'codex'
-    | 'claude-code'
-    | 'opencode'
-    | 'cursor'
-    | 'kimi-work'
-    | 'zcode'
-    | 'workbuddy'
-    | 'deepseek-harness'
-    | 'openclaw'
-    | 'hermes-agent';
+  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
   sessionId: string;
   policyRevision: number;

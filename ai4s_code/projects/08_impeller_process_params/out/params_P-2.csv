@@ -1,0 +1,3 @@
+plan_id,zone,tool_id,vc,n_rpm,fz,vf,ap,ae,Fc_N,Pc_kW,Ra_um,tool_life_min,spindle_load
+P-2,open,T-D6-BN,60,3183,0.15,955,20.0,5.0,81309,1.299,0.98,909.1,0.037
+P-2,narrow,T-D6-BN,60,3183,0.12,764,4.799385494079253,2.9999725566615156,11739,0.151,0.63,907.1,0.004

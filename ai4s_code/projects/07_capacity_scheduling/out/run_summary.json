@@ -1,0 +1,129 @@
+{
+  "schedule": {
+    "on_time_rate": 0.7,
+    "baseline_on_time_rate": 0.216667,
+    "total_tardiness": 33793,
+    "baseline_total_tardiness": 266821,
+    "tardiness_reduction": 0.87335,
+    "bottleneck_utilization": 0.826042,
+    "baseline_bottleneck_utilization": 0.687177,
+    "violations": 0,
+    "wall_s": 313.984
+  },
+  "replan": [
+    {
+      "event_id": "E1",
+      "type": "urgent_order_insert",
+      "success": false,
+      "strategy": "L2",
+      "changed_ratio": 0.613753,
+      "changed_ratio_total": 0.554894,
+      "violations": 0,
+      "wall_s": 93.625,
+      "affected_orders": 214
+    },
+    {
+      "event_id": "E2",
+      "type": "machine_breakdown",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.005848,
+      "changed_ratio_total": 0.004005,
+      "violations": 0,
+      "wall_s": 0.407,
+      "affected_orders": 54
+    },
+    {
+      "event_id": "E3",
+      "type": "machine_recovery",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.0,
+      "changed_ratio_total": 0.0,
+      "violations": 0,
+      "wall_s": 0.328,
+      "affected_orders": 111
+    },
+    {
+      "event_id": "E4",
+      "type": "order_cancel",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.0,
+      "changed_ratio_total": 0.0,
+      "violations": 0,
+      "wall_s": 0.297,
+      "affected_orders": 3
+    },
+    {
+      "event_id": "E5",
+      "type": "due_change",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.0,
+      "changed_ratio_total": 0.0,
+      "violations": 0,
+      "wall_s": 0.422,
+      "affected_orders": 4
+    },
+    {
+      "event_id": "E6",
+      "type": "material_delay",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.0,
+      "changed_ratio_total": 0.0,
+      "violations": 0,
+      "wall_s": 0.39,
+      "affected_orders": 4
+    },
+    {
+      "event_id": "E7",
+      "type": "mold_maintenance",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.008183,
+      "changed_ratio_total": 0.006676,
+      "violations": 0,
+      "wall_s": 0.391,
+      "affected_orders": 54
+    },
+    {
+      "event_id": "E8",
+      "type": "shift_adjustment",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.0,
+      "changed_ratio_total": 0.0,
+      "violations": 0,
+      "wall_s": 0.359,
+      "affected_orders": 36
+    },
+    {
+      "event_id": "E9",
+      "type": "rework",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.004092,
+      "changed_ratio_total": 0.003336,
+      "violations": 0,
+      "wall_s": 0.343,
+      "affected_orders": 1
+    },
+    {
+      "event_id": "E10",
+      "type": "batch_change",
+      "success": true,
+      "strategy": "L1",
+      "changed_ratio": 0.017185,
+      "changed_ratio_total": 0.014019,
+      "violations": 0,
+      "wall_s": 0.875,
+      "affected_orders": 3
+    }
+  ],
+  "replan_success": "9/10",
+  "replan_max_changed_ratio": 0.554894,
+  "replan_max_wall_s": 93.625,
+  "total_wall_s": 414.359
+}

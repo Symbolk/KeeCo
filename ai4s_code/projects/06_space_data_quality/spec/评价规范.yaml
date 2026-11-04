@@ -1,0 +1,254 @@
+specVersion: publish-scan-1.0
+title: 空间科学智能就绪数据集质量评价规范
+authority: 本 YAML 是规范的权威文本。同目录《评价规范.md》与它叙述同一套规则。
+implementation:
+  scanner: qa/publish_scan.py
+  scorer: eval_publish.py
+  readsLabels: false
+  scorerReadsAnnex: true
+  network: false
+
+scope:
+  appliesTo: publish 根目录下、目录名以前缀 AIA_AR_sample_、HMI_AR_sample_、CME_C2_sample_、EPB_seg_sample_、DMSP_SSUSI_、ULF_sample_ 开头的数据包
+  premise: 包内有标注 JSON；数据文件可在包根或 data/ 子目录。同一数据集族至少两包，才能用多数标注做参照
+  excludes:
+    - 目录名不属于上述六个前缀
+    - 没有 JSON 标注
+    - 谱数据、事件表、划分清单
+  boundaries:
+    - id: B1
+      text: 同一对齐键上完全一致的标注少于两份时，该样本没有多数参照，不参与相对比较
+    - id: B2
+      text: 对齐键在族内重叠样本数低于最小标注数的一半时，改用数据文件大小加首尾哈希对齐
+    - id: B3
+      text: 公开材料不提供逐条缺陷位置。D 的计分粒度是数据包乘缺陷类型，位置记在被比较样本的对齐键和计数上
+    - id: B4
+      text: 单包无法与同族其他包对齐时，只保留文件缺失计数，不做框、类别和时间比较
+  notExtrapolated:
+    - 不把本规范的像素容差用于谱线或划分清单
+    - 不把 quality 分数当成物理数据质量的绝对测量
+
+states:
+  pass: 该检查适用于此数据集类型，且计数为 0
+  fail: 该检查适用于此数据集类型，且计数大于 0
+  pending: 材料不足以判定，写入 pending，不猜测、不写成通过
+  notApplicable: 不在该数据集类型的适用检查表中
+  evidenceShort: 待判定不等于通过。未实现的适用检查仍留在分母里
+  removeFromDenominator: false
+
+dimensions:
+  - id: completeness
+    name: 完整性
+  - id: label_quality
+    name: 标注质量
+  - id: sample_link
+    name: 样本对应关系
+  - id: coverage
+    name: 覆盖与分布
+  - id: provenance
+    name: 文档与来源追溯
+  - id: use_condition
+    name: 使用条件
+
+checks:
+  - id: CHK-L0-01
+    defect: L0-01
+    name: 数据文件缺失
+    dimension: completeness
+    rule: 标注给出的数据文件名不在包内文件名集合中时，missing_data 加 1。只要 missing_data 大于 0，L0-01 的计数等于 missing_data
+    tolerance: 文件名精确匹配，无容差
+    evidence: 标注 JSON 路径与缺失的数据文件名
+  - id: CHK-L0-03
+    defect: L0-03
+    name: 孤儿标注
+    dimension: sample_link
+    rule: 与 CHK-L0-01 使用同一次 missing_data。只要 missing_data 大于 0，L0-03 的计数也等于 missing_data。不单独统计有数据文件但没有标注的情况
+    tolerance: 无
+    evidence: 同上
+  - id: CHK-L2-G
+    defect: L2-G
+    name: 边界与位置偏差
+    dimension: label_quality
+    rule: 同一样本的标注框按中心距离就近配对。配对中心距离大于 0.5 像素则记 L2-G
+    tolerance: 0.5 像素
+    evidence: 对齐键、两框中心距离
+  - id: CHK-L2-P
+    defect: L2-P
+    name: 类别标注错误
+    dimension: label_quality
+    rule: 已配对框的类别字符串不同，或样本的类别元组与参照不同，记 L2-P
+    tolerance: 字符串全等
+    evidence: 对齐键与两侧类别
+  - id: CHK-L2-T
+    defect: L2-T
+    name: 时段起止时刻抖动
+    dimension: sample_link
+    rule: 样本的时刻元组与参照不同则记 L2-T。能解析的时刻同时累加绝对秒差，供严重度排序
+    tolerance: 元组全等才算无偏差
+    evidence: 对齐键与两侧时刻字段
+  - id: CHK-L2-F
+    defect: L2-F
+    name: 元数据尺寸矛盾
+    dimension: provenance
+    rule: 只读 PNG 头 IHDR。声明宽高与实际像素不一致则记 L2-F。只在 EPB_seg_sample 与 DMSP_SSUSI 上执行
+    tolerance: 整数像素全等
+    evidence: 声明尺寸与 IHDR 宽高
+  - id: CHK-L2-M
+    defect: L2-M
+    name: 元数据参数失配
+    dimension: provenance
+    rule: 只比较 ULF 标注里的 sampling_rate_hz、n_points、duration_s 与同族多数参照是否相同。不读取原始时序重算物理量
+    tolerance: 字符串或数值与参照全等
+    evidence: 三个字段及参照包名
+  - id: CHK-L3-06
+    defect: L3-06
+    name: 漏标
+    dimension: label_quality
+    rule: 参照框数多于成功配对数时记 L3-06
+    tolerance: 配对要求两侧至少两个顶点
+    evidence: 对齐键、参照框数、配对数
+  - id: CHK-L3-07
+    defect: L3-07
+    name: 虚标
+    dimension: label_quality
+    rule: 本包框数多于成功配对数时记 L3-07
+    tolerance: 同上
+    evidence: 对齐键、本包框数、配对数
+  - id: CHK-L3-MIS
+    defect: L3-MIS
+    name: 覆盖不足或覆盖过度
+    dimension: coverage
+    rule: 已配对框的面积相对偏差绝对值大于 0.15 则记 L3-MIS。面积为外接矩形宽乘高
+    tolerance: 0.15
+    evidence: 两侧面积比
+  - id: CHK-L2-B
+    defect: L2-B
+    name: 结构参数失配
+    dimension: use_condition
+    rule: 不计算。CME_C2_sample 写入 pending
+    state: pending
+    evidence: 无
+  - id: CHK-L1-TS
+    defect: L1-TS
+    name: 时序断裂或重复
+    dimension: coverage
+    rule: 不计算。ULF_sample 写入 pending
+    state: pending
+    evidence: 无
+
+datasetTypes:
+  - id: AIA_AR_sample
+    dataForm: 图像
+    organization: 图像标注
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-G, CHK-L2-P, CHK-L3-06, CHK-L3-07, CHK-L3-MIS]
+    pending: []
+    notApplicable:
+      CHK-L2-T: 适用表不含时刻检查
+      CHK-L2-F: 尺寸检查只用于 EPB 与 DMSP
+      CHK-L2-M: 参数对照只用于 ULF
+      CHK-L2-B: 不适用
+      CHK-L1-TS: 不适用
+  - id: HMI_AR_sample
+    dataForm: 图像
+    organization: 图像标注
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-G, CHK-L2-P, CHK-L3-06, CHK-L3-07, CHK-L3-MIS]
+    pending: []
+    notApplicable:
+      CHK-L2-T: 适用表不含时刻检查
+      CHK-L2-F: 尺寸检查只用于 EPB 与 DMSP
+      CHK-L2-M: 参数对照只用于 ULF
+      CHK-L2-B: 不适用
+      CHK-L1-TS: 不适用
+  - id: CME_C2_sample
+    dataForm: 事件标注
+    organization: 无坐标框的事件记录
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-P, CHK-L2-T]
+    pending: [CHK-L2-B]
+    notApplicable:
+      CHK-L2-G: 无坐标框
+      CHK-L2-F: 不做尺寸对照
+      CHK-L2-M: 不在适用表
+      CHK-L3-06: 无框，不能数漏标
+      CHK-L3-07: 无框，不能数虚标
+      CHK-L3-MIS: 无框，不能比面积
+      CHK-L1-TS: 不是 ULF 时序包
+  - id: EPB_seg_sample
+    dataForm: 图像
+    organization: 图像分割标注
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-G, CHK-L2-F, CHK-L2-P, CHK-L3-06, CHK-L3-07]
+    pending: []
+    notApplicable:
+      CHK-L2-T: 不在适用表
+      CHK-L2-M: 不在适用表
+      CHK-L3-MIS: 面积偏差不进入该类型的适用检查，几何函数即使算出也不记入
+      CHK-L2-B: 不适用
+      CHK-L1-TS: 不适用
+  - id: DMSP_SSUSI
+    dataForm: 图像
+    organization: 图像分割标注
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-G, CHK-L2-F, CHK-L2-P, CHK-L3-06, CHK-L3-07]
+    pending: []
+    notApplicable:
+      CHK-L2-T: 不在适用表
+      CHK-L2-M: 不在适用表
+      CHK-L3-MIS: 面积偏差不进入该类型的适用检查
+      CHK-L2-B: 不适用
+      CHK-L1-TS: 不适用
+  - id: ULF_sample
+    dataForm: 时序
+    organization: 事件与采样参数标注
+    applicable: [CHK-L0-01, CHK-L0-03, CHK-L2-M, CHK-L2-P, CHK-L2-T]
+    pending: [CHK-L1-TS]
+    notApplicable:
+      CHK-L2-G: 无图像框
+      CHK-L2-F: 无图像尺寸
+      CHK-L3-06: 无框
+      CHK-L3-07: 无框
+      CHK-L3-MIS: 无框
+      CHK-L2-B: 不是 CME
+
+weights:
+  L0-01: 4.0
+  L0-03: 2.0
+  L2-P: 3.0
+  L2-G: 2.0
+  L2-T: 2.0
+  L2-F: 2.0
+  L2-M: 2.0
+  L3-06: 4.0
+  L3-07: 4.0
+  L3-MIS: 2.0
+  default: 1.0
+
+aggregation:
+  quality: 100 / (1 + mass / max(n_label, 1))
+  mass: L0-01 计数乘 4，其余已记缺陷按 weights 乘计数后相加。L0-01 不重复按 default 再加一次
+  higherIsBetter: true
+  D: 对每个缺陷类型，按数据包是否报出该类型计算精确率与召回率，二者都存在时取平均，再对有分的类型取平均
+  denominatorD: 附件一中该类型应出现的数据包数，加上不该出现却报出的数据包数。扫描阶段不读附件一
+  S_Q: D 乘严重度排序分
+  severity: 在同一数据集族内，对 mean_shift_px、mean_area_dev、mean_time_off_sec、mean_meta_dev 中有变化的轴，做两两高低比较，与附件一等级次序对照。有变化的轴取平均。没有任何轴有变化时，改用 R
+  R: 只在同一数据集族内两两比较。quality 高的一方应当对应更干净的等级。质量分相等而等级不同，记为排序错误，不保留并列
+  completion: (适用检查数 + 待判定检查数) / (适用检查数 + 待判定检查数)。待判定留在分母中
+  completionGate: 0.90
+  critical:
+    codes: [L2-P, L3-06, L3-07]
+    recall: 附件一列出的关键缺陷条目中，扫描计数包含该代码的比例
+    gate: 0.80
+    offsetByOtherScores: false
+    belowGate: 技术总分不予计分
+  coverageCloseness: 受影响样本比例与等级目标 0、0.05、0.20、0.40、0.60 的贴近程度。它出现在报告里，不替代 D、S_Q、R
+  technicalMean: (D + S_Q + R) / 3
+
+comparability:
+  group: 同一前缀的五个包构成一个比较组
+  crossFamily: 不把不同数据集族的 quality 放在同一个排序里
+  tie: 已知等级不同而 quality 相同，R 记错，不输出并列
+  partial: 分项 D、S_Q、R 分别保留。某一项算不出时该项为空，其余照算
+
+audit:
+  checkId: 输出计数的键就是缺陷代码，对应本规范的 CHK- 检查
+  ruleVersion: publish-scan-1.0
+  evidence: 包名、参照包名、对齐键、计数、mean_shift_px、mean_area_dev、mean_time_off_sec、mean_meta_dev
+  rescore: 用本文件的 weights、容差和聚合公式可以从扫描计数复算 quality、D、S_Q、R
+  seed: 扫描与计分没有随机数

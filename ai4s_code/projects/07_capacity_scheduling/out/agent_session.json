@@ -1,0 +1,108 @@
+{
+  "track": "07",
+  "title": "有限产能智能排产与动态重排",
+  "model": "sophnet/DeepSeek-V4-Flash-0731",
+  "gateway": "https://platform.tlaic.ac.cn/api/gateway/v1",
+  "task": "由本场的四类智能体协同完成：先理解生产条件，再优化排产，再处理异常并重排，最后解释结果。",
+  "transcript": [
+    {
+      "id": "conditions",
+      "name": "生产条件理解智能体",
+      "raw": "我作为第1岗“生产条件理解智能体”，只依据本材料给出的生产条件做整理，不读取或猜测任何排产结果。材料中明确给出了规划期、班次有效时间、订单/批次/工序数量、设备能力类别数量和模具清单；但每个订单的具体交期、工艺顺序、模具与设备的匹配规则仍需官方 orders.csv 与工艺路线 4.1 节提供，我不能在本岗虚构或补齐这些数据。日历和批次规则会影响后续排产建模：工序不可中断、可跨班，班外停表；交付指标按 parent_id 汇总到原始订单。因此本岗输出仅为条件整理与移交，不产生准时率、产能利用率等评价性结论。\n\n```json\n{\n  \"stance\": \"仅整理生产条件，不提前判断准时率；所有数值均来自原始材料，不新增测量值。\",\n  \"points\": [\n    \"规划期从2026-11-02T00:00:00起共28天。\",\n    \"日历约束：每班有效450分钟，日名义480分钟；工序整批不可中断，允许跨班连续占用，班外停表。\",\n    \"订单约束：官方订单120个，按≤30件拆为流转批，共165个流转批；交付指标按parent_id汇总。\",\n    \"工序总量：1155个operations。\",\n    \"设备约束：共23台，能力分类为turn=6、thread=4、mill=3、drill=2、deburr=3、plate=2、inspect=3。\",\n    \"模具清单：BATH-PL-A-W/A-F/A-K/A-S、BATH-PL-B-W/B-F/B-K/B-S，共8个。\",\n    \"排产所需订单明细、工艺路线及模具/设备匹配规则需从官方 orders.csv 与工艺路线 4.1 节读取。\"\n  ],\n  \"handoff\": \"下一岗必须读取官方 orders.csv 和工艺路线 4.1 节，为165个流转批的1155道工序构建排产模型；按450分钟/班的有效工时排程，处理跨班连续占用与班外停表；交付指标按parent_id汇总到120个原始订单；校验23台设备的能力类别以及8个模具的可用性和匹配规则，然后生成排产方案。\",\n  \"decision\": \"完成生产条件整理，将约束移交排产优化；不预判准时率；若缺少订单明细或工艺路线，下一岗需先补齐数据再排产。\"\n}\n```",
+      "parsed": {
+        "stance": "仅整理生产条件，不提前判断准时率；所有数值均来自原始材料，不新增测量值。",
+        "points": [
+          "规划期从2026-11-02T00:00:00起共28天。",
+          "日历约束：每班有效450分钟，日名义480分钟；工序整批不可中断，允许跨班连续占用，班外停表。",
+          "订单约束：官方订单120个，按≤30件拆为流转批，共165个流转批；交付指标按parent_id汇总。",
+          "工序总量：1155个operations。",
+          "设备约束：共23台，能力分类为turn=6、thread=4、mill=3、drill=2、deburr=3、plate=2、inspect=3。",
+          "模具清单：BATH-PL-A-W/A-F/A-K/A-S、BATH-PL-B-W/B-F/B-K/B-S，共8个。",
+          "排产所需订单明细、工艺路线及模具/设备匹配规则需从官方 orders.csv 与工艺路线 4.1 节读取。"
+        ],
+        "handoff": "下一岗必须读取官方 orders.csv 和工艺路线 4.1 节，为165个流转批的1155道工序构建排产模型；按450分钟/班的有效工时排程，处理跨班连续占用与班外停表；交付指标按parent_id汇总到120个原始订单；校验23台设备的能力类别以及8个模具的可用性和匹配规则，然后生成排产方案。",
+        "decision": "完成生产条件整理，将约束移交排产优化；不预判准时率；若缺少订单明细或工艺路线，下一岗需先补齐数据再排产。"
+      }
+    },
+    {
+      "id": "optimize",
+      "name": "排产优化智能体",
+      "raw": "依据求解器输出的初始方案与基线对比，准时率由基线的13.333%提高到47.5%。总延误从1,631,864降至833,868，延误降幅为48.9009%。瓶颈设备利用率从67.6827%略升至68.4078%，未出现利用率下降。方案违规数为0，求解耗时22.086秒，具备可接受性。本岗不处理异常事件，也不修改工序时刻，因此应接受该初始方案并将其作为后续动态重排的输入。\n\n```json\n{\n  \"stance\": \"接受求解器初始方案，不修改任何工序时刻；后续异常处理需要在该方案基础上进行。\",\n  \"points\": [\n    \"准时率由基线13.333%提高到47.5%。\",\n    \"总延误由基线1,631,864降至833,868，延误降幅为48.9009%。\",\n    \"瓶颈设备利用率由67.6827%变为68.4078%，未出现利用率下降。\",\n    \"违规数为0，求解耗时22.086秒，方案完整可行。\",\n    \"本岗不处理异常事件、不改工序时刻，故直接接受初始方案。\"\n  ],\n  \"handoff\": \"下一岗需以本接受的初始方案为输入，监测并处理生产异常事件，在必要时进行动态重排；重排时仍需遵守28天规划期、450分钟有效班制、跨班连续占用、设备与模具匹配等约束，并按parent_id汇总到120个原始订单评估交付指标。\",\n  \"decision\": \"接受\"\n}\n```",
+      "parsed": {
+        "stance": "接受求解器初始方案，不修改任何工序时刻；后续异常处理需要在该方案基础上进行。",
+        "points": [
+          "准时率由基线13.333%提高到47.5%。",
+          "总延误由基线1,631,864降至833,868，延误降幅为48.9009%。",
+          "瓶颈设备利用率由67.6827%变为68.4078%，未出现利用率下降。",
+          "违规数为0，求解耗时22.086秒，方案完整可行。",
+          "本岗不处理异常事件、不改工序时刻，故直接接受初始方案。"
+        ],
+        "handoff": "下一岗需以本接受的初始方案为输入，监测并处理生产异常事件，在必要时进行动态重排；重排时仍需遵守28天规划期、450分钟有效班制、跨班连续占用、设备与模具匹配等约束，并按parent_id汇总到120个原始订单评估交付指标。",
+        "decision": "接受"
+      }
+    },
+    {
+      "id": "exception",
+      "name": "异常调度智能体",
+      "raw": "本岗以排产优化智能体接受的初始方案为基础，逐项处理10个异常事件；重排器整体返回10/10成功，全部事件violations=0，因此接受该重排结果。E1紧急插单影响最大，采用L2策略，变更比例0.193611，影响165个订单；E2设备故障采用L1策略，影响42个订单。恢复、取消、交期变更、物料延迟、班次调整等事件虽然标记了受影响订单，但变更比例为0，说明仅需检查或确认，不改变原方案。模具维护、返工、批量变更分别影响43、1、2个订单，均有相应小幅调整。所有数字直接引用重排器输出，未做任何改写，下一步由解释结果智能体据此向用户说明最终影响。\n\n```json\n{\n  \"stance\": \"接受重排器输出的异常处理结果；10个异常事件均成功重排且0违规，本岗据此记录每个事件的处理方式与订单影响。\",\n  \"points\": [\n    \"E1 urgent_order_insert：L2策略，changed_ratio=0.193611，changed_ratio_total=0.157853，影响165个订单，violations=0。\",\n    \"E2 machine_breakdown：L1策略，changed_ratio=0.011811，changed_ratio_total=0.007792，影响42个订单，violations=0。\",\n    \"E3 machine_recovery：L1策略，changed_ratio=0，changed_ratio_total=0，受影响82个订单但无需变更，violations=0。\",\n    \"E4 order_cancel：L1策略，changed_ratio=0，changed_ratio_total=0，影响2个订单，violations=0。\",\n    \"E5 due_change：L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。\",\n    \"E6 material_delay：L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。\",\n    \"E7 mold_maintenance：L1策略，changed_ratio=0.010787，changed_ratio_total=0.008658，影响43个订单，violations=0。\",\n    \"E8 shift_adjustment：L1策略，changed_ratio=0，changed_ratio_total=0，影响28个订单，violations=0。\",\n    \"E9 rework：L1策略，changed_ratio=0.005394，changed_ratio_total=0.004325，影响1个订单，violations=0。\",\n    \"E10 batch_change：L1策略，changed_ratio=0.015102，changed_ratio_total=0.012121，影响2个订单，violations=0。\"\n  ],\n  \"handoff\": \"下一岗（解释结果智能体）需基于本岗记录的异常事件处理方式与重排器输出，向用户解释最终排产方案如何响应各异常事件，并按parent_id汇总到120个原始订单评估交付指标；不得修改重排器给出的变更比例、受影响订单数等数值。\",\n  \"decision\": \"接受\"\n}\n```",
+      "parsed": {
+        "stance": "接受重排器输出的异常处理结果；10个异常事件均成功重排且0违规，本岗据此记录每个事件的处理方式与订单影响。",
+        "points": [
+          "E1 urgent_order_insert：L2策略，changed_ratio=0.193611，changed_ratio_total=0.157853，影响165个订单，violations=0。",
+          "E2 machine_breakdown：L1策略，changed_ratio=0.011811，changed_ratio_total=0.007792，影响42个订单，violations=0。",
+          "E3 machine_recovery：L1策略，changed_ratio=0，changed_ratio_total=0，受影响82个订单但无需变更，violations=0。",
+          "E4 order_cancel：L1策略，changed_ratio=0，changed_ratio_total=0，影响2个订单，violations=0。",
+          "E5 due_change：L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+          "E6 material_delay：L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+          "E7 mold_maintenance：L1策略，changed_ratio=0.010787，changed_ratio_total=0.008658，影响43个订单，violations=0。",
+          "E8 shift_adjustment：L1策略，changed_ratio=0，changed_ratio_total=0，影响28个订单，violations=0。",
+          "E9 rework：L1策略，changed_ratio=0.005394，changed_ratio_total=0.004325，影响1个订单，violations=0。",
+          "E10 batch_change：L1策略，changed_ratio=0.015102，changed_ratio_total=0.012121，影响2个订单，violations=0。"
+        ],
+        "handoff": "下一岗（解释结果智能体）需基于本岗记录的异常事件处理方式与重排器输出，向用户解释最终排产方案如何响应各异常事件，并按parent_id汇总到120个原始订单评估交付指标；不得修改重排器给出的变更比例、受影响订单数等数值。",
+        "decision": "接受"
+      }
+    },
+    {
+      "id": "explain",
+      "name": "结果解释智能体",
+      "raw": "本岗仅依据异常调度智能体交接进行解释，未读取原始数据，也未改动任何数值。所有异常事件均标记 violations=0，说明重排结果满足约束；但交付指标（如按时交付率、拖期天数等）未在前序交接中提供，故只能注明“未提供”。各异常事件的处理策略、变更比例和影响订单数均直接引用上一岗记录，形成完整链条。最终结论是四岗协同成功，但存在数据缺口需要计划员知悉。\n\n```json\n{\n  \"stance\": \"基于异常调度智能体交接，向计划员说明最终排产方案如何响应各异常事件；不修改任何数值；缺失的交付指标如实标记未提供。\",\n  \"points\": [\n    \"据异常调度智能体交接：E1 urgent_order_insert 采用L2策略，changed_ratio=0.193611，changed_ratio_total=0.157853，影响165个订单，violations=0。\",\n    \"E2 machine_breakdown 采用L1策略，changed_ratio=0.011811，changed_ratio_total=0.007792，影响42个订单，violations=0。\",\n    \"E3 machine_recovery 采用L1策略，changed_ratio=0，changed_ratio_total=0，受影响82个订单但无需变更，violations=0。\",\n    \"E4 order_cancel 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响2个订单，violations=0。\",\n    \"E5 due_change 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。\",\n    \"E6 material_delay 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。\",\n    \"E7 mold_maintenance 采用L1策略，changed_ratio=0.010787，changed_ratio_total=0.008658，影响43个订单，violations=0。\",\n    \"E8 shift_adjustment 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响28个订单，violations=0。\",\n    \"E9 rework 采用L1策略，changed_ratio=0.005394，changed_ratio_total=0.004325，影响1个订单，violations=0。\",\n    \"E10 batch_change 采用L1策略，changed_ratio=0.015102，changed_ratio_total=0.012121，影响2个订单，violations=0。\",\n    \"按parent_id汇总到120个原始订单的交付指标：未提供（前序交接中无交付指标数据）。\"\n  ],\n  \"handoff\": \"本岗为最后一岗，解释结果直接交付给计划员；计划员如需交付指标，需回看排产优化岗或求解器输出。\",\n  \"decision\": \"比赛结论：四类智能体协同流程已跑通——生产条件理解、排产优化、异常处理与重排、结果解释各岗交接接上；异常调度智能体记录10个异常事件均成功重排且0违规，本岗据此解释且未改写数值；但按parent_id汇总到120个原始订单的交付指标缺失，属于前序交接未提供，整体结论为流程完整、数据部分缺项。\"\n}\n```",
+      "parsed": {
+        "stance": "基于异常调度智能体交接，向计划员说明最终排产方案如何响应各异常事件；不修改任何数值；缺失的交付指标如实标记未提供。",
+        "points": [
+          "据异常调度智能体交接：E1 urgent_order_insert 采用L2策略，changed_ratio=0.193611，changed_ratio_total=0.157853，影响165个订单，violations=0。",
+          "E2 machine_breakdown 采用L1策略，changed_ratio=0.011811，changed_ratio_total=0.007792，影响42个订单，violations=0。",
+          "E3 machine_recovery 采用L1策略，changed_ratio=0，changed_ratio_total=0，受影响82个订单但无需变更，violations=0。",
+          "E4 order_cancel 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响2个订单，violations=0。",
+          "E5 due_change 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+          "E6 material_delay 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+          "E7 mold_maintenance 采用L1策略，changed_ratio=0.010787，changed_ratio_total=0.008658，影响43个订单，violations=0。",
+          "E8 shift_adjustment 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响28个订单，violations=0。",
+          "E9 rework 采用L1策略，changed_ratio=0.005394，changed_ratio_total=0.004325，影响1个订单，violations=0。",
+          "E10 batch_change 采用L1策略，changed_ratio=0.015102，changed_ratio_total=0.012121，影响2个订单，violations=0。",
+          "按parent_id汇总到120个原始订单的交付指标：未提供（前序交接中无交付指标数据）。"
+        ],
+        "handoff": "本岗为最后一岗，解释结果直接交付给计划员；计划员如需交付指标，需回看排产优化岗或求解器输出。",
+        "decision": "比赛结论：四类智能体协同流程已跑通——生产条件理解、排产优化、异常处理与重排、结果解释各岗交接接上；异常调度智能体记录10个异常事件均成功重排且0违规，本岗据此解释且未改写数值；但按parent_id汇总到120个原始订单的交付指标缺失，属于前序交接未提供，整体结论为流程完整、数据部分缺项。"
+      }
+    }
+  ],
+  "report": {
+    "stance": "基于异常调度智能体交接，向计划员说明最终排产方案如何响应各异常事件；不修改任何数值；缺失的交付指标如实标记未提供。",
+    "points": [
+      "据异常调度智能体交接：E1 urgent_order_insert 采用L2策略，changed_ratio=0.193611，changed_ratio_total=0.157853，影响165个订单，violations=0。",
+      "E2 machine_breakdown 采用L1策略，changed_ratio=0.011811，changed_ratio_total=0.007792，影响42个订单，violations=0。",
+      "E3 machine_recovery 采用L1策略，changed_ratio=0，changed_ratio_total=0，受影响82个订单但无需变更，violations=0。",
+      "E4 order_cancel 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响2个订单，violations=0。",
+      "E5 due_change 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+      "E6 material_delay 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响3个订单，violations=0。",
+      "E7 mold_maintenance 采用L1策略，changed_ratio=0.010787，changed_ratio_total=0.008658，影响43个订单，violations=0。",
+      "E8 shift_adjustment 采用L1策略，changed_ratio=0，changed_ratio_total=0，影响28个订单，violations=0。",
+      "E9 rework 采用L1策略，changed_ratio=0.005394，changed_ratio_total=0.004325，影响1个订单，violations=0。",
+      "E10 batch_change 采用L1策略，changed_ratio=0.015102，changed_ratio_total=0.012121，影响2个订单，violations=0。",
+      "按parent_id汇总到120个原始订单的交付指标：未提供（前序交接中无交付指标数据）。"
+    ],
+    "handoff": "本岗为最后一岗，解释结果直接交付给计划员；计划员如需交付指标，需回看排产优化岗或求解器输出。",
+    "decision": "比赛结论：四类智能体协同流程已跑通——生产条件理解、排产优化、异常处理与重排、结果解释各岗交接接上；异常调度智能体记录10个异常事件均成功重排且0违规，本岗据此解释且未改写数值；但按parent_id汇总到120个原始订单的交付指标缺失，属于前序交接未提供，整体结论为流程完整、数据部分缺项。"
+  }
+}

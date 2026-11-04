@@ -1,0 +1,50 @@
+{
+  "note": "验收真值：仅 eval.py / tests 可读，推理链路禁止引用",
+  "geometry": {
+    "blades": 12,
+    "inlet_d_mm": 60.0,
+    "outlet_d_mm": 300.0,
+    "twist_deg": 38.0,
+    "wall_min_mm": 2.4,
+    "channel_min_mm": 8.0,
+    "fillet_r_mm": 2.0,
+    "tol": {
+      "blades": 0,
+      "diameter_rel": 0.03,
+      "twist_deg": 1.5,
+      "wall_rel": 0.15,
+      "channel_rel": 0.1,
+      "fillet_rel": 0.35
+    }
+  },
+  "case_check": {
+    "n_rpm": 875.0,
+    "n_rpm_rel": 0.02,
+    "vf_mm_min": 350.0,
+    "vf_rel": 0.02,
+    "mrr_open": 21000.0,
+    "mrr_narrow": 5600.0,
+    "mrr_rel": 0.02,
+    "rough_time_max_min": 45.0,
+    "cost_max_yuan": 1500.0,
+    "allowance_mm": 0.5,
+    "allowance_tol_mm": 0.1
+  },
+  "surrogate": {
+    "max_holdout_dev": 0.1
+  },
+  "loop": {
+    "max_rounds": 5
+  },
+  "pareto": {
+    "min_plans": 3,
+    "max_plans": 5
+  },
+  "export": {
+    "files": [
+      "process_card.html",
+      "params.csv",
+      "cnc_params.txt"
+    ]
+  }
+}

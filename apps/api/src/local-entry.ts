@@ -315,6 +315,8 @@ import {
   createClaudeCordisPlugin,
   createOpenCodeCordisPlugin,
   createDesktopAgentCordisPlugin,
+  createAi4sCordisPlugin,
+  AI4S_SERVICES,
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   openExternalAgentStore
@@ -6039,7 +6041,7 @@ export async function startPersonalLocal(
           config: config.personal?.externalAgents?.codex ?? fallback('codex'),
           resolveConfig: async (accountId) => {
             await discovery.require('codex');
-            return setup.configuration(accountId, 'codex');
+            return setup.configuration(accountId, 'codex') as Promise<import('@keeco/plugins/builtin/external-agents').CodexConnectionConfig>;
           }
         }),
         createClaudeCordisPlugin({
@@ -6047,7 +6049,7 @@ export async function startPersonalLocal(
           config: config.personal?.externalAgents?.claudeCode ?? fallback('claude-code'),
           resolveConfig: async (accountId) => {
             await discovery.require('claude-code');
-            return setup.configuration(accountId, 'claude-code');
+            return setup.configuration(accountId, 'claude-code') as Promise<import('@keeco/plugins/builtin/external-agents').ClaudeConnectionConfig>;
           }
         }),
         createOpenCodeCordisPlugin({
@@ -6062,7 +6064,25 @@ export async function startPersonalLocal(
               import('@keeco/plugins/builtin/external-agents').OpenCodeConnectionConfig
             >;
           }
-        })
+        }),
+        ...AI4S_SERVICES.map((service) =>
+          createAi4sCordisPlugin({
+            ...shared,
+            service,
+            config: {
+              provider: service.provider,
+              baseUrl: '',
+              timeoutMs: service.timeoutMs,
+              modelSource: 'external-private' as const
+            },
+            resolveConfig: async (accountId) => {
+              await discovery.require(service.provider);
+              return setup.configuration(accountId, service.provider) as Promise<
+                import('@keeco/plugins/builtin/external-agents').Ai4sConnectionConfig
+              >;
+            }
+          })
+        )
       ];
       for (const plugin of plugins) {
         const fiber = runtime.context.plugin(plugin);
@@ -6078,7 +6098,16 @@ export async function startPersonalLocal(
         ...runtime.context.deepseekHarnessConnection.tools,
         ...runtime.context.openClawConnection.tools,
         ...runtime.context.hermesAgentConnection.tools,
-        ...runtime.context.cursorConnection.tools
+        ...runtime.context.cursorConnection.tools,
+        ...runtime.context.ai4sLaserHealthMonitorConnection.tools,
+        ...runtime.context.ai4sSteelFaultDiagnosisConnection.tools,
+        ...runtime.context.ai4sMultiagentVerificationConnection.tools,
+        ...runtime.context.ai4sMarketRegulationConnection.tools,
+        ...runtime.context.ai4sEquityValuationConnection.tools,
+        ...runtime.context.ai4sSpaceDataQualityConnection.tools,
+        ...runtime.context.ai4sCapacitySchedulingConnection.tools,
+        ...runtime.context.ai4sImpellerProcessConnection.tools,
+        ...runtime.context.ai4sKaryotypeConnection.tools
       );
     }
     const modelOperations = secrets
@@ -7886,7 +7915,7 @@ export async function startPersonalLocal(
     externalDiscovery && nativeCatalogLinks && externalStore
       ? new NativeRunningAgents({
           claudeExecutable: async () =>
-            (await externalDiscovery.configuration('claude-code'))?.executable,
+            ((await externalDiscovery.configuration('claude-code')) as import('@keeco/plugins/builtin/external-agents').ClaudeConnectionConfig | null)?.executable,
           ...(nativeLibrary ? { library: (provider) => nativeLibrary.read(provider) } : {})
         })
       : undefined;

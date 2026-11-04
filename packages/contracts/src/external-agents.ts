@@ -23,7 +23,16 @@ export const externalAgentProviderSchema = z.enum([
   'workbuddy',
   'deepseek-harness',
   'openclaw',
-  'hermes-agent'
+  'hermes-agent',
+  'ai4s-laser-health-monitor',
+  'ai4s-steel-fault-diagnosis',
+  'ai4s-multiagent-verification',
+  'ai4s-market-regulation',
+  'ai4s-equity-valuation',
+  'ai4s-space-data-quality',
+  'ai4s-capacity-scheduling',
+  'ai4s-impeller-process',
+  'ai4s-karyotype'
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
 export const externalAgentNames: Record<ExternalAgentProvider, string> = {
@@ -36,7 +45,16 @@ export const externalAgentNames: Record<ExternalAgentProvider, string> = {
   workbuddy: 'WorkBuddy',
   'deepseek-harness': 'DeepSeek Harness',
   openclaw: 'OpenClaw',
-  'hermes-agent': 'Hermes Agent'
+  'hermes-agent': 'Hermes Agent',
+  'ai4s-laser-health-monitor': '激光器健康监测',
+  'ai4s-steel-fault-diagnosis': '钢铁故障诊断',
+  'ai4s-multiagent-verification': '多智能体可信研判',
+  'ai4s-market-regulation': '市场监管巡检',
+  'ai4s-equity-valuation': '股权投资估值',
+  'ai4s-space-data-quality': '空间数据质量评价',
+  'ai4s-capacity-scheduling': '有限产能排产',
+  'ai4s-impeller-process': '叶轮工艺参数推荐',
+  'ai4s-karyotype': '染色体核型分析'
 };
 /** Native references are provenance, not KeeCo identity or resource authorization. */
 export interface NativeAgentSource {

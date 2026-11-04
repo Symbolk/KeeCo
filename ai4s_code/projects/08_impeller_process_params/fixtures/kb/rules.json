@@ -1,0 +1,192 @@
+{
+  "version": "rules-1.0.0",
+  "rules": [
+    {
+      "rule_id": "R-AL-FINISH-AE",
+      "name": "铝合金精铣径向切深上限",
+      "source": "智能工艺评审规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "material.family",
+            "op": "==",
+            "value": "aluminum"
+          },
+          {
+            "var": "op_type",
+            "op": "==",
+            "value": "milling_finish"
+          }
+        ]
+      },
+      "then": {
+        "action": "clamp",
+        "param": "ae",
+        "op": "<=",
+        "expr": "0.1*tool.d_mm"
+      },
+      "note": "铝合金精铣 ae ≤ 0.1·D，防止让刀与毛刺"
+    },
+    {
+      "rule_id": "R-CHANNEL-TOOL",
+      "name": "流道宽度约束刀具直径上限",
+      "source": "智能工艺评审规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "features.channel_min_mm",
+            "op": "<",
+            "expr": "1.2*tool.d_mm"
+          },
+          {
+            "var": "op_type",
+            "op": "==",
+            "value": "milling_fillet"
+          }
+        ]
+      },
+      "then": {
+        "action": "forbid_tool"
+      },
+      "note": "清根工序中流道宽 < 1.2·D → 禁用该刀具（刀具无法通过喉部）"
+    },
+    {
+      "rule_id": "R-ROUGH-REACH",
+      "name": "粗铣刀具可达性",
+      "source": "智能工艺评审规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "op_type",
+            "op": "==",
+            "value": "milling_rough"
+          },
+          {
+            "var": "tool.d_mm",
+            "op": ">",
+            "expr": "2.5*features.channel_min_mm"
+          }
+        ]
+      },
+      "then": {
+        "action": "forbid_tool"
+      },
+      "note": "粗铣时 D > 2.5·流道宽 → 刀具无法进入流道，禁用"
+    },
+    {
+      "rule_id": "R-SPINDLE-POWER",
+      "name": "主轴功率安全边界",
+      "source": "设备安全规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "pred.Pc_kw",
+            "op": ">",
+            "expr": "machine.load_limit*machine.p_rated_kw"
+          }
+        ]
+      },
+      "then": {
+        "action": "violation",
+        "param": "Pc"
+      },
+      "note": "Pc ≤ 0.9·P_rated"
+    },
+    {
+      "rule_id": "R-THINWALL-AP",
+      "name": "薄壁区轴向切深上限",
+      "source": "智能工艺评审规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "zone",
+            "op": "==",
+            "value": "narrow"
+          }
+        ]
+      },
+      "then": {
+        "action": "clamp",
+        "param": "ap",
+        "op": "<=",
+        "expr": "2*features.wall_min_mm"
+      },
+      "note": "薄壁区 ap ≤ 2·t_min，抑制切削变形"
+    },
+    {
+      "rule_id": "R-DEEP-CAVITY",
+      "name": "深腔降转速提进给",
+      "source": "智能工艺评审规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "tool.l_over_d",
+            "op": ">",
+            "value": 4.0
+          }
+        ]
+      },
+      "then": {
+        "action": "derate",
+        "n_scale": 0.85,
+        "fz_scale": 1.1,
+        "strategy": "trochoidal"
+      },
+      "note": "L/D > 4 → 降转速、提每齿进给、摆线策略"
+    },
+    {
+      "rule_id": "R-VC-RANGE",
+      "name": "切削速度须在刀具-材料推荐区间",
+      "source": "刀具厂商手册",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "params.vc",
+            "op": "outside",
+            "expr": "tool.vc_range[material.material_id]"
+          }
+        ]
+      },
+      "then": {
+        "action": "violation",
+        "param": "vc"
+      },
+      "note": "vc 越界 → 不可行"
+    },
+    {
+      "rule_id": "R-RPM-CAP",
+      "name": "主轴转速上限",
+      "source": "设备安全规范",
+      "version": "1.0",
+      "enabled": true,
+      "when": {
+        "all": [
+          {
+            "var": "derived.n_rpm",
+            "op": ">",
+            "value": 18000
+          }
+        ]
+      },
+      "then": {
+        "action": "violation",
+        "param": "n"
+      },
+      "note": "n ≤ 机床 n_max"
+    }
+  ]
+}

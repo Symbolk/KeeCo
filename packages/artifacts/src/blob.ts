@@ -175,6 +175,11 @@ export class FsBlobStore implements ArtifactBlobStore {
       const handle = await open(directory, 'r');
       try {
         await handle.sync();
+      } catch (error) {
+        // Windows does not permit fsync on a directory handle (EPERM);
+        // NTFS metadata durability does not depend on an explicit dir fsync.
+        // Other platforms' directory fsync failures remain fatal.
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
       } finally {
         await handle.close();
       }

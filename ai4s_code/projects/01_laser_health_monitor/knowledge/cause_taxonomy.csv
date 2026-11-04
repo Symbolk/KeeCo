@@ -1,0 +1,7 @@
+﻿code,canonical_name,accepted_aliases,scoring_match
+ALIGNMENT,振荡器光路/泵浦耦合偏移,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring
+CONTAMINATION,晶体表面污染/腔内损耗增加,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring
+PUMP_EFFICIENCY,泵浦源效率退化,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring
+THERMAL,泵浦热管理异常,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring
+MODELOCK_DEGRADATION,锁模能力退化,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring
+MEASUREMENT_CHAIN,测量链路异常,仅展示中文同义词；评分输出必须转为标准code,exact canonical code; no fuzzy substring

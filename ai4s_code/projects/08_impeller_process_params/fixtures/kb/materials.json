@@ -1,0 +1,79 @@
+{
+  "version": "kb-1.0.0",
+  "materials": [
+    {
+      "material_id": "AL7075-T6",
+      "family": "aluminum",
+      "hardness_hb": 150,
+      "kc_mpa": 800.0,
+      "machinability": "good",
+      "density_g_cc": 2.81,
+      "price_yuan_per_kg": 95.0,
+      "official_grade": "7A09",
+      "official_condition": "T6热处理(固溶＋时效)",
+      "official_density_g_cc": "2.7-2.83",
+      "official_hardness": "≈150HB",
+      "official_yield_mpa": "455-505",
+      "official_uts_mpa": "524-572",
+      "source": "叶轮材料.xlsx",
+      "taylor": {
+        "C": 420.0,
+        "n": 3.5
+      }
+    },
+    {
+      "material_id": "17-4PH",
+      "family": "stainless",
+      "hardness_hb": 363,
+      "kc_mpa": 1800.0,
+      "machinability": "medium",
+      "density_g_cc": 7.8,
+      "price_yuan_per_kg": 48.0,
+      "official_grade": "05Cr17Ni4Cu4Nb",
+      "official_name": "17-4PH（马氏体沉淀硬化不锈钢）",
+      "official_condition": "固溶＋高温时效热处理",
+      "official_density_g_cc": "7.75-7.86",
+      "official_hardness": "≥277HB",
+      "official_yield_mpa": "≥724",
+      "official_uts_mpa": "≥931",
+      "source": "叶轮材料.xlsx",
+      "taylor": {
+        "C": 180.0,
+        "n": 5.0
+      }
+    },
+    {
+      "material_id": "Ti-6Al-4V",
+      "family": "titanium",
+      "hardness_hb": 349,
+      "kc_mpa": 1400.0,
+      "machinability": "poor",
+      "density_g_cc": 4.43,
+      "price_yuan_per_kg": 320.0,
+      "official_grade": "Ti-6Al-4V",
+      "official_condition": "退火",
+      "official_density_g_cc": "4.43-4.51",
+      "official_hardness": "280-300HB",
+      "official_yield_mpa": "825-895",
+      "official_uts_mpa": "895-950",
+      "source": "叶轮材料.xlsx",
+      "taylor": {
+        "C": 60.0,
+        "n": 5.5
+      }
+    },
+    {
+      "material_id": "Inconel-718",
+      "family": "superalloy",
+      "hardness_hb": 400,
+      "kc_mpa": 2400.0,
+      "machinability": "very_poor",
+      "density_g_cc": 8.19,
+      "price_yuan_per_kg": 480.0,
+      "taylor": {
+        "C": 45.0,
+        "n": 6.0
+      }
+    }
+  ]
+}

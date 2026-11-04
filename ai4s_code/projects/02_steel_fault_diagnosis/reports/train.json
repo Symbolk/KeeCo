@@ -1,0 +1,300 @@
+{
+  "model_version": "steel-team-v1.0",
+  "params": {
+    "var_floor_frac": 0.01,
+    "var_floor_abs": 1e-06,
+    "max_false_positive_rate": 0.08,
+    "detect_threshold": 0.5,
+    "root_cause_top_k": 3,
+    "evidence_min": 3,
+    "evidence_max": 6,
+    "folds": 5,
+    "seed": 20260314
+  },
+  "feature_whitelist": [
+    "转速(rpm)",
+    "转频(Hz)",
+    "电机电流(A)",
+    "X向振动(mm/s)",
+    "Y向振动(mm/s)",
+    "最大振动(mm/s)",
+    "振动均方根",
+    "驱动端轴承温度(°C)",
+    "非驱动端轴承温度(°C)",
+    "包络谱峰值(g)",
+    "BPFO幅值(g)",
+    "BPFI幅值(g)",
+    "BSF幅值(g)",
+    "啮合频率幅值(g)",
+    "1X转频幅值(mm/s)",
+    "BPFO频率(Hz)",
+    "BPFI频率(Hz)",
+    "BSF频率(Hz)",
+    "啮合频率(Hz)",
+    "1X占比",
+    "包络能量比",
+    "BPFO相对",
+    "BPFI相对",
+    "BSF相对",
+    "啮合占比",
+    "温差",
+    "温升归一",
+    "电流转速比",
+    "振动裕度",
+    "转频归一"
+  ],
+  "label_leakage_check": "PASS（19 列白名单与 10 个标签列完全不相交）",
+  "data_validation": {
+    "total_rows": 24000,
+    "devices": {
+      "主轧机电机": 4000,
+      "主减速机_齿轮箱": 4000,
+      "冷却水循环泵": 4000,
+      "加热炉助燃风机": 4000,
+      "高压除鳞泵": 4000,
+      "连铸机扇形段驱动电机": 4000
+    },
+    "missing_rate_over_20pct": {},
+    "duplicate_record_ids": [],
+    "duplicate_record_id_count": 0,
+    "numeric_parse_errors": {},
+    "out_of_range": {},
+    "unknown_columns": [],
+    "label_columns_present": [
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度",
+      "设备状态",
+      "故障类型",
+      "故障严重度",
+      "故障位置",
+      "诊断置信度",
+      "频谱描述",
+      "根因分析",
+      "建议措施",
+      "优先级",
+      "影响程度"
+    ]
+  },
+  "devices": {
+    "主减速机_齿轮箱": {
+      "rows": 4000,
+      "fold_sizes": [
+        801,
+        800,
+        800,
+        800,
+        799
+      ],
+      "type_macro_f1": 0.9648,
+      "missed_faults": 0,
+      "false_alarms": 153,
+      "top_confusions": {
+        "预警->正常": 433,
+        "报警->预警": 372,
+        "预警->报警": 171,
+        "正常->预警": 137,
+        "危险->报警": 66
+      }
+    },
+    "主轧机电机": {
+      "rows": 4000,
+      "fold_sizes": [
+        801,
+        801,
+        801,
+        799,
+        798
+      ],
+      "type_macro_f1": 0.9633,
+      "missed_faults": 0,
+      "false_alarms": 166,
+      "top_confusions": {
+        "报警->预警": 322,
+        "预警->正常": 262,
+        "正常->预警": 243,
+        "预警->报警": 156,
+        "危险->报警": 9
+      }
+    },
+    "冷却水循环泵": {
+      "rows": 4000,
+      "fold_sizes": [
+        801,
+        801,
+        800,
+        799,
+        799
+      ],
+      "type_macro_f1": 0.9636,
+      "missed_faults": 0,
+      "false_alarms": 162,
+      "top_confusions": {
+        "正常->预警": 896,
+        "预警->报警": 200,
+        "报警->预警": 115,
+        "正常->报警": 41,
+        "报警->危险": 5
+      }
+    },
+    "加热炉助燃风机": {
+      "rows": 4000,
+      "fold_sizes": [
+        803,
+        800,
+        799,
+        799,
+        799
+      ],
+      "type_macro_f1": 0.9547,
+      "missed_faults": 0,
+      "false_alarms": 182,
+      "top_confusions": {
+        "正常->预警": 182,
+        "报警->预警": 122,
+        "预警->报警": 92,
+        "危险->报警": 39,
+        "报警->危险": 28
+      }
+    },
+    "连铸机扇形段驱动电机": {
+      "rows": 4000,
+      "fold_sizes": [
+        802,
+        800,
+        800,
+        799,
+        799
+      ],
+      "type_macro_f1": 0.9579,
+      "missed_faults": 2,
+      "false_alarms": 160,
+      "top_confusions": {
+        "报警->预警": 251,
+        "正常->预警": 160,
+        "预警->报警": 159,
+        "危险->报警": 62,
+        "报警->危险": 23
+      }
+    },
+    "高压除鳞泵": {
+      "rows": 4000,
+      "fold_sizes": [
+        802,
+        800,
+        800,
+        799,
+        799
+      ],
+      "type_macro_f1": 0.9592,
+      "missed_faults": 0,
+      "false_alarms": 169,
+      "top_confusions": {
+        "报警->预警": 250,
+        "正常->预警": 169,
+        "预警->报警": 70,
+        "危险->报警": 35,
+        "报警->危险": 18
+      }
+    }
+  },
+  "cross_validation": {
+    "folds": 5,
+    "strategy": "按故障类型分层，设备内独立建模",
+    "counts": {
+      "predictions": 24000,
+      "true_faults": 11967,
+      "predicted_faults": 12957,
+      "tp": 11965,
+      "fp": 992,
+      "fn": 2,
+      "tn": 11041,
+      "normal_samples": 12033,
+      "root_cause_samples": 11967,
+      "location_samples": 11967
+    },
+    "metrics": {
+      "detection_precision": 0.9234,
+      "detection_recall": 0.9998,
+      "detection_f1": 0.9601,
+      "normal_false_positive_rate": 0.0824,
+      "type_macro_f1": 0.9606,
+      "severity_mae": 0.306,
+      "severity_exact_accuracy": 0.7252,
+      "severity_within_one": 0.9716,
+      "risk_agreement": 0.7852,
+      "root_cause_top3_hit_rate": 0.95,
+      "location_accuracy": 0.4895,
+      "evidence_completeness": null
+    },
+    "acceptance_checks": {
+      "normal_false_positive_le_10pct": true,
+      "type_macro_f1_ge_0_70": true,
+      "root_cause_top3_ge_0_75": true,
+      "severity_mae_le_0_60": true
+    }
+  },
+  "acceptance_targets": {
+    "normal_false_positive_rate_max": 0.1,
+    "type_macro_f1_min": 0.7,
+    "root_cause_top3_min": 0.75,
+    "severity_mae_max": 0.6,
+    "evidence_completeness_min": 1.0
+  },
+  "elapsed_seconds": 26.09,
+  "artifacts": [
+    "主减速机_齿轮箱.json",
+    "主轧机电机.json",
+    "冷却水循环泵.json",
+    "加热炉助燃风机.json",
+    "连铸机扇形段驱动电机.json",
+    "高压除鳞泵.json"
+  ]
+}

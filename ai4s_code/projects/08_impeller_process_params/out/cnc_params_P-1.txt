@@ -1,0 +1,15 @@
+# CNC 参数 · impeller_AL_300 · P-1
+# 刀具: T-D16-EM
+[open]
+n_rpm = 796
+vf_mm_min = 159
+ap_mm = 20.0
+ae_mm = 1.5
+fz_mm = 0.05
+
+[narrow]
+n_rpm = 796
+vf_mm_min = 351
+ap_mm = 4.720264378179505
+ae_mm = 2.8427323980499115
+fz_mm = 0.11019226497274859

@@ -1,0 +1,683 @@
+{
+ "generated_at": "2026-10-22 18:26:52",
+ "labels": {
+  "file": "D:\\lel_work\\AI4S比赛\\projects\\04_market_regulation_agent\\data\\labeled_frames.json",
+  "found": true,
+  "raw": 30,
+  "resolved": 30
+ },
+ "label_count": 30,
+ "eval_config": {
+  "max_cameras": 3,
+  "frames_per_camera": 6,
+  "repeat": true,
+  "data_root": "D:\\lel_work\\AI4S比赛\\市场监管业务平台自主执行智能体-2\\AI4Science\\extracted"
+ },
+ "metrics": {
+  "vision_precision": null,
+  "vision_recall": null,
+  "false_positive_rate": null,
+  "roi_accuracy": 1.0,
+  "autonomy_rate": 1.0,
+  "tool_success_rate": 1.0,
+  "recovery_rate": 1.0,
+  "rounds": 9,
+  "determinism": 1.0,
+  "segment_latency_ms": 15
+ },
+ "vision": {
+  "door": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "tn": 0,
+   "abstain": 0,
+   "n": 3,
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "false_positive_rate": 0.0,
+   "abstain_rate": 0.0,
+   "recall_ci95": [
+    0.0,
+    0.5615
+   ],
+   "precision_ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "board": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "tn": 0,
+   "abstain": 0,
+   "n": 0,
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "false_positive_rate": 0.0,
+   "abstain_rate": 0.0,
+   "recall_ci95": [
+    0.0,
+    0.0
+   ],
+   "precision_ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "person": {
+   "tp": 2,
+   "fp": 7,
+   "fn": 0,
+   "tn": 21,
+   "abstain": 0,
+   "n": 30,
+   "precision": 0.2222,
+   "recall": 1.0,
+   "f1": 0.3636,
+   "false_positive_rate": 0.25,
+   "abstain_rate": 0.0,
+   "recall_ci95": [
+    0.3424,
+    1.0
+   ],
+   "precision_ci95": [
+    0.0632,
+    0.5474
+   ]
+  },
+  "core": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 3,
+   "tn": 0,
+   "abstain": 0,
+   "n": 3,
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "false_positive_rate": 0.0,
+   "abstain_rate": 0.0,
+   "recall_ci95": [
+    0.0,
+    0.5615
+   ],
+   "precision_ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "all": {
+   "tp": 2,
+   "fp": 7,
+   "fn": 3,
+   "tn": 21,
+   "abstain": 0,
+   "n": 33,
+   "precision": 0.2222,
+   "recall": 0.4,
+   "f1": 0.2857,
+   "false_positive_rate": 0.25,
+   "abstain_rate": 0.0,
+   "recall_ci95": [
+    0.1176,
+    0.7693
+   ],
+   "precision_ci95": [
+    0.0632,
+    0.5474
+   ]
+  },
+  "details": [
+   {
+    "camera": "cam1523",
+    "scene": "person",
+    "frame": "212444057_cam1523_algo6_r4779.jpg",
+    "gt": true,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1523",
+    "scene": "person",
+    "frame": "212451971_cam1523_algo7_r4779.jpg",
+    "gt": true,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1523",
+    "scene": "person",
+    "frame": "212459496_cam1523_algo8_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1596",
+    "scene": "person",
+    "frame": "212503942_cam1596_algo2_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1596",
+    "scene": "person",
+    "frame": "212510856_cam1596_algo3_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1596",
+    "scene": "person",
+    "frame": "212517932_cam1596_algo4_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1832",
+    "scene": "person",
+    "frame": "212610747_cam1832_algo2_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1832",
+    "scene": "person",
+    "frame": "212618023_cam1832_algo3_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1832",
+    "scene": "person",
+    "frame": "212624561_cam1832_algo4_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam2205",
+    "scene": "person",
+    "frame": "212658565_cam2205_algo2_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam2205",
+    "scene": "person",
+    "frame": "212708353_cam2205_algo3_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam2205",
+    "scene": "person",
+    "frame": "212717285_cam2205_algo4_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "door",
+    "frame": "212907216_cam2506_algo2_r4779.jpg",
+    "gt": "OPEN",
+    "pred": "CLOSED",
+    "confidence": 0.5,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "door",
+    "frame": "212914407_cam2506_algo3_r4779.jpg",
+    "gt": "OPEN",
+    "pred": "CLOSED",
+    "confidence": 0.5,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "door",
+    "frame": "212921092_cam2506_algo4_r4779.jpg",
+    "gt": "OPEN",
+    "pred": "CLOSED",
+    "confidence": 0.5,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "person",
+    "frame": "212907216_cam2506_algo2_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "person",
+    "frame": "212914407_cam2506_algo3_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam2506",
+    "scene": "person",
+    "frame": "212921092_cam2506_algo4_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.0,
+     0.0,
+     0.47,
+     0.95
+    ]
+   },
+   {
+    "camera": "cam3029",
+    "scene": "person",
+    "frame": "213134284_cam3029_algo2_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam3029",
+    "scene": "person",
+    "frame": "213230231_cam3029_algo4_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam3029",
+    "scene": "person",
+    "frame": "213235483_cam3029_algo5_r4779.jpg",
+    "gt": false,
+    "pred": true,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam3917",
+    "scene": "person",
+    "frame": "213539970_cam3917_algo2_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.28,
+     0.0,
+     0.09,
+     0.18
+    ]
+   },
+   {
+    "camera": "cam3917",
+    "scene": "person",
+    "frame": "213551963_cam3917_algo3_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.28,
+     0.0,
+     0.09,
+     0.18
+    ]
+   },
+   {
+    "camera": "cam3917",
+    "scene": "person",
+    "frame": "213603984_cam3917_algo4_r4779.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.28,
+     0.0,
+     0.09,
+     0.18
+    ]
+   },
+   {
+    "camera": "cam136",
+    "scene": "person",
+    "frame": "214817580_cam136_algo2_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam136",
+    "scene": "person",
+    "frame": "214826797_cam136_algo3_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam136",
+    "scene": "person",
+    "frame": "214835430_cam136_algo4_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam133",
+    "scene": "person",
+    "frame": "214819143_cam133_algo2_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam133",
+    "scene": "person",
+    "frame": "214831074_cam133_algo3_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam133",
+    "scene": "person",
+    "frame": "214843051_cam133_algo4_r4780.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.16,
+     0.1,
+     0.68,
+     0.76
+    ]
+   },
+   {
+    "camera": "cam1073",
+    "scene": "person",
+    "frame": "211016488_cam1073_algo3_r4803.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.81,
+     0.03,
+     0.18,
+     0.42
+    ]
+   },
+   {
+    "camera": "cam1073",
+    "scene": "person",
+    "frame": "211023028_cam1073_algo4_r4803.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.81,
+     0.03,
+     0.18,
+     0.42
+    ]
+   },
+   {
+    "camera": "cam1073",
+    "scene": "person",
+    "frame": "211029296_cam1073_algo5_r4803.jpg",
+    "gt": false,
+    "pred": false,
+    "roi": [
+     0.81,
+     0.03,
+     0.18,
+     0.42
+    ]
+   }
+  ]
+ },
+ "roi": {
+  "calibrated_cameras": 3,
+  "held_out_frames": 6,
+  "accuracy": 1.0,
+  "accuracy_ci95": [
+   0.6097,
+   1.0
+  ],
+  "mean_iou": 1.0,
+  "default_layout_mean_iou": 0.1185,
+  "by_scene": {
+   "door_open_duration": {
+    "calibrated": 3,
+    "held_out": 6,
+    "hit": 6
+   }
+  }
+ },
+ "task": {
+  "instruction": "巡检今日摄像头，找出防鼠板缺失和门长时间开启，证据充分就生成预警并写回平台",
+  "rounds": 9,
+  "rounds_within_limit": true,
+  "nodes": 9,
+  "nodes_succeeded": 9,
+  "autonomy_rate": 1.0,
+  "handoff": false,
+  "tool_success_rate": 1.0,
+  "tool_success_rate_raw": 0.9928,
+  "tool_calls": 139,
+  "expected_unavailable": 1,
+  "recovery_rate": 1.0,
+  "recovery_incidents": 1,
+  "recovery_recovered": 1,
+  "recovery_details": [
+   {
+    "type": "501",
+    "action": "降级为历史截图"
+   }
+  ],
+  "determinism": 1.0,
+  "repeat_rounds": 9,
+  "segment_latency_ms": 15,
+  "frames_judged": 74,
+  "cameras_scanned": 3,
+  "events": 3,
+  "actions": 3
+ },
+ "acceptance": [
+  {
+   "metric": "vision_precision",
+   "value": null,
+   "rule": ">= 0.85",
+   "passed": null,
+   "note": "样本不足，未计算"
+  },
+  {
+   "metric": "vision_recall",
+   "value": null,
+   "rule": ">= 0.8",
+   "passed": null,
+   "note": "样本不足，未计算"
+  },
+  {
+   "metric": "false_positive_rate",
+   "value": null,
+   "rule": "<= 0.15",
+   "passed": null,
+   "note": "样本不足，未计算"
+  },
+  {
+   "metric": "roi_accuracy",
+   "value": 1.0,
+   "rule": ">= 0.9",
+   "passed": true
+  },
+  {
+   "metric": "autonomy_rate",
+   "value": 1.0,
+   "rule": ">= 0.8",
+   "passed": true
+  },
+  {
+   "metric": "tool_success_rate",
+   "value": 1.0,
+   "rule": ">= 0.9",
+   "passed": true
+  },
+  {
+   "metric": "recovery_rate",
+   "value": 1.0,
+   "rule": ">= 0.8",
+   "passed": true
+  },
+  {
+   "metric": "rounds",
+   "value": 9,
+   "rule": "<= 20",
+   "passed": true
+  },
+  {
+   "metric": "determinism",
+   "value": 1.0,
+   "rule": ">= 0.95",
+   "passed": true
+  },
+  {
+   "metric": "segment_latency_ms",
+   "value": 15,
+   "rule": "<= 5000",
+   "passed": true
+  }
+ ],
+ "verdict": "INCONCLUSIVE",
+ "elapsed_s": 1.6
+}

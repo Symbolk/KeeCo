@@ -1,0 +1,95 @@
+{
+  "version": "kb-1.0.0",
+  "tools": [
+    {
+      "tool_id": "T-D20-EM",
+      "type": "endmill",
+      "d_mm": 20.0,
+      "flutes": 4,
+      "material": "carbide",
+      "coating": "TiAlN",
+      "overhang_mm": 80.0,
+      "vc_range": {
+        "AL7075-T6": [
+          40,
+          60
+        ],
+        "17-4PH": [
+          25,
+          40
+        ]
+      },
+      "price_yuan": 320.0,
+      "life_min": 60.0,
+      "stock": 12
+    },
+    {
+      "tool_id": "T-D16-EM",
+      "type": "endmill",
+      "d_mm": 16.0,
+      "flutes": 4,
+      "material": "carbide",
+      "coating": "TiAlN",
+      "overhang_mm": 70.0,
+      "vc_range": {
+        "AL7075-T6": [
+          40,
+          60
+        ],
+        "17-4PH": [
+          25,
+          40
+        ]
+      },
+      "price_yuan": 260.0,
+      "life_min": 60.0,
+      "stock": 8
+    },
+    {
+      "tool_id": "T-D12-BN",
+      "type": "ballnose",
+      "d_mm": 12.0,
+      "flutes": 4,
+      "material": "carbide",
+      "coating": "TiAlN",
+      "overhang_mm": 60.0,
+      "vc_range": {
+        "AL7075-T6": [
+          50,
+          80
+        ],
+        "17-4PH": [
+          30,
+          45
+        ]
+      },
+      "price_yuan": 210.0,
+      "life_min": 45.0,
+      "stock": 10,
+      "corner_r_mm": 6.0
+    },
+    {
+      "tool_id": "T-D6-BN",
+      "type": "ballnose",
+      "d_mm": 6.0,
+      "flutes": 2,
+      "material": "carbide",
+      "coating": "TiAlN",
+      "overhang_mm": 40.0,
+      "vc_range": {
+        "AL7075-T6": [
+          50,
+          80
+        ],
+        "17-4PH": [
+          30,
+          45
+        ]
+      },
+      "price_yuan": 150.0,
+      "life_min": 40.0,
+      "stock": 15,
+      "corner_r_mm": 3.0
+    }
+  ]
+}

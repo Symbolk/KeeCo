@@ -316,6 +316,14 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
+2026-11-04 09:10（北京时间），公共测试 Web/API/Worker 已部署提交 `4000af3ab`，发布标识 `independent-execution-c8d0095f9772`，镜像 `keeco:test-4000af3ab`。
+当前 Compose 位于 `/mnt/user/zhoupeng/keeco-test/releases/test-20261104-4000af3ab/deploy/test`，
+环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-4000af3ab/compose.env`。
+沿用私有 API/Worker 配置及 Caddy，无数据库迁移。前版 `test-20261104-5b86f5234bef` 的镜像与配置保留供回滚。
+隔离冒烟和公网发布核验通过；全量测试未全部通过，具体失败及真实模型未验收范围见[本次部署记录](../../docs/reviews/2026-11-04-current-test-deployment.md)。
+
+### 2026-11-04 先前部署
+
 2026-11-04 08:45（北京时间），公共测试 Web 已切换至 `independent-execution-5b86f5234bef`。API 与 Worker 使用 `keeco:web-qual-5b86f5234bef`。
 当前 Compose 位于 `/mnt/user/zhoupeng/keeco-test/releases/test-20261104-5b86f5234bef/deploy/test`，
 环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261104-5b86f5234bef/compose.env`。

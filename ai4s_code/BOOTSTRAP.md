@@ -34,3 +34,5 @@
 ### 工具与环境变更（已执行）
 - 远端已 `apt-get install p7zip-full p7zip-rar`（支持 RAR5 解压）；用法：`7z x -y <file>.rar`
 - `/data` 剩余 467G（解 06 的 245G publish 集前请先确认余量）
+
+模型凭据通过运行环境的 `AGENT_LLM_API_KEY` 注入。设置 `AGENT_LLM_URL` 和 `AGENT_LLM_MODEL` 可直接运行，也可用本地忽略的 `agentkit/llm.json` 指定地址和模型。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""OpenAI 兼容网关。地址、密钥和模型名只从 llm.json 或环境变量读取。"""
+"""OpenAI 兼容网关。地址和模型名可由本地配置提供，密钥由环境变量提供。"""
 from __future__ import annotations
 
 import json
@@ -17,11 +17,9 @@ def load_config() -> dict:
     global _CACHE
     if _CACHE is not None:
         return _CACHE
-    if not CONFIG_PATH.is_file():
-        raise FileNotFoundError(f"缺少模型配置：{CONFIG_PATH}")
-    data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    data = json.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.is_file() else {}
     data["url"] = os.environ.get("AGENT_LLM_URL", data.get("url", "")).rstrip("/")
-    data["api_key"] = os.environ.get("AGENT_LLM_API_KEY", data.get("api_key", ""))
+    data["api_key"] = os.environ.get("AGENT_LLM_API_KEY", "")
     data["model_name"] = os.environ.get("AGENT_LLM_MODEL", data.get("model_name", ""))
     missing = [key for key in ("url", "api_key", "model_name") if not data.get(key)]
     if missing:

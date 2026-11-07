@@ -1,8 +1,0 @@
-{
-  "url": "https://platform.tlaic.ac.cn/api/gateway/v1",
-  "api_key": "lkdg_CElpcPOwTuThJMWOt6OJ8Q3fOXCRo_yB",
-  "model_name": "sophnet/DeepSeek-V4-Flash-0731",
-  "timeout_s": 120,
-  "temperature": 0.2,
-  "max_tokens": 900
-}

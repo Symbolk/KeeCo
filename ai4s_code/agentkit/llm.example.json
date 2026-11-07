@@ -1,6 +1,5 @@
 {
-  "url": "https://platform.tlaic.ac.cn/api/gateway/v1",
-  "api_key": "在这里填写密钥",
+  "url": "https://gateway.example.org/v1",
   "model_name": "sophnet/DeepSeek-V4-Flash-0731",
   "timeout_s": 120,
   "temperature": 0.2,

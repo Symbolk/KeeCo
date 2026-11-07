@@ -52,3 +52,4 @@ apps/mobile/dist-ui/
 /tmp/
 # Generated only by the isolated native result-transfer acceptance builder.
 /apps/mobile/android/app/src/androidTest/assets/mobile-result-transfer-fixture.js
+/ai4s_code/agentkit/llm.json

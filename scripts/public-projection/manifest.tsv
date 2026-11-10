@@ -773,7 +773,7 @@
 100644	e9ded236972a4f85be26de0b7dfea1bd4fcb8f46	docs/market-detail-preview/package.json
 100644	bec033273616adad593fa5db36f1c7ce3bd29c4e	docs/market-detail-preview/sidebars.mjs
 100644	9c297ee8c88bb9a5576105cfdb67655374c49907	docs/market-detail-preview/src/components/ResourceActions.jsx
-100644	25f0cce4019210e2392a519258f0376cf7c10e19	docs/migration/api-coverage.json
+100644	092bbabf8e149873374d47580048f94074554244	docs/migration/api-coverage.json
 100644	39abe48e924cd55bfd05644f2f35859c230d6334	docs/migration/retired-apis.md
 100644	282519414edcbcd698033915db5e5d5bd060ff8f	docs/plans/2026-10-30-design-tokens-and-page-skeletons.md
 100644	3f0aecc8a99e23ca151c04bf1c2d9cab180967c7	docs/plans/2026-11-08-cordis-architecture-integration-plan.md	scripts/public-projection/overrides/docs/plans/2026-11-08-cordis-architecture-integration-plan.md
@@ -1221,7 +1221,7 @@
 100644	5b99cd8cb265a74557b9224647efcf09f6c31570	packages/agent-runtime/src/domain/toolInput.ts
 100644	8389eb82b8c883fcf21f4d366018fc7a39fccf1d	packages/agent-runtime/src/execution-capacity.ts
 100644	5ef113b1fb873d2933880d059d029f02c0b5f1ca	packages/agent-runtime/src/execution/authority.ts
-100644	e2fdc32fcf1a0fb99eafcc1e45b223e88468c1dc	packages/agent-runtime/src/execution/binding.ts
+100644	b725ba973dc0998211b525d1c1decefc86d1e3f6	packages/agent-runtime/src/execution/binding.ts
 100644	464c01c76b85d5622c6a3b2808321cad5fc44460	packages/agent-runtime/src/execution/direct-external.ts
 100644	ce952ac1e2e4dee7a82e41bbf329b9a3c58a0b82	packages/agent-runtime/src/execution/driver-routing.ts
 100644	73d2d2330de1e32c3434a255b87fcd4d8a541675	packages/agent-runtime/src/execution/graph-binding.ts
@@ -3757,7 +3757,7 @@
 100644	e9369501a26af77dcb4896ea1af755c87a7d3487	public/logo-mark.png
 100644	b1671be5c8cb4ba898e902e59cdc18691c3cf8ea	public/logo-mark.svg
 100644	d5fd1623353258cb5d48984416d27ba09b25ece5	public/logo.svg
-100644	45a302641a2d731fafe1be2327cb804fe21856a5	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
+100644	139c851543cd558f7fecd5b0aa064421fd392806	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
 100644	b2d196f970021e5f01a57d341ca75bd34777f132	runtime/ADOPTION-MAP.md
 100644	94039691eaea37962ae8eb437a50e466d58b1896	runtime/CORDIS-PLUGIN-AUTHORING.md
 100644	f6c46286248b4a415d2b9dc29ba1d2a1b04f7cf1	runtime/HARNESS-EXECUTION-CONTRACTS.md
@@ -4255,10 +4255,10 @@
 100644	1dbd95be7f90ef87af9abccdb5927d21c4d8e5cf	scripts/verify-real-model-loop.mjs
 100644	857e7c29e3b38910140e8a6bd1109f5eccd33abf	src/client/admin/App.test.tsx
 100644	ad11dd5ce717af975954badcd014776f90373b3b	src/client/admin/App.tsx
-100644	5e287efd3970f480eae7265ce3d3af2f47513585	src/client/admin/docsNavigation.test.ts
-100644	64b565c280d210b5cb0426b8a97d83ff687b7980	src/client/admin/docsNavigation.ts
+100644	31c3114cba9984228291d1a3031d2b17fd0c199a	src/client/admin/docsNavigation.test.ts
+100644	b92e0383b0f65678c9024b710c2a4b546a995356	src/client/admin/docsNavigation.ts
 100644	933a9a447eb9d1444e327d7d5b1f7ab0fc064b6b	src/client/admin/navigation.tsx
-100644	7c4f0068d1093f909880acfced77bcc9b2ea5806	src/client/admin/navigationAvailability.test.tsx
+100644	09038315a763123527c6b4bc44bbd822d6cb7a42	src/client/admin/navigationAvailability.test.tsx
 100644	b002c0c13a712302e98c7d4bf0a195ef937609af	src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx
 100644	ef657fc3d3eea7f8bba8c7071b85d22285011969	src/client/admin/pages/ManagementAccessEmptyPage.tsx
 100644	0d43622ce76e888b8f77f1dc7ad4b21071e66541	src/client/admin/pages/RestoredManagementCapabilityPage.tsx
@@ -4345,8 +4345,8 @@
 100644	5e297757857793bb1db09a216d24df237ec3d9f2	src/client/admin/pages/shared/auditDisplay.ts
 100644	017c104017ba9fc87d1e7f48184652fb5983244b	src/client/admin/pages/tenant/AgentCenterPage.interaction.test.tsx
 100644	a74c33deb93a9a8be8f3816c012b29dbeaa7fce4	src/client/admin/pages/tenant/AgentCenterPage.test.ts
-100644	d50754eaeed76969aa387e67bbb713198ac169bb	src/client/admin/pages/tenant/AgentCenterPage.tsx
-100644	633a01917862964b4f5147556206d3167e2858f2	src/client/admin/pages/tenant/AgentGovernancePages.css
+100644	3f5e88b68874a80362a6e8f680bef8bbc6859946	src/client/admin/pages/tenant/AgentCenterPage.tsx
+100644	aabc07b268b3b3b59f805e0002f6f6c77e5a09c9	src/client/admin/pages/tenant/AgentGovernancePages.css
 100644	9aa2d3ae72b071088a44f79b94cb2f0e19d8c83f	src/client/admin/pages/tenant/AuditPage.tsx
 100644	5b96f5d04a5348ea4e4c880f6259c8021f293719	src/client/admin/pages/tenant/CapabilityPolicyPage.test.tsx
 100644	4309045c9899297acfff14137ed94c41c5c90a0b	src/client/admin/pages/tenant/CapabilityPolicyPage.tsx
@@ -4369,7 +4369,7 @@
 100644	0e0067d37693509d08f382a237d0146f772a9ae9	src/client/admin/pages/tenant/GatewayRequestTracesPage.layout.test.tsx
 100644	eefc8662554cc2020cc070cfd1427c1449fd05a9	src/client/admin/pages/tenant/GatewayRequestTracesPage.test.ts
 100644	b27015ad1b2796238a8a58f48a533708702fa010	src/client/admin/pages/tenant/GatewayRequestTracesPage.test.tsx
-100644	f35b04b2ec192a9f0bd494b4ae9f64e7771bd673	src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx
+100644	d40faa7a50dc7bf7737f3a2d7d6668ae4ff57d7c	src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx
 100644	900516c7eb591a4b055d963af89459f379d59ca2	src/client/admin/pages/tenant/GatewayRequestsRedirect.tsx
 100644	3baa236835d494884b4a3599385efd1f94290eaf	src/client/admin/pages/tenant/GatewaySecurityPolicyPage.tsx
 100644	e4116ed53113261fd6fde77d872457a4d3358af6	src/client/admin/pages/tenant/HarnessLifecyclePanel.tsx
@@ -4717,7 +4717,7 @@
 100644	bc5da943505416a9c046352af2f1b01ef47e3826	src/client/app/pages/AutomationPage.test.ts
 100644	14c58158ec7aa2a3c0c4d9e8d4e2fe34201121d0	src/client/app/pages/AutomationPage.tsx
 100644	0f57399ef6c39a173547add1686c84f735cc0015	src/client/app/pages/CodingAgentPage.css
-100644	cee1031e8ec1a3cf3edf27f14bd8dc4529c8de8a	src/client/app/pages/CodingAgentPage.test.tsx
+100644	5be28f39d09395595be2be5b46a5a2c67b3d553f	src/client/app/pages/CodingAgentPage.test.tsx
 100644	3447506a4d60a9776701b0a1b1fedf9b9dee8b3b	src/client/app/pages/CodingAgentPage.tsx
 100644	36b3ad980daf0d142cf6134701b09cb56b54b5b9	src/client/app/pages/CollaborationActivityProgress.tsx
 100644	43c85a2a5e2d1cdc6f05b2bfb783b614ae7049a8	src/client/app/pages/CollaborationCopyModal.css
@@ -4917,14 +4917,14 @@
 100644	79bfc8d260facb1d2994e3d38a4b3fd5ea16b661	src/client/app/pages/automationTaskModel.test.ts
 100644	7df43144b28ccd23048b63807a435135028755ef	src/client/app/pages/automationTaskModel.ts
 100644	ef1845b7884ba06a41952d32538e2dcafe7980dd	src/client/app/pages/automationTemplates.ts
-100644	b62d25ef990a1b5c5a46bf02ac30c511f65b4422	src/client/app/pages/coding-agent-docs/claude-code.md
+100644	28143c22b7c5458c62315cf11d6a09f411378c9b	src/client/app/pages/coding-agent-docs/claude-code.md
 100644	1518044f3fff646d2bbb0cc3ffbb7876182c164e	src/client/app/pages/coding-agent-docs/cline.md
-100644	768e84e4b61d0726d84105d4e117515291249237	src/client/app/pages/coding-agent-docs/codebuddy.md
-100644	e31e8adc0f10dd6013d5dd33cead356abbe276d2	src/client/app/pages/coding-agent-docs/codex.md
+100644	9c40cb96c78af8b423ec7455e8e80d6e5288a0bd	src/client/app/pages/coding-agent-docs/codebuddy.md
+100644	4d70b89421fe71cc66aefbd0399a29aeadc6abb4	src/client/app/pages/coding-agent-docs/codex.md
 100644	02dd1fb585e1443a46a9909c8a4f6a09d79935b3	src/client/app/pages/coding-agent-docs/cursor.md
-100644	5e4bd4939d025d528d16a635eb08fdb71b7e54d0	src/client/app/pages/coding-agent-docs/openclaw.md
-100644	2d1fa0310d169f457664e5d13a3f00050203f024	src/client/app/pages/coding-agent-docs/opencode.md
-100644	d5310241c0c3b47901433d46c40adf21e0ac5895	src/client/app/pages/coding-agent-docs/other.md
+100644	b8f303abf67637f69a9530a2fe69a7297bd122af	src/client/app/pages/coding-agent-docs/openclaw.md
+100644	44c3ee6f25b9154f469dc39f2b519065fd2b4d1f	src/client/app/pages/coding-agent-docs/opencode.md
+100644	3643d67a138ed23b3f8aa49ad25261f74cf97e77	src/client/app/pages/coding-agent-docs/other.md
 100644	fcba0021bdce57be18eb448b329c17e9853b7563	src/client/app/pages/coding-agent-docs/qoder.md
 100644	cf95ee1990aefde9f317b15c0a037233dfbd369e	src/client/app/pages/coding-agent-docs/trae.md
 100644	cafadd288d63f2db82f211c6b0151b25cb9627a1	src/client/app/pages/collaborationAgentCatalog.test.ts
@@ -6807,15 +6807,15 @@
 100644	a85df5ee813246ba7ddf5bf2e7dc28df7d8666c2	src/documentation/content/app/changelog/2026-07-11.md
 100644	18b97338960cd6e92141a40055d414fad93b5627	src/documentation/content/app/changelog/2026-07-24.md
 100644	08c155f409cf2f4ceb297026220fa9937a8ff490	src/documentation/content/app/changelog/index.md
-100644	2cc3a1ef2d26541f7416bd08f876bf8a2de7e3d9	src/documentation/content/app/coding-agent/claude-code.md
+100644	1b0ec7540fc5c2a286bc6fac591a6ca066d0723d	src/documentation/content/app/coding-agent/claude-code.md
 100644	0abd70d6476b6d901aadf035ddc3f86b1957112f	src/documentation/content/app/coding-agent/cline.md
-100644	b1e7f455b9acef20a057dfc15c9e0526ea8f24c6	src/documentation/content/app/coding-agent/codebuddy.md
-100644	dc2353dfe65e8f4fb2cfc10621ec6ed9f831db81	src/documentation/content/app/coding-agent/codex.md
+100644	e23e05cf2daea94a84c7e764391551b301e98f0f	src/documentation/content/app/coding-agent/codebuddy.md
+100644	b45f395b4a4e0f1c6d7dcaa090f521f9545ac3dc	src/documentation/content/app/coding-agent/codex.md
 100644	d8ca9f6e9b4ce10bb2acd566d034727f492bea40	src/documentation/content/app/coding-agent/cursor.md
 100644	ff3d285ba4d4ade2135c2f3ee47f604437258a27	src/documentation/content/app/coding-agent/index.md
-100644	fc4f5c1c41f05cd77d629b8de75bf4a85b9147f6	src/documentation/content/app/coding-agent/openclaw.md
-100644	dfa059ec52a0136a282a85181baca90de07b0ff8	src/documentation/content/app/coding-agent/opencode.md
-100644	0b583053479f186f7547c76ced000cc4d0289031	src/documentation/content/app/coding-agent/other.md
+100644	6a94b230162ba70bf20898321f4af65515fbc2b6	src/documentation/content/app/coding-agent/openclaw.md
+100644	950ed1113d26f5f5f56b15cf34f75a4f467a5fd1	src/documentation/content/app/coding-agent/opencode.md
+100644	1370987d0a863bf28f63e74fa239ab9a117ff8f5	src/documentation/content/app/coding-agent/other.md
 100644	b13c7b857c76071a2f282bad6576bb9fa93b1b48	src/documentation/content/app/coding-agent/qoder.md
 100644	34ea579a7fe80bdec6e2aa7e96c0f9a7b87430cf	src/documentation/content/app/coding-agent/trae.md
 100644	7ecaf50ac2e1fa764cc066bc70f72d7c0a04c2d4	src/documentation/content/app/extensions.md
@@ -7965,9 +7965,9 @@
 100644	722db860fdd740ed620333846bbc64d69cfb0346	tests/integration/acp-interop.test.ts
 100644	c469359a6860b882b0a332ff31aee2988905f02a	tests/integration/conversion.test.ts
 100644	057bd406bf3024af83d39e734440276535e7c6ce	tests/integration/mcp-interop.test.ts
-100644	c7901fa2a0b1eaaa79ad04cbcb4aa75c9065692f	tests/integration/nonmodel-usage.test.ts
+100644	767035d3c1d8daf4b2d70ebebd89a8bcece85022	tests/integration/nonmodel-usage.test.ts
 100644	ec5304be8bf4ac93d4aa8a88939ecc553f0cb3ec	tests/integration/office.test.ts
-100644	7d3425b8b5c97ae7ad895dcdd45b112816bbf7fc	tests/integration/websearch.test.ts
+100644	e35356c499db80f7b5d3ae83867aeb8cacd0f9d5	tests/integration/websearch.test.ts
 100644	e9e4a50b2e1b4afacf3283d71d381a4569c3c0b2	tests/interaction-capability-permissions.test.ts
 100644	de7ab5d17cd118a4569664041364735e48af4fff	tests/interaction/account-authority-boundary.test.ts
 100644	af9a2dc035086041a2f9a4c9f35fe46e6861ce6b	tests/interaction/account-authority-rewrite.pg.test.ts
@@ -8131,7 +8131,7 @@
 100644	d55d724f7c85cdd8c480a1fba5ca8c315b1e3854	tests/mcp-installed-pg.integration.test.ts
 100644	0ee4c3f90eb718db6b6f479d6b446d8a84b61e5d	tests/mcp-installed.test.ts
 100644	823c79c3485e4ad418a06a2656177af57dabae0e	tests/mcp-lifecycle.test.ts
-100644	5daa2aaf84590ae46c11f9adc641ed783d003ec1	tests/mcp-pg.integration.test.ts
+100644	e8b42dbfb26d1b11fbff81cf8cdd826afcf4ce2e	tests/mcp-pg.integration.test.ts
 100644	58e4b24bc809cf3667f3593bde0cd03c083800b8	tests/mcp-provider-transport-snapshot.test.ts
 100644	33017b82bf7369da66515af6f12ed64322b87747	tests/mcp-recovery.test.ts
 100644	7ccd234cc5e2020b52bb53d1366de06a8f75cd3c	tests/mcp-runtime.test.ts

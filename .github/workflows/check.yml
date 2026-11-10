@@ -49,6 +49,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Verify patched packages against pinned upstream releases
+        run: python3 scripts/dependency-patches/rebuild.py --check
       - name: Install Chromium for browser integration tests
         run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
       - run: npm run setup

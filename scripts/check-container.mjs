@@ -265,7 +265,7 @@ export async function checkContextRules(repo) {
   // Build inputs must stay includable under the whitelist.
   const allowedProbe = [
     'package.json',
-    'vendor/tarball.tgz',
+    'vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js',
     'migrations/0001_init.sql',
     'deploy/container.yaml'
   ];

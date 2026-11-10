@@ -27,6 +27,7 @@ deploy/*
 
 **/node_modules
 **/dist
+!vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist
 **/.docusaurus
 **/.git
 **/.local

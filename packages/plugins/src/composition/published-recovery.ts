@@ -89,9 +89,13 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 /** npm aliases still pin one exact host package; ranges and first-party aliases are refused. */
 function exactDependency(name: string, declared: string): { name: string; version: string } | null {
   if (EXACT_VERSION.test(declared)) return { name, version: declared };
-  // Installed by npm from the deployment's locked tarball. Never resolve a path
+  // Both published manifests identify the same reviewed host build. Never resolve a path
   // from a publication: stage only the installed alias with this exact identity.
-  if (name === 'zod-a2ui' && declared === 'file:../../vendor/zod-3.25.76-keeco.1.tgz')
+  if (
+    name === 'zod-a2ui' &&
+    (declared === 'file:../../vendor/zod-3.25.76-keeco.1' ||
+      declared === 'file:../../vendor/zod-3.25.76-keeco.1.tgz')
+  )
     return { name: 'zod', version: '3.25.76-keeco.1' };
   const alias = /^npm:((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+)@(.+)$/.exec(declared);
   if (

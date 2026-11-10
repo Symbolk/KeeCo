@@ -1,6 +1,6 @@
-"""Rebuild the two reviewed npm archives with Python 3 and Git."""
+"""Reproduce the reviewed npm package directories with Python 3 and Git."""
+import argparse
 import base64
-import gzip
 import hashlib
 import io
 import json
@@ -26,20 +26,27 @@ def upstream(name, version, integrity):
                 for m in archive if m.isfile() and m.name.startswith("package/")}
 
 
-def pack(files, manifest, filename):
+def materialize(files, manifest, name, check):
     files["package.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
-    tar = io.BytesIO()
-    with tarfile.open(fileobj=tar, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, data in sorted(files.items()):
-            info = tarfile.TarInfo("package/" + name)
-            info.size = len(data)
-            archive.addfile(info, io.BytesIO(data))
-    with (VENDOR / filename).open("wb") as out:
-        with gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as gz:
-            gz.write(tar.getvalue())
+    directory = VENDOR / name
+    entries = list(directory.rglob("*"))
+    if directory.is_symlink() or any(p.is_symlink() for p in entries):
+        raise ValueError(f"Unexpected symbolic link in {name}")
+    existing = {p.relative_to(directory).as_posix() for p in entries if p.is_file()}
+    extra = existing - files.keys()
+    if extra:
+        raise ValueError(f"Unexpected files in {name}: {sorted(extra)}")
+    for path, data in files.items():
+        target = directory / path
+        if check:
+            if not target.is_file() or target.read_bytes() != data:
+                raise ValueError(f"Does not match the pinned source and patch: {target}")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
 
 
-def build_zod():
+def build_zod(check):
     files = upstream("zod", "3.25.76",
                      "gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==")
     manifest = json.loads(files["package.json"])
@@ -60,10 +67,10 @@ def build_zod():
     manifest["exports"] = {".": {"types": "./index.d.cts", "import": "./index.js", "require": "./index.cjs"},
                            "./v3": {"types": "./v3/index.d.cts", "import": "./v3/index.js", "require": "./v3/index.cjs"},
                            "./package.json": "./package.json"}
-    pack(files, manifest, "zod-3.25.76-keeco.1.tgz")
+    materialize(files, manifest, "zod-3.25.76-keeco.1", check)
 
 
-def build_svgr():
+def build_svgr(check):
     files = upstream("@svgr/plugin-svgo", "8.1.0",
                      "Ywtl837OGO9pTLIN/onoWLmDQ4zFUycI1g76vuKGEz6evR/ZTJlJuz3G/fIkb6OVBJ2g0o6CGJzaEjfmEo3AHA==")
     manifest = json.loads(files["package.json"])
@@ -73,9 +80,12 @@ def build_svgr():
             raise ValueError(f"SVGR uses deepmerge in {name}")
     del manifest["dependencies"]["deepmerge"]
     manifest["version"] = "8.1.0-keeco.1"
-    pack(files, manifest, "svgr-plugin-svgo-8.1.0-keeco.1.tgz")
+    materialize(files, manifest, "svgr-plugin-svgo-8.1.0-keeco.1", check)
 
 
 if __name__ == "__main__":
-    build_zod()
-    build_svgr()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify every file without rewriting it")
+    check = parser.parse_args().check
+    build_zod(check)
+    build_svgr(check)

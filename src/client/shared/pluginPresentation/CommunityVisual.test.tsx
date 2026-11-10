@@ -68,12 +68,14 @@ describe('Community visual baselines', () => {
   it('renders the desktop catalog and detail surfaces', () => {
     const document = structuredClone(item);
     const { container } = render(
-      <div className="lk-plugin" data-viewport="desktop">
+      <div data-viewport="desktop">
         <CommunityProductList documents={[document]} viewport="desktop" />
         <CommunityProductDetail document={document} viewport="desktop" />
       </div>
     );
-    expect(container.querySelector('.lk-list')?.getAttribute('data-viewport')).toBe('desktop');
+    expect(container.querySelector('.plugin-catalog-list')?.getAttribute('data-viewport')).toBe(
+      'desktop'
+    );
     expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
       'desktop'
     );
@@ -87,12 +89,14 @@ describe('Community visual baselines', () => {
   it('renders the narrow catalog and stacked detail surfaces', () => {
     const document = structuredClone(item);
     const { container } = render(
-      <div className="lk-plugin" data-viewport="narrow">
+      <div data-viewport="narrow">
         <CommunityProductList documents={[document]} viewport="narrow" />
         <CommunityProductDetail document={document} viewport="narrow" />
       </div>
     );
-    expect(container.querySelector('.lk-list')?.getAttribute('data-viewport')).toBe('narrow');
+    expect(container.querySelector('.plugin-catalog-list')?.getAttribute('data-viewport')).toBe(
+      'narrow'
+    );
     expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
       'narrow'
     );

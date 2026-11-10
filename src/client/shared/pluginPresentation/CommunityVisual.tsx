@@ -81,7 +81,7 @@ export function CommunityProductList({
   if (loading)
     return (
       <div
-        className="lk-list"
+        className="plugin-catalog-list"
         data-viewport={viewport}
         aria-busy="true"
         aria-label={interfaceCopy('正在加载插件目录')}
@@ -89,7 +89,7 @@ export function CommunityProductList({
     );
   if (error)
     return (
-      <div className="lk-status" role="alert">
+      <div role="alert">
         <h3>{interfaceCopy('目录加载失败')}</h3>
         <p>{error}</p>
         {onRetry && (
@@ -102,13 +102,13 @@ export function CommunityProductList({
   const visible = documents.filter((document) => document?.product?.packageKey);
   if (!visible.length)
     return (
-      <div className="lk-empty">
+      <div>
         <h3>{emptyTitle}</h3>
         <p>{emptyDetail}</p>
       </div>
     );
   const renderRows = (rows: PluginDisplayDocument[]) => (
-    <div className="lk-list" data-viewport={viewport} data-layout={layout}>
+    <div className="plugin-catalog-list" data-viewport={viewport} data-layout={layout}>
       {rows.map((document) => (
         <CommunityProductCard
           key={`${document.product.sourceNamespace}:${document.product.packageKey}`}

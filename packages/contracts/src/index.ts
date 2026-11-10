@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './app-store.js';
+export * from './plugin-display.js';
 export type {
   NativeToolDispatchReference,
   NativeToolPreparationReference

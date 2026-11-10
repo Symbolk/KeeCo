@@ -7,6 +7,7 @@ export default tseslint.config(
       // Projection variants are checked at their real paths in the exported tree.
       'scripts/public-projection/overrides/**',
       '**/dist/**',
+      'vendor/**',
       // Generated Capacitor assets are rebuilt from the checked shared UI.
       'apps/mobile/dist-ui/**',
       'apps/mobile/dist-trusted/**',

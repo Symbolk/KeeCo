@@ -1,7 +1,5 @@
-"""Update selected public dependencies when the lock uses local npm tarball overrides."""
+"""Update selected public dependencies when the lock uses reviewed local package directories."""
 import argparse
-import base64
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,13 +46,13 @@ def update(packages, workspace):
     for entry in updated["packages"].values():
         spec = entry.get("resolved", "")
         if spec.startswith("file:"):
-            archive = (workspace / spec[5:]).resolve(strict=True)
-            relative = archive.relative_to(workspace)
-            if relative.parent != Path("vendor") or archive.suffix != ".tgz":
+            directory = (workspace / spec[5:]).resolve(strict=True)
+            relative = directory.relative_to(workspace)
+            if relative.parent != Path("vendor") or not directory.is_dir():
                 raise ValueError(f"Unexpected local dependency: {relative}")
-            digest = base64.b64encode(hashlib.sha512((ROOT / relative).read_bytes()).digest()).decode()
-            if entry.get("integrity") != "sha512-" + digest:
-                raise ValueError(f"Archive integrity mismatch: {relative}")
+            identity = json.loads((directory / "package.json").read_bytes())
+            if entry.get("version") != identity["version"]:
+                raise ValueError(f"Package version mismatch: {relative}")
             entry["resolved"] = "file:" + relative.as_posix()
 
     output = (json.dumps(updated, ensure_ascii=False, indent=2) + "\n").encode()

@@ -3,7 +3,7 @@ import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
 import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
 import type { ExecutionCommand } from '@keeco/contracts';
-import { assetI18nSchema } from '@keeco/contracts';
+import { assetI18nSchema, legacyPluginDisplaySchema } from '@keeco/contracts';
 import { createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import {
   PluginPlatformService,
@@ -11,7 +11,6 @@ import {
   createPgSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import { createPool, migrate } from '@keeco/storage';
-import { parseDisplay } from '@linkeedeck/plugin-contracts';
 import Fastify from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -380,7 +379,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       const { i18n, ...product } = display.product;
       if (i18n) expect(assetI18nSchema.parse(i18n)).toEqual(i18n);
       const core = { ...display, schemaVersion: 'tlaic.plugin.display/v1', product };
-      expect(parseDisplay(core)).toEqual(core);
+      expect(legacyPluginDisplaySchema.parse(core)).toEqual(core);
     }
     const foreign = await s.catalog('other');
     expect(foreign).toHaveLength(s.runtime.composition.snapshot().length);

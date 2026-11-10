@@ -3,11 +3,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, chromium } from 'playwright';
+import {
+  desktopCatalogUrl,
+  desktopDownloadRoot,
+  downloadPublisherSchema
+} from '@keeco/contracts/download-publisher';
+import {
+  desktopLayout,
+  ensureDesktopDirectories,
+  prepareDesktopConfig
+} from '../../apps/desktop/dist/config-bootstrap.js';
 
 if (process.platform !== 'darwin')
   throw new Error('This isolated host smoke currently targets macOS.');
@@ -18,12 +28,20 @@ const option = (name, fallback) => {
   const index = args.indexOf(name);
   if (index < 0) return fallback;
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`Missing ${name}`);
-  return resolve(args[index + 1]);
+  return args[index + 1];
 };
-const installedApp = option('--app', null);
+const installedPath = option('--app', null);
+const installedApp = installedPath ? resolve(installedPath) : null;
+const live = args.includes('--live-catalog');
+const publisher = downloadPublisherSchema.parse({
+  origin: live ? option('--publisher-origin', null) : 'https://publisher.invalid',
+  channel: option('--channel', 'beta'),
+  mobilePlatforms: []
+});
+const catalogUrl = desktopCatalogUrl(publisher);
 const root = await mkdtemp(join(tmpdir(), 'keeco-updates-'));
 const data = join(root, 'data');
-const evidence = option('--evidence', resolve('.local/desktop-updates-acceptance'));
+const evidence = resolve(option('--evidence', '.local/desktop-updates-acceptance'));
 const report = {
   isolated: true,
   simulatedUpdateTransport: !args.includes('--catalog-only'),
@@ -45,6 +63,22 @@ async function until(read) {
 }
 try {
   await mkdir(evidence, { recursive: true });
+  if (!installedApp)
+    await copyFile('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
+  const layout = desktopLayout(data, process.platform, tmpdir());
+  await ensureDesktopDirectories(layout, process.platform);
+  const template = installedApp
+    ? join(installedApp, 'Contents/Resources/config.desktop.yaml')
+    : resolve('apps/desktop/resources/config.desktop.yaml');
+  await prepareDesktopConfig({
+    layout,
+    platform: process.platform,
+    templateText:
+      (await readFile(template, 'utf8')) +
+      '\ndownloadPublisher: ' +
+      JSON.stringify(publisher) +
+      '\n'
+  });
   host = await _electron.launch({
     executablePath: installedApp ? join(installedApp, 'Contents/MacOS/KeeCo') : electronBinary(),
     args: [
@@ -119,9 +153,9 @@ try {
       downloads: [
         {
           platform: 'darwin',
-          arch: 'arm64',
+          arch: process.arch,
           version: '0.1.0-beta.999',
-          url: 'https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.999/KeeCo-0.1.0-beta.999-mac-arm64.dmg',
+          url: `${desktopDownloadRoot(publisher)}v0.1.0-beta.999/KeeCo-0.1.0-beta.999-mac-${process.arch}.dmg`,
           bytes: 200 * 1024 * 1024,
           sha256: 'a'.repeat(64),
           acceptance: '隔离界面演示，未执行安装验收'
@@ -163,7 +197,7 @@ try {
 
     browser = await chromium.launch({ headless: true });
     const web = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await web.route('https://testplatform.tlaic.ac.cn/downloads/desktop/**', (route) =>
+    await web.route(catalogUrl, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -177,7 +211,12 @@ try {
     if (await webSetup.isVisible())
       await webSetup.getByRole('button', { name: /关闭|close/i }).click();
     await web.getByRole('button', { name: 'macOS 客户端', exact: true }).click();
-    await web.getByRole('link', { name: 'Apple 芯片', exact: true }).waitFor();
+    await web
+      .getByRole('link', {
+        name: process.arch === 'arm64' ? 'Apple 芯片' : 'Intel 芯片',
+        exact: true
+      })
+      .waitFor();
     assert.equal(await web.evaluate(() => typeof globalThis.keecoHost), 'undefined');
     assert.equal(await web.getByRole('button', { name: '下载更新' }).count(), 0);
     await web.screenshot({ path: join(evidence, 'web-downloads.png') });
@@ -185,48 +224,72 @@ try {
     await browser.close();
     browser = null;
 
-    // Exercise the real catalog fallback with an older version in this isolated process.
-    // Intercept only the final browser-open action; never download/run an installer here.
-    const manualState = await host.evaluate(async ({ app, ipcMain, BrowserWindow }) => {
-      const load = process
-        .getBuiltinModule('node:module')
-        .createRequire(`${app.getAppPath()}/package.json`);
-      const { createDesktopUpdates } = load('./dist/updates.js');
-      const { DesktopUpdateController } = load('./dist/update-controller.js');
-      const opened = [];
-      const controller = await createDesktopUpdates({
-        currentVersion: '0.0.0-beta',
-        packaged: true,
-        acceptance: false,
-        resources: `${app.getPath('userData')}/missing-update-config`,
-        changed: (state) => {
-          for (const window of BrowserWindow.getAllWindows())
-            window.webContents.send('keeco-host:update-changed', state);
-        },
-        prepareInstall: async () => {
-          throw new Error('Manual flow must not install');
-        },
-        recoverInstall: async () => undefined,
-        openDownload: async (url) => {
-          opened.push(url);
+    const manualResources = join(root, 'manual-resources');
+    await mkdir(manualResources);
+    await writeFile(
+      join(manualResources, 'desktop-manual-publisher.json'),
+      JSON.stringify(publisher)
+    );
+    // Exercise the installed-host configuration in the isolated process. Only the explicit
+    // --live-catalog mode contacts a publisher. Never download or execute an installer.
+    const manualState = await host.evaluate(
+      async ({ app, ipcMain, BrowserWindow }, fixture) => {
+        const load = process
+          .getBuiltinModule('node:module')
+          .createRequire(`${app.getAppPath()}/package.json`);
+        const { createDesktopUpdates } = load('./dist/updates.js');
+        const { DesktopUpdateController } = load('./dist/update-controller.js');
+        const opened = [];
+        const controller = await createDesktopUpdates({
+          currentVersion: '0.0.0-beta',
+          packaged: true,
+          acceptance: false,
+          resources: fixture.manualResources,
+          changed: (state) => {
+            for (const window of BrowserWindow.getAllWindows())
+              window.webContents.send('keeco-host:update-changed', state);
+          },
+          prepareInstall: async () => {
+            throw new Error('Manual flow must not install');
+          },
+          recoverInstall: async () => undefined,
+          openDownload: async (url) => {
+            opened.push(url);
+          }
+        });
+        if (!fixture.live) {
+          const check = controller.check.bind(controller);
+          controller.check = async () => {
+            const originalFetch = globalThis.fetch;
+            globalThis.fetch = async (url, options) => {
+              if (url !== fixture.catalogUrl) return originalFetch(url, options);
+              return new Response(JSON.stringify(fixture.catalog));
+            };
+            try {
+              return await check();
+            } finally {
+              globalThis.fetch = originalFetch;
+            }
+          };
         }
-      });
-      const state = await controller.check();
-      if (state.mode !== 'manual' || state.phase !== 'available')
-        throw new Error(`Manual catalog check failed: ${JSON.stringify(state)}`);
-      for (const action of ['get', 'check', 'download', 'install'])
-        ipcMain.removeHandler(`keeco-host:${action}-update`);
-      ipcMain.handle('keeco-host:get-update', () => controller.snapshot());
-      ipcMain.handle('keeco-host:check-update', () => controller.check());
-      ipcMain.handle('keeco-host:download-update', () => controller.download());
-      ipcMain.handle('keeco-host:install-update', () => controller.install());
-      globalThis.manualUpdateAcceptance = { controller, opened, DesktopUpdateController };
-      return state;
-    });
+        const state = await controller.check();
+        if (state.mode !== 'manual' || state.phase !== 'available')
+          throw new Error(`Manual catalog check failed: ${JSON.stringify(state)}`);
+        for (const action of ['get', 'check', 'download', 'install'])
+          ipcMain.removeHandler(`keeco-host:${action}-update`);
+        ipcMain.handle('keeco-host:get-update', () => controller.snapshot());
+        ipcMain.handle('keeco-host:check-update', () => controller.check());
+        ipcMain.handle('keeco-host:download-update', () => controller.download());
+        ipcMain.handle('keeco-host:install-update', () => controller.install());
+        globalThis.manualUpdateAcceptance = { controller, opened, DesktopUpdateController };
+        return state;
+      },
+      { catalog, catalogUrl, manualResources, live }
+    );
     report.manualUpdate = {
       ...manualState,
       currentVersionSimulated: true,
-      transport: 'real HTTPS',
+      transport: live ? 'real HTTPS' : 'isolated catalog fixture',
       installerExecuted: false
     };
     await page.goto(`${status.backend.origin}/`);
@@ -245,7 +308,8 @@ try {
       const download = DesktopUpdateController.prototype.download;
       const show = dialog.showMessageBox;
       let captured;
-      DesktopUpdateController.prototype.check = () => check.call(controller);
+      const checkSelected = controller.check.bind(controller);
+      DesktopUpdateController.prototype.check = () => checkSelected();
       DesktopUpdateController.prototype.download = () => download.call(controller);
       dialog.showMessageBox = async (...values) => {
         captured = values.at(-1);
@@ -269,7 +333,7 @@ try {
     assert.equal(menuAvailable.opened.length, 2);
     assert.equal(menuAvailable.opened[0], menuAvailable.opened[1]);
     report.manualDownloadUrl = menuAvailable.opened[0];
-    report.checks.push('real_catalog_manual_update_sidebar_and_native_menu_same_installer');
+    report.checks.push('manual_update_sidebar_and_native_menu_same_installer');
 
     // Swap only test-process IPC update handlers; the production controller remains disabled.
     await host.evaluate(({ ipcMain, BrowserWindow }) => {

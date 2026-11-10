@@ -86,7 +86,7 @@
   }
 }
 
-.voice-settings .tlaic-appearance-row-panel {
+.voice-settings .keeco-appearance-row-panel {
   padding: 14px 0;
   border: 0;
   border-bottom: 1px solid var(--app-border-soft);
@@ -94,6 +94,6 @@
   background: transparent;
   box-shadow: none;
 }
-.voice-settings .tlaic-appearance-row-control > :is(.ant-input, .ant-input-affix-wrapper) {
+.voice-settings .keeco-appearance-row-control > :is(.keeco-input, .keeco-input) {
   width: 100%;
 }

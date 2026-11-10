@@ -1,3 +1,4 @@
+import { AgendaTodoBacklinks } from './todo-backlinks';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { meetingJoinUrl, type AgendaEvent, type MeetingLaunchReceipt } from '@keeco/contracts';
@@ -245,6 +246,7 @@ export function OpenMeetingButton({
             打开会议网页
           </a>
         )}
+        <AgendaTodoBacklinks eventId={eventId} />
       </Modal>
     </>
   );

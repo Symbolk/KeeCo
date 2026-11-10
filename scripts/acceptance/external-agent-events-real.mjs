@@ -1,5 +1,6 @@
 /* global document, innerWidth */
 // Real Codex + authorized gateway + Cordis catalog + production Session SSE/UI.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
@@ -43,7 +44,7 @@ async function until(read, timeout = 180000) {
 }
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.argv[3] ?? 'sophnet/qwen3.7-max'
   );
   translation = await openResponsesTranslation(provider);

@@ -1,5 +1,6 @@
 /* global document, innerWidth */
 // Actual application UI, isolated SQLite/attachments/cookies, existing authorized model gateway.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -97,7 +98,7 @@ try {
   assert.equal(await page.locator('.personal-model-settings input').count(), 0);
   await page.screenshot({ path: join(evidence, 'models-empty.png') });
   await page.getByRole('button', { name: '连接服务', exact: true }).click();
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', process.argv[3]);
+  provider = await openConnectedCodingModel(acceptancePath(), process.argv[3]);
   await page.getByLabel('API 地址', { exact: true }).fill(provider.baseUrl);
   await page.getByLabel('API Key', { exact: true }).fill(provider.apiKey);
   await page.getByRole('button', { name: '验证并开始使用', exact: true }).click();

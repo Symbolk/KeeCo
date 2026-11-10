@@ -119,7 +119,8 @@ const boot = async (host) => {
     headers: {
       origin: host.origin,
       'content-type': 'application/json',
-      'x-keeco-local-bootstrap': '1'
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.runtime.issueLocalBootstrapProof()
     },
     body: '{}'
   });

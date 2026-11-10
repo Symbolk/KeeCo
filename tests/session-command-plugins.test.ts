@@ -1,11 +1,91 @@
+import { Context, type Plugin } from '@keeco/cordis';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createSessionCommands,
+  mountSessionCommands,
   SessionCommandRegistry
 } from '@keeco/plugins/builtin/session-commands';
 import { compactCommandPlugin } from '@keeco/plugins/builtin/command-compact';
 
+declare module '@keeco/cordis' {
+  interface Events {
+    'command/probe'(): void;
+  }
+}
+
 describe('Cordis session command contributions', () => {
+  it('keeps installations on one root with independent registries, handlers and teardown', async () => {
+    const root = new Context();
+    const mount = (value: string) =>
+      mountSessionCommands(root, { compact: async () => value }, [compactCommandPlugin]);
+    const a = await mount('first');
+    const b = await mount('second');
+    const input = {
+      tenantId: 'tenant',
+      userId: 'user',
+      sessionId: 'session',
+      modelId: 'model',
+      signal: new AbortController().signal
+    };
+    try {
+      for (const install of [a, b]) {
+        const command = install.fibers.get(compactCommandPlugin.name!)!;
+        expect(command.ctx.root.fiber).toBe(root.fiber);
+        expect(command.ctx.get('sessionCommands')?.registry).toBe(install.registry);
+      }
+      expect(root.get('sessionCommands')).toBeUndefined();
+      await expect(b.registry.execute('compact', input)).resolves.toBe('second');
+      await expect(a.registry.execute('compact', input)).resolves.toBe('first');
+      await a.dispose();
+      expect(a.registry.list()).toEqual([]);
+      expect(() => a.registry.execute('compact', input)).toThrow('session_command_unavailable');
+      await expect(b.registry.execute('compact', input)).resolves.toBe('second');
+    } finally {
+      await root.fiber.dispose();
+    }
+    expect(b.registry.list()).toEqual([]);
+  });
+
+  it('contains the events and services of additional command modules within their installation', async () => {
+    const host = new Context();
+    host.provide('hostSecret', true);
+    const instances: Context[] = [];
+    const deliveries: number[] = [];
+    const extension: Plugin.Object = {
+      // A matching display name never selects the native shared-root path.
+      name: compactCommandPlugin.name!,
+      apply(ctx) {
+        const index = instances.push(ctx) - 1;
+        expect(ctx.root.get('hostSecret')).toBeUndefined();
+        ctx.provide('commandState', index);
+        ctx.on(
+          'command/probe',
+          () => {
+            deliveries.push(index);
+          },
+          { global: true }
+        );
+      }
+    };
+    try {
+      const a = await mountSessionCommands(host, {}, [extension]);
+      await mountSessionCommands(host, {}, [extension]);
+      const [first, second] = instances;
+      host.emit('command/probe');
+      first!.emit('command/probe');
+      second!.emit('command/probe');
+      expect(deliveries).toEqual([0, 1]);
+      await a.dispose();
+      first!.emit('command/probe');
+      second!.emit('command/probe');
+      expect(deliveries).toEqual([0, 1, 1]);
+      expect(first!.root.get('commandState')).toBeUndefined();
+      expect(second!.root.get('commandState')).toBe(1);
+    } finally {
+      await host.fiber.dispose();
+    }
+  });
+
   it('mounts six independent commands and removes a command and its handler on disposal', async () => {
     const compact = vi.fn(async () => ({ status: 'compacted', throughSeq: 7 }));
     const host = await createSessionCommands({ compact });

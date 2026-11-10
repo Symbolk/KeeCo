@@ -26,7 +26,7 @@
   font-weight: 400;
   line-height: var(--keeco-leading-process, 24px);
   text-align: left;
-  color: var(--tlaic-color-text-secondary, #5c5c5c);
+  color: var(--keeco-color-text-secondary, #5c5c5c);
   cursor: pointer;
 }
 .sess-tool-provider {
@@ -49,7 +49,7 @@ a.sess-tool-provider {
 a.sess-tool-provider:hover,
 a.sess-tool-provider:focus-visible {
   color: inherit;
-  text-decoration-color: var(--tlaic-color-primary, #3265df);
+  text-decoration-color: var(--keeco-color-primary, #3265df);
 }
 @media (max-width: 767px) {
   a.sess-tool-provider {
@@ -57,7 +57,7 @@ a.sess-tool-provider:focus-visible {
   }
 }
 a.sess-tool-provider:focus-visible {
-  outline: 2px solid var(--tlaic-color-primary, #3265df);
+  outline: 2px solid var(--keeco-color-primary, #3265df);
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -219,17 +219,6 @@ a.sess-tool-provider:focus-visible {
   min-height: 24px;
   flex-shrink: 1;
   text-align: left;
-}
-.sess-tool-summary .sess-tool-summary-toggle.ant-btn {
-  padding-inline: 0;
-  color: inherit;
-  font: inherit;
-}
-.sess-tool-summary .sess-tool-summary-toggle.ant-btn:not(:disabled):is(:hover, :active) {
-  color: inherit;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
 }
 .sess-tool-summary-toggle > svg {
   flex-shrink: 0;

@@ -62,7 +62,7 @@ export function createExecutionScopedTarget(
         return inner.execute(command, runtime);
       }
       const scopeName = `execution.${digest.replace(/^sha256:/, '').slice(0, 24)}`;
-      const scope = root.isolate(scopeName);
+      // The digest labels the receipt. The per-call fiber owns the cleanup effect.
       let released = false;
       const mount: Plugin = {
         name: 'keeco-execution-plugin-scope',
@@ -77,7 +77,7 @@ export function createExecutionScopedTarget(
           );
         }
       };
-      const fiber = scope.plugin(mount);
+      const fiber = root.plugin(mount);
       emit({ kind: 'composed', scope: scopeName, capabilityId: command.capabilityId });
       let receipt: ExecutionReceipt | null = null;
       let invocationFailure: unknown;

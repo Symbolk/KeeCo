@@ -614,7 +614,7 @@ export class PgProjectFiles {
     // writers; the single exclusive lock makes a same-path create race
     // surface as project_file_exists with the current version (never a raw
     // unique-index failure) and lets the quota check see committed state.
-    const accountId = await projectOwnerAccount(db, actor);
+    const accountId = await projectOwnerAccount(db, actor, true);
     if (!accountId) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     const result = await db.query<{ lifecycle: string }>(
       'SELECT lifecycle FROM projects WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND owner_account_id=$4 FOR UPDATE',

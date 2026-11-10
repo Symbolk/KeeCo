@@ -7,14 +7,15 @@ import type { Page, Route } from 'playwright';
 export async function verifyNewConversationPreparation(
   page: Page,
   origin: string,
-  accountId: string,
+  ownerId: string,
   evidence: string
 ) {
   const identity = await page.context().request.get(origin + '/api/v1/me');
   assert.equal(identity.status(), 200);
   const me = await identity.json();
-  assert.equal(me.accountId ?? me.user?.accountId, accountId);
-  const draftUserId = me.user?.id ?? me.id;
+  assert.equal(me.kind, 'local-owner');
+  assert.equal(me.ownerId, ownerId);
+  const draftUserId = me.scope.userId;
   assert.equal(typeof draftUserId, 'string');
   const uploaded = await page.context().request.post(origin + '/api/self/v1/agent-attachments', {
     headers: { origin },

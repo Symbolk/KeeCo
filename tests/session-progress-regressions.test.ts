@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -335,6 +336,7 @@ for (const mode of ['memory', 'pg'] as const) {
       const app = Fastify();
       cleanups.push(() => app.close());
       registerSessionRoutes(app, {
+        application: allowedSessionApplication,
         ...c,
         workspaceId: scope.workspaceId,
         context: new SessionContextService({ ...c, runs: { getRun: async () => null } }),

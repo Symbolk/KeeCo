@@ -129,6 +129,8 @@ export type BeginDispatchResult =
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** This resource owner commits the mutation and Run result in one PostgreSQL transaction. */
+  readonly resourceCommit?: 'pg-atomic-v1';
   /** Trusted permission declaration reference; presentation only, never a grant. */
   readonly applicationDeclaration?: {
     readonly id: string;
@@ -505,6 +507,24 @@ export type QueuedRunClaim =
  * consumes the final result, and every write verifies the current fence.
  */
 export interface RunLedgerPort {
+  /** Discover unresolved calls for which the host owns durable recovery evidence.
+   * Discovery cannot execute an effect or grant the next writer permission. */
+  listRecoverableResourceCalls?(
+    ownership: SessionOwnershipRecord,
+    seal: { generation: number; bindingDigest: string }
+  ): Promise<readonly string[]>;
+  /** After current policy refuses a recovered call, discard its verified private staging file. */
+  discardUncommittedResourceStage?(
+    ownership: SessionOwnershipRecord,
+    callId: string
+  ): Promise<void>;
+  /** Opt-in proof that these native resource owners require the PostgreSQL result transaction. */
+  readonly resourceCommitProtocol?: 'pg-atomic-v1';
+  /** Join a resource owner using this same database to the fenced result commit. */
+  commitResourceResult?(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    execute: () => Promise<DispatchReceipt>
+  ): Promise<DispatchReceipt>;
   /** Optional native authority proof. A host selects this explicitly; absence is not a legacy fallback. */
   readModelDispatch?(
     ownership: SessionOwnershipRecord,
@@ -563,6 +583,8 @@ export interface RunLedgerPort {
     readonly intent?: ToolDispatchIntent;
     /** Never reserve or reclaim an attempt; only an existing receipt may be read. */
     readonly replayOnly?: boolean;
+    /** Pending inputs proven present in the original model request by the recovery planner. */
+    readonly reviewedResourceInputIds?: readonly string[];
     readonly modelInput?: import('./model-input.js').ModelDispatchInput;
     /** Only entry-aware adapters may request a durable prepared (unsent) state. */
     readonly deferModelEntry?: boolean;
@@ -727,6 +749,8 @@ export interface RunToolApprovalPort {
     readonly runId: string;
     readonly runtimeSessionId: string;
     readonly callId: string;
+    /** One explicit selection permits one ask. Recovery may replay that same call. */
+    readonly oncePerRun?: true;
     readonly toolName: string;
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
@@ -803,7 +827,7 @@ export type BridgedApprovalRecordOutcome =
   | { readonly outcome: 'recorded'; readonly record: BridgedToolApprovalRecord }
   | { readonly outcome: 'resumed'; readonly record: BridgedToolApprovalRecord }
   | { readonly outcome: 'replay'; readonly record: BridgedToolApprovalRecord }
-  | { readonly outcome: 'refused'; readonly reason: 'digest-mismatch' };
+  | { readonly outcome: 'refused'; readonly reason: 'digest-mismatch' | 'selection-already-used' };
 
 /**
  * Disposition of one session when its owner goes away or the process

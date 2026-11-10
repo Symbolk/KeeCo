@@ -13,6 +13,7 @@ const {
   refetch,
   updateCatalogMutation,
   setDefaultMutation,
+  grantsState,
   viewport
 } = vi.hoisted(() => ({
   catalogRows: [] as Array<Record<string, unknown>>,
@@ -30,6 +31,11 @@ const {
     mutateAsync: vi.fn(async (): Promise<void> => {
       return;
     })
+  },
+  grantsState: {
+    data: [] as Array<Record<string, unknown>>,
+    isLoading: false,
+    error: null as unknown
   },
   viewport: { width: 375 }
 }));
@@ -60,7 +66,11 @@ vi.mock('@keeco/shared/hooks', () => ({
   useDeleteCatalog: () => mutation,
   useDeleteGrant: () => mutation,
   useDeleteProviderRoute: () => mutation,
-  useGrants: () => ({ data: [], isLoading: false, error: null }),
+  useGrants: () => ({
+    data: grantsState.data,
+    isLoading: grantsState.isLoading,
+    error: grantsState.error
+  }),
   useModelSpecs: () => ({ data: modelSpecRows, isLoading: false, error: null }),
   useProtocolSpecs: () => ({ data: [], isLoading: false, error: null }),
   useProviderProtocolChecks: () => ({ data: [], isLoading: false, error: null }),
@@ -151,6 +161,9 @@ describe('ModelsPage layout', () => {
     catalogRows.length = 0;
     modelSpecRows.length = 0;
     providerRows.length = 0;
+    grantsState.data = [];
+    grantsState.isLoading = false;
+    grantsState.error = null;
     viewport.width = 375;
     vi.stubGlobal(
       'matchMedia',
@@ -560,13 +573,22 @@ describe('ModelsPage layout', () => {
     );
   });
 
-  it('submits search policy and existing media pricing from the list editor', async () => {
+  it('preserves mixed currencies, unconfigured rates and media pricing in the list editor', async () => {
     const pricing = {
       'openai.images.generations': { unit: 'image', pricePerUnit: '0.02', reserveTokens: 1024 }
     };
     catalogRows.push(
       catalogFixture({
         name: 'GLM-5',
+        priceCurrency: 'USD',
+        inputPriceCurrency: 'USD',
+        outputPriceCurrency: 'CNY',
+        cachePriceCurrency: 'USD',
+        contextLength: null,
+        priceTiers: [
+          { minInputTokens: 0, maxInputTokens: 32000, implicitCacheHitPricePer1k: 0 },
+          { minInputTokens: 32000, outputPricePer1k: 0.035 }
+        ],
         i18n: {
           defaultLocale: 'zh-CN',
           translations: {
@@ -629,10 +651,38 @@ describe('ModelsPage layout', () => {
             }
           },
           webSearchEnabled: true,
-          inferencePricing: pricing
+          contextLength: undefined,
+          pricing: expect.objectContaining({
+            inferencePricing: pricing,
+            inputCurrency: 'USD',
+            outputCurrency: 'CNY',
+            cacheCurrency: 'USD',
+            priceTiers: [
+              expect.objectContaining({ implicitCacheHitPricePer1k: 0 }),
+              expect.objectContaining({
+                outputPricePer1k: 0.035,
+                reasoningOutputPricePer1k: undefined
+              })
+            ]
+          })
         })
       })
     );
+  });
+
+  it('shows读取失败 in the全员可用 column when the grants query fails', () => {
+    viewport.width = 1024;
+    grantsState.data = [];
+    grantsState.isLoading = false;
+    grantsState.error = new Error('权限接口不可用');
+    catalogRows.push(catalogFixture());
+    renderModelsPage();
+
+    expect(getColumnHeader('全员可用')).toBeTruthy();
+    // Switch should not render
+    expect(document.querySelector('button[role="switch"][aria-label="GLM-5 全员可用"]')).toBeNull();
+    // Inline failure label must appear instead
+    expect(screen.getAllByText('读取失败').length).toBeGreaterThan(0);
   });
 });
 

@@ -219,6 +219,10 @@ it.each(['cordis', 'connector'] as const)(
     const ledger = new MemoryRunLedger({ table });
     ledger.seedRun('selected');
     ledger.seedRun('other');
+    ledger.seedRun('second-selected');
+    const modules: Context[] = [];
+    const promptEvents: string[] = [];
+    const validations: string[] = [];
     const host = new HarnessBootstrap({ role: 'api', ownerId: 'composition-test' });
     const generation = await host.mount({
       role: 'api',
@@ -267,7 +271,7 @@ it.each(['cordis', 'connector'] as const)(
                 version: '1',
                 entry: { id: 'plugin', name: 'plugin' },
                 provide: [],
-                inject: ['sessionCapabilities']
+                inject: ['systemPrompt', 'sessionCapabilities']
               }
             ]
           : [],
@@ -312,8 +316,36 @@ it.each(['cordis', 'connector'] as const)(
           id: 'plugin',
           name: 'plugin',
           plugin: {
-            inject: ['sessionCapabilities'],
+            inject: ['systemPrompt', 'sessionCapabilities'],
             apply(ctx) {
+              const value = modules.length ? 'B' : 'A';
+              modules.push(ctx);
+              expect(ctx.get('agentLoop')).toBeUndefined();
+              expect(ctx.root.get('sessionPersistence')).toBeUndefined();
+              ctx.provide('sessionPrivate', value);
+              ctx.systemPrompt.section({ name: 'session-only', order: 10, text: () => value });
+              ctx.systemPrompt.context({
+                name: 'session-context',
+                order: 10,
+                text: () => ({
+                  text: value,
+                  validate: async () => {
+                    validations.push(value);
+                  }
+                })
+              });
+              ctx.on(
+                'system-prompt/assemble',
+                async (assembly, context, next) => {
+                  expect(context.agent).toBeUndefined();
+                  expect(assembly.sections.map((section) => section.name)).toEqual([
+                    'session-only'
+                  ]);
+                  promptEvents.push(value);
+                  return next();
+                },
+                { global: true }
+              );
               (
                 ctx.get('sessionCapabilities') as {
                   register(
@@ -372,6 +404,38 @@ it.each(['cordis', 'connector'] as const)(
         assembleContextFor(other.agent)
       );
       expect(otherPrompt.tools.map((tool) => tool.name)).not.toContain(capability.id);
+      if (kind === 'cordis') {
+        const second = await start('second-selected', true);
+        promptEvents.length = 0;
+        const assemble = (run: typeof selected) =>
+          run.agent.ctx.systemPrompt.assemble(assembleContextFor(run.agent));
+        expect(
+          (await assemble(selected)).sections.find((row) => row.name === 'session-only')?.text
+        ).toBe('A');
+        const b = await assemble(second);
+        expect(b.sections.find((row) => row.name === 'session-only')?.text).toBe('B');
+        expect(b.contexts.find((row) => row.name === 'session-context')?.text).toBe('B');
+        expect(promptEvents).toEqual(['A', 'B']);
+        validations.length = 0;
+        await b.validate?.();
+        expect(validations).toEqual(['B']);
+        expect(modules.map((ctx) => ctx.get('sessionPrivate'))).toEqual(['A', 'B']);
+        expect(generation.internalContext().get('sessionPrivate')).toBeUndefined();
+        const beforeWithdrawal = await assemble(selected);
+        const port = modules[0]!.get('sessionCapabilities');
+        expect(Object.keys(port)).toEqual(['register']);
+        expect(() => port.register(modules[1], [capability.id])).toThrow('owner_mismatch');
+        await selected.dispose();
+        await expect(beforeWithdrawal.validate!()).rejects.toThrow('withdrawn');
+        expect(() => port.register(modules[0], [capability.id])).toThrow('owner_mismatch');
+        expect(modules[0]!.root.get('sessionPrivate')).toBeUndefined();
+        expect(modules[1]!.root.get('sessionPrivate')).toBe('B');
+        expect(tools.schemas(selected.agent).map((tool) => tool.name)).not.toContain(capability.id);
+        const remaining = await assemble(second);
+        expect(remaining.sections.find((row) => row.name === 'session-only')?.text).toBe('B');
+        expect(remaining.tools.map((tool) => tool.name)).toContain(capability.id);
+        expect(promptEvents).toEqual(['A', 'B', 'A', 'B']);
+      }
       await bridge.dispose();
       expect(tools.schemas(selected.agent).map((tool) => tool.name)).not.toContain(capability.id);
     } finally {

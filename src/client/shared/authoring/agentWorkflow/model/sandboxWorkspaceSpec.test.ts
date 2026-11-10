@@ -76,14 +76,16 @@ describe('sandboxWorkspaceSpec', () => {
     expect(next.experience.surfaces[0]?.serviceName).toBe('control-gateway');
   });
 
-  it('prefills editable artifact reference from installed digest', () => {
+  it('uses the declared repository for installed digests and leaves undeclared repositories blank', () => {
     const digest = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     expect(
       buildEditableArtifactReference(
         'registry.invalid/tlaic/tl-claw@sha256:0000000000000000000000000000000000000000000000000000000000000000',
-        'tl-claw',
         digest
       )
-    ).toBe(`platform.tlaic.local/sandbox-agents/tl-claw@${digest}`);
+    ).toBe('');
+    expect(buildEditableArtifactReference('registry.example.org/agents/demo', digest)).toBe(
+      `registry.example.org/agents/demo@${digest}`
+    );
   });
 });

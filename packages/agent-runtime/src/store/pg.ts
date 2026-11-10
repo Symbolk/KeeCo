@@ -47,8 +47,9 @@ import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { revalidateSessionRun } from './session-authorization.js';
+import { revalidateSessionRun, sessionEnterpriseMember } from './session-authorization.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
 import {
   checkAttemptBudget,
   checkCallBudget,
@@ -121,7 +122,7 @@ interface RunRow extends QueryResultRow {
   input: RunRecord['input'];
   approval_policy: RunRecord['approvalPolicy'];
   output: string | null;
-  failure: { code: RunFailureCode; message: string } | null;
+  failure: RunRecord['failure'];
   budget: RunRecord['budget'];
   usage: RunRecord['usage'];
   lease_generation: string | number;
@@ -500,41 +501,25 @@ export class PgRunStore implements RunStore {
     if (result.rowCount !== 1) throw new RunCompositionAdmissionError();
   }
 
-  private async withClient<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      return await work(client);
-    } finally {
-      client.release();
-    }
+  private get database() {
+    return pgExecutor(this.pool);
   }
 
-  private async transaction<T>(
+  private transaction<T>(
     work: (client: PoolClient) => Promise<T>,
     lockCompositionScope: string | null = null,
     assertOwner = true
   ): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      try {
-        if (lockCompositionScope !== null) {
-          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [
-            lockCompositionScope
-          ]);
-        }
-        if (assertOwner)
-          await this.assertReadyCompositionOwner(client, true, lockCompositionScope === null);
-        const result = await work(client);
-        await client.query('COMMIT');
-        return result;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      }
-    } finally {
-      client.release();
-    }
+    // Binding and installation guards share the Run's commit or rollback.
+    return pgTransaction(this.pool, async (client) => {
+      if (lockCompositionScope !== null)
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [
+          lockCompositionScope
+        ]);
+      if (assertOwner)
+        await this.assertReadyCompositionOwner(client, true, lockCompositionScope === null);
+      return work(client);
+    });
   }
 
   private async emit(
@@ -588,8 +573,10 @@ export class PgRunStore implements RunStore {
                 stop_epoch: string;
                 main_run_id: string | null;
                 policy_revision: string;
+                enterprise: boolean;
               }>(
-                `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision FROM sessions
+                `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision,
+                 EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind IN ('organization','team')) AS enterprise FROM sessions s
                WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3 FOR UPDATE`,
                 [admission.sessionId, input.tenantId, input.workspaceId]
               )
@@ -617,6 +604,7 @@ export class PgRunStore implements RunStore {
             run: toRun(run)
           } satisfies SubmitOutcome;
         }
+        let enterpriseMembership: RunRecord['input']['enterpriseMembership'];
         if (admission) {
           if (
             !session ||
@@ -635,6 +623,21 @@ export class PgRunStore implements RunStore {
           // acting for a human. Checking only the input's attribution would let
           // a queued lane bypass a later membership downgrade.
           if (!input.principal) throw new SessionRunAdmissionError('session_input_unavailable');
+          if (session.enterprise && input.principal.subject.kind === 'user') {
+            enterpriseMembership = await sessionEnterpriseMember(
+              client,
+              input.tenantId,
+              input.principal
+            );
+            if (!enterpriseMembership)
+              throw new SessionRunAdmissionError('session_input_unavailable');
+          }
+          const sourceRunId = admission.parentRunId ?? input.sessionContext?.continuationRunId;
+          if (session.enterprise && sourceRunId) {
+            // Membership may have changed since the inherited binding was prepared.
+            const source = await revalidateSessionRun(client, sourceRunId, admission.sessionId);
+            if (!source.ok) throw new SessionRunAdmissionError('session_input_unavailable');
+          }
           const authorized = await client.query(
             `SELECT 1 FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
              AND principal_type=$3 AND principal_id=$4 AND status='active'
@@ -747,6 +750,7 @@ export class PgRunStore implements RunStore {
             // the accepted history references alongside prompt/tools — one jsonb
             // row, read back by the same authority path on every later load.
             JSON.stringify({
+              ...(enterpriseMembership ? { enterpriseMembership } : {}),
               prompt: input.prompt,
               tools: input.tools,
               principal: input.principal,
@@ -839,7 +843,7 @@ export class PgRunStore implements RunStore {
   }
 
   async getHistorySource(runId: string): Promise<RunHistorySource | null> {
-    const result = await this.pool.query<RunHistorySource & QueryResultRow>(
+    const result = await this.database.query<RunHistorySource & QueryResultRow>(
       `SELECT id, tenant_id AS "tenantId", workspace_id AS "workspaceId",
         (SELECT COALESCE(jsonb_object_agg(key,value), '{}'::jsonb)
           FROM jsonb_each(input) WHERE key IN ('principal','sessionContext')) AS input,
@@ -868,7 +872,7 @@ export class PgRunStore implements RunStore {
   async listSessionConnectionRequestRunIds(
     scope: RunScope & { sessionId: string; userId: string }
   ): Promise<string[]> {
-    const result = await this.pool.query<{ id: string }>(
+    const result = await this.database.query<{ id: string }>(
       `SELECT DISTINCT r.id FROM agent_runs r JOIN agent_run_connection_requests q ON q.run_id=r.id
        WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND r.session_id=$3 AND r.status='running'
        AND r.input->'principal'->'subject'->>'kind'='user'
@@ -882,7 +886,7 @@ export class PgRunStore implements RunStore {
   }
 
   async listConnectionRequests(runId: string): Promise<RunConnectionRequestRecord[]> {
-    const result = await this.pool.query(
+    const result = await this.database.query(
       'SELECT * FROM agent_run_connection_requests WHERE run_id=$1 ORDER BY created_at,id',
       [runId]
     );
@@ -986,7 +990,7 @@ export class PgRunStore implements RunStore {
       reference.callId,
       false
     );
-    const result = await this.pool.query(query.sql, query.params);
+    const result = await this.database.query(query.sql, query.params);
     const row = result.rows[0] as unknown as
       (RunRow & ConnectionRequestRow & ConnectionPreparationRow) | undefined;
     if (!row) return null;
@@ -1001,7 +1005,7 @@ export class PgRunStore implements RunStore {
       reference.callId,
       false
     );
-    const result = await this.pool.query(query.sql, query.params);
+    const result = await this.database.query(query.sql, query.params);
     const row = result.rows[0] as unknown as
       (RunRow & ConnectionRequestRow & NativeToolDispatchRow) | undefined;
     if (!row) return null;
@@ -1014,10 +1018,18 @@ export class PgRunStore implements RunStore {
     );
   }
 
-  async readNativeToolDispatch(reference: import('@keeco/contracts').NativeToolDispatchReference) {
+  async readNativeToolDispatch(
+    reference: import('@keeco/contracts').NativeToolDispatchReference,
+    lockForMutation = false
+  ) {
     if (reference.kind !== 'native-tool') return null;
+    const db = this.database;
+    if (lockForMutation && db === this.pool) throw new Error('resource_transaction_required');
     const query = nativeToolDispatchQuery(reference, false);
-    const result = await this.pool.query(query.sql, query.params);
+    const result = await db.query(
+      query.sql + (lockForMutation ? ' FOR SHARE OF r,m FOR UPDATE OF c' : ''),
+      query.params
+    );
     if (result.rows.length !== 1) return null;
     const row = result.rows[0] as RunRow & NativeToolDispatchRow;
     this.assertCompositionRow(row);
@@ -1030,7 +1042,7 @@ export class PgRunStore implements RunStore {
     generation: number;
     bindingDigest: string;
   }): Promise<boolean> {
-    const result = await this.pool.query(
+    const result = await this.database.query(
       `SELECT 1 FROM agent_runs r JOIN agent_calls c ON c.run_id=r.id
        JOIN agent_attempts a ON a.run_id=r.id AND a.call_id=c.id
        WHERE r.id=$1 AND c.id=$2 AND a.id=$3 AND r.status='running'
@@ -1048,7 +1060,7 @@ export class PgRunStore implements RunStore {
     runId: string,
     connectorId: string
   ): Promise<RunConnectionSelection | null> {
-    const result = await this.pool.query<{ selection: RunConnectionSelection }>(
+    const result = await this.database.query<{ selection: RunConnectionSelection }>(
       `SELECT p.selection FROM agent_run_connections p JOIN agent_runs r ON r.id=p.run_id
        WHERE p.run_id=$1 AND p.connector_id=$2 AND p.binding_digest=r.binding->>'closureDigest'`,
       [runId, connectorId]
@@ -1147,19 +1159,22 @@ export class PgRunStore implements RunStore {
   }
 
   async getAttempt(attemptId: string): Promise<AttemptRecord | null> {
-    const result = await this.pool.query<AttemptRow>('SELECT * FROM agent_attempts WHERE id = $1', [
-      attemptId
-    ]);
+    const result = await this.database.query<AttemptRow>(
+      'SELECT * FROM agent_attempts WHERE id = $1',
+      [attemptId]
+    );
     return result.rows[0] ? toAttempt(result.rows[0]) : null;
   }
 
   async getRun(runId: string): Promise<RunRecord | null> {
-    const result = await this.pool.query<RunRow>('SELECT * FROM agent_runs WHERE id = $1', [runId]);
+    const result = await this.database.query<RunRow>('SELECT * FROM agent_runs WHERE id = $1', [
+      runId
+    ]);
     return result.rows[0] ? toRun(result.rows[0]) : null;
   }
 
   async getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null> {
-    const result = await this.pool.query<RunRow>(
+    const result = await this.database.query<RunRow>(
       'SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 AND idempotency_key = $3',
       [scope.tenantId, scope.workspaceId, idempotencyKey]
     );
@@ -1180,7 +1195,7 @@ export class PgRunStore implements RunStore {
       values.push(options.ownerId);
       clause += ` AND input->'principal'->'subject'->>'kind' = 'user' AND input->'principal'->'subject'->>'id' = $${values.length}`;
     }
-    const result = await this.pool.query<RunRow>(
+    const result = await this.database.query<RunRow>(
       `SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 ${clause}
        ORDER BY created_at, id LIMIT $3`,
       values
@@ -1191,7 +1206,7 @@ export class PgRunStore implements RunStore {
   async countActiveDebugRuns(scope: RunScope, ownerId: string): Promise<number> {
     // T8: same live-status triple the session admission LIVE_ROOT_SQL uses —
     // a run stops counting exactly when it can no longer execute.
-    const result = await this.pool.query<{ count: string }>(
+    const result = await this.database.query<{ count: string }>(
       `SELECT count(*) AS count FROM agent_runs
        WHERE tenant_id = $1 AND workspace_id = $2
          AND input->'principal'->'subject'->>'kind' = 'user'
@@ -1206,7 +1221,7 @@ export class PgRunStore implements RunStore {
   async countActiveRunsBySession(tenantId: string, sessionId: string): Promise<number> {
     // Exit facts: same live-status triple as countActiveDebugRuns, scoped to
     // one session's rows (session_id pins them; no workspace reconstruction).
-    const result = await this.pool.query<{ count: string }>(
+    const result = await this.database.query<{ count: string }>(
       `SELECT count(*) AS count FROM agent_runs
        WHERE tenant_id = $1 AND session_id = $2
          AND status IN ('pending', 'running', 'canceling')`,
@@ -1216,7 +1231,7 @@ export class PgRunStore implements RunStore {
   }
 
   async getTask(taskId: string): Promise<TaskRecord | null> {
-    const result = await this.pool.query('SELECT * FROM agent_tasks WHERE id = $1', [taskId]);
+    const result = await this.database.query('SELECT * FROM agent_tasks WHERE id = $1', [taskId]);
     const row = result.rows[0] as
       | (QueryResultRow & {
           id: string;
@@ -1358,7 +1373,7 @@ export class PgRunStore implements RunStore {
     reason: string;
     now: Date;
   }): Promise<CheckpointRecord> {
-    const result = await this.pool.query<CheckpointRow>(
+    const result = await this.database.query<CheckpointRow>(
       `INSERT INTO agent_checkpoints (id, run_id, generation, state, reason, created_at)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6) RETURNING *`,
       [
@@ -1374,7 +1389,7 @@ export class PgRunStore implements RunStore {
   }
 
   async getCheckpoint(checkpointId: string): Promise<CheckpointRecord | null> {
-    const result = await this.pool.query<CheckpointRow>(
+    const result = await this.database.query<CheckpointRow>(
       'SELECT * FROM agent_checkpoints WHERE id = $1',
       [checkpointId]
     );
@@ -1382,7 +1397,7 @@ export class PgRunStore implements RunStore {
   }
 
   async listCheckpoints(runId: string, limit = 50): Promise<CheckpointRecord[]> {
-    const result = await this.pool.query<CheckpointRow>(
+    const result = await this.database.query<CheckpointRow>(
       'SELECT * FROM agent_checkpoints WHERE run_id = $1 ORDER BY created_at, id LIMIT $2',
       [runId, limit]
     );
@@ -1488,7 +1503,7 @@ export class PgRunStore implements RunStore {
       const n = values.length;
       clause += ` AND kind=$${n - 2} AND generation=$${n - 1} AND input->>'round'=$${n}::text`;
     }
-    const result = await this.pool.query<CallRow>(
+    const result = await this.database.query<CallRow>(
       `SELECT * FROM agent_calls WHERE run_id = $1 ${clause} ORDER BY created_at, id`,
       values
     );
@@ -1496,7 +1511,7 @@ export class PgRunStore implements RunStore {
   }
 
   async getWorkingIdentity(runId: string): Promise<WorkingRunIdentity | null> {
-    const result = await this.pool.query<{ identity: WorkingRunIdentity }>(
+    const result = await this.database.query<{ identity: WorkingRunIdentity }>(
       `SELECT ${workingIdentitySql} AS identity FROM agent_runs r WHERE r.id=$1`,
       [runId]
     );
@@ -1504,7 +1519,7 @@ export class PgRunStore implements RunStore {
   }
 
   async getWorkingQuery(runId: string) {
-    const result = await this.pool.query<{
+    const result = await this.database.query<{
       run: WorkingRunIdentity;
       prompt: string;
       inputAdoption: RunWorkingSnapshot['inputAdoption'];
@@ -1530,7 +1545,7 @@ export class PgRunStore implements RunStore {
   async getWorkingSnapshot(runId: string): Promise<RunWorkingSnapshot | null> {
     // One MVCC statement: run generation and the selected receipt metadata agree.
     // No transcript, Session history, tool arguments or large result bodies cross the wire.
-    const result = await this.pool.query<{
+    const result = await this.database.query<{
       identity: WorkingRunIdentity;
       prompt: string;
       adoption: RunWorkingSnapshot['inputAdoption'];
@@ -1580,7 +1595,7 @@ export class PgRunStore implements RunStore {
   }
 
   async listNativeToolResults(runId: string) {
-    const rows = await this.pool.query<{
+    const rows = await this.database.query<{
       call_id: string;
       provider_or_tool: string;
       intent: { arguments?: Record<string, unknown> } | null;
@@ -1604,7 +1619,7 @@ export class PgRunStore implements RunStore {
   async readToolEvidence(runId: string, callId: string): Promise<RunToolEvidence | null> {
     // Resolve identities before transferring bodies. Only the selected successful
     // call crosses the wire, even when many earlier receipts are very large.
-    const result = await this.pool.query<{
+    const result = await this.database.query<{
       native: boolean;
       call_id: string;
       tool: string;
@@ -1655,7 +1670,7 @@ export class PgRunStore implements RunStore {
   }
 
   async readNativeToolFailure(runId: string, callId: string): Promise<RunToolEvidence | null> {
-    const result = await this.pool.query<{
+    const result = await this.database.query<{
       call_id: string;
       provider_or_tool: string;
       intent: { arguments?: Record<string, unknown> } | null;
@@ -2085,18 +2100,18 @@ export class PgRunStore implements RunStore {
     leaseTtlMs: number;
     now: Date;
   }): Promise<boolean> {
-    const attempt = await this.pool.query<{ run_id: string }>(
+    const attempt = await this.database.query<{ run_id: string }>(
       'SELECT run_id FROM agent_attempts WHERE id=$1',
       [input.attemptId]
     );
-    if (!attempt.rows[0] || !(await revalidateSessionRun(this.pool, attempt.rows[0].run_id)).ok)
+    if (!attempt.rows[0] || !(await revalidateSessionRun(this.database, attempt.rows[0].run_id)).ok)
       return false;
     const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
     // Generation-fenced renewal (O05): the attempt must still be in-flight on
     // the same generation, its call still dispatched, its run still running,
     // and the old lease not yet expired (an expired lease belongs to the
     // recovery scan — renewal never revives it).
-    const result = await this.pool.query(
+    const result = await this.database.query(
       `UPDATE agent_attempts a SET lease_expires_at = $3
        FROM agent_calls c, agent_runs r
        WHERE a.id = $1 AND a.status = 'in-flight' AND a.generation = $2
@@ -2109,7 +2124,7 @@ export class PgRunStore implements RunStore {
   }
 
   revalidateSessionRun(runId: string, expectedSessionId?: string) {
-    return revalidateSessionRun(this.pool, runId, expectedSessionId);
+    return revalidateSessionRun(this.database, runId, expectedSessionId);
   }
 
   async releaseDispatchLease(input: {
@@ -2117,7 +2132,7 @@ export class PgRunStore implements RunStore {
     generation: number;
     now: Date;
   }): Promise<boolean> {
-    const result = await this.pool.query(
+    const result = await this.database.query(
       `UPDATE agent_attempts a SET lease_expires_at = LEAST(a.lease_expires_at, $3)
        FROM agent_calls c, agent_runs r
        WHERE a.id = $1 AND a.status = 'in-flight' AND a.generation = $2
@@ -2445,8 +2460,8 @@ export class PgRunStore implements RunStore {
   }
 
   async listActiveRunIds(limit: number): Promise<string[]> {
-    await this.assertReadyCompositionOwner(this.pool, false, true);
-    const result = await this.pool.query<{ id: string }>(
+    await this.assertReadyCompositionOwner(this.database, false, true);
+    const result = await this.database.query<{ id: string }>(
       `SELECT id FROM agent_runs WHERE keeco_owns_execution(execution_scope) AND status IN ('pending', 'running', 'canceling')
          ${this.compositionWhere('', 2)}
          ${this.bridgeExclusion('')}
@@ -2465,8 +2480,8 @@ export class PgRunStore implements RunStore {
       call: CallRecord
     ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
-    await this.assertReadyCompositionOwner(this.pool, false, true);
-    const candidates = await this.pool.query<{ id: string; run_id: string }>(
+    await this.assertReadyCompositionOwner(this.database, false, true);
+    const candidates = await this.database.query<{ id: string; run_id: string }>(
       `SELECT a.id, a.run_id FROM agent_attempts a
        JOIN agent_runs r ON r.id = a.run_id
        WHERE keeco_owns_execution(r.execution_scope) AND a.status = 'in-flight' AND a.lease_expires_at <= $1
@@ -2728,11 +2743,11 @@ export class PgRunStore implements RunStore {
   }
 
   async listEvents(runId: string, afterSequence: number, limit: number): Promise<EventsPage> {
-    const result = await this.pool.query<EventRow>(
+    const result = await this.database.query<EventRow>(
       'SELECT * FROM agent_run_events WHERE run_id = $1 AND event_seq > $2 ORDER BY event_seq LIMIT $3',
       [runId, afterSequence, limit]
     );
-    const headResult = await this.pool.query<{ head: string | null }>(
+    const headResult = await this.database.query<{ head: string | null }>(
       'SELECT MAX(event_seq) AS head FROM agent_run_events WHERE run_id = $1',
       [runId]
     );

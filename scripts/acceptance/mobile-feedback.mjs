@@ -71,7 +71,11 @@ try {
         : route.abort();
     });
     const boot = await page.request.post(origin + '/api/v1/auth/local-default', {
-      headers: { origin, 'x-keeco-local-bootstrap': '1' },
+      headers: {
+        origin,
+        'x-keeco-local-bootstrap': '1',
+        'x-keeco-local-proof': host.issueLocalBootstrapProof()
+      },
       data: {}
     });
     assert.equal(boot.status(), 200);

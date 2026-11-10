@@ -11,7 +11,7 @@
 
 import type { ProviderRecord } from '@keeco/model-gateway';
 import type { ExecutionBinding, ModelClient } from '@keeco/agent-runtime';
-import { invocationOf } from '@keeco/agent-runtime';
+import { invocationOf, isBindingIntact } from '@keeco/agent-runtime';
 import type { RunLedgerPort } from '@keeco/harness';
 import type { GovernedInvocationResolver, GovernedRouteRegistration } from './bootstrap.js';
 
@@ -78,6 +78,31 @@ export function catalogRouteRegistration(
   };
 }
 
+/** Owned and cross-tenant routes keep their sealed ids without registering other owners' provider names. */
+export function boundCatalogRouteRegistration(
+  providers: readonly ProviderRecord[],
+  client: ModelClient,
+  resolveInvocation: GovernedInvocationResolver,
+  historyProjection?: import('./models.js').GovernedHistoryProjection
+): GovernedRouteRegistration {
+  return {
+    ...catalogRouteRegistration(
+      providers.filter((provider) => provider.ownerUserId == null),
+      client,
+      resolveInvocation,
+      historyProjection
+    ),
+    boundNamespace: 'catalog:'
+  };
+}
+
+/** Route an already sealed Run directly; its resource may belong to a different authorized tenant. */
+export function boundRunModelOptions(binding: ExecutionBinding | null) {
+  const model = binding?.model;
+  if (!binding || !model?.providerId || !model.identifier || !isBindingIntact(binding)) return null;
+  return { provider: catalogRouteId(model.providerId), model: model.identifier };
+}
+
 /**
  * R03.1 trusted session→invocation resolver for catalog routes: the DSH
  * session resolves through the R04 mapping to its KeeCo run, and the run's
@@ -102,11 +127,24 @@ export function catalogInvocationResolver(input: {
     if (!ownership) return null;
     const run = await input.runs.loadRunBinding(ownership.runId);
     const binding = run?.binding ?? null;
-    if (!run || !binding?.model) return null;
+    if (!run || !binding?.model || !isBindingIntact(binding) || run.tenantId !== ownership.tenantId)
+      return null;
     if (request.provider !== catalogRouteId(binding.model.providerId)) return null;
-    const correlation = (await input.ledger.loadCorrelations(ownership.runId)).find(
-      (row) => row.callId === request.callId
-    );
+    const correlation = (
+      await input.ledger.loadCorrelations(ownership.runId, [request.callId])
+    ).find((row) => row.callId === request.callId);
+    if (
+      !correlation ||
+      correlation.kind !== 'model' ||
+      correlation.writerFence !== ownership.writerFence ||
+      correlation.dispatchState !== 'in-flight' ||
+      correlation.receipt ||
+      correlation.providerOrTool !== request.provider ||
+      correlation.modelInput?.request.provider !== request.provider ||
+      correlation.modelInput.request.model !== request.model ||
+      correlation.modelInput.request.sessionId !== request.sessionId
+    )
+      return null;
     const native = input.nativeModelDispatch
       ? await input.ledger.readModelDispatch?.(ownership, request.callId)
       : undefined;
@@ -131,7 +169,7 @@ export function catalogInvocationResolver(input: {
         command: { capabilityId: 'model.generate' }
       },
       {
-        id: native?.correlation.attemptId ?? correlation?.attemptId ?? `dsh:${request.callId}`,
+        id: correlation.attemptId,
         generation: native?.generation ?? 1
       }
     );

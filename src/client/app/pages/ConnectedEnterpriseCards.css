@@ -88,10 +88,7 @@
   align-items: center;
   gap: 6px;
 }
-.enterprise-resource-toolbar button[aria-pressed='true'] {
-  color: var(--cap-accent);
-}
-.enterprise-resource-toolbar .ant-input-affix-wrapper {
+.enterprise-resource-toolbar .keeco-input {
   flex: 1 1 200px;
   min-width: 0;
   margin-block: 8px;
@@ -122,11 +119,6 @@
   margin: 0;
   line-height: 1.6;
   overflow-wrap: anywhere;
-}
-.enterprise-service-actions a:focus-visible,
-.enterprise-resource-toolbar button:focus-visible {
-  outline: 2px solid var(--cap-accent);
-  outline-offset: 3px;
 }
 @container capability-page (max-width: 680px) {
   .connected-enterprise-directory .cap-directory {

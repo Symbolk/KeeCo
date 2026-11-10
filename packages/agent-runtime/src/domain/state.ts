@@ -10,20 +10,7 @@ import type { ExecutionPrincipal } from '../execution/binding.js';
  * No I/O, no clock, no platform branches; persistence and dispatch live elsewhere.
  */
 
-export type RunFailureCode =
-  | 'budget_exhausted'
-  | 'unknown_side_effect'
-  | 'model_unavailable'
-  | 'task_blocked'
-  | 'internal_error'
-  /** E01 H1: the run's accepted history could not be loaded/revalidated — never degraded to empty history. */
-  | 'history_unavailable'
-  /**
-   * H-1: the executor declared 'restart-only' recovery and its advancing
-   * lease was provably lost — the persisted checkpoint is never resumed;
-   * explicit re-submission from standard Session history continues the work.
-   */
-  | 'recovery_unavailable';
+export type { RunFailureCode } from '@keeco/contracts';
 
 /**
  * P09 execution-authority vocabulary: 'harness' (bridge-only; the value
@@ -140,6 +127,8 @@ export interface RunRecord {
     materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
     materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
     context?: RunContextReference;
+    /** PG-owned membership at Session Run admission. A later invitation is a new grant. */
+    enterpriseMembership?: { accountId: string; linkedAt: string };
     sessionContext?: import('../context.js').RunSessionContext;
     approvalMode?: ToolApprovalMode;
     prompt: string;
@@ -159,7 +148,7 @@ export interface RunRecord {
     history?: AcceptedRunHistory | null;
   };
   output: string | null;
-  failure: { code: RunFailureCode; message: string } | null;
+  failure: { code: string; message: string } | null;
   budget: RunBudget;
   usage: {
     callsCreated: number;

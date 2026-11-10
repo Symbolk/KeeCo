@@ -1,11 +1,20 @@
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { menuApplications } from '../../shared/menu/registry';
 import { Menu } from '@keeco/components/basic';
 import type { MenuProps } from '@keeco/components/basic';
-import { Bot, Boxes, Building2, WalletCards, Gauge, Activity } from 'lucide-react';
+import {
+  Bot,
+  Boxes,
+  Building2,
+  WalletCards,
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  Settings
+} from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { rebaseAdminHref } from '../routing';
 import type {
   AdminNavigationGroupKey,
   AdminNavigationItemDefinition,
@@ -25,6 +34,7 @@ interface AdminConsoleMenuProps {
 export interface DirectMenuNode {
   itemKey: string;
   label?: string;
+  icon?: ComponentType<{ size?: number; className?: string }>;
 }
 
 export interface SubMenuNode {
@@ -37,13 +47,8 @@ export interface SubMenuNode {
 export type MenuNode = DirectMenuNode | SubMenuNode;
 
 const centerMenuLayout: MenuNode[] = [
-  {
-    key: 'overview',
-    label: '平台总览',
-    icon: Gauge,
-    children: [{ itemKey: 'overview' }, { itemKey: 'risks' }]
-  },
-  { itemKey: 'tenants' },
+  { itemKey: 'overview', label: '首页' },
+  { itemKey: 'tenants', label: '企业' },
   {
     key: 'ai-resources',
     label: 'AI 资源供给',
@@ -54,9 +59,14 @@ const centerMenuLayout: MenuNode[] = [
     key: 'operations',
     label: '运行与运维',
     icon: Activity,
-    children: ['instances', 'sandboxes', 'capacity', 'observability', 'runtime-events'].map(
-      (itemKey) => ({ itemKey })
-    )
+    children: [
+      'instances',
+      'sandboxes',
+      'capacity',
+      'observability',
+      'runtime-events',
+      'risks'
+    ].map((itemKey) => ({ itemKey }))
   },
   { itemKey: 'usage' },
   { itemKey: 'audit' },
@@ -65,12 +75,7 @@ const centerMenuLayout: MenuNode[] = [
 ];
 
 const tenantMenuLayout: MenuNode[] = [
-  {
-    key: 'overview',
-    label: '工作区总览',
-    icon: Gauge,
-    children: [{ itemKey: 'overview', label: '总览' }, { itemKey: 'risks' }]
-  },
+  { itemKey: 'overview', label: '首页' },
   {
     key: 'models-and-providers',
     label: '模型与供应商',
@@ -80,10 +85,10 @@ const tenantMenuLayout: MenuNode[] = [
       { itemKey: 'models', label: '模型' },
       { itemKey: 'speech-recognition', label: '语音识别' },
       { itemKey: 'gateway-security', label: '安全' },
-      { itemKey: 'traces', label: '链路追踪' }
+      { itemKey: 'traces', label: '模型请求' }
     ]
   },
-  { itemKey: 'tags' },
+  { itemKey: 'tags', label: '标签', icon: Settings },
   {
     key: 'agent-apps',
     label: '智能体与应用',
@@ -130,11 +135,12 @@ const tenantMenuLayout: MenuNode[] = [
       'sandboxes',
       'capacity',
       'observability',
-      'runtime-events'
+      'runtime-events',
+      'risks'
     ].map((itemKey) => ({ itemKey }))
   },
-  { itemKey: 'capability-policies' },
-  { itemKey: 'audit' }
+  { itemKey: 'capability-policies', label: '能力策略' },
+  { itemKey: 'audit', label: '审计日志' }
 ];
 
 export function AdminConsoleMenu({
@@ -148,6 +154,7 @@ export function AdminConsoleMenu({
 }: AdminConsoleMenuProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const view = items[0]?.view ?? 'tenant';
   const layout = getAdminMenuLayout(view);
   const visibleItems = useMemo(
@@ -170,9 +177,9 @@ export function AdminConsoleMenu({
   const menuItems = useMemo<MenuProps['items']>(
     () =>
       layout
-        .map((node) => buildMenuNode(node, visibleItems, t, onNavigate))
+        .map((node) => buildMenuNode(node, visibleItems, t, location.pathname, onNavigate))
         .filter((item): item is NonNullable<typeof item> => item !== null),
-    [layout, t, visibleItems, onNavigate]
+    [layout, location.pathname, onNavigate, t, visibleItems]
   );
 
   return (
@@ -180,7 +187,14 @@ export function AdminConsoleMenu({
       aria-label={ariaLabel}
       className="admin-console-menu"
       inlineCollapsed={collapsed}
-      inlineIndent={18}
+      inlineIndent={8}
+      expandIcon={({ isOpen }) =>
+        isOpen ? (
+          <ChevronDown className="keeco-console-menu-chevron" size={16} aria-hidden />
+        ) : (
+          <ChevronRight className="keeco-console-menu-chevron" size={16} aria-hidden />
+        )
+      }
       items={menuItems}
       mode="inline"
       openKeys={
@@ -192,7 +206,7 @@ export function AdminConsoleMenu({
       onClick={({ key }) => {
         const target = visibleItems.find((item) => item.key === key);
         if (target) {
-          navigate(target.to);
+          navigate(rebaseAdminHref(target.to, location.pathname));
           onNavigate?.();
         }
       }}
@@ -207,12 +221,13 @@ function buildMenuNode(
   node: MenuNode,
   items: AdminNavigationItemDefinition[],
   t: (key: string) => string,
+  pathname: string,
   onNavigate?: () => void
 ): NonNullable<MenuProps['items']>[number] | null {
-  if ('itemKey' in node) return buildDirectItem(node, items, t, onNavigate);
+  if ('itemKey' in node) return buildDirectItem(node, items, t, pathname, onNavigate);
 
   const children = node.children
-    .map((child) => buildDirectItem(child, items, t, onNavigate))
+    .map((child) => buildDirectItem(child, items, t, pathname, onNavigate))
     .filter((item): item is NonNullable<typeof item> => item !== null);
   if (children.length === 0) return null;
 
@@ -230,18 +245,19 @@ function buildDirectItem(
   node: DirectMenuNode,
   items: AdminNavigationItemDefinition[],
   t: (key: string) => string,
+  pathname: string,
   onNavigate?: () => void
 ): NonNullable<MenuProps['items']>[number] | null {
   const item = items.find((candidate) => candidate.key === node.itemKey);
   if (!item) return null;
-  const Icon = item.icon;
+  const Icon = node.icon ?? item.icon;
   const label = node.label ?? tFallback(t, item.i18nKey, item.fallbackLabel);
   return {
     key: item.key,
     icon: <ApplicationGlyph icon={Icon} size={18} />,
     label: (
       <Link
-        to={item.to}
+        to={rebaseAdminHref(item.to, pathname)}
         onClick={(event) => {
           event.stopPropagation();
           if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate?.();
@@ -255,12 +271,7 @@ function buildDirectItem(
 }
 
 export function getAdminMenuLayout(view: AdminNavigationView) {
-  const scope = view === 'center' ? 'platform' : 'tenant';
-  return (view === 'center' ? centerMenuLayout : tenantMenuLayout).map((node) => {
-    if ('itemKey' in node) return node;
-    const application = menuApplications.find((item) => item.id === `${scope}.${node.key}`);
-    return application ? { ...node, label: application.name, icon: application.icon.glyph } : node;
-  });
+  return view === 'center' ? centerMenuLayout : tenantMenuLayout;
 }
 
 export function findAdminMenuParent(layout: MenuNode[], itemKey: string) {

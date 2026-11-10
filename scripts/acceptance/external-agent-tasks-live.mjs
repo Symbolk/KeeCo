@@ -1,6 +1,8 @@
 // Native coordinator is a deterministic protocol fixture; external tasks run
 // the installed binaries. --wire-fixture explicitly marks simulated providers.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
+import { acceptanceHostCookie } from './desktop-owner.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -35,13 +37,7 @@ const report = {
   tasks: [],
   checks: []
 };
-const boot = await fetch(`${origin}/api/v1/auth/local-default`, {
-  method: 'POST',
-  headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
-  body: '{}'
-});
-assert.equal(boot.status, 200);
-const cookie = boot.headers.get('set-cookie').split(';')[0];
+const cookie = await acceptanceHostCookie(dataRoot, origin);
 const request = async (path, body, method = 'POST') => {
   const response = await fetch(`${origin}${path}`, {
     method: body === undefined ? 'GET' : method,
@@ -154,7 +150,9 @@ try {
       }
       const library = await request(`/api/v1/external-agents/${providerId}/library`);
       const source = library.sessions.find((s) =>
-        seed ? s.externalRef === seed.ref : s.projectPath?.startsWith('/Users/zhpeng/WorkBuddy/')
+        seed
+          ? s.externalRef === seed.ref
+          : s.projectPath?.startsWith(acceptancePath('KEECO_ACCEPTANCE_PROJECT_ROOT') + '/')
       );
       assert.ok(source);
       await request(`/api/v1/external-agents/${providerId}/catalog/sync`, {});

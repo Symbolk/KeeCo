@@ -2,7 +2,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useDeferredValue, useState } from 'react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Button, Input, Modal, ProductStatus } from '@keeco/components/basic';
+import { Button, Modal, ProductStatus, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api';
 import { queryErrorPresentation } from '@keeco/components/basic/QueryState';
@@ -61,12 +61,12 @@ export default function ConnectedDataPage() {
   const unavailable = [404, 501].includes((query.error as { status?: number } | null)?.status ?? 0);
   return (
     <section className="connected-data-page" aria-label={interfaceCopy('已接入资料')}>
-      <Input
+      <UnifiedSearchInput
         allowClear
         aria-label={interfaceCopy('搜索已接入资料')}
         placeholder={interfaceCopy('搜索资料名称')}
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => setSearch(e)}
       />
       {notice && <p role="status">{interfaceCopy(notice)}</p>}
       {query.isPending && <ProductStatus domain="load" value="loading" layout="section" />}
@@ -92,7 +92,7 @@ export default function ConnectedDataPage() {
       <ul className="connected-data-list">
         {items.map((source) => (
           <li key={source.id}>
-            <button
+            <Button
               className="connected-data-row"
               onClick={() => {
                 setSelected(source);
@@ -104,7 +104,7 @@ export default function ConnectedDataPage() {
               <ProductStatus domain="data" value={source.status} />
               <small>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</small>
               {source.reason && <small>{interfaceCopy(source.reason)}</small>}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

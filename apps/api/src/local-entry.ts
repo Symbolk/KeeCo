@@ -1,3 +1,6 @@
+import { LocalBootstrapProofs } from './local-host-auth.js';
+import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
+import { configurationDeprecations } from '@keeco/config';
 import {
   externalSkillPackageAccess,
   ExternalSkillAppStoreSource,
@@ -20,7 +23,7 @@ import { createLocalFileSessionAttachmentReader } from './local-file-session-att
 import { executionValueDigest } from '@keeco/agent-runtime';
 import { createLocalFileModelInputValidator } from './local-file-model-input.js';
 import { localFileMetadataBatch } from './local-file-metadata-batch.js';
-import { localTodosAuthority } from './local-todos-authority.js';
+import { installedTodoSource, localTodosAuthority } from './local-todos-authority.js';
 import { localNotificationsAuthority } from './local-notifications-authority.js';
 import { createNotificationsPlugin, notificationTools } from '@keeco/plugins/builtin/notifications';
 import { findNativeNotificationsApplication } from '@keeco/plugins/composition';
@@ -38,6 +41,7 @@ import { LocalAppStoreCredentialAuthority } from './app-store-credential-authori
 import { registerAppStoreCredentialRoutes } from './app-store-credential-routes.js';
 import { LocalHttpApplicationExecution } from './app-store-http-execution.js';
 import { registerApplicationPermissionRoutes } from './application-permissions.js';
+import { createLocalGoalCalendarObserver, calendarDecisionGuard } from './local-goal-calendar.js';
 import { localAgendaAuthority } from './local-agenda-authority.js';
 import { localFeishuAgenda, feishuAgendaCapabilities } from './local-feishu-agenda.js';
 import { installedFeishuPlatform } from './app-store-feishu-platform.js';
@@ -334,6 +338,7 @@ import { appStoreApplicationPolicy } from './app-store-application-policy.js';
 import { registerUserTerminalRoutes } from './user-terminals.js';
 import { createUserTerminalPlugin, UserTerminalError } from '@keeco/plugins/builtin/user-terminal';
 import { homedir as terminalHomeDirectory } from 'node:os';
+import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/builtin/projects';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import {
@@ -542,6 +547,7 @@ import {
   sessionTitlePublicationOf,
   sessionTitleRenameOf,
   sessionTitleSourceSnapshotStatements,
+  sessionApplicationDefinitions,
   sessionApplicationGuardOf,
   withSessionTitleDispatchRefusal
 } from './session-application-policy.js';
@@ -576,6 +582,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  */
 
 export interface PersonalLocalRuntime {
+  /** In-process authority for an embedding host; never exposed over HTTP. */
+  issueLocalBootstrapProof(): string;
   readonly app: FastifyInstance;
   readonly runtime: PlatformRuntime;
   readonly layout: PersonalDataLayout;
@@ -1300,7 +1308,10 @@ export function createProviderBackedHostIdentity(
  */
 export interface PersonalLocalDelegationBillingOptions {
   readonly inbox: Pick<SqliteDelegationInboxStore, 'findOrderByRun' | 'getOrder'>;
-  readonly usage: Pick<SqliteDelegationUsageStore, 'record' | 'adjustmentFor'>;
+  readonly usage: Pick<
+    SqliteDelegationUsageStore,
+    'record' | 'adjustmentFor' | 'markUnpriced' | 'hasUnpricedCalls'
+  >;
   readonly budget: DelegationBudgetLedgerPort;
   readonly budgetRecovery: Pick<
     DelegationBudgetRecovery,
@@ -1371,39 +1382,30 @@ export function createPersonalLocalDelegationBilling(
       return createMeteredModelClient(
         inner,
         {
-          record: async (event) => {
-            // A zero-usage FAILED/CANCELLED/TRUNCATED/REFUSED event reports
-            // "consumption unknown", not "consumption zero": billing it
-            // would assert a 0-cost fact over a guess and let it override
-            // the conservative settlement. Succeeded calls — and failures
-            // that DID burn tokens — bill their real counts.
-            if (
-              event.status !== 'succeeded' &&
-              event.usage.promptTokens === 0 &&
-              event.usage.completionTokens === 0 &&
-              event.usage.totalTokens === 0
-            ) {
-              return;
-            }
-            // Correlation: the run the ledger owns → the order that created
-            // it. Null = own-session run (nothing to bill); a null
-            // budgetReference = no sealed association (port needs a string).
+          record: async (event, usageReported) => {
             const order = await options.inbox.findOrderByRun(event.tenantId, invocation.runId);
             if (order === null || order.budgetReference === null) return;
-            const outcome = await billFor(event.tenantId).recordCallBill({
-              association: {
-                tenantId: event.tenantId,
-                budgetReference: order.budgetReference,
-                orderKey: order.orderKey
-              },
-              requestId: event.requestId,
-              subject: { modelId: event.modelId, at: new Date() },
-              counts: {
-                promptTokens: event.usage.promptTokens,
-                completionTokens: event.usage.completionTokens,
-                totalTokens: event.usage.totalTokens
-              }
-            });
+            const reference = order.budgetReference;
+            const markUnpriced = () =>
+              options.usage.markUnpriced(event.tenantId, reference, `usage:${event.requestId}`);
+            if (!usageReported) return markUnpriced();
+            const outcome = await billFor(event.tenantId)
+              .recordCallBill({
+                association: {
+                  tenantId: event.tenantId,
+                  budgetReference: reference,
+                  orderKey: order.orderKey
+                },
+                requestId: event.requestId,
+                subject: { modelId: event.modelId, at: new Date() },
+                counts: event.usage
+              })
+              .catch(async (error: unknown) => {
+                // Pricing can fail independently after another attempt has already been billed.
+                await markUnpriced();
+                throw error;
+              });
+            if (outcome.outcome === 'unpriced') await markUnpriced();
             if (outcome.outcome === 'conflict') {
               options.onError?.(
                 `delegation bill conflict for request ${event.requestId} under ${order.budgetReference}`
@@ -1463,26 +1465,23 @@ export function createPersonalLocalDelegationBilling(
         // reservation id (the derived-reference discipline). A divergent
         // sealed reference goes straight to the conservative proof — its
         // real bills stay recorded as the auditable adjustment.
-        const actual =
-          order.budgetReference === report.reservationId
-            ? await settleDelegationBudgetActual(options.budget, options.usage, {
-                tenantId,
-                budgetReference: report.reservationId
-              })
-            : { settled: false as const, actualCents: 0, reason: 'divergent-reference' as const };
-        if (actual.settled) continue;
-        // No real bill ever arrived: the conservative end proof charges the
-        // FULL reserved amount — the basis line names exactly why.
+        let reason = 'divergent-budget-reference';
+        if (order.budgetReference === report.reservationId) {
+          reason = 'unpriced-calls';
+          if (!(await options.usage.hasUnpricedCalls(tenantId, report.reservationId))) {
+            const actual = await settleDelegationBudgetActual(options.budget, options.usage, {
+              tenantId,
+              budgetReference: report.reservationId
+            });
+            if (actual.settled) continue;
+            reason = actual.reason;
+          }
+        }
         await options.budgetRecovery.settleOnEndProof(tenantId, {
           orderKey: order.orderKey,
           budgetReference: report.reservationId,
           amountCents: report.amount,
-          basis: options.budgetRecovery.orphanBasis(
-            report,
-            actual.reason === 'no-actual-facts'
-              ? 'run-terminal-no-actual-facts'
-              : 'run-terminal-divergent-budget-reference'
-          ),
+          basis: options.budgetRecovery.orphanBasis(report, `run-terminal-${reason}`),
           reservationId: report.reservationId
         });
       }
@@ -1700,7 +1699,6 @@ export async function startPersonalLocal(
     capabilityIds: []
   });
   let identityDirectory: SqliteIdentityStore | undefined;
-  const commandPlugins = new SessionCommandPlugins();
   let localData: Awaited<ReturnType<typeof mountLocalDataChat>> | undefined;
   let localDataDependencies: ReturnType<typeof appStoreDataDependencies> | undefined;
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
@@ -1938,6 +1936,7 @@ export async function startPersonalLocal(
         }
       : {})
   });
+  const commandPlugins = new SessionCommandPlugins(runtime.context);
   const database = runtime.context.sqliteDatabase;
   const runtimePluginControls = await openRuntimePluginControls(
     { sqlite: database },
@@ -2173,6 +2172,15 @@ export async function startPersonalLocal(
       localOwnerAuthentication: ceiling.facts.localOwnerAuthentication
     };
   };
+  const observeCalendar =
+    options.hostProfile !== 'mobile'
+      ? createLocalGoalCalendarObserver({
+          database,
+          principal: localExecutionPrincipal,
+          todos: () => runtime.context.personalTodos,
+          agenda: () => runtime.context.meetingAgenda
+        })
+      : undefined;
   const credentialStore = secrets
     ? await SqliteCredentialStore.open(database, () => secrets.box())
     : null;
@@ -2625,7 +2633,10 @@ export async function startPersonalLocal(
     options.staticRoot ??
     staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
+  const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
+    ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
+    bootstrapProofs,
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,
@@ -2646,8 +2657,7 @@ export async function startPersonalLocal(
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
-  if (config.identity.mode === 'local-default')
-    app.log.warn('identity.mode is deprecated and ignored; this host uses its local owner.');
+  for (const warning of configurationDeprecations(config)) app.log.warn(warning);
   registerCordisAdmission(app, () => runtime.healthIssues());
   // 2026-10-30 设计 §4.1/§6：本机所有者主体 + 新连接面 + /auth/local-host。
   // 仅解析受信宿主的所有者事实；不创建客户端账号。
@@ -2888,7 +2898,15 @@ export async function startPersonalLocal(
         };
       }
     });
+  let legacyTodoScope:
+    | ((run: RunRecord, capability: string) => Promise<ApplicationPermissionScope | null>)
+    | undefined;
   const todoAuthority = localTodosAuthority({
+    runAdmission: async (runId, capability) =>
+      todoSources.forRun(
+        (await runtime.context.personalLocalRuns?.store.getRun(runId)) ?? null,
+        capability
+      ),
     appStore: runtime.context.appStore,
     authorization: runtime.context.authorization,
     owner: () => owners.current(),
@@ -2910,6 +2928,12 @@ export async function startPersonalLocal(
     id: todoOwner.ownerId
   });
   if (!todoMapping) throw new Error('todos_application_mapping_required');
+  const todoSources = installedTodoSource(
+    todoMapping.item.id,
+    () => runtime.context.appStore.todosHost,
+    async (run, capability) => legacyTodoScope?.(run, capability) ?? null
+  );
+  installedApplicationSources.push(todoSources.source);
   await new SqliteAppStoreLegacyInventory(database).capture(
     { kind: 'local-owner', id: todoOwner.ownerId },
     todoMapping.item.id,
@@ -2947,6 +2971,8 @@ export async function startPersonalLocal(
   });
   registerPersonalTodoRoutes(app, {
     service: todoService,
+    withMeetingAction: (...args) => meetings.withAction(...args),
+    reminders: true,
     subjectId: (request) => request.localActor?.ownerId,
     invocation: (request) => {
       const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
@@ -3091,6 +3117,49 @@ export async function startPersonalLocal(
       return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
     }
   });
+  const stopTodoReminders = startTodoReminderPump(
+    async () => {
+      const owner = await owners.current();
+      if (!owner || owner.ownerId !== todoOwner.ownerId) return;
+      const proof = await localExecutionPrincipal(owner);
+      const invocation = {
+        kind: 'background' as const,
+        principal: {
+          ...proof.localOwnerAuthentication,
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }
+      };
+      const current = todoService.forInvocation(invocation);
+      await deliverTodoReminders({
+        list: (cursor) => current.list(owner.ownerId, cursor),
+        deliver: (todo, sourceKey) =>
+          database.withCommitGuard(
+            [
+              {
+                sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
+                params: [owner.ownerId, todo.id, todo.revision],
+                expectRows: 1
+              }
+            ],
+            async () => {
+              await current.get(owner.ownerId, todo.id);
+              await notificationProducer.create({
+                sourceKey,
+                tenantId: owner.tenantId,
+                userId: owner.userId,
+                title: todo.title.slice(0, 160),
+                body: todo.details?.description.slice(0, 2000) ?? '',
+                level: 'info',
+                actionLabel: '查看待办',
+                actionRoute: '/?homeView=todos&todoId=' + todo.id
+              });
+            }
+          )
+      });
+    },
+    (error) => app.log.warn({ err: error }, 'todo reminder delivery failed')
+  );
+  app.addHook('onClose', stopTodoReminders);
   const companionNotifications = CompanionNotifications.sqlite(database, {
     notifications: notificationProducer,
     ...(options.hostKey?.syncCompanionNotifications
@@ -3654,8 +3723,22 @@ export async function startPersonalLocal(
     projection: meetingProjection,
     plugin: createMeetingPlugin({
       application: meetingApplication,
-      commitGuard: (actor, sessionId, write, action) =>
-        database.withCommitGuard(meetingSessionGuards(actor, sessionId, write), action),
+      commitGuard: (actor, sessionId, write, action, selection) =>
+        database.withCommitGuard(
+          [
+            ...meetingSessionGuards(actor, sessionId, write),
+            ...(selection
+              ? [
+                  {
+                    sql: "SELECT session_id FROM session_meetings WHERE session_id=? AND owner_id=? AND json_extract(body,'$.id')=? AND json_extract(body,'$.revision')=?",
+                    params: [sessionId, actor.ownerId!, selection.meetingId, selection.revision],
+                    expectRows: 1
+                  }
+                ]
+              : [])
+          ],
+          action
+        ),
       ...(meetingSkillService ? { skills: meetingSkillService } : {}),
       store: await createSqliteMeetingStore(database),
       sessions: runtime.context.personalLocalSessions.store,
@@ -3725,6 +3808,23 @@ export async function startPersonalLocal(
     id: sessionsOwner.ownerId
   });
   if (!sessionsMapping) throw new Error('sessions_application_mapping_required');
+  if (!runtime.context.personalLocalRuns || !meetingSkillService) {
+    const ownerApplicationSettings =
+      await SqliteCapabilityPermissionStorage.openOwnerSettings(database);
+    const sessionPolicyBinding = {
+      ownerId: sessionsOwner.ownerId,
+      itemId: sessionsMapping.item.id
+    };
+    sessionApplicationGuard = sessionApplicationGuardOf({
+      withApplicationPolicy: (source, capability, task) =>
+        ownerApplicationSettings.withApplicationPolicy(
+          source,
+          sessionPolicyBinding,
+          capability,
+          task
+        )
+    });
+  }
   const sessionsService = runtime.context.personalLocalSessions;
   const sessionsIncarnation = newEntityId();
   if (options.hostProfile !== 'mobile')
@@ -3737,7 +3837,7 @@ export async function startPersonalLocal(
             .snapshot()
             .find((row) => row.id === 'personal-local-sessions');
         if (
-          !localPermissions ||
+          !sessionApplicationGuard ||
           !current ||
           current.ownerId !== sessionsOwner.ownerId ||
           current.deviceId !== sessionsOwner.deviceId ||
@@ -4350,6 +4450,7 @@ export async function startPersonalLocal(
   let externalSetup: DesktopExternalAgentSetup | undefined;
   let externalStore: Awaited<ReturnType<typeof openExternalAgentStore>> | undefined;
   let localFileAdmission: import('@keeco/plugins/builtin/files').FileAdmission | undefined;
+  let localFolderRunLedger: LocalFolderRunLedger | undefined;
   let localPermissionStorage: SqliteCapabilityPermissionStorage | undefined;
   let projectApplicationGuard:
     import('@keeco/plugins/builtin/projects').ProjectApplicationGuard | undefined;
@@ -4492,21 +4593,7 @@ export async function startPersonalLocal(
             schema: { type: 'object', properties: {} },
             registered: true
           },
-          ...Object.entries({
-            read: '读取会话',
-            create: '新建会话',
-            send: '发送与继续',
-            manage: '管理会话'
-          }).map(([operation, title]) => ({
-            id: `sessions.${operation}`,
-            capability: `sessions.${operation}`,
-            title,
-            description: title,
-            domain: '会话与消息',
-            sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-            schema: { type: 'object', properties: {} },
-            registered: true
-          }))
+          ...sessionApplicationDefinitions
         ]
           .filter((definition) => id === undefined || definition.id === id)
           .map((definition) => ({
@@ -4579,7 +4666,9 @@ export async function startPersonalLocal(
     const currentApplicationScope = async (
       principal: import('@keeco/agent-runtime').ExecutionPrincipal,
       capability: string,
-      retained?: ApplicationPermissionScope
+      retained?: ApplicationPermissionScope,
+      run?: RunRecord,
+      onlyReprepared = false
     ) => {
       retained = retained ? structuredClone(retained) : undefined;
       if (!(await connectionActorActive(principal))) return null;
@@ -4621,19 +4710,25 @@ export async function startPersonalLocal(
         if (
           retained.ownerId !== principal.localOwnerAuthentication?.ownerId ||
           retained.destination !== destination ||
-          !(await host?.retains(capability, retained))
+          !(await host?.retains(capability, retained, onlyReprepared))
         )
           return null;
         return retained;
       }
-      const admitted = await host?.admitted(capability);
+      const admitted =
+        domain === 'todos' && run
+          ? await todoSources.forRun(run, capability)
+          : await host?.admitted(capability);
       if (!admitted || admitted.scope.owner.kind !== 'local-owner') return null;
       return {
         ownerId: admitted.scope.owner.id,
         installationId: admitted.installation.id,
         revisionId: admitted.revision.id,
         versionId: admitted.plan.versionId,
-        controlRevision: admitted.installation.controlRevision,
+        controlRevision:
+          domain === 'todos'
+            ? admitted.revision.evidence.preparation!.controlRevision
+            : admitted.installation.controlRevision,
         destination
       };
     };
@@ -4641,7 +4736,9 @@ export async function startPersonalLocal(
       database,
       runs.store,
       async (run, capability, retained) =>
-        run.binding ? currentApplicationScope(run.binding.principal, capability, retained) : null,
+        run.binding
+          ? currentApplicationScope(run.binding.principal, capability, retained, run)
+          : null,
       [
         { ownerId: applicationOwner.ownerId, itemId: dataMapping.item.id, domain: 'data' },
         { ownerId: projectsOwner.ownerId, itemId: projectsMapping.item.id, domain: 'projects' },
@@ -4671,7 +4768,15 @@ export async function startPersonalLocal(
       async (request, capability, retained) =>
         currentApplicationScope(request.principal, capability, retained)
     );
+    applicationDeclarations.bindReadRecovery(async (run, capability, original) =>
+      run.binding
+        ? currentApplicationScope(run.binding.principal, capability, original, run, true)
+        : null
+    );
+    legacyTodoScope = (run, capability) =>
+      applicationDeclarations.recordedRunScope(run, capability);
     localPermissions.attachApplications(applicationDeclarations);
+    sessionApplicationGuard = sessionApplicationGuardOf(localPermissions);
     if (options.hostProfile !== 'mobile') {
       projectApplicationGuard = projectApplicationGuardOf(
         appStoreApplicationPolicy({
@@ -4688,17 +4793,13 @@ export async function startPersonalLocal(
       );
       localFolders?.attachApplicationGuard(projectApplicationGuard);
     }
-    // Task8 §4: the Sessions application guard for the local route seams. Only
-    // the desktop profile integrates it — mobile does not attach the sessions
-    // host, so its policy rows are not live and routes keep original authority.
-    if (options.hostProfile !== 'mobile')
-      sessionApplicationGuard = sessionApplicationGuardOf(localPermissions);
     localApplicationInvocation = new SqliteApplicationInvocation(
       database,
       runs.store,
       localPermissions,
       agendaPrincipalOf,
-      withLocalBindingCommitGuard
+      withLocalBindingCommitGuard,
+      observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
     );
     localMemory = await openLocalMemory({
       app,
@@ -4780,6 +4881,14 @@ export async function startPersonalLocal(
       config,
       root: layout.root
     });
+    if (localFolders && localBuiltins.localCoding) {
+      // The Run service has opened its ledger and the mounted file owner has
+      // finished migrating its evidence. Other local hosts retain the base port.
+      localFolderRunLedger = new LocalFolderRunLedger(database, runs.store);
+      applicationDeclarations.bindFolderWriteRecovery((...args) =>
+        originalFolderWrite(database, ...args)
+      );
+    }
     sandboxReadiness = localBuiltins.sandboxReadiness;
     runtime.context.effect(
       () =>
@@ -6648,7 +6757,7 @@ export async function startPersonalLocal(
     | undefined;
   if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
     const runs = runtime.context.personalLocalRuns;
-    const sqliteRunLedger = new SqliteRunLedgerPort(database);
+    const sqliteRunLedger = localFolderRunLedger ?? new SqliteRunLedgerPort(database);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
       metadataMany: fileMetadataMany,
       session: guardSessionModelInputs,
@@ -6859,6 +6968,7 @@ export async function startPersonalLocal(
         withLocalBindingCommitGuard
       );
     localGraphCompositions = new GraphSessionCompositions({
+      owner: runtime.context,
       plugins: loadLocalSessionComposition,
       active: async (runId) => {
         const run = await runs.store.getRun(runId);
@@ -7950,6 +8060,7 @@ export async function startPersonalLocal(
   if (lazySessionExecution) {
     const budgetReservations = (await localModelGovernance(database)).quotaGuard.reservations;
     localSessionCapabilities = await openLocalSessionCapabilities({
+      ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
       authorityCeiling: {
         factsOf: (request) =>
@@ -9120,6 +9231,7 @@ export async function startPersonalLocal(
 
   let closing: Promise<void> | undefined;
   return {
+    issueLocalBootstrapProof: () => bootstrapProofs.issue(),
     app,
     runtime,
     layout,
@@ -9199,6 +9311,29 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     ...(hostKey === null ? {} : { hostKey }),
     admissionRuns: config.personal?.admissionRuns ?? false
   });
+  // The OS-created parent/child channel is independent of the public loopback
+  // listener. A backend restart starts with an empty proof pool.
+  const onParentMessage = (message: unknown) => {
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      !('type' in message) ||
+      message.type !== 'local-bootstrap' ||
+      !('id' in message) ||
+      typeof message.id !== 'number' ||
+      !Number.isSafeInteger(message.id)
+    )
+      return;
+    let proof: string | null = null;
+    try {
+      proof = local.issueLocalBootstrapProof();
+    } catch {
+      // Saturation fails closed. Never log the IPC envelope or its proof.
+    }
+    if (process.connected)
+      process.send?.({ type: 'local-bootstrap', id: message.id, proof }, () => {});
+  };
+  if (process.connected) process.on('message', onParentMessage);
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
@@ -9206,6 +9341,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
     process.off('disconnect', onParentDisconnect);
+    process.off('message', onParentMessage);
     void local
       .close()
       .catch((error) => {

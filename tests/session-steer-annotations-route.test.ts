@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import {
@@ -40,6 +41,7 @@ async function harness() {
   const service = new SessionService({ store, admission, execution: new ScriptedPort() });
   const app = Fastify({ logger: false });
   registerSessionRoutes(app, {
+    application: allowedSessionApplication,
     service,
     store,
     admission,

@@ -25,6 +25,7 @@ import {
   composeExecutionWorker
 } from './helpers/retired-execution/index.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -37,7 +38,7 @@ describePg('collaboration observations from production execution ledgers', () =>
     const database = { ...loaded.database, schema };
     const current = createPool(database, () => {});
     const config = configSchema.parse({
-      database,
+      database: boundedTestDatabase(database, schema),
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     });

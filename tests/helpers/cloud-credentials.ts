@@ -10,6 +10,7 @@ import { buildApp } from '../../apps/api/src/app.js';
 export async function cloudCredentialWorld(
   options: {
     uiUpstream?: string;
+    executionAuthority?: string;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}
 ) {
@@ -22,7 +23,7 @@ export async function cloudCredentialWorld(
   const connection = new URL(loaded.database.connectionString);
   connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
   const database = { ...loaded.database, schema, connectionString: connection.toString() };
-  const pool = createPool(database, () => {});
+  const pool = createPool(database, () => {}, options.executionAuthority);
   const cookieName = `test_${schema}`;
   const cleanup = async () => {
     try {
@@ -51,6 +52,7 @@ export async function cloudCredentialWorld(
     await migrate(pool, resolve('migrations'), schema);
     const config = configSchema.parse({
       database,
+      ...(options.executionAuthority ? { runtime: { authority: options.executionAuthority } } : {}),
       ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),
       artifacts: { directory: root },
       identity: { cookieName },
@@ -58,7 +60,7 @@ export async function cloudCredentialWorld(
       secrets: { masterKey: generateMasterKey() },
       ...(options.uiUpstream ? { dev: { ui: { upstream: options.uiUpstream } } } : {})
     });
-    let { app, runtime } = await buildApp(config);
+    let { app, runtime, runStore } = await buildApp(config);
     const cookieOf = (response: { headers: Record<string, unknown> }, management = false) => {
       const value = response.headers['set-cookie'];
       const name = management ? `${cookieName}_management` : cookieName;
@@ -72,15 +74,20 @@ export async function cloudCredentialWorld(
       get runtime() {
         return runtime;
       },
+      get runStore() {
+        return runStore;
+      },
       get app() {
         return app;
       },
-      async restart() {
+      async restart(whileClosed?: () => Promise<void>) {
         await app.close();
-        ({ app, runtime } = await buildApp(config));
+        await whileClosed?.();
+        ({ app, runtime, runStore } = await buildApp(config));
       },
       pool,
       cookieName,
+      config,
       cookieOf,
       close: async () => {
         try {

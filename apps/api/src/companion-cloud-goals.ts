@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { activateCompanionDestination, companionDestination } from './companion-execution.js';
 import { z } from 'zod';
 import type { DeviceAuthorizationPort } from '@keeco/identity';
 import {
   assertCompanionGoalDestination,
+  COMPANION_GOAL_PREPARE_MAX_BYTES,
   companionGoalMigrationSchema,
   companionGoalMigrationDigest,
   CompanionResidencyError,
@@ -27,6 +29,7 @@ export function registerCompanionCloudGoals(
     h2h: H2hService;
     settings: CompanionSettingsService;
     sessions: SessionService;
+    workerSessions: SessionService;
     goals: SessionGoalContinuation;
     store: SessionStore;
     workspaceId: string;
@@ -45,7 +48,9 @@ export function registerCompanionCloudGoals(
       throw new CompanionResidencyError('companion_cloud_worker_offline');
   };
   for (const action of ['prepare', 'activate', 'status'] as const) {
-    app.post(`/api/v1/device-resources/companion-goals/${action}`, async (request, reply) => {
+    const path = `/api/v1/device-resources/companion-goals/${action}`;
+    const options = action === 'prepare' ? { bodyLimit: COMPANION_GOAL_PREPARE_MAX_BYTES } : {};
+    app.post(path, options, async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const header = request.headers.authorization;
       const device = header?.startsWith('Bearer ')
@@ -60,17 +65,7 @@ export function registerCompanionCloudGoals(
       ).rows[0];
       if (!owner) return reply.code(403).send();
       const actor = { tenantId: String(owner.tenant_id), userId: device.ownerUserId };
-      const goalId = z.object({ goalId: z.uuidv7() }).safeParse(request.body);
-      if (!goalId.success) return reply.code(400).send();
-      const lock = await deps.pool.connect();
-      let locked = false;
       try {
-        locked = (
-          await lock.query('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS locked', [
-            'companion-migration:' + goalId.data.goalId
-          ])
-        ).rows[0].locked;
-        if (!locked) throw new CompanionResidencyError('companion_goal_migration_busy');
         if (action === 'prepare') {
           const manifest = companionGoalMigrationSchema.parse(request.body);
           await assertWorker();
@@ -88,8 +83,15 @@ export function registerCompanionCloudGoals(
             )
           )
             throw new CompanionResidencyError('companion_goal_dependencies_unavailable');
-          const companion = await deps.h2h.sessions.ensure(actor);
           const digest = companionGoalMigrationDigest(manifest);
+          const companion = await deps.h2h.sessions.ensure(actor);
+          const target = {
+            ...actor,
+            goalId: manifest.goalId,
+            sessionId: companion.sessionId,
+            worker: deps.workerAuthority
+          };
+          await companionDestination(deps.pool, target);
           // A pre-existing goal outside this migration cannot be overwritten or adopted by its UUID.
           const existing = await deps.pool.query(
             'SELECT id FROM session_goals WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM companion_goal_migrations WHERE goal_id=$1)',
@@ -99,12 +101,14 @@ export function registerCompanionCloudGoals(
             throw new CompanionResidencyError('companion_goal_identity_conflict');
           await deps.pool.query(
             `INSERT INTO companion_goal_migrations
-            (goal_id,account_id,device_id,tenant_id,user_id,session_id,digest,manifest,settings_revision,model_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(goal_id) DO UPDATE SET digest=excluded.digest,manifest=excluded.manifest,
-              settings_revision=excluded.settings_revision,model_id=excluded.model_id,context_token=NULL,prepared_at=now()
+            (goal_id,account_id,device_id,tenant_id,user_id,session_id,digest,manifest,settings_revision,model_id,worker_authority)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(goal_id) DO UPDATE SET digest=excluded.digest,manifest=excluded.manifest,
+              worker_authority=excluded.worker_authority,settings_revision=excluded.settings_revision,model_id=excluded.model_id,context_token=NULL,prepared_at=now()
             WHERE companion_goal_migrations.account_id=excluded.account_id AND companion_goal_migrations.device_id=excluded.device_id
-              AND companion_goal_migrations.state='prepared'
-              AND companion_goal_migrations.digest<>excluded.digest
+              AND companion_goal_migrations.user_id=excluded.user_id AND companion_goal_migrations.tenant_id=excluded.tenant_id
+              AND companion_goal_migrations.session_id=excluded.session_id AND companion_goal_migrations.state='prepared'
+              AND (companion_goal_migrations.worker_authority IS NULL OR companion_goal_migrations.worker_authority=excluded.worker_authority)
+              AND (companion_goal_migrations.digest<>excluded.digest OR companion_goal_migrations.worker_authority IS NULL)
               AND NOT EXISTS(SELECT 1 FROM session_goals WHERE id=excluded.goal_id)`,
             [
               manifest.goalId,
@@ -116,7 +120,8 @@ export function registerCompanionCloudGoals(
               digest,
               JSON.stringify(manifest),
               record.revision,
-              policy.modelId
+              policy.modelId,
+              deps.workerAuthority
             ]
           );
           const saved = (
@@ -127,6 +132,10 @@ export function registerCompanionCloudGoals(
           if (
             saved.account_id !== device.accountId ||
             saved.device_id !== device.deviceId ||
+            saved.user_id !== actor.userId ||
+            saved.tenant_id !== actor.tenantId ||
+            saved.session_id !== companion.sessionId ||
+            saved.worker_authority !== deps.workerAuthority ||
             saved.digest !== digest
           )
             throw new CompanionResidencyError('companion_goal_migration_conflict');
@@ -134,15 +143,17 @@ export function registerCompanionCloudGoals(
             goalId: manifest.goalId,
             digest,
             sessionId: saved.session_id,
-            state: saved.state,
+            state: saved.state === 'active' ? 'active' : 'prepared',
             modelId: saved.model_id,
-            workerAuthority: deps.workerAuthority
+            workerAuthority: deps.workerAuthority,
+            handoffVersion: 1
           };
         }
         const input = z
           .strictObject({
             goalId: z.uuidv7(),
             digest: z.string().regex(/^[a-f0-9]{64}$/),
+            workerAuthority: z.string().min(1).max(200).optional(),
             sealedRevision: z.number().int().positive().optional()
           })
           .parse(request.body);
@@ -159,76 +170,83 @@ export function registerCompanionCloudGoals(
           row.tenant_id !== actor.tenantId
         )
           return reply.code(404).send();
-        // A lost acknowledgement after createGoal must reconcile the original receipt.
-        if (row.state !== 'active') {
-          const existing = (
-            await deps.pool.query(
-              'SELECT status,revision FROM session_goals WHERE id=$1 AND session_id=$2 AND tenant_id=$3',
-              [input.goalId, row.session_id, actor.tenantId]
-            )
-          ).rows[0];
-          if (existing) {
-            if (
-              companionGoalMigrationSchema.parse(row.manifest).sourceStatus === 'paused' &&
-              existing.status === 'active'
-            )
-              await deps.goals.controlGoal(
-                actor,
-                { type: 'human', id: actor.userId },
-                row.session_id,
-                input.goalId,
-                { expectedRevision: existing.revision, status: 'paused' }
-              );
-            await deps.pool.query(
-              "UPDATE companion_goal_migrations SET state='active',activated_at=COALESCE(activated_at,now()) WHERE goal_id=$1",
-              [input.goalId]
-            );
-            row.state = 'active';
-          }
-        }
-        if (action === 'activate' && row.state !== 'active') {
+        if (
+          (input.workerAuthority !== undefined && input.workerAuthority !== deps.workerAuthority) ||
+          (row.worker_authority != null && row.worker_authority !== deps.workerAuthority)
+        )
+          throw new CompanionResidencyError('companion_goal_migration_conflict');
+        // Older receipts did not attest the destination's execution owner.
+        const attested = row.state === 'active' && row.worker_authority === deps.workerAuthority;
+        if (action === 'activate' && !attested) {
           await assertWorker();
           const manifest: CompanionGoalMigration = companionGoalMigrationSchema.parse(row.manifest);
           if (input.sealedRevision !== manifest.sourceRevision + 1)
             throw new CompanionResidencyError('companion_goal_source_not_sealed');
+          const target = {
+            ...actor,
+            goalId: input.goalId,
+            sessionId: String(row.session_id),
+            worker: deps.workerAuthority,
+            accountId: device.accountId,
+            deviceId: device.deviceId,
+            digest: input.digest
+          };
+          const destination = await companionDestination(deps.pool, target);
           const record = (await deps.settings.read(device.accountId)).record;
           assertCompanionGoalDestination(manifest, device.accountId, record.settings);
           const currentPolicy = await deps.settings.prepare(device.accountId, record.revision);
           if (!currentPolicy) throw new CompanionResidencyError('companion_cloud_not_authorized');
-          // A saved cloud policy may change while a sealed source is retrying. Revalidate
-          // the original source ceiling, retain the original deadline, then bind the fresh grant.
-          if (record.revision !== row.settings_revision || currentPolicy.modelId !== row.model_id) {
-            await deps.pool.query(
-              'UPDATE companion_goal_migrations SET settings_revision=$2,model_id=$3 WHERE goal_id=$1',
-              [input.goalId, record.revision, currentPolicy.modelId]
-            );
-            row.settings_revision = record.revision;
-            row.model_id = currentPolicy.modelId;
-          }
+          // Freeze the sealed source's digest before importing context. A retry may bind a
+          // refreshed policy against that same source ceiling and original deadline.
+          const sealed = await deps.pool.query(
+            `UPDATE companion_goal_migrations SET state='activating',settings_revision=$3,model_id=$4,worker_authority=$5
+             WHERE goal_id=$1 AND digest=$2 AND (state IN ('prepared','activating') OR (state='active' AND worker_authority IS NULL))
+               AND (worker_authority IS NULL OR worker_authority=$5)
+               AND settings_revision<=$3 RETURNING context_token`,
+            [
+              input.goalId,
+              input.digest,
+              record.revision,
+              currentPolicy.modelId,
+              deps.workerAuthority
+            ]
+          );
+          if (!sealed.rows[0])
+            throw new CompanionResidencyError('companion_goal_migration_conflict');
+          row.context_token = sealed.rows[0].context_token;
           const scope = { tenantId: actor.tenantId, workspaceId: deps.workspaceId };
           const human = { type: 'human' as const, id: actor.userId };
           if (manifest.history) {
+            const sessions = destination === 'worker' ? deps.workerSessions : deps.sessions;
             const status = row.context_token
-              ? await deps.sessions.submissionStatus(
-                  actor.tenantId,
-                  actor.userId,
-                  row.context_token
-                )
+              ? await sessions.submissionStatus(actor.tenantId, actor.userId, row.context_token)
               : null;
             if (!row.context_token || status?.status === 'not_found') {
-              const draft = await deps.sessions.createDraft(actor.tenantId, human);
-              await deps.pool.query(
-                'UPDATE companion_goal_migrations SET context_token=$2 WHERE goal_id=$1',
-                [input.goalId, draft.submissionToken]
+              const draft = await sessions.createDraft(actor.tenantId, human);
+              const assigned = await deps.pool.query(
+                `UPDATE companion_goal_migrations SET context_token=$2
+                 WHERE goal_id=$1 AND state='activating' AND context_token IS NOT DISTINCT FROM $3`,
+                [input.goalId, draft.submissionToken, row.context_token]
               );
+              if (!assigned.rowCount)
+                throw new CompanionResidencyError('companion_goal_migration_busy');
               row.context_token = draft.submissionToken;
             }
-            const imported = await deps.sessions.submit(scope, human, {
+            const context = {
               sessionId: row.session_id,
               submissionToken: row.context_token,
-              kind: 'context',
+              kind: 'context' as const,
               content: { text: manifest.history }
-            });
+            };
+            let imported = await sessions.submit(scope, human, context);
+            // A sibling migration may have just committed the handoff. Reuse the same draft.
+            if (
+              !imported.ok &&
+              imported.code === 'execution_service_conflict' &&
+              destination === 'api' &&
+              (await companionDestination(deps.pool, target)) === 'worker'
+            )
+              imported = await deps.workerSessions.submit(scope, human, context);
             if (!imported.ok) throw new CompanionResidencyError('companion_context_import_refused');
           }
           const session = await deps.store.getSession(scope, row.session_id);
@@ -266,7 +284,7 @@ export function registerCompanionCloudGoals(
                   }
                 }),
             execution: {
-              modelId: row.model_id,
+              modelId: currentPolicy.modelId,
               plugins: [],
               connectors: [],
               attachmentVersionIds: []
@@ -277,18 +295,20 @@ export function registerCompanionCloudGoals(
               expectedRevision: goal.revision,
               status: 'paused'
             });
-          await deps.pool.query(
-            "UPDATE companion_goal_migrations SET state='active',activated_at=COALESCE(activated_at,now()) WHERE goal_id=$1",
-            [manifest.goalId]
-          );
+          await activateCompanionDestination(deps.pool, target);
+          row.worker_authority = deps.workerAuthority;
           row.state = 'active';
         }
         return {
           goalId: input.goalId,
           digest: row.digest,
           sessionId: row.session_id,
-          state: row.state,
-          workerAuthority: deps.workerAuthority
+          state:
+            row.state === 'active' && row.worker_authority === deps.workerAuthority
+              ? 'active'
+              : 'prepared',
+          workerAuthority: deps.workerAuthority,
+          handoffVersion: 1
         };
       } catch (error) {
         if (error instanceof z.ZodError)
@@ -298,15 +318,6 @@ export function registerCompanionCloudGoals(
         if (error instanceof CompanionResidencyError)
           return reply.code(409).send({ error: { code: error.code } });
         throw error;
-      } finally {
-        try {
-          if (locked)
-            await lock.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [
-              'companion-migration:' + goalId.data.goalId
-            ]);
-        } finally {
-          lock.release();
-        }
       }
     });
   }

@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest';
+import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
+import { expect, vi } from 'vitest';
 import {
   SkillService,
   SqliteSkillStore,
@@ -158,7 +159,11 @@ it('imports the full scanned encrypted package idempotently and reads its origin
         model: null,
         tools: [],
         budget: { maxCalls: 4, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
-        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+        targetRequirements: {
+          networkPolicy: null,
+          deploymentTarget: null,
+          sandboxProvider: null
+        },
         compilerVersion: 'execution-binding-compiler/v1'
       });
     const binding = bind(pin);
@@ -254,7 +259,9 @@ it('imports the full scanned encrypted package idempotently and reads its origin
     expect(readSignal?.aborted).toBe(true);
     openSpy.mockRestore();
     await expect(
-      reopened.readInstruction(w.actor.scope.tenantId, first.revision.id, { path: '../outside.md' })
+      reopened.readInstruction(w.actor.scope.tenantId, first.revision.id, {
+        path: '../outside.md'
+      })
     ).rejects.toMatchObject({ code: 'skill_bytes_missing' });
     let finish!: () => void;
     const hold = new Promise<void>((resolve) => {

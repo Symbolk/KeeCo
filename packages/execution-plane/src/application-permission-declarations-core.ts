@@ -32,6 +32,7 @@ import {
 
 import {
   applicationDomains,
+  isBoundResourceRead,
   applicationCallDependencies,
   snapshotApplicationDependencyParent,
   snapshotApplicationMaintenanceParent,
@@ -61,6 +62,26 @@ export interface ApplicationPermissionScope {
   controlRevision: number;
   destination: string;
 }
+type OriginalFolderWrite = (
+  runId: string,
+  generation: number,
+  args: Record<string, unknown>,
+  callId?: string
+) => Promise<
+  | {
+      generation: number;
+      writerFence: string;
+      currentFence: string;
+      runtimeSessionId: string;
+      callId: string;
+    }
+  | undefined
+>;
+type RecoveredRead = (
+  run: RunRecord,
+  capability: string,
+  scope: ApplicationPermissionScope
+) => Promise<ApplicationPermissionScope | null>;
 interface ApplicationDependencyDeclaration {
   capability: string;
   argumentsDigest: string;
@@ -115,6 +136,16 @@ export class SqliteApplicationPermissionDeclarations {
     resolution: ApplicationDependencyResolution;
     retainedDeclaration?: { id: string; digest: string };
   }>;
+  private originalFolderWrite?: OriginalFolderWrite;
+  bindFolderWriteRecovery(resolve: OriginalFolderWrite) {
+    if (this.originalFolderWrite) throw new Error('application_write_recovery_already_bound');
+    this.originalFolderWrite = resolve;
+  }
+  private recoveredRead?: RecoveredRead;
+  bindReadRecovery(verify: RecoveredRead) {
+    if (this.recoveredRead) throw new Error('application_read_recovery_already_bound');
+    this.recoveredRead = verify;
+  }
   private constructor(
     context: DeclarationContextFactory,
     private readonly db: SqliteDatabase,
@@ -633,6 +664,43 @@ export class SqliteApplicationPermissionDeclarations {
       reference.bindingDigest !== current.run.binding!.closureDigest
     )
       throw new Error('application_call_declaration_required');
+    // A reviewed folder-write takeover retains its immutable original declaration.
+    // The normal policy and target still evaluate permissions for this invocation.
+    const recovered =
+      definition.id === 'project.files.write'
+        ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, reference.callId)
+        : undefined;
+    if (recovered) {
+      if (
+        recovered.currentFence !== reference.writerFence ||
+        recovered.runtimeSessionId !== reference.runtimeSessionId ||
+        dependencies.length ||
+        !(await this.matches(run, definition.id, args, offer, reference.callId))
+      )
+        throw new Error('application_call_declaration_required');
+      const row = (
+        await this.db.query(
+          'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND generation=? AND binding_digest=? AND writer_digest=?',
+          [
+            run.id,
+            reference.callId,
+            recovered.generation,
+            reference.bindingDigest,
+            permissionDigest(recovered.writerFence)
+          ]
+        )
+      ).rows[0];
+      const original = row && (JSON.parse(String(row.record_json)) as ApplicationCallDeclaration);
+      if (
+        !original ||
+        original.definitionDigest !== permissionDigest(definition) ||
+        original.dependencies?.length ||
+        original.capability !== definition.id ||
+        original.argumentsDigest !== permissionDigest(args)
+      )
+        throw new Error('application_call_declaration_required');
+      return original;
+    }
     const resolution = await this.resolveDependencies?.(run, definition.id, args);
     const expected = resolution?.dependencies ?? applicationCallDependencies(definition.id, args);
     if (expected.length !== dependencies.length)
@@ -777,8 +845,32 @@ export class SqliteApplicationPermissionDeclarations {
     offer: PermissionOffer,
     callId?: string
   ) {
+    if (!run.binding || offer.executorKey !== 'builtin:assistant') return false;
+    // Nested resource operations may only be declared on their parent. Without a
+    // direct declaration there is no task delegation to validate for this call.
+    const recovery =
+      capability === 'project.files.write'
+        ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, callId)
+        : undefined;
+    if (recovery) callId = recovery.callId;
+    const candidates = await this.db.query(
+      `SELECT 1 FROM capability_call_declarations
+       WHERE run_id=? AND capability=? AND generation=? AND binding_digest=?
+       AND json_extract(record_json,'$.argumentsDigest')=?${callId ? ' AND call_id=?' : ''} LIMIT 1`,
+      [
+        run.id,
+        capability,
+        recovery?.generation ?? run.leaseGeneration,
+        run.binding.closureDigest,
+        permissionDigest(args),
+        ...(callId ? [callId] : [])
+      ]
+    );
+    if (!candidates.rows.length) return false;
+    // A candidate grants nothing. The current host, session and exact writer
+    // still have to authorize consumption, even after a lease rollover.
     const current = await this.current(run, capability);
-    if (!current || offer.executorKey !== 'builtin:assistant') return false;
+    if (!current) return false;
     const mapping = (
       await this.db.query(
         `SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND julianday(lease_expires_at)>julianday('now')`,
@@ -791,28 +883,34 @@ export class SqliteApplicationPermissionDeclarations {
       [
         run.id,
         capability,
-        run.leaseGeneration,
+        recovery?.generation ?? run.leaseGeneration,
         run.binding!.closureDigest,
-        permissionDigest(mapping['writer_fence']),
+        permissionDigest(recovery?.writerFence ?? mapping['writer_fence']),
         ...(callId ? [callId] : [])
       ]
     );
-    return rows.rows.some((row) => {
+    for (const row of rows.rows) {
       const record = JSON.parse(String(row['record_json'])) as ApplicationCallDeclaration;
-      return (
-        record.argumentsDigest === permissionDigest(args) &&
-        record.scopeDigest ===
-          permissionDigest({
-            application: current.scope,
-            permission: documentDeclarationScope(
-              capability,
-              args,
-              record.permissionScope,
-              offer.scope
-            )
-          })
+      if (record.argumentsDigest !== permissionDigest(args)) continue;
+      const permission = documentDeclarationScope(
+        capability,
+        args,
+        record.permissionScope,
+        offer.scope
       );
-    });
+      if (record.scopeDigest === permissionDigest({ application: current.scope, permission }))
+        return true;
+      if (
+        (isBoundResourceRead(capability) || recovery) &&
+        this.recoveredRead &&
+        record.scope.versionId === current.scope.versionId &&
+        (await this.scopeMatches(record, current.scope, permission, (scope) =>
+          this.recoveredRead!(current.run, capability, scope)
+        ))
+      )
+        return true;
+    }
+    return false;
   }
   private async parentDeclarations(
     run: RunRecord,
@@ -1220,6 +1318,24 @@ export class SqliteApplicationPermissionDeclarations {
       }
     }
     return false;
+  }
+  /** Recover the exact historical application revision of a pre-source-pin Run. */
+  async recordedRunScope(
+    run: RunRecord,
+    capability: string
+  ): Promise<ApplicationPermissionScope | null> {
+    const binding = run.binding,
+      ownerId = binding?.principal.localOwnerAuthentication?.ownerId;
+    if (!binding || !ownerId || !isBindingIntact(binding)) return null;
+    const { rows } = await this.db.query(
+      `SELECT DISTINCT json_extract(record_json,'$.scope') AS scope FROM capability_call_declarations
+       WHERE owner_id=? AND run_id=? AND binding_digest=? AND capability=? LIMIT 2`,
+      [ownerId, run.id, binding.closureDigest, capability]
+    );
+    if (rows.length > 1) throw new Error('application_declaration_scope_ambiguous');
+    return rows.length
+      ? (JSON.parse(String(rows[0]!['scope'])) as ApplicationPermissionScope)
+      : null;
   }
   async list(ownerId: string, executorKey: string): Promise<ApplicationCallDeclaration[]> {
     const rows = await this.db.query(

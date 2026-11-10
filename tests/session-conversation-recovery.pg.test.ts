@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
@@ -187,6 +188,7 @@ for (const pg of [false, true]) {
       await h.send('重新写这个问题');
       const app = Fastify();
       registerSessionRoutes(app, {
+        application: allowedSessionApplication,
         store: h.store,
         admission: h.admission,
         service: h.sessions,

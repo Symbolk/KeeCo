@@ -634,7 +634,7 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
           title: '连接数',
           color: '#1677ff',
           unit: 'count',
-          query: 'pg_stat_database_numbackends{datname="tongminglaic"}'
+          query: 'pg_stat_database_numbackends{datname="keeco"}'
         },
         {
           key: 'connratio',
@@ -642,14 +642,14 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
           color: '#52c41a',
           unit: '%',
           query:
-            '100 * sum(pg_stat_activity_count{datname="tongminglaic",state="active"}) by () / max(pg_settings_max_connections) by ()'
+            '100 * sum(pg_stat_activity_count{datname="keeco",state="active"}) by () / max(pg_settings_max_connections) by ()'
         },
         {
           key: 'txn',
           title: '事务速率',
           color: '#faad14',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_xact_commit{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_xact_commit{datname="keeco"}[5m]))'
         },
         {
           key: 'cachehit',
@@ -657,14 +657,14 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
           color: '#722ed1',
           unit: '%',
           query:
-            '100 * sum(rate(pg_stat_database_blks_hit{datname="tongminglaic"}[5m])) / (sum(rate(pg_stat_database_blks_hit{datname="tongminglaic"}[5m])) + sum(rate(pg_stat_database_blks_read{datname="tongminglaic"}[5m])))'
+            '100 * sum(rate(pg_stat_database_blks_hit{datname="keeco"}[5m])) / (sum(rate(pg_stat_database_blks_hit{datname="keeco"}[5m])) + sum(rate(pg_stat_database_blks_read{datname="keeco"}[5m])))'
         },
         {
           key: 'rollback',
           title: '回滚事务',
           color: '#13c2c2',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_xact_rollback{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_xact_rollback{datname="keeco"}[5m]))'
         },
         {
           key: 'throughput',
@@ -672,42 +672,42 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
           color: '#f5222d',
           unit: 'qps',
           query:
-            'sum(rate(pg_stat_database_tup_fetched{datname="tongminglaic"}[5m])) + sum(rate(pg_stat_database_tup_inserted{datname="tongminglaic"}[5m])) + sum(rate(pg_stat_database_tup_updated{datname="tongminglaic"}[5m])) + sum(rate(pg_stat_database_tup_deleted{datname="tongminglaic"}[5m]))'
+            'sum(rate(pg_stat_database_tup_fetched{datname="keeco"}[5m])) + sum(rate(pg_stat_database_tup_inserted{datname="keeco"}[5m])) + sum(rate(pg_stat_database_tup_updated{datname="keeco"}[5m])) + sum(rate(pg_stat_database_tup_deleted{datname="keeco"}[5m]))'
         },
         {
           key: 'deadlock',
           title: '死锁速率',
           color: '#1677ff',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_deadlocks{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_deadlocks{datname="keeco"}[5m]))'
         },
         {
           key: 'conflict',
           title: '冲突速率',
           color: '#52c41a',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_conflicts{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_conflicts{datname="keeco"}[5m]))'
         },
         {
           key: 'tempbytes',
           title: '临时文件写出',
           color: '#faad14',
           unit: 'b/s',
-          query: 'sum(rate(pg_stat_database_temp_bytes{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_temp_bytes{datname="keeco"}[5m]))'
         },
         {
           key: 'blksread',
           title: '数据块读速率',
           color: '#1677ff',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_blks_read{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_blks_read{datname="keeco"}[5m]))'
         },
         {
           key: 'tempfiles',
           title: '临时文件创建',
           color: '#52c41a',
           unit: 'qps',
-          query: 'sum(rate(pg_stat_database_temp_files{datname="tongminglaic"}[5m]))'
+          query: 'sum(rate(pg_stat_database_temp_files{datname="keeco"}[5m]))'
         },
         {
           key: 'seqscan',
@@ -728,7 +728,7 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
           title: '数据库大小',
           color: '#13c2c2',
           unit: 'MB',
-          query: 'sum(pg_database_size_bytes{datname="tongminglaic"})'
+          query: 'sum(pg_database_size_bytes{datname="keeco"})'
         },
         {
           key: 'locks',
@@ -855,13 +855,13 @@ export function buildServiceCharts(serviceType: string, serviceName: string): Se
 export function goSelector(serviceName: string): string {
   switch (serviceName) {
     case 'gateway-a':
-      return '{job="tongminglaic-gateway",instance="gateway-a"}';
+      return '{job="keeco-gateway",instance="gateway-a"}';
     case 'gateway-b':
-      return '{job="tongminglaic-gateway",instance="gateway-b"}';
+      return '{job="keeco-gateway",instance="gateway-b"}';
     case 'api':
-      return '{job="tongminglaic-api"}';
+      return '{job="keeco-api"}';
     default:
-      return `{job=~"tongminglaic-${serviceName}.*"}`;
+      return `{job=~"keeco-${serviceName}.*"}`;
   }
 }
 
@@ -869,11 +869,11 @@ export function goSelector(serviceName: string): string {
 export function serviceUpQuery(serviceName: string): string {
   switch (serviceName) {
     case 'gateway-a':
-      return 'up{job="tongminglaic-gateway",instance="gateway-a"}';
+      return 'up{job="keeco-gateway",instance="gateway-a"}';
     case 'gateway-b':
-      return 'up{job="tongminglaic-gateway",instance="gateway-b"}';
+      return 'up{job="keeco-gateway",instance="gateway-b"}';
     case 'api':
-      return 'up{job="tongminglaic-api"}';
+      return 'up{job="keeco-api"}';
     case 'redis':
       return 'up{job="redis"}';
     case 'postgres':
@@ -881,6 +881,6 @@ export function serviceUpQuery(serviceName: string): string {
     case 'node':
       return 'up{job="node-exporter"}';
     default:
-      return `up{job=~"tongminglaic-${serviceName}.*"}`;
+      return `up{job=~"keeco-${serviceName}.*"}`;
   }
 }

@@ -412,6 +412,13 @@ export interface CapabilityPermissionStorage {
     principal: ExecutionPrincipal;
     offerDigest: string;
     taskOnly: boolean;
+    settingsTarget: (
+      tool: string,
+      args: Record<string, unknown>
+    ) => {
+      executorKey: string | undefined;
+      capability: string;
+    };
     offer: (
       run: RunRecord,
       tool: string,
@@ -517,10 +524,53 @@ function contextGrantAuthority(
   };
 }
 
+export function requireApplicationPolicy(mode: CapabilitySettingMode, capability: string) {
+  if (mode === 'deny') {
+    const message = capability.startsWith('computer.')
+      ? '此设备操作权限已关闭。'
+      : capability.startsWith('data.')
+        ? '此数据权限已关闭。'
+        : capability.startsWith('projects.')
+          ? '此项目权限已关闭。'
+          : capability.startsWith('directory.')
+            ? '此通讯录权限已关闭。'
+            : capability.startsWith('whiteboard.')
+              ? '此白板权限已关闭。'
+              : capability.startsWith('meeting.')
+                ? '此会议权限已关闭。'
+                : capability.startsWith('documents.')
+                  ? '此文档权限已关闭。'
+                  : capability.startsWith('files.')
+                    ? '此文件权限已关闭。'
+                    : capability.startsWith('sessions.')
+                      ? '此会话权限已关闭。'
+                      : capability.startsWith('notifications.')
+                        ? '此通知权限已关闭。'
+                        : capability.startsWith('todos.')
+                          ? '此待办权限已关闭。'
+                          : '此日程权限已关闭。';
+    throw Object.assign(new Error(message), {
+      statusCode: 403,
+      applicationPublicMessage: message,
+      applicationCapability: capability,
+      ...(capability.startsWith('notifications.')
+        ? { notificationPublicMessage: message }
+        : capability.startsWith('agenda.')
+          ? { agendaPublicMessage: message }
+          : {})
+    });
+  }
+}
+
 export class CapabilityPermissions {
   private applications?: ApplicationPermissionPort;
+  private applicationSettings?: Pick<ApplicationPermissionPort, 'policyFor' | 'policyKey'>;
+  attachApplicationSettings(settings: Pick<ApplicationPermissionPort, 'policyFor' | 'policyKey'>) {
+    if (this.applicationSettings) throw new Error('application_settings_already_attached');
+    this.applicationSettings = settings;
+  }
   applicationPolicyKey(capability: string) {
-    return this.applications?.policyKey?.(capability);
+    return this.applicationSettings?.policyKey?.(capability);
   }
   applicationPolicyCapability(capability: string, args?: Record<string, unknown>) {
     return this.applicationPolicyKey(capability)
@@ -546,7 +596,7 @@ export class CapabilityPermissions {
   }
   async applicationPolicy(source: IdentityAuthentication, itemId: string) {
     const identity = await this.identity(source);
-    const policy = this.applications?.policyFor?.(identity.subjectId, itemId);
+    const policy = this.applicationSettings?.policyFor?.(identity.subjectId, itemId);
     if (!policy) throw new Error('application_policy_unavailable');
     return policy;
   }
@@ -629,45 +679,12 @@ export class CapabilityPermissions {
     this.requireApplicationPolicy(final.mode, capability);
     return result;
   }
-  private requireApplicationPolicy(mode: CapabilitySettingMode, capability: string) {
-    if (mode === 'deny') {
-      const message = capability.startsWith('computer.')
-        ? '此设备操作权限已关闭。'
-        : capability.startsWith('data.')
-          ? '此数据权限已关闭。'
-          : capability.startsWith('projects.')
-            ? '此项目权限已关闭。'
-            : capability.startsWith('directory.')
-              ? '此通讯录权限已关闭。'
-              : capability.startsWith('whiteboard.')
-                ? '此白板权限已关闭。'
-                : capability.startsWith('meeting.')
-                  ? '此会议权限已关闭。'
-                  : capability.startsWith('documents.')
-                    ? '此文档权限已关闭。'
-                    : capability.startsWith('files.')
-                      ? '此文件权限已关闭。'
-                      : capability.startsWith('sessions.')
-                        ? '此会话权限已关闭。'
-                        : capability.startsWith('notifications.')
-                          ? '此通知权限已关闭。'
-                          : capability.startsWith('todos.')
-                            ? '此待办权限已关闭。'
-                            : '此日程权限已关闭。';
-      throw Object.assign(new Error(message), {
-        statusCode: 403,
-        applicationPublicMessage: message,
-        applicationCapability: capability,
-        ...(capability.startsWith('notifications.')
-          ? { notificationPublicMessage: message }
-          : capability.startsWith('agenda.')
-            ? { agendaPublicMessage: message }
-            : {})
-      });
-    }
+  requireApplicationPolicy(mode: CapabilitySettingMode, capability: string) {
+    requireApplicationPolicy(mode, capability);
   }
   attachApplications(authority: ApplicationPermissionPort) {
     if (this.applications) throw new Error('application_authority_already_attached');
+    this.attachApplicationSettings(authority);
     this.applications = authority;
   }
   private applicationDependencies(
@@ -1608,7 +1625,10 @@ export class CapabilityPermissions {
     items = structuredClone(items);
     const actor = await this.identity(source);
     const application = executorKey.startsWith('application:')
-      ? this.applications?.policyFor?.(actor.subjectId, executorKey.slice('application:'.length))
+      ? this.applicationSettings?.policyFor?.(
+          actor.subjectId,
+          executorKey.slice('application:'.length)
+        )
       : null;
     if (
       application
@@ -1689,7 +1709,7 @@ export class CapabilityPermissions {
       if (
         authority.identity.subjectId !== subjectId ||
         (application
-          ? view.applications?.policyFor?.(
+          ? view.applicationSettings?.policyFor?.(
               authority.identity.subjectId,
               executorKey.slice('application:'.length)
             )?.key !== executorKey
@@ -1739,7 +1759,14 @@ export class CapabilityPermissions {
         enabled ? updates.flatMap((u) => u.scope?.contextIds ?? []) : [],
         client
       );
-      for (const capability of [...new Set(updates.map((update) => update.capability))].sort())
+      const changed = [...new Set(updates.map((update) => update.capability))].sort();
+      if (executorKey.startsWith('application:')) {
+        for (const capability of changed)
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+            JSON.stringify([subjectId, capability])
+          ]);
+      }
+      for (const capability of changed)
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
           `${subjectId}:${executorKey}:${capability}`
         ]);
@@ -2264,9 +2291,10 @@ export class CapabilityPermissions {
     offer: PermissionOffer,
     run?: RunRecord,
     args?: Record<string, unknown>,
-    completion?: import('./office-task-permission.js').OfficeTaskCompletion
+    completion?: import('./office-task-permission.js').OfficeTaskCompletion,
+    callId?: string
   ): Promise<boolean> {
-    return this.allowsCurrent(source, offer, run, args, completion);
+    return this.allowsCurrent(source, offer, run, args, completion, false, callId);
   }
 
   private async allowsCurrent(
@@ -2275,7 +2303,8 @@ export class CapabilityPermissions {
     run?: RunRecord,
     args?: Record<string, unknown>,
     completion?: import('./office-task-permission.js').OfficeTaskCompletion,
-    explicitOnly = false
+    explicitOnly = false,
+    callId?: string
   ): Promise<boolean> {
     const { contexts, enabled, authorizationScope, mode } = await this.contexts(
       source,
@@ -2312,7 +2341,17 @@ export class CapabilityPermissions {
       (await this.officeTaskAllows(run, offer.capability, args, completion))
     )
       return true;
-    if (!explicitOnly && run && (await this.allowsTaskDelegation(run, offer, args))) return true;
+    if (
+      !explicitOnly &&
+      run &&
+      (await this.allowsTaskDelegation(
+        run,
+        offer,
+        args,
+        callId && (callId.startsWith('tool:') ? callId : 'tool:' + callId)
+      ))
+    )
+      return true;
     if (run) {
       const grant = this.storage
         ? await this.storage.taskGrant?.(run.id, offer.executorKey, offer.capability)
@@ -2713,7 +2752,7 @@ export class CapabilityPermissions {
 
   /** Read through the already checked-out transaction. Taking another pool slot
    * while competitors hold row locks can exhaust a bounded pool and deadlock. */
-  private transactionView(client: PoolClient) {
+  protected transactionView(client: PoolClient) {
     const view = new CapabilityPermissions(
       client as unknown as Pool,
       this.catalog,
@@ -2721,6 +2760,7 @@ export class CapabilityPermissions {
       this.availability
     );
     if (this.applications) view.attachApplications(this.applications);
+    else if (this.applicationSettings) view.attachApplicationSettings(this.applicationSettings);
     return view;
   }
 
@@ -2750,6 +2790,10 @@ export class CapabilityPermissions {
         principal,
         offerDigest,
         taskOnly,
+        settingsTarget: (tool, args) => ({
+          executorKey: this.applicationPolicyKey(tool),
+          capability: this.applicationPolicyCapability(tool, args)
+        }),
         offer: (current, tool, args) => this.offer(current, tool, args)
       });
     }
@@ -2987,7 +3031,8 @@ export class CapabilityPermissions {
             'undo'
           ].includes(officeTaskOperation(capability, args) ?? '')
           ? { runId: run.id, callId, capability, result: trustedResult }
-          : undefined
+          : undefined,
+        callId
       )) &&
       !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId)))
     )

@@ -1,4 +1,5 @@
 // Product acceptance with a real configured model; no shared business writes.
+import { acceptancePath, acceptanceOrigin } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -123,7 +124,12 @@ async function boot() {
   });
   const r = await fetch(origin + '/api/v1/auth/local-default', {
     method: 'POST',
-    headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'content-type': 'application/json',
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     body: '{}'
   });
   assert.equal(r.status, 200);
@@ -157,7 +163,7 @@ try {
   actorScope = { tenantId: me.tenantId };
   if (connected) {
     report.authorization = await req('/api/v1/account/connection/authorization/start', {
-      origin: 'https://testplatform.tlaic.ac.cn'
+      origin: acceptanceOrigin()
     });
     report.origin = origin;
     await persist();
@@ -182,7 +188,7 @@ try {
     );
     const connections = await req('/api/v1/account/connection');
     const connection = connections.connections.find(
-      (item) => item.baseUrl === 'https://testplatform.tlaic.ac.cn' && item.state === 'connected'
+      (item) => item.baseUrl === acceptanceOrigin() && item.state === 'connected'
     );
     assert.ok(connection, 'Must use a freshly approved isolated device');
     connectedId = connection.id;
@@ -299,7 +305,7 @@ try {
     await page.screenshot({ path: join(evidence, `${section}.png`), fullPage: true });
   }
   if (!uiOnly) {
-    const plan = await readFile('docs/plans/2026-10-19-personal-desktop-experience.md', 'utf8');
+    const plan = await readFile(acceptancePath('KEECO_ACCEPTANCE_OFFICE_MATERIAL'), 'utf8');
     await page.goto(origin + '/session', { waitUntil: 'networkidle' });
     if (connected) {
       const catalog = await req('/api/v1/session-plugins');

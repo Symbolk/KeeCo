@@ -20,7 +20,7 @@ import {
 } from '@keeco/execution-plane';
 import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
 import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime/context';
-import { PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 
@@ -160,8 +160,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           name: 'companion',
           sessionId: companion.sessionId,
           user: owner,
-          agentId: personalAgent,
-          expected: ['agent', 'global', 'personal']
+          agentId: null,
+          expected: ['global', 'personal']
         },
         {
           name: 'ordinary',
@@ -206,14 +206,45 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           },
           delegatedBy: null
         };
+        const inputs = new PgSessionAdmission(pool);
+        const draft = await inputs.createDraft(
+          principal.tenantId,
+          destination.user.id,
+          60000,
+          new Date()
+        );
+        const admission = await inputs.accept({
+          tenantId: principal.tenantId,
+          workspaceId: principal.workspaceId,
+          actor: { type: 'human', id: destination.user.id },
+          submissionToken: draft.submissionToken,
+          sessionId: destination.sessionId,
+          payloadDigest: runId,
+          kind: 'context',
+          content: { text: 'Read the authorized memory scopes' },
+          now: new Date()
+        });
+        if (admission.outcome !== 'accepted')
+          throw Error('Missing session admission: ' + admission.outcome);
         await pool.query(
-          `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,run_role,execution_kind,session_id)
-        VALUES($1,$2,'default','test',$1,$1,'running',$3,$4,'{}','{}',0,'{}','{}',now(),now(),'root','legacy',$5)`,
+          `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,run_role,execution_kind,session_id,session_stop_epoch)
+        VALUES($1,$2,'default','test',$1,$1,'running',$3,$4,'{}','{}',0,'{}','{}',now(),now(),'root','legacy',$5,(SELECT stop_epoch FROM sessions WHERE id=$5))`,
           [
             runId,
             destination.user.tenant_id,
-            { principal, context: null },
-            { principal, agent: { agentId: destination.agentId } },
+            {
+              principal,
+              context: null,
+              sessionContext: {
+                sessionId: destination.sessionId,
+                sourceInputSeq: admission.inputSeq
+              }
+            },
+            {
+              principal,
+              tools: [],
+              agent: destination.agentId ? { agentId: destination.agentId } : null
+            },
             destination.sessionId
           ]
         );

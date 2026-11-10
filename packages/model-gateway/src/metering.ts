@@ -57,7 +57,8 @@ export function createMeteredModelClient(
   inner: ModelClient,
   meter: {
     record(
-      input: Parameters<UsageRecorder['record']>[0]
+      input: Parameters<UsageRecorder['record']>[0],
+      usageReported: boolean
     ): Promise<Awaited<ReturnType<UsageRecorder['record']>> | void>;
   },
   context: MeteredModelContext,
@@ -66,23 +67,26 @@ export function createMeteredModelClient(
   const record = async (
     status: UsageStatus,
     errorCode: string | null,
-    usage: { promptTokens: number; completionTokens: number; totalTokens: number }
+    usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
   ): Promise<void> => {
     try {
-      await meter.record({
-        id: newEntityId(),
-        tenantId: context.tenantId,
-        requestId: context.requestId,
-        subjectUserId: context.subjectUserId ?? null,
-        modelCatalogId: context.modelCatalogId ?? null,
-        modelId: context.modelId,
-        routeId: context.routeId ?? null,
-        providerId: context.providerId ?? null,
-        protocol: context.protocol,
-        status,
-        errorCode,
-        usage
-      });
+      await meter.record(
+        {
+          id: newEntityId(),
+          tenantId: context.tenantId,
+          requestId: context.requestId,
+          subjectUserId: context.subjectUserId ?? null,
+          modelCatalogId: context.modelCatalogId ?? null,
+          modelId: context.modelId,
+          routeId: context.routeId ?? null,
+          providerId: context.providerId ?? null,
+          protocol: context.protocol,
+          status,
+          errorCode,
+          usage: usage ?? ZERO_USAGE
+        },
+        usage !== undefined
+      );
     } catch {
       options.onError?.('usage metering write failed; the event was not recorded');
     }
@@ -94,12 +98,12 @@ export function createMeteredModelClient(
         const response = await inner.generate(request);
         await record(
           response.termination === 'max-tokens' ? 'truncated' : 'succeeded',
-          response.termination === 'max-tokens'
-            ? 'provider_truncated'
-            : response.usage
-              ? null
-              : 'usage_unavailable',
-          response.usage ?? ZERO_USAGE
+          !response.usage
+            ? 'usage_unavailable'
+            : response.termination === 'max-tokens'
+              ? 'provider_truncated'
+              : null,
+          response.usage
         );
         return response;
       } catch (error) {
@@ -112,11 +116,7 @@ export function createMeteredModelClient(
             'model_dlp_output_denied',
             'model_dlp_transport_unsupported'
           ].includes(error.code);
-        await record(
-          status,
-          usage || contentRefusal ? errorCode : 'usage_unavailable',
-          usage ?? ZERO_USAGE
-        );
+        await record(status, usage || contentRefusal ? errorCode : 'usage_unavailable', usage);
         throw error;
       }
     }

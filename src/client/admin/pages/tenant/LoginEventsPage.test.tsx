@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,7 +61,7 @@ describe('LoginEventsPage', () => {
   it('owns the login record workflow without loading the user list', () => {
     render(
       <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/login-events?tid=Tenant123456']}>
+        <MemoryRouter initialEntries={['/console/login-events?logins_member=member-a']}>
           <LoginEventsPage />
         </MemoryRouter>
       </AntdApp>
@@ -71,7 +71,11 @@ describe('LoginEventsPage', () => {
     expect(screen.getByPlaceholderText('搜索登录账号')).toBeTruthy();
     expect(screen.getByRole('button', { name: '查询' }).closest('button')).toBeTruthy();
     expect(screen.getByText('暂无登录记录')).toBeTruthy();
-    expect(loginEventsHook).toHaveBeenCalledTimes(1);
+    expect(loginEventsHook).toHaveBeenCalledWith(expect.objectContaining({ userId: 'member-a' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看全部登录记录' }));
+    expect(loginEventsHook).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userId: undefined })
+    );
     expect(usersHook).not.toHaveBeenCalled();
   }, 15000);
 });

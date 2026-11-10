@@ -131,14 +131,22 @@ export class GovernedLlmAdapter extends LlmAdapter {
     private readonly routes: Readonly<Record<string, GovernedRouteInfo>>,
     private readonly clientFactory: GovernedClientFactory,
     private readonly resolveInvocation?: GovernedInvocationResolver,
-    private readonly historyProjection?: GovernedHistoryProjection
+    private readonly historyProjection?: GovernedHistoryProjection,
+    private readonly boundNamespace?: string
   ) {
     super();
   }
 
-  override providerInfo(provider: string): LlmProviderInfo {
+  private routeInfo(provider: string): GovernedRouteInfo {
     const info = this.routes[provider];
-    if (!info) throw new Error(`route ${provider} is not governed by this adapter`);
+    if (info) return info;
+    if (this.boundNamespace && provider.startsWith(this.boundNamespace) && this.resolveInvocation)
+      return { name: provider };
+    throw new Error(`route ${provider} is not governed by this adapter`);
+  }
+
+  override providerInfo(provider: string): LlmProviderInfo {
+    const info = this.routeInfo(provider);
     return { id: provider, name: info.name };
   }
 
@@ -161,8 +169,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     model: string,
     _signal?: AbortSignal
   ): Promise<LlmResolvedModelInfo> {
-    const info = this.routes[provider];
-    if (!info) throw new Error(`route ${provider} is not governed by this adapter`);
+    const info = this.routeInfo(provider);
     return {
       provider,
       id: model,
@@ -195,7 +202,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     client: ModelClient,
     options: GenerateOptions
   ): AsyncIterable<StreamChunk> {
-    assertNativeModelInput(options);
+    assertNativeModelInput(options, !!this.boundNamespace);
     // R03.1/R03.2: a registered resolver is the ONLY source of identity. A
     // call it cannot bind — unmapped session, sessionless request, run
     // without a sealed binding — refuses here, before any external effect:
@@ -270,7 +277,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     });
     const manifest = request.contextPack;
     request.beforeDispatch = async (current, signal) => {
-      assertNativeModelInput(options);
+      assertNativeModelInput(options, !!this.boundNamespace);
       assertContextPackInput(current, manifest);
       await options.beforeDispatch?.(signal);
       await projected?.validate(signal);
@@ -295,7 +302,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     void validateModelDispatch(request)
       .then(async () => {
         await enterNativeModelInput(options);
-        assertNativeModelInput(options);
+        assertNativeModelInput(options, !!this.boundNamespace);
         request.signal?.throwIfAborted();
         return client.generate(request);
       })

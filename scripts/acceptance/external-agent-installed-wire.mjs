@@ -1,6 +1,7 @@
 // Protocol-only verification with the real installed runtime. No remote model,
 // user credentials, or daily KeeCo database are used. Start the isolated host first.
 import assert from 'node:assert/strict';
+import { acceptanceHostCookie } from './desktop-owner.mjs';
 import { createServer } from 'node:http';
 import { readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -172,13 +173,7 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 try {
-  const boot = await fetch(`${origin}/api/v1/auth/local-default`, {
-    method: 'POST',
-    headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
-    body: '{}'
-  });
-  assert.equal(boot.status, 200);
-  const cookie = boot.headers.get('set-cookie').split(';')[0];
+  const cookie = await acceptanceHostCookie(dataRoot, origin);
   const configured = await fetch(`${origin}/api/v1/external-agents/${provider}/setup/connection`, {
     method: 'POST',
     headers: { origin, cookie, 'content-type': 'application/json' },

@@ -2,9 +2,9 @@ import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { registerLocalHostAuth } from '../apps/api/src/local-host-auth.js';
+import { registerLocalHostAuth, LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 
 it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
@@ -23,12 +23,28 @@ it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
         await db.query("UPDATE identity_users SET status='suspended'");
       const token = scenario === 'foreign-token' ? 'foreign-access-token' : original.token;
       expect(await owners.resolve(token)).toBeNull();
+      const bootstrapProofs = new LocalBootstrapProofs();
       registerLocalHostAuth(app, {
+        bootstrapProofs,
         host: '127.0.0.1',
         origin: 'http://127.0.0.1:4310',
         owners,
         cookie: { name: 'isolated_recovery', secure: false }
       });
+      if (scenario === 'expiry') {
+        const refused = await app.inject({
+          method: 'POST',
+          url: '/api/v1/auth/local-default',
+          headers: {
+            host: '127.0.0.1:4310',
+            origin: 'http://127.0.0.1:4310',
+            'x-keeco-local-bootstrap': '1',
+            cookie: `isolated_recovery=${token}`
+          }
+        });
+        expect(refused.statusCode).toBe(403);
+        expect(refused.headers['set-cookie']).toBeUndefined();
+      }
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/auth/local-host',
@@ -37,6 +53,7 @@ it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
           host: '127.0.0.1:4310',
           origin: 'http://127.0.0.1:4310',
           'x-keeco-local-bootstrap': '1',
+          'x-keeco-local-proof': bootstrapProofs.issue(),
           cookie: `isolated_recovery=${token}`
         }
       });
@@ -67,3 +84,17 @@ it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
     }
   }
 );
+
+it('discards unused proofs on restart and on expiry without an HTTP exchange', () => {
+  vi.useFakeTimers();
+  try {
+    const running = new LocalBootstrapProofs();
+    const previous = running.issue();
+    expect(new LocalBootstrapProofs().consume(previous)).toBe(false);
+    vi.advanceTimersByTime(15_000);
+    expect(running.consume(previous)).toBe(false);
+    expect(running.consume(running.issue())).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

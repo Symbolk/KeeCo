@@ -61,7 +61,7 @@ export async function trustedWorkerModules(
       ...(config !== undefined ? { config } : {})
     });
   };
-  await push('@keeco/monitor', monitorPlugin);
+  await push('@keeco/monitor', monitorPlugin, deps.config.monitor);
   const contextConfig = agentContextConfigSchema.parse(deps.config.runtime.context);
   for (const row of deps.capabilityRegistrations.rows) {
     // The agent-context row carries its validated schema input as row config;
@@ -106,7 +106,7 @@ async function archivedWorkerModules(
       ...(config !== undefined ? { config } : {})
     });
   };
-  await push('@keeco/monitor', archivedMonitorPlugin);
+  await push('@keeco/monitor', archivedMonitorPlugin, deps.config.monitor);
   const contextConfig = agentContextConfigSchema.parse(deps.config.runtime.context);
   for (const row of deps.capabilityRegistrations.rows) {
     // The capability rows' plugins were already constructed from the staged

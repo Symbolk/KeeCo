@@ -104,6 +104,8 @@ export {
   catalogInvocationResolver,
   catalogRouteId,
   catalogRouteRegistration,
+  boundCatalogRouteRegistration,
+  boundRunModelOptions,
   governedCatalogClientFactory,
   providerIdOfRoute,
   type RunBindingReader

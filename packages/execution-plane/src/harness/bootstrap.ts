@@ -11,13 +11,8 @@ import { newEntityId } from '@keeco/ids';
  * is the one canonical order, and `HarnessBootstrap` is the one owner of the
  * HarnessHost generations a process mounts.
  *
- * R02: process-level contributions (governed routes, native tools, context
- * entries) queue with an explicit queued/applied/disposed state — never a
- * truthy no-op placeholder. Mount applies every still-valid queued
- * contribution exactly once; a pre-mount cancel removes it from the queue, a
- * post-mount cancel retracts the applied registration; a failed mount
- * reverse-retracts only what it applied and leaves the remaining intents
- * queued for the next mount.
+ * The default generation mounts the process's capability declarations as a Cordis
+ * plugin. Its fiber owns registrations and releases them after accepted work drains.
  *
  * R05: a role host may carry one generation per installation plus the
  * process default composition. A second installation mounting never fails
@@ -36,9 +31,10 @@ import {
 } from '@keeco/harness';
 import type { ModuleResolver } from '@keeco/harness';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader';
-import type { Exporter, Plugin } from '@keeco/cordis';
+import type { Context, Exporter, Plugin } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { LlmRuntime, type AdapterRegistrationHandle } from '@keeco/harness/runtime/models';
+import { DefaultGenerationContributions } from './default-contributions.js';
+import type { AdapterRegistrationHandle } from '@keeco/harness/runtime/models';
 import type { ModelClient, ExecutionTarget } from '@keeco/agent-runtime';
 import { LocalTrustedTarget } from '@keeco/agent-runtime';
 import { builtinTestCapabilities } from '@keeco/agent-runtime';
@@ -236,20 +232,11 @@ export interface HarnessMountRequest {
  * and own an explicit controlled principal policy at the entry instead.
  */
 export interface GovernedRouteRegistration {
+  readonly boundNamespace?: string;
   readonly routes: Readonly<Record<string, GovernedRouteInfo>>;
   readonly clientFor: (route: string) => ModelClient;
   readonly resolveInvocation?: GovernedInvocationResolver;
   readonly historyProjection?: GovernedHistoryProjection;
-}
-
-/**
- * R02 registration state: whether a contribution is registered is explicit
- * state, never inferred from a disposer's truthiness.
- */
-interface PendingRegistration<C> {
-  readonly contribution: C;
-  state: 'queued' | 'applied' | 'disposed';
-  handle?: () => void;
 }
 
 /**
@@ -292,17 +279,23 @@ export class HarnessBootstrap {
    * failed release keeps the entry reachable for diagnostics and retry.
    */
   private readonly retiring = new Map<string, HarnessGeneration>();
-  private adapterHandles: (() => void)[] = [];
-  private pendingRoutes: PendingRegistration<GovernedRouteRegistration>[] = [];
-  /** The applied catalog route set (B04 hot-update swaps this atomically). */
-  private catalogRoutes: {
+  private readonly contributions = {
+    tools: new DefaultGenerationContributions('tools'),
+    systemPrompt: new DefaultGenerationContributions('systemPrompt'),
+    decision: new DefaultGenerationContributions('decision'),
+    llm: new DefaultGenerationContributions('llm')
+  };
+  private readonly mounting = new Map<
+    string,
+    { publicationId: string; task: Promise<HarnessGeneration> }
+  >();
+  private closing = false;
+  private catalogRoutes?: {
     registration: GovernedRouteRegistration;
-    dispose?: AdapterRegistrationHandle;
-  } | null = null;
-  private pendingDecisionProviders: PendingRegistration<DecisionProvider>[] = [];
-  private pendingNativeTools: PendingRegistration<readonly ToolDefinition[]>[] = [];
-  private pendingContextEntries: PendingRegistration<readonly GenerationContextEntry[]>[] = [];
-  private defaultRuntimeMounted = false;
+    handle?: AdapterRegistrationHandle;
+    withdraw: () => void;
+  };
+  private defaultRuntimeRequested = false;
   private closePromise:
     | Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]>
     | undefined;
@@ -311,6 +304,7 @@ export class HarnessBootstrap {
     readonly role: HarnessRole;
     readonly ownerId: string;
     readonly logExporter?: Exporter;
+    readonly lifecycleOwner?: Context;
     /**
      * F01 (§28.2): the production session-persistence backend threaded into
      * EVERY generation this process mounts — the process default AND every
@@ -326,6 +320,7 @@ export class HarnessBootstrap {
     this.role = input.role;
     this.ownerId = input.ownerId;
     this.sessionPersistence = input.sessionPersistence;
+    input.lifecycleOwner?.effect(() => () => this.closeAndConfirm(), 'harness generations');
   }
 
   private sessionPersistence: Plugin | undefined;
@@ -354,12 +349,14 @@ export class HarnessBootstrap {
     return this.generations.get('default');
   }
 
-  /**
-   * F01.3: whether the process-default generation carries the production
-   * session-persistence service — the admission fact run sealing consults
-   * (formal persistence mode refuses bridged runs without it). False when no
-   * generation is mounted or the backend is absent (no-database dev mode).
-   */
+  /** Select a durable execution owner even while its default generation is offline. */
+  durableDefaultConfigured(publicationId?: string | null): boolean {
+    return (
+      this.sessionPersistence !== undefined && (!!publicationId || this.defaultRuntimeRequested)
+    );
+  }
+
+  /** Whether this process can currently claim and persist a bridged session. */
   activeSessionPersistence(): boolean {
     const generation = this.activeGeneration;
     return generation !== undefined && generation.hasService('sessionPersistence');
@@ -415,40 +412,11 @@ export class HarnessBootstrap {
       throw new Error(
         `harness bootstrap (${this.role}) candidate mounts require an installationId; the process-default composition has no candidate channel`
       );
-    const key = this.candidateKey(request.installationId, request.candidateId);
-    const existing = this.generations.get(key);
-    if (existing) {
-      if (existing.publicationId !== request.publicationId)
-        throw new Error(
-          `harness bootstrap (${this.role}/${key}) already holds candidate ${existing.id} for publication ${existing.publicationId}; refusing to reuse the candidate key for publication ${request.publicationId}`
-        );
-      return existing;
-    }
-    const generation = await this.host.prepare({
-      publicationId: request.publicationId,
-      entries: request.entries,
-      moduleResolver: request.moduleResolver,
-      ...(request.spec ?? {}),
-      ...(request.installationId && this.installationServices
-        ? { hostServices: await this.installationServices(request) }
-        : {}),
-      // F01: candidates share the same production session-persistence
-      // backend as every other generation this process mounts.
-      ...(this.sessionPersistence ? { sessionPersistence: this.sessionPersistence } : {})
-    });
-    try {
-      await this.host.activate(generation, { publicationId: request.publicationId });
-    } catch (error) {
-      const report = await this.host.release(generation);
-      throw new Error(
-        `candidate activation failed for publication ${request.publicationId}${
-          report.errors.length ? ` (release errors: ${report.errors.join('; ')})` : ''
-        }`,
-        { cause: error }
-      );
-    }
-    this.generations.set(key, generation);
-    return generation;
+    return this.mountSlot(
+      this.candidateKey(request.installationId, request.candidateId),
+      request,
+      true
+    );
   }
 
   /**
@@ -508,12 +476,15 @@ export class HarnessBootstrap {
           return this.blockedDrain(retiring.id, drained.outcome);
       }
       const report = await this.host.release(retiring);
-      if (report.released || report.errors.length === 0) this.retiring.delete(generationId);
+      if (report.released) this.retiring.delete(generationId);
       return { released: report.released, errors: report.errors };
     }
     const key = this.findGenerationKey(generationId);
-    if (key === undefined) return null;
-    return this.releaseKey(key, options);
+    if (key !== undefined) return this.releaseKey(key, options);
+    // A failed prepare can still own packages without ever occupying a serving slot.
+    const generation = this.host.generation(generationId);
+    if (generation?.state !== 'release-failed') return null;
+    return this.host.release(generation);
   }
 
   private findGenerationKey(generationId: string): string | undefined {
@@ -529,26 +500,64 @@ export class HarnessBootstrap {
    * candidate is never swapped in.
    */
   async mount(request: HarnessMountRequest): Promise<HarnessGeneration> {
-    const key = this.mountKey(request);
+    return this.mountSlot(this.mountKey(request), request, false);
+  }
+
+  private async mountSlot(
+    key: string,
+    request: HarnessMountRequest,
+    candidate: boolean
+  ): Promise<HarnessGeneration> {
+    if (this.closing) throw new Error(`harness bootstrap (${this.role}) is closing`);
     const existing = this.generations.get(key);
-    if (existing)
-      throw new Error(
-        `harness bootstrap (${this.role}/${key}) already holds generation ${existing.id}; release it before mounting a new one`
-      );
+    const pending = this.mounting.get(key);
+    const held = existing ?? pending;
+    if (held) {
+      if (!candidate)
+        throw new Error(
+          `harness bootstrap (${this.role}/${key}) already holds generation for publication ${held.publicationId}; release it before mounting a new one`
+        );
+      if (held.publicationId !== request.publicationId)
+        throw new Error(
+          `harness bootstrap (${this.role}/${key}) holds publication ${held.publicationId}; refusing to reuse the candidate key for publication ${request.publicationId}`
+        );
+      return 'task' in held ? held.task : held;
+    }
+    const task = Promise.resolve().then(() => this.prepareSlot(key, request));
+    this.mounting.set(key, { publicationId: request.publicationId, task });
+    try {
+      return await task;
+    } finally {
+      this.mounting.delete(key);
+    }
+  }
+
+  private async prepareSlot(key: string, request: HarnessMountRequest): Promise<HarnessGeneration> {
+    if (key === 'default') this.defaultRuntimeRequested = true;
     const generation = await this.host.prepare({
       publicationId: request.publicationId,
       entries: request.entries,
       moduleResolver: request.moduleResolver,
       ...(request.spec ?? {}),
-      ...(request.installationId && this.installationServices
-        ? { hostServices: await this.installationServices(request) }
-        : {}),
+      ...(key === 'default'
+        ? {
+            hostServices: [
+              ...(request.spec?.hostServices ?? []),
+              ...Object.values(this.contributions).map((source) => source.plugin)
+            ]
+          }
+        : request.installationId && this.installationServices
+          ? { hostServices: await this.installationServices(request) }
+          : {}),
       // F01: bootstrap-level injection wins — every generation this process
       // mounts persists through the same production backend.
       ...(this.sessionPersistence ? { sessionPersistence: this.sessionPersistence } : {})
     });
     try {
-      await this.host.activate(generation, { publicationId: request.publicationId });
+      await this.host.activate(generation, {
+        publicationId: request.publicationId,
+        makeDefault: key === 'default'
+      });
     } catch (error) {
       const report = await this.host.release(generation);
       throw new Error(
@@ -559,95 +568,7 @@ export class HarnessBootstrap {
       );
     }
     this.generations.set(key, generation);
-    if (key === 'default') {
-      this.defaultRuntimeMounted = true;
-      // B04/B05/B07: process-level contributions registered before the
-      // default generation existed apply now, each exactly once (R02.2).
-      // A failed contribution application unwinds the WHOLE candidate —
-      // retracted contributions, released generation — while the queued
-      // intents survive for the next mount (R02.3).
-      try {
-        const appliedRoutes: PendingRegistration<GovernedRouteRegistration>[] = [];
-        try {
-          for (const pending of this.pendingRoutes) {
-            if (pending.state !== 'queued') continue;
-            pending.handle = this.applyGovernedRoutes(pending.contribution);
-            pending.state = 'applied';
-            appliedRoutes.push(pending);
-          }
-        } catch (error) {
-          for (const applied of appliedRoutes.reverse()) {
-            try {
-              applied.handle?.();
-            } catch {
-              // Fiber-owned handles tolerate double disposal.
-            }
-            applied.state = 'queued';
-            delete applied.handle;
-          }
-          throw error;
-        }
-        await this.applyPending(this.pendingNativeTools, (gen, definitions) =>
-          registerNativeToolsOn(gen.internalContext(), definitions)
-        );
-        await this.applyPending(this.pendingDecisionProviders, (gen, provider) =>
-          gen.internalContext().decision.registerProvider(provider)
-        );
-        await this.applyPending(this.pendingContextEntries, (gen, entries) =>
-          registerGenerationContextEntries(gen.internalContext(), entries)
-        );
-      } catch (error) {
-        this.generations.delete(key);
-        await this.host.release(generation);
-        this.requeueDefaultContributions();
-        throw error;
-      }
-    }
     return generation;
-  }
-
-  /** Released generations own the old handles; retained contributions belong
-   * to the process and must be applied again to the next generation. */
-  private requeueDefaultContributions(): void {
-    for (const queue of [
-      this.pendingNativeTools,
-      this.pendingContextEntries,
-      this.pendingRoutes,
-      this.pendingDecisionProviders
-    ])
-      for (const entry of queue) {
-        if (entry.state !== 'applied') continue;
-        entry.state = 'queued';
-        delete entry.handle;
-      }
-  }
-
-  /** Apply queued contributions of one kind; partial failure retracts (R02). */
-  private async applyPending<C>(
-    pending: PendingRegistration<C>[],
-    apply: (generation: HarnessGeneration, contribution: C) => () => void
-  ): Promise<void> {
-    const applied: PendingRegistration<C>[] = [];
-    try {
-      for (const entry of pending) {
-        if (entry.state !== 'queued') continue;
-        entry.handle = apply(this.generations.get('default')!, entry.contribution);
-        entry.state = 'applied';
-        applied.push(entry);
-      }
-    } catch (error) {
-      for (const entry of applied.reverse()) {
-        try {
-          entry.handle?.();
-        } catch {
-          // Retraction best-effort; the failure itself stays locatable via
-          // the thrown error naming the contribution kind.
-        }
-        entry.state = 'queued';
-        delete entry.handle;
-      }
-      throw error;
-    }
   }
 
   /**
@@ -673,6 +594,8 @@ export class HarnessBootstrap {
     key: string,
     options: { readonly deadlineMs?: number }
   ): Promise<{ released: boolean; errors: readonly string[] } | null> {
+    const pending = this.mounting.get(key);
+    if (pending) await pending.task;
     const generation = this.generations.get(key);
     if (!generation) return null;
     if (generation.admission.inFlightCount > 0) {
@@ -687,9 +610,10 @@ export class HarnessBootstrap {
     // R05.6: the pointer clears only on confirmed release; a failed release
     // keeps the generation registered (state release-failed) so diagnostics
     // and retry can still reach it.
-    if (report.released || report.errors.length === 0) {
-      this.generations.delete(key);
-      if (key === 'default') this.requeueDefaultContributions();
+    if (report.released) {
+      if (this.generations.get(key) === generation) this.generations.delete(key);
+      // An installation switch can move this generation while its drain is awaited.
+      this.retiring.delete(generation.id);
     }
     return { released: report.released, errors: report.errors };
   }
@@ -702,7 +626,9 @@ export class HarnessBootstrap {
    * idempotently (R02.2).
    */
   registerContextEntries(entries: readonly GenerationContextEntry[]): () => void {
-    return this.registerContribution(this.pendingContextEntries, entries);
+    return this.contributions.systemPrompt.add((ctx) =>
+      registerGenerationContextEntries(ctx, entries)
+    );
   }
 
   /**
@@ -714,7 +640,7 @@ export class HarnessBootstrap {
   readonly capabilityCatalog = new SystemCapabilityCatalog(() => {
     const runtime = this.activeGeneration?.internalContext().get('tools') as
       ToolRuntime | undefined;
-    return runtime?.definitions() ?? (this.defaultRuntimeMounted ? [] : undefined);
+    return runtime?.definitions() ?? (this.defaultRuntimeRequested ? [] : undefined);
   });
 
   /** Native, built-in and installed tools share one registration/lifecycle. */
@@ -739,7 +665,9 @@ export class HarnessBootstrap {
     }));
     const retract = this.capabilityCatalog.register(definitions);
     try {
-      const dispose = this.registerContribution(this.pendingNativeTools, definitions);
+      const dispose = this.contributions.tools.add((ctx) =>
+        registerNativeToolsOn(ctx, definitions)
+      );
       return () => {
         dispose();
         retract();
@@ -757,135 +685,59 @@ export class HarnessBootstrap {
 
   /** Host providers survive default-generation reload; each generation owns its registration. */
   registerDecisionProvider(provider: DecisionProvider): () => void {
-    return this.registerContribution(this.pendingDecisionProviders, provider);
+    return this.contributions.decision.add((ctx) => ctx.decision.registerProvider(provider));
   }
 
-  private registerContribution<C>(queue: PendingRegistration<C>[], contribution: C): () => void {
-    const entry: PendingRegistration<C> = { contribution, state: 'queued' };
-    const generation = this.generations.get('default');
-    if (!generation) {
-      queue.push(entry);
-    } else {
-      // Live default generation: apply immediately through the same
-      // state machine the mount path uses.
-      if (queue === this.pendingNativeTools)
-        entry.handle = registerNativeToolsOn(
-          generation.internalContext(),
-          contribution as readonly ToolDefinition[]
-        );
-      else if (queue === this.pendingContextEntries)
-        entry.handle = registerGenerationContextEntries(
-          generation.internalContext(),
-          contribution as readonly GenerationContextEntry[]
-        );
-      else if (queue === this.pendingDecisionProviders)
-        entry.handle = generation
-          .internalContext()
-          .decision.registerProvider(contribution as DecisionProvider);
-      entry.state = 'applied';
-      queue.push(entry);
-    }
-    let disposed = false;
-    return () => {
-      if (disposed) return;
-      disposed = true;
-      // R02.2: queued → remove from the queue; applied → retract the live
-      // registration. Both transitions are one-way and idempotent.
-      if (entry.state === 'queued') {
-        entry.state = 'disposed';
-        const index = queue.indexOf(entry);
-        if (index >= 0) queue.splice(index, 1);
-        return;
-      }
-      if (entry.state === 'applied') {
-        entry.state = 'disposed';
-        entry.handle?.();
-        delete entry.handle;
-        const index = queue.indexOf(entry);
-        if (index >= 0) queue.splice(index, 1);
-      }
-    };
-  }
-
-  /**
-   * Register governed provider routes on the default generation (C08): every
-   * native `ctx.llm` call from this process dispatches through the governed
-   * KeeCo client, never through an ungoverned adapter. Before the
-   * generation is mounted the registration queues and applies at mount time,
-   * so entry assembly order never drops routes.
-   */
   registerGovernedRoutes(registration: GovernedRouteRegistration): void {
-    const generation = this.generations.get('default');
-    if (!generation) {
-      this.pendingRoutes.push({ contribution: registration, state: 'queued' });
-      return;
-    }
-    const pending: PendingRegistration<GovernedRouteRegistration> = {
-      contribution: registration,
-      state: 'applied',
-      handle: this.applyGovernedRoutes(registration)
-    };
-    this.pendingRoutes.push(pending);
-  }
-
-  /**
-   * B04 hot-update (R03.6): PREPARE the new route set first, commit it, and
-   * only then retract the previous set — a failed preparation leaves the
-   * old routes serving; there is no window with no routes at all.
-   */
-  updateCatalogRoutes(registration: GovernedRouteRegistration): void {
-    if (!this.catalogRoutes && !Object.keys(registration.routes).length) return;
-    const previous = this.catalogRoutes;
-    if (previous?.dispose) {
-      // Replace within the existing owner: registering over its live routes
-      // would conflict before the old registration could be released.
-      previous.dispose.replace(
-        Object.keys(registration.routes),
-        this.governedAdapter(registration)
-      );
-      const pending = this.pendingRoutes.findIndex(
-        (item) => item.contribution === previous.registration
-      );
-      if (pending >= 0)
-        this.pendingRoutes[pending] = {
-          ...this.pendingRoutes[pending]!,
-          contribution: registration
-        };
-      previous.registration = registration;
-      return;
-    }
-    this.catalogRoutes = { registration };
-    try {
-      this.registerGovernedRoutes(registration);
-    } catch (error) {
-      this.catalogRoutes = previous;
-      throw error;
-    }
-    if (!previous) return;
-    // Retire the old contribution too: a later generation must restore only
-    // the newest routes, whether the previous set was queued or applied.
-    const index = this.pendingRoutes.findIndex(
-      (pending) => pending.contribution === previous.registration
+    const routes = Object.keys(registration.routes);
+    if (routes.length === 0 && !registration.boundNamespace) return;
+    this.contributions.llm.add((ctx) =>
+      ctx.llm.registerAdapter(
+        routes,
+        this.governedAdapter(registration),
+        registration.boundNamespace
+      )
     );
-    if (index >= 0) {
-      this.pendingRoutes[index]!.state = 'disposed';
-      this.pendingRoutes.splice(index, 1);
-    }
   }
 
-  private applyGovernedRoutes(registration: GovernedRouteRegistration): () => void {
-    const generation = this.generations.get('default');
-    if (!generation) throw new Error('governed routes require a mounted default generation');
-    const llm = generation.internalContext().get('llm') as LlmRuntime | undefined;
-    if (!llm) throw new Error('generation has no live llm runtime for governed routes');
-    const adapter = this.governedAdapter(registration);
-    const handle = llm.registerAdapter(Object.keys(registration.routes), adapter);
-    this.adapterHandles.push(handle);
-    if (this.catalogRoutes?.registration === registration) this.catalogRoutes.dispose = handle;
-    return handle;
+  /** Replace the current fiber's catalog routes atomically; replay only the latest declaration. */
+  updateCatalogRoutes(registration: GovernedRouteRegistration): void {
+    const routes = Object.keys(registration.routes);
+    if (!routes.length && !registration.boundNamespace) {
+      this.catalogRoutes?.withdraw();
+      delete this.catalogRoutes;
+      return;
+    }
+    if (this.catalogRoutes) {
+      this.catalogRoutes.handle?.replace(
+        routes,
+        this.governedAdapter(registration),
+        registration.boundNamespace ?? null
+      );
+      this.catalogRoutes.registration = registration;
+      return;
+    }
+    const catalog: { registration: GovernedRouteRegistration; handle?: AdapterRegistrationHandle } =
+      { registration };
+    const withdraw = this.contributions.llm.add((ctx) => {
+      const current = catalog.registration;
+      const handle = ctx.llm.registerAdapter(
+        Object.keys(current.routes),
+        this.governedAdapter(current),
+        current.boundNamespace
+      );
+      catalog.handle = handle;
+      return () => {
+        handle();
+        delete catalog.handle;
+      };
+    });
+    this.catalogRoutes = Object.assign(catalog, { withdraw });
   }
 
   private governedAdapter(registration: GovernedRouteRegistration): GovernedLlmAdapter {
+    if (registration.boundNamespace && !registration.resolveInvocation)
+      throw new Error('bound_provider_invocation_resolver_required');
     return new GovernedLlmAdapter(
       registration.routes,
       (route) => {
@@ -896,7 +748,8 @@ export class HarnessBootstrap {
         };
       },
       registration.resolveInvocation,
-      registration.historyProjection
+      registration.historyProjection,
+      registration.boundNamespace
     );
   }
 
@@ -907,9 +760,11 @@ export class HarnessBootstrap {
     readonly kind: 'tool' | 'model' | 'agent' | 'background';
     readonly generationId?: string;
   }): Promise<ExecutionLease> {
-    if (!request.generationId && !this.generations.get('default'))
+    if (this.closing) throw new Error(`harness bootstrap (${this.role}) is closing`);
+    const generationId = request.generationId ?? this.activeGeneration?.id;
+    if (!generationId)
       throw new Error(`harness bootstrap (${this.role}) has no mounted generation`);
-    return this.host.acquire(request);
+    return this.host.acquire({ ...request, generationId });
   }
 
   /** Drain a generation's accepted work (§10.4 step 6—7). */
@@ -959,24 +814,31 @@ export class HarnessBootstrap {
     });
   }
 
+  /** The structural owner may confirm shutdown only after every generation acknowledged release. */
+  async closeAndConfirm(): Promise<void> {
+    const failed = (await this.close()).filter((report) => !report.released);
+    if (failed.length)
+      throw new AggregateError(
+        failed.map(
+          (report) => new Error(`generation ${report.generationId}: ${report.errors.join(', ')}`)
+        ),
+        'Harness generation cleanup unconfirmed'
+      );
+  }
+
   /** Close admission, drain, release; repeated calls share one result (C04.8). */
   close(
     options: { readonly deadlineMs?: number } = {}
   ): Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]> {
+    this.closing = true;
     this.closePromise ??= (async () => {
-      for (const handle of this.adapterHandles.splice(0)) {
-        try {
-          handle?.();
-        } catch {
-          // Registration handles are fiber-owned; releasing twice is inert.
-        }
-      }
+      await Promise.allSettled([...this.mounting.values()].map((mount) => mount.task));
       const reports: { generationId: string; released: boolean; errors: readonly string[] }[] = [];
       for (const owned of [...this.host.listGenerations()].reverse()) {
         const report = await this.releaseGeneration(owned.id, options);
         if (report) reports.push({ generationId: owned.id, ...report });
       }
-      if (reports.every((report) => report.released)) await this.host.close();
+      if (reports.every((report) => report.released)) reports.push(...(await this.host.close()));
       return reports;
     })();
     const pending = this.closePromise;

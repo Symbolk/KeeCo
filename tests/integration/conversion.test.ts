@@ -18,22 +18,8 @@ import {
   type ExperienceSnapshot
 } from '@keeco/conversion';
 
-/**
- * P21e PostgreSQL integration suite. Gated on .local/test-database.yaml and
- * executed SERIALLY BY THE INTEGRATOR (root) — the P21e owner never runs it.
- *
- * The candidate schema in docs/verification/P21e-schema.sql is NOT a migration
- * and never claims a migration number: it is applied here, by hand, into a
- * throwaway p21e_<hex> schema created for this run and dropped afterwards.
- * Nothing in the shared keeco schema, the co-tenant old database, or
- * public is read or written; no migrations are executed and no shared table
- * is TRUNCATEd. Database coordinates come from the file, never the environment.
- */
-
 const TEST_DATABASE = resolve('.local/test-database.yaml');
-const configured = existsSync(TEST_DATABASE);
-const p21eMirrorPresent = existsSync(resolve('docs/verification/P21e-schema.sql'));
-const describeP21e = configured && p21eMirrorPresent ? describe : describe.skip;
+const describeP21e = existsSync(TEST_DATABASE) ? describe : describe.skip;
 
 const FIXED_NOW = new Date('2026-01-01T00:00:00Z');
 const ACTOR: ConversionActor = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -57,9 +43,9 @@ async function openP21eDatabase(): Promise<P21eDatabase> {
     try {
       await client.query(`CREATE SCHEMA "${schema}"`);
       await client.query(`SET search_path TO "${schema}"`);
-      // Multi-statement candidate DDL via the simple query protocol; the file
-      // deliberately contains no client-side parameters.
-      await client.query(await readFile(resolve('docs/verification/P21e-schema.sql'), 'utf8'));
+      await client.query(
+        await readFile(resolve('migrations/0044_capability_conversion.sql'), 'utf8')
+      );
     } finally {
       client.release();
     }

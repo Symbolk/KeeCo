@@ -2,15 +2,26 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import type { WorkflowExecutionView } from '@keeco/shared/api';
+import { ApiError, type WorkflowExecutionView } from '@keeco/shared/api';
 
 const uploaded = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: uploaded }));
+
+vi.mock('./useSessionMonitorRuns', () => ({
+  useSessionMonitorRuns: () => ({
+    items: [],
+    hasNextPage: false,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  })
+}));
 const refetch = vi.fn();
 const fetchNextPage = vi.fn();
 let nextPageError = false;
 
 const resolveUnknownEffect = vi.fn();
+const refreshCandidate = vi.fn();
+const refreshObservation = vi.fn();
 let queryError: Error | null = null;
 let executions: WorkflowExecutionView[] = [
   {
@@ -32,8 +43,19 @@ let executions: WorkflowExecutionView[] = [
   }
 ];
 
-vi.mock('@keeco/shared/hooks', () => ({
-  useRuntimeExecutionPages: () => ({
+vi.mock('./useManagedWorkflowRuns', () => ({
+  uploadReceipt: uploaded,
+  useSavedAttestation: () => ({
+    data: {
+      resolution: {
+        outcome: 'confirmed_applied',
+        reason: '已核验',
+        createdAt: '2026-07-29T00:02:00Z',
+        receiptRef: 'agent-attachment:receipt-file'
+      }
+    }
+  }),
+  useManagedWorkflowPages: () => ({
     items: executions,
     hasNextPage: true,
     isFetchNextPageError: nextPageError,
@@ -43,8 +65,10 @@ vi.mock('@keeco/shared/hooks', () => ({
     error: queryError,
     refetch
   }),
-  useRuntimeExecutionObservation: () => ({
+  useManagedWorkflowObservation: () => ({
+    refetch: refreshObservation,
     data: {
+      execution: executions[0],
       effects: [
         {
           id: 'effect-1',
@@ -63,7 +87,8 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false,
     error: null
   }),
-  useUnknownEffectResolutionCandidate: () => ({
+  useAttestationCandidate: () => ({
+    refetch: refreshCandidate,
     data: {
       effectId: 'effect-1',
       effectKey: 'sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
@@ -78,7 +103,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false,
     error: null
   }),
-  useResolveUnknownEffect: () => ({
+  useRecordAttestation: () => ({
     mutateAsync: resolveUnknownEffect,
     isPending: false
   })
@@ -98,7 +123,16 @@ describe('AgentObservabilityPage', () => {
     fetchNextPage.mockReset();
     nextPageError = false;
     resolveUnknownEffect.mockReset();
-    resolveUnknownEffect.mockResolvedValue({ created: true });
+    resolveUnknownEffect.mockResolvedValue({
+      created: true,
+      effect: { effectKey: 'effect-1', providerRef: 'plugin/tool@revision-9' },
+      resolution: {
+        outcome: 'confirmed_applied',
+        reason: '已核验',
+        createdAt: '2026-07-29T00:02:00Z',
+        receiptRef: 'agent-attachment:receipt-file'
+      }
+    });
     executions = [
       {
         id: 'exec-failed-1',
@@ -158,10 +192,12 @@ describe('AgentObservabilityPage', () => {
 
     expect(screen.getByText('运行失败')).toBeTruthy();
     expect(screen.getByText('模型调用超时')).toBeTruthy();
-    expect(screen.getAllByText('运行版本').length).toBeGreaterThan(0);
-    expect(screen.getByText('exec-failed-1').tagName).toBe('CODE');
-    expect(screen.queryByRole('link', { name: 'exec-failed-1' })).toBeNull();
-    expect(screen.getByText(/当前账号已加载的工作流执行/)).toBeTruthy();
+    expect(screen.getByText('runtime-version-1')).toBeTruthy();
+    expect(screen.getByText('exec-failed-1')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'exec-failed-1' }).getAttribute('href')).toContain(
+      'execution=exec-failed-1'
+    );
+    expect(screen.getByRole('tab', { name: '全部运行' })).toBeTruthy();
     expect(
       screen.queryByText(/Execution|RuntimeRevision|dead_letter|model_provider_timeout|Trace/)
     ).toBeNull();
@@ -194,7 +230,7 @@ describe('AgentObservabilityPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('等待他人')).toBeTruthy();
-    expect(screen.getAllByText('等待我处理')).toHaveLength(2);
+    expect(screen.getByText('等待我处理')).toBeTruthy();
     expect(screen.getByRole('link', { name: '继续调试' }).getAttribute('href')).toBe(
       '/market/workflow?id=flow&execution=my-wait'
     );
@@ -225,7 +261,7 @@ describe('AgentObservabilityPage', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('运行概览加载失败')).toBeTruthy();
+    expect(screen.getByText('工作流运行读取失败')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
     expect(refetch).toHaveBeenCalledOnce();
   });
@@ -264,23 +300,51 @@ describe('AgentObservabilityPage', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '裁决外部效果' }));
-    expect(await screen.findByText('Provider：plugin/tool@revision-9')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '核验外部结果' }));
+    expect(await screen.findByText('操作来源：plugin/tool@revision-9')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /重试|重新排队|恢复执行/ })).toBeNull();
 
+    expect(
+      (screen.getByRole('button', { name: /保存核验结果$/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.mouseDown(screen.getByLabelText('核验结论'));
+    fireEvent.click(
+      await screen.findByText('已确认生效', { selector: '.ant-select-item-option-content' })
+    );
     const receipt = new File(['供应商真实回执'], '回执.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByLabelText('外部回执文件'), { target: { files: [receipt] } });
     await screen.findByText('回执.txt');
-    expect(uploaded).toHaveBeenCalledWith(receipt);
-    fireEvent.change(screen.getByLabelText('裁决说明'), {
+    expect(uploaded).toHaveBeenCalledWith(receipt, expect.any(String));
+    fireEvent.change(screen.getByLabelText('核验依据'), {
       target: { value: '已通过供应商审计日志确认生效。' }
     });
     await waitFor(() =>
       expect((screen.getByLabelText('外部回执文件') as HTMLInputElement).disabled).toBe(false)
     );
-    fireEvent.click(screen.getByRole('button', { name: /提交最终裁决$/ }));
+    resolveUnknownEffect.mockRejectedValueOnce(new ApiError(409, 'changed'));
+    fireEvent.click(screen.getByRole('button', { name: /保存核验结果$/ }));
+    const reload = await screen.findByRole('button', { name: '重新读取证据' });
+    expect(
+      (screen.getByRole('button', { name: /保存核验结果$/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect((screen.getByLabelText('核验依据') as HTMLTextAreaElement).value).toBe(
+      '已通过供应商审计日志确认生效。'
+    );
+    expect(screen.getByText('回执.txt')).toBeTruthy();
+    refreshObservation.mockResolvedValue({
+      data: { effects: [{ id: 'effect-1', status: 'unknown' }] }
+    });
+    refreshCandidate.mockResolvedValue({ data: { effectId: 'effect-1' } });
+    fireEvent.click(reload);
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: /保存核验结果$/ }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: /保存核验结果$/ }));
 
-    await waitFor(() => expect(resolveUnknownEffect).toHaveBeenCalledOnce());
+    await waitFor(() => expect(resolveUnknownEffect).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('核验结果已保存')).toBeTruthy();
     expect(resolveUnknownEffect).toHaveBeenCalledWith({
       executionId: 'exec-unknown-effect',
       body: {

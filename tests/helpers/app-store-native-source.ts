@@ -1,5 +1,6 @@
 import { testHost } from './app-store-preparation.js';
 import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner } from '@keeco/contracts';
@@ -20,6 +21,31 @@ import {
   nativeAppStoreDescriptions,
   nativeAppStoreDescriptionHistory
 } from '../../packages/plugins/dist/composition/app-store-native-definitions.js';
+
+/** A qualified TypeScript symbol points to the implementation, even when
+ * its file never calls the method using the class-qualified spelling. */
+async function assertImplementationSymbol(path: string, symbol: string) {
+  const code = await readFile(path, 'utf8');
+  if (!symbol.includes('.') || !path.endsWith('.ts')) {
+    expect(code, path).toContain(symbol);
+    return;
+  }
+  const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest);
+  const found = source.statements.some(
+    (declaration) =>
+      ts.isClassDeclaration(declaration) &&
+      declaration.members.some(
+        (member) =>
+          ts.isMethodDeclaration(member) &&
+          member.body &&
+          ts
+            .getModifiers(member)
+            ?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword) &&
+          declaration.name?.text + '.' + member.name.getText(source) === symbol
+      )
+  );
+  expect(found, path + ' must declare ' + symbol).toBe(true);
+}
 
 export interface NativeFixture {
   catalog: AppStoreCatalog;
@@ -417,8 +443,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         });
         expect(artifact.manifest).toEqual(version.manifest);
         for (const reference of artifact.implementations) {
-          const code = await readFile(reference.path, 'utf8');
-          expect(code, reference.path).toContain(reference.symbol);
+          await assertImplementationSymbol(reference.path, reference.symbol);
           expect(reference.operations.length).toBeGreaterThan(0);
           expect(reference.authorization.length).toBeGreaterThan(0);
         }

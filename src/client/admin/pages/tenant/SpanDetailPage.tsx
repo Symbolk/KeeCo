@@ -27,9 +27,9 @@ export default function SpanDetailPage() {
       className="gateway-trace-detail-page gateway-span-detail-page"
     >
       <Text type="secondary" className="gateway-trace-detail-back">
-        <Link to={gatewayRequestTracesPath(tenantId)}>链路列表</Link>
+        <Link to={gatewayRequestTracesPath(tenantId)}>请求列表</Link>
         <span aria-hidden> / </span>
-        <Link to={traceDetailPath(tenantId, requestId)}>链路详情</Link>
+        <Link to={traceDetailPath(tenantId, requestId)}>请求详情</Link>
       </Text>
 
       <DataProDetail
@@ -42,7 +42,7 @@ export default function SpanDetailPage() {
           void requestTraceQuery.refetch();
         }}
         emptyDescription="未找到请求记录"
-        errorMessage="Span 详情加载失败"
+        errorMessage="步骤详情加载失败"
       >
         {(trace) => {
           const span = trace.spans?.find((item) => item.spanId === spanId);

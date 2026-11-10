@@ -69,7 +69,11 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } });
   const login = await context.request.post(`${origin}/api/v1/auth/local-default`, {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(login.status(), 200);

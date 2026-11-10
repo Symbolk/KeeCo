@@ -518,7 +518,7 @@ export interface ExecutionBindingAuthorityDeps {
     resolve(
       principal: ExecutionPrincipal,
       tool: BoundTool
-    ): Promise<readonly BoundApplicationSource[] | undefined>;
+    ): Promise<readonly BoundApplicationSource[] | null | undefined>;
     revalidate(principal: ExecutionPrincipal, tool: BoundTool): Promise<void>;
     withCommitGuard<T>(
       principal: ExecutionPrincipal,
@@ -882,9 +882,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           ]
         );
         if (!sessionTools.ok) return sessionTools;
+        const boundTools = await this.bindApplicationSources(principal, sessionTools.tools);
         if (
           view.spec.authoringExecution?.tools.some(
-            (id) => !sessionTools.tools.some((tool) => tool.capability === id)
+            (id) => !boundTools.some((tool) => tool.capability === id)
           )
         )
           return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
@@ -896,7 +897,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             agentDebug: input.agentDebug,
             model: null,
             graph: graph.graph,
-            tools: await this.bindApplicationSources(principal, sessionTools.tools),
+            tools: boundTools,
             ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
             skills: skills.skills,
             budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
@@ -1242,6 +1243,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         structuredClone(principal),
         structuredClone(tool)
       );
+      // A missing installation omits this optional contribution from a new Run.
+      if (sources === null) continue;
       if (sources === undefined) {
         if (tool.applicationSources !== undefined)
           throw new Error('application_source_owner_unavailable');

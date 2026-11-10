@@ -1,8 +1,9 @@
 /** Isolated application-policy acceptance through the real authorized model gateway. */
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema } from '@keeco/config';
@@ -22,7 +23,7 @@ let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
 let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
 try {
   provider = await openConnectedCodingModel(
-    resolve(process.env.ACCEPTANCE_CONNECTED_DATA_ROOT ?? join(homedir(), '.keeco-dev')),
+    resolve(process.env.ACCEPTANCE_CONNECTED_DATA_ROOT ?? acceptancePath()),
     process.env.ACCEPTANCE_MODEL_ID,
     { maxOutputTokens: 1024 }
   );

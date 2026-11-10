@@ -30,6 +30,7 @@ import {
 import { GatewaySecurityPolicyService, type ContextBudgetPolicy } from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -52,7 +53,7 @@ describePg('production API and worker execution composition', () => {
       const loaded = await loadConfig('.local/test-database.yaml');
       if (!loaded.database) throw new Error('Integration database required');
       const schema = `wiring_${randomBytes(8).toString('hex')}`;
-      const database = { ...loaded.database, schema };
+      const database = boundedTestDatabase(loaded.database, schema);
       const pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
       const requests: string[] = [];
       const countedInputs: string[] = [];

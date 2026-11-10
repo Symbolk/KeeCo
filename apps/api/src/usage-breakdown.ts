@@ -32,6 +32,8 @@ export function completeUsageBreakdownSql(
     'explicit_cache_create_tokens',
     'cost_decimal',
     'settled_cost',
+    'unpriced_count',
+    'missing_usage_count',
     'unconverted_count'
   ];
   const unknown = dimension === 'agent' ? '未归属智能体的调用' : '未记录模型';

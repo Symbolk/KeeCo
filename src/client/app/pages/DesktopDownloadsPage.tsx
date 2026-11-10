@@ -3,14 +3,16 @@ import { useEffect, useId, useState } from 'react';
 import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
 import { ArrowDown } from 'lucide-react';
 import { Button, QRCode } from '@keeco/components/basic';
+import {
+  desktopCatalogUrl,
+  desktopDownloadRoot,
+  downloadPublisherPath,
+  downloadPublisherSchema,
+  type DownloadPublisher
+} from '@keeco/contracts/download-publisher';
 import { Navigate } from 'react-router-dom';
 import { readHostBridge } from '../../shared/host/hostBridge';
-import {
-  desktopDownloadCatalogUrl,
-  desktopDownloadRoot,
-  parseDesktopDownloads,
-  type DesktopDownload
-} from '../../shared/host/desktopDownloads';
+import { parseDesktopDownloads, type DesktopDownload } from '../../shared/host/desktopDownloads';
 import './DesktopDownloadsPage.css';
 
 export default function DesktopDownloadsPage() {
@@ -26,6 +28,7 @@ export default function DesktopDownloadsPage() {
 function WebDownloadsPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const [publisher, setPublisher] = useState<DownloadPublisher | null>(null);
   const [downloads, setDownloads] = useState<DesktopDownload[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -34,18 +37,27 @@ function WebDownloadsPage() {
     const abort = new AbortController();
     setLoading(true);
     setFailed(false);
-    void fetch(desktopDownloadCatalogUrl, {
+    const options = {
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)])
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('download_catalog_unavailable');
-        const raw = await response.text();
-        if (raw.length > 32 * 1024) throw new Error('download_catalog_invalid');
-        return parseDesktopDownloads(JSON.parse(raw));
-      })
+    } as const;
+    setPublisher(null);
+    async function load() {
+      const configuration = await fetch(downloadPublisherPath, options);
+      if (!configuration.ok) throw new Error('download_publisher_unavailable');
+      const { publisher: value } = await configuration.json();
+      if (value === null || abort.signal.aborted) return [];
+      const configured = downloadPublisherSchema.parse(value);
+      setPublisher(configured);
+      const response = await fetch(desktopCatalogUrl(configured), options);
+      if (!response.ok) throw new Error('download_catalog_unavailable');
+      const raw = await response.text();
+      if (raw.length > 32 * 1024) throw new Error('download_catalog_invalid');
+      return parseDesktopDownloads(JSON.parse(raw), configured);
+    }
+    void load()
       .then((items) => {
         if (!abort.signal.aborted) setDownloads(items);
       })
@@ -71,15 +83,19 @@ function WebDownloadsPage() {
           <Button type="text" onClick={() => setAttempt((value) => value + 1)}>
             {interfaceCopy('重试')}
           </Button>
-          <a
-            className="desktop-downloads-link"
-            href={desktopDownloadRoot}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {interfaceCopy('下载目录')}
-          </a>
+          {publisher && (
+            <a
+              className="desktop-downloads-link"
+              href={desktopDownloadRoot(publisher)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {interfaceCopy('下载目录')}
+            </a>
+          )}
         </div>
+      ) : !publisher ? (
+        <p role="status">{interfaceCopy('此服务未配置应用下载。')}</p>
       ) : downloads.length === 0 ? (
         <p role="status">{interfaceCopy('暂未发布安装包。')}</p>
       ) : (
@@ -93,40 +109,42 @@ function WebDownloadsPage() {
           ))}
         </div>
       )}
-      <div className="mobile-downloads-list" aria-label={interfaceCopy('手机客户端下载')}>
-        {(['android', 'ios'] as const).map((platform) => {
-          const title = platform === 'android' ? 'Android' : 'iOS';
-          const url = `https://testplatform.tlaic.ac.cn/downloads/mobile/${platform}/`;
-          return (
-            <article className="mobile-downloads-card" key={platform}>
-              {platform === 'android' ? (
-                <AndroidFilled className="desktop-downloads-icon" aria-hidden />
-              ) : (
-                <AppleFilled className="desktop-downloads-icon" aria-hidden />
-              )}
-              <h2>
-                {title}
-                {interfaceCopy(' 客户端')}
-              </h2>
-              <span className="desktop-downloads-unavailable">
-                {interfaceCopy('测试版与安装说明')}
-              </span>
-              <a
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
-              >
-                <QRCode value={url} size={132} />
-              </a>
-              <p>{interfaceCopy('扫码查看发布状态')}</p>
-              <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
-                {interfaceCopy('在手机上查看')}
-              </a>
-            </article>
-          );
-        })}
-      </div>
+      {publisher && publisher.mobilePlatforms.length > 0 && (
+        <div className="mobile-downloads-list" aria-label={interfaceCopy('手机客户端下载')}>
+          {publisher.mobilePlatforms.map((platform) => {
+            const title = platform === 'android' ? 'Android' : 'iOS';
+            const url = `${publisher.origin}/downloads/mobile/${platform}/`;
+            return (
+              <article className="mobile-downloads-card" key={platform}>
+                {platform === 'android' ? (
+                  <AndroidFilled className="desktop-downloads-icon" aria-hidden />
+                ) : (
+                  <AppleFilled className="desktop-downloads-icon" aria-hidden />
+                )}
+                <h2>
+                  {title}
+                  {interfaceCopy(' 客户端')}
+                </h2>
+                <span className="desktop-downloads-unavailable">
+                  {interfaceCopy('测试版与安装说明')}
+                </span>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
+                >
+                  <QRCode value={url} size={132} />
+                </a>
+                <p>{interfaceCopy('扫码查看发布状态')}</p>
+                <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
+                  {interfaceCopy('在手机上查看')}
+                </a>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
@@ -161,9 +179,9 @@ function PlatformDownloadCard({
         }
       }}
     >
-      <button
+      <Button
         className="desktop-downloads-face"
-        type="button"
+        htmlType="button"
         aria-expanded={open}
         aria-controls={optionsId}
         onClick={() => setOpen(true)}
@@ -184,7 +202,7 @@ function PlatformDownloadCard({
           {title}
           {interfaceCopy(' 客户端')}
         </span>
-      </button>
+      </Button>
       <div className="desktop-downloads-options" id={optionsId} hidden={!open}>
         <span className="desktop-downloads-platform">{title}</span>
         {downloads.length ? (

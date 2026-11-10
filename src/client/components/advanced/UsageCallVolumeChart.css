@@ -403,7 +403,7 @@
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 14%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff))
   );
   border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 18%, transparent);
 }
@@ -412,7 +412,7 @@
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 24%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff))
   );
   border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 28%, transparent);
 }
@@ -421,7 +421,7 @@
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 36%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff))
   );
   border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 40%, transparent);
 }
@@ -430,7 +430,7 @@
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 52%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff))
   );
   border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 56%, transparent);
 }
@@ -455,7 +455,7 @@
 .usage-natural-period-month-cell[aria-pressed='true'] .usage-natural-period-heat-mark,
 .usage-natural-period-year-cell[aria-pressed='true'] .usage-natural-period-heat-mark,
 .usage-natural-period-day-cell[aria-pressed='true'] .usage-natural-period-heat-mark {
-  background: var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff));
+  background: var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff));
   opacity: 0.82;
 }
 
@@ -672,27 +672,27 @@
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 14%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container))
   ) !important;
 }
 .theme-dark .usage-natural-period-heat-1 {
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 24%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container))
   ) !important;
 }
 .theme-dark .usage-natural-period-heat-2 {
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 36%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container))
   ) !important;
 }
 .theme-dark .usage-natural-period-heat-3 {
   background: color-mix(
     in srgb,
     var(--usage-natural-period-heat-color) 52%,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+    var(--keeco-color-bg-container, var(--admin-color-bg-container))
   ) !important;
 }

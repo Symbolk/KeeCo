@@ -18,7 +18,7 @@ export interface Context {
   [symbols.isolate]: Dict<symbol>;
   /** Intercept map: service name → config merged into that service's per-plugin config. */
   [symbols.intercept]: Dict;
-  /** The root context of the application (every child context shares it). @experimental */
+  /** The root of the current service and event namespace. @experimental */
   root: this;
   /** Base URL used to resolve relative plugin/module specifiers, if the runtime sets one. */
   baseUrl?: string;
@@ -67,14 +67,16 @@ export class Context {
     Context.prototype[Context.is as any] = true;
   }
 
-  /** Create the root context and install the built-in services. */
-  constructor() {
+  /** A named namespace has a terminal root fiber. Passing its owner attaches
+   * disposal to that fiber. Without options, the process root is restartable.
+   */
+  constructor(scope?: { owner?: Context; label: string }) {
     this[symbols.isolate] = Object.create(null);
     this[symbols.intercept] = Object.create(null);
     const self = new Proxy<this>(this, ReflectService.handler);
     this.root = self;
     this.baseUrl = undefined;
-    this.fiber = new Fiber(self, {}, Object.create(null), null, () => []);
+    this.fiber = new Fiber(self, {}, Object.create(null), null, () => [], scope);
     this.reflect = new ReflectService(self);
     this.registry = new RegistryService(self);
     this.events = new EventsService(self);
@@ -113,6 +115,8 @@ export class Context {
    * resolve against the new label instead of the parent's, so a different
    * implementation can be provided without affecting the parent scope.
    * Passing the same `label` to two `isolate()` calls joins their scopes.
+   * Other services, the registry and the event bus stay in this namespace.
+   * Use mountServiceScope for a separate visibility boundary.
    *
    * @param name — the service name to isolate.
    * @param label — scope label to join; defaults to a fresh unique symbol.

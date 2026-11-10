@@ -38,10 +38,19 @@ export async function readAuthenticatedAccount(
     `SELECT c.account_id,c.email,c.display_name FROM identity_account_sessions s
      JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
      JOIN identity_accounts a ON a.id=c.account_id AND a.status='active' AND a.authentication_mode='account'
-     WHERE s.id=$1 AND s.account_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+     WHERE s.id=$1 AND s.account_id=$2 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
      AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)
      ${lock ? 'FOR UPDATE OF c,s' : ''}`,
     [source.sessionId, source.accountId]
   );
+  if (lock && result.rowCount) {
+    // A concurrent device block must serialize with this transaction's final disclosure/effect.
+    const device = await db.query(
+      `SELECT d.blocked_at FROM identity_login_devices d JOIN identity_account_sessions s ON s.device_id=d.id
+       WHERE s.id=$1 AND s.account_id=$2 FOR SHARE OF d`,
+      [source.sessionId, source.accountId]
+    );
+    if (device.rows[0]?.blocked_at) return null;
+  }
   return result.rows[0] ?? null;
 }

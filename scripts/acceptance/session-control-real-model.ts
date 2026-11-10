@@ -1,3 +1,4 @@
+import { acceptancePath } from './acceptance-location.mjs';
 import {
   officeTaskPdf,
   officeTaskPrompt,
@@ -141,7 +142,7 @@ let sessionId: string | undefined;
 let page: import('playwright').Page | undefined;
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/DeepSeek-V4-Flash',
     {
       maxOutputTokens:
@@ -191,7 +192,11 @@ try {
     return result.json();
   };
   await context.request.post(origin + '/api/v1/auth/local-host', {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   const supplied = await api(

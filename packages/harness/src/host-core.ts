@@ -186,7 +186,8 @@ export class HarnessGeneration {
     exporter: Exporter = createConsoleExporter()
   ) {
     this.publicationId = spec.publicationId;
-    this.rootCtx = new Context();
+    // Only releaseOwned closes this namespace after admission and drain checks.
+    this.rootCtx = new Context({ label: `generation ${this.id}` });
     this.rootCtx.logger.exporter(exporter);
     this.loaderScopeCtx = this.rootCtx.isolate('loader');
     this.drainController = new DrainController(this.admission);
@@ -430,6 +431,7 @@ export class HarnessGeneration {
    * collected in the report (I-09).
    */
   async release(): Promise<GenerationReleaseReport> {
+    if (this.releasePromise) return this.releasePromise;
     this.admission.close();
     if (this.admission.inFlightCount > 0)
       return {
@@ -438,7 +440,7 @@ export class HarnessGeneration {
         errors: ['external-unknown: accepted execution leases remain; release deferred']
       };
     if (this.state !== 'release-failed') this.state = 'releasing';
-    this.releasePromise ??= this.releaseOwned()
+    this.releasePromise = this.releaseOwned()
       .then((report) => {
         this.state = report.errors.length ? 'release-failed' : 'released';
         return report;
@@ -602,6 +604,7 @@ export interface HostDrainResult extends DrainReport {
 /** Host-level prepare/activate/acquire/drain/dispose/snapshot ports. */
 export class HarnessHost {
   private readonly generations = new Map<string, HarnessGeneration>();
+  private readonly preparing = new Map<string, Promise<void>>();
   private activeId: string | undefined;
   private closed = false;
   private closePromise: Promise<GenerationReleaseReport[]> | undefined;
@@ -620,11 +623,16 @@ export class HarnessHost {
     this.assertOpen();
     const generation = new HarnessGeneration(spec, this.exporter);
     this.generations.set(generation.id, generation);
+    const preparation = Promise.resolve().then(() => generation.prepare());
+    this.preparing.set(generation.id, preparation);
     try {
-      await generation.prepare();
+      await preparation;
     } catch (error) {
-      this.generations.delete(generation.id);
+      // A failed rollback still owns resources. Keep its ID reachable for retry.
+      if (generation.state === 'preparation-failed') this.generations.delete(generation.id);
       throw error;
+    } finally {
+      this.preparing.delete(generation.id);
     }
     return generation;
   }
@@ -637,7 +645,7 @@ export class HarnessHost {
    */
   async activate(
     candidate: HarnessGeneration,
-    expect: { publicationId: string }
+    expect: { publicationId: string; makeDefault?: boolean }
   ): Promise<{ readonly previousId: string | undefined }> {
     this.assertOpen();
     const healthIssues = candidate.healthIssues();
@@ -661,7 +669,7 @@ export class HarnessHost {
       });
     const previousId = this.activeId;
     candidate.state = 'active';
-    this.activeId = candidate.id;
+    if (expect.makeDefault !== false) this.activeId = candidate.id;
     return { previousId };
   }
 
@@ -743,6 +751,8 @@ export class HarnessHost {
 
   /** Release a generation fully; every failure is retained (C04.7). */
   async release(generation: HarnessGeneration): Promise<GenerationReleaseReport> {
+    const pending = this.preparing.get(generation.id);
+    if (pending) await Promise.allSettled([pending]);
     const report = await generation.release();
     if (report.released) {
       if (this.activeId === generation.id) this.activeId = undefined;
@@ -771,6 +781,7 @@ export class HarnessHost {
   close(): Promise<GenerationReleaseReport[]> {
     this.closed = true;
     this.closePromise ??= (async () => {
+      await Promise.allSettled(this.preparing.values());
       const reports: GenerationReleaseReport[] = [];
       for (const generation of [...this.generations.values()].reverse()) {
         const report = await generation.release();

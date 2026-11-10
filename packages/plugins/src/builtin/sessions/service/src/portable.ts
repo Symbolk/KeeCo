@@ -92,7 +92,7 @@ export {
   type SessionTitlesOptions
 } from './title.js';
 export { inputExcerptOf } from './admission.js';
-export type { SessionGoalStore } from './goal-continuation.js';
+export { goalWakeText, type SessionGoalStore } from './goal-continuation.js';
 export type { SessionDelegationStore } from './delegation.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';
@@ -101,5 +101,5 @@ export { SqliteSessionResourceStore } from './resources-sqlite.js';
 
 export * from './peer-access-sqlite.js';
 
-export { derivationSourceAllowed } from './policy.js';
+export { derivationSourceAllowed, privateCalendarOwner } from './policy.js';
 export { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';

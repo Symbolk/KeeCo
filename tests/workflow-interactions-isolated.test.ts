@@ -45,6 +45,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
     try {
       let db: SqliteDatabase | undefined;
+      let reopenPostgres: (() => Promise<void>) | undefined;
       let runs: RunStore, queue: WorkflowExecutionStore, store: WorkflowInteractionStore;
       let now = new Date();
       const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
@@ -62,7 +63,15 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('TEST database required');
         const schema = 'workflow_interactions_' + randomBytes(6).toString('hex');
-        const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+        const database = boundedTestDatabase(config.database, schema);
+        let pool = createPool(database, () => {});
+        reopenPostgres = async () => {
+          await pool.end();
+          pool = createPool(database, () => {});
+          runs = new PgRunStore(pool);
+          queue = new PgWorkflowExecutionStore(pool);
+          store = new PgWorkflowInteractionStore(pool);
+        };
         cleanup.push(async () => {
           await dropTestSchema(pool, schema);
           await pool.end();
@@ -528,6 +537,70 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           outcome: 'confirmed_applied'
         })
       ).rejects.toMatchObject({ code: 'workflow_interaction_invalid' });
+      const attestation = { ...body, outcome: 'confirmed_applied' };
+      await expect(
+        interactions.recordAttestation(scope.tenantId, effect.execution.id, owner, {
+          ...attestation,
+          expectedFenceToken: 999
+        })
+      ).rejects.toMatchObject({ code: 'workflow_interaction_conflict' });
+      await expect(
+        interactions.recordAttestation(scope.tenantId, effect.execution.id, owner, {
+          ...attestation,
+          result: {}
+        })
+      ).rejects.toMatchObject({ code: 'workflow_interaction_invalid' });
+      const recorded = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          interactions.recordAttestation(scope.tenantId, effect.execution.id, owner, attestation)
+        )
+      );
+      expect(recorded.filter((row) => row.created)).toHaveLength(1);
+      if (db) {
+        await db.close();
+        db = await SqliteDatabase.open(join(root, 'interactions.sqlite'));
+        store = new SqliteWorkflowInteractionStore(db);
+        runs = await SqliteRunStore.open(db);
+        queue = new SqliteWorkflowExecutionStore(db);
+      } else await reopenPostgres!();
+      interactions = new StoredWorkflowInteractions(store, () => now);
+      expect(
+        await interactions.recordAttestation(
+          scope.tenantId,
+          effect.execution.id,
+          owner,
+          attestation
+        )
+      ).toMatchObject({ created: false });
+      await expect(
+        interactions.recordAttestation(
+          scope.tenantId,
+          effect.execution.id,
+          approvers[0]!,
+          attestation
+        )
+      ).rejects.toMatchObject({ code: 'workflow_interaction_conflict' });
+      await expect(
+        interactions.recordAttestation(scope.tenantId, effect.execution.id, owner, {
+          ...body,
+          resolutionKey: 'competing-attestation'
+        })
+      ).rejects.toMatchObject({ code: 'workflow_interaction_conflict' });
+      expect((await effect.observe()).effects[0]).toMatchObject({
+        status: 'unknown',
+        attestation: { outcome: 'confirmed_applied', decidedBy: owner, receiptRef: body.receiptRef }
+      });
+      await expect(
+        interactions.effectCandidate(scope.tenantId, effect.execution.id, callId, true)
+      ).rejects.toMatchObject({ code: 'workflow_interaction_not_found' });
+      expect(
+        await interactions.poll(
+          { node: effect.node, input: parseGraphValue('{}') } as GraphNodeRequest,
+          (await runs.getRun(effect.run.id))!,
+          (await runs.listCalls(effect.run.id))[0]!
+        )
+      ).toEqual({ kind: 'waiting' });
+      expect((await runs.listCalls(effect.run.id))[0]?.attemptCount).toBe(1);
       const resolutions = await Promise.all(
         Array.from({ length: 6 }, () =>
           interactions.resolveEffect(scope.tenantId, effect.execution.id, owner, body)
@@ -579,7 +652,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       await runs.recoverExpired({ now, limit: 20 });
       const beforeCancel = (await store.effect(scope.tenantId, effect.run.id, lateCallId))!;
       expect(beforeCancel.status).toBe('unknown');
-      await effect.service.cancel(effect.run.id);
+      await effect.makeService().cancel(effect.run.id);
       expect(
         await store.insertResolution(beforeCancel, {
           tenant_id: scope.tenantId,
@@ -711,6 +784,13 @@ it('upgrades existing SQLite v1 waits without changing identity or deadline and 
     const reopened = new SqliteWorkflowInteractionStore(db);
     await reopened.initialize();
     expect(await reopened.wait(tenantId, id)).toEqual(settled);
+    const versions = await db.query(
+      "SELECT domain,version FROM keeco_schema_versions WHERE domain IN ('graph-waits','workflow-effect-attestations') ORDER BY domain"
+    );
+    expect(versions.rows).toEqual([
+      { domain: 'graph-waits', version: 2 },
+      { domain: 'workflow-effect-attestations', version: 1 }
+    ]);
     expect(
       (await db.query('SELECT count(*) AS total FROM native_graph_waits')).rows[0]?.total
     ).toBe(1);

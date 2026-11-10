@@ -37,11 +37,11 @@ export interface ComputerUseDriverConfig {
 
 /**
  * Structural slice of the computer-use plugin bundle
- * (`@keeco/plugins/builtin/computer`) the route consumes — describe() is
+ * (`@keeco/plugins/builtin/computer`) the route consumes — describeSnapshot() is
  * the LIVE capability probe; tests inject a stub without composing a plugin.
  */
 export interface ComputerUseStatusPlugin {
-  describe(): Promise<ProviderCapabilities>;
+  describeSnapshot(): Promise<{ at: number; value: ProviderCapabilities }>;
 }
 
 export interface InteractionComputerUseStatusOptions {
@@ -78,14 +78,17 @@ export function registerInteractionComputerUseStatusRoute(
         }
       });
 
-    // LIVE probe: describe() runs the driver's read-only check_permissions
+    // LIVE probe: describeSnapshot() runs the driver's read-only check_permissions
     // (the provider caches 5s). A probe failure is an honest field, never a
     // fake capability list — the same posture the provider itself encodes.
     let capabilities: ProviderCapabilities | null = null;
+    let probedAt: string | null = null;
     let probeError: string | null = null;
     if (options.plugin) {
       try {
-        capabilities = await options.plugin.describe();
+        const snapshot = await options.plugin.describeSnapshot();
+        probedAt = new Date(snapshot.at).toISOString();
+        capabilities = snapshot.value;
       } catch (error) {
         probeError = error instanceof Error ? error.message : String(error);
       }
@@ -111,6 +114,7 @@ export function registerInteractionComputerUseStatusRoute(
         ? { composeBlockers: [...options.composeBlockers] }
         : {}),
       capabilities,
+      probedAt,
       probeError
     });
   });

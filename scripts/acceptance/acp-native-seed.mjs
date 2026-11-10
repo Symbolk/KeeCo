@@ -1,4 +1,5 @@
 // A real native conversation in the disposable project, with no model fixture.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
@@ -9,7 +10,7 @@ import { discoverNativeAcp } from '../../packages/plugins/dist/builtin/external-
 
 export async function seedAcpConversation(provider, cwd, memory) {
   const config =
-    parse(await readFile(`${userInfo().homedir}/.keeco-dev/config.yaml`, 'utf8')).personal
+    parse(await readFile(acceptancePath(undefined, 'config.yaml'), 'utf8')).personal
       .externalAgents?.[provider] ??
     (await discoverNativeAcp(provider, cwd, process.env.PATH)).config;
   assert.ok(config?.nativeAcp);

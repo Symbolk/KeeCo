@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/resource-deferred.js';
 import { loadConfig } from '@keeco/config';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import {
@@ -178,12 +179,158 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
     expect(status.json().status).toBe('pending');
   });
 
-  it('keeps the A1 twin honest on hosts without the run ledger', async () => {
+  it('reads and creates Sessions on a fresh data-only host and refuses execution', async () => {
     const { runtime, auth } = await boot({ hostKey: memoryVault() });
+    expect(runtime.runs).toBeUndefined();
+    const db = runtime.runtime.context.sqliteDatabase;
+    const absent = () =>
+      db.query(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('agent_runs','account_capability_settings')"
+      );
+    expect((await absent()).rows).toEqual([]);
+    const created = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions',
+      headers: auth,
+      payload: { commandKey: 'data-only-create', title: 'Local session data' }
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const detail = await runtime.app.inject({
+      url: `/api/v1/sessions/${created.json().sessionId}`,
+      headers: auth
+    });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().session.title).toBe('Local session data');
     const submissionToken = await draftToken(runtime, auth);
     const refused = await submitInput(runtime, auth, submissionToken, 'A1 host turn');
-    expect(refused.statusCode).toBe(422);
+    expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json().error.message).toBe('capability_unavailable:execution');
+    expect((await absent()).rows).toEqual([]);
+  });
+
+  it('retains the original owner read and send denials across data-only and executable restart', async () => {
+    const hostKey = memoryVault();
+    const first = await boot({ admissionRuns: true, hostKey });
+    const { auth, directory } = first;
+    let runtime = first.runtime;
+    const get = (url: string) => runtime.app.inject({ url, headers: auth });
+    const items = await get('/api/v1/app-store/items?category=builtin-app');
+    expect(items.statusCode, items.body).toBe(200);
+    const { item } = items
+      .json()
+      .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
+    const settings = `/api/v1/app-store/items/${item.id}/permissions`;
+    const setMode = async (id: string, mode: 'deny' | 'allow') => {
+      const { capabilities } = (await get(settings)).json();
+      const row = capabilities.find((c: { id: string }) => c.id === id);
+      const result = await runtime.app.inject({
+        method: 'POST',
+        url: settings + '/mode',
+        headers: auth,
+        payload: {
+          capability: id,
+          mode,
+          revision: row.settingsRevision,
+          definitionDigest: row.definitionDigest
+        }
+      });
+      expect(result.statusCode, result.body).toBe(200);
+    };
+    const restart = async (admissionRuns: boolean) => {
+      await runtime.close();
+      runtime = await startPersonalLocal(await loadConfig(join(directory, 'local.yaml')), {
+        hostKey,
+        admissionRuns
+      });
+      runtimes.push(runtime);
+    };
+    const submissionToken = await draftToken(runtime, auth);
+    await setMode('sessions.read', 'deny');
+    await setMode('sessions.send', 'deny');
+    for (const executable of [false, true]) {
+      await restart(executable);
+      const listing = await get('/api/v1/sessions');
+      expect(listing.statusCode, listing.body).toBe(403);
+      expect(listing.json().error.code).toBe('session_application_denied');
+      const input = await submitInput(runtime, auth, submissionToken, 'Retained deny');
+      expect(input.statusCode, input.body).toBe(403);
+      expect(input.json().error.code).toBe('session_application_denied');
+    }
+    await setMode('sessions.read', 'allow');
+    await setMode('sessions.send', 'allow');
+    await setMode('sessions.create', 'allow');
+    expect((await get('/api/v1/sessions')).statusCode).toBe(200);
+    const allowed = await submitInput(
+      runtime,
+      auth,
+      submissionToken,
+      'Authorized but no configured model'
+    );
+    expect(allowed.statusCode, allowed.body).toBe(422);
+    expect(allowed.json().error.message).toBe('model_unavailable');
+    await restart(false);
+    const dataOnly = await submitInput(runtime, auth, submissionToken, 'Authorized data-only host');
+    expect(dataOnly.statusCode, dataOnly.body).toBe(422);
+    expect(dataOnly.json().error.message).toBe('capability_unavailable:execution');
+
+    // Let the preflight and actual write guard read the original allow, then
+    // revoke its exact row before the Session store reaches its transaction.
+    const db = runtime.runtime.context.sqliteDatabase;
+    const owner = (await runtime.owners.current())!;
+    const enlisting = deferred<void>(),
+      release = deferred<void>();
+    const originalGuard = db.withCommitGuard.bind(db);
+    let checks = 0;
+    const guard = vi.spyOn(db, 'withCommitGuard').mockImplementation((guards, task) =>
+      originalGuard(guards, async () => {
+        if (guards.some((g) => g.params?.includes('sessions.create')) && ++checks === 2) {
+          enlisting.resolve();
+          await release.promise;
+        }
+        return task();
+      })
+    );
+    try {
+      const pending = runtime.app
+        .inject({
+          method: 'POST',
+          url: '/api/v1/sessions',
+          headers: auth,
+          payload: { commandKey: 'data-only-race', title: 'Refused after revoke' }
+        })
+        .then((r) => r);
+      await Promise.race([
+        enlisting.promise,
+        pending.then((r) => {
+          throw new Error('write guard missing: ' + r.statusCode);
+        })
+      ]);
+      const changed = await db.query(
+        "UPDATE account_capability_settings SET mode='deny',enabled=0,revision=revision+1 WHERE owner_id=? AND executor_key=? AND capability='sessions.create' AND mode='allow'",
+        [owner.ownerId, `application:${item.id}`]
+      );
+      expect(changed.changes).toBe(1);
+      release.resolve();
+      const result = await pending;
+      expect(result.statusCode, result.body).toBe(403);
+      expect(result.json().error.code).toBe('session_application_denied');
+      expect(
+        (await db.query('SELECT id FROM sessions WHERE title=?', ['Refused after revoke'])).rows
+      ).toEqual([]);
+    } finally {
+      release.resolve();
+      guard.mockRestore();
+    }
+
+    // Missing settings after a completed migration is a storage outage, never fresh defaults.
+    await db.query('ALTER TABLE account_capability_settings RENAME TO retained_policy_fixture');
+    try {
+      const damaged = await get('/api/v1/sessions');
+      expect(damaged.statusCode, damaged.body).toBe(503);
+      expect(damaged.json().error.code).toBe('session_application_unavailable');
+    } finally {
+      await db.query('ALTER TABLE retained_policy_fixture RENAME TO account_capability_settings');
+    }
   });
 
   it('drives a full turn and immediately recovers an accepted input after host restart', async () => {

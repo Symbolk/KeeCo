@@ -19,7 +19,7 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/ids": "0.1.0",
     "pg": "8.23.0",
-    "zod": "4.6.5",
+    "zod": "4.6.6",
     "@keeco/plugin-metadata": "0.1.0"
   }
 }

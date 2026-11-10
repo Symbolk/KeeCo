@@ -1,12 +1,5 @@
-# D01 whitelist: nothing enters the build context unless allowed below.
-# Operator configuration, local data and secrets (config/ of any name, .env at
-# any depth, local *.yaml/*.yml, keys, uploads, test artifacts, dependency
-# trees, VCS) stay out; only build inputs are allowed back in.
-
-# 1) Exclude everything at the repo root by default.
+# Image inputs are also the source release manifest inputs.
 *
-
-# 2) Root build inputs (npm ci + tsc -b + vite build).
 !package.json
 !package-lock.json
 !.npmrc
@@ -14,23 +7,30 @@
 !tsconfig.json
 !tsconfig.base.json
 !release-manifest.json
-!scripts
-
-# 3) Trees the build actually consumes.
 !apps
 !packages
 !src
 !vendor
 !public
 !migrations
+!migrations-sqlite
+!scripts
+scripts/*
+!scripts/check-container.mjs
+!scripts/prepare-terminal-runtime.mjs
+!scripts/release-manifest.mjs
 !deploy
+deploy/*
+!deploy/container.yaml
+!deploy/Dockerfile
+!deploy/project-runtime.Dockerfile
 
-# 4) Hard exclusions inside the allowed trees (last match wins over the
-#    re-includes above). Nested env files, custom *.local.* config, dependency
-#    trees, build output, keys, uploads and test artifacts never enter.
 **/node_modules
 **/dist
 **/.docusaurus
+**/.git
+**/.local
+**/.DS_Store
 **/._*
 **/*.tsbuildinfo
 **/.env
@@ -43,6 +43,8 @@
 **/*.plugins.enc*
 **/*.crt
 **/*.log
+**/*.orig
+**/*.rej
 **/coverage
 **/test-results
 **/playwright-report
@@ -50,18 +52,29 @@
 **/.uploads
 **/.claude
 **/.cursor
-# Deployment files that are not image inputs (compose orchestration stays out).
-deploy/compose.yaml
-deploy/edge
-
-!migrations-sqlite
-
-# Native projects and generated mobile bundles are not server image inputs.
+**/.vitest
 apps/mobile/android
 apps/mobile/ios
 apps/mobile/dist-ui
 apps/mobile/dist-trusted
+apps/desktop/release
+apps/desktop/staging
+src/documentation/build
+public/ui
+public/.ui-*
 
-# Environment-specific orchestration and local operational tooling are not image inputs.
+# Local-only assets excluded from distributable images.
 deploy/test
+public/feedback-qrcode.png
+public/ux/execution-trajectory.html
 scripts/configure-local-nginx.sh
+src/documentation/content/app/assets/01-login.png
+src/documentation/content/app/assets/04-maas-overview.png
+src/documentation/content/app/assets/06-coding-agent.png
+src/documentation/content/app/assets/07-token-usage.png
+src/documentation/content/app/assets/08-billing.png
+src/documentation/content/app/assets/09-model-preference.png
+src/documentation/content/app/assets/11-coding-tools-entry.png
+src/documentation/content/app/assets/12-profile-entry.png
+src/documentation/content/platform/changelog/2026-07-29.md
+src/documentation/content/platform/changelog/2026-08-03.md

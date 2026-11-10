@@ -25,7 +25,7 @@ type UnstartedTool = {
 };
 type PendingTool =
   | {
-      readonly kind: 'receipt';
+      readonly kind: 'receipt' | 'resource-retry';
       readonly event: ToolCallEvent;
       readonly call: CallCorrelationRecord;
     }
@@ -47,7 +47,11 @@ export function nativeToolRecoveryPlan(
   events: readonly SessionEvent[],
   inputs: readonly RunInputRecord[],
   calls: readonly CallCorrelationRecord[],
-  allowUnstarted = false
+  allowUnstarted = false,
+  resources?: {
+    readonly pgAtomic?: boolean;
+    readonly diskCalls?: ReadonlySet<string>;
+  }
 ): NativeToolRecoveryPlan | undefined {
   const processing = foldInputProcessing(events);
   const claimed = inputs.filter((row) => processing.unresolved.has(row.inputId));
@@ -58,7 +62,6 @@ export function nativeToolRecoveryPlan(
   )
     return;
   const byId = new Map(calls.map((call) => [call.callId, call]));
-  if (!nativeRecoveryCallsSettled(ownership.runId, calls)) return;
   const assistant = events.findLast((event) => event.type === 'assistant/message');
   if (!assistant || assistant.type !== 'assistant/message' || assistant.data.interrupted) return;
   // A later executed model response has its own consumption boundary. This
@@ -115,6 +118,49 @@ export function nativeToolRecoveryPlan(
     )
       return;
   }
+  // The PG marker proves rollback without a receipt. Desktop file recovery
+  // requires the disk owner's evidence for this exact call. All other effects
+  // must already be settled before the batch can continue.
+  const retryable = new Set(
+    calls.filter((call) => {
+      const capability = call.intent?.executionPin?.capability;
+      const pg =
+        resources?.pgAtomic &&
+        call.intent?.resourceCommit === 'pg-atomic-v1' &&
+        (capability === 'project.files.write' || capability === 'memory.write');
+      const disk = resources?.diskCalls?.has(call.callId) && capability === 'project.files.write';
+      return (
+        (pg || disk) &&
+        call.runId === ownership.runId &&
+        call.kind === 'tool' &&
+        !call.intent?.notDispatched &&
+        (call.dispatchState === 'in-flight' || call.dispatchState === 'external-unknown') &&
+        !!call.writerFence &&
+        call.writerFence !== ownership.writerFence &&
+        !!call.intentRecordedAt &&
+        !call.receipt &&
+        !call.receiptRecordedAt
+      );
+    })
+  );
+  if (
+    !nativeRecoveryCallsSettled(
+      ownership.runId,
+      calls.filter((call) => !retryable.has(call))
+    )
+  )
+    return;
+  if (
+    retryable.size &&
+    inputs.some(
+      (row) =>
+        !isRunInputProcessed(row) &&
+        (!processing.unresolved.has(row.inputId) ||
+          row.sessionEventSeq === undefined ||
+          row.sessionEventSeq > boundary.seq)
+    )
+  )
+    return;
   const pending: PendingTool[] = [];
   let hasUnstarted = false;
   const surfaced = new Set(
@@ -229,7 +275,7 @@ export function nativeToolRecoveryPlan(
       hasUnstarted = true;
       continue;
     }
-    const receipt = call?.receipt;
+    const receipt = call.receipt;
     const result = receipt?.result as ToolExecutionResult | undefined;
     let args: unknown;
     try {
@@ -237,17 +283,46 @@ export function nativeToolRecoveryPlan(
     } catch {
       args = block.arguments;
     }
+    const retry = retryable.has(call);
     if (
       matches.length !== 1 ||
       !event ||
       event.data.name !== block.name ||
       event.data.arguments !== block.arguments ||
-      !call ||
       call.kind !== 'tool' ||
-      call.runtimeCallId !== block.id ||
+      ((!retry || call.runtimeCallId !== undefined) && call.runtimeCallId !== block.id) ||
       call.providerOrTool !== block.name ||
       !call.intent ||
-      digest(call.intent.arguments) !== digest(args) ||
+      digest(call.intent.arguments) !== digest(args)
+    )
+      return;
+    if (retry) {
+      if (
+        event.seq <= assistant.seq ||
+        call.attemptId !== `tool:${ownership.runId}:${block.id}` ||
+        committed ||
+        !args ||
+        typeof args !== 'object' ||
+        Array.isArray(args) ||
+        model.modelInput.request.provider !== assistant.data.message.source.provider ||
+        !Array.isArray(model.modelInput.request.tools) ||
+        !model.modelInput.request.tools.some((tool) => tool?.name === block.name) ||
+        events.some(
+          (entry) =>
+            (entry.type === 'tool/call' && entry.data.callId === block.id && entry !== event) ||
+            (entry.seq > assistant.seq &&
+              ((entry.type === 'turn/end' && entry.data.turn === event.data.turn) ||
+                (entry.type === 'step/end' &&
+                  entry.data.turn === event.data.turn &&
+                  entry.data.step === event.data.step)))
+        )
+      )
+        return;
+      pending.push({ kind: 'resource-retry', event, call });
+      retryable.delete(call);
+      continue;
+    }
+    if (
       receipt?.toolResultVersion !== 'native-tool-result-v1' ||
       !result ||
       typeof result.isError !== 'boolean' ||
@@ -295,6 +370,7 @@ export function nativeToolRecoveryPlan(
       pending.push({ kind: 'receipt', event, call });
     }
   }
+  if (retryable.size) return; // An unsettled call outside this assistant batch.
   concluded &&= !hasUnstarted && !hasContext && queues['next-step']!.length === 0;
   if (
     concluded &&
@@ -310,15 +386,16 @@ export function nativeToolRecoveryPlan(
   };
 }
 
-/** Re-run only consumption/policy, with body dispatch locked to known receipts
- * by the host. Unstarted declarations become explicit non-execution results
- * for replanning. Session publication persists the repair suffix; no unstarted
- * body is run here, and a crash repeats no completed tool body. */
+/** Consume known receipts and recover fenced resource calls through ToolRuntime.
+ * Declarations without a durable intent remain explicit non-execution results. */
 export async function consumeNativeToolReceipts(
   agent: Agent,
   signal: AbortSignal,
   plan: NativeToolRecoveryPlan,
-  assertConsumed: (callId: string) => void
+  executeCall: (
+    call: CallCorrelationRecord,
+    execute: () => Promise<ToolExecutionResult>
+  ) => Promise<ToolExecutionResult>
 ): Promise<void> {
   const tools = agent.ctx.get('tools') as ToolRuntime;
   for (const context of plan.contexts)
@@ -356,22 +433,24 @@ export async function consumeNativeToolReceipts(
       continue;
     }
     const { event } = pending;
-    const result = await tools.execute({
-      agent,
-      signal,
-      callId: event.data.callId,
-      name: event.data.name,
-      arguments: event.data.arguments ? JSON.parse(event.data.arguments) : {}
-    });
+    const result = await executeCall(pending.call, () =>
+      tools.execute({
+        agent,
+        signal,
+        callId: event.data.callId,
+        name: event.data.name,
+        arguments: event.data.arguments ? JSON.parse(event.data.arguments) : {}
+      })
+    );
     signal.throwIfAborted();
-    assertConsumed(`tool:${event.data.callId}`);
     // Unavailable definitions or rejected pre-policy did not consume the receipt.
     // Keep the original claim unresolved instead of recording a fabricated result.
     if (
       result.isError &&
-      ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN'].includes(
-        result.error.info?.code ?? ''
-      )
+      (pending.kind === 'receipt'
+        ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
+        : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
+      ).includes(result.error.info?.code ?? '')
     )
       throw new Error('native_tool_receipt_consumption_blocked');
     agent.session.append(
@@ -400,7 +479,8 @@ export async function consumeNativeToolReceipts(
   }
   if (concluded && !plan.hasUnstarted && agent.inbox.nextStep.length === 0) {
     const last = plan.pending.at(-1);
-    const position = plan.concluded ?? (last?.kind === 'receipt' ? last.event.data : undefined);
+    const position =
+      plan.concluded ?? (last && last.kind !== 'unstarted' ? last.event.data : undefined);
     if (position) await finishRecoveredTurn(agent, signal, position);
   } else {
     const assistant = agent.session

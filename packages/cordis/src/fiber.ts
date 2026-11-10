@@ -204,6 +204,7 @@ export class Fiber {
   // Same as `this.ctx`, but with a more specific type.
   protected context: Context;
 
+  private readonly scopeLabel?: string;
   private _error: any;
   private _cleanupError: unknown;
   private _revision = 0;
@@ -227,7 +228,8 @@ export class Fiber {
     config: any,
     public inject: Dict<any>,
     public runtime: Plugin.Runtime | null,
-    getOuterStack: () => string[]
+    getOuterStack: () => string[],
+    scope?: { owner?: Context; label: string }
   ) {
     this._config = config;
     if (runtime) this.cleanupTimeoutMs = parent.fiber.cleanupTimeoutMs;
@@ -297,27 +299,7 @@ export class Fiber {
               this.ctx.registry.delete(runtime.callback);
             }
           }
-          this._setEpoch(INACTIVE);
-          // A PENDING fiber can already own effects registered by an
-          // internal/plugin observer. Its epoch is still INACTIVE, so
-          // _setEpoch() has no transition to drive; explicitly unload that
-          // pre-activation work before reporting disposal complete.
-          if (!this.inertia) {
-            this._updateState(() => {
-              this.inertia = this._unload();
-              return FiberState.UNLOADING;
-            });
-          }
-          // `this.inertia` itself should never reject — both `_reload` and
-          // `_unload` swallow their own work errors via `ctx.logger.error`.
-          // If it *does* reject, the only remaining cause is the logger
-          // itself failing, which we can't recover from in this exact spot
-          // (calling the logger again is what just failed). Let the
-          // rejection propagate; process-level crash is the honest outcome.
-          while (this.inertia) {
-            await this.inertia;
-          }
-          if (this._cleanupError) throw this._cleanupError;
+          await this._finishDisposal();
         };
       }, 'ctx.plugin()');
 
@@ -354,8 +336,43 @@ export class Fiber {
         execute: () => {},
         collect
       };
-      this.dispose = () => this.restart();
+      this.scopeLabel = scope?.label;
+      if (scope?.owner) {
+        this.cleanupTimeoutMs = scope.owner.fiber.cleanupTimeoutMs;
+        this.dispose = scope.owner.fiber.effect(() => () => this._closeScope(), scope.label);
+        // The owner can inspect the branch. A plugin inside it can only walk
+        // back to its local service root, including through fiber.parent.
+        Object.defineProperty(this.dispose[symbols.effect], 'children', {
+          get: () => this.getEffects()
+        });
+      } else {
+        this.dispose = scope ? () => this._closeScope() : () => this.restart();
+      }
     }
+  }
+
+  private _assertRestartable() {
+    this.assertActive();
+    if (this.scopeLabel !== undefined) throw new Error('Cannot restart a namespace root');
+  }
+
+  private async _closeScope() {
+    if (this.state === FiberState.DISPOSED && !this._cleanupError) return;
+    this.uid = null;
+    await this._finishDisposal();
+  }
+
+  private async _finishDisposal() {
+    this._setEpoch(INACTIVE);
+    // Pending fibers and cleanup retries can own effects without an epoch transition.
+    if (!this.inertia) {
+      this._updateState(() => {
+        this.inertia = this._unload();
+        return FiberState.UNLOADING;
+      });
+    }
+    while (this.inertia) await this.inertia;
+    if (this._cleanupError) throw this._cleanupError;
   }
 
   /** The plugin's display name, inherited from the nearest named ancestor, else `'root'`. */
@@ -365,7 +382,7 @@ export class Fiber {
       if (fiber.runtime?.name) return fiber.runtime.name;
       fiber = fiber.parent.fiber;
     } while (fiber !== fiber.parent.fiber);
-    return 'root';
+    return fiber.scopeLabel ?? 'root';
   }
 
   /**
@@ -836,7 +853,7 @@ export class Fiber {
    * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
    */
   async restart() {
-    this.assertActive();
+    this._assertRestartable();
     this._revision++;
     if (this._cleanupError && !this.inertia) await this._unload();
     if (this._cleanupError) throw this._cleanupError;
@@ -857,7 +874,7 @@ export class Fiber {
    * @throws {ValidationError} when the new config fails validation.
    */
   update(config: any, noSave = false) {
-    this.assertActive();
+    this._assertRestartable();
     this._config = config;
     if (this.state !== FiberState.ACTIVE) {
       this._revision++;

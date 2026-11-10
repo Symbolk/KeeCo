@@ -252,6 +252,8 @@ export function appStoreRegistration(
               return { path: consumer.definition.path };
             throw new AppStoreError('app_store_operation_stale');
           }
+          if (!('sqlite' in options) && options.adapters?.host?.open)
+            return options.adapters.host.open(owner, installationId);
           throw new AppStoreError('app_store_host_unavailable');
         };
         const management = new AppStoreManagementService(catalog, installations, {
@@ -392,7 +394,11 @@ export function appStoreRegistration(
                 await osHost.requireSupported(owner, input, target);
                 return;
               }
-              if (!consumer) throw new AppStoreError('app_store_host_unavailable');
+              if (!consumer) {
+                if (!('sqlite' in options) && options.adapters?.host?.requireSupported)
+                  return options.adapters.host.requireSupported(owner, input, target);
+                throw new AppStoreError('app_store_host_unavailable');
+              }
               await consumer.requireSupported(owner, input, target);
             }
           },

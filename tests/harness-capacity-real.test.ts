@@ -1,5 +1,6 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -18,7 +19,7 @@ it.skipIf(process.env.KEECO_REAL_HARNESS_CAPACITY !== '1')(
       host = await createIsolatedPeerHost(root, 'capacity');
       const owner = host;
       model = await openConnectedCodingModel(
-        join(homedir(), '.keeco-dev'),
+        acceptancePath(),
         process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
       );
       // Session-title generation also uses the real gateway, outside run slots.

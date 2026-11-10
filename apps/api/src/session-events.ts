@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SessionPreviewPoll } from './session-preview-poll.js';
 import {
+  sessionApplicationFor,
   sessionApplicationFailureOf,
+  type SessionHttpApplication,
   type SessionApplicationPermission
 } from './session-application-policy.js';
 import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
@@ -37,7 +39,7 @@ interface RouteFailure {
   message: string;
 }
 
-export interface SessionEventRouteOptions {
+export interface SessionEventRouteOptions extends SessionHttpApplication {
   /** Same authenticated principal and interaction owner as the Run routes. */
   connectionRequests?: {
     principalOf: (
@@ -76,12 +78,14 @@ export interface SessionEventRouteOptions {
   projection: SessionItemProjection;
   hub: SessionPreviewHub;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
-  /**
-   * Task8 §4/D14: current Sessions application authorization. Absent keeps
-   * the original event/timeline authority for compositions that have not
-   * integrated the App Store policy.
-   */
-  application?: import('./session-application-policy.js').SessionApplicationGuard;
+  /** Revalidate the specific credential that opened a live subscription. */
+  streamCredentialActive?: (request: FastifyRequest) => Promise<boolean>;
+  /** Run the synchronous wire write under the host's live credential and policy locks. */
+  discloseStreamContent?: (
+    request: FastifyRequest,
+    actor: { tenantId: string; userId: string },
+    publish: () => void
+  ) => Promise<void>;
   /** Concurrent SSE streams this process admits (default 200). */
   maxStreams?: number;
   /** Durable-tail poll cadence in ms (default 1000). */
@@ -100,17 +104,19 @@ export function registerSessionEventRoutes(
     reply.header('cache-control', 'private, no-store');
     const actor = resolveActor(request);
     if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
-    const denied = await applicationDenied(actor, ['sessions.read']);
+    const denied = await applicationDenied(request, actor, ['sessions.read']);
     if (denied) return failure(request, reply, denied);
     const service = options.memoryCalls?.();
     if (!service) return reply.code(503).send({ error: { code: 'memory_call_unavailable' } });
     const { sessionId, itemId } = request.params as { sessionId: string; itemId: string };
     try {
-      return await (options.application
-        ? options.application.withPermissions(actor, ['sessions.read'], () =>
-            service.read(actor, sessionId, itemId)
-          )
-        : service.read(actor, sessionId, itemId));
+      const result = await sessionApplicationFor(options, request).withPermissions(
+        actor,
+        ['sessions.read'],
+        () => service.read(actor, sessionId, itemId)
+      );
+      const revoked = await applicationDenied(request, actor, ['sessions.read']);
+      return revoked ? failure(request, reply, revoked) : result;
     } catch (error) {
       const application = sessionApplicationFailureOf(error);
       if (application) return failure(request, reply, application);
@@ -162,12 +168,14 @@ export function registerSessionEventRoutes(
    * keep their original propagation.
    */
   const applicationDenied = async (
+    request: FastifyRequest,
     principal: { tenantId: string; userId: string },
     permissions: readonly SessionApplicationPermission[]
   ): Promise<RouteFailure | undefined> => {
-    if (!options.application) return undefined;
     try {
-      await options.application.withPermissions(principal, permissions, () => Promise.resolve());
+      await sessionApplicationFor(options, request).withPermissions(principal, permissions, () =>
+        Promise.resolve()
+      );
     } catch (error) {
       const application = sessionApplicationFailureOf(error);
       if (application) return application;
@@ -226,7 +234,7 @@ export function registerSessionEventRoutes(
         code: 'AUTHENTICATION_REQUIRED',
         message: '需要登录后使用会话。'
       });
-    const denied = await applicationDenied(principal, ['sessions.read']);
+    const denied = await applicationDenied(request, principal, ['sessions.read']);
     if (denied) return failure(request, reply, denied);
     const query = request.query as Record<string, string | undefined>;
     if (
@@ -347,7 +355,7 @@ export function registerSessionEventRoutes(
     const order = new Map(page.sessions.map((session, index) => [session.id, index]));
     sessions.sort((a, b) => order.get(a.detail.session.id)! - order.get(b.detail.session.id)!);
     // Complete-projection recheck: titles/items were hydrated across awaits.
-    const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+    const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
     if (deniedAfter) return failure(request, reply, deniedAfter);
     return { sessions, failed, nextCursor: page.nextCursor };
   });
@@ -364,7 +372,7 @@ export function registerSessionEventRoutes(
       });
     }
     // Covers both the JSON page and the SSE subscription start (D14).
-    const denied = await applicationDenied(principal, ['sessions.read']);
+    const denied = await applicationDenied(request, principal, ['sessions.read']);
     if (denied) return failure(request, reply, denied);
     const { sessionId } = request.params as { sessionId: string };
     const scope: SessionTenantScope = { tenantId: principal.tenantId };
@@ -435,7 +443,7 @@ export function registerSessionEventRoutes(
       });
     // D14: the page and previews were hydrated across awaits — recheck before
     // the complete projection leaves the process.
-    const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+    const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
     if (deniedAfter) return failure(request, reply, deniedAfter);
     return reply.send(previews ? { ...page, ...previews } : (page satisfies SessionEventsPage));
   });
@@ -462,7 +470,7 @@ export function registerSessionEventRoutes(
           message: '需要登录后使用会话。'
         });
       }
-      const denied = await applicationDenied(principal, ['sessions.read']);
+      const denied = await applicationDenied(request, principal, ['sessions.read']);
       if (denied) return failure(request, reply, denied);
       const { sessionId } = request.params as { sessionId: string };
       const scope: SessionTenantScope = { tenantId: principal.tenantId };
@@ -511,7 +519,7 @@ export function registerSessionEventRoutes(
         probed.access,
         projected.throughSeq
       );
-      const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+      const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
       if (deniedAfter) return failure(request, reply, deniedAfter);
       return reply.send({
         ...page,
@@ -615,8 +623,28 @@ export function registerSessionEventRoutes(
       tail = tail.then(() => deadline(step())).catch(() => close());
     };
 
+    const credentialActive = async () => {
+      if (closed) return false;
+      if (options.streamCredentialActive && !(await options.streamCredentialActive(request))) {
+        close();
+        return false;
+      }
+      return !closed;
+    };
+    const disclose = async (envelope: SessionStreamEnvelope, id?: string) => {
+      if (options.discloseStreamContent) {
+        try {
+          await options.discloseStreamContent(request, { tenantId: scope.tenantId, userId }, () =>
+            emit(envelope, id)
+          );
+        } catch (error) {
+          // An application denial is resumable; a dead credential ends the subscription.
+          if (!sessionApplicationFailureOf(error)) close();
+        }
+      } else if (await credentialActive()) emit(envelope, id);
+    };
     const poll = async (): Promise<void> => {
-      if (closed) return;
+      if (!(await credentialActive())) return;
       // Re-derive access every poll: revocation narrows an OPEN stream, and a
       // policy change surfaces as resync instead of silent re-scoping.
       const rederived = await accessFor(scope, userId, sessionId);
@@ -628,9 +656,11 @@ export function registerSessionEventRoutes(
       // surfaces through the existing resync contract and the stream keeps
       // only non-content control frames; a later grant resumes from a fresh
       // cursor so the client rebuilds through the guarded JSON reads.
-      const applicationFailure = await applicationDenied({ tenantId: scope.tenantId, userId }, [
-        'sessions.read'
-      ]);
+      const applicationFailure = await applicationDenied(
+        request,
+        { tenantId: scope.tenantId, userId },
+        ['sessions.read']
+      );
       if (applicationFailure) {
         if (!applicationClosed) {
           applicationClosed = true;
@@ -732,7 +762,7 @@ export function registerSessionEventRoutes(
         // revoke that landed after the poll-entry check must still fence this
         // emit. Authoritative data is not erased: the cursor keeps advancing
         // and only the disclosure stops, with one resync notice.
-        const seamDenied = await applicationDenied({ tenantId: scope.tenantId, userId }, [
+        const seamDenied = await applicationDenied(request, { tenantId: scope.tenantId, userId }, [
           'sessions.read'
         ]);
         if (seamDenied) {
@@ -756,7 +786,7 @@ export function registerSessionEventRoutes(
             policyRevision: page.policyRevision
           });
         }
-        if (page.events.length > 0) emit({ kind: 'events', page }, page.cursor);
+        if (page.events.length > 0) await disclose({ kind: 'events', page }, page.cursor);
         // The reader advances over hidden facts too; retain that progress even
         // when there is no visible envelope to send.
         const advanced = page.cursor !== cursor;
@@ -800,18 +830,25 @@ export function registerSessionEventRoutes(
           previewBytes -= entry.bytes;
           const position = access;
           if (await previewAllowed(entry.frame)) {
+            const confirmed = await accessFor(scope, userId, sessionId);
+            if (!('ok' in confirmed)) {
+              close();
+              return;
+            }
             if (
-              position.audience === access.audience &&
-              position.historyFromInputSeq === access.historyFromInputSeq
+              position.audience === confirmed.access.audience &&
+              position.historyFromInputSeq === confirmed.access.historyFromInputSeq
             ) {
               // D14 final disclosure seam for previews: previewAllowed decided
               // on member access across an await, so a frame already in flight
               // when the permission was revoked is checked again here. The
               // applicationClosed enqueue gate above is only an optimization.
-              const seamDenied = await applicationDenied({ tenantId: scope.tenantId, userId }, [
-                'sessions.read'
-              ]);
-              if (!seamDenied) emit({ kind: 'preview', frame: entry.frame });
+              const seamDenied = await applicationDenied(
+                request,
+                { tenantId: scope.tenantId, userId },
+                ['sessions.read']
+              );
+              if (!seamDenied) await disclose({ kind: 'preview', frame: entry.frame });
             }
           }
         }
@@ -828,14 +865,15 @@ export function registerSessionEventRoutes(
         frame.itemId,
         frame.attemptId,
         frame.streamEpoch,
-        frame.contentKind
+        frame.chunkIndex
       ]);
       const bytes = Buffer.byteLength(JSON.stringify(frame));
       previewBytes += bytes - (pendingPreviews.get(key)?.bytes ?? 0);
       pendingPreviews.set(key, { frame, bytes });
-      // Preview is disposable; retain the newest frame per item while access
-      // is pending. Durable facts continue to resume only through their cursor.
-      if (pendingPreviews.size > 32 || previewBytes > 256 * 1024) {
+      // Deltas are incremental: replacing a queued frame loses text. Keep each
+      // chunk until checked; bound the queue and reconnect on overload so the
+      // durable snapshot can repair genuinely missed previews.
+      if (pendingPreviews.size > 512 || previewBytes > 256 * 1024) {
         close();
         return;
       }

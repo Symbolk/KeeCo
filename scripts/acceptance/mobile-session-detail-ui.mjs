@@ -275,12 +275,12 @@ try {
   await renameInput.focus();
   for (const scale of [12 / 14, 1, 18 / 14]) {
     await page.evaluate((value) => {
-      document.documentElement.style.setProperty('--tlaic-font-size-scale', String(value));
+      document.documentElement.style.setProperty('--keeco-font-size-scale', String(value));
     }, scale);
     assert.ok(await renameInput.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 16));
   }
   await page.evaluate(() =>
-    document.documentElement.style.removeProperty('--tlaic-font-size-scale')
+    document.documentElement.style.removeProperty('--keeco-font-size-scale')
   );
   await page.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');

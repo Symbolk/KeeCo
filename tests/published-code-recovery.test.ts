@@ -521,6 +521,22 @@ describe('PublishedCodeRecovery', () => {
     }
   );
 
+  it.each([
+    ['file:../../vendor/zod-3.25.76-keeco.1.tgz', '3.25.76', /host instance is incompatible/i],
+    ['file:../../elsewhere/zod-3.25.76-keeco.1.tgz', '3.25.76-keeco.1', /requires exact versions/]
+  ])(
+    'refuses an unpinned vendored alias or host build (%s, %s)',
+    async (declared, version, error) => {
+      const fixture = await recoveryFixture([
+        { name: '@keeco/alpha', version: '1.0.0', dependencies: { 'zod-a2ui': declared } }
+      ]);
+      const hostDir = await buildHostPackage(fixture.root, 'zod', version, 'export {};\n');
+      await expect(
+        recovery(fixture, { resolveHostPackage: async () => hostDir }).stage()
+      ).rejects.toThrow(error);
+    }
+  );
+
   it('refuses a non-exact dependency version at manifest-facts time', async () => {
     const fixture = await recoveryFixture([
       {

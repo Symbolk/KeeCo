@@ -1,4 +1,4 @@
-import { agentManagementOperation } from '@keeco/contracts';
+import { enterpriseAuthoringOperation, workflowManagementOperation } from '@keeco/contracts';
 export { agentManagementOperation } from '@keeco/contracts';
 import {
   ManagementSessionError,
@@ -41,6 +41,8 @@ export function managementOperation(path: string): boolean {
   return (
     path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
+    path === '/api/v1/plugin-harness/lifecycle-status' ||
+    /^\/api\/v1\/runtime-plugins\/governance(?:\/|$)/.test(path) ||
     /^\/api\/v1\/enterprise-codes(?:\/revoke)?$/.test(path.split('?')[0]!) ||
     /^\/api\/v1\/interactions\/(?:ops|enterprise-attach-endpoints|enterprise-devices|computer-use)(?:\/|$)/.test(
       path
@@ -61,6 +63,13 @@ export function sameOrigin(request: FastifyRequest): boolean {
   }
 }
 
+// A document selector only chooses a cookie. Account binding, expiry and live
+// permissions are verified by ManagementSessionService on every request.
+export function managementCookieName(request: FastifyRequest, accountCookie: string): string {
+  const tab = request.headers['x-keeco-management-tab'];
+  return tab === undefined ? `${accountCookie}_management` : `${accountCookie}_management_${tab}`;
+}
+
 /** No endpoint accepts a caller's role or productSurface as authentication. */
 export function registerManagementCredentials(
   app: FastifyInstance,
@@ -72,7 +81,6 @@ export function registerManagementCredentials(
   }
 ) {
   const { accounts, identity, service, cookie } = options;
-  const managementCookie = `${cookie.name}_management`;
   const principal = async (request: FastifyRequest) => {
     const token = readSessionToken(request.headers.cookie, cookie.name);
     return token ? accounts.resolve(token) : null;
@@ -81,13 +89,18 @@ export function registerManagementCredentials(
     const context: { scope: ManagementScope | null } = { scope: null };
     managementRequestContext.run(context, () => {
       void (async () => {
+        const tab = request.headers['x-keeco-management-tab'];
+        if (tab !== undefined && (typeof tab !== 'string' || !/^[a-f0-9]{32}$/.test(tab))) {
+          await reply.code(400).send({ code: 'invalid_management_tab', error: '管理请求无效。' });
+          return;
+        }
         const path = request.url.split('?')[0]!;
         // A header is a credential selector, never evidence of authority.
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
             ((/^\/api\/v1\/app-store(?:\/|$)/.test(path) ||
-              agentManagementOperation(path) ||
+              enterpriseAuthoringOperation(path) ||
               skillManagementOperation(path, request.method) ||
               modelDescriptorManagementOperation(path, request.method)) &&
               new URL(request.url, 'http://request.local').searchParams.has('enterpriseId')) ||
@@ -101,7 +114,10 @@ export function registerManagementCredentials(
           new URL(request.url, 'http://request.local').searchParams.get('scope') !== 'own'
         ) {
           const account = await principal(request);
-          const token = readSessionToken(request.headers.cookie, managementCookie);
+          const token = readSessionToken(
+            request.headers.cookie,
+            managementCookieName(request, cookie.name)
+          );
           const verified = account && token ? await service.resolve(token, account) : null;
           context.scope = verified;
           if (!verified || !token) {
@@ -110,6 +126,28 @@ export function registerManagementCredentials(
                 code: 'management_session_required',
                 message: '当前管理授权已到期，请重新进入管理。'
               }
+            });
+            return;
+          }
+          if (
+            tab !== undefined &&
+            request.headers['x-keeco-management-scope'] !==
+              (verified.tenantId ? `tenant/${verified.tenantId}` : 'platform')
+          ) {
+            await reply.code(403).send({
+              error: {
+                code: 'management_scope_mismatch',
+                message: '管理范围已变更，请重新进入。'
+              }
+            });
+            return;
+          }
+          if (
+            workflowManagementOperation(path) &&
+            !(await service.permits(verified, 'agent.manage'))
+          ) {
+            await reply.code(403).send({
+              error: { code: 'management_denied', message: '需要工作流管理权限。' }
             });
             return;
           }
@@ -162,7 +200,7 @@ export function registerManagementCredentials(
           reply.raw.once('close', clear);
         }
         const explicitAuthoringTarget =
-          (agentManagementOperation(path) ||
+          (enterpriseAuthoringOperation(path) ||
             skillManagementOperation(path, request.method) ||
             modelDescriptorManagementOperation(path, request.method)) &&
           new URL(request.url, 'http://request.local').searchParams.has('enterpriseId');
@@ -191,7 +229,7 @@ export function registerManagementCredentials(
         .send({ error: { code: 'management_denied', message: '管理授权已失效。' } });
     const query = request.query as { tenantId?: unknown; enterpriseId?: unknown };
     const enterpriseTarget =
-      agentManagementOperation(request.url.split('?')[0]!) ||
+      enterpriseAuthoringOperation(request.url.split('?')[0]!) ||
       skillManagementOperation(request.url.split('?')[0]!, request.method) ||
       modelDescriptorManagementOperation(request.url.split('?')[0]!, request.method)
         ? query.enterpriseId
@@ -212,7 +250,10 @@ export function registerManagementCredentials(
     const account = await principal(request);
     if (!account)
       return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
-    const token = readSessionToken(request.headers.cookie, managementCookie);
+    const token = readSessionToken(
+      request.headers.cookie,
+      managementCookieName(request, cookie.name)
+    );
     return {
       scopes: await service.scopes(account),
       active: token ? await service.resolve(token, account) : null
@@ -240,11 +281,14 @@ export function registerManagementCredentials(
         body.tenantId,
         typeof body.password === 'string' ? body.password : undefined
       );
-      const old = readSessionToken(request.headers.cookie, managementCookie);
+      const old = readSessionToken(
+        request.headers.cookie,
+        managementCookieName(request, cookie.name)
+      );
       if (old) await service.revoke(old, account);
       reply.header(
         'set-cookie',
-        `${managementCookie}=${issued.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=900${cookie.secure ? '; Secure' : ''}`
+        `${managementCookieName(request, cookie.name)}=${issued.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=900${cookie.secure ? '; Secure' : ''}`
       );
       return { active: issued.scope, expiresAt: issued.expiresAt };
     } catch (error) {
@@ -257,11 +301,14 @@ export function registerManagementCredentials(
     if (!sameOrigin(request))
       return reply.code(403).send({ code: 'origin_denied', error: 'Origin required' });
     const account = await principal(request);
-    const token = readSessionToken(request.headers.cookie, managementCookie);
+    const token = readSessionToken(
+      request.headers.cookie,
+      managementCookieName(request, cookie.name)
+    );
     if (account && token) await service.revoke(token, account);
     reply.header(
       'set-cookie',
-      `${managementCookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookie.secure ? '; Secure' : ''}`
+      `${managementCookieName(request, cookie.name)}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookie.secure ? '; Secure' : ''}`
     );
     return {};
   });

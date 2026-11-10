@@ -1,42 +1,50 @@
 import {
   Alert,
-  App,
+  Disclosure,
+  FilePicker,
   Button,
-  Card,
-  Col,
+  Empty,
+  Spin,
+  Descriptions,
+  InlineTabs,
   Form,
+  Grid,
   Input,
   Modal,
-  Row,
   Select,
   Space,
-  Statistic,
   Table,
   Tag,
-  Tooltip,
   Typography
 } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   createClientIdempotencyKey,
+  type WorkflowEffectJournalView,
+  type WorkflowExecutionObservationView,
   type WorkflowExecutionView
 } from '@keeco/shared/api';
-import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
-  useResolveUnknownEffect,
-  useRuntimeExecutionObservation,
-  useRuntimeExecutionPages,
-  useUnknownEffectResolutionCandidate
-} from '@keeco/shared/hooks';
+  useRecordAttestation,
+  useSavedAttestation,
+  useManagedWorkflowObservation,
+  useManagedWorkflowPages,
+  useAttestationCandidate,
+  uploadReceipt
+} from './useManagedWorkflowRuns';
 import { ProPageContainer } from '@keeco/components/advanced';
 import {
   workflowExecutionStatusPresentation,
+  workflowNodeRuntimePresentation,
   workflowFailurePresentation
 } from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
+import { useSessionMonitorRuns } from './useSessionMonitorRuns';
+import { rebaseAdminHref, useAdminRouteQuery } from '../../../routing';
+import './AgentObservabilityPage.css';
 const { Text } = Typography;
 
 interface ResolutionFormValues {
@@ -46,14 +54,26 @@ interface ResolutionFormValues {
   reason: string;
 }
 
+function pendingEffect(effect: WorkflowEffectJournalView) {
+  return effect.canAttest ?? (effect.status === 'unknown' && !effect.attestation);
+}
+
+function operationName(
+  observation: WorkflowExecutionObservationView | undefined,
+  effect: WorkflowEffectJournalView
+) {
+  const node = observation?.nodeRuns?.find((item) => item.id === effect.nodeRunId);
+  return node?.displayName || node?.nodeId || effect.id;
+}
+
 function resolutionErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return '你没有工作流执行管理权限，无法提交最终裁决';
-    if (error.status === 404) return '这条不确定效果证据已不存在，请刷新后重试';
-    if (error.status === 409) return '效果证据已变化或已被裁决，请刷新后查看最新状态';
+    if (error.status === 403) return '当前身份没有核验此操作的权限。';
+    if (error.status === 404) return '这条证据已不可用，请重新读取。';
+    if (error.status === 409) return '操作证据已变化或已有核验记录，请重新读取。';
   }
   if (error instanceof Error && error.message.trim()) return error.message;
-  return '最终裁决未提交，请稍后重试';
+  return '核验结果未保存，请重试';
 }
 
 function UnknownEffectResolutionModal({
@@ -63,26 +83,27 @@ function UnknownEffectResolutionModal({
 }: {
   executionId?: string;
   onClose: () => void;
-  onSettled: () => void | Promise<unknown>;
+  onSettled: (effectId: string) => void;
 }) {
-  const { message } = App.useApp();
+  const { tid } = useAdminRouteQuery();
+  const [issue, setIssue] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
   const [form] = Form.useForm<ResolutionFormValues>();
-  const observationQuery = useRuntimeExecutionObservation(executionId, {
-    enabled: Boolean(executionId),
-    refetchInterval: false
-  });
+  const observationQuery = useManagedWorkflowObservation(executionId, false);
   const unknownEffects = useMemo(
-    () => observationQuery.data?.effects.filter((effect) => effect.status === 'unknown') ?? [],
+    () => observationQuery.data?.effects.filter(pendingEffect) ?? [],
     [observationQuery.data?.effects]
   );
   const [receiptName, setReceiptName] = useState('');
   const [uploading, setUploading] = useState(false);
   const [effectId, setEffectId] = useState<string>();
   const [resolutionKey, setResolutionKey] = useState('');
-  const candidateQuery = useUnknownEffectResolutionCandidate(executionId, effectId, {
-    enabled: Boolean(executionId && effectId)
-  });
-  const resolutionMutation = useResolveUnknownEffect();
+  const candidateQuery = useAttestationCandidate(executionId, effectId);
+  const resolutionMutation = useRecordAttestation();
+  const outcome = Form.useWatch('outcome', form);
+  const reason = Form.useWatch('reason', form);
+  const receipt = Form.useWatch('receiptRef', form);
+  const complete = Boolean(outcome && reason?.trim() && receipt);
 
   useEffect(() => {
     if (!executionId) {
@@ -91,7 +112,7 @@ function UnknownEffectResolutionModal({
       form.resetFields();
       return;
     }
-    if (unknownEffects.length > 0 && !unknownEffects.some((effect) => effect.id === effectId)) {
+    if (unknownEffects.length === 1 && !effectId) {
       setEffectId(unknownEffects[0].id);
     }
   }, [effectId, executionId, form, unknownEffects]);
@@ -99,17 +120,31 @@ function UnknownEffectResolutionModal({
   useEffect(() => {
     if (!effectId) return;
     setReceiptName('');
+    setIssue('');
+    setNeedsReview(false);
     setResolutionKey(createClientIdempotencyKey('effect-resolution'));
     form.resetFields();
   }, [effectId, form]);
 
+  const candidate = candidateQuery.data?.effectId === effectId ? candidateQuery.data : undefined;
   const submit = async () => {
-    const candidate = candidateQuery.data;
-    if (!executionId || !candidate || !resolutionKey) return;
+    if (
+      !executionId ||
+      !candidate ||
+      !resolutionKey ||
+      !complete ||
+      needsReview ||
+      uploading ||
+      resolutionMutation.isPending ||
+      candidateQuery.error ||
+      observationQuery.error ||
+      candidateQuery.isFetching ||
+      !unknownEffects.some((e) => e.id === effectId)
+    )
+      return;
     try {
-      if (uploading) return;
       const values = await form.validateFields();
-      await resolutionMutation.mutateAsync({
+      const result = await resolutionMutation.mutateAsync({
         executionId,
         body: {
           effectKey: candidate.effectKey,
@@ -124,367 +159,798 @@ function UnknownEffectResolutionModal({
           reason: values.reason.trim()
         }
       });
-      message.success('核验结果和回执已保存');
-      await onSettled();
-      onClose();
+      onSettled(result.effect.effectKey);
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
-      message.error(resolutionErrorMessage(error));
+      setIssue(resolutionErrorMessage(error));
+      if (error instanceof ApiError && [403, 404, 409].includes(error.status)) setNeedsReview(true);
     }
   };
 
-  const candidate = candidateQuery.data;
   return (
     <Modal
-      title="裁决不确定的外部效果"
+      title="核验外部结果"
+      overlaySize="standard"
       open={Boolean(executionId)}
-      onCancel={onClose}
+      onCancel={() => {
+        if (!resolutionMutation.isPending) onClose();
+      }}
       onOk={submit}
-      okText="提交最终裁决"
+      okText="保存核验结果"
       cancelText="取消"
       okButtonProps={{
-        disabled: !candidate || observationQuery.isLoading || candidateQuery.isLoading,
+        disabled:
+          !complete ||
+          !unknownEffects.some((e) => e.id === effectId) ||
+          needsReview ||
+          !candidate ||
+          !!candidateQuery.error ||
+          !!observationQuery.error ||
+          candidateQuery.isFetching ||
+          observationQuery.isLoading ||
+          candidateQuery.isLoading,
         loading: resolutionMutation.isPending || uploading
       }}
       destroyOnHidden
     >
-      <Alert
-        type="warning"
-        showIcon
-        style={{ marginBottom: 16 }}
-        title="核验外部系统的执行结果"
-        description="选择实际结果并上传回执。当前执行已停止，提交核验结果会保留记录。"
-      />
-      {observationQuery.error ? (
+      <div className="execution-monitor-form">
         <Alert
-          type="error"
+          type="warning"
           showIcon
-          style={{ marginBottom: 16 }}
-          title="不确定效果列表加载失败"
-          description={resolutionErrorMessage(observationQuery.error)}
+          title="核验外部系统的执行结果"
+          description="保存结论与回执不会重新执行外部操作或继续运行。"
         />
-      ) : null}
-      {!observationQuery.isLoading && unknownEffects.length === 0 ? (
-        <Alert
-          type="info"
-          showIcon
-          title="当前执行没有待裁决的不确定效果"
-          description="它可能已被其他管理员裁决，请刷新运行概览。"
-        />
-      ) : null}
-      {unknownEffects.length > 0 ? (
-        <>
-          <Form.Item label="待裁决效果">
-            <Select
-              value={effectId}
-              onChange={setEffectId}
-              options={unknownEffects.map((effect) => ({
-                value: effect.id,
-                label: `${effect.id} · 第 ${effect.attemptNumber} 次尝试`
-              }))}
-            />
-          </Form.Item>
-          {candidateQuery.error ? (
-            <Alert
-              type="error"
-              showIcon
-              style={{ marginBottom: 16 }}
-              title="精确效果证据加载失败"
-              description={resolutionErrorMessage(candidateQuery.error)}
-            />
-          ) : null}
-          {candidate ? (
-            <Card size="small" style={{ marginBottom: 16 }}>
-              <Space orientation="vertical" size={4} style={{ width: '100%' }}>
-                <Text>Provider：{candidate.providerRef}</Text>
-                <Text>尝试次数：{candidate.attemptNumber}</Text>
-              </Space>
-            </Card>
-          ) : null}
-          <Form<ResolutionFormValues>
-            form={form}
-            layout="vertical"
-            initialValues={{ outcome: 'confirmed_applied' }}
-          >
-            <Form.Item
-              name="outcome"
-              label="核验结论"
-              rules={[{ required: true, message: '请选择核验结论' }]}
-            >
+        {issue && (
+          <Alert
+            type="error"
+            title={issue}
+            description={needsReview ? '已保留本次填写。请重新读取证据并核对后再提交。' : undefined}
+            action={
+              needsReview ? (
+                <Button
+                  onClick={async () => {
+                    const observation = await observationQuery.refetch();
+                    const result = await candidateQuery.refetch();
+                    if (
+                      !observation.error &&
+                      !result.error &&
+                      result.data?.effectId === effectId &&
+                      observation.data?.effects.some((e) => e.id === effectId && pendingEffect(e))
+                    ) {
+                      setIssue('');
+                      setNeedsReview(false);
+                      setResolutionKey(createClientIdempotencyKey('effect-resolution'));
+                    }
+                  }}
+                >
+                  重新读取证据
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+        {observationQuery.error ? (
+          <Alert
+            type="error"
+            showIcon
+            title="待核验操作读取失败"
+            description={resolutionErrorMessage(observationQuery.error)}
+            action={<Button onClick={() => void observationQuery.refetch()}>重试</Button>}
+          />
+        ) : null}
+        {!observationQuery.error && !observationQuery.isLoading && unknownEffects.length === 0 ? (
+          <Alert
+            type="info"
+            showIcon
+            title="当前运行没有待核验操作"
+            description="请返回运行详情查看最新状态。"
+          />
+        ) : null}
+        {unknownEffects.length > 0 || effectId ? (
+          <>
+            <Form.Item label="待核验操作">
               <Select
-                options={[
-                  { value: 'confirmed_applied', label: '已确认生效' },
-                  { value: 'confirmed_not_applied', label: '已确认未生效' }
-                ]}
-              />
-            </Form.Item>
-            <Form.Item
-              label="外部回执文件"
-              required
-              extra={receiptName || '上传外部系统的回执或核验记录。'}
-            >
-              <Input
-                type="file"
-                aria-label="外部回执文件"
+                value={effectId}
+                aria-label="待核验操作"
+                placeholder="选择待核验操作"
                 disabled={uploading || resolutionMutation.isPending}
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  setUploading(true);
-                  form.setFieldsValue({ receiptRef: undefined, receiptDigest: undefined });
-                  setReceiptName('');
-                  try {
-                    const receipt = await uploadAgentAttachment(file);
-                    form.setFieldsValue({
-                      receiptRef: `agent-attachment:${receipt.id}`,
-                      receiptDigest: receipt.contentDigest
-                    });
-                    setReceiptName(receipt.name);
-                  } catch (error) {
-                    void message.error(resolutionErrorMessage(error));
-                  } finally {
-                    setUploading(false);
-                  }
-                }}
+                onChange={setEffectId}
+                options={unknownEffects.map((effect) => ({
+                  value: effect.id,
+                  label: `${operationName(observationQuery.data, effect)} · 第 ${effect.attemptNumber} 次尝试`
+                }))}
               />
             </Form.Item>
-            <Form.Item
-              name="receiptRef"
-              hidden
-              rules={[{ required: true, message: '请上传回执文件' }]}
+            {candidateQuery.error ? (
+              <Alert
+                type="error"
+                showIcon
+                title="所选操作证据读取失败"
+                description={resolutionErrorMessage(candidateQuery.error)}
+                action={<Button onClick={() => void candidateQuery.refetch()}>重试</Button>}
+              />
+            ) : null}
+            {candidate ? (
+              <div>
+                <Space orientation="vertical" size="small">
+                  <Text>操作来源：{candidate.providerRef}</Text>
+                  <Text>尝试次数：{candidate.attemptNumber}</Text>
+                  <Disclosure>
+                    <Disclosure.Summary>操作证据</Disclosure.Summary>
+                    <div>操作 ID：{candidate.effectId}</div>
+                    <div>请求摘要：{candidate.requestDigest}</div>
+                    <div>执行代次：{candidate.fenceToken}</div>
+                  </Disclosure>
+                </Space>
+              </div>
+            ) : null}
+            <Form<ResolutionFormValues>
+              form={form}
+              layout="vertical"
+              disabled={!candidate || resolutionMutation.isPending}
             >
-              <Input />
-            </Form.Item>
-            <Form.Item name="receiptDigest" hidden>
-              <Input />
-            </Form.Item>
-            <Form.Item
-              name="reason"
-              label="裁决说明"
-              rules={[
-                { required: true, whitespace: true, message: '请说明核验依据' },
-                { max: 1024, message: '裁决说明不能超过 1024 个字符' }
-              ]}
-            >
-              <Input.TextArea rows={3} placeholder="说明核验渠道、时间和结论依据" />
-            </Form.Item>
-          </Form>
-        </>
-      ) : null}
+              <Form.Item
+                name="outcome"
+                label="核验结论"
+                rules={[{ required: true, message: '请选择核验结论' }]}
+              >
+                <Select
+                  options={[
+                    { value: 'confirmed_applied', label: '已确认生效' },
+                    { value: 'confirmed_not_applied', label: '已确认未生效' }
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item
+                label="外部回执文件"
+                required
+                extra={receiptName || '上传外部系统的回执或核验记录。'}
+              >
+                <FilePicker
+                  showSelection={false}
+                  aria-label="外部回执文件"
+                  disabled={!candidate || uploading || resolutionMutation.isPending}
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    setUploading(true);
+                    event.target.value = '';
+                    form.setFieldsValue({ receiptRef: undefined, receiptDigest: undefined });
+                    setReceiptName('');
+                    try {
+                      const receipt = await uploadReceipt(file, tid);
+                      if (!needsReview) setIssue('');
+                      form.setFieldsValue({
+                        receiptRef: `agent-attachment:${receipt.id}`,
+                        receiptDigest: receipt.contentDigest
+                      });
+                      setReceiptName(receipt.name);
+                    } catch (error) {
+                      setIssue(error instanceof Error ? error.message : '回执上传失败，请重试');
+                    } finally {
+                      setUploading(false);
+                    }
+                  }}
+                />
+              </Form.Item>
+              <Form.Item
+                name="receiptRef"
+                hidden
+                rules={[{ required: true, message: '请上传回执文件' }]}
+              >
+                <Input />
+              </Form.Item>
+              <Form.Item name="receiptDigest" hidden>
+                <Input />
+              </Form.Item>
+              <Form.Item
+                name="reason"
+                label="核验依据"
+                rules={[
+                  { required: true, whitespace: true, message: '请说明核验依据' },
+                  { max: 1024, message: '核验依据不能超过 1024 个字符' }
+                ]}
+              >
+                <Input.TextArea rows={3} placeholder="说明核验渠道、时间和结论依据" />
+              </Form.Item>
+            </Form>
+          </>
+        ) : null}
+      </div>
     </Modal>
   );
 }
 
-export default function AgentObservabilityPage() {
-  const executionsQuery = useRuntimeExecutionPages({ limit: 100 });
-  const [resolutionExecutionId, setResolutionExecutionId] = useState<string>();
-  const items = executionsQuery.items;
-  const summary = useMemo(() => {
-    const counts = {
-      total: items.length,
-      active: 0,
-      waiting: 0,
-      waitingKnown: true,
-      failed: 0
-    };
-    for (const item of items) {
-      if (item.status === 'queued' || item.status === 'running' || item.status === 'cancelling') {
-        counts.active += 1;
-      }
-      if ((item.attention?.actionable ?? 0) > 0) counts.waiting += 1;
-      if (['running', 'waiting', 'suspended'].includes(item.status) && !item.attention)
-        counts.waitingKnown = false;
-      if (item.status === 'failed' || item.status === 'dead_letter') counts.failed += 1;
-    }
-    return counts;
-  }, [items]);
-
-  const attentionItems = useMemo(
-    () =>
-      items.filter(
-        (item) =>
-          item.status === 'failed' ||
-          item.status === 'dead_letter' ||
-          (item.attention?.approvals ?? 0) + (item.attention?.questions ?? 0) > 0
-      ),
-    [items]
+function SavedAttestation({ id, effectId, back }: { id: string; effectId: string; back: string }) {
+  const receipt = useSavedAttestation(id, effectId);
+  const observation = useManagedWorkflowObservation(id, false);
+  const error = receipt.error || observation.error;
+  if (error)
+    return (
+      <Alert
+        type="error"
+        title="核验记录读取失败"
+        description={error.message}
+        action={
+          <Button
+            onClick={() => {
+              void receipt.refetch();
+              void observation.refetch();
+            }}
+          >
+            重试
+          </Button>
+        }
+      />
+    );
+  if (!receipt.data || !observation.data) return <Spin />;
+  const { resolution, file } = receipt.data;
+  const run = observation.data.execution;
+  return (
+    <>
+      <Alert
+        type="success"
+        title="核验结果已保存"
+        description="已记录结论和回执。本次核验不会重放操作或继续运行。"
+      />
+      <Descriptions
+        title="核验记录"
+        column={1}
+        size="small"
+        items={[
+          { key: 'target', label: '操作 ID', children: effectId },
+          {
+            key: 'outcome',
+            label: '结论',
+            children: resolution.outcome === 'confirmed_applied' ? '已确认生效' : '已确认未生效'
+          },
+          { key: 'actor', label: '核验人', children: resolution.resolvedByUserId },
+          { key: 'time', label: '核验时间', children: formatFullDateTime(resolution.createdAt) },
+          {
+            key: 'receipt',
+            label: '回执',
+            children: file
+              ? file.name + (file.sizeBytes !== undefined ? ' · ' + file.sizeBytes + ' B' : '')
+              : resolution.receiptRef
+          },
+          { key: 'reason', label: '依据', children: resolution.reason },
+          {
+            key: 'state',
+            label: '执行状态',
+            children: workflowExecutionStatusPresentation(run.status).label
+          }
+        ]}
+      />
+      <Link to={back}>返回运行详情</Link>
+      <Descriptions
+        title="运行记录"
+        column={1}
+        size="small"
+        items={[
+          { key: 'id', label: '运行 ID', children: id },
+          { key: 'revision', label: '执行修订 ID', children: run.runtimeRevisionId || '未返回' },
+          { key: 'deadline', label: '截止时间', children: formatFullDateTime(run.deadline) },
+          { key: 'updated', label: '最近更新', children: formatFullDateTime(run.updatedAt) }
+        ]}
+      />
+    </>
   );
+}
 
+function RunEvidence({
+  id,
+  onVerify,
+  receiptLink
+}: {
+  id: string;
+  onVerify: (id: string) => void;
+  receiptLink: (effectId: string) => string;
+}) {
+  const observation = useManagedWorkflowObservation(id);
+  if (observation.error)
+    return (
+      <Alert
+        type="error"
+        title="运行证据读取失败"
+        description={observation.error.message}
+        action={<Button onClick={() => void observation.refetch()}>重试</Button>}
+      />
+    );
+  if (!observation.data) return <Spin />;
+  const { execution, nodeRuns, effects } = observation.data;
+  const status = workflowExecutionStatusPresentation(execution.status, execution.attention);
+  const failure = execution.failureCode ? workflowFailurePresentation(execution.failureCode) : null;
+  return (
+    <div className="execution-monitor-form">
+      <header>
+        <strong>{execution.workflowId || execution.id}</strong>{' '}
+        <Tag color={status.color}>{status.label}</Tag>
+      </header>
+      {failure && <Alert type="warning" title={failure.title} description={failure.guidance} />}
+      <Descriptions
+        size="small"
+        column={{ xs: 1, md: 2 }}
+        items={[
+          { key: 'id', label: '运行 ID', children: execution.id },
+          {
+            key: 'revision',
+            label: '执行修订 ID',
+            children: execution.runtimeRevisionId || '未返回'
+          },
+          { key: 'start', label: '开始时间', children: formatFullDateTime(execution.createdAt) },
+          {
+            key: 'deadline',
+            label: '截止时间',
+            children: execution.deadline ? formatFullDateTime(execution.deadline) : '未返回'
+          },
+          { key: 'updated', label: '最近更新', children: formatFullDateTime(execution.updatedAt) },
+          {
+            key: 'cancel',
+            label: '取消请求',
+            children: execution.cancelRequestedAt
+              ? formatFullDateTime(execution.cancelRequestedAt)
+              : '未记录'
+          }
+        ]}
+      />
+      <strong>执行过程</strong>
+      {nodeRuns.length ? (
+        <ol className="execution-monitor-evidence">
+          {nodeRuns.map((n) => (
+            <li key={n.id}>
+              <strong>{n.displayName || n.nodeId}</strong> ·{' '}
+              {workflowNodeRuntimePresentation(n.status).label} · 第 {n.attemptNumber} 次尝试
+              <div>
+                {formatFullDateTime(n.startedAt)}
+                {n.completedAt && <> → {formatFullDateTime(n.completedAt)}</>}
+              </div>
+              {n.failureCode && <div>{workflowFailurePresentation(n.failureCode).title}</div>}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <Empty description="暂无节点执行证据" />
+      )}
+      {effects.length > 0 && (
+        <ul className="execution-monitor-evidence">
+          {effects.map((e) => (
+            <li key={e.id}>
+              {operationName(observation.data, e)} · 第 {e.attemptNumber} 次尝试 ·{' '}
+              {e.attestation
+                ? e.attestation.outcome === 'confirmed_applied'
+                  ? '已核验发生'
+                  : '已核验未发生'
+                : e.status === 'unknown'
+                  ? '外部结果待核验'
+                  : e.status}
+              {e.attestation && (
+                <div>
+                  {e.attestation.reason} · {e.attestation.decidedBy} ·{' '}
+                  {formatFullDateTime(e.attestation.decidedAt)} ·{' '}
+                  <Link to={receiptLink(e.id)}>查看核验记录</Link>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {effects.some(pendingEffect) && <Button onClick={() => onVerify(id)}>核验外部结果</Button>}
+    </div>
+  );
+}
+
+interface RunRow {
+  id: string;
+  kind: 'workflow' | 'session';
+  title: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  revision?: string | null;
+  reason?: string;
+  attention: boolean;
+  sessionId?: string;
+  workflow?: WorkflowExecutionView;
+}
+const nativeStatuses: Record<string, string> = {
+  pending: 'queued',
+  canceling: 'cancelling',
+  canceled: 'cancelled'
+};
+
+export default function AgentObservabilityPage() {
+  const { tid } = useAdminRouteQuery();
+  const compact = Grid.useBreakpoint().lg === false;
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'attention' ? 'attention' : 'all';
+  const search = params.get('q') ?? '';
+  const executionId = params.get('execution');
+  const statusFilter = params.get('status') ?? '';
+  const sourceFilter = params.get('source') ?? '';
+  const period = params.get('period') || '';
+  const cutoff =
+    period === '24h' ? Date.now() - 86400000 : period === '7d' ? Date.now() - 7 * 86400000 : 0;
+  const [paused, setPaused] = useState(false);
+  const workflow = useManagedWorkflowPages(!paused && !executionId);
+  const native = useSessionMonitorRuns(tid, !paused && !executionId);
+  const [resolutionExecutionId, setResolutionExecutionId] = useState<string>();
+  const workflowRows: RunRow[] = (
+    workflow.error instanceof ApiError && [401, 403].includes(workflow.error.status)
+      ? []
+      : workflow.items
+  )
+    .filter((w) => !tid || w.tenantId === tid)
+    .map((w) => ({
+      id: w.id,
+      kind: 'workflow',
+      title: w.workflowId || w.id,
+      status: w.status,
+      createdAt: w.createdAt,
+      updatedAt: w.updatedAt,
+      revision: w.runtimeRevisionId,
+      sessionId: w.sessionId,
+      reason: w.pendingAttestations
+        ? '外部结果待核验'
+        : w.attention?.questions
+          ? '等待回答'
+          : w.attention?.approvals
+            ? '等待审批'
+            : w.failureCode
+              ? workflowFailurePresentation(w.failureCode).title
+              : undefined,
+      attention:
+        Boolean(w.pendingAttestations) ||
+        ['failed', 'dead_letter', 'cancelling'].includes(w.status) ||
+        !!(w.attention?.approvals || w.attention?.questions),
+      workflow: w
+    }));
+  const sessionRows: RunRow[] = (
+    native.error instanceof ApiError && [401, 403].includes(native.error.status) ? [] : native.items
+  ).map((r) => ({
+    id: r.id,
+    kind: 'session',
+    title: r.title || r.id,
+    status: nativeStatuses[r.status] ?? r.status,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    revision: r.runtimeRevisionId,
+    sessionId: r.sessionId,
+    reason: r.awaitsAnswer
+      ? '等待回答'
+      : r.awaitsApproval
+        ? '等待授权'
+        : r.status === 'canceling'
+          ? '停止未确认'
+          : r.failureCode || undefined,
+    attention: r.awaitsAnswer || r.awaitsApproval || ['failed', 'canceling'].includes(r.status)
+  }));
+  const rows = [...workflowRows, ...sessionRows]
+    .filter(
+      (r) =>
+        (view === 'all' || r.attention) &&
+        (!statusFilter || r.status === statusFilter) &&
+        (!sourceFilter || r.kind === sourceFilter) &&
+        (!cutoff || Date.parse(r.createdAt) >= cutoff) &&
+        [r.id, r.title, r.sessionId, r.revision].some((v) =>
+          v?.toLowerCase().includes(search.trim().toLowerCase())
+        )
+    )
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: key === 'q' });
+  };
+  const sessionHref = (row: RunRow) =>
+    rebaseAdminHref(
+      '/tenant/session-monitor?' +
+        new URLSearchParams({
+          tid,
+          session: row.sessionId!,
+          ...(row.kind === 'session' ? { run: row.id } : {})
+        }),
+      pathname
+    );
+  const rowAction = (r: RunRow) =>
+    r.workflow &&
+    (r.workflow.pendingAttestations ??
+      Number(r.workflow.failureCode === 'effect_outcome_unknown')) > 0 ? (
+      <Button type="link" onClick={() => setResolutionExecutionId(r.id)}>
+        核验外部结果
+      </Button>
+    ) : r.workflow?.attention?.actionable &&
+      r.workflow.runtimeAuthority === 'debug' &&
+      r.workflow.workflowId ? (
+      <Link
+        to={
+          '/market/workflow?' + new URLSearchParams({ id: r.workflow.workflowId, execution: r.id })
+        }
+      >
+        继续调试
+      </Link>
+    ) : r.kind === 'workflow' && r.sessionId ? (
+      <Link state={{ monitorRunList: params.toString() }} to={sessionHref(r)}>
+        查看会话
+      </Link>
+    ) : null;
+  const duration = (r: RunRow) => {
+    const terminal = ['succeeded', 'failed', 'dead_letter', 'cancelled'].includes(r.status);
+    const ms = (terminal ? Date.parse(r.updatedAt) : Date.now()) - Date.parse(r.createdAt);
+    return ms >= 0 ? (ms / 1000).toFixed(1) + ' s' : '未返回';
+  };
+  const sourceLabel = (r: RunRow) =>
+    r.kind === 'session'
+      ? '会话'
+      : r.workflow?.runtimeAuthority === 'debug'
+        ? '工作流 · 调试'
+        : r.workflow?.runtimeAuthority === 'production'
+          ? '工作流 · 生产'
+          : '工作流';
+  const reasonLabel = (r: RunRow) =>
+    r.reason ||
+    (['running', 'waiting', 'suspended'].includes(r.status) && r.workflow && !r.workflow.attention
+      ? '待确认'
+      : '未记录');
+  const runParams = (id?: string, receipt?: string) => {
+    const next = new URLSearchParams(params);
+    if (receipt) next.set('receipt', receipt);
+    else next.delete('receipt');
+    if (id) next.set('execution', id);
+    else next.delete('execution');
+    return next.toString();
+  };
+  const rowTitle = (r: RunRow) =>
+    r.kind === 'session' ? (
+      <Link state={{ monitorRunList: params.toString() }} to={sessionHref(r)}>
+        {r.title}
+      </Link>
+    ) : (
+      <Link to={{ pathname, search: runParams(r.id) }}>{r.title}</Link>
+    );
+  const modal = resolutionExecutionId && (
+    <UnknownEffectResolutionModal
+      key={tid + resolutionExecutionId}
+      executionId={resolutionExecutionId}
+      onClose={() => setResolutionExecutionId(undefined)}
+      onSettled={(effectId) => {
+        setParams(runParams(resolutionExecutionId, effectId));
+        setResolutionExecutionId(undefined);
+        void workflow.refetch();
+      }}
+    />
+  );
+  if (executionId)
+    return (
+      <ProPageContainer surface="admin">
+        <section className="execution-monitor-form">
+          <Link to={{ pathname, search: runParams() }}>返回运行列表</Link>
+          {params.get('receipt') ? (
+            <SavedAttestation
+              key={tid + executionId + params.get('receipt')}
+              id={executionId}
+              effectId={params.get('receipt')!}
+              back={'?' + runParams(executionId)}
+            />
+          ) : (
+            <RunEvidence
+              id={executionId}
+              onVerify={setResolutionExecutionId}
+              receiptLink={(effectId) => '?' + runParams(executionId, effectId)}
+            />
+          )}
+          {modal}
+        </section>
+      </ProPageContainer>
+    );
   return (
     <ProPageContainer surface="admin">
-      <Typography.Paragraph type="secondary">当前账号已加载的工作流执行。</Typography.Paragraph>
-      {executionsQuery.error ? (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginBottom: 16 }}
-          title="运行概览加载失败"
-          description="暂时无法获取最新执行情况，请稍后重试。"
-          action={
-            <Button
-              size="small"
-              onClick={() =>
-                executionsQuery.isFetchNextPageError
-                  ? executionsQuery.fetchNextPage()
-                  : executionsQuery.refetch()
-              }
-            >
-              重试
-            </Button>
-          }
-        />
-      ) : null}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="已加载执行"
-              value={summary.total}
-              suffix="次"
-              loading={executionsQuery.isLoading}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="正在进行"
-              value={summary.active}
-              suffix="次"
-              loading={executionsQuery.isLoading}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="等待我处理"
-              value={summary.waitingKnown ? summary.waiting : '待确认'}
-              suffix="次"
-              loading={executionsQuery.isLoading}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="失败执行"
-              value={summary.failed}
-              suffix="次"
-              loading={executionsQuery.isLoading}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      <Card style={{ marginTop: 16 }} title="需要关注的工作流执行">
-        <Table<WorkflowExecutionView>
-          rowKey="id"
-          size="small"
-          loading={executionsQuery.isLoading}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 'max-content' }}
-          dataSource={attentionItems}
-          locale={{ emptyText: '最近没有失败或需要人工处理的执行' }}
-          columns={[
-            {
-              title: '执行',
-              dataIndex: 'id',
-              minWidth: 180,
-              render: (_value, row) => <Text code>{row.id}</Text>
-            },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              width: 130,
-              render: (_value, row) => {
-                const presentation = workflowExecutionStatusPresentation(row.status, row.attention);
-                return <Tag color={presentation.color}>{presentation.label}</Tag>;
-              }
-            },
-            {
-              title: '问题',
-              dataIndex: 'failureCode',
-              minWidth: 220,
-              render: (_value, row) => {
-                if ((row.attention?.questions ?? 0) > 0) return <Text>等待回答</Text>;
-                if ((row.attention?.approvals ?? 0) > 0) return <Text>等待审批</Text>;
-                if (!row.failureCode) return <Text type="secondary">等待进一步诊断</Text>;
-                const failure = workflowFailurePresentation(row.failureCode);
-                return (
-                  <Tooltip title={failure.guidance}>
-                    <Text type="danger">{failure.title}</Text>
-                  </Tooltip>
-                );
-              }
-            },
-            {
-              title: '运行版本',
-              dataIndex: 'runtimeRevisionId',
-              minWidth: 180,
-              render: (_value, row) => (
-                <Text copyable={{ text: row.runtimeRevisionId }} ellipsis>
-                  {row.runtimeRevisionId}
-                </Text>
-              )
-            },
-            {
-              title: '更新时间',
-              dataIndex: 'updatedAt',
-              width: 180,
-              render: (_value, row) => formatFullDateTime(row.updatedAt)
-            },
-            {
-              title: '操作',
-              width: 150,
-              render: (_value, row) =>
-                row.failureCode === 'effect_outcome_unknown' ? (
-                  <Button size="small" danger onClick={() => setResolutionExecutionId(row.id)}>
-                    裁决外部效果
-                  </Button>
-                ) : row.attention?.actionable &&
-                  row.runtimeAuthority === 'debug' &&
-                  row.workflowId ? (
-                  <Link
-                    to={`/market/workflow?id=${encodeURIComponent(row.workflowId)}&execution=${encodeURIComponent(row.id)}`}
-                  >
-                    继续调试
-                  </Link>
-                ) : row.sessionId ? (
-                  <Link to={`/session/${encodeURIComponent(row.sessionId)}`}>查看会话</Link>
-                ) : (
-                  <Text type="secondary">—</Text>
-                )
-            }
+      <section className="execution-monitor-form">
+        <h2>运行记录</h2>
+        <InlineTabs
+          activeKey={view}
+          onChange={(v) => update('view', v)}
+          items={[
+            { key: 'all', label: '全部运行' },
+            { key: 'attention', label: '需要处理' }
           ]}
         />
-      </Card>
-
-      <Button
-        type="text"
-        disabled={executionsQuery.isFetching}
-        onClick={() => void executionsQuery.refetch()}
-      >
-        刷新
-      </Button>
-      {executionsQuery.hasNextPage ? (
-        <Button
-          type="text"
-          loading={executionsQuery.isFetchingNextPage}
-          disabled={executionsQuery.isFetching}
-          onClick={() => void executionsQuery.fetchNextPage()}
-        >
-          加载更多
-        </Button>
-      ) : null}
-
-      <UnknownEffectResolutionModal
-        executionId={resolutionExecutionId}
-        onClose={() => setResolutionExecutionId(undefined)}
-        onSettled={() => executionsQuery.refetch()}
-      />
-
-      <Link to="../observability">查看平台告警</Link>
+        <div className="execution-monitor-toolbar">
+          <Input.Search
+            allowClear
+            aria-label="筛选已加载的运行"
+            placeholder="运行、会话或版本"
+            value={search}
+            onChange={(e) => update('q', e.target.value)}
+          />
+          <Select
+            aria-label="运行状态"
+            value={statusFilter}
+            onChange={(value) => update('status', value)}
+            options={[
+              '',
+              'queued',
+              'running',
+              'cancelling',
+              'cancelled',
+              'succeeded',
+              'failed',
+              'dead_letter'
+            ].map((value) => ({
+              value,
+              label: value ? workflowExecutionStatusPresentation(value).label : '全部状态'
+            }))}
+          />
+          <Select
+            aria-label="运行类型"
+            value={sourceFilter}
+            onChange={(value) => update('source', value)}
+            options={[
+              { value: '', label: '全部类型' },
+              { value: 'session', label: '会话' },
+              { value: 'workflow', label: '工作流' }
+            ]}
+          />
+          <Select
+            aria-label="开始时间"
+            value={period}
+            onChange={(value) => update('period', value)}
+            options={[
+              { value: '', label: '全部时间' },
+              { value: '24h', label: '最近 24 小时' },
+              { value: '7d', label: '最近 7 天' }
+            ]}
+          />
+          <Button type="text" onClick={() => setPaused(!paused)}>
+            {paused ? '恢复刷新' : '暂停刷新'}
+          </Button>
+          <Button
+            type="text"
+            onClick={() => {
+              void workflow.refetch();
+              void native.refetch();
+            }}
+          >
+            刷新
+          </Button>
+          <Text type="secondary">
+            已加载 {workflowRows.length + sessionRows.length} 条 ·{' '}
+            {Intl.DateTimeFormat().resolvedOptions().timeZone}
+          </Text>
+        </div>
+        {[
+          { key: 'workflow', label: '工作流', source: workflow },
+          { key: 'session', label: '会话', source: native }
+        ].map(
+          ({ key, label, source }) =>
+            source.error && (
+              <Alert
+                key={key}
+                type="error"
+                title={label + '运行读取失败'}
+                description={source.error.message}
+                action={
+                  <Button
+                    onClick={() =>
+                      void (source.isFetchNextPageError ? source.fetchNextPage() : source.refetch())
+                    }
+                  >
+                    重试
+                  </Button>
+                }
+              />
+            )
+        )}
+        <Table<RunRow>
+          rowKey={(r) => r.kind + ':' + r.id}
+          size="small"
+          dataSource={rows}
+          loading={workflow.isLoading || native.isLoading}
+          scroll={compact ? undefined : { x: 'max-content' }}
+          showHeader={!compact}
+          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          locale={{
+            emptyText:
+              workflow.error || native.error
+                ? '当前没有可显示的运行'
+                : view === 'attention'
+                  ? '已加载记录中没有需要处理的运行'
+                  : search
+                    ? '没有匹配的运行'
+                    : '暂无运行记录'
+          }}
+          columns={
+            compact
+              ? [
+                  {
+                    title: '运行',
+                    render: (_, r) => (
+                      <div className="execution-monitor-record">
+                        <div>
+                          {rowTitle(r)} · {sourceLabel(r)}
+                        </div>
+                        <span>
+                          {
+                            workflowExecutionStatusPresentation(r.status, r.workflow?.attention)
+                              .label
+                          }{' '}
+                          · 历时 {duration(r)}
+                        </span>
+                        <span>
+                          {reasonLabel(r)} · {r.revision || '版本未返回'}
+                        </span>
+                        <Text type="secondary">
+                          开始 {formatFullDateTime(r.createdAt)} · 更新{' '}
+                          {formatFullDateTime(r.updatedAt)}
+                        </Text>
+                        {rowAction(r)}
+                      </div>
+                    )
+                  }
+                ]
+              : [
+                  {
+                    title: '运行 / 版本',
+                    render: (_, r) => (
+                      <div className="execution-monitor-cell">
+                        {rowTitle(r)}
+                        <Text type="secondary">{r.revision || '版本未返回'}</Text>
+                      </div>
+                    )
+                  },
+                  {
+                    title: '状态',
+                    render: (_, r) => {
+                      const p = workflowExecutionStatusPresentation(
+                        r.status,
+                        r.workflow?.attention
+                      );
+                      return <Tag color={p.color}>{p.label}</Tag>;
+                    }
+                  },
+                  {
+                    title: '当前节点 / 原因',
+                    render: (_, r) => reasonLabel(r)
+                  },
+                  {
+                    title: '发起来源',
+                    render: (_, r) => sourceLabel(r)
+                  },
+                  {
+                    title: '开始 / 最近更新',
+                    render: (_, r) => (
+                      <div className="execution-monitor-cell">
+                        <time>{formatFullDateTime(r.createdAt)}</time>
+                        <time>{formatFullDateTime(r.updatedAt)}</time>
+                      </div>
+                    )
+                  },
+                  {
+                    title: '历时',
+                    render: (_, r) => duration(r)
+                  },
+                  {
+                    title: '操作',
+                    render: (_, r) => rowAction(r)
+                  }
+                ]
+          }
+        />
+        {(native.hasNextPage || workflow.hasNextPage) && (
+          <Button
+            type="text"
+            loading={native.isFetchingNextPage || workflow.isFetchingNextPage}
+            onClick={() => {
+              if (native.hasNextPage) void native.fetchNextPage();
+              if (workflow.hasNextPage) void workflow.fetchNextPage();
+            }}
+          >
+            加载更多
+          </Button>
+        )}
+        {modal}
+      </section>
     </ProPageContainer>
   );
 }

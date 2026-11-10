@@ -536,7 +536,7 @@ export { nodeIdentityCrypto };
 export * from './local-owner-store.js';
 export * from './local-owner-migration.js';
 export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
-export { PgDeviceAccess } from './device-access-pg.js';
+export { PgDeviceAccess, serverInstanceId } from './device-access-pg.js';
 
 export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';
 export * from './peer-trust.js';

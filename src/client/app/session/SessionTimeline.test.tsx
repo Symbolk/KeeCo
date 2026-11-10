@@ -216,7 +216,7 @@ describe('SessionTimeline', () => {
     expect(stepIds()).toEqual(['message', 'read']);
     expect(view.container.querySelector('[data-process-item-id="message"]')).toBe(messageNode);
     expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
-    expect(thinking.open).toBe(true);
+    expect(thinking.open).toBe(false);
     const toolNode = view.container.querySelector('[data-process-item-id="read"]');
     const failed = item('read', 'call', {
       runId: 'r1',
@@ -272,7 +272,7 @@ describe('SessionTimeline', () => {
     expect(stepIds()).toEqual(['message', 'read', 'recovery', 'final']);
     expect(view.container.querySelector('[data-process-item-id="final"]')).toBe(finalNode);
     expect(finalNode!.querySelector('.sess-reasoning')).toBe(finalReasoning);
-    expect(finalReasoning.open).toBe(true);
+    expect(finalReasoning.open).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(toggle);
     view.rerender(<SessionTimeline {...props} state={finished} />);
@@ -1304,6 +1304,58 @@ describe('SessionTimeline', () => {
     });
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
+  });
+  it('folds reasoning when reply text starts and preserves a manual reopen through settlement', async () => {
+    const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
+    const state = stateWith([model], { liveRun: { id: 'r1' } });
+    state.previews = {
+      message: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunks: { 0: 'Checking the request.' },
+        chunkKinds: { 0: 'reasoning' }
+      }
+    };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
+    expect(thinking.open).toBe(true);
+    const answering = {
+      ...state,
+      previews: {
+        message: {
+          ...state.previews.message!,
+          chunks: { 0: 'Checking the request.', 1: '你好！' },
+          chunkKinds: { 0: 'reasoning' as const, 1: 'text' as const }
+        }
+      }
+    };
+    view.rerender(<SessionTimeline {...props} state={answering} />);
+    expect(await screen.findByText('你好！')).toBeTruthy();
+    expect(thinking.open).toBe(false);
+    await act(async () => {
+      thinking.open = true;
+      fireEvent(thinking, new Event('toggle'));
+    });
+    expect(thinking.open).toBe(true);
+    const finished = stateWith([
+      item('message', 'agent_message', {
+        runId: 'r1',
+        text: '你好！',
+        reasoning: 'Checking the request.'
+      })
+    ]);
+    view.rerender(<SessionTimeline {...props} state={finished} />);
+    expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
+    expect(thinking.open).toBe(true);
+    view.unmount();
+    const reload = render(<SessionTimeline {...props} state={finished} />);
+    expect((reload.container.querySelector('.sess-reasoning') as HTMLDetailsElement).open).toBe(
+      false
+    );
+    expect(screen.getByText('你好！')).toBeTruthy();
   });
   it('never manufactures activity, reasoning or artifacts from assistant prose', () => {
     render(

@@ -110,9 +110,9 @@ function applyGlobalAppearance(resolvedTheme) {
   root.style.setProperty('--docs-border-color', half.surfaces.border);
   root.style.setProperty('--docs-muted-color', half.surfaces.textSecondary);
   root.style.setProperty('--docs-sidebar-active', primary.soft);
-  root.style.setProperty('--tlaic-font-family', fontFamily);
+  root.style.setProperty('--keeco-font-family', fontFamily);
   root.style.setProperty('--ifm-font-family-base', fontFamily);
-  root.style.setProperty('--tlaic-font-size', `${fontSizePx}px`);
+  root.style.setProperty('--keeco-font-size', `${fontSizePx}px`);
   root.style.fontSize = `${fontSizePx}px`;
 }
 

@@ -205,8 +205,13 @@ export class CuaProvider implements Provider {
   }
 
   async describe(): Promise<ProviderCapabilities> {
+    return (await this.describeSnapshot()).value;
+  }
+
+  /** Capture the time of the permissions check together with its result, including cache hits. */
+  async describeSnapshot(): Promise<{ at: number; value: ProviderCapabilities }> {
     const cached = this.capabilitiesCache;
-    if (cached && Date.now() - cached.at < 5_000) return cached.value;
+    if (cached && Date.now() - cached.at < 5_000) return cached;
     const probe = await this.probePermissions();
     const available = probe.accessibility === 'granted' && probe.screenCapture === 'granted';
     const reason =
@@ -239,7 +244,7 @@ export class CuaProvider implements Provider {
       ...(available ? {} : { availabilityReason: reason.slice(0, 500) })
     };
     this.capabilitiesCache = { at: Date.now(), value: capabilities };
-    return capabilities;
+    return this.capabilitiesCache;
   }
 
   async open(spec: TrustedResourceSpec, _signal: AbortSignal): Promise<ResourceBindingOpen> {

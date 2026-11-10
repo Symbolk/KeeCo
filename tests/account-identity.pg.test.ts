@@ -1,7 +1,7 @@
 import { managementCookie } from './helpers/account-world.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { newEntityId } from '@keeco/ids';
-import { randomBytes } from 'node:crypto';
+import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -11,6 +11,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   createAccountIdentityPlugin,
+  hashPassword,
   hashSessionToken,
   LoginThrottle,
   newSessionToken,
@@ -80,6 +81,84 @@ async function world() {
 }
 
 describePg('account credentials independent of personal spaces', () => {
+  it('upgrades a historical password after successful login while retaining the account and other sessions', async () => {
+    const { pool, app, register, login } = await world();
+    const cookie = await register();
+    const salt = randomBytes(16);
+    const digest = pbkdf2Sync('personal-password-123', salt, 100000, 32, 'sha256');
+    const weak = [
+      '',
+      'pbkdf2-sha256',
+      '100000',
+      salt.toString('base64url'),
+      digest.toString('base64url')
+    ].join('$');
+    const original = (
+      await pool.query(
+        'UPDATE identity_account_credentials SET password_hash=$1 RETURNING account_id,version',
+        [weak]
+      )
+    ).rows[0];
+    const read = async () =>
+      (
+        await pool.query(
+          'SELECT account_id,version,password_hash FROM identity_account_credentials WHERE account_id=$1',
+          [original.account_id]
+        )
+      ).rows[0];
+    expect((await login('incorrect')).statusCode).toBe(401);
+    expect((await read()).password_hash).toBe(weak);
+    const concurrent = await Promise.all([login(), login()]);
+    expect(concurrent.map((result) => result.statusCode)).toEqual([200, 200]);
+    const upgraded = await read();
+    expect(upgraded).toMatchObject(original);
+    expect(upgraded.password_hash.split('$')[2]).toBe('600000');
+    expect(upgraded.password_hash.split('$')[3]).not.toBe(salt.toString('base64url'));
+    expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).statusCode).toBe(200);
+    expect((await login()).statusCode).toBe(200);
+    expect(await read()).toEqual(upgraded);
+
+    // Pause a login after it verified the old credential, just before its
+    // account lock. A winning password reset must fence both rehash and mint.
+    await pool.query(
+      'UPDATE identity_account_credentials SET password_hash=$1 WHERE account_id=$2',
+      [weak, original.account_id]
+    );
+    const replacement = await hashPassword('replacement-password-456');
+    const writer = await pool.connect();
+    let pending: PromiseLike<{ statusCode: number }> | undefined;
+    try {
+      await writer.query('BEGIN');
+      await writer.query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [
+        original.account_id
+      ]);
+      pending = Promise.resolve(login());
+      await expect
+        .poll(
+          async () =>
+            (
+              await writer.query(
+                'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting'
+              )
+            ).rows[0].waiting
+        )
+        .toBe(true);
+      await writer.query(
+        'UPDATE identity_account_credentials SET password_hash=$1,version=version+1 WHERE account_id=$2',
+        [replacement, original.account_id]
+      );
+      await writer.query('COMMIT');
+      expect((await pending).statusCode).toBeGreaterThanOrEqual(400);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+      await pending;
+    }
+    expect((await read()).password_hash).toBe(replacement);
+    expect((await login()).statusCode).toBe(401);
+    expect((await login('replacement-password-456')).statusCode).toBe(200);
+  });
+
   it('expires and logs out account sessions and throttles password attempts without external login', async () => {
     const { pool, app, register, login } = await world();
     const cookie = await register();

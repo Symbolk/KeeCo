@@ -9,8 +9,12 @@ import type {
 /** The host supplies the existing current application authority, never a second grant store. */
 export const projectApplicationGuardOf = (
   permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'>
-): ProjectApplicationGuard => ({
-  async withPermissions<T>(
+): ProjectApplicationGuard => {
+  const assertPermission = (
+    principal: ProjectApplicationPrincipal,
+    permission: ProjectApplicationPermission
+  ) => permissions.withApplicationPolicy(principal.userId, permission, async () => undefined);
+  async function guard<T>(
     principal: ProjectApplicationPrincipal,
     required: readonly ProjectApplicationPermission[],
     task: () => Promise<T>
@@ -20,30 +24,30 @@ export const projectApplicationGuardOf = (
         permissions.withApplicationPolicy(principal.userId, permission, inner),
       task
     );
-    let result: T;
     try {
-      result = await guarded();
+      return await guarded();
     } catch (error) {
       if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed') {
         // The original SQL fence can reject before a nested policy read sees
         // the new settings. Recheck outside this guard to preserve the current
         // authority's public denial, without ever replaying the resource task.
-        for (const permission of required)
-          await permissions.withApplicationPolicy(
-            principal.userId,
-            permission,
-            async () => undefined
-          );
+        for (const permission of required) await assertPermission(principal, permission);
       }
       throw error;
     }
-    // Resource readers may await providers without a database commit. Recheck
-    // after those awaits as well as retaining the authority's commit fences.
-    for (const permission of required)
-      await permissions.withApplicationPolicy(principal.userId, permission, async () => undefined);
-    return result;
   }
-});
+  return {
+    assertPermission: (principal, permission) =>
+      guard(principal, [permission], async () => undefined),
+    async withPermissions(principal, required, task) {
+      const result = await guard(principal, required, task);
+      // Resource readers may await providers without a database commit. Recheck
+      // after those awaits as well as retaining the authority's commit fences.
+      for (const permission of required) await assertPermission(principal, permission);
+      return result;
+    }
+  };
+};
 
 export function projectApplicationFailureOf(error: unknown) {
   if (!(error instanceof Error)) return null;

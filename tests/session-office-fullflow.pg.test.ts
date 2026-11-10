@@ -8,6 +8,7 @@ import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 type Message = { role: string; content?: string; tool_call_id?: string };
 type Request = { messages: Message[]; tools?: { function: { name: string } }[] };
@@ -40,7 +41,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `session_office_flow_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     const directory = await mkdtemp(join(tmpdir(), 'keeco-office-flow-'));
     const requests: Request[] = [];

@@ -32,9 +32,8 @@ export interface PlatformRuntime {
   readonly compositionProfile: ResolvedProfile;
   readonly compositionRevisionId: string;
   /**
-   * Unified execution host owner for the API role. The bootstrap is created
-   * FIRST and closed LAST: business compositions consume its generation, so
-   * it outlives their disposal.
+   * Owns execution generations between business consumers and the platform services
+   * they borrow. The entry drains consumers before closing this runtime.
    */
   readonly harness: HarnessBootstrap;
   /** Live platform prerequisites, checked before admitting new API requests. */
@@ -77,7 +76,6 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     }
   };
   context.logger.exporter(logExporter);
-  const harness = new HarnessBootstrap({ role: 'api', ownerId: start.ownerId, logExporter });
   let monitorFiber: Fiber | undefined;
   let agentContextFiber: Fiber | undefined;
   let foundationFiber: Fiber | undefined;
@@ -138,6 +136,13 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     const monitor = context.monitor;
     diagnosticMonitor = monitor;
     const agentContext = context.agentContext;
+    // Generation teardown can use the storage and diagnostic services mounted above.
+    const harness = new HarnessBootstrap({
+      role: 'api',
+      ownerId: start.ownerId,
+      logExporter,
+      lifecycleOwner: context
+    });
     let closing: Promise<void> | undefined;
     return {
       context,
@@ -160,6 +165,9 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       },
       close() {
         closing ??= (async () => {
+          // The entry has stopped the dispatch pump and its Run orchestrator. Keep
+          // their backing services available until generation cleanup is confirmed.
+          await harness.closeAndConfirm();
           const failures: unknown[] = [];
           const release = async (work: () => Promise<unknown>) => {
             try {
@@ -180,12 +188,12 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
           // so the single SQLite database closes after its borrowers.
           for (const fiber of [...extraFibers].reverse()) await release(() => fiber.dispose());
           await release(() => composition!.dispose());
-          // The harness closes LAST: every business composition above may hold
-          // a lease on its generation until this point (B01 close order).
-          await release(() => harness.close());
           await release(() => context.fiber.dispose());
           if (failures.length) throw new AggregateError(failures, 'Platform Cordis cleanup failed');
-        })();
+        })().catch((error) => {
+          closing = undefined;
+          throw error;
+        });
         return closing;
       }
     };
@@ -205,24 +213,13 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     const loaderFailures = loader.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
     );
-    // Startup failed after the harness was created: release it too, in the
-    // same reverse order the success path would have used (B01).
-    const harnessSettled = await Promise.allSettled([harness.close()]);
     const rootSettled = await Promise.allSettled([context.fiber.dispose()]);
     for (const result of rootSettled) {
       if (result.status === 'rejected') releaseFailures.push(result.reason);
     }
-    const harnessFailures = harnessSettled.filter(
-      (result): result is PromiseRejectedResult => result.status === 'rejected'
-    );
-    if (releaseFailures.length || loaderFailures.length || harnessFailures.length)
+    if (releaseFailures.length || loaderFailures.length)
       throw new AggregateError(
-        [
-          error,
-          ...releaseFailures,
-          ...loaderFailures.map((result) => result.reason),
-          ...harnessFailures.map((result) => result.reason)
-        ],
+        [error, ...releaseFailures, ...loaderFailures.map((result) => result.reason)],
         'Platform Cordis activation failed and cleanup was incomplete',
         { cause: error }
       );

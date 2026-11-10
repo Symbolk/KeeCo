@@ -7,6 +7,8 @@ import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-comman
 import { StandardPluginError } from '@keeco/plugin-platform';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
+import { isGraphAgentSpec } from '@keeco/agent-platform';
+import { managementRequestContext } from './management-credentials.js';
 import { newEntityId } from '@keeco/ids';
 import type { SkillService } from '@keeco/plugins/builtin/skills';
 import { ensureRecommendedSkills } from './office-scenario-skills.js';
@@ -28,6 +30,7 @@ import {
   type SessionTitles
 } from '@keeco/plugins/builtin/sessions';
 import {
+  sessionApplicationFor,
   sessionApplicationFailureOf,
   type SessionApplicationGuard,
   type SessionApplicationPermission
@@ -85,6 +88,10 @@ export interface SessionRouteOptions {
     peerAccess?: import('@keeco/session').SessionPeerBinding;
     accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
   };
+  agentDraftAuthoring?: {
+    service: import('@keeco/agent-platform').AgentAuthoringService;
+    canManage: (actor: { tenantId: string; userId: string }) => Promise<boolean>;
+  };
   nativeSources?: Pick<
     import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
@@ -118,6 +125,7 @@ export interface SessionRouteOptions {
    * stop/withdraw stay possible either way).
    */
   application?: SessionApplicationGuard;
+  applicationForRequest?: (request: FastifyRequest) => SessionApplicationGuard;
 }
 
 /**
@@ -237,13 +245,11 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   // applicationCheck is the upfront and the final complete-projection check
   // (re-reads the live policy after the route's awaits); applicationWrap nests
   // a mutation under the policy guards so a revoke during the awaited work
-  // still fences the commit. Both are no-ops when this composition has not
-  // integrated the Sessions application policy.
+  // still fences the commit.
   const applicationCheck = async (
     request: FastifyRequest,
     permissions: readonly SessionApplicationPermission[]
   ): Promise<RouteFailure | undefined> => {
-    if (!options.application) return undefined;
     const principal = resolveActor(request);
     if (!principal)
       return {
@@ -252,7 +258,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         message: '会话权限主体缺失。'
       };
     try {
-      await options.application.withPermissions(principal, permissions, () => Promise.resolve());
+      await sessionApplicationFor(options, request).withPermissions(principal, permissions, () =>
+        Promise.resolve()
+      );
     } catch (error) {
       const failure = sessionApplicationFailureOf(error);
       if (failure) return failure;
@@ -265,10 +273,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     permissions: readonly SessionApplicationPermission[],
     task: () => Promise<T>
   ): Promise<T> => {
-    if (!options.application) return task();
     const principal = resolveActor(request);
     if (!principal) return Promise.reject(new Error('session_application_principal_required'));
-    return options.application.withPermissions(principal, permissions, task);
+    return sessionApplicationFor(options, request).withPermissions(principal, permissions, task);
   };
 
   /** Membership check for read access (contract §6: no membership, no read). */
@@ -510,6 +517,179 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return reply.code(201).send(await service.createDraft(tenantOf(actor), actor));
   });
 
+  const authoring = options.agentDraftAuthoring;
+  if (authoring) {
+    const targetActor = async (request: FastifyRequest) => {
+      const actor = resolveActor(request);
+      const scope = managementRequestContext.getStore()?.scope;
+      return actor &&
+        scope?.tenantId === actor.tenantId &&
+        scope.userId === actor.userId &&
+        (await authoring.canManage(actor))
+        ? actor
+        : null;
+    };
+    const targetQuery = z.object({ agentId: z.uuidv7() });
+    const open = z.strictObject({
+      expectedVersion: z.number().int().positive(),
+      commandKey: z.string().min(8).max(200)
+    });
+    app.post('/api/v1/agents/draft/conversations', async (request, reply) => {
+      const actor = await targetActor(request);
+      if (!actor)
+        return sendError(request, reply, {
+          status: 403,
+          code: 'agent_authoring_forbidden',
+          message: '需要当前企业的智能体管理权限。'
+        });
+      const query = targetQuery.safeParse(request.query),
+        body = open.safeParse(request.body);
+      if (!query.success || !body.success)
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '草稿目标无效。'
+        });
+      const denied = await applicationCheck(request, ['sessions.create']);
+      if (denied) return sendError(request, reply, denied);
+      try {
+        const agent = await authoring.service.getAgent(actor.tenantId, query.data.agentId);
+        const draft = await authoring.service.getDraft(actor.tenantId, agent.id);
+        if (body.data.expectedVersion !== draft.version)
+          return sendError(request, reply, {
+            status: 409,
+            code: 'agent_draft_changed',
+            message: '草稿已更新，请重新打开后核对。'
+          });
+        const session = await applicationWrap(request, ['sessions.create'], () =>
+          store.createSession({
+            sessionId: newEntityId(),
+            tenantId: actor.tenantId,
+            workspaceId,
+            ownerType: 'human',
+            ownerId: actor.userId,
+            title: '优化' + agent.name,
+            now: new Date(),
+            management: {
+              commandKey: 'agent-draft:' + body.data.commandKey,
+              agentDraftTarget: { agentId: agent.id, version: draft.version }
+            }
+          })
+        );
+        return reply.code(201).send({ sessionId: session.id });
+      } catch (error) {
+        const failure = sessionApplicationFailureOf(error);
+        if (failure) return sendError(request, reply, failure);
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          ['agent_not_found', 'agent_draft_not_found'].includes(String(error.code))
+        )
+          return sendError(request, reply, {
+            status: 404,
+            code: 'agent_draft_not_found',
+            message: '未找到此草稿。'
+          });
+        if (
+          error instanceof Error &&
+          ['agent_draft_changed', 'session_creation_conflict'].includes(error.message)
+        )
+          return sendError(request, reply, {
+            status: 409,
+            code: error.message,
+            message: '草稿或交接内容已更新，请重新核对。'
+          });
+        throw error;
+      }
+    });
+    app.post('/api/v1/agents/draft/conversations/apply', async (request, reply) => {
+      const actor = await targetActor(request);
+      if (!actor)
+        return sendError(request, reply, {
+          status: 403,
+          code: 'agent_authoring_forbidden',
+          message: '需要当前企业的智能体管理权限。'
+        });
+      const query = targetQuery.safeParse(request.query);
+      const parsed = z
+        .strictObject({
+          sessionId: z.uuidv7(),
+          expectedVersion: z.number().int().positive(),
+          prompt: z.string().trim().min(1).max(8000)
+        })
+        .safeParse(request.body);
+      if (!query.success || !parsed.success)
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '草稿变更无效。'
+        });
+      const session = await store.getSession({ tenantId: actor.tenantId }, parsed.data.sessionId);
+      const target = session?.agentDraftTarget;
+      if (
+        !session ||
+        session.ownerId !== actor.userId ||
+        session.lifecycle !== 'open' ||
+        !target ||
+        target.agentId !== query.data.agentId
+      )
+        return sendError(request, reply, {
+          status: 403,
+          code: 'agent_draft_target_mismatch',
+          message: '此会话没有该草稿的写回目标。'
+        });
+      if (parsed.data.expectedVersion !== target.version)
+        return sendError(request, reply, {
+          status: 409,
+          code: 'agent_draft_changed',
+          message: '草稿修订不匹配，请重新核对。'
+        });
+      try {
+        const original = await authoring.service.getDraft(actor.tenantId, target.agentId);
+        if (original.version !== target.version)
+          return sendError(request, reply, {
+            status: 409,
+            code: 'agent_draft_changed',
+            message: '草稿已更新，未写入此次修改。'
+          });
+        const spec = structuredClone(original.spec);
+        const prompt = parsed.data.prompt;
+        if (isGraphAgentSpec(spec)) {
+          const steps = spec.graph.nodes.filter((node) => node.kind === 'AgentStep');
+          if (
+            steps.length !== 1 ||
+            !spec.graph.nodes.every((node) =>
+              ['Start', 'AgentStep', 'Output', 'End'].includes(node.kind)
+            )
+          )
+            return sendError(request, reply, {
+              status: 422,
+              code: 'agent_draft_shape_unavailable',
+              message: '此草稿需要在编辑器中逐步修改。'
+            });
+          steps[0]!.config.agentStep.instructions = prompt;
+        }
+        spec.instructions.system = prompt;
+        const draft = await authoring.service.updateDraft({
+          tenantId: actor.tenantId,
+          actor: actor.userId,
+          agentId: target.agentId,
+          expectedVersion: target.version,
+          spec
+        });
+        return { agentId: draft.agentId, version: draft.version };
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'agent_version_conflict')
+          return sendError(request, reply, {
+            status: 409,
+            code: 'agent_draft_changed',
+            message: '草稿已更新，未写入此次修改。'
+          });
+        throw error;
+      }
+    });
+  }
+
   // Creating a conversation is a management operation, not an input/message.
   app.post('/api/v1/sessions', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -599,6 +779,43 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     }
     const body = parsed.data;
+    if (body.sessionId && options.agentDraftAuthoring) {
+      const session = await store.getSession({ tenantId: tenantOf(actor) }, body.sessionId);
+      if (session?.agentDraftTarget) {
+        // Asking for advice uses the session owner's ordinary send and model grants.
+        // Only the explicit apply operation exercises enterprise authoring authority.
+        if (session.ownerId !== actor.id)
+          return sendError(request, reply, {
+            status: 403,
+            code: 'agent_authoring_forbidden',
+            message: '无权继续此草稿会话。'
+          });
+        if (
+          body.agentId ||
+          body.agentInstallationId ||
+          body.agentDebug ||
+          body.agents?.length ||
+          body.externalAgent ||
+          body.runtimeMode ||
+          body.reviewedPlan ||
+          body.plugins.length ||
+          body.connectors.length ||
+          body.skills?.length ||
+          body.knowledgeBaseIds?.length ||
+          body.resourceReferences?.length ||
+          body.documentReferences?.length ||
+          body.attachmentVersionIds.length ||
+          body.content ||
+          /^\s*\//.test(body.text ?? '')
+        )
+          return sendError(request, reply, {
+            status: 422,
+            code: 'agent_draft_advice_only',
+            message: '此会话仅生成草稿建议。请发送普通文本。'
+          });
+        body.executionOptions = { ...body.executionOptions, taskMode: 'ask' };
+      }
+    }
     // A first input without sessionId creates the persistent Session, so it
     // needs create in addition to send; inputs into an existing Session only
     // need send (D2).
@@ -697,7 +914,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
             ])
           ]
         },
-        options.application
+        sessionApplicationFor(options, request)
       );
     } catch (error) {
       const application = sessionApplicationFailureOf(error);
@@ -793,7 +1010,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     const access = await readRole({ tenantId }, actor, alias.sessionId);
     if (!('ok' in access)) return sendError(request, reply, access);
-    return reply.send({ sessionId: alias.sessionId });
+    const revoked = await applicationCheck(request, ['sessions.read']);
+    return revoked
+      ? sendError(request, reply, revoked)
+      : reply.send({ sessionId: alias.sessionId });
   });
 
   app.get('/api/v1/sessions', async (request, reply) => {
@@ -945,6 +1165,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       session: {
         ...(nativeSource ? { externalAgent: nativeSource } : {}),
         ...(nativeHistory ? { nativeHistory } : {}),
+        ...(session.agentDraftTarget && session.ownerId === actor.id
+          ? { agentDraftTarget: { ...session.agentDraftTarget, tenantId: tenantOf(actor) } }
+          : {}),
         personalCompanion: personalCompanionActive,
         id: session.id,
         lastTaskMode,
@@ -1018,11 +1241,11 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     if (denied) return sendError(request, reply, denied);
     reply.header('Cache-Control', 'private, no-store');
     const { sessionId } = request.params as { sessionId: string };
-    return {
-      plan: await applicationWrap(request, ['sessions.read'], () =>
-        service.planForReview({ tenantId: tenantOf(actor) }, actor, sessionId)
-      )
-    };
+    const plan = await applicationWrap(request, ['sessions.read'], () =>
+      service.planForReview({ tenantId: tenantOf(actor) }, actor, sessionId)
+    );
+    const revoked = await applicationCheck(request, ['sessions.read']);
+    return revoked ? sendError(request, reply, revoked) : { plan };
   });
 
   // Immutable inherited messages use the same backwards page size as the timeline.

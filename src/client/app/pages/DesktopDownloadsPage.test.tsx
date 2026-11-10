@@ -2,8 +2,26 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { desktopDownloadRoot, parseDesktopDownloads } from '../../shared/host/desktopDownloads';
+import {
+  downloadPublisherPath,
+  desktopDownloadRoot as rootFor
+} from '@keeco/contracts/download-publisher';
+import { parseDesktopDownloads as parse } from '../../shared/host/desktopDownloads';
 
+const publisher = {
+  origin: 'https://publisher.invalid',
+  channel: 'beta' as const,
+  mobilePlatforms: ['android', 'ios'] as ('android' | 'ios')[]
+};
+const desktopDownloadRoot = rootFor(publisher);
+const parseDesktopDownloads = (value: unknown) => parse(value, publisher);
+function stubCatalog(fetcher: (url: RequestInfo | URL, options?: RequestInit) => unknown) {
+  vi.stubGlobal('fetch', (url: RequestInfo | URL, options?: RequestInit) =>
+    url === downloadPublisherPath
+      ? Promise.resolve({ ok: true, json: async () => ({ publisher }) })
+      : fetcher(url, options)
+  );
+}
 afterEach(() => vi.unstubAllGlobals());
 it('redirects desktop download routes to update settings without fetching the catalog', async () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
@@ -41,7 +59,7 @@ it('shows platform titles and direct installer links', async () => {
     ok: true,
     text: async () => JSON.stringify(catalog)
   }));
-  vi.stubGlobal('fetch', fetcher);
+  stubCatalog(fetcher);
   render(<DesktopDownloadsPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'macOS 客户端' }));
   expect(screen.getByRole('link', { name: 'Apple 芯片' }).getAttribute('href')).toBe(
@@ -56,7 +74,7 @@ it('shows a retry and stable download directory on network failure', async () =>
     .fn()
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValue({ ok: true, text: async () => JSON.stringify(catalog) });
-  vi.stubGlobal('fetch', fetcher);
+  stubCatalog(fetcher);
   render(<DesktopDownloadsPage />);
   expect((await screen.findByRole('link', { name: '下载目录' })).getAttribute('href')).toBe(
     desktopDownloadRoot
@@ -82,7 +100,7 @@ it('rejects executable links outside the public release host and duplicate targe
 
 it('keeps mobile QR publication pages available when the desktop catalog fails', async () => {
   vi.stubGlobal('keecoHost', undefined);
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  stubCatalog(vi.fn().mockRejectedValue(new Error('offline')));
   render(<DesktopDownloadsPage />);
   await screen.findByRole('alert');
   expect(screen.getAllByText('测试版与安装说明')).toHaveLength(2);
@@ -91,18 +109,13 @@ it('keeps mobile QR publication pages available when the desktop catalog fails',
     ['ios', 'iOS']
   ]) {
     const link = screen.getByRole('link', { name: `${title} 发布页` });
-    expect(link.getAttribute('href')).toBe(
-      `https://testplatform.tlaic.ac.cn/downloads/mobile/${platform}/`
-    );
+    expect(link.getAttribute('href')).toBe(`${publisher.origin}/downloads/mobile/${platform}/`);
     expect(link.querySelector('svg, canvas')).toBeTruthy();
   }
 });
 
 it('opens architecture choices with hover or keyboard and exposes unavailable platforms honestly', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) }))
-  );
+  stubCatalog(vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) })));
   render(<DesktopDownloadsPage />);
   const mac = await screen.findByRole('button', { name: 'macOS 客户端' });
   const card = mac.closest('.desktop-downloads-card')!;
@@ -119,4 +132,14 @@ it('opens architecture choices with hover or keyboard and exposes unavailable pl
     screen.getByRole('button', { name: 'Linux 客户端' }).closest('.desktop-downloads-card')
       ?.textContent
   ).toContain('暂未提供');
+});
+
+it('shows an unavailable state without requesting a catalog or rendering links when unconfigured', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ publisher: null }) });
+  vi.stubGlobal('fetch', fetcher);
+  render(<DesktopDownloadsPage />);
+  await screen.findByText('此服务未配置应用下载。');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]?.[0]).toBe(downloadPublisherPath);
+  expect(screen.queryByRole('link')).toBeNull();
 });

@@ -228,7 +228,7 @@ describe('CodingAgentPage', () => {
       )
     );
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining('apiKeyEnv: TONGMING_MAAS_API_KEY')
+      expect.stringContaining('apiKeyEnv: KEECO_MAAS_API_KEY')
     );
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('# KeeCo / Codex'));
     expect(writeText).toHaveBeenCalledWith(
@@ -340,7 +340,7 @@ describe('CodingAgentPage', () => {
       )
     );
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining('export ANTHROPIC_API_KEY="$TONGMING_MAAS_API_KEY"')
+      expect.stringContaining('export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"')
     );
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining('export ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"')

@@ -1,3 +1,4 @@
+import { commitSessionTransaction } from './commit-policy-pg.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 import { RECOVERY_ITEM_SQL } from './recovery/model.js';
@@ -185,6 +186,14 @@ const num = (value: string | number | null | undefined): number =>
 function mapSession(row: SessionRow): SessionRecord {
   return {
     id: row.id,
+    ...(row.authoring_agent_id
+      ? {
+          agentDraftTarget: {
+            agentId: String(row.authoring_agent_id),
+            version: num(row.authoring_draft_version)
+          }
+        }
+      : {}),
     conversationRecovery: row.conversation_recovery ?? { version: 1, ranges: [] },
     importOrigin: row.import_origin ?? null,
     forkOrigin: row.fork_origin
@@ -447,7 +456,7 @@ export class PgSessionStore
           !sameForkOrigin(existing.fork_origin, input.origin)
         )
           throw new SessionError('fork_identity_conflict', '分支凭据已用于其他内容。');
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { session: mapSession(existing), replayed: true };
       }
       if (input.creationToken) {
@@ -545,7 +554,7 @@ export class PgSessionStore
         'UPDATE sessions SET next_event_seq=next_event_seq+1,updated_at=now() WHERE id=$1',
         [row.id]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { session: mapSession(requiredRow(created.rows[0])), replayed: false };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -588,7 +597,7 @@ export class PgSessionStore
               JSON.stringify(imported)
           )
             throw new Error('session_import_identity_conflict');
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return mapSession(existing);
         }
       }
@@ -601,7 +610,17 @@ export class PgSessionStore
           throw new Error('session_management_identity_denied');
         managementDigest = createHash('sha256')
           .update(
-            JSON.stringify([input.title, input.workspaceId, input.management.projectId ?? null])
+            JSON.stringify([
+              input.title,
+              input.workspaceId,
+              input.management.projectId ?? null,
+              ...(input.management.agentDraftTarget
+                ? [
+                    input.management.agentDraftTarget.agentId,
+                    input.management.agentDraftTarget.version
+                  ]
+                : [])
+            ])
           )
           .digest('hex');
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -619,7 +638,7 @@ export class PgSessionStore
             [prior.rows[0].session_id, input.tenantId, input.ownerId]
           );
           if (!existing.rows[0]) throw new Error('session_not_accessible');
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return mapSession(existing.rows[0]);
         }
       }
@@ -659,6 +678,17 @@ export class PgSessionStore
       }
       if (inserted.rowCount === 1) {
         if (input.management) {
+          const target = input.management.agentDraftTarget;
+          if (target) {
+            const bound = await client.query(
+              `UPDATE sessions SET authoring_agent_id=d.agent_id,authoring_draft_version=d.version
+               FROM agent_drafts d WHERE sessions.id=$1 AND d.agent_id=$2 AND d.tenant_id=sessions.tenant_id AND d.version=$3`,
+              [input.sessionId, target.agentId, target.version]
+            );
+            if (bound.rowCount !== 1) throw new Error('agent_draft_changed');
+            inserted.rows[0]!.authoring_agent_id = target.agentId;
+            inserted.rows[0]!.authoring_draft_version = target.version;
+          }
           if (
             !(
               await admitProject(client, {
@@ -704,10 +734,10 @@ export class PgSessionStore
             input.now
           ]
         );
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return mapSession(requiredRow(inserted.rows[0]));
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       const existing = await this.getSession({ tenantId: input.tenantId }, input.sessionId);
       if (!existing) {
         throw new SessionError('session_not_found', 'session disappeared after insert');
@@ -752,7 +782,7 @@ export class PgSessionStore
           // fail closed instead of silently rebinding history to a new row.
           throw new SessionError('session_not_found', 'alias points at a missing session');
         }
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { session: mapSession(requiredRow(sessionRow.rows[0])), created: false };
       }
       const sessionId = newEntityId();
@@ -783,7 +813,7 @@ export class PgSessionStore
          VALUES ($1, $2, $3, $4, $5, 'owner', true, 'active', 0, $6, $6)`,
         [newEntityId(), sessionId, input.tenantId, input.ownerType, input.ownerId, input.now]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { session: mapSession(requiredRow(inserted.rows[0])), created: true };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -988,14 +1018,14 @@ export class PgSessionStore
       ]);
       const result = await run(client);
       if ((result.rowCount ?? 0) === 1) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { outcome: 'ok' as const, session: mapSession(requiredRow(result.rows[0])) };
       }
       const current = await client.query<SessionRow>(
         `SELECT * FROM sessions WHERE id = $1 AND tenant_id = $2`,
         [sessionId, scope.tenantId]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       if (current.rowCount !== 1) {
         throw new SessionError('session_not_found', `session ${sessionId} not found`);
       }
@@ -1036,14 +1066,14 @@ export class PgSessionStore
         [sessionId, scope.tenantId, expectedStopEpoch, dispatchPaused]
       );
       if ((updated.rowCount ?? 0) === 1) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { outcome: 'bumped' as const, session: mapSession(requiredRow(updated.rows[0])) };
       }
       const current = await client.query<SessionRow>(
         `SELECT * FROM sessions WHERE id = $1 AND tenant_id = $2`,
         [sessionId, scope.tenantId]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       if (current.rowCount !== 1) {
         throw new SessionError('session_not_found', `session ${sessionId} not found`);
       }
@@ -1128,7 +1158,7 @@ export class PgSessionStore
             input.audit,
             input.now
           );
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return {
           outcome: 'added' as const,
           membership: mapMembership(requiredRow(inserted.rows[0]))
@@ -1139,7 +1169,7 @@ export class PgSessionStore
          WHERE session_id = $1 AND tenant_id = $2 AND principal_type = $3 AND principal_id = $4`,
         [input.sessionId, input.tenantId, input.principalType, input.principalId]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       if (existing.rowCount !== 1) {
         throw new SessionError('member_exists', 'membership conflict without existing row');
       }
@@ -1177,12 +1207,12 @@ export class PgSessionStore
         [sessionId, scope.tenantId, principalType, principalId]
       );
       if ((row.rowCount ?? 0) !== 1) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { outcome: 'member_not_found' as const };
       }
       const target = mapMembership(requiredRow(row.rows[0]));
       if (target.status === 'removed') {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { outcome: 'member_not_found' as const };
       }
       if (audit)
@@ -1197,7 +1227,7 @@ export class PgSessionStore
           [sessionId, scope.tenantId]
         );
         if ((owners.rows[0]?.count ?? 0) <= 1) {
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return { outcome: 'last_owner' as const };
         }
       }
@@ -1212,7 +1242,7 @@ export class PgSessionStore
         [sessionId, scope.tenantId]
       );
       if (audit) await this.recordMembershipEvent(client, target, 'removed', audit, now);
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { outcome: 'removed' as const };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1371,7 +1401,7 @@ export class PgSessionStore
             `UPDATE sessions SET updated_at = now() WHERE id = $1 AND tenant_id = $2`,
             [input.sessionId, scope.tenantId]
           );
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return { outcome: 'bound' as const, runId: input.runId };
         }
       } catch (error) {
@@ -1381,7 +1411,7 @@ export class PgSessionStore
         }
         throw error;
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { outcome: 'bound' as const, runId: input.runId };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1490,7 +1520,7 @@ export class PgSessionStore
           `UPDATE sessions SET next_event_seq = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2`,
           [sessionId, scope.tenantId, nextSeq]
         );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return appended;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1551,7 +1581,7 @@ export class PgSessionStore
           staleExternalSnapshot(row.payload, fold.payload)
         ) {
           // Replay of an already-folded event: nothing changes.
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return { folded: false, revision: num(row.revision) };
         }
         const updated = await client.query<ItemRow>(
@@ -1580,7 +1610,7 @@ export class PgSessionStore
             fold.now
           ]
         );
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { folded: true, revision: num(requiredRow(updated.rows[0]).revision) };
       }
       const inserted = await client.query<ItemRow>(
@@ -1604,7 +1634,7 @@ export class PgSessionStore
           fold.now
         ]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       if ((inserted.rowCount ?? 0) === 1) {
         return { folded: true, revision: 1 };
       }
@@ -1740,7 +1770,7 @@ export class PgSessionStore
            AND EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND tenant_id = $3)`,
         [sessionId, ITEM_PROJECTION_KIND, scope.tenantId]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
@@ -1777,7 +1807,7 @@ export class PgSessionStore
               goal.authorization?.creationDigest !== input.authorization.creationDigest))
         )
           throw new SessionError('goal_revision_conflict', '目标创建凭据已用于其他内容。');
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return goal;
       }
       if (input.creationToken) {
@@ -1835,7 +1865,7 @@ export class PgSessionStore
         ]
       );
       const goal = mapGoalRow(requiredRow(inserted.rows[0]));
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return goal;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1947,7 +1977,7 @@ export class PgSessionStore
             );
           }
         }
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return mapGoalRow(requiredRow(updated.rows[0]));
       }
       const found = await client.query<GoalRow>(
@@ -1997,6 +2027,8 @@ export class PgSessionStore
     const result = await this.pool.query<GoalRow>(
       `SELECT * FROM session_goals
        WHERE keeco_owns_execution(execution_scope) AND status = 'active' AND next_wake IS NOT NULL AND next_wake <= $1
+         AND NOT EXISTS (SELECT 1 FROM companion_goal_migrations m WHERE m.goal_id=session_goals.id AND m.session_id=session_goals.session_id
+           AND m.tenant_id=session_goals.tenant_id AND m.state='activating')
        ORDER BY next_wake ASC
        LIMIT $2`,
       [now, limit]
@@ -2035,7 +2067,7 @@ export class PgSessionStore
           !sameDelegationIntent(record, input)
         )
           throw new SessionError('delegation_identity_conflict', '委托凭据已用于其他内容。');
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return { outcome: 'replay' };
       }
       if (input.maxChildren !== undefined) {
@@ -2044,7 +2076,7 @@ export class PgSessionStore
           [scope.tenantId, sessionId, input.parentRunId]
         );
         if (Number(count.rows[0]?.count ?? 0) >= input.maxChildren) {
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return { outcome: 'max_children' };
         }
       }
@@ -2056,7 +2088,7 @@ export class PgSessionStore
           [scope.tenantId, sessionId, resourceKey]
         );
         if ((held.rowCount ?? 0) === 1) {
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return {
             outcome: 'resource_conflict',
             resourceKey,
@@ -2106,7 +2138,7 @@ export class PgSessionStore
           [scope.tenantId, sessionId, resourceKey, input.delegationId]
         );
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { outcome: 'created' };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
@@ -2324,7 +2356,7 @@ export class PgSessionStore
         ]
       );
       if ((updated.rowCount ?? 0) === 0) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return this.getDelegation(scope, sessionId, delegationId);
       }
       if (settlement.status === 'canceled' && settlement.failure.code === 'user_abandoned') {
@@ -2346,7 +2378,7 @@ export class PgSessionStore
            AND released_at IS NULL`,
         [scope.tenantId, sessionId, delegationId, now]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return mapDelegationRow(requiredRow(updated.rows[0]));
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
@@ -2486,7 +2518,7 @@ export class PgSessionStore
         [sessionId, scope.tenantId]
       );
       if (!session.rows[0]) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return 'not_found';
       }
       const sessionRow = session.rows[0];
@@ -2498,7 +2530,7 @@ export class PgSessionStore
           [scope.tenantId, sessionId, questionId]
         );
         if ((row.rowCount ?? 0) === 0) {
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return 'not_found';
         }
         const current = requiredRow(row.rows[0]);
@@ -2520,7 +2552,7 @@ export class PgSessionStore
                 Number(member.history_from_input_seq ?? sessionRow.next_input_seq))) ||
           (current.status === 'asked' && sessionRow.lifecycle !== 'open')
         ) {
-          await client.query('COMMIT');
+          await commitSessionTransaction(this.pool, client);
           return 'permission_denied';
         }
         if (current.status === 'answered') {
@@ -2552,7 +2584,7 @@ export class PgSessionStore
           ]
         );
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return updates.length ? 'answered' : 'replay';
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
@@ -2628,7 +2660,7 @@ export class PgSessionStore
         [sessionId, scope.tenantId, questionId]
       );
       if (!closed.rowCount) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return false;
       }
       const existing = await client.query(
@@ -2661,7 +2693,7 @@ export class PgSessionStore
           ]
         );
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return true;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});

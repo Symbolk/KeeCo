@@ -1,6 +1,7 @@
 // Real current-workspace UI/API/PG/providers; only disposable TEST data.
 // `document` appears only inside page.evaluate() callbacks, which run in the browser.
 /* global document */
+import { acceptancePath } from './acceptance-location.mjs';
 import { tabsModel } from './interaction-tabs-model.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -93,8 +94,8 @@ try {
       authorityDomain: 'tabs-acceptance'
     },
     computerUse: {
-      driverBinary: '/Users/zhpeng/Applications/KeeComputerUse.app/Contents/Resources/cua-driver',
-      driverSocket: '/Users/zhpeng/Library/Application Support/KeeCo/ComputerUse/driver.sock',
+      driverBinary: acceptancePath('KEECO_ACCEPTANCE_CUA_BINARY'),
+      driverSocket: acceptancePath('KEECO_ACCEPTANCE_CUA_SOCKET'),
       driverVersion: '0.34.1',
       driverSha256: '56bc881744bfb956d44386e6f6ccb2f6fc7f5cef47be25cc056e08265cdf4c7d',
       nodeId: newEntityId(),

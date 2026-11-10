@@ -14,6 +14,11 @@ import { requireDefaultSessionsHash } from './platform-hash.js';
 import { isEntityId } from '@keeco/ids';
 import {
   sessionGoalExecutionSchema,
+  sessionGoalCalendarWatchSchema,
+  sessionGoalCalendarChoiceSchema,
+  sameLocalOwnerExecutionAuthority,
+  type SessionGoalCalendarChoice,
+  type SessionGoalCalendarWatch,
   sessionGoalSourceSchema,
   type SessionGoalExecution,
   type SessionGoalSource,
@@ -29,7 +34,7 @@ import type {
 } from './ports.js';
 import type { SessionActorRef } from './admission.js';
 import { SessionError, stopEpochMatches, effectiveRole, roleAllows } from './domain.js';
-import { contentVisible, readingPositionOf } from './policy.js';
+import { contentVisible, privateCalendarOwner, readingPositionOf } from './policy.js';
 import type { SessionService } from './service.js';
 
 export type SessionGoalStatus = 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
@@ -41,6 +46,31 @@ export interface SessionGoalQuota {
   /** Maximum elapsed time for admitting continuations, including pauses.
    * Does not cancel an already admitted run or imply a model token budget. */
   maxElapsedMs?: number;
+}
+
+export interface GoalCalendarSlot {
+  eventId: string;
+  sourceId: string;
+  revisionAt: string;
+  startsAt: string;
+  endsAt: string;
+}
+export interface GoalCalendarDecision {
+  revision: number;
+  /** Earlier admitted decisions retain the authority revisions on their original input. */
+  controlRevision?: number;
+  policyRevision?: number;
+  wake: number;
+  phase: 'pending' | 'admitted' | 'applied' | 'unconfirmed';
+  runId?: string;
+  receiptCallId?: string;
+  peer: GoalCalendarSlot;
+  arguments: {
+    sourceId: string;
+    eventId: string;
+    expectedRevisionAt: string;
+    changes: { time: SessionGoalCalendarChoice['time'] };
+  };
 }
 
 export interface SessionGoalAuthorization {
@@ -56,6 +86,10 @@ export interface SessionGoalAuthorization {
   sourceInputSeq: number;
   policyRevision: number;
   creationDigest?: string;
+  calendarWatch?: SessionGoalCalendarWatch;
+  /** Digest of the last reported overlap; cleared after the observed overlap ends. */
+  calendarConflictDigest?: string;
+  calendarDecision?: GoalCalendarDecision;
 }
 
 export interface SessionGoalRecord {
@@ -79,6 +113,7 @@ export interface SessionGoalRecord {
 }
 
 export interface CreateGoalInput {
+  calendarWatch?: SessionGoalCalendarWatch;
   execution?: SessionGoalExecution;
   sourceInput?: SessionGoalSource;
   /** Server-issued one-use credential, consumed with the goal row. */
@@ -148,6 +183,8 @@ export interface SessionGoalStore {
 export interface GoalWakeOutcome {
   readonly goalId: string;
   readonly outcome:
+    | 'observed'
+    | 'needs_attention'
     | 'woken'
     | 'skipped_not_due'
     | 'waiting_for_idle'
@@ -167,15 +204,30 @@ const GOAL_ACTOR: SessionActorRef = { type: 'service', id: 'goal-continuation' }
 
 const wakeToken = (goalId: string, wake: number): string => `goal:${goalId}:wake:${wake}`;
 
-const wakeText = (goal: SessionGoalRecord, wake: number): string =>
-  `[goal continuation ${wake}] ${goal.objective}`;
+export function goalWakeText(goal: SessionGoalRecord, wake: number): string {
+  const choice = goal.authorization?.calendarDecision;
+  if (choice?.wake === wake)
+    return '执行用户已确认的一次改期。请调用 agenda.events.update，各字段逐项使用工具定义中唯一允许的值。依据工具回执报告是否改期。';
+  return `[goal continuation ${wake}] ${goal.objective}`;
+}
 
 /**
  * The wake engine. One pass wakes every due goal at most once; steady-state
  * callers (the pump's scheduler lane, US11's worker loop) re-invoke on their
  * own cadence — this class owns no timers of its own.
  */
+export type GoalCalendarObservation =
+  | { kind: 'clear' }
+  | { kind: 'unavailable' }
+  | { kind: 'conflict'; digest: string; slots: GoalCalendarSlot[] };
+export type GoalCalendarObserver = <T>(
+  goal: SessionGoalRecord,
+  bindings: SessionGoalCalendarWatch,
+  record: (observation: GoalCalendarObservation) => Promise<T>
+) => Promise<T>;
+
 export class SessionGoalContinuation {
+  private readonly observeCalendar: GoalCalendarObserver | undefined;
   private readonly store: SessionStore;
   private readonly goals: SessionGoalStore;
   private readonly sessions: SessionService;
@@ -194,6 +246,7 @@ export class SessionGoalContinuation {
     goals: SessionGoalStore;
     sessions: SessionService;
     now?: () => Date;
+    observeCalendar?: GoalCalendarObserver;
     /** Composition-owned residency selection; never supplied by a goal request. */
     canWake?: (goal: SessionGoalRecord) => boolean;
     capturePolicy?: (
@@ -202,6 +255,7 @@ export class SessionGoalContinuation {
       sessionId: string
     ) => Promise<SessionGoalAuthorization['companionPolicy']>;
   }) {
+    this.observeCalendar = deps.observeCalendar;
     this.store = deps.store;
     this.goals = deps.goals;
     this.sessions = deps.sessions;
@@ -285,6 +339,27 @@ export class SessionGoalContinuation {
         'goal_authorization_required',
         '目标必须有明确且有限的续行配额和间隔。'
       );
+    const localOwnerAuthentication = (
+      input.actor.authorityCeiling as {
+        localOwnerAuthentication?: LocalOwnerExecutionProof;
+      } | null
+    )?.localOwnerAuthentication;
+    const watch = input.calendarWatch;
+    if (
+      watch &&
+      (!sessionGoalCalendarWatchSchema.safeParse(watch).success ||
+        !this.observeCalendar ||
+        !privateCalendarOwner(session, memberships, input.actor.id) ||
+        !input.nextWake ||
+        !interval ||
+        !maxElapsedMs ||
+        !localOwnerAuthentication)
+    ) {
+      throw new SessionError(
+        'goal_authorization_required',
+        '持续观察需要本机所有者、两项明确关联、观察间隔和截止时间。'
+      );
+    }
     const quota = {
       maxWakes,
       ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
@@ -293,6 +368,7 @@ export class SessionGoalContinuation {
     const creationDigest = requireDefaultSessionsHash().sha256Hex(
       JSON.stringify({
         objective: input.objective,
+        ...(watch ? { calendarWatch: watch } : {}),
         nextWake: input.nextWake?.toISOString() ?? null,
         quota,
         continuationPolicy: input.continuationPolicy ?? null,
@@ -327,11 +403,8 @@ export class SessionGoalContinuation {
         'goal_authorization_required',
         '分身授权在目标准备期间发生变化，请重试。'
       );
-    const localOwnerAuthentication = (
-      input.actor.authorityCeiling as {
-        localOwnerAuthentication?: LocalOwnerExecutionProof;
-      } | null
-    )?.localOwnerAuthentication;
+    if (watch && companionPolicy)
+      throw new SessionError('goal_authorization_required', '请在普通个人会话中创建日程跟进目标。');
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
@@ -347,6 +420,7 @@ export class SessionGoalContinuation {
           sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
           policyRevision: session.policyRevision,
           creationDigest,
+          ...(watch ? { calendarWatch: structuredClone(watch) } : {}),
           ...(execution === undefined ? {} : { execution: structuredClone(execution) }),
           ...(executionOptions !== undefined ? { executionOptions } : {})
         },
@@ -368,6 +442,7 @@ export class SessionGoalContinuation {
       {
         eventId: `goal:${goal.id}:created:0`,
         type: 'goal.created',
+        ...(watch ? { audience: 'owner' as const } : {}),
         source: {
           kind: 'session',
           id: sessionId,
@@ -388,6 +463,16 @@ export class SessionGoalContinuation {
     return goal;
   }
 
+  async canObserveCalendar(scope: SessionTenantScope, actor: SessionActorRef, sessionId: string) {
+    if (!this.observeCalendar || actor.type !== 'human') return false;
+    const session = await this.store.getSession(scope, sessionId);
+    return (
+      !!session &&
+      session.lifecycle === 'open' &&
+      privateCalendarOwner(session, await this.store.listMemberships(scope, sessionId), actor.id)
+    );
+  }
+
   async listForActor(
     scope: SessionTenantScope,
     actor: SessionActorRef,
@@ -402,9 +487,146 @@ export class SessionGoalContinuation {
       actor.id
     );
     if (!position) return null;
-    return (await this.goals.listGoals(scope, sessionId)).filter((goal) =>
-      contentVisible(position, 'members', goal.authorization?.sourceInputSeq ?? null)
+    return (await this.goals.listGoals(scope, sessionId)).filter(
+      (goal) =>
+        (!goal.authorization?.calendarWatch ||
+          (actor.type === 'human' && actor.id === goal.authorization.principalId)) &&
+        contentVisible(position, 'members', goal.authorization?.sourceInputSeq ?? null)
     );
+  }
+
+  async chooseCalendarTime(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    goalId: string,
+    choice: SessionGoalCalendarChoice
+  ) {
+    const session = await this.store.getSession(scope, sessionId);
+    const goal = (await this.listForActor(scope, actor, sessionId))?.find(
+      (value) => value.id === goalId
+    );
+    const grant = goal?.authorization;
+    const proof = (
+      actor.authorityCeiling as { localOwnerAuthentication?: LocalOwnerExecutionProof } | undefined
+    )?.localOwnerAuthentication;
+    if (
+      !goal ||
+      !session ||
+      !grant?.calendarWatch ||
+      !this.observeCalendar ||
+      actor.type !== 'human' ||
+      actor.id !== session.ownerId ||
+      session.ownerType !== 'human' ||
+      grant.principalId !== actor.id ||
+      !sameLocalOwnerExecutionAuthority(grant.localOwnerAuthentication, proof)
+    )
+      throw new SessionError('goal_authorization_required', '只有原目标的本机所有者可确认改期。');
+    if (
+      !privateCalendarOwner(session, await this.store.listMemberships(scope, sessionId), actor.id)
+    )
+      throw new SessionError('goal_authorization_required', '请在个人会话中确认改期。');
+    if (!sessionGoalCalendarChoiceSchema.safeParse(choice).success)
+      throw new SessionError('goal_revision_conflict', '请选择有效的日程和时段。');
+    const prior = grant.calendarDecision;
+    if (
+      prior &&
+      goal.status === 'active' &&
+      session.lifecycle === 'open' &&
+      !session.dispatchPaused &&
+      goal.stopEpoch === session.stopEpoch &&
+      !this.expired(goal, this.now()) &&
+      prior.controlRevision === session.controlRevision &&
+      prior.policyRevision === session.policyRevision &&
+      prior.revision === choice.expectedRevision + 1 &&
+      prior.arguments.eventId === choice.eventId &&
+      JSON.stringify(prior.arguments.changes.time) === JSON.stringify(choice.time)
+    )
+      return goal;
+    const now = this.now();
+    if (
+      goal.revision !== choice.expectedRevision ||
+      goal.status !== 'paused' ||
+      goal.attention?.reason !== 'calendar_conflict' ||
+      session.lifecycle !== 'open' ||
+      session.dispatchPaused ||
+      goal.stopEpoch !== session.stopEpoch ||
+      this.expired(goal, now)
+    )
+      throw new SessionError('goal_revision_conflict', '目标或冲突已变化，请刷新后重新选择。');
+    const wake = 1 + (await this.countWakes(scope, sessionId, goalId));
+    if (wake > Math.min(goal.quota?.maxWakes ?? 1, goal.continuationPolicy?.maxWakes ?? Infinity))
+      throw new SessionError('goal_revision_conflict', '本目标的执行次数已用完。');
+    return this.observeCalendar(goal, grant.calendarWatch, async (observation) => {
+      if (observation.kind !== 'conflict' || observation.digest !== grant.calendarConflictDigest)
+        throw new SessionError('goal_revision_conflict', '关联日程已变化，请重新核对。');
+      const selected = observation.slots.find((row) => row.eventId === choice.eventId);
+      const peer = observation.slots.find((row) => row.eventId !== choice.eventId);
+      if (
+        !selected ||
+        !peer ||
+        (Date.parse(choice.time.startsAt) < Date.parse(peer.endsAt) &&
+          Date.parse(peer.startsAt) < Date.parse(choice.time.endsAt))
+      )
+        throw new SessionError('goal_revision_conflict', '请选择关联日程和不再重叠的时段。');
+      const revision = goal.revision + 1;
+      const decision: GoalCalendarDecision = {
+        revision,
+        controlRevision: session.controlRevision,
+        policyRevision: session.policyRevision,
+        wake,
+        phase: 'pending',
+        peer,
+        arguments: {
+          eventId: selected.eventId,
+          sourceId: selected.sourceId,
+          expectedRevisionAt: selected.revisionAt,
+          changes: { time: choice.time }
+        }
+      };
+      const eventId = `goal:${goal.id}:updated:${revision}`;
+      return this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        sessionFence: {
+          policyRevision: session.policyRevision,
+          controlRevision: session.controlRevision,
+          stopEpoch: session.stopEpoch,
+          nextInputSeq: session.nextInputSeq
+        },
+        authorization: {
+          ...grant,
+          execution: {
+            plugins: [],
+            connectors: [],
+            attachmentVersionIds: [],
+            ...(grant.execution?.modelId ? { modelId: grant.execution.modelId } : {}),
+            executionOptions: { approvalMode: 'always_ask', taskMode: 'execute' }
+          },
+          executionOptions: { approvalMode: 'always_ask', taskMode: 'execute' },
+          calendarDecision: decision
+        },
+        status: 'active',
+        attention: null,
+        nextWake: now,
+        now,
+        event: {
+          eventId,
+          type: 'goal.updated',
+          source: { kind: 'session', id: sessionId, eventId },
+          actor: { type: actor.type, id: actor.id },
+          audience: 'owner',
+          itemId: `goal:${goal.id}`,
+          payload: {
+            goalId: goal.id,
+            status: 'active',
+            attention: null,
+            calendarDecisionRevision: revision,
+            sourceInputSeq: grant.sourceInputSeq
+          },
+          occurredAt: now
+        }
+      });
+    });
   }
 
   async controlGoal(
@@ -422,6 +644,12 @@ export class SessionGoalContinuation {
     if (!session || !goal) throw new SessionError('goal_not_found', '目标不存在。');
     if (actor.type !== 'human' || !role || !roleAllows(role, 'input.submit'))
       throw new SessionError('goal_authorization_required', '无权控制目标。');
+    if (
+      goal.authorization?.calendarWatch &&
+      input.status === 'active' &&
+      !privateCalendarOwner(session, members, actor.id)
+    )
+      throw new SessionError('goal_authorization_required', '请在个人会话中继续日程观察。');
     const permitted =
       goal.status === input.status ||
       (goal.status === 'active' && ['paused', 'complete', 'stopped'].includes(input.status)) ||
@@ -463,7 +691,17 @@ export class SessionGoalContinuation {
         : null;
     const companionPolicy =
       input.status === 'active' ? await this.capturePolicy?.(scope, actor, sessionId) : undefined;
+    if (goal.authorization?.calendarWatch && companionPolicy)
+      throw new SessionError('goal_authorization_required', '日程跟进需要普通个人会话。');
+    const revokedDecision =
+      goal.authorization?.calendarDecision &&
+      ['pending', 'admitted'].includes(goal.authorization.calendarDecision.phase) &&
+      (input.status !== 'active' || goal.status === 'paused')
+        ? { ...goal.authorization }
+        : null;
+    if (revokedDecision) delete revokedDecision.calendarDecision;
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
+      ...(revokedDecision ? { authorization: revokedDecision } : {}),
       ...(companionPolicy && goal.authorization
         ? { authorization: { ...goal.authorization, companionPolicy } }
         : {}),
@@ -476,6 +714,7 @@ export class SessionGoalContinuation {
       event: {
         eventId: `goal:${goalId}:updated:${goal.revision + 1}`,
         type: 'goal.updated',
+        ...(goal.authorization?.calendarWatch ? { audience: 'owner' as const } : {}),
         source: {
           kind: 'session',
           id: sessionId,
@@ -575,6 +814,7 @@ export class SessionGoalContinuation {
       : null;
     if (
       !grant ||
+      (grant.calendarWatch && !privateCalendarOwner(session, memberships, grant.principalId)) ||
       !role ||
       !roleAllows(role, 'input.submit') ||
       !position ||
@@ -582,6 +822,76 @@ export class SessionGoalContinuation {
     ) {
       await this.stopGoal(scope, sessionId, goal, 'stopped', 'goal_authorization_revoked', now);
       return { goalId: goal.id, outcome: 'submit_refused', message: '目标授权已失效。' };
+    }
+
+    const decision = grant.calendarDecision;
+    const staleChoice =
+      decision?.phase === 'pending' &&
+      (decision.controlRevision !== session.controlRevision ||
+        decision.policyRevision !== session.policyRevision);
+    if (grant.calendarWatch && (decision?.phase !== 'pending' || staleChoice)) {
+      const latest = await this.goals.getGoal(scope, sessionId, goal.id);
+      if (!latest || latest.revision !== goal.revision || latest.status !== 'active')
+        return { goalId: goal.id, outcome: 'conflict' };
+      const record = async (observation: GoalCalendarObservation): Promise<GoalWakeOutcome> => {
+        const authorization = { ...grant };
+        if (staleChoice) delete authorization.calendarDecision;
+        if (staleChoice || observation.kind === 'clear')
+          delete authorization.calendarConflictDigest;
+        const reason = staleChoice
+          ? 'calendar_watch_authority_changed'
+          : observation.kind === 'unavailable'
+            ? 'calendar_watch_unavailable'
+            : observation.kind === 'conflict' && observation.digest !== grant.calendarConflictDigest
+              ? 'calendar_conflict'
+              : null;
+        if (observation.kind === 'conflict')
+          authorization.calendarConflictDigest = observation.digest;
+        const attention: SessionGoalAttention | null = reason
+          ? { kind: 'blocked', reason, occurredAt: now.toISOString() }
+          : null;
+        const eventId = `goal:${goal.id}:updated:${goal.revision + 1}`;
+        await this.goals.updateGoal(scope, sessionId, goal.id, {
+          expectedRevision: goal.revision,
+          sessionFence: {
+            policyRevision: session.policyRevision,
+            controlRevision: session.controlRevision,
+            stopEpoch: session.stopEpoch,
+            nextInputSeq: session.nextInputSeq
+          },
+          authorization,
+          now,
+          nextWake: attention ? null : this.nextWakeAfter(goal, now),
+          ...(attention
+            ? {
+                status: 'paused',
+                attention,
+                event: {
+                  eventId,
+                  type: 'goal.updated',
+                  source: { kind: 'session', id: sessionId, eventId },
+                  actor: GOAL_ACTOR,
+                  audience: 'owner',
+                  itemId: `goal:${goal.id}`,
+                  occurredAt: now,
+                  payload: {
+                    goalId: goal.id,
+                    status: 'paused',
+                    attention,
+                    sourceInputSeq: grant.sourceInputSeq
+                  }
+                }
+              }
+            : {})
+        });
+        return { goalId: goal.id, outcome: attention ? 'needs_attention' : 'observed' };
+      };
+      if (staleChoice) return record({ kind: 'unavailable' });
+      return this.observeCalendar &&
+        session.ownerId === grant.principalId &&
+        session.ownerType === 'human'
+        ? this.observeCalendar(goal, grant.calendarWatch, record)
+        : record({ kind: 'unavailable' });
     }
 
     // Idempotent wake number: count durable wake facts, never a counter row.
@@ -599,7 +909,7 @@ export class SessionGoalContinuation {
     }
 
     const wake = priorWakes + 1;
-    const text = wakeText(goal, wake);
+    const text = goalWakeText(goal, wake);
     const submitted = await this.sessions.submit(
       { tenantId: scope.tenantId, workspaceId: session.workspaceId },
       {
@@ -658,6 +968,7 @@ export class SessionGoalContinuation {
         attention,
         now,
         event: {
+          ...(grant.calendarWatch ? { audience: 'owner' as const } : {}),
           eventId: `goal:${goal.id}:updated:${goal.revision + 1}`,
           type: 'goal.updated',
           source: {
@@ -694,6 +1005,23 @@ export class SessionGoalContinuation {
       },
       occurredAt: now
     };
+    if (grant.calendarWatch && grant.calendarDecision) {
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        authorization: {
+          ...grant,
+          calendarDecision: { ...grant.calendarDecision, phase: 'admitted' }
+        },
+        // The admitted Run owns the next result. Its receipt reopens observation;
+        // the durable deadline still fences a Run that never settles.
+        nextWake: goal.quota?.maxElapsedMs
+          ? new Date(goal.createdAt.getTime() + goal.quota.maxElapsedMs)
+          : this.nextWakeAfter(goal, now),
+        now,
+        event: { ...event, audience: 'owner' }
+      });
+      return { goalId: goal.id, outcome: 'woken' };
+    }
     const reachedPlan = plannedCap !== undefined && nextWakes >= plannedCap;
     const reachedQuota = hardCap !== undefined && nextWakes >= hardCap;
     if (reachedQuota) {
@@ -789,6 +1117,7 @@ export class SessionGoalContinuation {
     return {
       eventId: `goal:${goal.id}:stopped:${status}`,
       type: 'goal.stopped',
+      ...(goal.authorization?.calendarWatch ? { audience: 'owner' as const } : {}),
       source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:stopped:${status}` },
       actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
       itemId: `goal:${goal.id}`,

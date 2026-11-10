@@ -1,3 +1,9 @@
+import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
+import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
+import { webTodoRuntime } from '@keeco/execution-plane';
+import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
+import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
+import { configurationDeprecations } from '@keeco/config';
 import { webCompositionPatches } from './web-composition-patches.js';
 import { officeHistoryInputGuard } from './local-office-history-input.js';
 import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
@@ -99,6 +105,7 @@ import {
   PgAuthorizationAuditStore,
   enterpriseContextsOfAccount,
   readResourceIdentity,
+  readResourceAuthenticatedAccount,
   readResourceUserAccount
 } from '@keeco/identity';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
@@ -294,6 +301,7 @@ import { deviceError, registerLoginDevices } from './login-devices.js';
 import { loginEventWriter } from './login-events.js';
 import {
   cloudOperationProfile,
+  managementCookieName,
   managementRequestContext,
   registerManagementCredentials
 } from './management-credentials.js';
@@ -325,6 +333,7 @@ import { CatalogSpeechModels } from './speech-models.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
+import { searchStoreApplications } from './workspace-search-applications.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
 import helmet from '@fastify/helmet';
@@ -338,6 +347,7 @@ import {
   OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
   PgRunStore,
+  routeBeforeHarness,
   PgWorkingCheckpointStore,
   createRunHistoryReader,
   invocationOf,
@@ -403,9 +413,9 @@ import {
   assembleExecutionTargets,
   assembleModelClient,
   bindTrustedInvocation,
-  boundModelToAgentOptions,
+  boundRunModelOptions,
   catalogInvocationResolver,
-  catalogRouteRegistration,
+  boundCatalogRouteRegistration,
   createGovernedAdHocModelCall,
   createGovernedDispatchModelClient,
   createGovernedNativeModelCall,
@@ -589,6 +599,7 @@ import type { IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
 import { RedisChannelBindingCodeStore } from './channel-binding-redis.js';
 import { SessionChannelConversationStarter } from './channel-conversations.js';
@@ -615,7 +626,7 @@ import { orgSnapshotLoader } from './org-sync-source.js';
 import { orgSyncSourceAuthority } from './org-sync-source-authority.js';
 import { registerPersonalCompanionRoutes } from './personal-companion.js';
 import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
-import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
+import { registerPersonalTodoRoutes } from './personal-todos.js';
 import { registerPluginRuntimeLifecycleRoutes } from './plugin-runtime-lifecycle.js';
 import { PluginToolFailure, registerPluginToolRoutes } from './plugin-tools.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
@@ -720,6 +731,7 @@ import { registerAdminRoutes } from './admin-surfaces.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
+import { readAgentGrants } from './agent-release-grants.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
@@ -803,6 +815,8 @@ import {
   trustedPluginExecutorRegistry,
   type PluginOperationExecutor
 } from './plugin-execution.js';
+import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js';
+import { registerHarnessLifecycleStatusRoutes } from './plugin-harness-status.js';
 import { registerPluginOnlineConfiguration } from './plugin-online-configuration.js';
 import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { createMachineCredentialAuthority } from './protocol-authentication.js';
@@ -820,6 +834,7 @@ import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
+import { webApplicationPolicy } from './web-application-policy.js';
 import { createSessionGuard, readSessionToken } from './session-auth.js';
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
@@ -837,6 +852,7 @@ import { registerTraceRoutes } from './traces.js';
 import { trustedApiCodesFor } from './trusted-api-code.js';
 import { acceptsHtml, isServicePath } from './ui.js';
 import { registerUsageStatisticsRoutes } from './usage-statistics.js';
+import { registerWebSearchAudit } from './websearch-audit.js';
 import { registerWebSearchRoutes } from './websearch.js';
 import { pgWorkflowHost } from './workflow-host-pg.js';
 import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
@@ -1032,6 +1048,31 @@ async function buildAppCore(
   const devUi = config.dev?.ui ? new URL(config.dev.ui.upstream) : null;
   const startedAt = new Date().toISOString();
   const started = performance.now();
+  // Background services can report startup failures as soon as their plugins mount.
+  const app = Fastify({
+    logger:
+      config.logging.level === 'silent'
+        ? false
+        : {
+            level: config.logging.level,
+            redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]']
+          },
+    logController: new LogController({ disableRequestLogging: true }),
+    genReqId: () => newEntityId(),
+    requestIdHeader: false,
+    // Trust only explicitly configured proxy hops; ignore client-supplied IPs elsewhere.
+    trustProxy: config.server.trustedProxyAddresses,
+    bodyLimit: 65536,
+    // Every long-lived surface owns an explicit preClose hook (SSE, WebSocket,
+    // dispatch). Once those hooks settle, remaining browser HTTP connections
+    // are passive/stale and must not hold the process past its shutdown fence.
+    forceCloseConnections: true,
+    // Legacy chi had no param length cap; the plugin tool surface validates
+    // path values itself at ≤256 chars, so the router must let them through.
+    maxParamLength: 256,
+    requestTimeout: 15000,
+    keepAliveTimeout: 5000
+  });
   const runtime = await createPlatformRuntime(
     config.monitor.capacity,
     config.runtime.context,
@@ -1418,6 +1459,8 @@ async function buildAppCore(
     '/api/center/v1/usage',
     '/api/v1/plugin-packages',
     '/api/v1/plugin-installations',
+    '/api/v1/plugin-harness/lifecycle-status',
+    '/api/v1/runtime-plugins/governance',
     '/api/v1/plugins',
     '/api/v1/artifacts',
     '/api/v1/reports',
@@ -1587,10 +1630,10 @@ async function buildAppCore(
           // keep the registration they resolved (C08.12).
           () => {
             void catalogStore!
-              .listProviders(config.runtime.tenantId)
+              .listProviders(config.runtime.tenantId, { ownerUserId: null })
               .then((providers) =>
                 runtime.harness.updateCatalogRoutes(
-                  catalogRouteRegistration(
+                  boundCatalogRouteRegistration(
                     providers,
                     catalogGovernedClient.current!,
                     // Same R03.1 trusted resolver as the initial registration —
@@ -1600,7 +1643,7 @@ async function buildAppCore(
                           ledger: apiRunLedger,
                           runs: apiRunBindingReader
                         })
-                      : undefined,
+                      : async () => null,
                     nativeCurrentRunContext(
                       runStore,
                       () => runtime.agentContext,
@@ -1867,6 +1910,7 @@ async function buildAppCore(
       return registration;
     });
   const graphSessionCompositions = new GraphSessionCompositions({
+    owner: runtime.context,
     plugins: loadSessionComposition,
     active: async (runId) => {
       const run = await runStore.getRun(runId);
@@ -1973,11 +2017,6 @@ async function buildAppCore(
         // left pending for a matching owner (the adoption scan, F01).
         const bridgeSealed = facts.execution_kind === 'harness';
         const generation = runtime.harness.activeGeneration;
-        const agentOptions = await boundModelToAgentOptions(
-          facts.binding?.model ?? null,
-          catalogStore!,
-          facts.tenant_id
-        );
         const route =
           sealed === null
             ? // Explicitly-marked legacy identity: bridge when this process
@@ -2001,13 +2040,14 @@ async function buildAppCore(
           });
           return 'unrouted';
         }
+        const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
+        if (driverRoute) return driverRoute;
+        if (bridgeSealed && !runtime.harness.activeSessionPersistence()) return 'unrouted';
+        const agentOptions = boundRunModelOptions(facts.binding);
         if (!agentOptions) {
           if (route === 'sealed' || bridgeSealed) {
-            // A durable condition, not a topology one: the sealed model
-            // binding resolves to no catalog row, so no process can ever
-            // serve this run. Refuse it terminally and visibly. A
-            // bridge-sealed run takes the same refusal — the legacy loop
-            // cannot serve it (F02.1).
+            // The stored composition lacks an intact model binding. A new execution
+            // owner would read the same record, so refuse the run at admission.
             const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
               code: 'model_unavailable',
               message: `run ${run.id} has a sealed composition but no resolvable model binding; refused at routing (R09.2)`
@@ -2278,39 +2318,24 @@ async function buildAppCore(
         return 'legacy';
       }
     : undefined;
-  // F01.5 (§28.2): the API's startup adoption scan. Installation generations
-  // are already remounted above; when a default-key generation is live, the
-  // pending dsh runs of its publication — and running ones whose writer lease
-  // died with a previous process — re-enter apiRouteRun, which re-loads every
-  // durable fact and re-validates the claim atomically before any side
-  // effect. The scan itself never starts anything. Failure is visible and
-  // non-fatal: unadopted runs stay pending for the steady pump and peers.
-  if (apiRouteRun && pool) {
+  const adoptRecoverableApiRuns = async (): Promise<void> => {
     const generation = runtime.harness.activeGeneration;
-    if (generation) {
-      try {
-        const recoverable = await scanBridgeRecoverableRuns(pool, generation.publicationId);
-        for (const entry of recoverable) {
-          const outcome = await apiRouteRun({ id: entry.runId, tenantId: entry.tenantId });
-          monitor.record({
-            layer: 'L4',
-            level: 'info',
-            component: 'agent-runs',
-            name: 'harness.api_adoption',
-            message: `startup adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
-          });
-        }
-      } catch (error) {
-        monitor.record({
-          layer: 'L4',
-          level: 'warn',
-          component: 'agent-runs',
-          name: 'harness.api_adoption_failed',
-          message: `startup run adoption did not complete: ${String(error)}`
-        });
+    if (!apiRouteRun || !pool || !generation || !runtime.harness.activeSessionPersistence()) return;
+    try {
+      const recoverable = await scanBridgeRecoverableRuns(pool, generation.publicationId);
+      for (const entry of recoverable) {
+        await apiRouteRun({ id: entry.runId, tenantId: entry.tenantId });
       }
+    } catch (error) {
+      monitor.record({
+        layer: 'L4',
+        level: 'warn',
+        component: 'agent-runs',
+        name: 'harness.api_adoption_failed',
+        message: `run adoption did not complete: ${String(error)}`
+      });
     }
-  }
+  };
   // Built-in executors belong to this API composition. A second app instance
   // may prepare its replacement while the previous one still serves Runs.
   const localTrustedExecutors: PluginOperationExecutor[] = [];
@@ -2389,20 +2414,31 @@ async function buildAppCore(
           audit: identityAudit
         })
       : null;
-  if (pool) {
+  const webTodos = pool
+    ? webTodoRuntime(pool, runtime.harness.capabilityCatalog.list, () =>
+        runtime.context.get('personalTodos')
+      )
+    : null;
+  if (pool && webTodos) {
+    const host = webTodos.installations;
     await composition.mount(
       appStoreRegistration({
         pool,
-        ...(accountParticipation && resourceAuthorization
-          ? {
-              adapters: {
+        adapters: {
+          host: {
+            resolve: (owner, target) => host.target(owner, target),
+            open: (owner, id) => host.open(owner, id),
+            requireSupported: (owner, input, target) => host.requireSupported(owner, input, target)
+          },
+          ...(accountParticipation && resourceAuthorization
+            ? {
                 enterprise: appStoreEnterpriseAuthorization(
                   accountParticipation,
                   resourceAuthorization
                 )
               }
-            }
-          : {})
+            : {})
+        }
       })
     );
   }
@@ -2572,7 +2608,7 @@ async function buildAppCore(
     pool && artifacts && skills && (config.database?.maxConnections ?? 0) >= 2
       ? new StandardSkillOwner(pool, artifacts, skills)
       : null;
-  const commandPlugins = new SessionCommandPlugins();
+  const commandPlugins = new SessionCommandPlugins(runtime.context);
   startupCleanup.borrow('session-command-plugins', () => commandPlugins.close());
   const standardPlugins =
     standardPluginStore &&
@@ -2898,9 +2934,12 @@ async function buildAppCore(
           })
         )
       : null;
+  const enterpriseSpeechBinding =
+    pool && catalogStore ? new EnterpriseSpeechBinding(pool, catalogStore) : undefined;
   const speechModels =
     catalogStore && modelPolicy && catalogCredentials
       ? new CatalogSpeechModels({
+          ...(enterpriseSpeechBinding ? { enterpriseBinding: enterpriseSpeechBinding } : {}),
           ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
           store: catalogStore,
           policy: modelPolicy,
@@ -3739,9 +3778,11 @@ async function buildAppCore(
   // drops routes; credentials stay inside the governed client (C08.7).
   if (catalogStore && modelClient) {
     try {
-      const providers = await catalogStore.listProviders(config.runtime.tenantId);
-      runtime.harness.registerGovernedRoutes(
-        catalogRouteRegistration(
+      const providers = await catalogStore.listProviders(config.runtime.tenantId, {
+        ownerUserId: null
+      });
+      runtime.harness.updateCatalogRoutes(
+        boundCatalogRouteRegistration(
           providers,
           modelClient,
           // R03.1: every native ctx.llm call on catalog routes resolves its
@@ -4155,7 +4196,6 @@ async function buildAppCore(
     const retained =
       artifacts && config.artifacts?.directory
         ? await retainBuiltinCreatorCode({
-            pool,
             artifacts,
             tenantId: config.runtime.tenantId,
             createdBy: config.runtime.workerId,
@@ -4190,7 +4230,6 @@ async function buildAppCore(
     const retainedOptimizers =
       artifacts && config.artifacts?.directory
         ? await retainBuiltinOptimizationCode({
-            pool,
             artifacts,
             tenantId: config.runtime.tenantId,
             createdBy: config.runtime.workerId,
@@ -4226,6 +4265,69 @@ async function buildAppCore(
       });
     }
   }
+  if (webTodos)
+    await runtime.composition.mount({
+      name: '@keeco/plugins/builtin/personal-todos',
+      plugin: createPersonalTodosPlugin(webTodos.service)
+    });
+  if (webTodos) {
+    const prepared = new Map<string, Promise<void>>();
+    // Personal application traffic prepares this account's host. Enterprise
+    // management has a separate credential audience and no personal startup work.
+    app.addHook('onResponse', async (request, reply) => {
+      if (
+        reply.statusCode >= 400 ||
+        request.headers['x-keeco-credential-audience'] === 'management' ||
+        !request.url.startsWith('/api/v1/') ||
+        request.url.startsWith('/api/v1/auth/') ||
+        request.url.startsWith('/api/v1/app-store/')
+      )
+        return;
+      const proof =
+        request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
+      if (proof?.kind !== 'account-session') return;
+      let work = prepared.get(proof.accountId);
+      if (!work) {
+        work = webTodos.installations
+          .prepare({ kind: 'account', id: proof.accountId })
+          .then((ready) => {
+            if (!ready) prepared.delete(proof.accountId);
+          })
+          .catch((error) => {
+            prepared.delete(proof.accountId);
+            request.log.warn(
+              { code: error instanceof Error ? error.name : 'unavailable' },
+              'Account todo host preparation failed'
+            );
+          });
+        prepared.set(proof.accountId, work);
+        if (prepared.size > 256) prepared.delete(prepared.keys().next().value!);
+      }
+      await work;
+    });
+  }
+  const applicationPolicy = pool
+    ? webApplicationPolicy(
+        pool,
+        async (accountId, domain) => {
+          const source = runtime.context.get('appStore')?.nativeSource;
+          if (!source)
+            throw Object.assign(new Error('session_application_unavailable'), { statusCode: 503 });
+          return (await source.initializeKey({ kind: 'account', id: accountId }, domain)).item.id;
+        },
+        webTodos?.installations
+      )
+    : undefined;
+  const fileReadPolicy: import('./files.js').FileReadPolicy | undefined = applicationPolicy
+    ? (request, actor, capability, read) =>
+        applicationPolicy.withResourceAccess(
+          request.sessionPrincipal?.accountAuthentication,
+          actor,
+          'files',
+          capability === 'files.list' ? ['files.list', 'files.read'] : ['files.read'],
+          read
+        )
+    : undefined;
   const businessPermissions = pool ? new CapabilityPermissions(pool) : null;
   const notificationPolicy: NonNullable<NotificationRouteOptions['withReadPolicy']> = async (
     request,
@@ -4268,11 +4370,16 @@ async function buildAppCore(
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
+      withBindingCommitGuard: (binding, task, options) => {
+        const authority = runtime.context.get('executionBinding');
+        if (!authority) throw new Error('application_source_commit_guard_unavailable');
+        return authority.withBindingCommitGuard(binding, task, options);
+      },
       ...(pool
         ? { permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list) }
         : {}),
       contributions: createBusinessToolContributions({
-        services: businessModules?.tools ?? [],
+        services: [...(businessModules?.tools ?? []), ...(webTodos?.tools ?? [])],
         ...(pool && businessPermissions
           ? {
               authoring: {
@@ -4886,6 +4993,7 @@ async function buildAppCore(
   // authenticated submission — the echo stand-in never degrades into one.
   if (identity) {
     const bindingDeps = {
+      ...(webTodos ? { applicationSources: webTodos.installations.bindings } : {}),
       ...(nativeTextOptions
         ? {
             sessionComposition: (
@@ -5109,26 +5217,14 @@ async function buildAppCore(
         ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
         : {}),
       principalScope: true,
-      // F02.1: seal the execution authority at submission. Graph-bound runs
-      // have no bridge path; plain runs go to the bridge only when this
-      // process can genuinely route them (an orchestrator plus a live
-      // generation THAT PERSISTS SESSIONS — F01.3: a generation without the
-      // production backend refuses bridged admission rather than losing
-      // history across a process exit). apiRouteRun guarantees the invariant
-      // the other way: a 'harness'-sealed run is bridged, terminally
-      // refused, or left pending for a matching owner — never handed to the
-      // legacy loop that excludes it. P09: persisted vocabulary 'dsh' →
-      // 'harness' (0154).
-      defaultExecutionKind: (info: {
-        binding: import('@keeco/agent-runtime').ExecutionBinding | null;
-      }) =>
-        info.binding?.graph
-          ? 'legacy'
-          : apiRunOrchestrator &&
-              runtime.harness.activeGeneration &&
-              runtime.harness.activeSessionPersistence()
-            ? 'harness'
-            : 'legacy',
+      // The bound driver survives a missing worker or a default-generation reload.
+      defaultExecutionKind: ({ binding }) =>
+        apiRunOrchestrator &&
+        !options.modelClient &&
+        binding?.model &&
+        runtime.harness.durableDefaultConfigured(options.publishedCompositionId)
+          ? 'harness'
+          : 'legacy',
       // E01 authenticated mode: the official execution-binding plugin (mounted
       // on the platform runtime context) is the single admission authority —
       // submission resolves and seals, dispatch revalidates the sealed facts,
@@ -5491,30 +5587,6 @@ async function buildAppCore(
   // collaboration binding surfaces. Database-backed only; without a pool the
   // routes stay unmounted (honest 404), like the legacy module.
   const matter = pool ? new MatterHistoryReader(new PgMatterHistoryStore(pool)) : null;
-  const app = Fastify({
-    logger:
-      config.logging.level === 'silent'
-        ? false
-        : {
-            level: config.logging.level,
-            redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]']
-          },
-    logController: new LogController({ disableRequestLogging: true }),
-    genReqId: () => newEntityId(),
-    requestIdHeader: false,
-    // Trust only explicitly configured proxy hops; ignore client-supplied IPs elsewhere.
-    trustProxy: config.server.trustedProxyAddresses,
-    bodyLimit: 65536,
-    // Every long-lived surface owns an explicit preClose hook (SSE, WebSocket,
-    // dispatch). Once those hooks settle, remaining browser HTTP connections
-    // are passive/stale and must not hold the process past its shutdown fence.
-    forceCloseConnections: true,
-    // Legacy chi had no param length cap; the plugin tool surface validates
-    // path values itself at ≤256 chars, so the router must let them through.
-    maxParamLength: 256,
-    requestTimeout: 15000,
-    keepAliveTimeout: 5000
-  });
   registerCordisAdmission(app, () => [
     ...runtime.healthIssues(),
     ...composition.healthIssues(accountIdentityFiber ? ['keeco-account-identity'] : [])
@@ -5551,6 +5623,7 @@ async function buildAppCore(
   // pool-gated session block, drained by the same single-flight lane.
   let sessionDelegationTargetRecovery: (() => Promise<void>) | null = null;
   const runPass = async (): Promise<void> => {
+    await adoptRecoverableApiRuns();
     try {
       await service.recover();
       await service.dispatchReady();
@@ -5962,8 +6035,7 @@ async function buildAppCore(
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
   registerManagedAuthMode(app);
-  if (config.identity.mode === 'local-default')
-    app.log.warn('identity.mode is deprecated and ignored; Web uses cloud account authentication.');
+  for (const warning of configurationDeprecations(config)) app.log.warn(warning);
   // Late-bound by the interaction-node composition far below (browserUse):
   // the node authority does not exist yet at this point of assembly, and a
   // no-browserUse deployment leaves this null — blocking a device then has
@@ -6148,7 +6220,14 @@ async function buildAppCore(
     initialize: async (owner) => {
       const source = runtime.context.appStore?.nativeSource;
       if (!source) throw new Error('app_store_unavailable');
-      return source.initialize(owner);
+      const initialized = await source.initialize(owner);
+      if (
+        owner.kind === 'account' &&
+        webTodos &&
+        !initialized.blocked.some((row) => row.sourceKey === 'todos')
+      )
+        await webTodos.installations.prepare(owner);
+      return initialized;
     }
   });
   app.addHook('onSend', async (_request, reply, payload) => {
@@ -6622,7 +6701,7 @@ async function buildAppCore(
           // Local desktop pages read the public release catalog without credentials.
           connectSrc: [
             "'self'",
-            'https://testplatform.tlaic.ac.cn/downloads/desktop/',
+            ...(config.downloadPublisher ? [desktopDownloadRoot(config.downloadPublisher)] : []),
             ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
           ],
           workerSrc: ["'self'", 'blob:'],
@@ -6634,6 +6713,7 @@ async function buildAppCore(
       }
     });
     registerHtmlRenderer(app);
+    app.get(downloadPublisherPath, async () => ({ publisher: config.downloadPublisher ?? null }));
     app.get('/health/live', async () => ({ status: 'alive' }));
     app.get('/health/ready', async (_request, reply) => {
       const current = await status();
@@ -6883,7 +6963,7 @@ async function buildAppCore(
     const unifiedGenuiSurfacesRef: {
       current: { store: PgSessionStore; admission: PgSessionAdmission } | null;
     } = { current: null };
-    if (pool) {
+    if (pool && applicationPolicy) {
       const unifiedSessionStore = new PgSessionStore(pool);
       await mountPgMeetingAgenda({
         app,
@@ -7256,17 +7336,19 @@ async function buildAppCore(
       // G1: late-bound fan-out — SessionDelegation is composed below (it
       // consumes this service), while the hooks here fire only at runtime.
       const sessionDelegationRef: { current: SessionDelegation | null } = { current: null };
-      const unifiedSessions = new SessionService({
-        store: unifiedSessionStore,
-        admission: unifiedSessionAdmission,
-        execution: sessionExecutionPort,
-        kick: kickExecution,
-        onInputAccepted: (...args) => sessionTitleGeneration?.afterInput(...args),
-        fanoutAgents: (scope, sessionId, hint) =>
-          sessionDelegationRef.current
-            ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
-            : Promise.resolve()
-      });
+      const createSessionService = (admission: PgSessionAdmission) =>
+        new SessionService({
+          store: unifiedSessionStore,
+          admission,
+          execution: sessionExecutionPort,
+          kick: kickExecution,
+          onInputAccepted: (...args) => sessionTitleGeneration?.afterInput(...args),
+          fanoutAgents: (scope, sessionId, hint) =>
+            sessionDelegationRef.current
+              ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
+              : Promise.resolve()
+        });
+      const unifiedSessions = createSessionService(unifiedSessionAdmission);
       boundSessionEntryRef.current = new BoundSessionEntry({
         sessions: unifiedSessions,
         store: unifiedSessionStore,
@@ -7536,8 +7618,24 @@ async function buildAppCore(
               : options.modelClient !== undefined || provider !== null
         }
       );
+      applicationPolicy.registerSettings(app);
+      const sessionPolicyForRequest = (request: FastifyRequest) =>
+        applicationPolicy.forSession(request.sessionPrincipal?.accountAuthentication);
       const peerSessionRoutes: import('./sessions.js').SessionRouteOptions = {
+        applicationForRequest: sessionPolicyForRequest,
         ...(standardPlugins ? { commandPlugins } : {}),
+        ...(agentPlatform
+          ? {
+              agentDraftAuthoring: {
+                service: agentPlatform,
+                canManage: (actor) =>
+                  hasTenantPermission(
+                    { id: actor.userId, tenantId: actor.tenantId },
+                    'agent.manage'
+                  )
+              }
+            }
+          : {}),
         personalCompanion,
         // Material pinning resolves documents through the mounted document
         // authority; without it the material routes honestly report 503.
@@ -7564,7 +7662,19 @@ async function buildAppCore(
                       ? null
                       : Promise.reject(error)
                   )
-            : undefined
+            : undefined,
+          {
+            sessionApplicationForRequest: sessionPolicyForRequest,
+            withProjectAccess: (request, actor, required, read, commitsWrite) =>
+              applicationPolicy.withResourceAccess(
+                request.sessionPrincipal?.accountAuthentication,
+                actor,
+                'projects',
+                required,
+                read,
+                commitsWrite
+              )
+          }
         ),
         ...(skills ? { scenarioSkills: skills } : {}),
         context: sessionContext,
@@ -7760,6 +7870,17 @@ async function buildAppCore(
         inject: ['memory']
       });
       const peerEventRoutes: import('./session-events.js').SessionEventRouteOptions = {
+        applicationForRequest: sessionPolicyForRequest,
+        discloseStreamContent: (request, actor, publish) =>
+          applicationPolicy.discloseSession(
+            request.sessionPrincipal?.accountAuthentication,
+            actor,
+            publish
+          ),
+        streamCredentialActive: async (request) => {
+          const proof = request.sessionPrincipal?.accountAuthentication;
+          return !!proof && !!(await readResourceAuthenticatedAccount(pool, proof));
+        },
         ...(connectionInteractions
           ? {
               connectionRequests: {
@@ -7828,11 +7949,18 @@ async function buildAppCore(
         }
       };
       registerSessionEventRoutes(app, peerEventRoutes);
-      registerManagementSessionMonitor(app, { pool, workspaceId: config.runtime.workspaceId, store: unifiedSessionStore, permits: hasTenantPermission });
+      registerManagementSessionMonitor(app, {
+        pool,
+        workspaceId: config.runtime.workspaceId,
+        store: unifiedSessionStore,
+        hydrateItems: peerEventRoutes.hydrateItems!,
+        permits: hasTenantPermission
+      });
       if (deviceTrust && accountIdentity)
         await registerCloudPeerSessions(app, {
           pool,
           devices: deviceTrust,
+          applicationForDevice: applicationPolicy.forSession,
           sessions: peerSessionRoutes,
           events: peerEventRoutes,
           runs: peerRunRoutes,
@@ -8109,31 +8237,98 @@ async function buildAppCore(
           cloudGoalHosting: Boolean(config.companionWorkerAuthority),
           subjectId: (request) => request.sessionPrincipal?.accountId
         });
-        if (deviceTrust && config.companionWorkerAuthority)
+        if (deviceTrust && config.database && config.companionWorkerAuthority) {
+          // This port only imports the authenticated migration's context into an already resident session.
+          const contextPool = createPool(
+            config.database,
+            () => app.log.warn('Companion migration context connection lost'),
+            config.companionWorkerAuthority
+          );
+          const closeContextPool = () => contextPool.end();
+          startupCleanup.borrow('companion-migration-context', closeContextPool);
+          app.addHook('onClose', closeContextPool);
+          const workerSessions = createSessionService(new PgSessionAdmission(contextPool));
           registerCompanionCloudGoals(app, {
             pool,
             devices: deviceTrust,
             h2h: runtime.context.h2h,
             settings: companionSettingsService,
             sessions: unifiedSessions,
+            workerSessions,
             goals: sessionGoalContinuation,
             store: unifiedSessionStore,
             workspaceId: config.runtime.workspaceId,
             workerAuthority: config.companionWorkerAuthority
           });
+        }
       }
-      if (pool) {
-        const todoService = PersonalTodos.postgres(pool);
-        await runtime.composition.mount({
-          name: '@keeco/plugins/builtin/personal-todos',
-          plugin: createPersonalTodosPlugin(todoService)
-        });
+      if (pool && webTodos) {
+        const todoService = webTodos.service;
+        const sharedTodos = new InternalTodos(pool, notifications ?? undefined);
+        if (deviceTrust)
+          registerAccountTodoDeviceRoute(app, {
+            pool,
+            devices: deviceTrust,
+            service: sharedTodos,
+            withPolicy: applicationPolicy.withTodos
+          });
         registerPersonalTodoRoutes(app, {
           service: todoService,
+          shared: sharedTodos,
+          withMeetingAction: (request, subjectId, selection, consume) =>
+            applicationPolicy.withMeetingRead(request.sessionPrincipal?.accountAuthentication, () =>
+              meetings.withAction(request, subjectId, selection, consume)
+            ),
+          withPolicy: (request, capabilities, action) =>
+            applicationPolicy.withTodos(
+              request.sessionPrincipal?.accountAuthentication ??
+                request.accountPrincipal?.authentication,
+              capabilities,
+              action
+            ),
+          reminders: Boolean(notifications),
           subjectId: (request) =>
             request.accountPrincipal?.authentication.accountId ??
             request.sessionPrincipal?.accountId
         });
+        if (notifications) {
+          const stopReminders = startTodoReminderPump(
+            async () => {
+              const owners = await pool.query<{
+                account_id: string;
+                owner_user_id: string;
+                tenant_id: string;
+              }>(
+                `SELECT DISTINCT a.id AS account_id,a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id JOIN personal_todos t ON t.account_id=a.id WHERE a.status='active' AND u.status='active' AND t.deleted=0 AND t.completed=0`
+              );
+              for (const owner of owners.rows)
+                await deliverTodoReminders({
+                  list: (cursor) => sharedTodos.owned(owner.account_id, cursor),
+                  deliver: (todo, sourceKey) =>
+                    pgTransaction(pool, async (transaction) => {
+                      const current = await transaction.query(
+                        'SELECT id FROM personal_todos WHERE account_id=$1 AND id=$2 AND revision=$3 AND deleted=0 AND completed=0 FOR UPDATE',
+                        [owner.account_id, todo.id, todo.revision]
+                      );
+                      if (!current.rowCount) return;
+                      await notifications.create({
+                        sourceKey,
+                        tenantId: owner.tenant_id,
+                        userId: owner.owner_user_id,
+                        title: todo.title.slice(0, 160),
+                        body: todo.details?.description.slice(0, 2000) ?? '',
+                        level: 'info',
+                        actionLabel: '查看待办',
+                        actionRoute: '/?homeView=todos&todoId=' + todo.id
+                      });
+                      await sharedTodos.remindAssignee(owner.account_id, todo, sourceKey);
+                    })
+                });
+            },
+            (error) => app.log.warn({ err: error }, 'todo reminder delivery failed')
+          );
+          app.addHook('onClose', stopReminders);
+        }
       }
       const highlightsDiscovery =
         highlightsService && pool
@@ -8462,6 +8657,17 @@ async function buildAppCore(
         pool,
         authorize: async (actor, permission) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        authorizePlatform: async (actor, permission) =>
+          Boolean(
+            resourceAuthorization &&
+            (
+              await resourceAuthorization.authorize({
+                subjectId: actor.userId,
+                scope: { kind: 'platform' },
+                permission
+              })
+            ).allowed
+          ),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
@@ -8552,8 +8758,22 @@ async function buildAppCore(
       if (pool) {
         registerOpsRoutes(app, {
           pool,
-          authorize: async (actor, permission) =>
-            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+          authorize: async (actor, permission) => {
+            if (permission === 'tenant.manage') {
+              const verified = managementRequestContext.getStore()?.scope;
+              if (!verified || verified.tenantId !== '' || verified.userId !== actor.userId)
+                return false;
+            }
+            return resourceAuthorization
+              ? (
+                  await resourceAuthorization.authorize({
+                    subjectId: actor.userId,
+                    scope: { kind: 'platform' },
+                    permission
+                  })
+                ).allowed
+              : false;
+          },
           resolveActor: (request) => {
             const principal = request.sessionPrincipal;
             return principal
@@ -8668,6 +8888,9 @@ async function buildAppCore(
             // waiting out the lease tick. Absent host = the workflow lanes
             // stay fail-closed (their documented degradation).
             workflowRuntime,
+            ...(documentAttachments
+              ? { receiptMetadata: documentAttachments.metadata.bind(documentAttachments) }
+              : {}),
             wakeWorkflow: kickExecution,
             // Same Cordis inventory the session/agent plugin faces use — the
             // per-execution sealed-plugin view cross-references it instead of
@@ -8742,6 +8965,16 @@ async function buildAppCore(
               registerAdminRoutes(app, {
                 pool,
                 identity,
+                authorizePlatform: async (actor, permission) =>
+                  resourceAuthorization
+                    ? (
+                        await resourceAuthorization.authorize({
+                          subjectId: actor.userId,
+                          scope: { kind: 'platform' },
+                          permission
+                        })
+                      ).allowed
+                    : false,
                 authorize: async (actor, permission) =>
                   hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
                 resolveActor: (request) => {
@@ -8910,6 +9143,7 @@ async function buildAppCore(
         });
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
+        ...(pool ? { graphPool: pool } : {}),
         ...(modelSourceAuthority ? { sourceAuthor: modelSourceAuthority.author } : {}),
         ...(sessionModelCall
           ? {
@@ -9275,13 +9509,15 @@ async function buildAppCore(
           audit: new PgBrandingAuditWriter(pool),
           transactor: new PgBrandingTransactor(pool),
           permission: {
-            authorize: async (query) =>
-              (await hasTenantPermission(
-                { id: query.userId, tenantId: query.tenantId },
-                query.permission
-              ))
-                ? 'allow'
-                : 'deny'
+            authorize: async ({ tenantId, userId, permission }) => {
+              if (tenantId !== '' || !resourceAuthorization) return 'deny';
+              const decision = await resourceAuthorization.authorize({
+                subjectId: userId,
+                scope: { kind: 'platform' },
+                permission
+              });
+              return decision.allowed ? 'allow' : 'deny';
+            }
           }
         }),
         resolveActor: (request) => {
@@ -9308,7 +9544,8 @@ async function buildAppCore(
         }
       });
     }
-    if (websearch) {
+    if (websearch && pool) {
+      registerWebSearchAudit(app, pool, hasTenantPermission);
       registerWebSearchRoutes(app, {
         service: websearch,
         // Session profile: the guard-set principal. Gateway profile: a Bearer
@@ -9561,6 +9798,54 @@ async function buildAppCore(
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
       };
+      registerHarnessLifecycleStatusRoutes(app, {
+        pool,
+        tenantIdOf: async (request) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          const user = request.sessionPrincipal?.user;
+          if (
+            !scope?.tenantId ||
+            !user ||
+            user.id !== scope.userId ||
+            user.tenantId !== scope.tenantId ||
+            !(await hasTenantPermission(user, 'plugin.read'))
+          )
+            return null;
+          return scope.tenantId;
+        }
+      });
+      registerRuntimePluginGovernance(app, {
+        pool,
+        snapshot: () => composition.snapshot(),
+        documents: (tenantId) =>
+          cordisPluginCatalog({
+            tenantId,
+            processTenantId: config.runtime.tenantId,
+            platform: [],
+            bootstrap: runtime.harness,
+            store: pluginPlatformStore!,
+            pool
+          }),
+        runtime: nativeTextOptions,
+        actor: async (request) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          const user = request.sessionPrincipal?.user;
+          if (
+            !scope?.tenantId ||
+            !user ||
+            user.tenantId !== scope.tenantId ||
+            user.id !== scope.userId ||
+            !(await hasTenantPermission(user, 'plugin.read'))
+          )
+            return null;
+          return {
+            tenantId: user.tenantId,
+            userId: user.id,
+            canManage:
+              (await hasTenantPermission(user, 'plugin.manage')) && (await isCatalogAdmin(user))
+          };
+        }
+      });
       registerPluginOnlineConfiguration(app, {
         config,
         credentials: credentialStore,
@@ -9607,6 +9892,7 @@ async function buildAppCore(
           () => runtime.context.appStore
         );
       registerSkillRoutes(app, {
+        artifacts,
         authoringPrincipal: agentAuthoringPrincipal,
         ...(coding
           ? {
@@ -9669,6 +9955,8 @@ async function buildAppCore(
       });
       // Workspace cross-entity search over the pool (honest 503 without one).
       registerWorkspaceSearchRoutes(app, {
+        searchApplications: (request, query, take) =>
+          searchStoreApplications(runtime.context.appStore?.management, request, query, take),
         withNotificationRead: (request, action) =>
           notificationPolicy(request, 'notifications.read', action),
         contentStore: createDocumentContentStore(config.artifacts),
@@ -9686,11 +9974,23 @@ async function buildAppCore(
     // test/sync/certificate operations answer honest unavailability until
     // provider adapters are composed.
     if (pool && secretsBox) {
+      const authorizeLoginHostManager = async (
+        actor: { userId: string },
+        permission: string
+      ): Promise<boolean> =>
+        resourceAuthorization
+          ? (
+              await resourceAuthorization.authorize({
+                subjectId: actor.userId,
+                scope: { kind: 'platform' },
+                permission
+              })
+            ).allowed
+          : false;
       registerLoginHostRoutes(app, {
         pool,
         secrets: secretsBox,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        authorizePlatform: authorizeLoginHostManager,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
@@ -9699,6 +9999,7 @@ async function buildAppCore(
         }
       });
       registerEnterpriseAuthRoutes(app, {
+        authorizePlatform: authorizeLoginHostManager,
         pool,
         secrets: secretsBox,
         authorize: async (actor, permission) =>
@@ -9745,6 +10046,7 @@ async function buildAppCore(
     }
     if (agentPlatform && agentLifecycle) {
       registerAgentCenterRoutes(app, {
+        ...(pool ? { selfGrants: (actor) => readAgentGrants(pool, actor, true) } : {}),
         enterpriseSource,
         service: agentPlatform,
         lifecycle: agentLifecycle,
@@ -9791,7 +10093,7 @@ async function buildAppCore(
           const accountToken = readSessionToken(request.headers.cookie, config.identity.cookieName);
           const managementToken = readSessionToken(
             request.headers.cookie,
-            `${config.identity.cookieName}_management`
+            managementCookieName(request, config.identity.cookieName)
           );
           const principal = accountToken ? await accountIdentity.resolve(accountToken) : null;
           const scope =
@@ -9822,10 +10124,27 @@ async function buildAppCore(
           : null
     });
     if (pool) {
-      registerUsageStatisticsRoutes(app, pool, hasTenantPermission);
+      registerUsageStatisticsRoutes(app, pool, hasTenantPermission, async (userId) => {
+        const verified = managementRequestContext.getStore()?.scope;
+        if (
+          !verified ||
+          verified.tenantId !== '' ||
+          verified.userId !== userId ||
+          !resourceAuthorization
+        )
+          return false;
+        return (
+          await resourceAuthorization.authorize({
+            subjectId: userId,
+            scope: { kind: 'platform' },
+            permission: 'tenant.manage'
+          })
+        ).allowed;
+      });
       registerTraceRoutes(app, {
         pool,
         store: traceObjectStore,
+        authorize: hasTenantPermission,
         tenantId: config.runtime.tenantId,
         archive: config.traces.archive !== null,
         hotRetentionDays: config.traces.hotRetentionDays
@@ -9966,6 +10285,7 @@ async function buildAppCore(
         }
       });
       registerArtifactRoutes(app, {
+        ...(fileReadPolicy ? { withRead: fileReadPolicy } : {}),
         service: artifacts,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -9977,11 +10297,39 @@ async function buildAppCore(
         }
       });
     }
+    const webFileCatalog =
+      pool && artifacts
+        ? new PgFileCatalog(pool, createDocumentContentStore(config.artifacts))
+        : null;
     registerFileRoutes(app, {
-      catalog:
-        pool && artifacts
-          ? new PgFileCatalog(pool, createDocumentContentStore(config.artifacts))
-          : null,
+      ...(webFileCatalog ? { commandsForRequest: () => webFileCatalog } : {}),
+      ...(fileReadPolicy && applicationPolicy
+        ? {
+            withManage: (request, actor, write) =>
+              applicationPolicy.withResourceAccess(
+                request.sessionPrincipal?.accountAuthentication,
+                actor,
+                'files',
+                ['files.manage'],
+                write,
+                true
+              ),
+            withRead: (request, actor, capability, read) =>
+              fileReadPolicy(request, actor, capability, () =>
+                capability === 'files.read' &&
+                (request.query as { kind?: string }).kind === 'document'
+                  ? applicationPolicy.withResourceAccess(
+                      request.sessionPrincipal?.accountAuthentication,
+                      actor,
+                      'documents',
+                      ['documents.read'],
+                      read
+                    )
+                  : read()
+              )
+          }
+        : {}),
+      catalog: webFileCatalog,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
         if (!principal) throw new Error('File route reached without a session principal');
@@ -10932,7 +11280,25 @@ async function buildAppCore(
     // parser. Without this wire, binary uploads remain pending forever even
     // though the runtime can already extract their text.
     registerAgentAttachmentRoutes(app, {
+      ...(fileReadPolicy && applicationPolicy
+        ? {
+            admission: (request, actor, capability, args, action) =>
+              capability === 'files.read' || args.requiresRead === true
+                ? fileReadPolicy(request, actor, 'files.read', action)
+                : action(),
+            documentAccess: (request, actor, _id, work) =>
+              applicationPolicy.withResourceAccess(
+                request.sessionPrincipal?.accountAuthentication,
+                actor,
+                'documents',
+                ['documents.read'],
+                work
+              )
+          }
+        : {}),
       attachments: documentAttachments,
+      authorizeReceipt: (actor) =>
+        hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'agent.manage'),
       ...(officeHost
         ? { extractAttachmentText: (actor, id) => officeHost.extractAttachmentText(actor, id) }
         : {})
@@ -10965,6 +11331,7 @@ async function buildAppCore(
     // publishes a resource-operation authorization port.
     if (asr) {
       registerAsrRoutes(app, {
+        ...(enterpriseSpeechBinding ? { enterpriseBinding: enterpriseSpeechBinding } : {}),
         service: asr,
         models: speechModels,
         resolveActor: async (request) => {
@@ -11348,6 +11715,7 @@ async function buildAppCore(
     registerDeviceSpeech?.();
     if (asr) {
       registerAsrStreamRoute(app, {
+        allowEnterpriseBinding: true,
         validateLegacyStream: async (actor) => {
           if (pool && (await new GatewaySecurityPolicyService(pool).get(actor.tenantId)).dlpEnabled)
             throw new AsrError(

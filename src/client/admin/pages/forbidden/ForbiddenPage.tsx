@@ -14,7 +14,7 @@ export default function ForbiddenPage() {
           <ShieldAlert
             size={32}
             aria-hidden
-            style={{ color: 'var(--tlaic-color-text-secondary)' }}
+            style={{ color: 'var(--keeco-color-text-secondary)' }}
           />
         }
         title="无权访问"

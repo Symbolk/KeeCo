@@ -1,3 +1,9 @@
+import { useTodoNotificationNavigation } from './todos/useTodoNotificationNavigation';
+import {
+  readStoredCustomThemeColor,
+  customThemePreferenceChanged,
+  writeCustomThemeColor
+} from '@keeco/shared/theme';
 import { MeetingRuntimeProvider } from './session/MeetingRuntime';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
@@ -10,12 +16,10 @@ import {
   createTypographyCssVars,
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
-  defaultCustomThemeColor,
   defaultThemePackageId,
   isThemeMode,
   normalizeAppearanceFontId,
   normalizeAppearanceFontSizeLevel,
-  normalizeCustomThemeColor,
   normalizeThemeSelectionId,
   resolveAppearanceFontSizePx,
   resolveAppearanceFontStack,
@@ -47,7 +51,6 @@ import { AppSitePreferencesContext } from './sitePreferences';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
-const CUSTOM_THEME_COLOR_STORAGE_KEY = 'tlaic.app.customThemeColor.v1';
 const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
 const LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY = 'tlaic.app.themePaletteVersion';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
@@ -80,15 +83,6 @@ function readStoredThemePackageId(): ThemeSelectionId {
     );
   } catch {
     return defaultThemePackageId;
-  }
-}
-
-function readStoredCustomThemeColor(): string {
-  if (typeof window === 'undefined') return defaultCustomThemeColor;
-  try {
-    return normalizeCustomThemeColor(window.localStorage.getItem(CUSTOM_THEME_COLOR_STORAGE_KEY));
-  } catch {
-    return defaultCustomThemeColor;
   }
 }
 
@@ -143,6 +137,7 @@ function useSystemPrefersDark() {
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
   const navigate = useNavigate();
+  useTodoNotificationNavigation();
   const companionWidget = useLocation().pathname === '/companion-widget';
   useEffect(
     () =>
@@ -173,8 +168,7 @@ export default function AppRoot() {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
       if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
-      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY))
-        setCustomThemeColor(readStoredCustomThemeColor());
+      if (customThemePreferenceChanged(event)) setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
     };
@@ -199,14 +193,6 @@ export default function AppRoot() {
       // Storage can be unavailable in private browsing; the live preference still applies.
     }
   }, [themePackageId]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(CUSTOM_THEME_COLOR_STORAGE_KEY, customThemeColor);
-    } catch {
-      // Storage can be unavailable in private browsing; the live preference still applies.
-    }
-  }, [customThemeColor]);
 
   useEffect(() => {
     try {
@@ -263,27 +249,27 @@ export default function AppRoot() {
         algorithm: algorithms,
         token: {
           colorPrimary: themePalette.primary,
-          colorPrimaryHover: themeCssVars['--tlaic-color-primary-hover'],
-          colorPrimaryBg: themeCssVars['--tlaic-color-primary-soft'],
-          colorPrimaryActive: themeCssVars['--tlaic-color-primary-active'],
-          colorPrimaryBorder: themeCssVars['--tlaic-color-primary-border'],
-          colorFillTertiary: themeCssVars['--tlaic-color-bg-fill'],
+          colorPrimaryHover: themeCssVars['--keeco-color-primary-hover'],
+          colorPrimaryBg: themeCssVars['--keeco-color-primary-soft'],
+          colorPrimaryActive: themeCssVars['--keeco-color-primary-active'],
+          colorPrimaryBorder: themeCssVars['--keeco-color-primary-border'],
+          colorFillTertiary: themeCssVars['--keeco-color-bg-fill'],
           colorInfo: themePalette.info,
           colorSuccess: themePalette.success,
           colorWarning: themePalette.warning,
           colorError: themePalette.error,
           colorLink: themePalette.info,
           colorBgLayout: themeCssVars['--app-bg'],
-          colorBgContainer: themeCssVars['--tlaic-color-bg-container'],
-          colorBgElevated: themeCssVars['--tlaic-color-bg-elevated'],
-          colorTextBase: themeCssVars['--tlaic-color-text-body'],
-          colorText: themeCssVars['--tlaic-color-text-body'],
-          colorTextHeading: themeCssVars['--tlaic-color-text-heading'],
-          colorTextSecondary: themeCssVars['--tlaic-color-text-secondary'],
-          colorTextDescription: themeCssVars['--tlaic-color-text-secondary'],
-          colorTextTertiary: themeCssVars['--tlaic-color-text-tertiary'],
-          colorBorder: themeCssVars['--tlaic-color-border'],
-          colorSplit: themeCssVars['--tlaic-color-split'],
+          colorBgContainer: themeCssVars['--keeco-color-bg-container'],
+          colorBgElevated: themeCssVars['--keeco-color-bg-elevated'],
+          colorTextBase: themeCssVars['--keeco-color-text-body'],
+          colorText: themeCssVars['--keeco-color-text-body'],
+          colorTextHeading: themeCssVars['--keeco-color-text-heading'],
+          colorTextSecondary: themeCssVars['--keeco-color-text-secondary'],
+          colorTextDescription: themeCssVars['--keeco-color-text-secondary'],
+          colorTextTertiary: themeCssVars['--keeco-color-text-tertiary'],
+          colorBorder: themeCssVars['--keeco-color-border'],
+          colorSplit: themeCssVars['--keeco-color-split'],
           fontFamily: resolveAppearanceFontStack(fontId),
           fontSize: resolveAppearanceFontSizePx(fontSize)
         }
@@ -301,7 +287,10 @@ export default function AppRoot() {
               fontSize,
               setThemeMode,
               setThemePackageId,
-              setCustomThemeColor,
+              setCustomThemeColor: (color) => {
+                setCustomThemeColor(color);
+                return writeCustomThemeColor(color);
+              },
               setFontId,
               setFontSize
             }}

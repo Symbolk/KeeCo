@@ -1,5 +1,6 @@
 // Real authorized model -> native KeeCo session -> Browser Use -> packaged Skill -> Creator.
 // The target is the production KeeCo application running on an isolated database, not an HTML fixture.
+import { acceptancePath } from './acceptance-location.mjs';
 import { configSchema } from '@keeco/config';
 import type { BusinessWorkflowView } from '@keeco/contracts';
 import assert from 'node:assert/strict';
@@ -37,7 +38,7 @@ process.once('SIGTERM', () => {
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.env.KEECO_BUSINESS_AGENTIC_MODEL ?? 'sophnet/qwen3.7-max',
     {
       maxOutputTokens: 8192

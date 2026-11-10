@@ -8,14 +8,18 @@ const state = vi.hoisted(() => ({
   guard: vi.fn(() => true),
   login: vi.fn(),
   native: false,
+  user: null as { productSurface: 'web' } | null,
   status: 'authenticated'
 }));
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: state.status }),
+  useAuth: () => ({ status: state.status, user: state.user }),
   useAuthChallenge: () => ({ requestLogin: state.login })
+}));
+vi.mock('./WorkspaceAccountMenu', () => ({
+  WorkspaceAccountMenu: () => <button>账户菜单</button>
 }));
 vi.mock('../session/SessionLayout', () => ({
   useSharedSessionLayout: () => ({ toggleHistory: state.toggle, beforeNavigate: state.guard })
@@ -61,6 +65,13 @@ afterEach(() => {
   state.guard.mockReturnValue(true);
   state.status = 'authenticated';
   state.native = false;
+  state.user = null;
+});
+it('keeps the account and management menu reachable in narrow Web navigation', () => {
+  state.user = { productSurface: 'web' };
+  show();
+  expect(screen.getByRole('button', { name: '账户菜单' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
 });
 it('keeps native navigation aligned with the shared application groups', () => {
   state.native = true;

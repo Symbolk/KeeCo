@@ -232,7 +232,7 @@ export default function ModelsPage() {
   if (detailModelId) {
     return (
       <Suspense fallback={null}>
-        <ModelDetailPage />
+        <ModelDetailPage key={detailModelId} />
       </Suspense>
     );
   }
@@ -265,7 +265,7 @@ function ModelsCatalogPage() {
   const currentTenantId = user?.tenantId;
   const catalogDefault = useCatalogDefault();
   const setCatalogDefault = useSetCatalogDefault();
-  const grantsQuery = useGrants();
+  const grantsQuery = useGrants({ retry: false });
   const providersQuery = useProviders();
   useModelReferenceRevision();
   const modelSpecsQuery = useModelSpecs();
@@ -537,13 +537,13 @@ function ModelsCatalogPage() {
   ): UpdateCatalogRequest | null => {
     const tiersPayload = buildModelPriceTiersPayload(
       values.priceTiers,
-      values.priceUnit ?? DEFAULT_MODEL_PRICE_INPUT_UNIT
+      values.priceUnit ?? DEFAULT_MODEL_PRICE_INPUT_UNIT,
+      record
     );
     if (!tiersPayload) {
       message.error('请至少配置一档价格，且输入、输出分段区间均需连续');
       return null;
     }
-    const { priceTiers, flat } = tiersPayload;
     const baseModelName =
       values.baseModelName?.trim() || localizedAsset(values, 'zh-CN').name.trim() || '';
     const modelIdentifier = values.upstreamModelId?.trim() || baseModelName;
@@ -553,9 +553,13 @@ function ModelsCatalogPage() {
     return {
       ...assetLocalization(values),
       webSearchEnabled: values.webSearchEnabled ?? record.webSearchEnabled ?? true,
-      inferencePricing: normalizeInferencePricing(
-        values.inferencePricing ?? record.inferencePricing
-      ),
+      pricing: {
+        ...record.pricing,
+        ...tiersPayload,
+        inferencePricing: normalizeInferencePricing(
+          values.inferencePricing ?? record.inferencePricing
+        )
+      },
       providerId: values.providerId ?? '',
       modelSpecId: values.modelSpecId,
       upstreamModelId: modelIdentifier,
@@ -568,21 +572,8 @@ function ModelsCatalogPage() {
       protocolCapabilities: capabilitiesForDeclaredProtocols(
         values.protocolCapabilities ?? record.protocolCapabilities
       ),
-      contextLength: parseCatalogContextLength(values.contextLength),
+      contextLength: parseTokenWindow(values.contextLength) || undefined,
       modelSource: values.modelSource ?? 'unknown',
-      priceCurrency: flat.priceCurrency,
-      inputPriceCurrency: flat.inputPriceCurrency,
-      outputPriceCurrency: flat.outputPriceCurrency,
-      cachePriceCurrency: flat.cachePriceCurrency,
-      inputPricePer1k: flat.inputPricePer1k,
-      outputPricePer1k: flat.outputPricePer1k,
-      implicitCacheHitPricePer1k: flat.implicitCacheHitPricePer1k,
-      explicitCacheReadPricePer1k: flat.explicitCacheReadPricePer1k,
-      cacheCreationPricePer1k: flat.cacheCreationPricePer1k,
-      reasoningOutputPricePer1k: flat.reasoningOutputPricePer1k,
-      imageOutputPricePer1k: flat.imageOutputPricePer1k,
-      maxOutputTokens: flat.maxOutputTokens,
-      priceTiers: priceTiers,
       status: record.status
     };
   };
@@ -638,7 +629,7 @@ function ModelsCatalogPage() {
         try {
           await updateCatalog.mutateAsync({
             id: record.id,
-            body: catalogPayloadFromRecord(record, nextStatus)
+            body: { status: nextStatus }
           });
           message.success(nextStatus === 'enabled' ? '已启用' : '已停用');
         } catch (err) {
@@ -914,15 +905,25 @@ function ModelsCatalogPage() {
       responsive: ['lg'],
       render: (_dom, record) => (
         <span onClick={stopRowNavigate}>
-          <Switch
-            size="small"
-            checked={tenantGrantsByCatalogId.has(record.id)}
-            {...(isNarrow ? {} : { checkedChildren: '是', unCheckedChildren: '否' })}
-            loading={grantsQuery.isLoading || grantToggleModelId === record.id}
-            disabled={!currentTenantId}
-            aria-label={`${record.displayName} 全员可用`}
-            onChange={(checked) => handleToggleTenantGrant(record, checked)}
-          />
+          {grantsQuery.error || !grantsQuery.data ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {grantsQuery.error?.status === 403
+                ? '无权管理授权'
+                : grantsQuery.error
+                  ? '读取失败'
+                  : '读取中'}
+            </Text>
+          ) : (
+            <Switch
+              size="small"
+              checked={tenantGrantsByCatalogId.has(record.id)}
+              {...(isNarrow ? {} : { checkedChildren: '是', unCheckedChildren: '否' })}
+              loading={grantsQuery.isLoading || grantToggleModelId === record.id}
+              disabled={!currentTenantId}
+              aria-label={`${record.displayName} 全员可用`}
+              onChange={(checked) => handleToggleTenantGrant(record, checked)}
+            />
+          )}
         </span>
       )
     },
@@ -1157,8 +1158,9 @@ function ModelsCatalogPage() {
         <ModelCatalogForm<CatalogForm>
           form={catalogForm}
           priceMode="tiers"
+          pricingSource={catalogModal.record}
           providerOptions={catalogProviderOptions}
-          modelSpecs={modelSpecsQuery.data ?? []}
+          modelSpecsQuery={modelSpecsQuery}
           providerPlaceholder="先在「API 与供应商」接入"
           configSubtitle="选择供应商，并填写该渠道实际接受的模型 ID 与名称。"
           checkingModel={checkingUpstreamModel}
@@ -1200,49 +1202,6 @@ function catalogVisibleModelID(record: Pick<CatalogView, 'modelId' | 'upstreamMo
 
 function discoveredModelID(model: DiscoveredProviderModel) {
   return (model.id || model.displayName || '').trim();
-}
-
-function parseCatalogContextLength(value?: string | number) {
-  return parseTokenWindow(value) ?? 0;
-}
-
-function catalogPayloadFromRecord(
-  record: CatalogView,
-  status: CatalogView['status'] = record.status
-): UpdateCatalogRequest {
-  return {
-    providerId: record.providerId,
-    modelSpecId: record.modelSpecId,
-    upstreamModelId: catalogVisibleModelID(record),
-    upstreamModelName: record.upstreamModelName,
-    baseModelName: record.baseModelName,
-    displayName: record.displayName,
-    modelVendor: record.modelVendor,
-    modelTypes: record.modelTypes ?? [],
-    modelFeatures: record.modelFeatures ?? [],
-    protocolCapabilities: record.protocolCapabilities,
-    webSearchEnabled: record.webSearchEnabled ?? true,
-    inferencePricing: record.inferencePricing ?? {},
-    contextLength: record.contextLength ?? 0,
-    modelSource: record.modelSource ?? 'unknown',
-    priceCurrency: record.priceCurrency,
-    inputPriceCurrency: record.inputPriceCurrency ?? record.priceCurrency,
-    outputPriceCurrency: record.outputPriceCurrency ?? record.priceCurrency,
-    cachePriceCurrency: record.cachePriceCurrency ?? record.priceCurrency,
-    inputPricePer1k: record.inputPricePer1k ?? record.inputPriceCentsPer1k / 100,
-    outputPricePer1k: record.outputPricePer1k ?? record.outputPriceCentsPer1k / 100,
-    implicitCacheHitPricePer1k:
-      record.implicitCacheHitPricePer1k ?? record.implicitCacheHitPriceCentsPer1k / 100,
-    explicitCacheReadPricePer1k:
-      record.explicitCacheReadPricePer1k ?? record.explicitCacheReadPriceCentsPer1k / 100,
-    cacheCreationPricePer1k:
-      record.cacheCreationPricePer1k ?? record.explicitCacheCreate5mPriceCentsPer1k / 100,
-    reasoningOutputPricePer1k: record.reasoningOutputPricePer1k ?? 0,
-    imageOutputPricePer1k: record.imageOutputPricePer1k ?? 0,
-    maxOutputTokens: record.maxOutputTokens ?? null,
-    priceTiers: record.priceTiers,
-    status
-  };
 }
 
 function formatModelContextWindow(tokens?: string | number) {

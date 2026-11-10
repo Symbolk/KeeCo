@@ -1,0 +1,45 @@
+.execution-monitor-form,
+.execution-monitor-cell,
+.execution-monitor-evidence {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.execution-monitor-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.execution-monitor-cell {
+  gap: var(--keeco-space-1);
+  max-width: var(--keeco-width-side);
+  white-space: normal;
+}
+.execution-monitor-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.execution-monitor-toolbar > :first-child {
+  width: min(100%, var(--keeco-width-side));
+}
+.execution-monitor-evidence {
+  margin: 0;
+  padding-inline-start: var(--keeco-space-5);
+}
+.execution-monitor-record {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.execution-monitor-form > button,
+.execution-monitor-form > a {
+  justify-self: start;
+}
+.execution-monitor-form h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}

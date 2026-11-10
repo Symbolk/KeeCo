@@ -1,3 +1,4 @@
+import { personalAgenda } from './personal.js';
 import type { Principal, AuthorizationRequest } from '@keeco/contracts';
 import type { SystemCalendarEvent } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
@@ -852,6 +853,16 @@ export function createAgendaService(options: AgendaServiceOptions) {
     async available(accountId: string) {
       return authorized(accountId, async () => true);
     },
+    async personalEventPair(accountId: string, ids: readonly [string, string]) {
+      return authorized(accountId, async () => {
+        if (
+          !options.store.personalEventPair ||
+          invocations.getStore()?.invocation.kind !== 'background'
+        )
+          throw fail(403, '日程观察仅对已授权的本机宿主开放。');
+        return options.store.personalEventPair(accountId, ids);
+      });
+    },
     async snapshot(
       accountId: string,
       range?: { from: string; until: string }
@@ -1043,57 +1054,14 @@ export function createAgendaService(options: AgendaServiceOptions) {
     },
     /** Personal KeeCo entry, not a claim that a provider calendar or attendee was notified. */
     async createPersonalEvent(accountId: string, commandKey: string, body: unknown) {
-      const input = parse(newEventInput, body);
-      const key = parse(z.string().trim().min(1).max(200), commandKey);
-      const observationInput = parse(observation, {
-        ...input,
-        externalId: `task:${key}`,
-        revisionAt: now()
-      });
-      return authorized(accountId, async () => {
-        let source = (await options.store.sources(accountId)).find(
-          (item) => item.provider === 'keeco'
-        );
-        if (!source) {
-          source = {
-            id: newEntityId(),
-            provider: 'keeco',
-            label: 'KeeCo 日程',
-            enabled: true,
-            connection: 'manual',
-            createdAt: now()
-          };
-          await options.store.saveSource(accountId, source);
-        }
-        if (!source.enabled) throw fail(409, 'KeeCo 日程已停用。');
-        const externalId = `task:${key}`;
-        const sourceId = source.id;
-        const previous = (await options.store.events(accountId)).find(
-          (item) => item.sourceId === sourceId && item.externalId === externalId
-        );
-        const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-        if (previous) {
-          assertOriginalCommand(
-            previous,
-            digest,
-            () =>
-              previous.title === input.title &&
-              previous.startsAt === input.startsAt &&
-              previous.endsAt === input.endsAt &&
-              input.text === ''
-          );
-          return previous;
-        }
-        return writeObservation(
-          accountId,
-          source.id,
-          observationInput,
-          'manual',
-          null,
-          undefined,
-          digest
-        );
-      });
+      return authorized(accountId, () =>
+        personalAgenda(options.store, now).create(accountId, commandKey, body, async () => {
+          if (options.meeting) await projectFor(accountId, true);
+          active();
+          await options.validateAccount(accountId);
+          active();
+        })
+      );
     },
     async createEvent(accountId: string, sourceId: string, commandKey: string, body: unknown) {
       const input = parse(newEventInput, body);
@@ -1136,8 +1104,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
       const parsed = agendaEventMutationSchema.safeParse(body);
       if (!parsed.success) throw fail(400, '日程修改参数无效。');
       const request = invocations.getStore();
-      if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');
-      if (request.invocation.kind === 'agent') {
+      if (request?.invocation.kind === 'agent') {
         const invocation = request.invocation;
         const capability = `agenda.events.${parsed.data.kind}`;
         const original = {
@@ -1155,6 +1122,22 @@ export function createAgendaService(options: AgendaServiceOptions) {
         )
           throw fail(403, '日程修改缺少有效的原始调用。');
       }
+      const local = await authorized(accountId, async () =>
+        (await options.store.sources(accountId)).some(
+          (source) => source.id === sourceId && source.provider === 'keeco'
+        )
+      );
+      if (local)
+        return authorized(accountId, async () => ({
+          event: await personalAgenda(options.store, now).mutate(
+            accountId,
+            sourceId,
+            eventId,
+            parsed.data
+          ),
+          synchronization: 'complete' as const
+        }));
+      if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');
       // The external lane owns its source fences. Do not hold the account's
       // local storage coordinate during an external network operation.
       await authorized(accountId, async () => {

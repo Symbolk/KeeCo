@@ -21,6 +21,7 @@ import {
 } from '@keeco/plugins';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { stageFirstPartyApiPublication } from '../apps/api/src/stage-publication.js';
 
 async function until(check: () => Promise<boolean> | boolean, timeoutMs = 20_000): Promise<void> {
@@ -42,7 +43,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
     const config = configSchema.parse({
       ...loaded,
       logging: { level: 'silent' },
-      database: { ...loaded.database, schema },
+      database: boundedTestDatabase(loaded.database, schema),
       // The published composition is an exact contract over the api profile,
       // which promises the workflow graph lane (P14/F06) — and that lane
       // composes only over the database-backed model catalog, which requires

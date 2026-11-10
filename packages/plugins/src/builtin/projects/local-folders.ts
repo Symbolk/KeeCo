@@ -50,6 +50,8 @@ export class LocalProjectFolders {
     actor: ProjectActor,
     permission: ProjectApplicationPermission
   ): Promise<void> {
+    if (this.application?.assertPermission)
+      return this.application.assertPermission(actor, permission);
     return this.withApplicationPermission(actor, permission, async () => undefined);
   }
   private readonly lifetime = new AbortController();

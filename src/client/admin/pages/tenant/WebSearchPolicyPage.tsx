@@ -1,26 +1,25 @@
-import { SaveButton } from '@keeco/components/basic/Controls';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  App,
+  Button,
   Form,
   Input,
   InputNumber,
   Select,
-  Space,
-  Switch,
   Table,
   Tabs,
   Tag,
-  Typography
+  QueryState,
+  Modal
 } from '@keeco/components/basic';
-import { Globe, Save } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
+  useActiveTenantScope,
   type AuditEntry,
-  type WebSearchProviderKind,
-  type WebSearchTenantPolicy
+  type WebSearchTenantPolicy,
+  type WebSearchProviderKind
 } from '@keeco/shared/api';
-import { RequirePermission, useCan } from '@keeco/shared/auth';
+import { useCan } from '@keeco/shared/auth';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useUpdateWebSearchPolicy,
@@ -28,358 +27,478 @@ import {
   useWebSearchOverview,
   useWebSearchPolicy
 } from '@keeco/shared/hooks';
-import { QueryState } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { auditPayloadSummary } from '../shared/auditDisplay';
+import './ConsolePolicy.css';
 
-const { Text } = Typography;
-const { TextArea } = Input;
-
-interface PolicyFormValues {
+type FormValues = {
   internetBlacklist: string;
   internalWhitelist: string;
   providerKind: WebSearchProviderKind;
   providerEnabled: boolean;
+  keyMode: 'keep' | 'replace' | 'clear';
   providerApiKey?: string;
-  clearProviderApiKey?: boolean;
   userRateLimitPerMinute: number;
   tenantRateLimitPerMinute: number;
   siemWebhookUrl: string;
-}
-
-function linesToList(value?: string): string[] {
-  return (value ?? '')
+};
+const asLines = (value: string) =>
+  value
     .split('\n')
-    .map((line) => line.trim())
+    .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function listToLines(values?: string[]): string {
-  return (values ?? []).join('\n');
-}
-
-function toFormValues(policy: WebSearchTenantPolicy): PolicyFormValues {
-  return {
-    internetBlacklist: listToLines(policy.internetBlacklist),
-    internalWhitelist: listToLines(policy.internalWhitelist),
-    providerKind: policy.providerKind,
-    providerEnabled: policy.providerEnabled,
-    userRateLimitPerMinute: policy.userRateLimitPerMinute,
-    tenantRateLimitPerMinute: policy.tenantRateLimitPerMinute,
-    siemWebhookUrl: policy.siemWebhookUrl ?? ''
-  };
-}
-
+const fromPolicy = (p: WebSearchTenantPolicy): FormValues => ({
+  internetBlacklist: p.internetBlacklist.join('\n'),
+  internalWhitelist: p.internalWhitelist.join('\n'),
+  providerKind: p.providerKind,
+  providerEnabled: p.providerEnabled,
+  userRateLimitPerMinute: p.userRateLimitPerMinute,
+  tenantRateLimitPerMinute: p.tenantRateLimitPerMinute,
+  siemWebhookUrl: p.siemWebhookUrl,
+  keyMode: 'keep',
+  providerApiKey: ''
+});
+const auditLabels: Record<string, string> = {
+  durationMs: '耗时（毫秒）',
+  status: '结果',
+  errorCode: '错误码',
+  revision: '策略版本',
+  providerKind: '供应商',
+  providerEnabled: '供应商启用',
+  blacklistCount: '公网禁止域名数',
+  whitelistCount: '内网允许域名数',
+  hasProviderCredential: '已配置凭据'
+};
+const actionLabels: Record<string, string> = {
+  'websearch.policy.update': '更新搜索策略',
+  'websearch.acl.update': '更新地址规则',
+  'websearch.search.denied': '搜索被拒绝',
+  'websearch.search.allowed': '搜索通过',
+  'websearch.fetch.denied': '抓取被拒绝',
+  'websearch.fetch.allowed': '抓取通过'
+};
 export default function WebSearchPolicyPage() {
-  const { message } = App.useApp();
-  const canManage = useCan('websearch.manage');
-  const [activeTab, setActiveTab] = useState('policy');
-  const [form] = Form.useForm<PolicyFormValues>();
-  const policyQuery = useWebSearchPolicy();
-  const overviewQuery = useWebSearchOverview();
-  const auditQuery = useWebSearchAudit();
-  const updatePolicy = useUpdateWebSearchPolicy({
-    onSuccess: () => message.success('WebSearch 策略已保存')
-  });
-
-  const policy = policyQuery.data;
-
+  const scope = useActiveTenantScope();
+  return <PolicyWorkspace key={scope} scope={scope} />;
+}
+function PolicyWorkspace({ scope }: { scope: string | null }) {
+  const manage = useCan('websearch.manage'),
+    auditAllowed = useCan('audit.view');
+  const [tab, setTab] = useState('policy'),
+    [offset, setOffset] = useState(0);
+  const [dirty, setDirty] = useState(false),
+    [notice, setNotice] = useState(''),
+    [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState<'refresh' | 'save'>();
+  const [event, setEvent] = useState<AuditEntry>();
+  const [form] = Form.useForm<FormValues>();
+  const policy = useWebSearchPolicy(scope),
+    modules = useWebSearchOverview(scope, { enabled: tab === 'modules' }),
+    audit = useWebSearchAudit(scope, offset, { enabled: tab === 'audit' && auditAllowed });
+  const mutation = useUpdateWebSearchPolicy(scope);
+  const kind = Form.useWatch('providerKind', form),
+    keyMode = Form.useWatch('keyMode', form);
+  const baseline = useRef<WebSearchTenantPolicy | undefined>(undefined);
+  const adopt = (value: WebSearchTenantPolicy) => {
+    baseline.current = value;
+    form.setFieldsValue(fromPolicy(value));
+    setDirty(false);
+  };
   useEffect(() => {
-    if (policy) {
-      form.setFieldsValue(toFormValues(policy));
+    if (policy.data && !dirty && !policy.error) {
+      baseline.current = policy.data;
+      form.setFieldsValue(fromPolicy(policy.data));
     }
-  }, [form, policy]);
-
-  const providerKind = Form.useWatch('providerKind', form);
-
-  const overviewModules = useMemo(
-    () => overviewQuery.data?.modules ?? [],
-    [overviewQuery.data?.modules]
-  );
-
-  const onSave = async () => {
-    message.loading({ content: '正在保存…', key: 'websearch-save', duration: 0 });
-    try {
-      const values = await form.validateFields();
-      await updatePolicy.mutateAsync({
-        internetBlacklist: linesToList(values.internetBlacklist),
-        internalWhitelist: linesToList(values.internalWhitelist),
-        providerKind: values.providerKind ?? 'duckduckgo',
-        providerEnabled: values.providerEnabled ?? true,
-        providerApiKey: values.providerApiKey?.trim() || undefined,
-        clearProviderApiKey: values.clearProviderApiKey,
-        userRateLimitPerMinute: Number(values.userRateLimitPerMinute),
-        tenantRateLimitPerMinute: Number(values.tenantRateLimitPerMinute),
-        siemWebhookUrl: (values.siemWebhookUrl ?? '').trim()
-      });
-      form.setFieldValue('providerApiKey', undefined);
-      form.setFieldValue('clearProviderApiKey', false);
-      message.destroy('websearch-save');
-    } catch (err) {
-      message.destroy('websearch-save');
-      if (err && typeof err === 'object' && 'errorFields' in err) {
-        message.warning('请检查表单必填项（用户/租户 RPM 等）');
-        return;
-      }
-      const msg =
-        err &&
-        typeof err === 'object' &&
-        'message' in err &&
-        typeof (err as { message: unknown }).message === 'string'
-          ? (err as { message: string }).message
-          : '保存失败，请稍后重试';
-      message.error(msg);
+  }, [policy.data, policy.error, form, dirty]);
+  const refresh = async () => {
+    setConfirmation(undefined);
+    setNotice('');
+    if (tab === 'modules') {
+      await modules.refetch();
+      return;
+    }
+    if (tab === 'audit' && auditAllowed) {
+      await audit.refetch();
+      return;
+    }
+    const result = await policy.refetch();
+    if (!result.error && result.data) {
+      adopt(result.data);
+      setError('');
     }
   };
-
+  const save = async (confirmed = false) => {
+    if (!manage || !dirty || mutation.isPending || policy.error) return;
+    let v: FormValues;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
+    if (
+      !confirmed &&
+      ((v.providerKind === 'serpapi' && v.keyMode === 'clear') ||
+        (!v.providerEnabled && baseline.current?.providerEnabled))
+    ) {
+      setConfirmation('save');
+      return;
+    }
+    setConfirmation(undefined);
+    setError('');
+    setNotice('');
+    try {
+      const result = await mutation.mutateAsync({
+        internetBlacklist: asLines(v.internetBlacklist),
+        internalWhitelist: asLines(v.internalWhitelist),
+        providerKind: v.providerKind,
+        providerEnabled: v.providerEnabled,
+        ...(v.providerKind === 'serpapi' && v.keyMode === 'replace'
+          ? { providerApiKey: v.providerApiKey?.trim() }
+          : {}),
+        ...(v.providerKind === 'serpapi' && v.keyMode === 'clear'
+          ? { clearProviderApiKey: true }
+          : {}),
+        userRateLimitPerMinute: v.userRateLimitPerMinute,
+        tenantRateLimitPerMinute: v.tenantRateLimitPerMinute,
+        siemWebhookUrl: v.siemWebhookUrl.trim()
+      });
+      adopt(result);
+      setNotice('策略已保存。');
+    } catch {
+      setError('策略未保存。请核对权限、地址规则和通知地址后重试。');
+    }
+  };
   return (
-    <ProPageContainer
-      surface="admin"
-      extra={
-        activeTab === 'policy' ? (
-          <RequirePermission perm="websearch.manage" fallback={null}>
-            <SaveButton
-              icon={<Save size={16} />}
-              disabled={!policy}
-              loading={updatePolicy.isPending}
-              onClick={() => void onSave()}
+    <ProPageContainer surface="admin">
+      <header className="keeco-policy-header">
+        <h2>WebSearch 策略</h2>
+        <div className="keeco-policy-actions">
+          {tab === 'policy' && dirty && <span className="keeco-policy-secondary">未保存</span>}
+          {(tab !== 'audit' || auditAllowed) && (
+            <Button
+              type="text"
+              loading={
+                tab === 'policy'
+                  ? policy.isFetching
+                  : tab === 'audit'
+                    ? audit.isFetching
+                    : modules.isFetching
+              }
+              disabled={mutation.isPending}
+              onClick={() =>
+                tab === 'policy' && dirty ? setConfirmation('refresh') : void refresh()
+              }
+            >
+              刷新
+            </Button>
+          )}
+          {tab === 'policy' && manage && (
+            <Button
+              type="primary"
+              disabled={!dirty || !!policy.error || !policy.data}
+              loading={mutation.isPending}
+              onClick={() => void save()}
             >
               保存策略
-            </SaveButton>
-          </RequirePermission>
-        ) : undefined
-      }
-    >
-      {!canManage ? (
-        <Alert
-          type="info"
-          showIcon
-          title="当前账号仅可查看策略与审计记录；修改需要 websearch.manage 权限。"
-        />
-      ) : null}
-
+            </Button>
+          )}
+        </div>
+      </header>
       <Tabs
-        activeKey={activeTab}
-        onChange={setActiveTab}
+        activeKey={tab}
+        onChange={setTab}
         items={[
           {
             key: 'policy',
             label: '策略配置',
             children: (
-              <section aria-label="策略配置">
-                <QueryState
-                  isLoading={policyQuery.isLoading}
-                  error={policyQuery.error}
-                  data={policy}
-                  isEmpty={(d) => !d}
-                  onRetry={() => policyQuery.refetch()}
-                  emptyDescription="暂无策略数据"
-                >
-                  {(loaded) => (
-                    <>
-                      <Form
-                        form={form}
-                        layout="vertical"
-                        disabled={!canManage}
-                        style={{ maxWidth: 840 }}
-                      >
-                        <Typography.Title level={5}>地址 ACL</Typography.Title>
-                        <Form.Item
-                          name="internetBlacklist"
-                          label="公网黑名单（每行一个域名）"
-                          extra="命中黑名单的公网目标将被拒绝抓取。"
-                        >
-                          <TextArea rows={4} placeholder="evil.example.com" />
-                        </Form.Item>
-                        <Form.Item
-                          name="internalWhitelist"
-                          label="内网白名单（每行一个域名）"
-                          extra="内网/私有地址默认拒绝，仅白名单允许。"
-                        >
-                          <TextArea rows={4} placeholder="docs.internal.corp" />
-                        </Form.Item>
-
-                        <Typography.Title level={5}>速率限制</Typography.Title>
-                        <Space size="large" wrap>
-                          <Form.Item
-                            name="userRateLimitPerMinute"
-                            label="用户 RPM"
-                            rules={[{ required: true, type: 'number', min: 1 }]}
-                          >
-                            <InputNumber min={1} max={10000} />
-                          </Form.Item>
-                          <Form.Item
-                            name="tenantRateLimitPerMinute"
-                            label="租户 RPM"
-                            rules={[{ required: true, type: 'number', min: 1 }]}
-                          >
-                            <InputNumber min={1} max={100000} />
-                          </Form.Item>
-                        </Space>
-
-                        <Typography.Title level={5}>搜索供应商</Typography.Title>
-                        <Space size="large" wrap>
-                          <Form.Item name="providerKind" label="供应商">
-                            <Select
-                              style={{ width: 220 }}
-                              options={[
-                                { label: 'DuckDuckGo（免密钥）', value: 'duckduckgo' },
-                                { label: 'Bing（免密钥）', value: 'bing' },
-                                { label: 'SerpAPI（Google）', value: 'serpapi' }
-                              ]}
-                            />
-                          </Form.Item>
-                          <Form.Item name="providerEnabled" label="启用" valuePropName="checked">
-                            <Switch />
-                          </Form.Item>
-                        </Space>
-                        {providerKind === 'serpapi' ? (
-                          <>
-                            {loaded.hasProviderCredential ? (
-                              <Alert
-                                type="success"
-                                showIcon
-                                style={{ marginBottom: 12 }}
-                                title={`已配置 API Key：${loaded.providerCredentialPreview || '已保存'}`}
-                              />
-                            ) : (
-                              <Alert
-                                type="warning"
-                                showIcon
-                                style={{ marginBottom: 12 }}
-                                title="SerpAPI 需要配置 API Key 后才能使用。"
-                              />
+              <QueryState
+                isEmpty={(p) => !p}
+                isLoading={policy.isLoading}
+                error={policy.error}
+                data={policy.data}
+                onRetry={() => policy.refetch()}
+              >
+                {(p) => (
+                  <>
+                    {!manage && <Alert type="info" title="只读：当前账号不能修改策略。" />}
+                    {error && <Alert type="error" showIcon title={error} />}{' '}
+                    {notice && <div role="status">{notice}</div>}
+                    <Form
+                      form={form}
+                      layout="vertical"
+                      disabled={!manage || mutation.isPending}
+                      initialValues={fromPolicy(p)}
+                      onValuesChange={(changed) => {
+                        setDirty(true);
+                        setNotice('');
+                        setError('');
+                        if ('providerKind' in changed || 'keyMode' in changed) {
+                          form.setFieldValue('providerApiKey', '');
+                          if ('providerKind' in changed) form.setFieldValue('keyMode', 'keep');
+                        }
+                      }}
+                    >
+                      <div className="keeco-policy-columns">
+                        <div className="keeco-policy-column">
+                          <section className="keeco-policy-section">
+                            <h3>地址规则</h3>
+                            <div>
+                              <Form.Item
+                                name="internetBlacklist"
+                                label="禁止抓取的公网域名"
+                                extra="每行一个域名；命中的公网目标拒绝抓取。"
+                              >
+                                <Input.TextArea rows={4} />
+                              </Form.Item>
+                              <Form.Item
+                                name="internalWhitelist"
+                                label="允许访问的内网域名"
+                                extra="内网及私有地址默认拒绝，仅允许名单内的目标。"
+                              >
+                                <Input.TextArea rows={4} />
+                              </Form.Item>
+                            </div>
+                          </section>
+                          <section className="keeco-policy-section">
+                            <h3>速率限制</h3>
+                            <div className="keeco-policy-fields">
+                              {(
+                                [
+                                  ['userRateLimitPerMinute', '每用户请求 / 分钟', 1000000],
+                                  ['tenantRateLimitPerMinute', '企业总请求 / 分钟', 10000000]
+                                ] as const
+                              ).map(([name, label, max]) => (
+                                <Form.Item
+                                  key={name}
+                                  name={name}
+                                  label={label}
+                                  rules={[
+                                    {
+                                      required: true,
+                                      type: 'integer',
+                                      min: 1,
+                                      max,
+                                      message: '请输入范围内的正整数'
+                                    }
+                                  ]}
+                                >
+                                  <InputNumber className="keeco-policy-field" min={1} max={max} />
+                                </Form.Item>
+                              ))}
+                            </div>
+                          </section>
+                        </div>
+                        <div className="keeco-policy-column">
+                          <section className="keeco-policy-section">
+                            <h3>搜索供应商</h3>
+                            <div className="keeco-policy-fields">
+                              <Form.Item name="providerKind" label="供应商">
+                                <Select
+                                  options={[
+                                    { label: 'DuckDuckGo', value: 'duckduckgo' },
+                                    { label: 'Bing', value: 'bing' },
+                                    { label: 'SerpAPI（Google）', value: 'serpapi' }
+                                  ]}
+                                />
+                              </Form.Item>
+                              <Form.Item
+                                name="providerEnabled"
+                                label="供应商状态"
+                                getValueProps={(value: boolean) => ({
+                                  value: value ? 'enabled' : 'disabled'
+                                })}
+                                normalize={(v: string) => v === 'enabled'}
+                              >
+                                <Select
+                                  options={[
+                                    { label: '启用', value: 'enabled' },
+                                    { label: '停用', value: 'disabled' }
+                                  ]}
+                                />
+                              </Form.Item>
+                            </div>
+                            {kind === 'serpapi' && (
+                              <div className="keeco-policy-secondary">
+                                当前密钥：
+                                {p.hasProviderCredential
+                                  ? p.providerCredentialPreview || '已配置'
+                                  : '未配置'}
+                              </div>
                             )}
-                            <Form.Item name="providerApiKey" label="SerpAPI Key（留空则保持不变）">
-                              <Input.Password placeholder="仅在需要更新时填写" />
-                            </Form.Item>
+                            {kind === 'serpapi' && (
+                              <Form.Item name="keyMode" label="密钥处理">
+                                <Select
+                                  options={[
+                                    { label: '保留现有密钥', value: 'keep' },
+                                    { label: '替换密钥', value: 'replace' },
+                                    {
+                                      label: '清除密钥',
+                                      value: 'clear',
+                                      disabled: !p.hasProviderCredential
+                                    }
+                                  ]}
+                                />
+                              </Form.Item>
+                            )}
+                            {kind === 'serpapi' && keyMode === 'replace' && (
+                              <Form.Item
+                                name="providerApiKey"
+                                preserve={false}
+                                label="新密钥"
+                                rules={[
+                                  { required: true, whitespace: true, message: '请输入新密钥' }
+                                ]}
+                              >
+                                <Input.Password
+                                  autoComplete="new-password"
+                                  visibilityToggle={false}
+                                />
+                              </Form.Item>
+                            )}
+                          </section>
+                          <section className="keeco-policy-section">
+                            <h3>拒绝事件通知</h3>
                             <Form.Item
-                              name="clearProviderApiKey"
-                              label="清除已保存的 Key"
-                              valuePropName="checked"
+                              name="siemWebhookUrl"
+                              label="Webhook URL"
+                              extra="搜索或抓取被策略拒绝时，向此地址发送事件 JSON。"
                             >
-                              <Switch />
+                              <Input type="url" />
                             </Form.Item>
-                          </>
-                        ) : null}
-
-                        <Typography.Title level={5}>SIEM 联动</Typography.Title>
-                        <Form.Item
-                          name="siemWebhookUrl"
-                          label="拒绝事件 Webhook URL"
-                          extra="当 search/fetch 被安全策略拒绝时，异步 POST JSON 到该地址。"
-                        >
-                          <Input
-                            prefix={<Globe size={14} />}
-                            placeholder="https://siem.example.com/hooks/websearch"
-                          />
-                        </Form.Item>
-                      </Form>
-                    </>
-                  )}
-                </QueryState>
-              </section>
+                          </section>
+                        </div>
+                      </div>{' '}
+                    </Form>
+                  </>
+                )}
+              </QueryState>
             )
           },
           {
             key: 'modules',
             label: '安全模块',
             children: (
-              <section aria-label="已启用安全链路">
-                <QueryState
-                  isLoading={overviewQuery.isLoading}
-                  error={overviewQuery.error}
-                  data={overviewModules}
-                  isEmpty={(d) => d.length === 0}
-                  onRetry={() => overviewQuery.refetch()}
-                  emptyDescription="暂无模块信息"
-                >
-                  {(modules) => (
-                    <Table
-                      rowKey="name"
-                      pagination={false}
-                      dataSource={modules}
-                      columns={[
-                        { title: '模块', dataIndex: 'displayName' },
-                        {
-                          title: '标识',
-                          dataIndex: 'name',
-                          render: (v: string) => <code>{v}</code>
-                        },
-                        {
-                          title: '阶段',
-                          dataIndex: 'phase',
-                          render: (v: string) => <Tag>Phase {v}</Tag>
-                        },
-                        {
-                          title: '状态',
-                          dataIndex: 'enabled',
-                          render: (enabled: boolean) => (
-                            <Tag color={enabled ? 'green' : 'default'}>
-                              {enabled ? '启用' : '停用'}
-                            </Tag>
-                          )
-                        }
-                      ]}
-                    />
-                  )}
-                </QueryState>
-              </section>
+              <QueryState
+                isEmpty={(rows) => !rows.length}
+                data={modules.data?.modules}
+                error={modules.error}
+                isLoading={modules.isLoading}
+                onRetry={() => modules.refetch()}
+                emptyDescription="暂无模块记录"
+              >
+                {(rows) => (
+                  <Table
+                    rowKey="name"
+                    pagination={false}
+                    dataSource={rows}
+                    columns={[
+                      { title: '模块', dataIndex: 'displayName' },
+                      { title: '标识', dataIndex: 'name' },
+                      { title: '阶段', dataIndex: 'phase' },
+                      {
+                        title: '状态',
+                        dataIndex: 'enabled',
+                        render: (v) => <Tag>{v ? '启用' : '停用'}</Tag>
+                      }
+                    ]}
+                  />
+                )}
+              </QueryState>
             )
           },
           {
             key: 'audit',
-            label: 'WebSearch 审计',
-            children: (
-              <section aria-label="最近 WebSearch 事件">
-                <QueryState
-                  isLoading={auditQuery.isLoading}
-                  error={auditQuery.error}
-                  data={auditQuery.data ?? []}
-                  isEmpty={(d) => d.length === 0}
-                  onRetry={() => auditQuery.refetch()}
-                  emptyDescription="暂无 WebSearch 审计记录"
-                >
-                  {(entries) => (
+            label: '审计记录',
+            children: !auditAllowed ? (
+              <Alert type="info" title="无权查看企业审计记录。" />
+            ) : (
+              <QueryState
+                isEmpty={(p) => !p}
+                data={audit.data}
+                isLoading={audit.isLoading}
+                error={audit.error}
+                onRetry={() => audit.refetch()}
+              >
+                {(page) => (
+                  <div className="keeco-policy-flow">
                     <Table<AuditEntry>
                       rowKey="id"
-                      dataSource={entries}
-                      pagination={{ pageSize: 15 }}
-                      scroll={{ x: 900 }}
+                      pagination={false}
+                      dataSource={page.data}
+                      locale={{ emptyText: '暂无 WebSearch 审计记录' }}
                       columns={[
                         {
                           title: '时间',
-                          dataIndex: 'created_at',
-                          width: 190,
-                          render: (v: string) => <code>{formatFullDateTime(v)}</code>
+                          dataIndex: 'createdAt',
+                          render: (v) => formatFullDateTime(v)
                         },
                         {
                           title: '动作',
                           dataIndex: 'action',
-                          width: 220,
-                          render: (v: string) => <Tag color="purple">{v}</Tag>
-                        },
-                        {
-                          title: '操作人',
-                          render: (_v, r) => r.actorEmail ?? r.actorId ?? '—'
-                        },
-                        {
-                          title: '详情',
-                          render: (_v, r) => (
-                            <Text type="secondary">
-                              {r.detail ?? auditPayloadSummary(r.payload)}
-                            </Text>
+                          render: (v: string, r) => (
+                            <Button type="link" onClick={() => setEvent(r)}>
+                              {actionLabels[v] || v}
+                            </Button>
                           )
-                        }
+                        },
+                        { title: '操作人', dataIndex: 'actorId' },
+                        { title: '资源', dataIndex: 'resourceId' }
                       ]}
                     />
-                  )}
-                </QueryState>
-              </section>
+                    <div className="keeco-policy-actions">
+                      <Button disabled={!offset} onClick={() => setOffset(offset - 25)}>
+                        上一页
+                      </Button>
+                      <span>第 {offset / 25 + 1} 页</span>
+                      <Button disabled={!page.hasMore} onClick={() => setOffset(offset + 25)}>
+                        下一页
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </QueryState>
             )
           }
         ]}
       />
+      <Modal
+        open={!!confirmation}
+        title={confirmation === 'save' ? '确认更改搜索策略' : '放弃未保存的修改？'}
+        overlaySize="compact"
+        onCancel={() => setConfirmation(undefined)}
+        okText={confirmation === 'save' ? '确认保存' : '重新读取'}
+        onOk={() => (confirmation === 'save' ? void save(true) : void refresh())}
+      >
+        {confirmation === 'save'
+          ? '停用供应商或清除密钥会影响后续搜索。'
+          : '重新读取成功后将替换当前草稿。'}
+      </Modal>
+      <Modal
+        open={!!event && auditAllowed && !audit.error}
+        title="审计事件"
+        overlaySize="standard"
+        onCancel={() => setEvent(undefined)}
+        footer={null}
+      >
+        {event && (
+          <dl className="keeco-policy-record">
+            {Object.entries({
+              时间: formatFullDateTime(event.createdAt),
+              动作: event.action,
+              操作人: event.actorId,
+              资源: event.resourceId,
+              '事件 ID': event.id,
+              ...Object.fromEntries(
+                Object.entries(event.payload ?? {}).map(([k, v]) => [auditLabels[k] || k, v])
+              )
+            }).map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{typeof v === 'boolean' ? (v ? '是' : '否') : String(v ?? '—')}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Modal>
     </ProPageContainer>
   );
 }

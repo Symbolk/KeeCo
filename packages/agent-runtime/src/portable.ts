@@ -83,6 +83,7 @@ export * from './context-budget.js';
 export * from './model-call-budget.js';
 export { validNativeReferenceRevision } from './native-reference-revision.js';
 export { directExternalCapability } from './execution/direct-external.js';
+export { requiresLedgerDriver, routeBeforeHarness } from './execution/driver-routing.js';
 
 export type { BindRunConnectionInput, RunConnectionSelection } from './run-connection-binding.js';
 

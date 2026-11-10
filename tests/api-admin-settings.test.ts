@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -11,6 +11,7 @@ import { SecretsBox } from '@keeco/secrets';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
 import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 
 /**
  * Admin + settings surfaces against real PostgreSQL: the user lifecycle
@@ -46,8 +47,12 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
     pool,
     secrets: box,
     identity,
-    authorize: async () => true,
-    resolveActor: () => ({ tenantId: 'local', userId: actor.id })
+    authorize: async (principal: { tenantId: string }) => principal.tenantId === 'local',
+    authorizePlatform: async (principal: { tenantId: string }) => principal.tenantId === '',
+    resolveActor: (request: FastifyRequest) => ({
+      tenantId: request.url.startsWith('/api/center/') ? '' : 'local',
+      userId: actor.id
+    })
   };
   registerAdminRoutes(app, options);
   registerLoginHostRoutes(app, options);
@@ -55,6 +60,16 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
   cleanup.push(() => app.close());
   await app.ready();
   return app;
+}
+
+async function makeAuthSettingsApp(): Promise<FastifyInstance> {
+  const { database } = await loadConfig(databaseConfig);
+  if (!database) throw new Error('Integration database is not configured');
+  // Applying the long migration chain in two transactions bounds relation locks.
+  const pool = await openMigratedTestPool(database, cleanup, '0253');
+  const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
+  await migrate(pool, resolve('migrations'), schema);
+  return makeApp(pool);
 }
 
 describePg('admin + settings surfaces (PostgreSQL)', () => {
@@ -110,6 +125,27 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       } else expect(row?.status).toBe(expected);
     };
     await statusThrough('suspend', 'suspended');
+    const filtered = await app.inject({
+      url: '/api/v1/users?limit=1&offset=0&status=suspended&search=' + encodeURIComponent(email)
+    });
+    expect(filtered.json()).toMatchObject({
+      data: [{ id: userId }],
+      pagination: { current: 1, pageSize: 1, total: 1 }
+    });
+    const emptyPage = await app.inject({
+      url: '/api/v1/users?limit=1&offset=1&status=suspended&search=' + encodeURIComponent(email)
+    });
+    expect(emptyPage.json()).toMatchObject({ data: [], pagination: { current: 2, total: 1 } });
+    const authority = await pool.query(
+      "SELECT a.id FROM identity_account_memberships m JOIN identity_accounts a ON a.id=m.account_id WHERE m.user_id=$1 AND m.tenant_id='local' AND m.status='linked'",
+      [userId]
+    );
+    const idRead = await app.inject({ url: '/api/v1/users/account-id?id=' + userId });
+    if (authority.rows[0]) expect(idRead.json()).toEqual({ accountId: authority.rows[0].id });
+    else expect(idRead.statusCode).toBe(404);
+    expect((await app.inject({ url: '/api/v1/users/account-id?id=not-a-member' })).statusCode).toBe(
+      404
+    );
     await statusThrough('restore', 'active');
 
     const reset = await app.inject({
@@ -117,8 +153,8 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       url: '/api/v1/users/reset-password',
       payload: { id: userId, password: 'it-rotated-123' }
     });
-    expect(reset.statusCode).toBe(200);
-    expect(reset.json().status).toBe('password_reset');
+    expect(reset.statusCode).toBe(409);
+    expect(reset.json().error.code).toBe('credential_owner_required');
 
     const duplicate = await app.inject({
       method: 'POST',
@@ -133,17 +169,17 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     expect(imported.statusCode).toBe(200);
     expect(imported.json()).toMatchObject({ imported: 0, skipped: 0, issues: [] });
 
-    for (const url of ['/api/v1/users/delivery', '/api/v1/users/external-identities']) {
-      const read = await app.inject({ url });
-      expect(read.statusCode).toBe(200);
-      expect(Array.isArray(read.json().data)).toBe(true);
-    }
+    expect((await app.inject({ url: '/api/v1/users/delivery' })).statusCode).toBe(409);
+    const external = await app.inject({ url: '/api/v1/users/external-identities' });
+    expect(external.statusCode).toBe(200);
+    expect(Array.isArray(external.json().data)).toBe(true);
     const cleared = await app.inject({
       method: 'POST',
       url: '/api/v1/users/clear-login-failures',
       payload: {}
     });
-    expect(cleared.json()).toMatchObject({ status: 'cleared' });
+    expect(cleared.statusCode).toBe(409);
+    expect(cleared.json().error.code).toBe('login_counter_unavailable');
     const impact = await app.inject({ url: '/api/v1/users/deactivation-impact' });
     expect(impact.statusCode).toBe(200);
     expect(impact.json()).toMatchObject({
@@ -307,19 +343,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
   });
 
   it('serves login-host CRUD with sealed secrets and per-host OAuth', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
-    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
-    cleanup.push(async () => {
-      try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await pool.end();
-      }
-    });
-    await migrate(pool, resolve('migrations'), schema);
-    const app = await makeApp(pool);
+    const app = await makeAuthSettingsApp();
     const runId = randomBytes(4).toString('hex');
     const hostname = `it-host-${runId}.keeco.test`;
     const smtpPassword = 'it-smtp-secret-value';
@@ -343,9 +367,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       hasSmtpPassword: true
     });
     const hostId = created.json().id as string;
-    const preview = created.json().smtpPasswordPreview as string;
-    expect(typeof preview).toBe('string');
-    expect(preview.includes(smtpPassword)).toBe(false);
+    expect(created.json()).not.toHaveProperty('smtpPasswordPreview');
 
     expect(
       (
@@ -413,7 +435,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       clientId: `cli_${runId}`,
       hasClientSecret: true
     });
-    expect((oauthUpdated.json().clientSecretPreview as string).includes(oauthSecret)).toBe(false);
+    expect(oauthUpdated.json()).not.toHaveProperty('clientSecretPreview');
     const oauthReadBack = await app.inject({
       url: `/api/center/v1/settings/login-hosts/oauth/detail?hostId=${hostId}&provider=feishu`
     });
@@ -427,22 +449,10 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
         })
       ).statusCode
     ).toBe(404);
-  });
+  }, 60_000);
 
   it('serves tenant SSO settings with sealed secrets and the platform Feishu surface', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
-    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
-    cleanup.push(async () => {
-      try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await pool.end();
-      }
-    });
-    await migrate(pool, resolve('migrations'), schema);
-    const app = await makeApp(pool);
+    const app = await makeAuthSettingsApp();
     const runId = randomBytes(4).toString('hex');
 
     expect(
@@ -459,7 +469,12 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     const updated = await app.inject({
       method: 'POST',
       url: '/api/v1/settings/enterprise-auth/update?provider=oidc',
-      payload: { enabled: true, clientId: `oidc_${runId}`, clientSecret: oidcSecret }
+      payload: {
+        enabled: true,
+        clientId: `oidc_${runId}`,
+        clientSecret: oidcSecret,
+        extraConfig: { issuer: 'test-issuer' }
+      }
     });
     expect(updated.statusCode).toBe(200);
     expect(updated.json()).toMatchObject({
@@ -469,6 +484,18 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       hasClientSecret: true
     });
     expect((updated.json().clientSecretPreview as string).includes(oidcSecret)).toBe(false);
+
+    const editedBinding = await app.inject({
+      method: 'POST',
+      url: '/api/v1/settings/enterprise-auth/update?provider=oidc',
+      payload: { enabled: true, corpId: 'edited-organization' }
+    });
+    expect(editedBinding.statusCode).toBe(200);
+    expect(editedBinding.json()).toMatchObject({
+      corpId: 'edited-organization',
+      extraConfig: { issuer: 'test-issuer' },
+      hasClientSecret: true
+    });
 
     const listed = await app.inject({ url: '/api/v1/settings/enterprise-auth' });
     expect(
@@ -510,6 +537,6 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       clientId: `feishu_${runId}`,
       hasClientSecret: true
     });
-    expect((feishuUpdated.json().clientSecretPreview as string).includes(feishuSecret)).toBe(false);
-  });
+    expect(feishuUpdated.json()).not.toHaveProperty('clientSecretPreview');
+  }, 60_000);
 });

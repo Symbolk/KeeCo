@@ -16,12 +16,16 @@ describe('Cordis session composition (no tool projection)', () => {
   it('keeps graph Agent plugin services and prompt hooks alive between rounds and releases the exact scope', async () => {
     let mounted = 0;
     let released = 0;
+    const host = new Context();
+    host.provide('hostOnly', 'private');
     const scopes = new GraphSessionCompositions({
+      owner: host,
       active: async () => true,
       plugins: async () => [
         {
           inject: ['systemPrompt'],
           apply(ctx) {
+            expect(ctx.get('hostOnly')).toBeUndefined();
             mounted++;
             (ctx.get('systemPrompt') as SystemPrompt).section({
               name: 'plugin:style',
@@ -47,9 +51,47 @@ describe('Cordis session composition (no tool projection)', () => {
       await scopes.release('run');
       expect(released).toBe(1);
     } finally {
-      await scopes.close();
+      await host.fiber.dispose();
     }
     expect(released).toBe(2);
+    await expect(scopes.project('late', 'node', binding)).rejects.toThrow('closed');
+  });
+  it('retains a partially mounted private graph scope until cleanup succeeds', async () => {
+    const host = new Context();
+    let fail = true;
+    let releases = 0;
+    const binding = { bindingId: 'graph-binding', tools: [] } as unknown as ExecutionBinding;
+    const scopes = new GraphSessionCompositions({
+      owner: host,
+      active: async () => true,
+      plugins: async () => [
+        (ctx) => {
+          ctx.effect(() => () => {
+            if (fail) throw new Error('resource still held');
+            releases++;
+          });
+        },
+        () => {
+          if (fail) throw new Error('node setup failed');
+        }
+      ]
+    });
+    try {
+      await expect(scopes.project('run', 'node', binding)).rejects.toThrow(
+        'Graph node setup and cleanup failed'
+      );
+      await expect(
+        scopes.project('run', 'node', { ...binding, bindingId: 'replacement' })
+      ).rejects.toThrow('binding_changed');
+      fail = false;
+      await scopes.release('run', 'node');
+      expect(releases).toBe(1);
+      await scopes.project('run', 'node', binding);
+    } finally {
+      fail = false;
+      await host.fiber.dispose();
+    }
+    expect(releases).toBe(2);
   });
   it('loads original module entrypoints in one private service realm, configures each session and releases dependencies', async () => {
     const root = new Context();
@@ -191,6 +233,86 @@ describe('Cordis session composition (no tool projection)', () => {
       expect((root.get('tools') as ToolRuntime).get('native.private')).toBeUndefined();
       expect((await (root.get('systemPrompt') as SystemPrompt).assemble()).tools).toEqual([]);
     } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it('preserves prompt suppression, name conflicts and receipt checks across source replacement', async () => {
+    const root = new Context();
+    const prompt = await root.plugin(SystemPrompt);
+    const tools = await root.plugin(ToolRuntime);
+    const binding = {
+      bindingId: 'source-replacement',
+      tools: [],
+      pluginComposition: [
+        { entry: { id: 'text', name: 'text' }, provide: [], inject: ['systemPrompt'] }
+      ]
+    } as unknown as ExecutionBinding;
+    const sources: Context[] = [];
+    let reads = 0;
+    let checks = 0;
+    const [composition] = await sessionPluginComposition(
+      binding,
+      [],
+      async () => {
+        throw Error('no dispatch');
+      },
+      async () => ({
+        id: 'text',
+        name: 'text',
+        plugin: {
+          inject: ['systemPrompt'],
+          apply(ctx) {
+            sources.push(ctx);
+            ctx.systemPrompt.context({
+              name: 'protected',
+              order: 10,
+              text: () => {
+                reads++;
+                return {
+                  text: 'verified',
+                  validate: async () => {
+                    checks++;
+                  },
+                  evidence: { kind: 'source', value: 7 }
+                };
+              }
+            });
+            ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
+              await next();
+              return {
+                ...assembly,
+                contexts: assembly.contexts.map(({ name, text }) => ({ name, text }))
+              };
+            });
+          }
+        }
+      })
+    );
+    try {
+      await root.plugin(composition!);
+      const suppress = root.systemPrompt.suppressRuntimeContext();
+      expect((await root.systemPrompt.assemble()).contexts).toEqual([]);
+      expect(reads).toBe(0);
+      await suppress();
+      const active = await root.systemPrompt.assemble();
+      expect(active.evidence).toEqual([{ kind: 'source', value: 7 }]);
+      await active.validate?.();
+      expect(checks).toBe(1);
+      const duplicate = root.systemPrompt.context({ name: 'protected', order: 1, text: 'host' });
+      await expect(root.systemPrompt.assemble()).rejects.toThrow('already registered');
+      await duplicate();
+      await tools.dispose();
+      await expect(active.validate!()).rejects.toThrow('withdrawn');
+      expect((await root.systemPrompt.assemble()).contexts).toEqual([]);
+      await root.plugin(ToolRuntime);
+      await expect
+        .poll(async () => (await root.systemPrompt.assemble()).contexts.map((row) => row.text))
+        .toEqual(['verified']);
+      expect(sources).toHaveLength(2);
+      expect(sources[0]!.root.fiber.uid).toBeNull();
+    } finally {
+      await prompt.dispose();
       await root.fiber.dispose();
     }
   });

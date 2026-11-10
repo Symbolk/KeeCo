@@ -42,8 +42,6 @@
     position: absolute;
     inset: 0 0 0 var(--mobile-menu-width);
     z-index: 2;
-    border: 0;
-    background: transparent;
     cursor: pointer;
   }
   .mobile-menu-content {
@@ -97,10 +95,6 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
   }
   .mobile-menu-footer > .mobile-menu-compose {
     color: var(--sess-accent);
@@ -162,9 +156,6 @@
     justify-content: center;
     min-height: 44px;
     min-width: 44px;
-    background: none;
-    border: 0;
-    color: inherit;
   }
   .mobile-home-list {
     flex: 1;
@@ -184,12 +175,6 @@
     gap: 8px;
     width: 100%;
     min-height: 44px;
-    border: 0;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--sess-text) 5%, var(--sess-surface));
-    color: var(--sess-muted, var(--app-muted));
-    font: inherit;
-    font-size: 16px;
     cursor: pointer;
   }
   .mobile-home-list .sess-history-content,
@@ -206,18 +191,11 @@
   .mobile-home-list .sess-project-heading {
     padding: 16px 0 8px;
   }
-  .mobile-home-list .sess-project-heading h2,
-  .mobile-home-list .sess-section-toggle {
-    font-size: 14px;
-    font-weight: 600;
-  }
   .mobile-home-list .sess-history-group > h2 {
     display: none;
   }
   .mobile-home-list .sess-history-entry {
     min-height: 46px;
-    padding: 8px 4px;
-    font-size: 15px;
   }
   .mobile-home-list .sess-project-tree-row {
     min-height: 48px;
@@ -225,9 +203,7 @@
   }
   .mobile-home-list .sess-project-tree-name {
     min-height: 48px;
-    font-size: 15px;
     gap: 12px;
-    padding: 4px;
   }
   .mobile-home-list .sess-project-tree-name > svg {
     width: 21px;
@@ -278,10 +254,6 @@
   .mobile-home-composer .sess-composer-wrap[data-embedded] {
     padding: 0;
   }
-  .mobile-home-composer .agent-home-composer {
-    border-radius: 28px;
-    box-sizing: border-box;
-  }
   .mobile-home-devices {
     display: flex;
     flex-shrink: 0;
@@ -326,9 +298,6 @@
     grid-row: 1;
     padding: 0 6px 12px 0;
   }
-  .mobile-inline-search .os-search-input-row input {
-    font-size: 16px;
-  }
   .mobile-inline-search .os-search-scroll,
   .mobile-inline-search .sess-history-content {
     grid-column: 1 / -1;
@@ -343,11 +312,6 @@
   }
   .mobile-inline-search .os-search-result :is(kbd, .os-search-result-location) {
     display: none;
-  }
-  .mobile-session-home :is(a, button):focus-visible,
-  .workspace-mobile-sidebar :is(a, button):focus-visible {
-    outline: 2px solid var(--sess-accent);
-    outline-offset: -2px;
   }
 }
 
@@ -388,12 +352,6 @@
   .mobile-home-list .sess-history-entry > svg.lucide-pin {
     display: none;
   }
-  .mobile-home-list .sess-project-tree-row .sess-project-tree-name {
-    padding-left: 4px;
-  }
-  .mobile-inline-search .os-search-input-row .tm-search-input {
-    border-radius: 24px;
-  }
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .mobile-menu-history {
@@ -416,10 +374,6 @@
   .mobile-menu-history .sess-history-entry {
     min-height: 46px;
   }
-}
-.mobile-inline-search .os-search-toolbar button {
-  background: transparent;
-  border: 0;
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .workspace-mobile-sidebar > .mobile-menu-content {
@@ -466,16 +420,9 @@
     gap: 8px;
     min-height: 44px;
     flex-shrink: 0;
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
-    color: var(--sess-muted);
-    font: inherit;
     white-space: nowrap;
   }
   .mobile-home-devices > button[aria-pressed='true'] {
-    color: var(--sess-accent);
-    font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 8px;
     text-decoration-thickness: 2px;

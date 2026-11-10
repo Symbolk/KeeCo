@@ -1,6 +1,6 @@
 # 连接器架构：第三方服务的接入、授权与执行
 
-日期：2026-10-30。状态：架构设计，未修改代码、数据或运行配置。本文是 [人、企业、多端与多设备的身份与归属架构](2026-10-30-person-enterprise-multi-device-architecture.md) 中“服务凭据”部分的展开，沿用其中的归属范围、主体、授权端口和“秘密不离开所在宿主”的原则。[外部服务连接与凭据插件](2026-10-18-external-connections-credentials-design.md) 中的 ADR-1 至 ADR-3（连接与凭据两个服务、能力／连接／资源三项检查分开、连接记录与密文分离）继续有效；ADR-4 中“所有者为 `ownerAccountId`”一条由本文第 4 节取代。[插件与账号授权统一](2026-10-26-plugin-accounts-unification-design.md) 中“账号管理放在插件详情”的产品决定保留。
+日期：2026-10-30。状态：架构设计，未修改代码、数据或运行配置。本文是 [人、企业、多端与多设备的身份与归属架构](2026-10-30-person-enterprise-multi-device-architecture.md) 中“服务凭据”部分的展开，沿用其中的归属范围、主体、授权端口和“秘密不离开所在宿主”的原则。[外部服务连接与凭据插件](../archive/plans/2026-10-18-external-connections-credentials-design.md) 中的 ADR-1 至 ADR-3（连接与凭据两个服务、能力／连接／资源三项检查分开、连接记录与密文分离）继续有效；ADR-4 中“所有者为 `ownerAccountId`”一条由本文第 4 节取代。[插件与账号授权统一](../archive/plans/2026-10-26-plugin-accounts-unification-design.md) 中“账号管理放在插件详情”的产品决定保留。
 
 ## 1. 现状
 

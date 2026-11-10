@@ -72,6 +72,7 @@ export {
   type SqliteSessionLedgerQueries
 } from './store/sqlite-session-ledger.js';
 export { directExternalCapability } from './execution/direct-external.js';
+export { requiresLedgerDriver, routeBeforeHarness } from './execution/driver-routing.js';
 
 export * from './remote-continuation.js';
 

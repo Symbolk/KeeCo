@@ -11,7 +11,11 @@ import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/l
 import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
 import { pptxEngine } from '@keeco/plugins/builtin/office';
 import { dataChatSchemas } from '../packages/plugins/src/builtin/data/chat.js';
-import { DATA_APPLICATION_PERMISSIONS, encodeDataArchive } from '@keeco/plugins/builtin/data';
+import {
+  DATA_APPLICATION_PERMISSIONS,
+  encodeDataArchive,
+  type DataApplicationPermission
+} from '@keeco/plugins/builtin/data';
 import {
   findNativeDataApplication,
   findNativeFilesApplication,
@@ -664,7 +668,8 @@ async function turn(
   selected = true,
   existingSessionId?: string,
   timeoutMs = 15000,
-  projectId?: string
+  projectId?: string,
+  selectedOperations?: readonly DataApplicationPermission[]
 ) {
   const turnKey = String(++protocolTurn);
   protocolPlans.set(
@@ -688,9 +693,14 @@ async function turn(
     kind: 'advance',
     text: `${turnPrompt}[protocol-turn:${turnKey}]`,
     ...(!statusOnly ? { attachmentVersionIds: uploaded } : {}),
-    plugins: selected ? [item.selection] : [],
+    plugins: selected
+      ? [{ ...item.selection, ...(selectedOperations && { operations: selectedOperations }) }]
+      : [],
     modelId: 'chat',
-    executionOptions: { approvalMode: 'full_access' }
+    executionOptions: {
+      approvalMode: 'full_access',
+      ...(selectedOperations && { initialTools: selectedOperations })
+    }
   });
   expect(response.statusCode, response.body).toBeLessThan(300);
   const sessionId = response.json().sessionId;
@@ -1737,7 +1747,9 @@ it('retains directory receipts across successive native directory revisions', as
     }
   ];
   try {
-    const run = await turn(true, undefined, 100_000, created.json().project.id);
+    const run = await turn(true, undefined, 100_000, created.json().project.id, [
+      'data.directory.sync'
+    ]);
     const results = await runtime.runs!.store.listNativeToolResults!(run.id);
     expect(
       run.status,
@@ -1755,28 +1767,32 @@ it('retains directory receipts across successive native directory revisions', as
       changes: { added: [], unchanged: ['sync-revisions/source.md'] },
       dataSourceEvidence: { directory: { before: { revision: 1 }, after: { revision: 2 } } }
     });
-    const result = syncs[0];
-    expect(result, JSON.stringify(protocolErrors())).toBeDefined();
-    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, result!.callId);
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, syncs[0]!.callId);
     expect(JSON.parse(receipt!.result.content)).toMatchObject({
       dryRun: false,
       state: 'frozen',
-      dataSourceEvidence: { version: 'keeco-data-source-evidence-v3', coverage: 'directory' },
+      dataSourceEvidence: {
+        version: 'keeco-data-source-evidence-v3',
+        coverage: 'directory',
+        directory: { before: { revision: 0 }, after: { revision: 1 } }
+      },
       sourceCount: 1,
       changes: { added: ['sync-revisions/source.md'], removed: [] },
       skipped: ['sync-revisions/skip.bin']
     });
-    const row = (
-      await runtime.runtime.context.sqliteDatabase.query(
-        'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=?',
-        [run.id, result!.callId]
-      )
-    ).rows[0]!;
-    const declaration = JSON.parse(String(row.record_json));
-    expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
-    expect(
-      declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
-    ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+    for (const call of syncs) {
+      const row = (
+        await runtime.runtime.context.sqliteDatabase.query(
+          'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=?',
+          [run.id, call.callId]
+        )
+      ).rows[0]!;
+      const declaration = JSON.parse(String(row.record_json));
+      expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
+      expect(
+        declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
+      ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+    }
     expect(protocolErrors()).toEqual([]);
   } finally {
     projectReadSequence = null;

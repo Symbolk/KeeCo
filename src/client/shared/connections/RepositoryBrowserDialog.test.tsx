@@ -113,7 +113,9 @@ it.each(['github', 'gitee'] as const)(
             ]
           }
     );
-    vi.mocked(apiCommand).mockImplementation(async (_path, body: any) => {
+    vi.mocked(apiCommand).mockImplementation(async (_path, body) => {
+      if (typeof body !== 'object' || body === null || !('action' in body))
+        throw new Error('Missing authorization action');
       if (body.action === 'start') {
         phase = 'ready';
         return {
@@ -123,6 +125,7 @@ it.each(['github', 'gitee'] as const)(
               : 'https://gitee.com/oauth/authorize?state=fixture'
         };
       }
+      expect(body.action).toBe('complete');
       phase = 'connected';
       return { connection: { ...connection, connectorId: provider } };
     });

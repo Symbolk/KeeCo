@@ -44,14 +44,8 @@ const describePg = existsSync(DATABASE) ? describe : describe.skip;
 const TENANT = 't-sync';
 const FIXED_NOW = new Date('2026-09-20T00:00:00Z');
 
-/** The backfill SQL: the promoted migrations/0051 once root numbers it, the
- *  candidate file itself until then (same bytes). */
 async function candidateSql(): Promise<string> {
-  try {
-    return await readFile(await migrationFile('0051'), 'utf8');
-  } catch {
-    return readFile(resolve('docs/verification/P01-directory-sync-backfill.sql'), 'utf8');
-  }
+  return readFile(await migrationFile('0051'), 'utf8');
 }
 
 interface World {

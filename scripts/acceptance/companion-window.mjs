@@ -1,4 +1,5 @@
 // Real Electron + workspace UI + isolated SQLite, attachments, cookie and profile.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -142,14 +143,14 @@ try {
       body === undefined
         ? await main.context().request.get(origin + path)
         : await main.context().request.post(origin + path, {
-            headers: { origin, 'x-keeco-local-bootstrap': '1' },
+            headers: { origin },
             data: body
           });
     assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
     const json = await response.json();
     return json.data ?? json;
   };
-  await request('/api/v1/auth/local-default', {});
+  await desktopOwner(main, origin, 'keeco_companion_window_acceptance');
   await request('/api/v1/running-agents?includeNative=0');
   const provider = await request('/api/v1/model-providers?scope=own', {
     providerKey: 'companion-fixture',

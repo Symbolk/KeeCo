@@ -1,3 +1,6 @@
+import { MonthlyBudgetError } from '@keeco/usage';
+import { updateTenantMonthlyQuota } from './monthly-quota-admin.js';
+import { readTenantListSummaries } from './tenant-list-summary.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -13,6 +16,10 @@ import { newEntityId } from '@keeco/ids';
 export interface TenantRouteOptions {
   pool: Pool;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
+  authorizePlatform?: (
+    actor: { tenantId: string; userId: string },
+    permission: string
+  ) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 
@@ -22,6 +29,7 @@ function tenantWire(row: QueryResultRow): Record<string, unknown> {
     name: row['name'],
     status: row['status'],
     kind: row['kind'],
+    ...(row['member_count'] != null ? { memberCount: Number(row['member_count']) } : {}),
     ...(String(row['tenant_identifier'] ?? '') !== ''
       ? { tenantIdentifier: row['tenant_identifier'] }
       : {}),
@@ -103,7 +111,11 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
       });
       return null;
     }
-    if (!(await authorize(actor, permission))) {
+    const platform = request.url.split('?')[0]!.startsWith('/api/center/v1/tenants');
+    const allowed = platform
+      ? actor.tenantId === '' && (await options.authorizePlatform?.(actor, 'tenant.manage'))
+      : await authorize(actor, permission);
+    if (!allowed) {
       reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
       return null;
     }
@@ -182,17 +194,108 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
 
   // ---- CRUD ----
   app.get('/api/center/v1/tenants', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
+    const query = request.query as Record<string, string | undefined>;
+    const paged = query['page'] !== undefined || query['pageSize'] !== undefined;
+    const page = Number(query['page'] ?? 1);
+    const pageSize = Number(query['pageSize'] ?? 10);
+    if (
+      !Number.isSafeInteger(page) ||
+      page < 1 ||
+      page > 1_000_000 ||
+      !Number.isSafeInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100 ||
+      (query['status'] && !['active', 'suspended'].includes(query['status'])) ||
+      (query['sort'] && !['name', 'status', 'createdAt'].includes(query['sort'])) ||
+      (query['order'] && !['asc', 'desc'].includes(query['order']))
+    ) {
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'Invalid enterprise query.' } });
+    }
+    const values: unknown[] = [];
+    const where = ["t.kind = 'organization'"];
+    if (query['id'] !== undefined) {
+      values.push(query['id']);
+      where.push(`t.id::text = $${values.length}`);
+    }
+    const search = query['search']?.trim();
+    if (search) {
+      values.push(search.toLowerCase());
+      where.push(
+        `(strpos(lower(t.name), $${values.length}) > 0 OR strpos(t.id::text, $${values.length}) > 0)`
+      );
+    }
+    if (query['status']) {
+      values.push(query['status']);
+      where.push(`t.status = $${values.length}`);
+    }
+    const orderColumn =
+      query['sort'] === 'name'
+        ? 't.name'
+        : query['sort'] === 'status'
+          ? 't.status'
+          : 't.created_at';
+    const direction = query['order'] === 'asc' ? 'ASC' : 'DESC';
+    const predicate = where.join(' AND ');
+    const count = paged
+      ? Number(
+          (
+            await pool.query(
+              `SELECT count(*) AS total FROM identity_tenants t WHERE ${predicate}`,
+              values
+            )
+          ).rows[0]?.total ?? 0
+        )
+      : undefined;
+    const pagination = paged
+      ? {
+          current: Math.min(page, Math.max(1, Math.ceil(count! / pageSize))),
+          pageSize,
+          total: count!
+        }
+      : undefined;
+    let limit = '';
+    if (pagination) {
+      values.push(pageSize, (pagination.current - 1) * pageSize);
+      limit = ` LIMIT $${values.length - 1} OFFSET $${values.length}`;
+    }
     const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM identity_tenants ORDER BY created_at DESC`
+      `SELECT t.*, (SELECT count(*) FROM identity_users u
+        WHERE u.tenant_id = t.id AND u.status <> 'deleted') AS member_count
+       FROM identity_tenants t WHERE ${predicate} ORDER BY ${orderColumn} ${direction}, t.id ASC${limit}`,
+      values
     );
-    return reply.send({ data: rows.rows.map(tenantWire) });
+    let summaries: Map<string, Record<string, unknown>> | undefined;
+    if (paged) {
+      try {
+        summaries = await readTenantListSummaries(
+          pool,
+          rows.rows.map((row) => String(row['id'])),
+          Boolean(await options.authorizePlatform?.(actor, 'platform.audit.view'))
+        );
+      } catch (error) {
+        request.log.error({ err: error }, 'Enterprise list summary unavailable');
+      }
+    }
+    return reply.send({
+      data: rows.rows.map((row) => ({
+        ...tenantWire(row),
+        ...(paged
+          ? {
+              summary: summaries?.get(String(row['id'])) ?? null
+            }
+          : {})
+      })),
+      ...(pagination ? { pagination } : {})
+    });
   });
 
   app.post('/api/center/v1/tenants', async (request, reply) => {
-    await requirePermission(request, 'tenant.manage', reply);
-    if (reply.sent) return reply;
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
     const name = String(body['name'] ?? '').trim();
     if (name === '') {
@@ -203,20 +306,20 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
-        `INSERT INTO identity_tenants (id, name) VALUES ($1, $2) RETURNING *`,
-        [id, name]
+        `WITH created AS (INSERT INTO identity_tenants (id, name) VALUES ($1, $2) RETURNING *),
+         quota AS (INSERT INTO tenant_quotas(tenant_id) SELECT id FROM created ON CONFLICT DO NOTHING),
+         audit AS (INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
+           SELECT $3,id,$4,'enterprise.created','tenant',id,'{}',now() FROM created)
+         SELECT * FROM created`,
+        [id, name, newEntityId(), actor.userId]
       )
     ).rows[0]!;
-    // Default quota row
-    await pool.query(`INSERT INTO tenant_quotas (tenant_id) VALUES ($1) ON CONFLICT DO NOTHING`, [
-      id
-    ]);
     return reply.code(201).send(tenantWire(inserted));
   });
 
   app.post('/api/center/v1/tenants/update', async (request, reply) => {
-    await requirePermission(request, 'tenant.manage', reply);
-    if (reply.sent) return reply;
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     if (id === '') {
       return reply
@@ -263,16 +366,19 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (typeof body['workspaceLimit'] === 'number') add('workspace_limit', body['workspaceLimit']);
     const updated = (
       await pool.query<QueryResultRow>(
-        `UPDATE identity_tenants SET ${sets.join(', ')} WHERE id = $1 RETURNING *`,
-        params
+        `WITH updated AS (UPDATE identity_tenants SET ${sets.join(', ')} WHERE id = $1 RETURNING *),
+         audit AS (INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
+           SELECT $${params.length + 1},id,$${params.length + 2},'enterprise.updated','tenant',id,'{}',now() FROM updated)
+         SELECT * FROM updated`,
+        [...params, newEntityId(), actor.userId]
       )
     ).rows[0]!;
     return reply.send(tenantWire(updated));
   });
 
   app.post('/api/center/v1/tenants/suspend', async (request, reply) => {
-    await requirePermission(request, 'tenant.manage', reply);
-    if (reply.sent) return reply;
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
     const id = String(body['id'] ?? '').trim();
     if (id === '') {
@@ -280,10 +386,26 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'id is required.' } });
     }
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!reason || reason.length > 1000 || body.acknowledged !== true)
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: '请填写冻结原因并确认影响范围。' } });
     const updated = (
       await pool.query<QueryResultRow>(
-        `UPDATE identity_tenants SET status = 'suspended', updated_at = now() WHERE id = $1 RETURNING *`,
-        [id]
+        `WITH updated AS (UPDATE identity_tenants SET status = 'suspended', updated_at = now() WHERE id = $1 AND kind='organization' AND status='active' RETURNING *),
+         audit AS (INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
+           SELECT $2,id,$3,'enterprise.suspended','tenant',id,$4::jsonb,now() FROM updated)
+         SELECT * FROM updated`,
+        [
+          id,
+          newEntityId(),
+          actor.userId,
+          JSON.stringify({
+            reason,
+            acknowledged: true
+          })
+        ]
       )
     ).rows[0];
     if (!updated) {
@@ -294,8 +416,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
 
   // ---- governance config ----
   app.get('/api/center/v1/tenants/governance-config', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
+    if (!(await requirePermission(request, 'workspace.access', reply))) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     if (id === '') {
       return reply
@@ -312,8 +433,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
   });
 
   app.post('/api/center/v1/tenants/governance-config/update', async (request, reply) => {
-    await requirePermission(request, 'tenant.manage', reply);
-    if (reply.sent) return reply;
+    if (!(await requirePermission(request, 'tenant.manage', reply))) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     if (id === '') {
       return reply
@@ -367,75 +487,61 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
 
   // ---- quota ----
   app.get('/api/center/v1/tenants/quota', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
+    if (!(await requirePermission(request, 'workspace.access', reply))) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     if (id === '') {
       return reply
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'id is required.' } });
     }
-    let row = (
-      await pool.query<QueryResultRow>(`SELECT * FROM tenant_quotas WHERE tenant_id = $1`, [id])
+    const enterprise = await pool.query(
+      "SELECT id FROM identity_tenants WHERE id=$1 AND kind='organization'",
+      [id]
+    );
+    if (!enterprise.rowCount)
+      return reply.code(404).send({ error: { code: 'not_found', message: '企业不存在。' } });
+    await pool.query('INSERT INTO tenant_quotas(tenant_id) VALUES ($1) ON CONFLICT DO NOTHING', [
+      id
+    ]);
+    const row = (
+      await pool.query<QueryResultRow>('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [id])
     ).rows[0];
-    if (!row) {
-      // Default quota materializes on first read
-      row = (
-        await pool.query<QueryResultRow>(
-          `INSERT INTO tenant_quotas (tenant_id) VALUES ($1)
-         ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
-         RETURNING *`,
-          [id]
-        )
-      ).rows[0]!;
-    }
+    if (!row)
+      return reply.code(404).send({ error: { code: 'not_found', message: '企业配额不存在。' } });
     return reply.send(quotaWire(row));
   });
 
   app.post('/api/center/v1/tenants/quota/update', async (request, reply) => {
-    await requirePermission(request, 'tenant.manage', reply);
-    if (reply.sent) return reply;
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
-    if (id === '') {
-      return reply
-        .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
-    }
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const num = (key: string): number | null =>
-      typeof body[key] === 'number' ? (body[key] as number) : null;
-    const updated = (
-      await pool.query<QueryResultRow>(
-        `INSERT INTO tenant_quotas (tenant_id, max_users, max_instances, max_running_instances,
-         billing_cycle_day, monthly_token_limit, monthly_cost_limit_cents,
-         member_monthly_token_limit, member_monthly_cost_limit_cents, updated_at)
-       VALUES ($1, COALESCE($2, 50), COALESCE($3, 10), COALESCE($4, 5),
-         COALESCE($5, 1), COALESCE($6, 100000000), COALESCE($7, 1000000),
-         COALESCE($8, 0), COALESCE($9, 0), now())
-       ON CONFLICT (tenant_id) DO UPDATE SET
-         max_users = COALESCE(EXCLUDED.max_users, tenant_quotas.max_users),
-         max_instances = COALESCE(EXCLUDED.max_instances, tenant_quotas.max_instances),
-         max_running_instances = COALESCE(EXCLUDED.max_running_instances, tenant_quotas.max_running_instances),
-         billing_cycle_day = COALESCE(EXCLUDED.billing_cycle_day, tenant_quotas.billing_cycle_day),
-         monthly_token_limit = COALESCE(EXCLUDED.monthly_token_limit, tenant_quotas.monthly_token_limit),
-         monthly_cost_limit_cents = COALESCE(EXCLUDED.monthly_cost_limit_cents, tenant_quotas.monthly_cost_limit_cents),
-         member_monthly_token_limit = COALESCE(EXCLUDED.member_monthly_token_limit, tenant_quotas.member_monthly_token_limit),
-         member_monthly_cost_limit_cents = COALESCE(EXCLUDED.member_monthly_cost_limit_cents, tenant_quotas.member_monthly_cost_limit_cents),
-         updated_at = now()
-       RETURNING *`,
-        [
-          id,
-          num('maxUsers'),
-          num('maxInstances'),
-          num('maxRunningInstances'),
-          num('billingCycleDay'),
-          num('monthlyTokenLimit'),
-          num('monthlyCostLimitCents'),
-          num('memberMonthlyTokenLimit'),
-          num('memberMonthlyCostLimitCents')
-        ]
-      )
-    ).rows[0]!;
-    return reply.send(quotaWire(updated));
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!id || !reason || reason.length > 1000 || body.acknowledged !== true)
+      return reply.code(400).send({
+        error: { code: 'invalid_request', message: '请填写变更原因并确认配额调整影响。' }
+      });
+    try {
+      const updated = await updateTenantMonthlyQuota(
+        pool,
+        { tenantId: id, userId: actor.userId },
+        body,
+        { reason, acknowledged: true }
+      );
+      return reply.send(quotaWire(updated));
+    } catch (error) {
+      if (error instanceof MonthlyBudgetError) {
+        return reply.code(error.httpStatus).send({
+          error: {
+            code: error.code,
+            message:
+              error.httpStatus === 400
+                ? '配额值无效，请检查各项上限和计费周期起始日。'
+                : '无法更新企业配额。'
+          }
+        });
+      }
+      throw error;
+    }
   });
 }

@@ -1,23 +1,42 @@
 .tenant-access-list-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--keeco-space-4);
   min-width: 0;
 }
 
-.tenant-access-list-heading {
+.keeco-member-cell {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.keeco-member-cell > span {
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-member-roles {
+  min-width: min(100%, var(--keeco-width-side));
+}
+
+.keeco-member-filter {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--keeco-space-4);
 }
 
-.tenant-access-list-heading h2 {
-  margin: 0;
-  color: var(--tlaic-color-text-heading);
-  font-size: 24px;
+.keeco-member-filter > * {
+  margin-block-end: 0;
 }
 
-.tenant-access-list-card .tm-data-table-bar {
-  margin-bottom: 12px;
+.keeco-member-filter > :not(:last-child) {
+  flex: 1 1 min(100%, var(--keeco-width-side));
+}
+
+.keeco-member-filter-actions {
+  margin-inline-start: auto;
 }

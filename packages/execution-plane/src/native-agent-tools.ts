@@ -1,3 +1,4 @@
+import { isBoundResourceRead } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { capabilityDisplay } from './capability-presentation.js';
@@ -6,7 +7,8 @@ import { createCoreToolContributions, mountBuiltinToolOwners } from '@keeco/plug
 import type { CapabilityPermissions } from './capability-permissions.js';
 import {
   defineNativeToolDefinitions,
-  type NativeRunResolver
+  type NativeRunResolver,
+  type NativeToolBridgeInput
 } from './harness/native-tool-bridge.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { callBuiltinMcp } from './builtin-mcp.js';
@@ -69,7 +71,12 @@ import type {
   RunStore,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { toolUserArguments, invocationOf, withModelInvocationOrigin } from '@keeco/agent-runtime';
+import {
+  executionValueDigest,
+  toolUserArguments,
+  invocationOf,
+  withModelInvocationOrigin
+} from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
@@ -240,6 +247,11 @@ export class NativeAgentTools implements ExecutionTarget {
     this.watchOwners(contributions);
     this.contributionsBound = true;
   }
+  bindBindingCommitGuard(guard: AgentBindingUseGuard): void {
+    if (this.closed || this.dispatchStarted || this.options.withBindingCommitGuard)
+      throw new Error('native_tool_owner_already_started');
+    this.options.withBindingCommitGuard = guard;
+  }
   bindPermissions(permissions: CapabilityPermissions): void {
     if (this.dispatchStarted || this.closed) throw new Error('native_tool_owner_already_started');
     this.permissions = permissions;
@@ -326,6 +338,7 @@ export class NativeAgentTools implements ExecutionTarget {
   registerCapabilities(input: {
     register: (definitions: readonly ToolDefinition[]) => () => void;
     runFor: NativeRunResolver;
+    dispatchOf?: NativeToolBridgeInput['dispatchOf'];
   }): () => void {
     if (this.closed) throw new Error('native_tool_owner_closed');
     const handles: (() => void)[] = [];
@@ -350,7 +363,8 @@ export class NativeAgentTools implements ExecutionTarget {
             specs: [specs.get(tool.id)!],
             invoke: (id, args, run, signal, dispatch) =>
               this.invokeTool(id, args, run, signal, dispatch),
-            runFor: input.runFor
+            runFor: input.runFor,
+            ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
           })
         );
         const entries = this.registrationsByTool.get(tool) ?? new Set<() => void>();
@@ -443,6 +457,34 @@ export class NativeAgentTools implements ExecutionTarget {
     // are materialized. Keep that evidence separate from the business arguments.
     const declared = structuredClone(input);
     const arguments_ = tool.schema.parse(declared);
+    // A call ID names the work; only the dispatch presented by its current
+    // writer can read these resources or receive their asynchronous results.
+    const guardedDispatch =
+      current.executionKind === 'harness' &&
+      (isBoundResourceRead(id) || id === 'project.files.write' || id === 'memory.write');
+    const checkResourceDispatch = async () => {
+      const invalid = isBoundResourceRead(id)
+        ? 'native_read_dispatch_invalid'
+        : 'native_write_dispatch_invalid';
+      const ref = dispatch?.native;
+      if (
+        !ref ||
+        ref.runId !== current.id ||
+        ref.callId !== 'tool:' + dispatch?.callId ||
+        ref.bindingDigest !== current.binding!.closureDigest ||
+        ref.generation !== current.leaseGeneration
+      )
+        throw new Error(invalid);
+      const observed = await this.options.store.readNativeToolDispatch(ref);
+      const original = observed && tool.schema.safeParse(observed.arguments);
+      if (
+        observed?.capabilityId !== id ||
+        observed.capabilityVersion !== '1.0.0' ||
+        !original?.success ||
+        executionValueDigest(original.data) !== executionValueDigest(arguments_)
+      )
+        throw new Error(invalid);
+    };
     const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
     if (
       h2h &&
@@ -463,6 +505,7 @@ export class NativeAgentTools implements ExecutionTarget {
         async (effectCompleted) => {
           effective.throwIfAborted();
           const callId = dispatch?.callId ?? newEntityId();
+          if (guardedDispatch) await checkResourceDispatch();
           await this.assertResourcePolicy(current, id, declared, callId);
           const origin = invocationOf(
             { run: current, call: { id: callId }, command: { capabilityId: id } },
@@ -481,6 +524,7 @@ export class NativeAgentTools implements ExecutionTarget {
             )
           );
           await this.assertResourcePolicy(current, id, declared, callId, result);
+          if (guardedDispatch) await checkResourceDispatch();
           return result;
         },
         tool.sideEffect ?? 'none',

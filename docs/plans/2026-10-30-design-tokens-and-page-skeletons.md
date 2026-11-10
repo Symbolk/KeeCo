@@ -18,9 +18,9 @@
 
 已有基础：
 
-- 颜色：`shared/theme.ts` 生成完整的 `--tlaic-color-*` 语义色（含明暗、主题包、自定义主色），同时输出 `--admin-*`、`--app-*`、`--aurora-*` 三套别名，各自被直接引用（`app` 3,357 处、`admin` 763 处、`tlaic` 628 处、`aurora` 94 处）。
-- 字号与间距：`components/basic/foundations.css` 已有 `--tlaic-page-*`、`--keeco-font-*`、`--keeco-space-*`，但几乎未被采用。
-- 用户字号缩放：`appearanceTypographyCss` PostCSS 插件把 px 字号编译为 `calc(px * var(--tlaic-font-size-scale))`，令牌方案必须保留这一能力。
+- 颜色：`shared/theme.ts` 生成完整的 `--keeco-color-*` 语义色（含明暗、主题包、自定义主色），同时输出 `--admin-*`、`--app-*`、`--aurora-*` 三套别名，各自被直接引用（`app` 3,357 处、`admin` 763 处、颜色语义变量 628 处、`aurora` 94 处）。
+- 字号与间距：`components/basic/foundations.css` 已有 `--keeco-page-*`、`--keeco-font-*`、`--keeco-space-*`，但几乎未被采用。
+- 用户字号缩放：`appearanceTypographyCss` PostCSS 插件把 px 字号编译为 `calc(px * var(--keeco-font-size-scale))`，令牌方案必须保留这一能力。
 - 页面框架：`ProPageContainer`（52 个页面使用）、`SettingsLayout`（15）、`DataProDetail`（5）、`FormLayout`、`ModalFormSection`、`AgentConversationLayout`、`ContentState`（33）、`QueryState`（39）；弹窗容量统一由 `overlaySize` 管理。
 
 目标：
@@ -33,9 +33,9 @@
 
 ### 2.1 命名
 
-- 颜色继续以 `--tlaic-color-*` 为唯一源（由 `theme.ts` 生成，支持主题包）。`--app-*`、`--admin-*`、`--aurora-*` 冻结为兼容别名：不得新增引用，迁移时替换。
-- 字号、行高、字重、间距、圆角、阴影、宽度统一使用 `--keeco-*`，定义在 `foundations.css`。`--tlaic-page-*` 等旧非颜色变量改为指向 `--keeco-*` 的别名后逐步替换。
-- 颜色前缀是否从 `tlaic` 更名为 `keeco` 不在本期范围：更名需改主题生成和 600 余处引用，收益只是命名，放到存量迁移完成后再定。
+- 颜色统一以 `--keeco-color-*` 为唯一源（由 `theme.ts` 生成，支持主题包）。`--app-*`、`--admin-*`、`--aurora-*` 冻结为兼容别名：不得新增引用，迁移时替换。
+- 字号、行高、字重、间距、圆角、阴影、宽度统一使用 `--keeco-*`，定义在 `foundations.css`。`--keeco-page-*` 等页面语义别名复用相同的字号与间距令牌。
+- 2026-11-05 用户要求统一 KeeCo 命名：Figma 变量、主题生成、样式类与引用统一使用 `keeco` 前缀；检查脚本禁止恢复旧设计前缀。仅重命名，不改变颜色、模式、变量绑定或字号缩放行为。
 
 ### 2.2 字号与行高（6 档 + 1 个展示档）
 
@@ -83,14 +83,15 @@
 
 ### 2.5 圆角（4 档 + 2 个形状值）
 
-| 令牌                   | 值    | 用途                                                            |
-| ---------------------- | ----- | --------------------------------------------------------------- |
-| `--keeco-radius-sm`    | 6px   | 标签、小按钮、菜单项                                            |
-| `--keeco-radius-md`    | 8px   | 输入框、按钮、卡片、列表项（与 AntD `borderRadius` 一致）       |
-| `--keeco-radius-lg`    | 12px  | 弹窗、抽屉、浮层面板、输入区外框                                |
-| `--keeco-radius-xl`    | 20px  | 仅会话输入框（现 `--keeco-composer-radius`）                    |
-| `--keeco-radius-round` | 50%   | 头像、圆形图标按钮                                              |
-| `--keeco-radius-pill`  | 999px | 开关、进度条；页签与视图切换禁止使用（见 `AGENTS.md` 页签规则） |
+| 令牌                      | 值    | 用途                                                            |
+| ------------------------- | ----- | --------------------------------------------------------------- |
+| `--keeco-radius-sm`       | 6px   | 标签、小按钮、菜单项                                            |
+| `--keeco-radius-checkbox` | 4px   | 管理列表复选框，对齐企业列表 Figma 19:685                       |
+| `--keeco-radius-md`       | 8px   | 输入框、按钮、卡片、列表项（与 AntD `borderRadius` 一致）       |
+| `--keeco-radius-lg`       | 12px  | 弹窗、抽屉、浮层面板、输入区外框                                |
+| `--keeco-radius-xl`       | 20px  | 仅会话输入框（现 `--keeco-composer-radius`）                    |
+| `--keeco-radius-round`    | 50%   | 头像、圆形图标按钮                                              |
+| `--keeco-radius-pill`     | 999px | 开关、进度条；页签与视图切换禁止使用（见 `AGENTS.md` 页签规则） |
 
 合并：2/4/5/7px 归入 6px，9/10px 归入 8px，14/16px 归入 12px。
 
@@ -100,13 +101,13 @@
 
 ### 2.6 阴影（3 档，只用于浮层）
 
-| 令牌                      | 来源                         | 用途             |
-| ------------------------- | ---------------------------- | ---------------- |
-| `--keeco-shadow-popup`    | `--tlaic-shadow-popup`       | 下拉、气泡、菜单 |
-| `--keeco-shadow-modal`    | `--tlaic-shadow-modal`       | 弹窗、抽屉       |
-| `--keeco-shadow-composer` | 现 `--keeco-composer-shadow` | 会话输入框       |
+| 令牌                      | 来源                                 | 用途             |
+| ------------------------- | ------------------------------------ | ---------------- |
+| `--keeco-shadow-popup`    | `theme.ts` 的 `surfaces.shadowPopup` | 下拉、气泡、菜单 |
+| `--keeco-shadow-modal`    | `theme.ts` 的 `surfaces.shadowModal` | 弹窗、抽屉       |
+| `--keeco-shadow-composer` | 现 `--keeco-composer-shadow`         | 会话输入框       |
 
-规则：页面内容层不用阴影区分层级，用留白、分隔线（`--tlaic-color-split`）和背景（`bg-fill`）区分。现有 167 种阴影中除焦点环外全部归入上述 3 档或 `none`；焦点环沿用 `ComponentsProvider` 中的 `activeShadow`。
+规则：页面内容层不用阴影区分层级，用留白、分隔线（`--keeco-color-split`）和背景（`bg-fill`）区分。现有 167 种阴影中除焦点环外全部归入上述 3 档或 `none`；焦点环沿用 `ComponentsProvider` 中的 `activeShadow`。
 
 ### 2.7 布局宽度与断点
 
@@ -114,7 +115,7 @@
 | ----------------------- | ------------------ | ----------------------------------------------------- |
 | `--keeco-width-reading` | 880px              | 会话、文章、长正文（现 `--keeco-conversation-width`） |
 | `--keeco-width-form`    | 720px              | 设置面板、独立表单页                                  |
-| `--keeco-width-page`    | 1280px             | 列表、目录、管理页（现 `--tlaic-content-width`）      |
+| `--keeco-width-page`    | 1280px             | 列表、目录、管理页（现 `--keeco-content-width`）      |
 | `--keeco-width-side`    | 320px              | 详情页右侧属性栏、工作区侧栏                          |
 | `--keeco-page-padding`  | 24px / 移动端 16px | 页面边距                                              |
 
@@ -272,7 +273,7 @@
 
 ## 4. 落地到智能体指令
 
-- `AGENTS.md` 前端规则增加一条：新页面先选择第 3 节中的骨架；样式只引用 `--keeco-*` 与 `--tlaic-color-*` 令牌；`npm run lint` 的令牌检查不得通过放宽基线规避。
+- `AGENTS.md` 前端规则增加一条：新页面先选择第 3 节中的骨架；样式只引用 `--keeco-*` 与 `--keeco-color-*` 令牌；`npm run lint` 的令牌检查不得通过放宽基线规避。
 - `product-first-frontend` Skill 的 references 增加本文的骨架图和每类骨架的一个现有示例页面路径（迁移完成后填入），作为"好的页面长什么样"的正面参照。该 Skill 位于仓库外，由用户确认后更新。
 
 ## 5. 实施批次

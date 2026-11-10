@@ -1,5 +1,6 @@
 // Actual model calls through the existing connected resource authorization and billing chain.
 // Every authoring, execution and session write stays in an isolated personal-local host.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +26,7 @@ await mkdir(evidence, { recursive: true });
 const report = { passed: false, cleaned: false, isolated: true, checks: [], calls: [] };
 let host, provider;
 try {
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', 'sophnet/qwen3.7-max', {
+  provider = await openConnectedCodingModel(acceptancePath(), 'sophnet/qwen3.7-max', {
     maxOutputTokens: 1024
   });
   report.model = { id: provider.model.modelId, name: provider.model.name };

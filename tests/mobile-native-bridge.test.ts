@@ -1480,7 +1480,7 @@ describe('native bridge trusted host seam', () => {
       capabilities: {},
       operations: {
         'host.events': async () => {
-          throw new Error('sqlite locked /Users/zhpeng/secret keystore-token-xyz');
+          throw new Error('sqlite locked /Users/example/secret keystore-token-xyz');
         }
       }
     });

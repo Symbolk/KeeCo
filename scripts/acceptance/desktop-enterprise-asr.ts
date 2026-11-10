@@ -1,4 +1,5 @@
 // Installed app -> isolated enterprise -> ASR simulator. No shared business data or real keys.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -190,13 +191,9 @@ try {
   assert.equal(status.app.packaged, true);
   backendPid = status.backend.pid;
   const origin = status.backend.origin;
-  const login = await fetch(`${origin}/api/v1/auth/local-default`, {
-    method: 'POST',
-    headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
-    body: '{}'
-  });
-  assert.equal(login.status, 200);
-  const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const page = await desktop.firstWindow();
+  const { cookie: ownerCookie } = await desktopOwner(page, origin, 'keeco_desktop_acceptance');
+  const cookie = ownerCookie.name + '=' + ownerCookie.value;
   const request = async (path: string, body?: unknown) => {
     const response = await fetch(origin + path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -216,7 +213,6 @@ try {
   assert.ok(!JSON.stringify(available).includes('isolated-server-only-key'));
   assert.deepEqual(await request('/api/self/v1/asr-preference'), before);
   report.checks.push('installed_device_connect_three_models_no_client_key_or_personal_override');
-  const page = await desktop.firstWindow();
   page.setDefaultTimeout(60000);
   await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const skipSetup = page.getByRole('button', { name: '先看看工作台', exact: true });

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import { checkSessionCommitPolicy } from './commit-policy-pg.js';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import {
   projectCreateSchema,
@@ -57,13 +58,17 @@ const view = (row: Row): ProjectView => ({
 });
 
 /** Project ownership uses verified identity facts, independently of space type. */
-export async function projectOwnerAccount(db: Query, actor: ProjectActor): Promise<string | null> {
+export async function projectOwnerAccount(
+  db: Query,
+  actor: ProjectActor,
+  lock = false
+): Promise<string | null> {
   const result = await db.query<{ account_id: string }>(
     `SELECT a.id AS account_id FROM identity_accounts a
-     JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+     JOIN identity_tenants t ON t.id=$1 AND t.status='active'
+     JOIN identity_account_memberships m ON m.account_id=a.id AND m.tenant_id=t.id AND m.status='linked'
      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-     JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
-     WHERE a.status='active' AND u.id=$2 AND t.id=$1`,
+     WHERE a.status='active' AND u.id=$2 ${lock ? 'FOR SHARE OF a,t,m,u' : ''}`,
     [actor.tenantId, actor.userId]
   );
   return result.rows.length === 1 ? result.rows[0]!.account_id : null;
@@ -443,6 +448,7 @@ export class PgProjects {
         'UPDATE sessions SET revision=revision+1,updated_at=now() WHERE id=$1 AND tenant_id=$2',
         [sessionId, actor.tenantId]
       );
+      await checkSessionCommitPolicy(this.pool, db);
     });
   }
   private transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {

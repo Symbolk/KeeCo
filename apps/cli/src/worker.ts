@@ -51,6 +51,7 @@ import {
   isDriverState,
   LiveExecutorRegistry,
   PgRunStore,
+  routeBeforeHarness,
   type RunSessionContext
 } from '@keeco/agent-runtime';
 import {
@@ -70,16 +71,15 @@ import {
   SessionTitles,
   firstInputTextOf
 } from '@keeco/plugins/builtin/sessions';
-import { catalogRouteRegistration } from '@keeco/execution-plane';
+import { boundCatalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
   PgRunToolApprovalPort,
   PgHumanDecisions,
   createPgSessionPersistencePlugin
 } from '@keeco/plugin-platform';
-import { boundModelToAgentOptions, catalogInvocationResolver } from '@keeco/execution-plane';
+import { boundRunModelOptions, catalogInvocationResolver } from '@keeco/execution-plane';
 import { PgSessionResourceAuthority } from '@keeco/execution-plane';
-import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { createPgRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { join } from 'node:path';
@@ -199,7 +199,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   // B01: the Worker owns the same unified host bootstrap as the API — one
   // HarnessHost per process, closed after every composition and before the
   // pool (the release receipt still needs the database).
-  const harness = new HarnessBootstrap({ role: 'worker', ownerId: config.runtime.workerId });
+  const harness = new HarnessBootstrap({
+    role: 'worker',
+    ownerId: config.runtime.workerId,
+    lifecycleOwner: context
+  });
   // B03: this worker process's live first-party executor authority — the
   // same authority pattern the API composition root uses.
   const workerExecutorRegistry = new LiveExecutorRegistry();
@@ -213,8 +217,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     providers: readonly import('@keeco/model-gateway').ProviderRecord[],
     historyProjection?: import('@keeco/execution-plane').GovernedHistoryProjection
   ): void =>
-    harness.registerGovernedRoutes(
-      catalogRouteRegistration(
+    harness.updateCatalogRoutes(
+      boundCatalogRouteRegistration(
         providers,
         client,
         workerRunLedger && bootstrapPool
@@ -239,7 +243,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
                 }
               }
             })
-          : undefined,
+          : async () => null,
         historyProjection
       )
     );
@@ -948,12 +952,13 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     // the ledger row (tenant + binding.model) — never from any caller input.
     const row = await bootstrapPool.query<{
       tenant_id: string;
+      lease_generation: string;
       input: { prompt?: string; sessionContext?: RunSessionContext | null } | null;
       binding: import('@keeco/agent-runtime').ExecutionBinding | null;
       composition_publication_id: string | null;
       execution_kind: string | null;
     }>(
-      'SELECT tenant_id, input, binding, composition_publication_id, execution_kind FROM agent_runs WHERE id = $1',
+      'SELECT tenant_id, lease_generation, input, binding, composition_publication_id, execution_kind FROM agent_runs WHERE id = $1',
       [run.id]
     );
     const facts = row.rows[0];
@@ -968,12 +973,6 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     // matching owner (the adoption scan, F01) — nothing else.
     const bridgeSealed = facts.execution_kind === 'harness';
     const generation = harness.activeGeneration;
-    const catalog = new PgModelCatalogStore(bootstrapPool);
-    const agentOptions = await boundModelToAgentOptions(
-      facts.binding?.model ?? { modelCatalogId: null },
-      catalog,
-      facts.tenant_id
-    );
     const route = sealed === null ? 'legacy-or-bridge' : 'sealed';
     const warnRoute = (reason: string): void => {
       console.error(
@@ -994,6 +993,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       );
       return 'unrouted';
     }
+    const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
+    if (driverRoute) return driverRoute;
+    if (bridgeSealed && !harness.activeSessionPersistence()) return 'unrouted';
+    const agentOptions = boundRunModelOptions(facts.binding);
     if (!agentOptions) {
       if (route === 'sealed' || bridgeSealed) {
         // Durable condition: no process can ever resolve this sealed
@@ -1069,6 +1072,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       selection = await workerRunOrchestrator.selectOrCreate(
         {
           toolPreparation: authority.toolPreparation,
+          executionGeneration: Number(facts.lease_generation),
           agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
           ...(facts.binding ? { executionBinding: facts.binding } : {}),
           ...(facts.input?.sessionContext
@@ -1196,40 +1200,30 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     }
     return 'legacy';
   };
-  /**
-   * F02.1: seal each submission's execution authority at accept time.
-   * Graph-bound runs have no bridge path; plain runs go to the bridge only
-   * when this worker can genuinely route them (an orchestrator plus a live
-   * generation THAT PERSISTS SESSIONS — F01.3: a generation without the
-   * production backend refuses bridged admission rather than losing history
-   * across a process exit). routeAutomationRun guarantees the invariant the
-   * other way: a 'harness'-sealed run is bridged, terminally refused, or
-   * left pending for a matching owner — never handed to the legacy loop that
-   * excludes it. P09: the persisted vocabulary changed 'dsh' → 'harness'
-   * (0154).
-   */
-  const sealWorkerExecutionKind = (info: {
+  const sealWorkerExecutionKind = ({
+    binding
+  }: {
     binding: import('@keeco/agent-runtime').ExecutionBinding | null;
   }): 'harness' | 'legacy' =>
-    info.binding?.graph
-      ? 'legacy'
-      : workerRunOrchestrator && harness.activeGeneration && harness.activeSessionPersistence()
-        ? 'harness'
-        : 'legacy';
-  /**
-   * F01.5 (§28.2): the startup adoption scan. Runs once after the automation
-   * mount is ready: pending dsh runs of this generation's publication and
-   * running ones whose writer lease died re-enter routeAutomationRun — which
-   * re-loads every durable fact and re-validates the claim atomically before
-   * any side effect. The scan itself never starts anything.
-   */
+    workerRunOrchestrator &&
+    !trustedLocal &&
+    binding?.model &&
+    harness.durableDefaultConfigured(publicationId)
+      ? 'harness'
+      : 'legacy';
   const adoptWorkerRecoverableRuns = async (authority: {
     instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
     historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
     toolPreparation: import('@keeco/execution-plane').BridgeToolPreparation;
   }): Promise<void> => {
     const generation = harness.activeGeneration;
-    if (!workerRunOrchestrator || !bootstrapPool || !generation) return;
+    if (
+      !workerRunOrchestrator ||
+      !bootstrapPool ||
+      !generation ||
+      !harness.activeSessionPersistence()
+    )
+      return;
     const recoverable = await scanBridgeRecoverableRuns(bootstrapPool, generation.publicationId);
     for (const entry of recoverable) {
       const outcome = await routeAutomationRun({ id: entry.runId }, authority);
@@ -1238,7 +1232,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           layer: 'L3',
           component: 'agent-runs',
           name: 'harness.worker_adoption',
-          message: `startup adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
+          message: `adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
         })
       );
     }
@@ -1498,7 +1492,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     // order the API runtime uses (B01).
     let harnessFailure: unknown;
     try {
-      await harness.close();
+      await context.fiber.dispose();
     } catch (error) {
       harnessFailure = error;
     }

@@ -2,6 +2,7 @@
 // Real local-owner host and shared UI; isolated SQLite, attachments, cookie and key.
 // Discovery and verification use the existing authorized real-model gateway, without substitutes.
 // Native installation is a separate acceptance boundary.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -59,7 +60,11 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const bootstrap = await context.request.post(`${origin}/api/v1/auth/local-host`, {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(bootstrap.status(), 200);
@@ -106,7 +111,7 @@ try {
   }
   report.uiPassed = true;
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.argv[3] ?? 'sophnet/qwen3.7-max',
     { maxOutputTokens: 256 }
   );

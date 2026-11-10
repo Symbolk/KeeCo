@@ -1,5 +1,6 @@
 /* global document, requestAnimationFrame */
 // Current-workspace desktop UI with disposable SQLite, attachments, cookie and keychain.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -221,11 +222,8 @@ try {
   report.runtimeErrors = [];
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
-  const auth = await context.request.post(origin + '/api/v1/auth/local-default', {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
-    data: {}
-  });
-  assert.equal(auth.status(), 200);
+  const { identity, cookie } = await desktopOwner(page, origin, 'keeco_application_acceptance');
+  await context.addCookies([cookie]);
   const web = await context.newPage();
   for (const [surface, current] of [
     ['desktop', page],
@@ -443,7 +441,6 @@ try {
   if (process.argv.includes('--preparation-only')) {
     const { verifyNewConversationPreparation } =
       await import('./new-conversation-preparation-ui.ts');
-    const identity = await auth.json();
     await web.goto(origin + '/settings');
     const skip = web.getByRole('button', { name: '先看看工作台', exact: true });
     if (await skip.isVisible()) await skip.click();
@@ -451,7 +448,7 @@ try {
     report.preparation = await verifyNewConversationPreparation(
       web,
       origin,
-      identity.accountId,
+      identity.ownerId,
       evidence
     );
     report.coverage = 'new-conversation preparation only; full navigation scan was not run';

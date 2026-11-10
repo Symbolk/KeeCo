@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { Monitor, Plus, Smartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -15,13 +16,13 @@ export function MobileHomeDevices({
   if (!query.enabled) return null;
   return (
     <nav className="mobile-home-devices" aria-label={interfaceCopy('设备')}>
-      <button type="button" aria-pressed={!selected} onClick={() => onSelect?.('')}>
+      <Button htmlType="button" aria-pressed={!selected} onClick={() => onSelect?.('')}>
         <Smartphone size={18} aria-hidden />
         {interfaceCopy('本机')}
-      </button>
+      </Button>
       {query.data?.groups.map((device) => (
-        <button
-          type="button"
+        <Button
+          htmlType="button"
           key={device.deviceId}
           aria-pressed={selected === device.deviceId}
           onClick={() => onSelect?.(device.deviceId)}
@@ -29,13 +30,13 @@ export function MobileHomeDevices({
           <Monitor size={18} aria-hidden />
           <span>{device.label}</span>
           {device.state !== 'available' && <small>{interfaceCopy('不可达')}</small>}
-        </button>
+        </Button>
       ))}
       {query.isLoading && <span role="status">{interfaceCopy('读取设备…')}</span>}
       {query.isError && (
-        <button type="button" onClick={() => void query.refetch()}>
+        <Button htmlType="button" onClick={() => void query.refetch()}>
           {interfaceCopy('设备读取失败，重试')}
-        </button>
+        </Button>
       )}
       <Link to="/profile/devices">
         <Plus size={18} aria-hidden />

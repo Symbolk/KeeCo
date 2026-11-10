@@ -12,6 +12,7 @@ import {
   FieldActions,
   Input,
   InputNumber,
+  QueryState,
   Row,
   Select,
   Space,
@@ -23,7 +24,13 @@ import {
 } from '@keeco/components/basic';
 import { ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { Children, type ReactNode } from 'react';
-import type { InferencePrice, ModelProtocol, ModelSource, ModelSpecView } from '../../shared/api';
+import type {
+  ApiError,
+  InferencePrice,
+  ModelProtocol,
+  ModelSource,
+  ModelSpecView
+} from '../../shared/api';
 import { BrandLogoAvatar, resolveModelProviderLogo } from '../../shared/brandLogos';
 import { MEDIA_INFERENCE_INTERFACES } from '../../shared/domain/protocolRouteGraph';
 import { formatTokenWindow } from '../../shared/format';
@@ -31,11 +38,13 @@ import {
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   MODEL_PRICE_INPUT_OPTIONS,
   modelPriceFromPer1k,
+  modelPriceInputOption,
   modelPriceToPer1k,
   type ModelPriceInputUnit
 } from '../../shared/modelPricing';
 import { FormFull, FormSection } from '../basic/FormLayout';
 import './ModelCatalogForm.css';
+import { mixedCatalogCurrencies, type CatalogPriceFormSource } from './modelCatalogPricing';
 import { ModelInferencePricingFields } from './ModelInferencePricingFields';
 
 export interface ModelCatalogPriceTierValues {
@@ -106,10 +115,17 @@ export interface ModelCatalogFormProps<T extends object> {
   checkingModel?: boolean;
   onCheckModel?: () => void;
   modelSpecs?: readonly ModelSpecView[];
+  modelSpecsQuery?: {
+    data: readonly ModelSpecView[] | undefined;
+    isLoading: boolean;
+    error: ApiError | null;
+    refetch: () => unknown;
+  };
   onModelSpecChange?: (modelSpecId: string | undefined, spec: ModelSpecView | undefined) => void;
   onProviderChange?: (providerId: string | undefined) => void;
   /** Admin catalog uses input-length tiers; employee self-maas keeps flat rates. */
   priceMode?: 'flat' | 'tiers';
+  pricingSource?: CatalogPriceFormSource;
   /** When set, only render these sections (for detail-page scoped edit). */
   sections?: readonly ModelCatalogFormSection[];
   /** Steps or a surrounding editor may already label the active section. */
@@ -242,6 +258,7 @@ export function convertModelCatalogPriceTiersUnit(
   return tiers.map((tier) => {
     const converted = { ...tier };
     for (const field of MODEL_PRICE_TIER_VALUE_FIELDS) {
+      if (tier[field] == null) continue;
       converted[field] = modelPriceFromPer1k(modelPriceToPer1k(tier[field], from), to);
     }
     return converted;
@@ -259,10 +276,12 @@ export function ModelCatalogForm<T extends object>({
   upstreamModelIdPlaceholder = 'GLM-5.2 / qwen-plus-latest',
   checkingModel = false,
   onCheckModel,
-  modelSpecs = [],
+  modelSpecs: suppliedModelSpecs = [],
+  modelSpecsQuery,
   onModelSpecChange,
   onProviderChange,
   priceMode = 'flat',
+  pricingSource,
   sections,
   showSectionTitles = true,
   omitFormWrapper = false
@@ -271,6 +290,8 @@ export function ModelCatalogForm<T extends object>({
   void interfaceLanguage;
   const catalogForm = form as unknown as FormInstance<ModelCatalogFormValues>;
   const showSection = (section: ModelCatalogFormSection) => !sections || sections.includes(section);
+  const specsUnavailable = Boolean(modelSpecsQuery?.error || modelSpecsQuery?.isLoading);
+  const modelSpecs = specsUnavailable ? [] : (modelSpecsQuery?.data ?? suppliedModelSpecs);
   const selectedModelSpecId = Form.useWatch('modelSpecId', { form: catalogForm, preserve: true });
   const selectedModelSpec = modelSpecs.find((spec) => spec.id === selectedModelSpecId);
 
@@ -280,6 +301,7 @@ export function ModelCatalogForm<T extends object>({
     onModelSpecChange?.(modelSpecId, spec);
   };
 
+  const currencies = mixedCatalogCurrencies(pricingSource);
   const handlePriceUnitChange = (previous: ModelPriceInputUnit, next: ModelPriceInputUnit) => {
     const tiers =
       (catalogForm.getFieldValue('priceTiers') as ModelCatalogPriceTierValues[] | undefined) ?? [];
@@ -325,7 +347,21 @@ export function ModelCatalogForm<T extends object>({
             </Form.Item>
           </FormFull>
 
-          {modelSpecs.length === 0 ? (
+          {modelSpecsQuery && specsUnavailable ? (
+            <FormFull>
+              <QueryState
+                data={undefined}
+                isLoading={modelSpecsQuery.isLoading}
+                error={modelSpecsQuery.error}
+                isEmpty={() => true}
+                onRetry={() => {
+                  void modelSpecsQuery.refetch();
+                }}
+              >
+                {() => null}
+              </QueryState>
+            </FormFull>
+          ) : modelSpecs.length === 0 ? (
             <FormFull>
               <Alert
                 showIcon
@@ -435,7 +471,11 @@ export function ModelCatalogForm<T extends object>({
               rules={[{ required: true, message: '请选择计价单位' }]}
               className="model-catalog-price-unit"
             >
-              <PriceUnitSelect style={{ width: '100%' }} beforeChange={handlePriceUnitChange} />
+              <PriceUnitSelect
+                mixed={Boolean(currencies)}
+                style={{ width: '100%' }}
+                beforeChange={handlePriceUnitChange}
+              />
             </Form.Item>
           }
         >
@@ -458,7 +498,12 @@ export function ModelCatalogForm<T extends object>({
                   last !== undefined && last.maxInputTokens == null && last.maxOutputTokens == null;
                 return (
                   <div className="model-catalog-price-tiers">
-                    <ModelPriceTierEditor fields={fields} onRemove={remove} />
+                    <ModelPriceTierEditor
+                      fields={fields}
+                      onRemove={remove}
+                      currencies={currencies}
+                      allowMissing={Boolean(pricingSource)}
+                    />
                     <Button
                       type="text"
                       style={{ justifySelf: 'start' }}
@@ -537,8 +582,12 @@ interface ModelPriceTierField {
 
 function ModelPriceTierEditor({
   fields,
-  onRemove
+  onRemove,
+  currencies,
+  allowMissing
 }: {
+  currencies: ReturnType<typeof mixedCatalogCurrencies>;
+  allowMissing: boolean;
   fields: ModelPriceTierField[];
   onRemove: (index: number | number[]) => void;
 }) {
@@ -597,46 +646,53 @@ function ModelPriceTierEditor({
             <PriceTierNumberInput
               field={field}
               name="inputPrice"
+              currency={currencies?.inputCurrency}
               label={interfaceCopy('输入 Token 单价')}
-              required
+              required={!allowMissing}
             />
             <PriceTierNumberInput
               field={field}
               name="outputPrice"
+              currency={currencies?.outputCurrency}
               label={interfaceCopy('输出 Token 单价')}
-              required
+              required={!allowMissing}
             />
             <PriceTierNumberInput
               field={field}
               name="reasoningOutputPrice"
+              currency={currencies?.outputCurrency}
               label={interfaceCopy('推理输出单价')}
-              required
+              required={!allowMissing}
             />
             <PriceTierNumberInput
               field={field}
               name="imageOutputPrice"
+              currency={currencies?.outputCurrency}
               label={interfaceCopy('图片输出单价')}
-              required
+              required={!allowMissing}
             />
           </PriceTierGroup>
           <PriceTierGroup title={interfaceCopy('缓存计费')} columns={3}>
             <PriceTierNumberInput
               field={field}
               name="implicitCacheHitPrice"
+              currency={currencies?.cacheCurrency}
               label={interfaceCopy('隐式缓存命中单价')}
-              required
+              required={!allowMissing}
             />
             <PriceTierNumberInput
               field={field}
               name="explicitCacheReadPrice"
+              currency={currencies?.cacheCurrency}
               label={interfaceCopy('显式缓存读取单价')}
-              required
+              required={!allowMissing}
             />
             <PriceTierNumberInput
               field={field}
               name="cacheCreationPrice"
+              currency={currencies?.cacheCurrency}
               label={interfaceCopy('缓存创建单价')}
-              required
+              required={!allowMissing}
             />
           </PriceTierGroup>
         </section>
@@ -676,7 +732,8 @@ function PriceTierNumberInput({
   label,
   required,
   integer,
-  placeholder
+  placeholder,
+  currency
 }: {
   field: ModelPriceTierField;
   name: keyof ModelCatalogPriceTierValues;
@@ -684,12 +741,13 @@ function PriceTierNumberInput({
   required?: boolean;
   integer?: boolean;
   placeholder?: string;
+  currency?: string;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
     <Form.Item
-      label={label}
+      label={currency ? `${label}（${currency}）` : label}
       name={[field.name, name]}
       className="model-catalog-price-field"
       rules={required ? [{ required: true, message: `请输入${label}` }] : undefined}
@@ -709,18 +767,28 @@ interface PriceUnitSelectProps extends Omit<
   SelectProps<ModelPriceInputUnit>,
   'onChange' | 'options'
 > {
+  mixed?: boolean;
   beforeChange: (previous: ModelPriceInputUnit, next: ModelPriceInputUnit) => void;
   onChange?: SelectProps<ModelPriceInputUnit>['onChange'];
 }
 
-function PriceUnitSelect({ beforeChange, onChange, value, ...props }: PriceUnitSelectProps) {
+function PriceUnitSelect({ mixed, beforeChange, onChange, value, ...props }: PriceUnitSelectProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
     <Select<ModelPriceInputUnit>
       {...props}
       value={value}
-      options={MODEL_PRICE_INPUT_OPTIONS}
+      options={
+        mixed
+          ? MODEL_PRICE_INPUT_OPTIONS.filter(
+              (option) => option.currency === modelPriceInputOption(value ?? undefined).currency
+            ).map((option) => ({
+              value: option.value,
+              label: interfaceCopy(option.displayUnit === '1k' ? '每千 Token' : '每百万 Token')
+            }))
+          : MODEL_PRICE_INPUT_OPTIONS
+      }
       onChange={(next, option) => {
         beforeChange(value ?? DEFAULT_MODEL_PRICE_INPUT_UNIT, next);
         onChange?.(next, option);

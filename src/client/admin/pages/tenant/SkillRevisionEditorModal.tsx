@@ -1,7 +1,7 @@
 import { assetLocalization } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InboxOutlined } from '@ant-design/icons';
-import { tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
+import { ApiError, tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
 import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@keeco/shared/hooks';
 import {
   Alert,
@@ -59,6 +59,13 @@ export default function SkillRevisionEditorModal({
   const [form] = Form.useForm<SkillRevisionDraftValues>();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [missing, setMissing] = useState<{
+    digest: string;
+    path: string;
+    mediaType: string;
+  } | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const baseRevision = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const loadedSkillId = useRef<string | undefined>(undefined);
   const uploadAsset = useUploadTenantSkillAsset();
@@ -67,12 +74,13 @@ export default function SkillRevisionEditorModal({
   useEffect(() => {
     if (!open || !skill) {
       loadedSkillId.current = undefined;
-      form.resetFields();
       return;
     }
     if (loadedSkillId.current === skill.id) return;
     form.resetFields();
     setLoadError('');
+    setMissing(null);
+    baseRevision.current = skill.latestRevisionId ?? null;
     if (!skill.latestRevisionId) {
       loadedSkillId.current = skill.id;
       setLoading(false);
@@ -85,35 +93,43 @@ export default function SkillRevisionEditorModal({
       const revision = await tenantSkillsApi.getSkillRevision(skill.latestRevisionId!);
       const manifest = revision.manifest;
       if (!manifest) throw new Error('技能正文尚未生成');
+      const digests = new Set([
+        ...(manifest.assets ?? []).map((asset) => asset.contentDigest),
+        manifest.inputSchemaDigest,
+        manifest.outputSchemaDigest
+      ]);
       const contents = new Map(
         await Promise.all(
-          (manifest.assets ?? []).map(
-            async (asset) =>
-              [
-                asset.contentDigest,
-                await tenantSkillsApi.readSkillAsset(asset.contentDigest)
-              ] as const
-          )
+          Array.from(digests, async (digest) => {
+            try {
+              return [
+                digest,
+                await tenantSkillsApi.readSkillAsset(digest, skill.latestRevisionId, skill.tenantId)
+              ] as const;
+            } catch (error) {
+              if (active && error instanceof ApiError && [404, 422].includes(error.status)) {
+                const asset = manifest.assets?.find((item) => item.contentDigest === digest);
+                const path =
+                  asset?.path ??
+                  (manifest.inputSchemaDigest === digest ? '输入 Schema' : '输出 Schema');
+                setMissing({ digest, path, mediaType: asset?.mediaType ?? 'application/json' });
+              }
+              throw error;
+            }
+          })
         )
       );
-      const read = async (digest: string) =>
-        contents.get(digest) ?? (await tenantSkillsApi.readSkillAsset(digest));
       const instruction = manifest.assets?.find((asset) => asset.path === manifest.entry);
       const values: SkillRevisionDraftValues = {
         instruction: instruction
-          ? await read(instruction.contentDigest)
+          ? contents.get(instruction.contentDigest)!
           : (manifest.instructionTemplate ?? ''),
-        inputSchema: await read(manifest.inputSchemaDigest),
-        outputSchema: await read(manifest.outputSchemaDigest),
+        inputSchema: contents.get(manifest.inputSchemaDigest)!,
+        outputSchema: contents.get(manifest.outputSchemaDigest)!,
         pluginKeys: manifest.pluginKeys ?? [],
         operations: manifest.operations,
         assets: (manifest.assets ?? [])
-          .filter(
-            (asset) =>
-              asset.kind !== 'instruction' &&
-              asset.path !== 'schemas/input.json' &&
-              asset.path !== 'schemas/output.json'
-          )
+          .filter((asset) => asset.kind !== 'instruction')
           .map((asset) => ({
             path: asset.path,
             kind: asset.kind as 'reference' | 'code',
@@ -135,7 +151,7 @@ export default function SkillRevisionEditorModal({
     return () => {
       active = false;
     };
-  }, [open, skill, form]);
+  }, [open, skill, form, loadAttempt]);
 
   function closeEditor() {
     if (submitting) return;
@@ -162,8 +178,14 @@ export default function SkillRevisionEditorModal({
     try {
       const plan = skillRevisionUploadPlan(values);
       const uploaded: UploadedSkillAssetMeta[] = [];
+      const storedByContent = new Map<string, UploadedSkillAssetMeta>();
       for (let index = 0; index < plan.length; index += 1) {
         const item = plan[index]!;
+        const existing = storedByContent.get(item.content);
+        if (existing) {
+          uploaded.push(existing);
+          continue;
+        }
         void message.open({
           key: progressKey,
           type: 'loading',
@@ -171,9 +193,11 @@ export default function SkillRevisionEditorModal({
         });
         const stored = await uploadAsset.mutateAsync({
           content: item.content,
+          enterpriseId: skill.tenantId,
           mediaType: item.mediaType
         });
-        uploaded.push({ contentDigest: stored.contentDigest, sizeBytes: stored.sizeBytes });
+        storedByContent.set(item.content, stored);
+        uploaded.push(stored);
       }
       const [instruction, inputSchema, outputSchema, ...assets] = uploaded;
       const manifest = buildSkillRevisionManifest(values, {
@@ -184,6 +208,8 @@ export default function SkillRevisionEditorModal({
       });
       await createRevision.mutateAsync({
         skillId: skill.id,
+        enterpriseId: skill.tenantId,
+        expectedLatestRevisionId: baseRevision.current,
         manifest: { ...manifest, ...assetLocalization(skill) }
       });
       void message.open({
@@ -197,7 +223,7 @@ export default function SkillRevisionEditorModal({
       void message.open({
         key: progressKey,
         type: 'error',
-        content: `创建失败：${revisionErrorMessage(error)}`
+        content: `保存失败：${revisionErrorMessage(error)}`
       });
     } finally {
       setSubmitting(false);
@@ -225,7 +251,42 @@ export default function SkillRevisionEditorModal({
         style={{ marginBottom: 16 }}
         title="保存技能内容后即可用于新的协作，历史内容会保留。"
       />
-      {loadError ? <Alert type="error" title={loadError} /> : null}
+      {loadError ? (
+        <Alert
+          type="error"
+          title={loadError}
+          action={
+            <>
+              <Button
+                disabled={submitting}
+                onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+              >
+                重试
+              </Button>
+              {missing && (
+                <Upload
+                  showUploadList={false}
+                  disabled={submitting}
+                  beforeUpload={(file) => {
+                    setSubmitting(true);
+                    void tenantSkillsApi
+                      .uploadSkillAsset(file, missing.mediaType, {
+                        expectedDigest: missing.digest,
+                        enterpriseId: skill?.tenantId
+                      })
+                      .then(() => setLoadAttempt((attempt) => attempt + 1))
+                      .catch((error: unknown) => setLoadError(revisionErrorMessage(error)))
+                      .finally(() => setSubmitting(false));
+                    return false;
+                  }}
+                >
+                  <Button disabled={submitting}>恢复原文件 · {missing.path}</Button>
+                </Upload>
+              )}
+            </>
+          }
+        />
+      ) : null}
       <Form
         form={form}
         layout="vertical"

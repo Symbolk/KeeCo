@@ -16,19 +16,54 @@
     "packages/plugins/src/builtin/*/*"
   ],
   "overrides": {
+    "@a2ui/lit": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz"
+    },
+    "@a2ui/web_core": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz",
+      "zod-to-json-schema": {
+        "zod": "4.6.6"
+      }
+    },
+    "@capacitor/cli": {
+      "rimraf": {
+        "glob": "14.0.4"
+      }
+    },
+    "@docusaurus/core": {
+      "tinypool": "2.1.2"
+    },
+    "@excalidraw/excalidraw": {
+      "nanoid": "3.3.18"
+    },
+    "@excalidraw/mermaid-to-excalidraw": {
+      "nanoid": "5.1.16"
+    },
+    "@flowgram.ai/form-materials": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz"
+    },
+    "@svgr/webpack": {
+      "@svgr/plugin-svgo": "file:vendor/svgr-plugin-svgo-8.1.0-keeco.1.tgz"
+    },
     "ajv": {
-      "fast-uri": "3.1.5"
+      "fast-uri": "3.1.9"
     },
+    "basic-ftp": "6.2.6",
     "jsdom": {
-      "undici": "7.29.0"
+      "undici": "7.30.1"
     },
-    "minimatch": {
-      "brace-expansion": "5.0.9"
+    "lodash-es@4.17.21": "4.18.1",
+    "mermaid": {
+      "katex": "0.18.10"
+    },
+    "minimatch@>=9 <11": "11.0.5",
+    "monaco-editor": {
+      "dompurify": "3.4.17"
     },
     "postcss": {
       "nanoid": "3.3.18"
     },
-    "serialize-javascript": "7.0.7",
+    "serialize-javascript": "7.1.4",
     "uuid": "11.1.1"
   },
   "scripts": {
@@ -47,24 +82,26 @@
     "start": "node apps/api/dist/index.js",
     "api:stage-publication": "node apps/api/dist/stage-publication-cli.js",
     "cli": "node apps/cli/dist/index.js",
-    "typecheck": "npm run build:test && tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
+    "typecheck": "npm run build:test && node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
     "test": "npm run build:test && vitest run",
+    "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
     "test:client": "npm run test -w @keeco/client",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
-    "lint": "npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client",
+    "lint": "npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
     "db:migrate": "npm run cli -- db migrate",
     "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
     "infra:down": "docker compose -f deploy/compose.yaml down",
-    "frontend:check": "node scripts/check-frontend-baseline.mjs",
+    "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts shared/api/collaborationChannel.test.ts apiProxyTarget.test.ts",
     "frontend:import": "node scripts/import-frontend.mjs",
-    "build:test": "npm run build:server",
-    "postinstall": "node scripts/prepare-terminal-runtime.mjs"
+    "build:test": "npm run build:server && npm run build:trusted -w @keeco/mobile",
+    "postinstall": "node scripts/prepare-terminal-runtime.mjs",
+    "check:public-source": "node scripts/check-public-source.mjs"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/client": "2.3.0",
     "@eslint/js": "10.0.1",
     "@types/js-yaml": "4.0.9",
     "@types/node": "^24.0.0",
@@ -76,8 +113,9 @@
     "tsx": "4.23.13",
     "typescript": "5.9.3",
     "typescript-eslint": "8.70.0",
-    "vitest": "5.0.1",
-    "ws": "8.21.3"
+    "vitest": "5.0.3",
+    "ws": "8.21.3",
+    "zod": "4.6.6"
   },
   "allowScripts": {
     "core-js@3.50.0": true,

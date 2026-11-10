@@ -1,4 +1,5 @@
 /** Read native capability/catalog interfaces. No model turns or original-session resume. */
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -19,7 +20,7 @@ try {
     'workbuddy'
   );
   const native = library.sessions.find((session) =>
-    session.projectPath?.startsWith('/Users/zhpeng/workspace/')
+    session.projectPath?.startsWith(acceptancePath('KEECO_ACCEPTANCE_PROJECT_ROOT') + '/')
   );
   assert.ok(native, 'native WorkBuddy session with an ordinary project required');
   const config = await desktopAgentConfig('workbuddy', undefined, root);

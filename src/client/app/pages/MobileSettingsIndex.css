@@ -17,10 +17,6 @@
   align-items: center;
   gap: 12px;
   flex-direction: column;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
 }
 .mobile-settings-identity strong {
   font-weight: 600;
@@ -55,36 +51,32 @@
 .mobile-settings-card > a > svg:last-child {
   color: var(--app-muted);
 }
-.mobile-settings-card > .tlaic-appearance {
+.mobile-settings-card > .keeco-appearance {
   padding: 0;
 }
 .mobile-settings-card .appearance-row {
   min-width: 0;
 }
-.mobile-settings-index :is(a, button):focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 3px;
-}
 .mobile-settings-index {
   background: color-mix(in srgb, var(--app-text, #20212a) 4%, var(--app-surface, #fff));
 }
-.mobile-settings-card .tlaic-appearance-row-panel {
+.mobile-settings-card .keeco-appearance-row-panel {
   padding: 16px 0;
 }
-.mobile-settings-card .tlaic-appearance-row {
+.mobile-settings-card .keeco-appearance-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(100px, auto);
   align-items: center;
   gap: 12px;
 }
-.mobile-settings-card .tlaic-appearance-row-control {
+.mobile-settings-card .keeco-appearance-row-control {
   min-width: 0;
 }
-.mobile-settings-card .tlaic-appearance-row-heading strong {
+.mobile-settings-card .keeco-appearance-row-heading strong {
   font-size: 15px;
   font-weight: 400;
 }
-.mobile-settings-index .mobile-settings-card .tlaic-appearance-row-panel .tlaic-appearance-row {
+.mobile-settings-index .mobile-settings-card .keeco-appearance-row-panel .keeco-appearance-row {
   grid-template-columns: minmax(0, 1fr) minmax(110px, 46%);
   align-items: center;
   gap: 12px;

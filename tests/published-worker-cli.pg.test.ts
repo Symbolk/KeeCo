@@ -15,7 +15,8 @@ import {
   firstPartyClosure,
   lockProfile,
   PgCompositionPublicationStore,
-  resolveProfile
+  resolveProfile,
+  workerCapabilityBundle
 } from '@keeco/plugins';
 import { createPool, migrate } from '@keeco/storage';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
@@ -89,6 +90,13 @@ it.skipIf(!existsSync(configPath))(
       '@keeco/websearch',
       '@keeco/execution-plane/native-tools'
     ];
+    const workerEntries = [
+      { id: 'published-monitor', name: module.name },
+      ...workerCapabilityBundle.entries.filter((entry) =>
+        workerMountedNames.slice(1).includes(entry.name)
+      )
+    ];
+    expect(workerEntries.map((entry) => entry.name).sort()).toEqual([...workerMountedNames].sort());
     const closurePins: {
       name: string;
       version: string;
@@ -135,17 +143,14 @@ it.skipIf(!existsSync(configPath))(
               id: 'published-cli-monitor',
               version: '1.0.0',
               peers: cordisHost,
-              entries: [
-                { id: 'published-monitor', name: module.name, config: {} },
-                { id: 'api-only', name: '@test/api-only' }
-              ]
+              entries: [...workerEntries, { id: 'api-only', name: '@test/api-only' }]
             }
           ],
           cordisHost
         ),
         deployment: {
           apiEntryIds: ['api-only'],
-          workerEntryIds: ['published-monitor']
+          workerEntryIds: workerEntries.map((entry) => entry.id)
         }
       },
       [

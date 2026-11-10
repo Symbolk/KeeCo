@@ -2,7 +2,7 @@ import { testHost, testScope, testReceipt } from './helpers/app-store-preparatio
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner, AppStoreManifest } from '@keeco/contracts';
-import { pgTransaction } from '@keeco/storage';
+import { pgTransaction, pgExecutor } from '@keeco/storage';
 import { PgAppStoreCatalog, PgAppStoreInstallations } from '../packages/app-store/dist/index.js';
 import { afterEach, beforeEach, describe } from 'vitest';
 import {
@@ -77,6 +77,101 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       `CREATE TRIGGER refuse_test_write BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION refuse_test_write()`
     );
   }
+  it('keeps fixed revisions on independent consumers and fences their original writes across pools', async () => {
+    const { item, version, plan } = await candidate();
+    const { pool, store, catalog } = fixture;
+    const another = peer();
+    const accepted = await store.commit(owner, plan.id, 'prepare-one');
+    const id = accepted.installation.id;
+    const prepare = async () => {
+      const scope = await testScope(store, owner);
+      const work = (await store.claimPreparation(30_000, scope, id))!;
+      expect(
+        await store.completePreparation(work.id, work.attempt, testReceipt(work, evidence), scope)
+      ).toBe(true);
+      return (await store.get(owner, id))!;
+    };
+    const original = await prepare();
+    const next = await catalog.appendVersion(publisher, item.id, {
+      label: 'v2',
+      artifactDigest: evidence.reference,
+      manifest
+    });
+    await catalog.publish(publisher, item.id, next.id, 1);
+    const update = await store.createPlan(
+      owner,
+      {
+        itemId: item.id,
+        versionId: next.id,
+        host: 'desktop',
+        versionPolicy: 'follow-installed',
+        configuration: []
+      },
+      testHost
+    );
+    await store.commit(owner, update.id, 'prepare-two');
+    const active = await prepare();
+    const scope = {
+      owner,
+      target: testHost,
+      supported: [version, next].map((v) => ({ itemId: item.id, versionId: v.id }))
+    };
+    await pool.query('CREATE TABLE guarded_effects (id TEXT PRIMARY KEY)');
+    const consume = (revisionId: string, key: string) =>
+      another.withUseCommitGuard(
+        active,
+        scope,
+        () => pgExecutor(fixture.peer).query('INSERT INTO guarded_effects VALUES($1)', [key]),
+        revisionId
+      );
+    await catalog.withdraw(publisher, item.id, 2);
+    // Simulate a publisher stalled inside its catalog transaction.
+    await pgTransaction(pool, async (publisherClient) => {
+      await publisherClient.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('app-store:catalog',0))"
+      );
+      await pgTransaction(fixture.peer, async (consumerClient) => {
+        await consumerClient.query("SET LOCAL lock_timeout='1s'");
+        expect(
+          (await another.getAdmittedRevision(owner, id, scope, original.effectiveRevisionId!))?.id
+        ).toBe(original.effectiveRevisionId);
+        await consume(original.effectiveRevisionId!, 'old');
+        await consume(active.effectiveRevisionId!, 'new');
+      });
+    });
+    // Hold the ordinary revocation transaction open until the other pool
+    // reaches the contested version. Its mutation must never run.
+    let attempted: Promise<unknown> | undefined;
+    await pgTransaction(pool, async (client) => {
+      await catalog.revokeVersion(publisher, item.id, version.id, 3);
+      attempted = expect(consume(original.effectiveRevisionId!, 'revoked')).rejects.toMatchObject({
+        code: 'app_store_operation_stale'
+      });
+      await expect
+        .poll(
+          async () =>
+            (
+              await client.query(
+                'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting'
+              )
+            ).rows[0].waiting
+        )
+        .toBe(true);
+    });
+    await attempted;
+    await consume(active.effectiveRevisionId!, 'new-again');
+    await store.control(owner, id, {
+      action: 'disable',
+      expectedRevision: active.controlRevision,
+      idempotencyKey: 'off'
+    });
+    await expect(consume(active.effectiveRevisionId!, 'disabled')).rejects.toMatchObject({
+      code: 'app_store_operation_stale'
+    });
+    expect(
+      (await pool.query('SELECT id FROM guarded_effects ORDER BY id')).rows.map((row) => row.id)
+    ).toEqual(['new', 'new-again', 'old']);
+  });
   it('serializes independent pools for immutable version deduplication and head CAS', async () => {
     const { item } = await candidate();
     const other = new PgAppStoreCatalog(fixture.peer);

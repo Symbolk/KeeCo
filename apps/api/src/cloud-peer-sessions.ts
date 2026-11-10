@@ -34,6 +34,9 @@ export async function registerCloudPeerSessions(
     devices: DeviceAuthorizationPort;
     sessions: SessionRouteOptions;
     events: SessionEventRouteOptions;
+    applicationForDevice: (
+      proof?: DeviceResourceAuthentication
+    ) => import('./session-application-policy.js').SessionApplicationGuard;
     runs: RunRoutesOptions;
     account(request: FastifyRequest): Promise<AccountAuthentication | null>;
   }
@@ -48,6 +51,7 @@ export async function registerCloudPeerSessions(
   const owner = Fastify({ logger: false, bodyLimit: 32768 });
   registerSessionRoutes(owner, {
     ...deps.sessions,
+    applicationForRequest: () => deps.applicationForDevice(current.getStore()?.proof),
     resolveActor: () => current.getStore()?.actor ?? null,
     requestEvidence: () => ({
       peerAccess: current.getStore()!.binding,
@@ -56,6 +60,7 @@ export async function registerCloudPeerSessions(
   });
   registerSessionEventRoutes(owner, {
     ...deps.events,
+    applicationForRequest: () => deps.applicationForDevice(current.getStore()?.proof),
     resolveActor: () => current.getStore()?.actor ?? null
   });
   registerRunRoutes(owner, {

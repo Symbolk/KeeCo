@@ -43,6 +43,8 @@ export interface AgendaSource {
   syncErrorKind?: 'authorization' | 'network' | 'client' | 'provider';
 }
 export interface AgendaEvent {
+  personalMutation?: { commandKey: string; digest: string };
+  location?: { name: string; address?: string };
   /** Canonical initial command payload; preserves idempotency without accepting changed intent. */
   commandPayloadDigest?: string;
   id: string;

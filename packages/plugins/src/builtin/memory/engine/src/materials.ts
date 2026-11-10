@@ -19,6 +19,7 @@ export interface MemoryMaterial {
 }
 
 export interface ResourceMemoryRequest {
+  readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
   readonly runId?: string;
   readonly delegated?: boolean;
   readonly tenantId: string;

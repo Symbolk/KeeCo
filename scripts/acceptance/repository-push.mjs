@@ -174,7 +174,10 @@ try {
     (
       await request.post(`${origin}/api/v1/auth/local-default`, {
         data: {},
-        headers: { 'x-keeco-local-bootstrap': '1' }
+        headers: {
+          'x-keeco-local-bootstrap': '1',
+          'x-keeco-local-proof': host.issueLocalBootstrapProof()
+        }
       })
     ).status(),
     200

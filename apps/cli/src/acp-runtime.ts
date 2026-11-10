@@ -7,6 +7,7 @@ import {
   IsolatedProcessTarget,
   OpenAIChatModelAdapter,
   PgRunStore,
+  routeBeforeHarness,
   runMatchesComposition,
   STDIO_PROFILE_ID,
   STDIO_PROFILE_VERSION,
@@ -26,9 +27,9 @@ import {
   createPgRunToolApprovalPolicy,
   HarnessBootstrap,
   QueuedRunClaimError,
-  boundModelToAgentOptions,
+  boundRunModelOptions,
   catalogInvocationResolver,
-  catalogRouteRegistration,
+  boundCatalogRouteRegistration,
   createBudgetPlugin,
   createGovernedDispatchModelClient,
   resolveDefaultIdentifier,
@@ -305,8 +306,10 @@ export async function createAcpCliRuntime(
   // generation this entry mounts persists through the same database-backed
   // plugin as the API and the published worker. Without a pool there is
   // nothing to attach: bridged runs then refuse (F01.3).
+  const context = new Context();
   const harness = new HarnessBootstrap({
     role: 'acp',
+    lifecycleOwner: context,
     ownerId: config.runtime.workerId,
     ...(stores.pool
       ? { sessionPersistence: createPgSessionPersistencePlugin({ pool: stores.pool }) }
@@ -374,13 +377,12 @@ export async function createAcpCliRuntime(
   // P12/B04: the budget scope lives for the runtime's lifetime and closes
   // AFTER the harness (final settlements may still meter through the pending
   // gate) and BEFORE the pool (ledger writes need the connection).
-  let acpBudget: { host: BudgetHost; fiber: Fiber; context: Context } | null = null;
+  let acpBudget: { host: BudgetHost; fiber: Fiber } | null = null;
   let governedClient: ModelClient | null = null;
   if (catalogStore && catalogCredentials && modelPolicy && stores.pool) {
     const pool = stores.pool;
     const catalog = catalogStore;
-    const budgetContext = new Context();
-    const budgetScope = budgetContext.isolate('budget');
+    const budgetScope = context.isolate('budget');
     const budgetFiber = budgetScope.plugin(
       createBudgetPlugin({
         windows: createPgRateWindows(pool),
@@ -396,7 +398,7 @@ export async function createAcpCliRuntime(
     );
     await budgetFiber;
     const budgetHost = budgetScope.budget;
-    acpBudget = { host: budgetHost, fiber: budgetFiber, context: budgetContext };
+    acpBudget = { host: budgetHost, fiber: budgetFiber };
     governedClient = createGovernedDispatchModelClient({
       store: catalog,
       policy: modelPolicy,
@@ -434,9 +436,11 @@ export async function createAcpCliRuntime(
   if (catalogStore && stores.pool && acpLedger) {
     const pool = stores.pool;
     void (async () => {
-      const providers = await catalogStore.listProviders(config.runtime.tenantId);
-      harness.registerGovernedRoutes(
-        catalogRouteRegistration(
+      const providers = await catalogStore.listProviders(config.runtime.tenantId, {
+        ownerUserId: null
+      });
+      harness.updateCatalogRoutes(
+        boundCatalogRouteRegistration(
           providers,
           modelClient,
           catalogInvocationResolver({
@@ -486,22 +490,8 @@ export async function createAcpCliRuntime(
     ...(catalogStore && modelPolicy
       ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
       : {}),
-    // F02.1: seal each submission's execution authority at accept time.
-    // Graph-bound runs have no bridge path; plain runs go to the bridge only
-    // when this process can genuinely route them (an orchestrator plus a live
-    // generation THAT PERSISTS SESSIONS — F01.3). The routeRun callback
-    // guarantees the invariant the other way: a 'harness'-sealed run is
-    // bridged, terminally refused, or left pending for a matching owner —
-    // never handed to the legacy loop that excludes it. P09: persisted
-    // vocabulary 'dsh' → 'harness' (0154).
-    defaultExecutionKind: (info: {
-      binding: import('@keeco/agent-runtime').ExecutionBinding | null;
-    }) =>
-      info.binding?.graph
-        ? 'legacy'
-        : orchestrator && harness.activeGeneration && harness.activeSessionPersistence()
-          ? 'harness'
-          : 'legacy',
+    defaultExecutionKind: ({ binding }) =>
+      orchestrator && binding?.model && harness.durableDefaultConfigured() ? 'harness' : 'legacy',
     // B08 (I-12): the legacy ledger loop serves exactly the runs the bridge
     // does NOT hold AND whose sealed identity is explicitly legacy
     // (composition.publicationId === null, R09.4). A sealed run is never
@@ -554,11 +544,6 @@ export async function createAcpCliRuntime(
           // pending for a matching owner (the adoption scan, F01).
           const bridgeSealed = facts.execution_kind === 'harness';
           const generation = harness.activeGeneration;
-          const agentOptions = await boundModelToAgentOptions(
-            facts.binding?.model ?? null,
-            new PgModelCatalogStore(stores.pool!),
-            facts.tenant_id
-          );
           const warnRoute = (reason: string): void => {
             diagnostics(`route: acp run ${run.id}: ${reason}`);
           };
@@ -568,6 +553,10 @@ export async function createAcpCliRuntime(
             );
             return 'unrouted';
           }
+          const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
+          if (driverRoute) return driverRoute;
+          if (bridgeSealed && !harness.activeSessionPersistence()) return 'unrouted';
+          const agentOptions = boundRunModelOptions(facts.binding);
           if (!agentOptions) {
             if (sealed !== null || bridgeSealed) {
               const refusal = await stores.runStore.refuseQueuedRun(run.id, new Date(), {
@@ -783,7 +772,7 @@ export async function createAcpCliRuntime(
   const isolationHost = config.acp?.isolation
     ? createIsolationHostFromConfig(config, { onStderr: diagnostics })
     : null;
-  let closed = false;
+  let closing: Promise<void> | undefined;
   return {
     serve,
     runService,
@@ -792,24 +781,28 @@ export async function createAcpCliRuntime(
     harness,
     orchestrator,
     routeRun,
-    async close() {
-      if (closed) return;
-      closed = true;
-      await serve.role.close();
-      if (isolationHost?.close) await isolationHost.close();
-      // Bridged runs settle before the host releases its generation (their
-      // loop lives in it); then the harness closes; the budget scope drains
-      // its pending meter writes next (they still need the pool); the pool
-      // stays last because receipts and release records still need it
-      // (B01/B08, P12/B04).
-      if (orchestrator) await orchestrator.dispose();
-      await harness.close();
-      if (acpBudget) {
-        await acpBudget.host.close();
-        await acpBudget.fiber.dispose();
-        await acpBudget.context.fiber.dispose();
-      }
-      if (stores.pool) await stores.pool.end();
+    close() {
+      closing ??= (async () => {
+        await serve.role.close();
+        if (isolationHost?.close) await isolationHost.close();
+        // Bridged runs settle before the host releases its generation (their
+        // loop lives in it); then the harness closes; the budget scope drains
+        // its pending meter writes next (they still need the pool); the pool
+        // stays last because receipts and release records still need it
+        // (B01/B08, P12/B04).
+        if (orchestrator) await orchestrator.dispose();
+        await harness.closeAndConfirm();
+        if (acpBudget) {
+          await acpBudget.host.close();
+          await acpBudget.fiber.dispose();
+        }
+        await context.fiber.dispose();
+        if (stores.pool) await stores.pool.end();
+      })().catch((error) => {
+        closing = undefined;
+        throw error;
+      });
+      return closing;
     }
   };
 }

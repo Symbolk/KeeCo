@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -61,6 +62,7 @@ it('does not mark stale live-run facts as covering a settlement committed during
     .mockResolvedValue(null);
   const app = Fastify({ logger: false });
   registerSessionRoutes(app, {
+    application: allowedSessionApplication,
     service,
     store,
     admission,

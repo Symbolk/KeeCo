@@ -1,5 +1,6 @@
 /* global document, innerWidth */
 // Production UI/API, isolated SQLite/attachments/cookie, authorized real model only.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -57,11 +58,18 @@ acceptance: try {
       }
     }
   );
-  const login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated-first-use' });
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   context.setDefaultTimeout(60_000);
-  await context.addCookies([{ name: cookieName, value: login.login.token, url: origin }]);
+  const bootstrap = await context.request.post(origin + '/api/v1/auth/local-host', {
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    }
+  });
+  assert.equal(bootstrap.status(), 200);
+  assert.equal((await bootstrap.json()).kind, 'local-owner');
   const api = async (path, body) => {
     const response =
       body === undefined
@@ -183,7 +191,7 @@ acceptance: try {
     break acceptance;
   }
   // Existing host owns credentials; no provider key is copied from daily storage.
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', process.argv[3]);
+  provider = await openConnectedCodingModel(acceptancePath(), process.argv[3]);
   report.model = provider.model.modelId;
   await page.getByLabel('API 地址', { exact: true }).fill(provider.baseUrl);
   await page.getByLabel('API Key', { exact: true }).fill(provider.apiKey);

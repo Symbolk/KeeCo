@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
+  AppStoreError,
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations,
   publicationBinding
@@ -15,6 +16,7 @@ import {
   projectsHostDefinition
 } from '../packages/plugins/dist/composition/app-store-agenda-host.js';
 import { nativeAppStoreDescriptionHistory } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
+import { deferred } from './helpers/resource-deferred.js';
 import { testHost, testScope } from './helpers/app-store-preparation.js';
 
 it.each(['recover', 'disabled', 'revoked', 'source-failure', 'persistent'] as const)(
@@ -143,6 +145,76 @@ it.each(['recover', 'disabled', 'revoked', 'source-failure', 'persistent'] as co
         });
       }
     } finally {
+      await host?.dispose();
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+it.each(['host-stop', 'probe-error'] as const)(
+  'drains an initializing host on %s and resumes on restart',
+  async (outcome) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-builtin-shutdown-'));
+    const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
+    const entered = deferred<void>();
+    const resume = deferred<void>();
+    let host: AppStoreBuiltinHost | undefined;
+    try {
+      const catalog = await SqliteAppStoreCatalog.open(db);
+      const installations = await SqliteAppStoreInstallations.open(db);
+      const source = new NativeAppStoreSource(catalog);
+      const owner = { kind: 'local-owner' as const, id: newEntityId() };
+      await source.initialize(owner);
+      const mount = (probe: () => Promise<void>) => {
+        const incarnation = newEntityId();
+        return new AppStoreBuiltinHost(
+          catalog,
+          installations,
+          source,
+          {
+            owner,
+            target: testHost,
+            probe: async () => {
+              await probe();
+              return { ...projectsHostDefinition.abi, incarnation };
+            }
+          },
+          projectsHostDefinition
+        );
+      };
+
+      host = mount(async () => {
+        entered.resolve();
+        await resume.promise;
+      });
+      const preparing = host.tick();
+      await entered.promise;
+      let drained = false;
+      const shutdown = host.dispose().then(() => {
+        drained = true;
+      });
+      await Promise.resolve();
+      expect(drained).toBe(false);
+      if (outcome === 'host-stop') {
+        resume.resolve();
+        await Promise.all([preparing, shutdown]);
+      } else {
+        const failure = new AppStoreError('app_store_host_unavailable');
+        resume.reject(failure);
+        expect(await Promise.allSettled([preparing, shutdown])).toEqual([
+          { status: 'rejected', reason: failure },
+          { status: 'rejected', reason: failure }
+        ]);
+      }
+      expect(await installations.list(owner)).toEqual([]);
+
+      host = mount(async () => {});
+      await host.tick();
+      expect((await host.admitted())?.installation.realizationState).toBe('ready');
+      expect(await installations.list(owner)).toHaveLength(1);
+    } finally {
+      resume.resolve();
       await host?.dispose();
       await db.close();
       await rm(root, { recursive: true, force: true });

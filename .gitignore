@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 config/local.yaml
+config/web.local.yaml
 *.plugins.enc*
 .env
 .env.*
@@ -99,3 +100,8 @@ apps/mobile/dist-ui/
 /docs/sucai/keeco-film/融合版剪辑说明.md
 /docs/sucai/keeco-film/public/agentic.html
 /docs/sucai/keeco-film/public/keeco-product.html
+# Internal operations, archived handoff and private feedback invitation.
+/scripts/maintenance/2026-10-*.sh
+/deploy/storage/provision-test-quotas.sh
+/docs/handoffs/2026-10-16-office-restart.zip
+/public/feedback-qrcode.png

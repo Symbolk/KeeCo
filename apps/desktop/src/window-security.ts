@@ -98,6 +98,49 @@ export function installSessionGuards(
   });
 }
 
+/** Attach the one-use child-issued proof inside the Electron network stack.
+ * No renderer IPC method, URL, storage or page script receives the secret. */
+export function installLocalBootstrapBroker(
+  session: Session,
+  host: {
+    origin: TrustedOriginProvider;
+    trustedWindow(contents: WebContents): boolean;
+    issue(): Promise<string>;
+  }
+): void {
+  session.webRequest.onBeforeSendHeaders(
+    { urls: ['http://127.0.0.1/api/v1/auth/local-*'] },
+    (details, done) => {
+      const { frame, webContents } = details;
+      const origin = host.origin();
+      if (
+        !origin ||
+        details.method !== 'POST' ||
+        details.resourceType !== 'xhr' ||
+        !sameOrigin(details.url, origin) ||
+        !['/api/v1/auth/local-host', '/api/v1/auth/local-default'].includes(
+          new URL(details.url).pathname
+        ) ||
+        !webContents ||
+        webContents.isDestroyed() ||
+        !host.trustedWindow(webContents) ||
+        !frame ||
+        frame !== webContents.mainFrame ||
+        !sameOrigin(frame.url, origin) ||
+        details.initiatorOrigin !== origin
+      ) {
+        done({});
+        return;
+      }
+      void host.issue().then(
+        (proof) =>
+          done({ requestHeaders: { ...details.requestHeaders, 'x-keeco-local-proof': proof } }),
+        () => done({}) // HTTP reports the normal, recoverable authorization failure.
+      );
+    }
+  );
+}
+
 /** IPC only from the main frame of the main window, on the trusted origin. */
 export function createSenderGuard(
   getWindow: () => { webContents: WebContents } | null,

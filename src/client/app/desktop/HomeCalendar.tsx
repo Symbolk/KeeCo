@@ -1,7 +1,7 @@
+import { Button } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import type { AgendaEvent } from '@keeco/contracts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '@keeco/components/basic/Controls';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 export const dateKey = (date: Date) =>
@@ -82,9 +82,9 @@ export function HomeCalendar({
             const key = dateKey(day),
               count = events.filter((event) => eventOnDate(event, key)).length;
             return (
-              <button
+              <Button
                 key={key}
-                type="button"
+                htmlType="button"
                 className={key === today ? 'is-today' : undefined}
                 aria-pressed={selected === key}
                 aria-current={key === today ? 'date' : undefined}
@@ -116,7 +116,7 @@ export function HomeCalendar({
                 </span>
                 <span className="home-week-number">{day.getDate()}</span>
                 <span className={count ? 'home-week-dot is-marked' : 'home-week-dot'} />
-              </button>
+              </Button>
             );
           })}
         </div>

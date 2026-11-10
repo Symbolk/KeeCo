@@ -138,7 +138,6 @@ namespace Letter {
     : S;
 }
 
-/* eslint-disable @typescript-eslint/naming-convention */
 /** Type-level conversion from dash-delimited text to camelCase. */
 export type camelize<S extends string> = S extends `${infer L}-${infer M}${infer R}`
   ? `${L}${Letter.ToUpper<M>}${camelize<R>}`
@@ -147,7 +146,6 @@ export type camelize<S extends string> = S extends `${infer L}-${infer M}${infer
 export type hyphenate<S extends string> = S extends `${infer L}${infer R}`
   ? `${Letter.ToLower<L, '-'>}${hyphenate<R>}`
   : S;
-/* eslint-enable @typescript-eslint/naming-convention */
 
 /** Format a property key as a JavaScript member access suffix. */
 export function formatProperty(key: keyof any) {

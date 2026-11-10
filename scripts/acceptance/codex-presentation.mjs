@@ -100,7 +100,10 @@ try {
     extraHTTPHeaders: { origin }
   });
   const boot = await context.request.post(`${origin}/api/v1/auth/local-default`, {
-    headers: { 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(boot.status(), 200, await boot.text());

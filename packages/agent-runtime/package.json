@@ -30,7 +30,8 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/model-adapters": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "pg": "8.23.0",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

@@ -240,6 +240,7 @@ function isLexicalContainer(node) {
     ts.isSourceFile(node) ||
     ts.isBlock(node) ||
     ts.isModuleBlock(node) ||
+    ts.isForOfStatement(node) ||
     ts.isFunctionDeclaration(node) ||
     ts.isFunctionExpression(node) ||
     ts.isArrowFunction(node) ||
@@ -284,6 +285,12 @@ function foldContext(sf) {
       const arrowBody = singleReturnBody(init);
       if (arrowBody)
         fnReturns.push({ name: node.name.text, container: record.container, body: arrowBody });
+    } else if (
+      (ts.isParameter(node) || ts.isVariableDeclaration(node)) &&
+      ts.isIdentifier(node.name)
+    ) {
+      // A parameter or loop binding shadows same-name constants in outer scopes.
+      bindings.push({ name: node.name.text, container: lexicalContainerOf(node), init: null });
     } else if (ts.isFunctionDeclaration(node) && node.name && node.body) {
       const body = singleReturnBody(node);
       if (body) fnReturns.push({ name: node.name.text, container: lexicalContainerOf(node), body });
@@ -730,6 +737,68 @@ function routeIsWebsocket(optionsNode) {
   );
 }
 
+/** Expand registration helpers and finite loops only when their arguments are statically known. */
+function registeredPathVariants(call, path, ctx) {
+  const direct = foldVariants(path, ctx);
+  if (direct?.length) return direct;
+  const statement = call.parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return [];
+  const owner = statement.parent.parent;
+  let parameter, values;
+  if (ts.isForOfStatement(owner) && ts.isVariableDeclarationList(owner.initializer)) {
+    const declaration = owner.initializer.declarations[0];
+    const source = ts.isAsExpression(owner.expression)
+      ? owner.expression.expression
+      : owner.expression;
+    if (
+      !(owner.initializer.flags & ts.NodeFlags.Const) ||
+      !declaration ||
+      !ts.isIdentifier(declaration.name) ||
+      !ts.isArrayLiteralExpression(source) ||
+      !source.elements.every(ts.isStringLiteral)
+    )
+      return [];
+    parameter = declaration.name.text;
+    values = source.elements;
+  } else if (ts.isArrowFunction(owner) && ts.isVariableDeclaration(owner.parent)) {
+    const declaration = owner.parent;
+    const first = owner.parameters[0];
+    const scope = lexicalContainerOf(declaration);
+    if (
+      !ts.isIdentifier(declaration.name) ||
+      !first ||
+      !ts.isIdentifier(first.name) ||
+      !(declaration.parent.flags & ts.NodeFlags.Const) ||
+      !scope?.statements
+    )
+      return [];
+    parameter = first.name.text;
+    values = [];
+    for (const sibling of scope.statements) {
+      if (!ts.isExpressionStatement(sibling) || !ts.isCallExpression(sibling.expression)) continue;
+      const invocation = sibling.expression;
+      if (
+        ts.isIdentifier(invocation.expression) &&
+        invocation.expression.text === declaration.name.text &&
+        invocation.arguments[0] &&
+        ts.isStringLiteral(invocation.arguments[0])
+      )
+        values.push(invocation.arguments[0]);
+    }
+  } else return [];
+
+  return values.flatMap(
+    (literal) =>
+      foldVariants(path, {
+        ...ctx,
+        bindingInit: (name, useNode) =>
+          name === parameter && useNode.pos >= path.pos && useNode.end <= path.end
+            ? literal
+            : ctx.bindingInit(name, useNode)
+      }) ?? []
+  );
+}
+
 /** Discover Fastify route registrations and literal anchors in apps/api. */
 export async function discoverNodeRoutes(root) {
   const routes = [];
@@ -764,7 +833,7 @@ export async function discoverNodeRoutes(root) {
           }
         }
         if (pathNode && method) {
-          for (const variant of foldVariants(pathNode, ctx) ?? []) {
+          for (const variant of registeredPathVariants(node, pathNode, ctx)) {
             const normalized = normalizePath(variant.text, variant.expressions);
             if (normalized) {
               routes.push({
@@ -1224,7 +1293,15 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
         );
       else if (result === 'missing-file')
         errors.push(`dangling-evidence: ${entry.key} node locator file ${file} missing`);
-      else if (result === 'missing-anchor')
+      else if (
+        result === 'missing-anchor' &&
+        !node.routes.some(
+          (route) =>
+            `${route.file}:${route.line}` === entry.node.locator &&
+            routeMethodMatches(route, entry) &&
+            route.match === entry.matchPath
+        )
+      )
         errors.push(
           `dangling-evidence: ${entry.key} anchor "${anchor}" no longer in ${file} (route moved; regenerate ledger)`
         );

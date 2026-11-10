@@ -80,26 +80,27 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     return result.rows[0]?.blob_key ?? null;
   }
 
-  async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
+  async coordinate<T>(
+    key: string,
+    work: (store: ArtifactMetaStore) => Promise<T>,
+    namespace: 'artifact' | 'deployment' = 'artifact'
+  ): Promise<T> {
+    // Keep API/worker startup compatible with the original deployment-wide advisory locks.
+    const lockName =
+      namespace === 'deployment' ? '$1::text' : "current_schema() || ':artifact:' || $1";
     const client = this.scoped ? (this.pool as PoolClient) : await (this.pool as Pool).connect();
     let locked = false;
     const state = this.scoped
       ? this.connectionState
       : { broken: false, access: this.connectionState.access };
     try {
-      await client.query(
-        "SELECT pg_advisory_lock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
-        [key]
-      );
+      await client.query(`SELECT pg_advisory_lock(hashtextextended(${lockName}, 0))`, [key]);
       locked = true;
       return await work(new PgArtifactMetaStore(client, true, state));
     } finally {
       if (locked)
         await client
-          .query(
-            "SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
-            [key]
-          )
+          .query(`SELECT pg_advisory_unlock(hashtextextended(${lockName}, 0))`, [key])
           .catch(() => {
             state.broken = true;
           });

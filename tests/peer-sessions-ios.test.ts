@@ -1,8 +1,9 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { it, expect } from 'vitest';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { openConnectedCodingModel } from '../scripts/acceptance/connected-coding-model.js';
 import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir, networkInterfaces, homedir } from 'node:os';
+import { tmpdir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -134,7 +135,7 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
     });
     try {
       realModel = await openConnectedCodingModel(
-        process.env.KEECO_ACCEPTANCE_DATA_ROOT ?? join(homedir(), '.keeco-dev'),
+        acceptancePath(),
         process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
       );
       const provider = await b.post('/api/v1/model-providers?scope=own', {

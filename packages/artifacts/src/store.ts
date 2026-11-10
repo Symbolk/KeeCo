@@ -13,7 +13,11 @@ export interface ArtifactMetaStore {
   }): Promise<{ bytes: number; uploads: number }>;
   /** Serialize publication/deletion across every owner of this metadata store.
    * The scoped store uses the same connection; no transaction spans byte IO. */
-  coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T>;
+  coordinate<T>(
+    key: string,
+    work: (store: ArtifactMetaStore) => Promise<T>,
+    namespace?: 'artifact' | 'deployment'
+  ): Promise<T>;
   listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]>;
   /** Internal dedupe only; never an authorization to expose another owner's record. */
   findLiveBlob(digest: string): Promise<string | null>;

@@ -1,4 +1,11 @@
 import {
+  mobilePersonalPayloads,
+  type MobilePersonalOperation
+} from './mobile-personal-applications.js';
+export { mobilePersonalPayloads } from './mobile-personal-applications.js';
+import { mobileTodoPayloads, type MobileTodoOperation } from './mobile-todos.js';
+export { mobileTodoPayloads } from './mobile-todos.js';
+import {
   mobileDeviceExecutionPayloads,
   type MobileDeviceExecutionOperation
 } from './mobile-device-execution.js';
@@ -207,7 +214,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * backed by the shared SQLite project and session owners.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 18;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 20;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -349,6 +356,16 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'owner.bootstrap',
   'owner.current',
   'session.list',
+  ...(Object.keys(mobilePersonalPayloads) as MobilePersonalOperation[]),
+  'todo.capabilities',
+  'todo.reminders.request',
+  'todo.reminders.open',
+  'todo.links',
+  'todo.list',
+  'todo.get',
+  'todo.create',
+  'todo.update',
+  'todo.delete',
   'project.list',
   'project.get',
   'project.create',
@@ -915,6 +932,24 @@ export function validateMobileNativeOperationPayload(
       ? { ok: true, value: parsed.data }
       : invalidDetail(
           nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid memory request')
+        );
+  }
+  if (Object.hasOwn(mobilePersonalPayloads, operation)) {
+    const parsed = mobilePersonalPayloads[operation as MobilePersonalOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid todo request')
+        );
+  }
+  if (Object.hasOwn(mobileTodoPayloads, operation)) {
+    const parsed = mobileTodoPayloads[operation as MobileTodoOperation].safeParse(payload ?? {});
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid todo request')
         );
   }
   if (Object.hasOwn(mobileCapabilityPayloads, operation)) {

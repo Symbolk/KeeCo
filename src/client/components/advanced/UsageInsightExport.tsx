@@ -10,7 +10,7 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { Download } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
 import type { UsageBillingPeriod, UsageBreakdown, UsageTrendPoint } from '../../shared/api';
 import { useBranding } from '../../shared/branding';
@@ -42,6 +42,7 @@ const { Text } = Typography;
 const DEFAULT_METRICS: UsageInsightMetric[] = ['tokens', 'cost', 'requests'];
 
 export interface UsageInsightExportButtonProps {
+  ledger?: UsageInsightExportPayload['ledger'];
   subject: UsageInsightSubject;
   period: UsageCallVolumePeriod;
   billingPeriod?: UsageBillingPeriod;
@@ -55,6 +56,7 @@ export interface UsageInsightExportButtonProps {
   modelBreakdownTitle?: string;
   apiKeyBreakdownTitle?: string;
   insightLoading?: boolean;
+  refreshBeforeExport?: boolean;
   disabled?: boolean;
   fetchInsight?: (
     period: UsageCallVolumePeriod,
@@ -89,6 +91,7 @@ function ExportRouteLeaveGuard({ when }: { when: boolean }) {
 
 export function UsageInsightExportButton({
   subject,
+  ledger,
   period,
   billingPeriod,
   anchorDate,
@@ -101,6 +104,7 @@ export function UsageInsightExportButton({
   modelBreakdownTitle = '模型用量',
   apiKeyBreakdownTitle = 'API Key 用量',
   insightLoading = false,
+  refreshBeforeExport = false,
   disabled = false,
   fetchInsight
 }: UsageInsightExportButtonProps) {
@@ -118,6 +122,15 @@ export function UsageInsightExportButton({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFilename, setPreviewFilename] = useState<string | null>(null);
   const dataRouter = useContext(UNSAFE_DataRouterContext);
+  const mounted = useRef(false);
+  const exportHost = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      exportHost.current?.remove();
+    };
+  }, []);
 
   const isBusy =
     phase === 'fetching' ||
@@ -130,7 +143,7 @@ export function UsageInsightExportButton({
     { period, anchorDate },
     { period: exportPeriod, anchorDate: exportAnchorDate }
   );
-  const needsOnDemandFetch = rangeChanged || insightLoading;
+  const needsOnDemandFetch = rangeChanged || insightLoading || refreshBeforeExport;
 
   useEffect(() => {
     if (!isBusy) return undefined;
@@ -192,6 +205,7 @@ export function UsageInsightExportButton({
 
   const currentPayload = useMemo<UsageInsightExportPayload>(
     () => ({
+      ledger,
       summary,
       trend,
       billingPeriod,
@@ -199,7 +213,7 @@ export function UsageInsightExportButton({
       modelBreakdown,
       apiKeyBreakdown
     }),
-    [apiKeyBreakdown, billingPeriod, breakdown, modelBreakdown, summary, trend]
+    [apiKeyBreakdown, billingPeriod, breakdown, ledger, modelBreakdown, summary, trend]
   );
 
   const runExport = useCallback(async () => {
@@ -209,14 +223,7 @@ export function UsageInsightExportButton({
 
     try {
       let payload = currentPayload;
-      const willFetch = !sameUsageInsightExportRange(
-        { period, anchorDate },
-        { period: exportPeriod, anchorDate: exportAnchorDate }
-      )
-        ? true
-        : insightLoading;
-
-      if (willFetch) {
+      if (needsOnDemandFetch) {
         if (!fetchInsight) {
           throw new Error(
             insightLoading
@@ -228,6 +235,7 @@ export function UsageInsightExportButton({
         payload = await fetchInsight(exportPeriod, exportAnchorDate);
       }
 
+      if (!mounted.current) return;
       setPhase('building');
       const buildInput = {
         brandName: branding.productName,
@@ -251,6 +259,7 @@ export function UsageInsightExportButton({
 
       if (format === 'excel') {
         const blob = await buildUsageInsightExportExcel(buildInput);
+        if (!mounted.current) return;
         setPhase('downloading');
         downloadBlob(blob, filename);
         setPhase('done');
@@ -264,20 +273,24 @@ export function UsageInsightExportButton({
       host.setAttribute('aria-hidden', 'true');
       host.innerHTML = html;
       document.body.appendChild(host);
-      const root = host.querySelector('.uie-export-root');
-      if (!(root instanceof HTMLElement)) {
+      exportHost.current = host;
+      try {
+        const root = host.querySelector('.uie-export-root');
+        if (!(root instanceof HTMLElement)) throw new Error('长图内容生成失败，请重试。');
+        await waitForPaint();
+        const { toPng } = await import('html-to-image');
+        if (!mounted.current) return;
+        const dataUrl = await toPng(root, {
+          cacheBust: true,
+          pixelRatio: 2,
+          backgroundColor: '#ffffff'
+        });
+        if (!mounted.current) return;
+        setPreviewUrl(dataUrl);
+      } finally {
         host.remove();
-        throw new Error('长图内容生成失败，请重试。');
+        exportHost.current = null;
       }
-      await waitForPaint();
-      const { toPng } = await import('html-to-image');
-      const dataUrl = await toPng(root, {
-        cacheBust: true,
-        pixelRatio: 2,
-        backgroundColor: '#ffffff'
-      });
-      host.remove();
-      setPreviewUrl(dataUrl);
       setPreviewFilename(filename);
       setPhase('preview');
     } catch (error) {
@@ -285,7 +298,6 @@ export function UsageInsightExportButton({
       setErrorMessage(error instanceof Error ? error.message : '导出失败，请稍后重试。');
     }
   }, [
-    anchorDate,
     apiKeyBreakdownTitle,
     billingPeriod,
     branding.productName,
@@ -298,17 +310,28 @@ export function UsageInsightExportButton({
     format,
     insightLoading,
     modelBreakdownTitle,
-    period,
+    needsOnDemandFetch,
     selectedMetrics,
     subject
   ]);
 
-  const confirmDownloadPreview = useCallback(() => {
-    if (!previewUrl || !previewFilename) return;
-    setPhase('downloading');
-    downloadDataUrl(previewUrl, previewFilename);
-    setPhase('done');
-  }, [previewFilename, previewUrl]);
+  const confirmDownloadPreview = async () => {
+    if (!previewUrl || !previewFilename || isBusy) return;
+    try {
+      if (refreshBeforeExport && fetchInsight) {
+        setPhase('fetching');
+        await fetchInsight(exportPeriod, exportAnchorDate);
+        if (!mounted.current) return;
+      }
+      setPhase('downloading');
+      downloadDataUrl(previewUrl, previewFilename);
+      setPhase('done');
+    } catch (error) {
+      clearPreview();
+      setPhase('error');
+      setErrorMessage(error instanceof Error ? error.message : '导出失败，请稍后重试。');
+    }
+  };
 
   const menuItems = [
     {

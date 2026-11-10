@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { deferred } from './helpers/resource-deferred.js';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
@@ -50,6 +51,7 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
   const app = Fastify();
   const hub = new SessionPreviewHub();
   registerSessionEventRoutes(app, {
+    application: allowedSessionApplication,
     store,
     reader,
     projection: new SessionItemProjection({ store }),
@@ -112,7 +114,7 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('coalesces thousands of previews while permission checking is pending', async () => {
+  it('preserves every incremental preview while permission checking is pending', async () => {
     const gate = deferred<boolean>();
     const { app, hub } = await fixture({ previewVisible: () => gate.promise });
     const abort = new AbortController();
@@ -134,7 +136,7 @@ describe('Session event route read boundaries', () => {
           /* canceled by test */
         }
       })();
-      for (let chunkIndex = 0; chunkIndex < 1000; chunkIndex++)
+      for (let chunkIndex = 0; chunkIndex < 64; chunkIndex++)
         hub.publish({
           sessionId: 'stream-session',
           runId: 'r1',
@@ -145,11 +147,11 @@ describe('Session event route read boundaries', () => {
           delta: 'chunk'
         });
       gate.resolve(true);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await vi.waitFor(() => expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(64));
       abort.abort();
       await reading;
-      expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(2);
-      expect(text).toContain('"chunkIndex":999');
+      const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));
+      expect(indices).toEqual(Array.from({ length: 64 }, (_, index) => index));
     } finally {
       gate.resolve(false);
       abort.abort();

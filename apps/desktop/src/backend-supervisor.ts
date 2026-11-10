@@ -52,6 +52,7 @@ const STABLE_UPTIME_MS = 60_000;
 export class BackendSupervisor {
   private readonly options: BackendSupervisorOptions;
   private child: ChildProcess | null = null;
+  private nextBootstrapRequest = 0;
   private exitPromise: Promise<BackendExitReport> | null = null;
   private logStream: RotatingLog | null = null;
   private logClosed: Promise<void> = Promise.resolve();
@@ -79,6 +80,18 @@ export class BackendSupervisor {
       startedAt: this.startedAt,
       lastError: this.lastError
     };
+  }
+
+  /** Only main holds this child-process endpoint. A response belongs to one launch. */
+  requestLocalBootstrapProof(): Promise<string> {
+    const child = this.child;
+    if (this.phase !== 'ready' || !child?.connected)
+      return Promise.reject(new Error('local_bootstrap_unavailable'));
+    return requestChildBootstrapProof(child, ++this.nextBootstrapRequest).then((proof) => {
+      if (this.child !== child || this.phase !== 'ready')
+        throw new Error('local_bootstrap_unavailable');
+      return proof;
+    });
   }
 
   /** Spawns the backend and resolves once `/health/ready` answers ready. */
@@ -152,10 +165,7 @@ export class BackendSupervisor {
     const child = spawn(this.options.nodeBinary, [this.options.entry, ...this.options.args], {
       cwd: this.options.cwd,
       env: this.options.env,
-      stdio:
-        (this.options.platform ?? process.platform) === 'win32'
-          ? ['ignore', 'pipe', 'pipe', 'ipc']
-          : ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       windowsHide: true
     });
     this.child = child;
@@ -319,6 +329,44 @@ export class BackendSupervisor {
       stream.end();
     }
   }
+}
+
+/** One private process-IPC request. The caller owns this exact child process. */
+export function requestChildBootstrapProof(child: ChildProcess, id: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const finish = (proof?: string) => {
+      clearTimeout(timer);
+      child.off('message', onMessage);
+      child.off('disconnect', onDisconnect);
+      if (proof) resolve(proof);
+      else reject(new Error('local_bootstrap_unavailable'));
+    };
+    const onDisconnect = () => finish();
+    const onMessage = (value: unknown) => {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !('type' in value) ||
+        value.type !== 'local-bootstrap' ||
+        !('id' in value) ||
+        value.id !== id
+      )
+        return;
+      finish(
+        'proof' in value &&
+          typeof value.proof === 'string' &&
+          /^[A-Za-z0-9_-]{43}$/.test(value.proof)
+          ? value.proof
+          : undefined
+      );
+    };
+    const timer = setTimeout(onDisconnect, 3000);
+    child.on('message', onMessage);
+    child.once('disconnect', onDisconnect);
+    child.send({ type: 'local-bootstrap', id }, (error) => {
+      if (error) finish();
+    });
+  });
 }
 
 export interface BackendEnvironmentOptions {

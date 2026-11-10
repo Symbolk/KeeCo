@@ -1,7 +1,8 @@
 // Disposable UI data, real daily host meeting.open only; never borrows its vault or business database.
+import { acceptancePath } from './acceptance-location.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
@@ -17,8 +18,8 @@ const feishuInvitation = process.env.KEECO_ACCEPT_FEISHU_LINK ?? 'https://vc.fei
 const tencentInvitation =
   process.env.KEECO_ACCEPT_TENCENT_LINK ?? 'https://meeting.tencent.com/s/isolated';
 const transport = new SocketHostControlTransport({
-  socketPath: join(homedir(), '.keeco-dev/run/host-control.sock'),
-  handshakePath: join(homedir(), '.keeco-dev/run/host-control.nonce')
+  socketPath: acceptancePath(undefined, 'run/host-control.sock'),
+  handshakePath: acceptancePath(undefined, 'run/host-control.nonce')
 });
 const host = new HostKeyProvider({ transport });
 let runtime,

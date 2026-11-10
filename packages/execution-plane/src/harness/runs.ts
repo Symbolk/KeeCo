@@ -58,7 +58,11 @@ import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
-import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
+import {
+  selectedToolArgumentsSchema,
+  modelFacingToolSchema,
+  ReferenceMaterialChangedError
+} from '@keeco/agent-runtime';
 import { automationCreatorTools } from '@keeco/automation/creator';
 import { validateJsonSchemaValue } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
@@ -165,9 +169,10 @@ function modelInputOf(options: GenerateOptions): ModelDispatchInput {
 }
 
 /** Final host check; functions and cancellation are not persisted as input evidence. */
-export function assertNativeModelInput(options: GenerateOptions): void {
+export function assertNativeModelInput(options: GenerateOptions, required = false): void {
   const source = requestSourceOf(options);
   const saved = sealedModelInputs.get(source);
+  if (required && !saved) throw new Error('native_model_dispatch_input_required');
   if (saved && !sameModelDispatchInput(saved, modelInputOf(source)))
     throw new Error('native_model_input_changed_after_seal');
 }
@@ -347,6 +352,7 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  readonly singleApprovalCapability?: string;
   readonly toolPreparation?: BridgeToolPreparation;
   readonly executionSeal?: { readonly generation: number; readonly bindingDigest: string };
   stopRenewal?: () => void;
@@ -356,7 +362,13 @@ interface LiveHold {
   readonly compact?: import('./run-compaction.js').NativeRunCompaction;
   /** Read optimization only; durable proof and CAS remain the authority. */
   recoveringInput?: boolean;
-  toolRecovery?: { allowed: ReadonlySet<string>; consumed: Set<string> } | undefined;
+  toolRecovery?:
+    | {
+        readonly call?: CallCorrelationRecord;
+        readonly reviewedResourceInputIds?: readonly string[];
+        consumed?: boolean;
+      }
+    | undefined;
   inputSuccessor?: import('@keeco/harness').NativeInputContinuation | undefined;
   receiptReplay?: { callId: string; requestDigest: string } | undefined;
   lost: {
@@ -480,6 +492,7 @@ export class AgentRunBridge {
         // Receipts and uncertain/in-flight dispatches retain their ledger replay
         // semantics. Never ask for a fresh connection to consume an existing fact.
         if (
+          !(hold.toolRecovery?.call?.callId === callId && !hold.toolRecovery.call.receipt) &&
           (await ledger.loadCorrelations(hold.ownership.runId)).some(
             (record) => record.callId === callId
           )
@@ -605,6 +618,9 @@ export class AgentRunBridge {
     };
     let compactionPolicy = this.generation.internalContext().get('contextPolicy');
     const hold: LiveHold = {
+      ...(input.executionBinding?.goalOperation
+        ? { singleApprovalCapability: input.executionBinding.goalOperation.capability }
+        : {}),
       ...(input.toolPreparation ? { toolPreparation: input.toolPreparation } : {}),
       ownership,
       leaseMs,
@@ -751,6 +767,9 @@ export class AgentRunBridge {
             })
             .map((schema) => {
               const pin = scopedTools?.get(schema.name)?.executionPin;
+              const selected = input.executionBinding?.goalOperation;
+              if (selected?.arguments && pin?.capability === selected.capability)
+                return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
               // Fixed-operation tools have no operation argument to constrain.
               if (!pin || pin.operation !== undefined) return schema;
               const sealed = input.executionBinding!.tools.find(
@@ -1007,7 +1026,7 @@ export class AgentRunBridge {
                     }
                     const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
                     if (turnPlan) {
-                      hold.toolRecovery = { allowed: new Set(), consumed: new Set() };
+                      hold.toolRecovery = {};
                       try {
                         for (const context of turnPlan.contexts)
                           agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
@@ -1056,31 +1075,58 @@ export class AgentRunBridge {
                       }
                       return;
                     }
+                    const diskCalls =
+                      hold.executionSeal &&
+                      this.ledger.listRecoverableResourceCalls &&
+                      calls.some(
+                        (call) =>
+                          !call.receipt &&
+                          call.intent?.executionPin?.capability === 'project.files.write'
+                      )
+                        ? await this.ledger.listRecoverableResourceCalls(
+                            ownership,
+                            hold.executionSeal
+                          )
+                        : [];
                     const plan = nativeToolRecoveryPlan(
                       ownership,
                       events,
                       inputs,
                       calls,
-                      this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1'
+                      this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1',
+                      {
+                        pgAtomic: Boolean(
+                          this.ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
+                          this.ledger.commitResourceResult &&
+                          hold.executionSeal
+                        ),
+                        diskCalls: new Set(diskCalls)
+                      }
                     );
                     // Even fully consumed tool receipts may still await a failure decision.
                     if (!plan) return;
-                    hold.toolRecovery = {
-                      allowed: new Set(
-                        plan.pending.flatMap((pending) =>
-                          pending.kind === 'receipt' ? [pending.call.callId] : []
-                        )
-                      ),
-                      consumed: new Set()
-                    };
+                    hold.toolRecovery = {};
                     try {
                       await consumeNativeToolReceipts(
                         agent,
                         AbortSignal.any([signal, hold.abort.signal]),
                         plan,
-                        (callId) => {
-                          if (!hold.toolRecovery?.consumed.has(callId))
-                            throw new Error('native_tool_receipt_consumption_blocked');
+                        async (call, execute) => {
+                          const recovery: NonNullable<LiveHold['toolRecovery']> = {
+                            call,
+                            ...(!call.receipt
+                              ? { reviewedResourceInputIds: [...plan.restored] }
+                              : {})
+                          };
+                          hold.toolRecovery = recovery;
+                          try {
+                            const result = await execute();
+                            if (!recovery.consumed)
+                              throw new Error('native_tool_receipt_consumption_blocked');
+                            return result;
+                          } finally {
+                            hold.toolRecovery = {};
+                          }
                         }
                       );
                     } finally {
@@ -1762,7 +1808,8 @@ export class BridgeApprovalService implements ApprovalService {
     if (!facts) return { kind: 'deny', reason: 'native_tool_pin_required' };
     // Recovery consumes a proven receipt; the around-dispatch boundary uses
     // replayOnly and cannot execute a body on this path.
-    if (hold.toolRecovery?.allowed.has(`tool:${exec.callId}`)) return { kind: 'allow' };
+    const recovered = hold.toolRecovery?.call;
+    if (recovered?.callId === `tool:${exec.callId}` && recovered.receipt) return { kind: 'allow' };
     if (!this.approvals.policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
     const args = exec.arguments;
     if (!args || typeof args !== 'object' || Array.isArray(args))
@@ -1957,6 +2004,7 @@ export class BridgeApprovalService implements ApprovalService {
     const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
     const argumentsDigest = sha256Hex(argumentsJson ?? 'null');
     const recorded = await this.approvals.port.recordPendingApproval({
+      ...(hold.singleApprovalCapability === input.toolName ? { oncePerRun: true as const } : {}),
       runId: hold.ownership.runId,
       runtimeSessionId: hold.ownership.runtimeSessionId,
       callId: input.callId,
@@ -1972,9 +2020,7 @@ export class BridgeApprovalService implements ApprovalService {
     });
     if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
     if (recorded.outcome === 'refused') {
-      // Digest mismatch: this callId names a DIFFERENT ask than the recorded
-      // row — deciding it here would approve the wrong call. Fail closed.
-      return 'unavailable';
+      return recorded.reason === 'selection-already-used' ? 'rejected' : 'unavailable';
     }
     if (recorded.outcome === 'replay') {
       // The crash-window decision: a decided row applies verbatim to this
@@ -2228,8 +2274,26 @@ function attachDurableToolDispatch(
     const ownership = hold.ownership; // Never borrow a replacement writer's fence.
     const callId = `tool:${exec.callId}`;
     const attemptId = `tool:${ownership.runId}:${exec.callId}`;
-    const declaration = applicationDeclarationOf(exec);
+    const recovery = hold.toolRecovery;
+    const original = recovery?.call;
+    if (recovery && original?.callId !== callId)
+      throw new Error('native_tool_recovery_dispatch_forbidden');
+    const capability = facts.executionPin?.capability;
+    const atomicResource =
+      !!ledger.commitResourceResult &&
+      !!hold.executionSeal &&
+      (capability === 'project.files.write' || capability === 'memory.write');
+    // A completed call can predate the marker and carries its original
+    // declaration even though receipt replay does not request permission again.
+    const declaration = original?.receipt
+      ? original.intent?.applicationDeclaration
+      : applicationDeclarationOf(exec);
     const intent = {
+      ...(atomicResource &&
+      ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
+      (!original?.receipt || original.intent?.resourceCommit)
+        ? { resourceCommit: 'pg-atomic-v1' as const }
+        : {}),
       ...(declaration ? { applicationDeclaration: declaration } : {}),
       arguments: exec.arguments as Record<string, unknown>,
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
@@ -2244,11 +2308,12 @@ function attachDurableToolDispatch(
         if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
         throw new Error('native_tool_log_unconfirmed', { cause });
       });
-    if (hold.toolRecovery && !hold.toolRecovery.allowed.has(callId))
-      throw new Error('native_tool_recovery_dispatch_forbidden');
     const begin = await ledger
       .beginDispatch({
-        ...(hold.toolRecovery ? { replayOnly: true } : {}),
+        ...(original?.receipt ? { replayOnly: true } : {}),
+        ...(recovery?.reviewedResourceInputIds
+          ? { reviewedResourceInputIds: recovery.reviewedResourceInputIds }
+          : {}),
         ownership,
         callId,
         attemptId,
@@ -2260,16 +2325,16 @@ function attachDurableToolDispatch(
         if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
         throw new Error('native_tool_intent_unconfirmed', { cause });
       });
-    if (hold.toolRecovery && begin.state !== 'completed')
+    if (original?.receipt && begin.state !== 'completed')
       throw new Error('native_tool_recovery_receipt_required');
     if (begin.state === 'completed') {
       const result = begin.receipt.result as ToolExecutionResult | undefined;
       if (!result || typeof result.isError !== 'boolean')
         throw new Error('native_tool_receipt_invalid');
-      if (hold.toolRecovery) {
+      if (recovery) {
         if (begin.receipt.toolResultVersion !== 'native-tool-result-v1')
           throw new Error('native_tool_receipt_version_required');
-        hold.toolRecovery.consumed.add(callId);
+        recovery.consumed = true;
       }
       if (!result.isError && result.concludesTurn) (exec as ToolRunContext).concludeTurn();
       return result;
@@ -2293,8 +2358,7 @@ function attachDurableToolDispatch(
     exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
     let receiptAttempted = false;
     try {
-      const capability = facts.executionPin?.capability ?? exec.name;
-      const finalizing = capability === 'agent.finish';
+      const finalizing = (capability ?? exec.name) === 'agent.finish';
       const finalizationRefusal = finalizing
         ? nativeFinalizationRefusal(
             ownership.runId,
@@ -2320,44 +2384,58 @@ function attachDurableToolDispatch(
         });
         return result;
       }
-      const result = tools.captureDispatchResult(
-        exec as ToolRunContext,
-        hold.executionSeal
-          ? await withNativeToolDispatch(
-              exec,
-              {
-                kind: 'native-tool',
-                runId: ownership.runId,
-                runtimeSessionId: ownership.runtimeSessionId,
-                writerFence: ownership.writerFence,
-                callId,
-                attemptId,
-                ...hold.executionSeal
-              },
-              next
-            )
-          : await next()
-      );
-      const unknown =
-        result.isError &&
-        (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
-          result.error.message.includes('external side effect state unknown') ||
-          (facts.sideEffect === 'external-unknown' &&
-            result.error.info?.code !== 'ABORTED_BEFORE_DISPATCH'));
-      const outcome: DispatchReceipt['outcome'] = !result.isError
-        ? 'succeeded'
-        : unknown
-          ? 'external-unknown'
-          : exec.signal.aborted
-            ? 'cancelled'
-            : 'failed';
-      receiptAttempted = true;
-      await commitDispatchReceipt(ledger, record, {
-        outcome,
-        toolResultVersion: 'native-tool-result-v1',
-        result,
-        ...(result.isError ? { reason: result.error.message } : {})
-      });
+      const execute = async (): Promise<DispatchReceipt> => {
+        const result = tools.captureDispatchResult(
+          exec as ToolRunContext,
+          hold.executionSeal
+            ? await withNativeToolDispatch(
+                exec,
+                {
+                  kind: 'native-tool',
+                  runId: ownership.runId,
+                  runtimeSessionId: ownership.runtimeSessionId,
+                  writerFence: ownership.writerFence,
+                  callId,
+                  attemptId,
+                  ...hold.executionSeal
+                },
+                next
+              )
+            : await next()
+        );
+        const unknown =
+          result.isError &&
+          (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
+            result.error.message.includes('external side effect state unknown') ||
+            (!atomicResource &&
+              facts.sideEffect === 'external-unknown' &&
+              result.error.info?.code !== 'ABORTED_BEFORE_DISPATCH'));
+        const outcome: DispatchReceipt['outcome'] = !result.isError
+          ? 'succeeded'
+          : unknown
+            ? 'external-unknown'
+            : exec.signal.aborted
+              ? 'cancelled'
+              : 'failed';
+        return {
+          outcome,
+          toolResultVersion: 'native-tool-result-v1',
+          result,
+          ...(result.isError ? { reason: result.error.message } : {})
+        };
+      };
+      let receipt: DispatchReceipt;
+      if (atomicResource && ledger.commitResourceResult) {
+        receiptAttempted = true;
+        receipt = await ledger.commitResourceResult(record, execute);
+      } else {
+        receipt = await execute();
+        receiptAttempted = true;
+        await commitDispatchReceipt(ledger, record, receipt);
+      }
+      if (recovery) recovery.consumed = true;
+      const result = receipt.result as ToolExecutionResult;
+      const unknown = receipt.outcome === 'external-unknown';
       return unknown && result.isError
         ? {
             ...result,
@@ -2406,20 +2484,44 @@ function attachDurableToolDispatch(
     const callId = `tool:${exec.callId}`;
     const attemptId = `tool:${ownership.runId}:${exec.callId}`;
     const declaration = applicationDeclarationOf(exec);
-    const intent = {
-      ...(declaration ? { applicationDeclaration: declaration } : {}),
-      arguments: exec.arguments as Record<string, unknown>,
-      notDispatched: true as const,
-      // An unknown-tool refusal has no executable definition. Record that
-      // absence explicitly; this receipt can never authorize a dispatch.
-      sideEffect: facts?.sideEffect ?? 'none',
-      schemaDigest: facts
-        ? `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
-        : 'unavailable:not-dispatched',
-      ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
-      ...(facts?.display ? { display: facts.display } : {})
-    };
+    const recovery = hold.toolRecovery;
+    const original = recovery?.call;
+    if (
+      recovery &&
+      (original?.callId !== callId ||
+        original?.providerOrTool !== exec.name ||
+        !isDeepStrictEqual(original?.intent?.arguments, exec.arguments))
+    )
+      throw new Error('native_tool_recovery_refusal_mismatch');
+    // A desktop file may already be on disk. A denial prevents reading or
+    // completing it, but cannot prove the old writer had no effect.
+    if (original && !original.receipt && original.intent?.resourceCommit !== 'pg-atomic-v1') {
+      await ledger.discardUncommittedResourceStage?.(ownership, callId);
+      throw new Error('native_tool_resource_reconciliation_required');
+    }
+    // PG's atomic rollback proves the prior attempt did not commit a mutation.
+    // Finish that existing intent under the new writer with the actual denial.
+    const intent =
+      original && !original.receipt
+        ? original.intent!
+        : {
+            ...(declaration ? { applicationDeclaration: declaration } : {}),
+            arguments: exec.arguments as Record<string, unknown>,
+            notDispatched: true as const,
+            // An unknown-tool refusal has no executable definition. Record that
+            // absence explicitly; this receipt can never authorize a dispatch.
+            sideEffect: facts?.sideEffect ?? 'none',
+            schemaDigest: facts
+              ? `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
+              : 'unavailable:not-dispatched',
+            ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
+            ...(facts?.display ? { display: facts.display } : {})
+          };
     const begin = await ledger.beginDispatch({
+      ...(original?.receipt ? { replayOnly: true } : {}),
+      ...(recovery?.reviewedResourceInputIds
+        ? { reviewedResourceInputIds: recovery.reviewedResourceInputIds }
+        : {}),
       ownership,
       callId,
       attemptId,
@@ -2430,6 +2532,7 @@ function attachDurableToolDispatch(
     if (begin.state === 'completed') {
       if (!isDeepStrictEqual(begin.receipt.result, result))
         throw new Error('native_tool_refusal_receipt_mismatch');
+      if (recovery) recovery.consumed = true;
       return;
     }
     if (begin.state !== 'new')
@@ -2453,6 +2556,7 @@ function attachDurableToolDispatch(
         reason: result.error.message
       }
     );
+    if (recovery) recovery.consumed = true;
   });
   return () => {
     detachRefusal();
@@ -2795,36 +2899,8 @@ function attachDurableDispatch(
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
       let clearedBlocks = 0;
-      // Tool arguments the model is still writing (a whole file can take
-      // minutes) preview under the call item they become. Deltas are batched
-      // per call so a long write is a steady, readable stream of frames.
-      const drafts = new Map<
-        number,
-        { id: string; name?: string; pending: string; chunkIndex: number; flushedAt: number }
-      >();
-      const flushDraft = (draft: NonNullable<ReturnType<typeof drafts.get>>): void => {
-        if (preview === undefined || draft.id === '') return;
-        const text = draft.pending;
-        draft.pending = '';
-        draft.flushedAt = Date.now();
-        for (let offset = 0; offset === 0 || offset < text.length; offset += 8192) {
-          try {
-            preview.publish({
-              runId: ownership.runId,
-              itemId: `native-call:${ownership.runId}:tool:${draft.id}`,
-              anchorItemId: `native-call:${ownership.runId}:${callId}`,
-              attemptId,
-              streamEpoch: attemptId,
-              chunkIndex: draft.chunkIndex++,
-              contentKind: 'tool',
-              ...(draft.name ? { toolName: draft.name } : {}),
-              delta: text.slice(offset, offset + 8192)
-            });
-          } catch {
-            // Preview is droppable by contract — keep the dispatch alive.
-          }
-        }
-      };
+      // The assembler owns the full tool arguments. Session previews announce only the tool.
+      const drafts = new Map<number, { id: string; name?: string; announced: boolean }>();
       // F04.2: exactly one terminal record — duplicate finish chunks and late
       // terminal events never re-bill or overwrite the settled result.
       let finishArrived = false;
@@ -2873,7 +2949,6 @@ function attachDurableDispatch(
           if (chunk.type === 'finish') {
             if (finishArrived) continue;
             finishArrived = true;
-            for (const draft of drafts.values()) if (draft.pending) flushDraft(draft);
             // The adapter contract turns provider failures into terminal
             // error/aborted FINISH chunks (never a throw). The receipt must
             // restore the original outcome semantics — failed/cancelled with
@@ -2959,13 +3034,11 @@ function attachDurableDispatch(
           ) {
             // A provider retry retracts failed textual blocks. A fresh epoch
             // also replaces their live preview instead of appending the retry.
+            drafts.clear();
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
-          if (
-            (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') &&
-            preview !== undefined
-          ) {
+          if (chunk.type === 'text-delta' && preview !== undefined) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
             for (let offset = 0; offset < chunk.text.length; offset += 8192) {
@@ -2977,7 +3050,7 @@ function attachDurableDispatch(
                   attemptId,
                   streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
-                  contentKind: chunk.type === 'reasoning-delta' ? 'reasoning' : 'text',
+                  contentKind: 'text',
                   delta: chunk.text.slice(offset, offset + 8192)
                 });
               } catch {
@@ -2989,19 +3062,29 @@ function attachDurableDispatch(
             // First-seen id/name win, matching the assembled tool call.
             let draft = drafts.get(chunk.index);
             if (!draft) {
-              draft = { id: chunk.id, pending: '', chunkIndex: 0, flushedAt: 0 };
+              draft = { id: chunk.id, announced: false };
               drafts.set(chunk.index, draft);
             }
             if (draft.id === '') draft.id = chunk.id;
             if (!draft.name && chunk.name) draft.name = chunk.name;
-            draft.pending += chunk.argumentsDelta;
-            // The first frame announces the call; later ones carry its text.
-            if (
-              draft.chunkIndex === 0 ||
-              draft.pending.length >= 4096 ||
-              Date.now() - draft.flushedAt >= 120
-            )
-              flushDraft(draft);
+            if (draft.id && draft.name && !draft.announced) {
+              draft.announced = true;
+              try {
+                preview.publish({
+                  runId: ownership.runId,
+                  itemId: `native-call:${ownership.runId}:tool:${draft.id}`,
+                  anchorItemId: `native-call:${ownership.runId}:${callId}`,
+                  attemptId,
+                  streamEpoch: previewEpoch,
+                  chunkIndex: 0,
+                  contentKind: 'tool',
+                  toolName: draft.name,
+                  delta: ''
+                });
+              } catch {
+                // A dropped preview does not affect the durable receipt.
+              }
+            }
           }
           assembler.push(chunk);
           yield chunk;

@@ -1,3 +1,4 @@
+import { Context } from '@keeco/cordis';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
@@ -15,8 +16,10 @@ it('uses unified management, preserves disabled state across restart and fences 
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
   const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const sibling = { ...actor, subjectId: newEntityId() };
   let allowed = true;
-  let commands = new SessionCommandPlugins();
+  let commandRoot = new Context();
+  let commands = new SessionCommandPlugins(commandRoot);
   const store = await SqliteStandardPluginStore.open(db);
   const createService = () => {
     const service = new StandardPluginService(store, {
@@ -24,7 +27,7 @@ it('uses unified management, preserves disabled state across restart and fences 
       authority: {
         authorize: async (candidate) =>
           allowed &&
-          candidate.subjectId === actor.subjectId &&
+          [actor.subjectId, sibling.subjectId].includes(candidate.subjectId) &&
           candidate.tenantId === actor.tenantId
       },
       owners: { 'session-command': commands }
@@ -72,7 +75,7 @@ it('uses unified management, preserves disabled state across restart and fences 
       payload: { expectedControlVersion: row.installation.controlVersion }
     });
     expect(stale.statusCode).toBe(409);
-    await commands.close();
+    await commandRoot.fiber.dispose();
     // PostgreSQL JSONB may reorder keys; ownership compares values, not serialized key order.
     await store.transactStandard(actor.tenantId, (state) => {
       for (const revision of state.revisions)
@@ -84,7 +87,8 @@ it('uses unified management, preserves disabled state across restart and fences 
           id: component.id
         }));
     });
-    commands = new SessionCommandPlugins();
+    commandRoot = new Context();
+    commands = new SessionCommandPlugins(commandRoot);
     service = createService();
     expect((await commands.list(actor)).map((c) => c.id)).not.toContain('compact');
     const disabled = await service.inspect(actor, row.installation.id);
@@ -95,6 +99,10 @@ it('uses unified management, preserves disabled state across restart and fences 
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
     });
+    const siblingInput = { ...input, userId: sibling.subjectId, sessionId: newEntityId() };
+    await expect(
+      commands.execute('compact', siblingInput, { compact: async () => 'sibling' })
+    ).resolves.toBe('sibling');
     const running = commands.execute('compact', input, {
       compact: async (invocation) => {
         markStarted();
@@ -109,6 +117,12 @@ it('uses unified management, preserves disabled state across restart and fences 
     const active = await service.inspect(actor, row.installation.id);
     await service.disable(actor, row.installation.id, active.installation.controlVersion);
     await expect(running).resolves.toEqual({ status: 'canceled' });
+    await expect(commands.execute('compact', input, { compact })).rejects.toThrow(
+      'session_command_unavailable'
+    );
+    await expect(
+      commands.execute('compact', siblingInput, { compact: async () => 'still active' })
+    ).resolves.toBe('still active');
     allowed = false;
     await expect(commands.execute('compact', input, { compact })).rejects.toThrow();
     expect(
@@ -123,7 +137,7 @@ it('uses unified management, preserves disabled state across restart and fences 
     await expect(commands.list({ ...actor, subjectId: newEntityId() })).rejects.toThrow();
   } finally {
     await app.close();
-    await commands.close();
+    await commandRoot.fiber.dispose();
     await db.close();
     await rm(root, { recursive: true, force: true });
   }

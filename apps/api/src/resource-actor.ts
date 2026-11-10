@@ -1,7 +1,8 @@
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { readResourceIdentity, type IdentityService } from '@keeco/identity';
-import { agentManagementOperation } from './management-credentials.js';
+import { agentManagementOperation, workflowManagementOperation } from '@keeco/contracts';
+import { managementRequestContext } from './management-credentials.js';
 
 export type ResourceActor = { tenantId: string; userId: string };
 declare module 'fastify' {
@@ -34,6 +35,9 @@ export async function resolveRequestResourceActor(
   const targets: readonly [RegExp, string][] = [
     [/^\/api\/v1\/surfaces\/([^/]+)(?:\/|$)/, 'session_surfaces'],
     [/^\/api\/v1\/sessions\/([^/]+)(?:\/|$)/, 'sessions'],
+    // The human text tool resolves the installation's membership. The invoker still
+    // verifies its exact sealed bytes, workspace permission and active generation.
+    [/^\/api\/(?:self\/)?v1\/plugins\/([^/]+)\/tools\/text\.normalize$/, 'plugin_installations'],
     [/^\/api\/v1\/projects\/([^/]+)(?:\/|$)/, 'projects'],
     [/^\/api\/v1\/runs\/([^/]+)(?:\/|$)/, 'agent_runs'],
     [/^\/api\/v1\/agents\/([^/]+)(?:\/|$)/, 'agents'],
@@ -54,6 +58,26 @@ export async function resolveRequestResourceActor(
   const agentId = (request.query as { agentId?: unknown }).agentId;
   if (agentManagementOperation(path) && typeof agentId === 'string')
     target = { table: 'agents', id: agentId };
+  // Debug history and draft capture use the caller's membership in the
+  // referenced agent's tenant. Capture still verifies the actual creator.
+  if (path === '/api/v1/agents/session-debug-sessions' && typeof agentId === 'string')
+    target = { table: 'agents', id: agentId };
+  if (path === '/api/v1/agents/session-debug-snapshots') {
+    const capturedId = (request.body as { agentId?: unknown } | null)?.agentId;
+    if (typeof capturedId === 'string') target = { table: 'agents', id: capturedId };
+  }
+  // A recovery token may have been issued under an enterprise membership.
+  // Only resolve tokens owned by a live subject of this authenticated account.
+  if (request.method === 'GET' && path.startsWith('/api/v1/session-submissions/')) {
+    const { token } = request.params as { token: string };
+    const draft = (
+      await pool.query<{ id: string }>(
+        'SELECT id FROM session_drafts WHERE submission_token=$1 AND actor_id=ANY($2::text[])',
+        [token, actors.map(({ userId }) => userId)]
+      )
+    ).rows[0];
+    if (draft) target = { table: 'session_drafts', id: draft.id };
+  }
   // New inputs attached to an existing project/session retain that resource's
   // ownership. Other body fields never influence the actor.
   if (
@@ -62,8 +86,19 @@ export async function resolveRequestResourceActor(
     request.body &&
     typeof request.body === 'object'
   ) {
-    const body = request.body as { sessionId?: unknown; projectId?: unknown };
-    if (typeof body.sessionId === 'string') target = { table: 'sessions', id: body.sessionId };
+    const body = request.body as {
+      sessionId?: unknown;
+      projectId?: unknown;
+      debugAgentId?: unknown;
+      agentDebug?: unknown;
+    };
+    const debugAgentId =
+      path === '/api/v1/session-drafts'
+        ? body.debugAgentId
+        : (body.agentDebug as { agentId?: unknown } | undefined)?.agentId;
+    if (typeof body.sessionId !== 'string' && typeof debugAgentId === 'string')
+      target = { table: 'agents', id: debugAgentId };
+    else if (typeof body.sessionId === 'string') target = { table: 'sessions', id: body.sessionId };
     else if (typeof body.projectId === 'string') target = { table: 'projects', id: body.projectId };
   }
   const catalogOperation =
@@ -80,7 +115,15 @@ export async function resolveRequestResourceActor(
   // available after membership loss; installation references are owner-scoped.
   if (!target) {
     const parameters = request.query as Record<string, unknown>;
-    const workflowRoute = /^\/api\/v1\/workflows(?:\/|$)/.test(path);
+    // A catalog or approver directory has no workflow locator. An extra query
+    // parameter must never select its list or creation subject.
+    const workflowRoute =
+      path.startsWith('/api/v1/workflows/') &&
+      ![
+        '/api/v1/workflows/approvers',
+        '/api/v1/workflows/imports',
+        '/api/v1/workflows/authorization-mode'
+      ].includes(path);
     const installationRoute = /^\/api\/self\/v1\/workflow-installations(?:\/|$)/.test(path);
     const executionRoute = /^\/api\/runtime\/v1\/executions(?:\/|$)/.test(path);
     const updateId =
@@ -113,7 +156,7 @@ export async function resolveRequestResourceActor(
         (installationRoute && request.method === 'POST' && !updateId)) &&
       typeof workflowId === 'string'
     )
-      target = { table: 'workflows', id: workflowId };
+      target = { table: 'workflows', id: workflowId.trim() };
     else if (
       executionRoute &&
       typeof (body.runtimeRevisionId ?? parameters.runtimeRevisionId) === 'string'
@@ -176,15 +219,29 @@ export async function resolveRequestResourceActor(
   }
   if (!target) return true;
   // Static table allowlist above; only the ID is request data.
+  const draftAccess =
+    target.table === 'workflows' &&
+    (workflowManagementOperation(path) || path.startsWith('/api/v1/workflows/debug-'));
   const row = (
-    await pool.query<{ tenant_id: string }>(
-      `SELECT tenant_id FROM ${target.table} WHERE ${target.table === 'session_surfaces' ? 'surface_id' : 'id'}=$1`,
+    await pool.query<{ tenant_id: string; created_by?: string }>(
+      `SELECT tenant_id${draftAccess ? ', created_by' : ''} FROM ${target.table} WHERE ${target.table === 'session_surfaces' ? 'surface_id' : 'id'}=$1`,
       [target.id]
     )
   ).rows[0];
   if (!row) return true; // Preserve domain-specific validation and not-found replies.
   const actor = actors.find((candidate) => candidate.tenantId === row.tenant_id);
   if (!actor) return false;
+  if (draftAccess && row.created_by !== actor.userId) {
+    // A live enterprise editor may edit this enterprise's drafts. Execution
+    // and personal authoring have no management credential on this path.
+    const scope = managementRequestContext.getStore()?.scope;
+    if (
+      !workflowManagementOperation(path) ||
+      scope?.tenantId !== actor.tenantId ||
+      scope.userId !== actor.userId
+    )
+      return false;
+  }
   const user = await identity.userById(actor.userId);
   if (!user || user.status !== 'active' || user.tenantId !== actor.tenantId) return false;
   request.sessionPrincipal = {

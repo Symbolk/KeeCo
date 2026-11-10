@@ -93,6 +93,29 @@ it.each([
         });
         expect(result.statusCode, result.body).toBe(200);
       };
+      const projectUrl =
+        domain === 'projects' ? endpoint + '/' + created.json().project.id : undefined;
+      const checkOriginal = async (allowed: boolean) => {
+        if (!projectUrl) return;
+        const detail = await get(projectUrl);
+        const entry = await get(projectUrl + '/files/entry?path=original.txt');
+        expect(detail.statusCode, detail.body).toBe(allowed ? 200 : 403);
+        expect(entry.statusCode, entry.body).toBe(allowed ? 200 : 403);
+        if (allowed) {
+          expect(detail.body).toContain('Personal project');
+          expect(entry.body).toContain('Desktop original file');
+        }
+      };
+      if (projectUrl) {
+        const saved = await post(projectUrl + '/files/write', {
+          path: 'original.txt',
+          content: 'Desktop original file',
+          expectedVersion: 0
+        });
+        expect(saved.statusCode, saved.body).toBe(200);
+        await checkOriginal(true);
+        await set('projects.files.read', 'deny');
+      }
       await set(`${domain}.create`, 'deny');
       expect(
         (await post(endpoint, { commandKey: 'denied', name: 'Denied', ...extra })).statusCode
@@ -101,10 +124,14 @@ it.each([
       const denied = await get(endpoint);
       expect(denied.statusCode, denied.body).toBe(403);
       expect(denied.body).not.toContain('Personal project');
+      await checkOriginal(false);
       await host.close();
       host = await startPersonalLocal(config, options);
       await expect.poll(async () => (await get(endpoint)).statusCode).toBe(403);
+      await checkOriginal(false);
+      if (projectUrl) await set('projects.files.read', 'allow');
       await set(`${domain}.read`, 'allow');
+      await checkOriginal(true);
       await expect.poll(async () => (await get(endpoint)).statusCode).toBe(200);
       expect((await get(endpoint)).body).toContain('Personal project');
     } finally {

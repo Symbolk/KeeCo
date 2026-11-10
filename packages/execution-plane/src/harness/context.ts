@@ -636,36 +636,28 @@ export function registerGenerationContextEntries(
   ctx: Context,
   entries: readonly GenerationContextEntry[]
 ): () => void {
-  const disposers: (() => void)[] = [];
-  for (const entry of entries) {
-    if (entry.kind === 'trusted-section') {
-      disposers.push(
-        registerTrustedSection(ctx, {
+  return ctx.effect(function* () {
+    for (const entry of entries) {
+      if (entry.kind === 'trusted-section') {
+        yield registerTrustedSection(ctx, {
           name: entry.name,
           order: entry.order,
           trust: entry.trust,
           text: entry.text
-        })
-      );
-    } else if (entry.kind === 'references') {
-      disposers.push(
-        registerReferenceComposer(ctx, entry.composer, {
+        });
+      } else if (entry.kind === 'references') {
+        yield registerReferenceComposer(ctx, entry.composer, {
           requestFor: entry.requestFor,
           ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
           ...(entry.required !== undefined ? { required: entry.required } : {})
-        })
-      );
-    } else {
-      disposers.push(
-        registerReferenceContributor(ctx, entry.contributor, {
+        });
+      } else {
+        yield registerReferenceContributor(ctx, entry.contributor, {
           ...(entry.requestFor ? { requestFor: entry.requestFor } : {}),
           ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
           ...(entry.required !== undefined ? { required: entry.required } : {})
-        })
-      );
+        });
+      }
     }
-  }
-  return () => {
-    for (const dispose of disposers.splice(0)) dispose();
-  };
+  }, 'generation context entries');
 }

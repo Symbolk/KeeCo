@@ -3,6 +3,7 @@ import { localizedAssetField } from '@keeco/contracts';
 
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import type { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import {
   StandardPluginError,
@@ -13,7 +14,7 @@ import {
   type StandardResourceOwner
 } from '@keeco/plugin-platform';
 import {
-  createSessionCommands,
+  mountSessionCommands,
   sessionCommandDefinitions,
   sessionCommandPlugins,
   type SessionCommandPorts,
@@ -56,12 +57,16 @@ export function sessionCommandSupply(definition: SessionCommandDefinition): Stan
 }
 
 const unavailable = () => new StandardPluginError('unauthorized', 'session_command_unavailable');
-type Host = Awaited<ReturnType<typeof createSessionCommands>>;
+type Host = Awaited<ReturnType<typeof mountSessionCommands>>;
 type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[number];
 
 /** Uses the shared installation ledger, authorization, CAS, audit and recovery paths.
  * Cordis fibers are only the live resources of those durable installations. */
 export class SessionCommandPlugins implements StandardResourceOwner {
+  constructor(private readonly hostContext: Context) {
+    hostContext.effect(() => () => this.close(), 'session command installations');
+  }
+
   private service?: StandardPluginService;
   private closed = false;
   private readonly mounts = new Map<
@@ -104,7 +109,8 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       pending = (async () => {
         const abort = new AbortController();
         const existing = await this.platform().inspect(context.actor, context.installationId);
-        const host = await createSessionCommands(
+        const host = await mountSessionCommands(
+          this.hostContext,
           {
             compact: (input) => {
               const execute = this.executions.get(input);

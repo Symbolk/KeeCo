@@ -1,13 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { ApiError } from '../../../shared/api/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ComputerUseGuidePage from './ComputerUseGuidePage';
 import type { ComputerUseStatus } from '../../../shared/api/interactions';
-
-/**
- * Computer Use 权限引导页（slice ①）—— 渲染契约：三层真话（驱动 pin /
- * 组合事实 / TCC 活探测）分开呈现；未授予时给分步指引；请求失败或探测
- * 失败时诚实呈现错误，绝不渲染“一切正常”的假状态。
- */
 
 const statusApi = vi.hoisted(() => ({ status: vi.fn() }));
 
@@ -40,26 +37,40 @@ const grantedStatus: ComputerUseStatus = {
     ],
     available: true
   },
-  probeError: null
+  probeError: null,
+  probedAt: '2026-11-07T01:00:00Z'
 };
 
-describe('TenantComputerUseGuidePage (slice ① computer-use guidance)', () => {
+function mount() {
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ComputerUseGuidePage />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+}
+
+describe('Computer Use authorization', () => {
   afterEach(() => {
     cleanup();
     statusApi.status.mockReset();
   });
 
-  it('renders granted TCC states, the driver pin card and the completion step', async () => {
+  it('shows reported permissions, probe time and pinned driver details', async () => {
     statusApi.status.mockResolvedValue(grantedStatus);
-    render(<ComputerUseGuidePage />);
-    await waitFor(() => expect(screen.getAllByText('已校验').length).toBeGreaterThan(0));
-    // 两项权限均为“已授予”，完成步骤如实说明可用。
-    expect(screen.getAllByText('已授予').length).toBe(2);
-    expect(screen.getByText(/两项权限均已授予/)).toBeDefined();
-    expect(screen.getAllByText(/\/opt\/keeco\/cua-driver/).length).toBeGreaterThanOrEqual(1);
+    mount();
+    await screen.findByText('已通过');
+    expect(screen.getAllByText('已授予')).toHaveLength(2);
+    expect(screen.getByText('已加载')).toBeDefined();
+    expect(screen.getByText(/探测于/)).toBeDefined();
+    expect(screen.getByText('辅助功能树、屏幕图像 / 激活、输入、指针')).toBeDefined();
+    fireEvent.click(screen.getByText('驱动详情'));
+    expect(screen.getByText(DRIVER.binaryPath)).toBeDefined();
+    expect(screen.getByText(DRIVER.sha256)).toBeDefined();
   });
 
-  it('renders pending permissions with the step-by-step TCC guidance and the live reason', async () => {
+  it('guides the missing permission on the machine that executes the driver', async () => {
     statusApi.status.mockResolvedValue({
       ...grantedStatus,
       capabilities: {
@@ -69,39 +80,35 @@ describe('TenantComputerUseGuidePage (slice ① computer-use guidance)', () => {
           { permission: 'screen_capture', state: 'prompt' }
         ],
         available: false,
-        availabilityReason:
-          'cua-driver TCC gate: Accessibility=granted, Screen Recording=prompt — grant both to the driver binary'
-      }
+        availabilityReason: 'cua-driver TCC gate: Screen Recording=prompt'
+      },
+      permissionHost: { name: 'KeeComputerUse', settingsUrl: 'keeco-computer-use://permissions' }
     });
-    render(<ComputerUseGuidePage />);
-    await waitFor(() => expect(screen.getByText('待授权')).toBeDefined());
-    // 分步指引在场：两处授权步骤都引用真实 binary 路径。
-    expect(screen.getAllByText(/辅助功能/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/屏幕录制/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/待授权项：屏幕录制/)).toBeDefined();
+    mount();
+    await screen.findByText('需要屏幕录制权限');
+    expect(screen.getByText('待授权')).toBeDefined();
+    expect(screen.getByText('系统设置 → 隐私与安全性 → 屏幕录制 → KeeComputerUse')).toBeDefined();
+    const link = screen.getByRole('link', { name: '打开本机 KeeComputerUse 权限设置' });
+    expect(link.getAttribute('href')).toBe('keeco-computer-use://permissions');
+    fireEvent.click(screen.getByText('驱动详情'));
     expect(screen.getByText(/cua-driver TCC gate/)).toBeDefined();
-    expect(screen.getByText(/请在系统设置中开启/)).toBeDefined();
   });
 
-  it('renders the driver pin failure as the blocking layer — no TCC steps before the pin is fixed', async () => {
+  it('exposes a failed pin without offering the helper or reporting permissions', async () => {
     statusApi.status.mockResolvedValue({
       ...grantedStatus,
-      driver: { ...DRIVER, verified: false, failure: 'digest_mismatch: expected aaaa, got bbbb' },
+      driver: { ...DRIVER, verified: false, failure: 'digest_mismatch' },
       composed: false,
-      composeBlockers: ['驱动校验失败：digest_mismatch: expected aaaa, got bbbb'],
-      capabilities: null
+      permissionHost: { name: 'KeeComputerUse', settingsUrl: 'keeco-computer-use://permissions' }
     });
-    render(<ComputerUseGuidePage />);
-    await waitFor(() =>
-      expect(screen.getByText('驱动未通过校验，computer.* 家族未挂载')).toBeDefined()
-    );
-    expect(screen.getByText(/digest_mismatch/)).toBeDefined();
-    // pin 未修前不进入 TCC 引导（授了也不会被这个部署使用）。
-    expect(screen.queryByText(/授予辅助功能/)).toBeNull();
-    expect(screen.queryByText(/授予屏幕录制/)).toBeNull();
+    mount();
+    await screen.findByText('驱动未通过校验');
+    expect(screen.getByText('digest_mismatch')).toBeDefined();
+    expect(screen.queryByText('已授予')).toBeNull();
+    expect(screen.queryByRole('link', { name: /权限设置/ })).toBeNull();
   });
 
-  it('renders the unconfigured state as YAML guidance, never a fake normal view', async () => {
+  it('shows the recovery for an unconfigured driver without fabricating a probe', async () => {
     statusApi.status.mockResolvedValue({
       configured: false,
       driver: null,
@@ -109,48 +116,93 @@ describe('TenantComputerUseGuidePage (slice ① computer-use guidance)', () => {
       capabilities: null,
       probeError: null
     });
-    render(<ComputerUseGuidePage />);
-    await waitFor(() => expect(screen.getByText('本部署未配置 Computer Use')).toBeDefined());
-    expect(screen.getByText(/computerUse 段/)).toBeDefined();
-    expect(screen.queryByText(/已校验/)).toBeNull();
-    expect(screen.queryByText(/已授予/)).toBeNull();
+    mount();
+    await screen.findByText('本部署未配置电脑操作');
+    expect(screen.getByText(/配置驱动路径、版本和 SHA-256/)).toBeDefined();
+    expect(screen.queryByText(/探测于/)).toBeNull();
+    expect(screen.queryByText('已授予')).toBeNull();
   });
 
-  it('shows the request failure honestly — never a fake all-normal view', async () => {
-    statusApi.status.mockRejectedValue(new Error('permission denied'));
-    render(<ComputerUseGuidePage />);
-    await waitFor(() => expect(screen.getByText('无法加载 Computer Use 状态')).toBeDefined());
-    expect(screen.getByText(/permission denied/)).toBeDefined();
-    expect(screen.queryByText(/已授予/)).toBeNull();
-    expect(screen.queryByText(/已校验/)).toBeNull();
-  });
-
-  it('surfaces a probe failure as its own honest layer without capability claims', async () => {
+  it('keeps composition failure distinct from the driver check', async () => {
     statusApi.status.mockResolvedValue({
       ...grantedStatus,
-      probeError: 'driver transport failure'
+      composed: false,
+      composeBlockers: ['缺少执行服务']
     });
-    render(<ComputerUseGuidePage />);
-    await waitFor(() => expect(screen.getByText('能力探测失败')).toBeDefined());
-    expect(screen.getByText(/driver transport failure/)).toBeDefined();
-    expect(screen.queryByText(/两项权限均已授予/)).toBeNull();
+    mount();
+    await screen.findByText('电脑操作能力尚未加载');
+    expect(screen.getByText('缺少执行服务')).toBeDefined();
+    expect(screen.getByText('已通过')).toBeDefined();
+    expect(screen.queryByText('已授予')).toBeNull();
   });
 
-  it('opens only the fixed branded helper permissions link and names the host as the TCC target', async () => {
-    statusApi.status.mockResolvedValue({
-      ...grantedStatus,
-      permissionHost: { name: 'KeeComputerUse', settingsUrl: 'keeco-computer-use://permissions' }
-    });
-    render(<ComputerUseGuidePage />);
-    const link = await screen.findByRole('link', { name: '打开本机 KeeComputerUse 权限设置' });
-    expect(link.getAttribute('href')).toBe('keeco-computer-use://permissions');
-    expect(screen.getByText(/在「辅助功能」列表添加并开启 KeeComputerUse/)).toBeDefined();
-  });
-
-  it('never turns a missing permission probe into permission success', async () => {
-    statusApi.status.mockResolvedValue({ ...grantedStatus, capabilities: null });
-    render(<ComputerUseGuidePage />);
+  it('fails closed when capability probing fails or returns no permission evidence', async () => {
+    statusApi.status
+      .mockResolvedValueOnce({ ...grantedStatus, probeError: 'driver transport failure' })
+      .mockResolvedValueOnce({ ...grantedStatus, capabilities: null });
+    mount();
+    await screen.findByText('能力探测失败');
+    expect(screen.getByText('driver transport failure')).toBeDefined();
+    expect(screen.queryByText('已授予')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '刷新复检' }));
     await screen.findByText(/尚未取得有效权限状态/);
-    expect(screen.queryByText(/两项权限均已授予/)).toBeNull();
+    expect(screen.queryByText('已授予')).toBeNull();
+  });
+
+  it('distinguishes a reported unknown permission from a missing permission', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      capabilities: {
+        ...grantedStatus.capabilities!,
+        available: false,
+        permissionStates: [{ permission: 'accessibility', state: 'unknown' }],
+        availabilityReason: 'driver transport failure'
+      }
+    });
+    mount();
+    await screen.findByText('权限状态尚未确认');
+    expect(screen.getByText('未知')).toBeDefined();
+    expect(screen.getByText('未确认')).toBeDefined();
+    expect(screen.queryByText('已授予')).toBeNull();
+    expect(screen.getByText(/检查权限设置，然后刷新复检/)).toBeDefined();
+    fireEvent.click(screen.getByText('驱动详情'));
+    expect(screen.getByText('driver transport failure')).toBeDefined();
+  });
+
+  it('does not link to an arbitrary helper URL from the status endpoint', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      permissionHost: { name: 'KeeComputerUse', settingsUrl: 'https://example.invalid/' }
+    });
+    mount();
+    await screen.findByText('已通过');
+    expect(screen.queryByRole('link', { name: /权限设置/ })).toBeNull();
+  });
+
+  it('retries transient errors and hides cached status when authorization is lost', async () => {
+    statusApi.status
+      .mockRejectedValueOnce(new Error('连接失败'))
+      .mockResolvedValueOnce(grantedStatus)
+      .mockRejectedValueOnce(new Error('暂时无法连接'))
+      .mockRejectedValueOnce(new ApiError(403, '无权查看'))
+      .mockRejectedValueOnce(new Error('连接已中断'))
+      .mockResolvedValueOnce(grantedStatus);
+    mount();
+    await screen.findByText('连接失败');
+    expect(screen.queryByText('已授予')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('已通过');
+    fireEvent.click(screen.getByRole('button', { name: '刷新复检' }));
+    await screen.findByText(/下方显示上次读取的状态/);
+    expect(screen.getAllByText('已授予')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(screen.queryByText('已通过')).toBeNull());
+    expect(screen.queryByText(DRIVER.binaryPath)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('连接已中断');
+    expect(screen.queryByText('已通过')).toBeNull();
+    expect(screen.queryByText(/下方显示上次读取的状态/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('已通过');
   });
 });

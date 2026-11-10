@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { copyDeferredTextToClipboard } from '@keeco/components/basic';
 import type { OfficeDocument } from '../api/office';
 import { prepareSheetClipboard, type SheetCopyProgress } from './officeSheetClipboard';
 
@@ -67,27 +68,12 @@ export function useOfficeSheetClipboard(
       });
       // Start the write during the gesture. Waiting for network first loses user activation in WebKit.
       // Unsupported/denied clipboard APIs keep the completed snapshot for a second native copy gesture.
-      let writing: Promise<boolean> | undefined;
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const blob = content.then((text) => {
-          controller.signal.throwIfAborted();
-          return new Blob([text], { type: 'text/plain' });
-        });
-        void blob.catch(() => {});
-        try {
-          writing = navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]).then(
-            () => true,
-            () => false
-          );
-        } catch {
-          writing = Promise.resolve(false);
-        }
-      }
+      const writing = copyDeferredTextToClipboard(content, controller.signal);
       void content
         .then(async (text) => {
           if (!current()) return;
           prepared.current = { key, text };
-          const copied = writing ? await writing : false;
+          const copied = await writing;
           if (current())
             setState(
               copied

@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -133,7 +134,12 @@ describe('sync transport routes (local wiring)', () => {
       owners,
       resolveActor: async () => bootstrap.owner
     });
-    mountLocalSessionRoutes(app, { store: sessions, admission, workspaceId: 'ws-1' });
+    mountLocalSessionRoutes(app, {
+      application: allowedSessionApplication,
+      store: sessions,
+      admission,
+      workspaceId: 'ws-1'
+    });
     registerSyncTransportRoutes(app, {
       service: runtime.service,
       handoffStore: handoffs,

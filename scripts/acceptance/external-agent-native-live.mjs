@@ -1,17 +1,12 @@
 // Real installed runtimes with their existing login; isolated KeeCo database only.
 import assert from 'node:assert/strict';
+import { acceptanceHostCookie } from './desktop-owner.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 const evidence = '.local/external-agent-setup-live';
 const { origin, dataRoot } = JSON.parse(await readFile(`${evidence}/host.json`, 'utf8'));
-const boot = await fetch(`${origin}/api/v1/auth/local-default`, {
-  method: 'POST',
-  headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
-  body: '{}'
-});
-assert.equal(boot.status, 200);
-const cookie = boot.headers.get('set-cookie').split(';')[0];
+const cookie = await acceptanceHostCookie(dataRoot, origin);
 async function request(path, body) {
   const r = await fetch(`${origin}${path}`, {
     method: body === undefined ? 'GET' : 'POST',

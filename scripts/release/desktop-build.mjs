@@ -24,6 +24,7 @@ import { buildSystemCalendar } from './build-system-calendar.mjs';
 import { stageRelease } from './stage.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
 import { configureMacStore, requireMacStoreSigning } from './mac-store.mjs';
+import { downloadPublisherSchema } from '../../packages/contracts/src/download-publisher.ts';
 import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -270,6 +271,17 @@ async function main() {
     throw new Error('Mac store builds require darwin, a numeric version and --build-number.');
   const signed = store || args.includes('--signed');
   const updateConfigPath = value('update-config', null);
+  const manualPublisherOrigin = value('manual-publisher-origin', null);
+  if (manualPublisherOrigin && (store || updateConfigPath))
+    throw new Error(
+      '--manual-publisher-origin requires direct distribution without --update-config'
+    );
+  const manualPublisher = manualPublisherOrigin
+    ? downloadPublisherSchema.parse({
+        origin: manualPublisherOrigin,
+        channel: semver.prerelease(version) ? 'beta' : 'stable'
+      })
+    : null;
   if (store && updateConfigPath)
     throw new Error('Mac store apps update through Apple, not a DMG update feed.');
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
@@ -371,6 +383,11 @@ async function main() {
   config.win.target = [{ target: 'nsis', arch: [arch] }];
   if (storeSigning)
     configureMacStore(config, { channel: distribution, buildNumber, signing: storeSigning, repo });
+  if (manualPublisher) {
+    const file = 'desktop-manual-publisher.json';
+    await json(join(work, file), manualPublisher);
+    config.extraResources.push({ from: join(work, file), to: file });
+  }
   let updateChannel = null;
   if (updateConfigPath) {
     const { parseUpdateConfig } = await import('../../apps/desktop/dist/update-feed.js');

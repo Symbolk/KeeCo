@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { App, Button, Drawer, Typography } from '@keeco/components/basic';
+import { App, Button, Disclosure, Drawer, Typography } from '@keeco/components/basic';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -38,6 +38,8 @@ import {
 import { AgentInputComposer } from '@keeco/components/advanced';
 import {
   buildWorkflowRuntimeSnapshot,
+  buildWorkflowNodeRunDisplayLabels,
+  workflowNodeRuntimePresentation,
   type WorkflowRuntimeSnapshot
 } from '../model/workflowExecutionPresentation';
 import {
@@ -259,6 +261,10 @@ export function DebugDrawer({
     }
   );
   const executionObservation = executionObservationQuery.data;
+  const observedNodeLabels = useMemo(
+    () => buildWorkflowNodeRunDisplayLabels(executionObservation?.nodeRuns ?? []).byRunId,
+    [executionObservation?.nodeRuns]
+  );
   const hasPendingRuntimeActions = Boolean(
     executionObservation?.waits.some(({ status }) => status === 'pending') ||
     executionObservation?.humanTasks.some(({ status }) => status === 'pending')
@@ -372,7 +378,7 @@ export function DebugDrawer({
                 ...turn,
                 content: answer ?? '',
                 platformStatus,
-                status: answer ? 'succeeded' : 'failed'
+                status: executionResult ? 'succeeded' : 'failed'
               }
             : turn
         )
@@ -390,7 +396,7 @@ export function DebugDrawer({
       const platformStatus: DebugPlatformStatus = {
         method: 'runtime.executions.get',
         status: executionStatus,
-        code: failureCode,
+        code: failureCode && /^[a-z0-9_]+$/i.test(failureCode) ? failureCode : undefined,
         childFailureCode
       };
       setConversationTurns((current) =>
@@ -696,6 +702,41 @@ export function DebugDrawer({
           />
         </div>
       ) : null}
+      {restoredScopeMatches && execution && executionObservationQuery.isError ? (
+        <div role="alert">
+          {interfaceCopy('无法读取本轮执行记录')}
+          <Button type="link" onClick={() => void executionObservationQuery.refetch()}>
+            {interfaceCopy('重试')}
+          </Button>
+        </div>
+      ) : null}
+      {execution &&
+      executionObservation?.execution?.id === execution.executionId &&
+      restoredScopeMatches ? (
+        <Disclosure className="keeco-workflow-debug-evidence" key={execution.executionId}>
+          <Disclosure.Summary>{interfaceCopy('本轮执行')}</Disclosure.Summary>
+          <ol>
+            {executionObservation.nodeRuns.map((run) => (
+              <li key={run.id}>
+                {observedNodeLabels.get(run.id)} ·{' '}
+                {interfaceCopy(
+                  run.failureCode === 'workflow_approval_rejected'
+                    ? '审批已拒绝'
+                    : workflowNodeRuntimePresentation(run.status).label
+                )}
+              </li>
+            ))}
+          </ol>
+          {executionResult?.executionId === execution.executionId &&
+          !workflowDebugConversationAnswer(executionResult.outputs)
+            ? executionResult.outputs.map((output) => (
+                <pre key={output.nodeId} aria-label={interfaceCopy('最终输出')}>
+                  {JSON.stringify(output.payload, null, 2)}
+                </pre>
+              ))
+            : null}
+        </Disclosure>
+      ) : null}
       <section
         className="agent-workbench-debug-conversation"
         aria-label={interfaceCopy('调试对话')}
@@ -764,7 +805,7 @@ function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatu
       aria-label={interfaceCopy('平台调试状态')}
       style={{
         color: 'var(--ant-color-text-tertiary)',
-        fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))',
+        fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))',
         paddingBlock: 8
       }}
     >

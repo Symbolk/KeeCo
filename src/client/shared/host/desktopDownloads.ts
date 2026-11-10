@@ -1,8 +1,4 @@
-export const desktopDownloadRoot = 'https://testplatform.tlaic.ac.cn/downloads/desktop/';
-export const desktopDownloadCatalogUrl = new URL(
-  'channels/beta/downloads.json',
-  desktopDownloadRoot
-).href;
+import { desktopDownloadRoot, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 
 export interface DesktopDownload {
   platform: 'darwin' | 'win32';
@@ -14,7 +10,10 @@ export interface DesktopDownload {
   acceptance: string;
 }
 
-export function parseDesktopDownloads(value: unknown): DesktopDownload[] {
+export function parseDesktopDownloads(
+  value: unknown,
+  publisher: DownloadPublisher
+): DesktopDownload[] {
   const catalog = value as { schemaVersion?: number; downloads?: DesktopDownload[] } | null;
   if (
     !catalog ||
@@ -25,8 +24,8 @@ export function parseDesktopDownloads(value: unknown): DesktopDownload[] {
     throw new Error('invalid_download_catalog');
   const targets = new Set<string>();
   return catalog.downloads.map((entry) => {
-    const url = new URL(entry.url);
-    const root = new URL(desktopDownloadRoot);
+    const suffix = entry.platform === 'darwin' ? `mac-${entry.arch}.dmg` : `win-${entry.arch}.exe`;
+    const root = desktopDownloadRoot(publisher);
     const key = `${entry.platform}-${entry.arch}`;
     if (
       !['darwin', 'win32'].includes(entry.platform) ||
@@ -34,13 +33,9 @@ export function parseDesktopDownloads(value: unknown): DesktopDownload[] {
       targets.has(key) ||
       typeof entry.version !== 'string' ||
       entry.version.length > 64 ||
-      url.origin !== root.origin ||
-      !url.pathname.startsWith(root.pathname) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      !url.pathname.endsWith(entry.platform === 'darwin' ? '.dmg' : '.exe') ||
+      !/^[0-9a-zA-Z.+-]+$/.test(entry.version) ||
+      entry.url !==
+        `${root}v${entry.version}/${encodeURIComponent(`KeeCo-${entry.version}-${suffix}`)}` ||
       !/^[a-f0-9]{64}$/.test(entry.sha256) ||
       !Number.isSafeInteger(entry.bytes) ||
       entry.bytes <= 0 ||

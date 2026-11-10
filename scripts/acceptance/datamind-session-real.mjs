@@ -1,6 +1,7 @@
 /* global Node, document, innerWidth */
 // Real user-session admission and real authorized model, with disposable data and attachments.
-// Run with Node 24 --import tsx. The existing desktop host remains the credential authority.
+// Run with Node 24 --import tsx. The test host remains the credential authority.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -74,7 +75,7 @@ async function api(method, url, payload) {
   return response.json();
 }
 try {
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', process.argv[3], {
+  provider = await openConnectedCodingModel(acceptancePath(), process.argv[3], {
     maxOutputTokens: 8192
   });
   report.model = provider.model;

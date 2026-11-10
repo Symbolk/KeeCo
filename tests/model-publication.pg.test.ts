@@ -32,6 +32,7 @@ import {
   modelPublicationResolver
 } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { fixtures } from './helpers/graph-driver-fixtures.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -44,7 +45,7 @@ async function world() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `model_publication_${randomBytes(8).toString('hex')}`;
-  const database = { ...loaded.database, schema };
+  const database = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {

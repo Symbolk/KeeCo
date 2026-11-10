@@ -896,7 +896,7 @@
   display: grid;
   place-items: center;
   color: var(--app-on-primary, #ffffff);
-  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 38%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-bg-layout, #0f172a) 38%, transparent);
 }
 
 .agent-home-attachment-actions {
@@ -907,7 +907,7 @@
   justify-content: flex-end;
   gap: 4px;
   padding: 4px;
-  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 42%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-bg-layout, #0f172a) 42%, transparent);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -926,7 +926,7 @@
   padding: 0;
   color: #ffffff;
   cursor: pointer;
-  background: var(--tlaic-color-bg-container, #111827);
+  background: var(--keeco-color-bg-container, #111827);
   border: 0;
   border-radius: 999px;
 }
@@ -2537,7 +2537,7 @@
   grid-row: 3;
   min-width: 0;
 }
-/* 缩放只走一条通道：font-size 表达式显式包含 --tlaic-font-size-scale，
+/* 缩放只走一条通道：font-size 表达式显式包含 --keeco-font-size-scale，
    appearanceTypographyCss 检测到该变量后不再二次包裹（勿换成
    var(--keeco-…) 已缩放 token，会被再包一层造成双重放大）。
    level1 时 scale=12/14<1，calc 结果 13.7px 被 max 压回 16px，
@@ -2545,10 +2545,10 @@
    line-height 用字面 24px 由插件做同样的单次缩放；min-height 用同一
    scale 变量对齐「一行缩放行高 + 内边距」，内联高度短暂滞后时也不裁字。 */
 .agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
-  min-height: calc(24px * var(--tlaic-font-size-scale, 1) + 12px);
+  min-height: calc(24px * var(--keeco-font-size-scale, 1) + 12px);
   max-height: none;
   padding: 6px 2px;
-  font-size: max(16px, calc(16px * var(--tlaic-font-size-scale, 1)));
+  font-size: max(16px, calc(16px * var(--keeco-font-size-scale, 1)));
   line-height: 24px;
 }
 .agent-input-composer[data-mobile] .agent-home-composer-actions > .agent-composer__actions {

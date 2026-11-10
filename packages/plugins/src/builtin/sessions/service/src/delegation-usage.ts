@@ -119,10 +119,6 @@ export class SqliteDelegationUsageStore implements DelegationUsageStore {
   constructor(private readonly database: SessionSqliteDatabase) {}
 
   async initialize(): Promise<void> {
-    // Restart-safe domain migration (the chain's last step): re-running v3
-    // against recorded 3 is the driver's checksum-verifying no-op, and the
-    // gate keeps the read honest if a later v4 ever joins the domain — the
-    // same discipline the inbox (v1) and outbox (v2) stores apply.
     const recorded = await this.database.query(
       'SELECT version FROM keeco_schema_versions WHERE domain=?',
       ['delegations']
@@ -132,6 +128,34 @@ export class SqliteDelegationUsageStore implements DelegationUsageStore {
       await this.database.migrate('delegations', DELEGATION_USAGE_SCHEMA_VERSION, [
         { sql: DELEGATION_USAGE_SCHEMA_SQL, script: true }
       ]);
+    if (version <= 4)
+      await this.database.migrate('delegations', 4, [
+        {
+          sql: `CREATE TABLE delegation_unpriced_calls (
+        tenant_id TEXT NOT NULL, usage_key TEXT NOT NULL, budget_reference TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, budget_reference, usage_key)
+      )`,
+          script: true
+        }
+      ]);
+  }
+
+  async markUnpriced(tenantId: string, reference: string, usageKey: string): Promise<void> {
+    await this.database.query(
+      'INSERT INTO delegation_unpriced_calls(tenant_id,budget_reference,usage_key) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+      [tenantId, reference, usageKey]
+    );
+  }
+
+  /** A later receipt resolves the same attempt only under the original association. */
+  async hasUnpricedCalls(tenantId: string, reference: string): Promise<boolean> {
+    const result = await this.database.query(
+      `SELECT 1 FROM delegation_unpriced_calls u WHERE u.tenant_id=? AND u.budget_reference=?
+       AND NOT EXISTS (SELECT 1 FROM delegation_usage_records r WHERE r.tenant_id=u.tenant_id
+         AND r.budget_reference=u.budget_reference AND r.usage_key=u.usage_key AND r.kind='actual') LIMIT 1`,
+      [tenantId, reference]
+    );
+    return result.rows.length > 0;
   }
 
   async record(

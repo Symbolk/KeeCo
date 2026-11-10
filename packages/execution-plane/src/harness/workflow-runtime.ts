@@ -2144,6 +2144,18 @@ export class WorkflowRuntime {
       executionId,
       row.agentRunId
     );
+    // Reducer facts use the graph request key. Older executions only have call IDs.
+    const nodeRunIds = new Set(nodeRuns.map((node) => node.id));
+    const nodeRunByCall = new Map(
+      calls.map((call) => [
+        call.id,
+        nodeRunIds.has(call.idempotencyKey) ? call.idempotencyKey : call.id
+      ])
+    );
+    for (const effect of interactions.effects) {
+      const nodeRunId = nodeRunByCall.get(String(effect.id));
+      if (nodeRunId) effect.nodeRunId = nodeRunId;
+    }
     const waitingNodeIds = new Set(
       [...interactions.waits, ...interactions.humanTasks]
         .filter((item) => item['status'] === 'pending')

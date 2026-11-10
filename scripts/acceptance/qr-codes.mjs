@@ -19,6 +19,11 @@ import {
   accountConnectionCard
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+const publisher = {
+  origin: 'https://publisher.invalid',
+  channel: 'beta',
+  mobilePlatforms: ['android', 'ios']
+};
 const client = resolve('src/client');
 const require = createRequire(join(client, 'package.json'));
 const { createServer } = await import(require.resolve('vite'));
@@ -84,16 +89,16 @@ try {
   const peer = invitation.code;
   const metadata = JSON.parse(Buffer.from(peer, 'base64url').toString());
   const samples = [
-    { name: 'service', value: serviceConnectionCard('https://testplatform.tlaic.ac.cn') },
+    { name: 'service', value: serviceConnectionCard(publisher.origin) },
     { name: 'device', value: invitation.qrCode },
     {
       name: 'device-card',
-      value: deviceConnectionCard(invitation.qrCode, 'https://testplatform.tlaic.ac.cn')
+      value: deviceConnectionCard(invitation.qrCode, publisher.origin)
     },
     {
       name: 'remote-device',
       value: peerConnectionReference({
-        endpoint: 'https://testplatform.tlaic.ac.cn',
+        endpoint: publisher.origin,
         fingerprint: tls.fingerprint,
         secret: metadata.secret,
         relay: {
@@ -174,7 +179,7 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
   const page = await context.newPage();
   page.on('pageerror', (e) => report.errors.push(e.message));
   const accountValue = accountConnectionCard(
-    'https://testplatform.tlaic.ac.cn',
+    publisher.origin,
     'pair_' + randomBytes(32).toString('base64url')
   );
   let displayedPeerCode;
@@ -185,6 +190,7 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
     if (url.pathname.startsWith('/api/')) {
       calls.push(url.pathname);
       let data = {};
+      if (url.pathname === '/api/public/v1/download-publisher') data = { publisher };
       if (url.pathname.includes('/lan/')) {
         const action = url.pathname.split('/').at(-1);
         data = await issuer.command(action, route.request().postDataJSON() ?? {});
@@ -233,8 +239,8 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
             ? [displayedPeerCode]
             : view === 'downloads'
               ? [
-                  'https://testplatform.tlaic.ac.cn/downloads/mobile/android/',
-                  'https://testplatform.tlaic.ac.cn/downloads/mobile/ios/'
+                  `${publisher.origin}/downloads/mobile/android/`,
+                  `${publisher.origin}/downloads/mobile/ios/`
                 ]
               : view === 'account'
                 ? [accountValue]

@@ -173,9 +173,9 @@ async function mountConversationSample(page) {
       '## 会话内容检查\n\n普通正文与 **重点文字** 会跟随设置。\n\n[查看详情](https://example.com/help)\n\n- 第一项\n- 第二项\n\n| 字段 | 说明 |\n|---|---|\n| 状态 | 已完成 |\n\n```json\n{"enabled": true}\n```';
     const style = globalThis.getComputedStyle(globalThis.document.documentElement);
     const token = {
-      fontSize: parseFloat(style.getPropertyValue('--tlaic-font-size')),
-      fontFamily: style.getPropertyValue('--tlaic-font-family'),
-      colorPrimary: style.getPropertyValue('--tlaic-color-primary')
+      fontSize: parseFloat(style.getPropertyValue('--keeco-font-size')),
+      fontFamily: style.getPropertyValue('--keeco-font-family'),
+      colorPrimary: style.getPropertyValue('--keeco-color-primary')
     };
     root.render(
       React.createElement(

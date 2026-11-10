@@ -24,9 +24,9 @@ export function OfficeToolbarTabs({
     <section className="office-command-ribbon" aria-label={interfaceCopy(label)}>
       <div className="office-command-tabs" role="tablist" aria-label={label}>
         {tabs.map((tab, index) => (
-          <button
+          <Button
             key={tab}
-            type="button"
+            htmlType="button"
             role="tab"
             id={`${id}-tab-${index}`}
             aria-selected={active === tab}
@@ -59,7 +59,7 @@ export function OfficeToolbarTabs({
             }}
           >
             {interfaceCopy(tab)}
-          </button>
+          </Button>
         ))}
       </div>
       <div

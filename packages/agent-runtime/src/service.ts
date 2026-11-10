@@ -3,6 +3,7 @@ import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import { directExternalCapability } from './execution/direct-external.js';
+import { requiresLedgerDriver } from './execution/driver-routing.js';
 import type { GraphDriverState } from './graph/driver-state.js';
 import { requireDefaultAgentRuntimeHash } from './platform-facilities.js';
 import {
@@ -238,12 +239,9 @@ export interface AgentRunServiceOptions {
    * 'harness' rows skip initializeRun and stay pending for the bridge's
    * atomic claim (pending → running + session writer fence in one
    * transaction), 'legacy' keeps the old loop's immediate transition.
-   * Graph-bound submissions must return 'legacy' (the graph driver has no
-   * bridge path); plain runs may return 'harness' only when this process
-   * actually holds an orchestrator plus an active composition generation to
-   * route them to. Absent = every submission is legacy (the migration-safe
-   * default). P09 note: the persisted vocabulary changed 'dsh' → 'harness'
-   * (0154); seals are only ever written by this option's two known values.
+   * The service handles graph and direct-external bindings before consulting
+   * this selector. The configured durable default is independent of whether
+   * a matching execution owner is currently online. Absent = legacy.
    */
   defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
 }
@@ -400,7 +398,9 @@ export class AgentRunService {
     this.contextReader = options.contextReader ?? null;
     this.store = options.store;
     this.canServeRun = (run) =>
-      run.authority === options.authority && (options.canServeRun?.(run) ?? true);
+      run.authority === options.authority &&
+      (!run.binding?.graph || !!options.graph) &&
+      (options.canServeRun?.(run) ?? true);
     this.targets = options.targets;
     this.authority = options.authority;
     this.scopeValue = options.scope;
@@ -666,7 +666,7 @@ export class AgentRunService {
     // F02.1: seal the execution authority with the resolved binding, before
     // the row exists — the sealed kind is part of the run's durable identity
     // and a duplicate submission returns the original row's kind.
-    const executionKind = directExternalCapability(binding.binding)
+    const executionKind = requiresLedgerDriver(binding.binding)
       ? 'legacy'
       : this.defaultExecutionKind
         ? this.defaultExecutionKind({ binding: binding.binding })
@@ -2720,15 +2720,15 @@ export class AgentRunService {
       pending = '';
       const channel = pendingChannel;
       enqueue(`text:${channel}`, text, async (text) => {
-        const index = chunkIndex;
-        chunkIndex += Math.ceil(text.length / 8192);
         try {
           if (publish && contextId) await publish({ ...publication, contextId, channel, text });
         } catch {
           /* Transient output cannot fail a durable dispatch. */
         }
         try {
-          if (sessionPublish && sessionId) {
+          if (sessionPublish && sessionId && channel === 'answer') {
+            const index = chunkIndex;
+            chunkIndex += Math.ceil(text.length / 8192);
             for (let offset = 0; offset < text.length; offset += 8192)
               await sessionPublish({
                 sessionId,
@@ -2736,7 +2736,7 @@ export class AgentRunService {
                 callId: claim.call.id,
                 attemptId: claim.attempt.id,
                 chunkIndex: index + offset / 8192,
-                contentKind: channel === 'reasoning' ? 'reasoning' : 'text',
+                contentKind: 'text',
                 delta: text.slice(offset, offset + 8192)
               });
           }
@@ -2756,67 +2756,38 @@ export class AgentRunService {
         timer.unref?.();
       }
     };
-    // Tool arguments being written stream as their own preview per call.
-    const drafts = new Map<
-      number,
-      { name?: string; pending: string; chunkIndex: number; flushedAt: number }
-    >();
-    const flushDraft = (index: number): void => {
-      const draft = drafts.get(index);
-      if (!draft || !sessionPublish || !sessionId) return;
-      const text = draft.pending;
-      draft.pending = '';
-      draft.flushedAt = Date.now();
-      const toolCall = { index, ...(draft.name ? { name: draft.name } : {}) };
-      enqueue(`tool:${index}:${draft.name ?? ''}`, text, async (text) => {
-        const first = draft.chunkIndex;
-        draft.chunkIndex += Math.max(1, Math.ceil(text.length / 8192));
-        try {
-          for (let offset = 0; offset === 0 || offset < text.length; offset += 8192)
-            await sessionPublish({
-              sessionId,
-              runId: claim.run.id,
-              callId: claim.call.id,
-              attemptId: claim.attempt.id,
-              chunkIndex: first + offset / 8192,
-              contentKind: 'tool',
-              toolCall,
-              delta: text.slice(offset, offset + 8192)
-            });
-        } catch {
-          /* The tool call itself replaces its draft. */
-        }
-      });
-    };
+    const announcedTools = new Set<number>();
     return {
       signal,
       beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
-        if (delta.reasoning || delta.text)
-          for (const [index, draft] of drafts) if (draft.pending) flushDraft(index);
         if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
         if (typeof delta.text === 'string') append('answer', delta.text);
-        if (delta.toolCall && sessionPublish) {
+        if (delta.toolCall?.name && sessionPublish && sessionId) {
+          const { index, name } = delta.toolCall;
+          if (announcedTools.has(index)) return;
+          announcedTools.add(index);
           flushPending();
-          const { index } = delta.toolCall;
-          let draft = drafts.get(index);
-          if (!draft) {
-            draft = { pending: '', chunkIndex: 0, flushedAt: 0 };
-            drafts.set(index, draft);
-          }
-          if (!draft.name && delta.toolCall.name) draft.name = delta.toolCall.name;
-          draft.pending += delta.toolCall.arguments ?? '';
-          if (
-            draft.chunkIndex === 0 ||
-            draft.pending.length >= 4096 ||
-            Date.now() - draft.flushedAt >= 120
-          )
-            flushDraft(index);
+          enqueue(`tool:${index}`, '', async () => {
+            try {
+              await sessionPublish({
+                sessionId,
+                runId: claim.run.id,
+                callId: claim.call.id,
+                attemptId: claim.attempt.id,
+                chunkIndex: 0,
+                contentKind: 'tool',
+                toolCall: { index, name },
+                delta: ''
+              });
+            } catch {
+              // The durable call replaces its transient announcement.
+            }
+          });
         }
       },
       flushModelDeltas: async () => {
         flushPending();
-        for (const [index, draft] of drafts) if (draft.pending) flushDraft(index);
         await chain;
       }
     };

@@ -47,6 +47,7 @@ import type {
   ProtocolRouteStrategy
 } from '../../shared/api/types';
 import {
+  PROTOCOL_ROUTE_PROTOCOLS,
   isValidProtocolRouteEdge,
   hasOpenProtocolRoute,
   normalizeProtocolRouteProtocol,
@@ -963,7 +964,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
               setRouteIngress(value);
               setRouteStrategy(undefined);
             }}
-            options={protocols.map((value) => ({
+            options={PROTOCOL_ROUTE_PROTOCOLS.map((value) => ({
               value,
               label: protocolRouteProtocolLabel(value)
             }))}
@@ -977,7 +978,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
               setRouteUpstream(value);
               setRouteStrategy(undefined);
             }}
-            options={protocols.map((value) => ({
+            options={PROTOCOL_ROUTE_PROTOCOLS.map((value) => ({
               value,
               label: protocolRouteProtocolLabel(value)
             }))}

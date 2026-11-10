@@ -25,7 +25,7 @@ export async function readResourceAuthenticatedAccount(
      WHERE a.id=$1 AND a.status='active' AND a.authentication_mode='account'
        AND d.id=$2 AND d.blocked_at IS NULL AND g.generation=$3 AND g.retired_at IS NULL
        AND g.issued_via LIKE 'pairing:%'
-       AND (g.expires_at IS NULL OR g.expires_at>GREATEST(now(),
+       AND (g.expires_at IS NULL OR g.expires_at>GREATEST(clock_timestamp(),
          COALESCE((SELECT floor FROM identity_trust_clock WHERE singleton=1),now())))
        ${lock ? 'FOR SHARE OF a,d,g' : ''}`,
     [source.accountId, source.deviceId, source.generation]

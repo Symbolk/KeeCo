@@ -4,11 +4,12 @@
   min-width: 0;
 }
 
-/* Canvas authoring is a viewport workspace, not a document page. */
-
-/* Conversational studio: viewport workspace (same fill chain as canvas).
- * Bare % height through PageContainer collapses to 0 unless the Pro layout
- * content is also a flex column with a definite height from the 100dvh shell. */
+/* Both console editors fill their workspace through the same containing block. */
+.admin-pro-layout-content:has(.agent-workbench-page--canvas, .agent-studio-page) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 
 .agent-studio {
   display: flex;
@@ -666,6 +667,19 @@
   min-height: 0;
   overflow: auto;
   padding: 16px;
+}
+
+.keeco-workflow-debug-evidence {
+  margin-block-end: var(--keeco-space-3);
+}
+
+.keeco-workflow-debug-evidence li {
+  margin-block: var(--keeco-space-1);
+}
+
+.keeco-workflow-debug-evidence pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .agent-workbench-debug-panel-footer {
@@ -1463,10 +1477,10 @@
 }
 
 .theme-dark .agent-workbench-design-canvas-editor-host {
-  --g-editor-background: var(--tlaic-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5));
+  --g-editor-background: var(--keeco-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5));
   --g-editor-background: color-mix(
     in srgb,
-    var(--tlaic-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5)) 78%,
+    var(--keeco-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5)) 78%,
     #ffffff 22%
   );
 }
@@ -2567,10 +2581,6 @@
   background: var(--ant-color-fill-quaternary);
 }
 
-.agent-flow-node-interactive .agent-flow-node-expression.has-validation-error,
-.agent-flow-node-interactive .agent-flow-node-prompt-editor.has-validation-error {
-}
-
 .agent-flow-node-interactive .agent-flow-node-expression-primary {
   display: grid;
   min-width: 0;
@@ -2585,9 +2595,6 @@
   .gedit-m-variable-selector-tree-select {
   width: 100%;
   min-width: 0;
-}
-
-.agent-flow-node-interactive .agent-flow-node-expression .agent-flow-node-json-editor {
 }
 
 .agent-flow-node-interactive .agent-flow-node-list {
@@ -3352,7 +3359,7 @@
 @media (max-width: 767px) {
   .agent-workbench-layout--design-canvas.is-debug-open {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
   }
 
   .agent-workbench-layout--design-canvas.is-debug-open .agent-workbench-debug-panel {
@@ -3571,7 +3578,6 @@
   }
 }
 
-.agent-studio-identity-avatar > .ant-btn {
+.agent-studio-identity-avatar > .keeco-button {
   white-space: nowrap;
-  padding-inline: 8px;
 }

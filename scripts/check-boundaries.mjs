@@ -120,7 +120,9 @@ const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
 // dependencies, Node builtins, process/Buffer access, or I/O. Restrict the
 // allowance to that reviewed identity and root export, not arbitrary aliases
 // or the unreviewed subpaths shipped in the same package.
-const CONTRACTS_BROWSER_ALIASES = new Map([['zod-a2ui', 'npm:zod@3.25.76']]);
+const CONTRACTS_BROWSER_ALIASES = new Map([
+  ['zod-a2ui', 'file:../../vendor/zod-3.25.76-keeco.1.tgz']
+]);
 // Portable SHA-256: reviewed pure JS implementation, pinned identity and entry.
 const CONTRACTS_HASH_IDENTITY = '2.4.0';
 const CLIENT_BROWSER_PREFIXES = [

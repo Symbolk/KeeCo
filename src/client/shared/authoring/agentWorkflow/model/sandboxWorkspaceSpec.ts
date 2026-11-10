@@ -15,11 +15,7 @@ function normalizeDigest(value: string | undefined) {
 }
 
 /** Prefill the image field from package declaration + currently installed digest. */
-export function buildEditableArtifactReference(
-  declaredImageRef: string,
-  packageKey: string,
-  installedDigest?: string
-) {
+export function buildEditableArtifactReference(declaredImageRef: string, installedDigest?: string) {
   const declared = declaredImageRef.trim();
   const digest = normalizeDigest(installedDigest);
   const at = declared.lastIndexOf('@');
@@ -27,10 +23,7 @@ export function buildEditableArtifactReference(
   const placeholder =
     !repo || repo.includes('registry.invalid') || /@sha256:0{10,}/i.test(declared);
 
-  if (digest) {
-    if (placeholder) {
-      return `platform.tlaic.local/sandbox-agents/${packageKey}@${digest}`;
-    }
+  if (digest && !placeholder) {
     return `${repo}@${digest}`;
   }
   if (!placeholder && DIGEST_REF.test(declared.toLowerCase())) {

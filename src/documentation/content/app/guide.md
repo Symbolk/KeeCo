@@ -1,14 +1,15 @@
-# 通明湖 AI 中台使用手册
+# 开始使用 KeeCo
 
-本文面向普通成员，重点说明“功能怎么用”。您不需要懂代码，也不需要理解后台实现。按照本文操作，您可以完成智能体及其工作区使用、模型选择、Coding Agent 接入、个人用量和额度查看。
+## 在桌面开始第一次会话
 
-本文按当前服务访问地址 `{{PLATFORM_ORIGIN}}` 展示入口。截图仅用于说明页面位置，截图中的模型、用量、费用等数字以您自己的页面为准。本文不会展示账号密码或完整 API Key。
+1. 安装并打开你的发行方提供的 KeeCo 桌面客户端。Mac 完整版使用 DMG。首次启动会创建本机身份，无需注册或加入企业。
+2. 在首次使用页面依次选择「个人使用」和「配置模型」，填写模型服务的 API 地址和 API Key，选择或输入模型名称。选择「验证并开始使用」会发起真实模型调用，可能产生少量用量。
+3. 验证成功后选择「进入 KeeCo」，新建会话，发送一条消息，例如「请把订会议室、发送邀请这两件事整理成待办清单」。收到回复后可以在同一会话继续补充。
+4. 若验证失败，根据页面提示核对地址、密钥、模型名称和服务授权，再次验证。如果已有模型暂不可用，可以选择其他已授权模型并重新验证。
 
-## 1. 登录后先看三个常用入口
+## 通过 Web 使用账号资源
 
-打开生产环境地址，输入企业邮箱或用户名、密码，点击“登录”。
-
-![登录页](./assets/01-login.png)
+在浏览器打开你的服务地址并登录。账号可以使用哪些模型和智能体，取决于实际授权。以下步骤适用于 Web，有企业资源时也可在相应入口访问。
 
 登录后，最常用的是三个入口：
 
@@ -107,8 +108,6 @@
 
 MaaS 用于查看模型目录和当前账号的授权范围。个人供应商连接与个人模型统一在个人中心管理。
 
-![MaaS 概览](./assets/04-maas-overview.png)
-
 ### 4.1 查看可用模型
 
 1. 点击顶部 <a class="docs-product-jump" href="/maas" target="_top" rel="noopener">MaaS</a>。
@@ -146,8 +145,6 @@ Coding Agent 是给编程工具使用的接入能力，例如 Codex、Claude Cod
 3. 先进入 <a class="docs-product-jump" href="/maas/coding-agent/config#coding-agent-api-keys" target="_top" rel="noopener">API Key 与用量</a>，再前往个人中心创建专用 Key。
 4. 再选择您实际使用的工具，例如 Codex、Claude Code、Cursor 或 Cline。
 
-![Coding Agent 工具入口](./assets/11-coding-tools-entry.png)
-
 ### 5.2 创建专用 Key
 
 1. 进入 <a class="docs-product-jump" href="/profile/api-keys" target="_top" rel="noopener">个人中心 > API Keys</a>。
@@ -156,8 +153,6 @@ Coding Agent 是给编程工具使用的接入能力，例如 Codex、Claude Cod
 4. 创建后立即复制完整 Key，并妥善保存。
 
 完整 Key 可在个人中心随时复制。请不要把完整 Key 发到群里、截图里或文档里。
-
-![Coding Agent 页面](./assets/06-coding-agent.png)
 
 ### 5.3 选择工具教程
 
@@ -195,8 +190,6 @@ Coding 工具通常可以读取文件、修改文件、执行命令或生成代�
 
 点击右上角个人入口进入 <a class="docs-product-jump" href="/profile" target="_top" rel="noopener">个人中心</a>。在概览页中，您可以看到 Token 用量、费用消耗、本月请求，以及右侧的快捷入口。
 
-![个人中心入口](./assets/12-profile-entry.png)
-
 ### 6.2 查看 Token 用量
 
 进入 <a class="docs-product-jump" href="/profile/token" target="_top" rel="noopener">个人中心 > Token 用量</a>，您可以查看：
@@ -206,8 +199,6 @@ Coding 工具通常可以读取文件、修改文件、执行命令或生成代�
 - 预估费用。
 - Token 趋势。
 - 模型用量排行。
-
-![Token 用量](./assets/07-token-usage.png)
 
 Token 可以简单理解为模型处理文字内容的计量单位。输入越长、输出越长、上下文越多，Token 通常越多。
 
@@ -221,8 +212,6 @@ Token 可以简单理解为模型处理文字内容的计量单位。输入越�
 - 平均单次费用。
 - 模型费用排行。
 - 本月账单明细。
-
-![费用账单](./assets/08-billing.png)
 
 费用用于帮助您了解模型使用成本。具体结算口径以公司或管理员确认结果为准。
 

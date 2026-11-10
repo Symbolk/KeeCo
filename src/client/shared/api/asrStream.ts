@@ -220,14 +220,20 @@ function parseASRStreamEvent(data: unknown): ASRStreamEvent | undefined {
 function asrStreamURL(modelId?: string): string {
   const base = apiBaseUrl();
   const url = new URL(`${base}/api/self/v1/asr-stream`, window.location.href);
-  if (modelId) url.searchParams.set('modelId', modelId);
+  if (modelId?.startsWith(enterpriseSelectionPrefix)) {
+    url.searchParams.set('modelId', modelId.slice(enterpriseSelectionPrefix.length));
+    url.searchParams.set('enterpriseBinding', '1');
+  } else if (modelId) url.searchParams.set('modelId', modelId);
   const tenantScope = getActiveTenantScope();
   if (tenantScope) url.searchParams.set('tid', tenantScope);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
 }
 
+const enterpriseSelectionPrefix = 'enterprise-speech:';
+
 export interface SpeechModelChoice {
+  enterpriseBinding?: string;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   modelId: string;
   name: AssetText;
@@ -235,4 +241,18 @@ export interface SpeechModelChoice {
 }
 export async function fetchSpeechModels(): Promise<SpeechModelChoice[]> {
   return (await apiQuery<{ models: SpeechModelChoice[] }>('/api/self/v1/asr-models')).models;
+}
+
+/** Keep a saved direct model selection usable when its enterprise later designates it. */
+export function speechModelSelections(models: SpeechModelChoice[], selected: string) {
+  return models.flatMap((model) => {
+    const direct = { ...model, value: model.modelId, designation: '' };
+    if (!model.enterpriseBinding) return [direct];
+    const designated = {
+      ...model,
+      value: enterpriseSelectionPrefix + model.modelId,
+      designation: model.enterpriseBinding
+    };
+    return selected === model.modelId ? [direct, designated] : [designated];
+  });
 }

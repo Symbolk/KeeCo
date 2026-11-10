@@ -1,7 +1,7 @@
 const config = {
-  title: '通明湖文档中心',
+  title: 'KeeCo 文档中心',
   tagline: '一个全局文档站，覆盖产品使用、工作区管理与平台运营',
-  url: 'https://platform.tlaic.ac.cn',
+  url: process.env.KEECO_DOCS_ORIGIN || 'http://localhost:4310',
   baseUrl: '/docs/',
   organizationName: 'tlaic',
   projectName: 'ai-platform-docs',

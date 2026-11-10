@@ -45,7 +45,11 @@ export interface SessionGoalView {
         reserved: number;
         remaining: number;
       };
-  authorization?: { principalId: string } | null;
+  authorization?: {
+    principalId: string;
+    calendarWatch?: import('@keeco/contracts').SessionGoalCalendarWatch;
+    calendarDecision?: { phase: 'pending' | 'admitted' | 'applied' | 'unconfirmed' };
+  } | null;
 }
 
 export interface SessionRecoveryView {
@@ -59,6 +63,7 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
+  agentDraftTarget?: { agentId: string; version: number; tenantId: string };
   remoteAccess?: {
     deviceId: string;
     label?: string;

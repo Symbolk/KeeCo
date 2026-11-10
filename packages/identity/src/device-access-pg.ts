@@ -3,6 +3,17 @@ import { newEntityId } from '@keeco/ids';
 import { hashSessionToken } from './store.js';
 import type { DeviceAuthorizationPort } from './device-authorization.js';
 
+/** Durable node identity shared by the Web host and its execution workers. */
+export async function serverInstanceId(pool: Pool): Promise<string> {
+  await pool.query(
+    "INSERT INTO identity_system_instances(id,slot) VALUES($1,'local') ON CONFLICT(slot) DO NOTHING",
+    [newEntityId()]
+  );
+  const result = await pool.query<{ id: string }>(
+    "SELECT id FROM identity_system_instances WHERE slot='local'"
+  );
+  return result.rows[0]!.id;
+}
 /** Account facts for the Web-to-device handoff. No role or management authority is exported. */
 export class PgDeviceAccess {
   constructor(
@@ -10,16 +21,8 @@ export class PgDeviceAccess {
     private readonly devices: DeviceAuthorizationPort
   ) {}
 
-  /** Persisted issuer identity; independent installations never share tenant-based credentials. */
-  async instanceId(): Promise<string> {
-    await this.pool.query(
-      "INSERT INTO identity_system_instances(id,slot) VALUES($1,'local') ON CONFLICT(slot) DO NOTHING",
-      [newEntityId()]
-    );
-    const result = await this.pool.query<{ id: string }>(
-      "SELECT id FROM identity_system_instances WHERE slot='local'"
-    );
-    return result.rows[0]!.id;
+  instanceId(): Promise<string> {
+    return serverInstanceId(this.pool);
   }
 
   async list(accountId: string) {

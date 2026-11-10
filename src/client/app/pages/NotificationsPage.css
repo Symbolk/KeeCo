@@ -15,18 +15,18 @@
   justify-content: space-between;
   gap: var(--keeco-space-4);
   padding-bottom: var(--keeco-space-3);
-  border-bottom: 1px solid var(--tlaic-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .app-notifications-header h1 {
   margin: 0;
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-title);
   line-height: var(--keeco-leading-title);
   font-weight: var(--keeco-weight-strong);
 }
 .app-notifications-header > span,
 .app-notifications-actions small {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
@@ -36,7 +36,7 @@
   align-content: safe center;
   gap: var(--keeco-space-2);
   padding: var(--keeco-space-12) var(--keeco-space-4);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   text-align: center;
   overflow: auto;
 }
@@ -49,7 +49,7 @@
   align-items: baseline;
   gap: var(--keeco-space-2) var(--keeco-space-3);
   padding: var(--keeco-space-3) 0;
-  border-bottom: 1px solid var(--tlaic-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .app-notifications-row:last-child {
   border-bottom: 0;
@@ -60,18 +60,18 @@
   overflow-wrap: anywhere;
 }
 .app-notifications-row > strong {
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
   font-weight: var(--keeco-weight-strong);
 }
 .app-notifications-row > span:not(.app-notifications-dot) {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
 }
 .app-notifications-row > .app-notifications-action-error {
-  color: var(--tlaic-color-error);
+  color: var(--keeco-color-error);
 }
 .app-notifications-actions {
   display: flex;
@@ -82,12 +82,12 @@
 .app-notifications-dot {
   width: var(--keeco-space-2);
   height: var(--keeco-space-2);
-  background: var(--tlaic-color-primary);
+  background: var(--keeco-color-primary);
   border-radius: var(--keeco-radius-round);
 }
 .app-notifications-dot.is-warning {
-  background: var(--tlaic-color-warning);
+  background: var(--keeco-color-warning);
 }
 .app-notifications-dot.is-error {
-  background: var(--tlaic-color-error);
+  background: var(--keeco-color-error);
 }

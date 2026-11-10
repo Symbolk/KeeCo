@@ -1,3 +1,4 @@
+import { PersonalEventDialog } from './personal-event';
 import { ManualEventDialog } from './manual-event';
 import { AgendaSourceStatus } from './source-status';
 import type { AgendaRecordingRequest } from './recording-request';
@@ -53,7 +54,7 @@ export default function AgendaPage({
   const [busy, setBusy] = useState(false);
   const [connectionForm, setConnectionForm] = useState<'feishu' | 'tencent-meeting'>();
   const [importForm, setImportForm] = useState(false);
-  const [manualForm, setManualForm] = useState(false);
+  const [manualForm, setManualForm] = useState(params.get('create') === '1');
   const [joiningEventId, setJoiningEventId] = useState<string>();
   const joining = occurrences.find((group) =>
     group.members.some((event) => event.id === joiningEventId)
@@ -417,33 +418,41 @@ export default function AgendaPage({
         }}
         assertActive={assertActive}
       />
-      {joining && (
-        <OpenMeetingButton
-          key={joining.id}
-          dialogOnly
-          onClose={() => setJoiningEventId(undefined)}
-          eventId={joining.id}
-          nativeLaunch={capabilities?.nativeLaunch}
-          title={joining.title}
-          onRecord={capabilities?.meetingSession ? onRecord : undefined}
-          disabled={
-            !!(
-              busy ||
-              joining.calendarMissing ||
-              hasEnded(joining) ||
-              !joining.joinUrl ||
-              joining.status === 'cancelled' ||
-              !snapshot?.sources.some(
-                (source) =>
-                  source.id === joining.sourceId &&
-                  source.enabled &&
-                  (!source.providerCalendar || source.connection === 'connected')
+      {joining &&
+        (snapshot?.sources.find((s) => s.id === joining.sourceId)?.provider === 'keeco' ? (
+          <PersonalEventDialog
+            key={joining.id}
+            event={joining}
+            onClose={() => setJoiningEventId(undefined)}
+            onSaved={() => void refresh()}
+          />
+        ) : (
+          <OpenMeetingButton
+            key={joining.id}
+            dialogOnly
+            onClose={() => setJoiningEventId(undefined)}
+            eventId={joining.id}
+            nativeLaunch={capabilities?.nativeLaunch}
+            title={joining.title}
+            onRecord={capabilities?.meetingSession ? onRecord : undefined}
+            disabled={
+              !!(
+                busy ||
+                joining.calendarMissing ||
+                hasEnded(joining) ||
+                !joining.joinUrl ||
+                joining.status === 'cancelled' ||
+                !snapshot?.sources.some(
+                  (source) =>
+                    source.id === joining.sourceId &&
+                    source.enabled &&
+                    (!source.providerCalendar || source.connection === 'connected')
+                )
               )
-            )
-          }
-          assertActive={assertActive}
-        />
-      )}
+            }
+            assertActive={assertActive}
+          />
+        ))}
     </section>
   );
 }

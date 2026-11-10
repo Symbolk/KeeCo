@@ -1,3 +1,4 @@
+import { commitSessionTransaction } from './commit-policy-pg.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 import { isCompanionGreetingActor } from './companion-greeting.js';
@@ -145,7 +146,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         return rejected;
       }
       if (control.result) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return control.result;
       }
       const current = await client.query<{
@@ -314,7 +315,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         input.controlToken,
         JSON.stringify(receipt)
       ]);
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return receipt;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -433,7 +434,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       }
       if (raced['receipt']) {
         const receipt = raced['receipt'] as SubmissionReceipt;
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return {
           outcome: 'replay',
           sessionId: receipt.sessionId,
@@ -967,7 +968,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           JSON.stringify(receipt)
         ]
       );
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       return { outcome: 'accepted', ...receipt, createdAt: input.now };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1099,7 +1100,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         session.rows[0]['lifecycle'] !== 'open' ||
         session.rows[0]['dispatch_paused']
       ) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return null;
       }
       if (
@@ -1110,7 +1111,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           )
         ).rows[0]?.blocked
       ) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return null;
       }
       const claimed = await client.query<InputRow>(
@@ -1139,10 +1140,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         ]
       );
       if ((claimed.rowCount ?? 0) !== 1) {
-        await client.query('COMMIT');
+        await commitSessionTransaction(this.pool, client);
         return null;
       }
-      await client.query('COMMIT');
+      await commitSessionTransaction(this.pool, client);
       const input = mapInput(claimed.rows[0]!);
       return { input, claim: { claimedByRun, requestRef, claimedAt: now.toISOString() } };
     } catch (error) {

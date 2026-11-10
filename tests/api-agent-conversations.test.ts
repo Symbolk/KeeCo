@@ -1,104 +1,89 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { registerAgentConvRoutes } from '../apps/api/src/agent-conversations.js';
-
-/**
- * Self agent conversation surface against real PostgreSQL (migration 0064
- * tables): runtime-config read, conversation create → list → detail →
- * update → message append (visible in detail) → delete (detail 404s
- * after). Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch18-agent-executions.mjs.
- */
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-describePg('agent conversations self surface (PostgreSQL)', () => {
-  it('serves the conversation lifecycle with message append', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-
-    const app: FastifyInstance = Fastify({ logger: false });
-    registerAgentConvRoutes(app, {
-      pool,
-      resolveActor: () => ({ tenantId: 'local', userId: 'usr-conv-test' })
-    });
-    cleanup.push(() => app.close());
-    await app.ready();
-
-    const runtimeConfig = await app.inject({ url: '/api/self/v1/agent/runtime-config' });
-    expect(runtimeConfig.statusCode).toBe(200);
-    expect(typeof runtimeConfig.json().streamingEnabled).toBe('boolean');
-
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/self/v1/agent/conversations',
-      payload: { agentId: 'ag-it', agentName: 'IT Agent', title: 'it conv' }
-    });
-    expect(created.statusCode).toBe(201);
-    const conversationId = created.json().id as string;
-    expect(conversationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-
-    const listed = await app.inject({
-      method: 'POST',
-      url: '/api/self/v1/agent/conversations/list',
-      payload: {}
-    });
-    expect(listed.statusCode).toBe(200);
-    expect((listed.json().data as { id: string }[]).some((c) => c.id === conversationId)).toBe(
-      true
+describePg('legacy conversation read-only compatibility (isolated PostgreSQL)', () => {
+  it('preserves history IDs, paginates messages, isolates owners and refuses every legacy write', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Independent test database is required');
+    const pool = await openMigratedTestPool(config.database, cleanup);
+    const id = newEntityId();
+    // Historical input fixture only; production no longer writes these tables.
+    await pool.query(
+      'INSERT INTO agent_conversations(id,tenant_id,user_id,title,message_count) VALUES($1,$2,$3,$4,105)',
+      [id, 'tenant-a', 'owner-a', 'Historical title']
     );
-
-    const detail = await app.inject({
-      url: `/api/self/v1/agent/conversations/detail?id=${conversationId}`
-    });
-    expect(detail.statusCode).toBe(200);
-    expect(detail.json().messages).toEqual([]);
-
-    const updated = await app.inject({
-      method: 'POST',
-      url: `/api/self/v1/agent/conversations/update?id=${conversationId}`,
-      payload: { title: 'it conv renamed', pinned: true }
-    });
-    expect(updated.statusCode).toBe(200);
-    expect(updated.json()).toMatchObject({ title: 'it conv renamed', pinned: true });
-
-    const message = await app.inject({
-      method: 'POST',
-      url: `/api/self/v1/agent/conversations/messages?id=${conversationId}`,
-      payload: { content: 'hello from it' }
-    });
-    expect(message.statusCode).toBe(201);
-    expect(message.json().role).toBe('user');
-    const detailAfter = await app.inject({
-      url: `/api/self/v1/agent/conversations/detail?id=${conversationId}`
-    });
+    const messageIds = [];
+    for (let i = 0; i < 105; i++) {
+      const messageId = newEntityId();
+      messageIds.push(messageId);
+      await pool.query(
+        "INSERT INTO agent_conversation_messages(id,conversation_id,role,content,created_at) VALUES($1,$2,'user',$3,$4)",
+        [messageId, id, `Historical message ${i}`, new Date(1_700_000_000_000 + i)]
+      );
+    }
+    let actor: { tenantId: string; userId: string } | null = {
+      tenantId: 'tenant-a',
+      userId: 'owner-a'
+    };
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    registerAgentConvRoutes(app, { pool, resolveActor: () => actor });
+    const prefix = '/api/self/v1/agent';
+    for (const suffix of ['', '/update', '/messages', '/delete']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `${prefix}/conversations${suffix}?id=${id}`,
+        payload: { title: 'Overwrite', content: 'New work' }
+      });
+      expect(response.statusCode).toBe(410);
+      expect(response.json().error.code).toBe('legacy_conversation_read_only');
+    }
+    expect((await app.inject(`${prefix}/runtime-config`)).statusCode).toBe(410);
+    const listed = await app.inject({ method: 'POST', url: `${prefix}/conversations/list` });
+    expect(listed.json().data).toEqual([
+      expect.objectContaining({ id, title: 'Historical title', messageCount: 105, readOnly: true })
+    ]);
+    const first = await app.inject(`${prefix}/conversations/detail?id=${id}`);
+    const second = await app.inject(
+      `${prefix}/conversations/detail?id=${id}&offset=${first.json().nextOffset}`
+    );
+    expect(first.json().messages).toHaveLength(100);
+    expect(second.json().nextOffset).toBeNull();
     expect(
-      (detailAfter.json().messages as { id: string }[]).some((m) => m.id === message.json().id)
-    ).toBe(true);
-
-    const deleted = await app.inject({
-      method: 'POST',
-      url: `/api/self/v1/agent/conversations/delete?id=${conversationId}`
-    });
-    expect(deleted.statusCode).toBe(200);
-    expect(deleted.json()).toEqual({ id: conversationId, status: 'deleted' });
-    const gone = await app.inject({
-      url: `/api/self/v1/agent/conversations/detail?id=${conversationId}`
-    });
-    expect(gone.statusCode).toBe(404);
+      [...first.json().messages, ...second.json().messages].map((m: { id: string }) => m.id)
+    ).toEqual(messageIds);
+    expect(
+      (await pool.query('SELECT count(*)::int count FROM agent_conversations')).rows[0].count
+    ).toBe(1);
+    for (const stranger of [
+      { tenantId: 'tenant-a', userId: 'owner-b' },
+      { tenantId: 'tenant-b', userId: 'owner-a' }
+    ]) {
+      actor = stranger;
+      expect((await app.inject(`${prefix}/conversations/detail?id=${id}`)).statusCode).toBe(404);
+      expect(
+        (await app.inject({ method: 'POST', url: `${prefix}/conversations/list` })).json().data
+      ).toEqual([]);
+    }
+    actor = null;
+    expect((await app.inject({ method: 'POST', url: `${prefix}/conversations` })).statusCode).toBe(
+      401
+    );
+    expect((await app.inject(`${prefix}/conversations/detail?id=${id}`)).statusCode).toBe(401);
   });
 });

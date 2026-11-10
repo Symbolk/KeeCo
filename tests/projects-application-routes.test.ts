@@ -231,3 +231,27 @@ it.each([
     expect(executions).toBe(1);
   }
 );
+
+it('checks a point-in-time permission once and rechecks a resource before returning it', async () => {
+  const principal = { userId: newEntityId(), tenantId: newEntityId() };
+  let allowed = true;
+  let checks = 0;
+  const guard = projectApplicationGuardOf({
+    async withApplicationPolicy(source, capability, task) {
+      expect(source).toBe(principal.userId);
+      expect(capability).toBe('projects.files.read');
+      checks++;
+      if (!allowed) throw new Error('project permission revoked');
+      return task();
+    }
+  });
+  await guard.assertPermission!(principal, 'projects.files.read');
+  expect(checks).toBe(1);
+  await expect(
+    guard.withPermissions(principal, ['projects.files.read'], async () => {
+      allowed = false;
+      return 'private bytes';
+    })
+  ).rejects.toThrow('project permission revoked');
+  expect(checks).toBe(3);
+});

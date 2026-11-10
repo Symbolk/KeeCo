@@ -1,6 +1,7 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { it, expect } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises';
-import { tmpdir, homedir, networkInterfaces } from 'node:os';
+import { tmpdir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { newEntityId } from '@keeco/ids';
@@ -72,7 +73,7 @@ it.skipIf(process.env.KEECO_PHYSICAL_MOBILE_MANUAL !== '1')(
         enabled: true
       });
       model = await openConnectedCodingModel(
-        process.env.KEECO_ACCEPTANCE_DATA_ROOT ?? join(homedir(), '.keeco-dev'),
+        acceptancePath(),
         process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
       );
       const provider = await host.post('/api/v1/model-providers?scope=own', {

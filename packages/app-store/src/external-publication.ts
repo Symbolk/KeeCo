@@ -1,4 +1,4 @@
-import { newEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   appStoreExternalComponentSchema,
   appStoreOwnerSchema,
@@ -113,8 +113,7 @@ export class ExternalPublicationService {
       throw new AppStoreError('app_store_forbidden');
     const key = input.idempotencyKey ?? newEntityId();
     if (!/^[a-zA-Z0-9._:/-]{1,160}$/.test(key)) throw new AppStoreError('app_store_invalid');
-    if (input.sourceId && !appStoreOwnerSchema.shape.id.safeParse(input.sourceId).success)
-      throw new AppStoreError('app_store_invalid');
+    if (input.sourceId && !isEntityId(input.sourceId)) throw new AppStoreError('app_store_invalid');
     const entries = input.files
       .filter((f) => /^skills\/[A-Za-z0-9_.-]+\/SKILL\.md$/.test(f.path))
       .map((f) => f.path)

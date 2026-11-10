@@ -1,3 +1,4 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -201,7 +202,7 @@ it(
         const { openConnectedCodingModel } =
           await import('../scripts/acceptance/connected-coding-model.js');
         real = await openConnectedCodingModel(
-          '/Users/zhpeng/.keeco-dev',
+          acceptancePath(),
           process.env.KEECO_CREATOR_REAL_MODEL
         );
         report.model = real.model.name;

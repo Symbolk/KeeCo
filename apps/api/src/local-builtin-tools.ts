@@ -6,7 +6,7 @@ import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
-import type { RunStore } from '@keeco/agent-runtime';
+import { nativeToolDispatchQuery, executionValueDigest, type RunStore } from '@keeco/agent-runtime';
 import type { configSchema } from '@keeco/config';
 type Config = z.infer<typeof configSchema>;
 import type { SqliteDatabase } from '@keeco/storage';
@@ -187,6 +187,57 @@ export async function mountLocalBuiltinTools(input: {
   const projectFiles = createProjectFileToolsAccess(
     {
       files: routedFiles,
+      async writeBound(input, projectId) {
+        const { native, actor, sessionId, path, content, expectedVersion } = input;
+        const args = { path, content, expectedVersion };
+        const validate = async () => {
+          input.signal?.throwIfAborted();
+          const run = await runs.getRun(native.runId);
+          const original = await runs.readNativeToolDispatch(native);
+          if (
+            !run ||
+            run.input.sessionContext?.sessionId !== sessionId ||
+            run.tenantId !== actor.tenantId ||
+            run.input.principal?.subject.kind !== 'user' ||
+            run.input.principal.subject.id !== actor.userId ||
+            original?.capabilityId !== 'project.files.write' ||
+            executionValueDigest(original.arguments) !== executionValueDigest(args) ||
+            !(await runs.revalidateSessionRun?.(run.id, sessionId))?.ok
+          )
+            throw new Error('project_write_dispatch_invalid');
+          await permissions.assertCall(run, 'project.files.write', args, native.callId.slice(5));
+          const current = await files.target(actor, sessionId);
+          if (current.projectId !== projectId || current.lifecycle !== 'active')
+            throw new Error('project_execution_target_changed');
+          if (!(await runs.readNativeToolDispatch(native)))
+            throw new Error('project_write_dispatch_invalid');
+        };
+        return db.coordinate('agent-run:' + native.runId, () =>
+          db.withCommitGuard(
+            [{ ...nativeToolDispatchQuery(native, true), expectRows: 1 }],
+            async () => {
+              await validate();
+              if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
+                return localCoding.files.writeBound(actor, projectId, args, {
+                  native,
+                  sessionId,
+                  validate
+                });
+              if (
+                localCoding &&
+                (
+                  await db.query(
+                    'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
+                    [native.runId, native.callId]
+                  )
+                ).rows.length
+              )
+                throw new Error('project_execution_target_changed');
+              return files.write(actor, projectId, args);
+            }
+          )
+        );
+      },
       target: (actor, id) => files.target(actor, id)
     },
     input.projectApplication

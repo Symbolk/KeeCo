@@ -1,11 +1,12 @@
 /** Isolated KeeCo database/browser; native application metadata is read-only. No model calls. */
 /* global document, window */
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile, realpath, readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { createServer } from 'node:net';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
@@ -41,7 +42,7 @@ const supported = [
 ];
 const providers = process.env.KEECO_NATIVE_HISTORY_PROVIDERS?.split(',') ?? supported.slice(0, 5);
 assert.ok(providers.length && providers.every((provider) => supported.includes(provider)));
-const daily = parse(await readFile(join(userInfo().homedir, '.keeco-dev/config.yaml'), 'utf8'));
+const daily = parse(await readFile(acceptancePath(undefined, 'config.yaml'), 'utf8'));
 const launches = Object.fromEntries(
   Object.entries(daily.personal?.externalAgents ?? {}).map(([provider, launch]) => [
     provider,
@@ -83,7 +84,11 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const boot = await context.request.post(`${origin}/api/v1/auth/local-default`, {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(boot.status(), 200);

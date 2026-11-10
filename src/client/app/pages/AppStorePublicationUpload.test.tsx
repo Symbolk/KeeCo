@@ -107,7 +107,7 @@ it('prepares a complete multi-skill package and requires exactly one declaration
 it('uploads multiple entries together and freezes every component after an ambiguous response', async () => {
   vi.mocked(appStoreManagementApi.submitPublication).mockRejectedValue(new Error('网络中断'));
   render(<AppStorePublicationUpload open onCancel={vi.fn()} onSubmitted={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# First'], 'first.md'), new File(['# Second'], 'second.md')] }
   });
   fireEvent.change(screen.getByLabelText('文件路径 1'), { target: { value: metadata.entryPath } });
@@ -150,10 +150,10 @@ it('uses package-relative directory paths without dropping files or changing fil
   const files = [new File(['{}'], 'plugin.json'), new File(['# Skill'], 'SKILL.md')];
   Object.defineProperty(files[0], 'webkitRelativePath', { value: 'package/plugin.json' });
   Object.defineProperty(files[1], 'webkitRelativePath', { value: 'package/skills/demo/SKILL.md' });
-  fireEvent.change(screen.getByLabelText('选择目录'), { target: { files } });
+  fireEvent.change(screen.getByLabelText('目录', { selector: 'input' }), { target: { files } });
   expect((screen.getByLabelText('文件路径 1') as HTMLInputElement).value).toBe('plugin.json');
   expect((screen.getByLabelText('文件路径 2') as HTMLInputElement).value).toBe(metadata.entryPath);
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# Skill'], 'SKILL.md')] }
   });
   expect((screen.getByLabelText('文件路径 1') as HTMLInputElement).value).toBe('SKILL.md');
@@ -181,7 +181,7 @@ it('freezes a failed ambiguous upload and retries identical bytes and idempotenc
       <AppStorePublicationUpload open onCancel={vi.fn()} onSubmitted={submitted} />
     </ConfigProvider>
   );
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# 技能'], 'SKILL.md'), new File(['notes'], 'notes.txt')] }
   });
   fireEvent.change(screen.getByLabelText('文件路径 1'), {
@@ -209,7 +209,7 @@ it('freezes a failed ambiguous upload and retries identical bytes and idempotenc
 });
 
 function fillUpload() {
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# Skill'], 'SKILL.md')] }
   });
   for (const [label, value] of [

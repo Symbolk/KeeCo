@@ -1,0 +1,97 @@
+.keeco-policy-header,
+.keeco-policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.keeco-policy-header {
+  justify-content: space-between;
+  margin-bottom: var(--keeco-space-3);
+}
+.keeco-policy-header h2,
+.keeco-policy-section h3 {
+  margin: 0;
+  color: var(--keeco-color-text);
+}
+.keeco-policy-header h2 {
+  font-size: var(--keeco-font-title);
+}
+.keeco-policy-section h3 {
+  font-size: var(--keeco-font-section);
+}
+.keeco-policy-section {
+  display: grid;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-border);
+}
+.keeco-policy-fields {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(var(--keeco-width-side) / 2)), 1fr)
+  );
+  align-items: start;
+  gap: var(--keeco-space-3);
+}
+.keeco-policy-field {
+  width: 100%;
+}
+.keeco-policy-flow {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.keeco-policy-secondary {
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.keeco-policy-table {
+  min-width: 0;
+  overflow: auto;
+}
+.keeco-policy-record {
+  margin: 0;
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.keeco-policy-record div {
+  display: flex;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+.keeco-policy-record dt {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-policy-record dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-policy-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--keeco-width-side)), 1fr));
+  gap: var(--keeco-space-5);
+}
+.keeco-policy-column {
+  min-width: 0;
+}
+.keeco-policy-unavailable {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-inline-start: 2px solid var(--keeco-color-warning);
+}
+.keeco-policy-search {
+  display: flex;
+  align-items: last baseline;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+}
+.keeco-policy-search > :first-child {
+  width: min(100%, var(--keeco-width-side));
+}
+.keeco-policy-search > :nth-child(2) {
+  width: min(100%, calc(var(--keeco-width-side) / 2));
+}

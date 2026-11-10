@@ -1,8 +1,10 @@
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
 import { FileError } from '@keeco/plugins/builtin/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
+import { pgCoordinatedTransaction, pgExecutor } from '@keeco/storage';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { fileOperation, runFileOperation } from './file-operations.js';
 
@@ -71,33 +73,92 @@ export { FileError } from '@keeco/plugins/builtin/files';
 
 export class PgFileCatalog {
   constructor(
-    private readonly pool: Pick<Pool, 'query'>,
+    private readonly pool: Pool | PoolClient,
     private readonly contentStore?: DocumentContentStore
   ) {}
 
-  async operate(actor: Actor, input: z.infer<typeof fileOperation>) {
-    const pool = this.pool as Pool;
-    if (!pool.connect) throw new FileError(503, '文件操作需要事务支持');
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        JSON.stringify(actor)
-      ]);
-      const result = await runFileOperation(client, actor, input, this.contentStore);
-      await client.query('COMMIT');
+  private get db() {
+    return 'release' in this.pool ? this.pool : pgExecutor(this.pool);
+  }
+
+  private withActorWrite<T>(actor: Actor, work: (client: PoolClient) => Promise<T>) {
+    // runFileOperation supplies its already locked transaction to its child catalog.
+    if ('release' in this.pool) return work(this.pool);
+    return pgCoordinatedTransaction(
+      this.pool,
+      JSON.stringify({ tenantId: actor.tenantId, userId: actor.userId }),
+      work
+    );
+  }
+
+  operate(actor: Actor, input: z.infer<typeof fileOperation>) {
+    return this.withActorWrite(actor, (client) =>
+      runFileOperation(client, actor, input, this.contentStore)
+    );
+  }
+
+  async version(actor: Actor): Promise<string> {
+    const result = await this.db.query<{ version: string }>(
+      `${fileSources}, facts AS (
+        SELECT jsonb_build_array('source',kind,id,name,media_type,size_bytes,version) AS fact FROM sources
+        UNION ALL SELECT jsonb_build_array('folder',id,parent_id,name) FROM file_directories
+          WHERE tenant_id=$1 AND owner_user_id=$2
+        UNION ALL SELECT jsonb_build_array('placement',source_kind,source_id,parent_id,name) FROM file_placements
+          WHERE tenant_id=$1 AND owner_user_id=$2
+        UNION ALL SELECT jsonb_build_array('trash',source_kind,source_id) FROM file_catalog_trash
+          WHERE tenant_id=$1 AND owner_user_id=$2
+      ) SELECT encode(sha256(convert_to(COALESCE(jsonb_agg(fact ORDER BY fact)::text,'[]'),'UTF8')),'hex') AS version
+        FROM facts`,
+      [actor.tenantId, actor.userId]
+    );
+    return result.rows[0]!.version;
+  }
+
+  async lookupReceipt(actor: Actor, commandId: string) {
+    const prior = await this.db.query<{ result: Record<string, unknown> }>(
+      'SELECT result FROM file_command_receipts WHERE tenant_id=$1 AND owner_user_id=$2 AND command_id=$3',
+      [actor.tenantId, actor.userId, commandId]
+    );
+    return prior.rows[0]?.result ?? null;
+  }
+
+  command(
+    actor: Actor,
+    input: { commandId: string; expectedVersion: string; operation: z.infer<typeof fileOperation> }
+  ) {
+    const operation = fileOperation.parse(input.operation);
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([input.expectedVersion, operation]))
+      .digest('hex');
+    return this.withActorWrite(actor, async (db) => {
+      const key = [actor.tenantId, actor.userId, input.commandId];
+      const prior = (
+        await db.query<{
+          fingerprint: string;
+          result: Awaited<ReturnType<typeof runFileOperation>>;
+        }>(
+          'SELECT fingerprint,result FROM file_command_receipts WHERE tenant_id=$1 AND owner_user_id=$2 AND command_id=$3',
+          key
+        )
+      ).rows[0];
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) throw new FileError(409, '命令内容与原请求不一致');
+        return prior.result;
+      }
+      if ((await this.version(actor)) !== input.expectedVersion)
+        throw new FileError(409, '文件目录已变更，请刷新后重试');
+      const result = await runFileOperation(db, actor, operation, this.contentStore);
+      await db.query(
+        'INSERT INTO file_command_receipts(tenant_id,owner_user_id,command_id,fingerprint,result) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [...key, fingerprint, JSON.stringify(result)]
+      );
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async ancestors(actor: Actor, parentId?: string | null) {
     if (!parentId) return [];
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       name: string;
       parent_id: string | null;
@@ -117,14 +178,14 @@ export class PgFileCatalog {
   }
 
   async list(actor: Actor, input: z.infer<typeof browse>) {
-    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+    const readiness = await this.db.query<{ ready: boolean; trash_ready: boolean }>(
       "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
     );
     const directoriesReady = readiness.rows[0]?.ready === true;
     const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
     if (!directoriesReady && input.parentId) throw new FileError(503, '文件夹管理等待服务升级');
     const ancestors = await this.ancestors(actor, input.parentId);
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       name: string;
       kind: 'folder' | 'attachment' | 'document';
@@ -167,11 +228,11 @@ export class PgFileCatalog {
   }
 
   async get(actor: Actor, input: z.infer<typeof entry>) {
-    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+    const readiness = await this.db.query<{ ready: boolean; trash_ready: boolean }>(
       "SELECT to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
     );
     const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       name: string;
       kind: 'attachment' | 'document';
@@ -197,7 +258,7 @@ export class PgFileCatalog {
     if (!found) throw new FileError(404, '文件不存在或不可访问');
     let preview: string | undefined;
     if (found.kind === 'document' && ['text/plain', 'text/markdown'].includes(found.media_type)) {
-      const content = await this.pool.query<{
+      const content = await this.db.query<{
         content: Buffer;
         content_ref: DocumentContentReference | null;
       }>(
@@ -231,38 +292,51 @@ export class PgFileCatalog {
   }
 
   async createFolder(actor: Actor, input: z.infer<typeof folder>) {
-    if ((await this.ancestors(actor, input.parentId)).length >= 32)
-      throw new FileError(400, '目录层级不能超过 32 层');
-    const created = { id: newEntityId(), name: input.name };
-    await this.pool.query(
-      'INSERT INTO file_directories (tenant_id,owner_user_id,id,parent_id,name) VALUES ($1,$2,$3,$4,$5)',
-      [actor.tenantId, actor.userId, created.id, input.parentId ?? null, input.name]
-    );
-    return created;
+    return this.withActorWrite(actor, async () => {
+      if ((await this.ancestors(actor, input.parentId)).length >= 32)
+        throw new FileError(400, '目录层级不能超过 32 层');
+      const created = { id: newEntityId(), name: input.name };
+      await this.db.query(
+        'INSERT INTO file_directories (tenant_id,owner_user_id,id,parent_id,name) VALUES ($1,$2,$3,$4,$5)',
+        [actor.tenantId, actor.userId, created.id, input.parentId ?? null, input.name]
+      );
+      return created;
+    });
   }
 
   async place(actor: Actor, input: z.infer<typeof placement>) {
-    await this.ancestors(actor, input.parentId);
-    // Source authorization is checked in the same statement as the placement.
-    const result = await this.pool.query(
-      `${fileSources}
+    return this.withActorWrite(actor, async () => {
+      await this.ancestors(actor, input.parentId);
+      // Source authorization is checked in the same statement as the placement.
+      const result = await this.db.query(
+        `${fileSources}
       INSERT INTO file_placements (tenant_id,owner_user_id,source_kind,source_id,parent_id,name)
       SELECT $1,$2,kind,id,$5,$6 FROM sources WHERE kind=$3 AND id=$4
       ON CONFLICT (tenant_id,owner_user_id,source_kind,source_id) DO UPDATE
         SET parent_id=EXCLUDED.parent_id, name=COALESCE(EXCLUDED.name,file_placements.name)
       RETURNING source_id`,
-      [actor.tenantId, actor.userId, input.kind, input.id, input.parentId, input.name ?? null]
-    );
-    if (!result.rowCount) throw new FileError(404, '文件不存在或不可访问');
-    return { id: input.id };
+        [actor.tenantId, actor.userId, input.kind, input.id, input.parentId, input.name ?? null]
+      );
+      if (!result.rowCount) throw new FileError(404, '文件不存在或不可访问');
+      return { id: input.id };
+    });
   }
 }
+
+export type FileReadPolicy = <T>(
+  request: FastifyRequest,
+  actor: Actor,
+  capability: 'files.list' | 'files.read',
+  read: () => Promise<T>
+) => Promise<T>;
 
 export function registerFileRoutes(
   app: FastifyInstance,
   options: {
     catalog: Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'> | null;
     resolveActor: (request: FastifyRequest) => Actor | Promise<Actor>;
+    withRead?: FileReadPolicy;
+    withManage?: <T>(request: FastifyRequest, actor: Actor, write: () => Promise<T>) => Promise<T>;
     commandsForRequest?: (
       request: FastifyRequest
     ) => Pick<
@@ -279,12 +353,17 @@ export function registerFileRoutes(
     action: (
       catalog: Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'>,
       actor: Actor
-    ) => Promise<unknown>
+    ) => Promise<unknown>,
+    capability?: 'files.list' | 'files.read'
   ) => {
     const actor = await options.resolveActor(request);
     const catalog = options.forRequest?.(request) ?? options.catalog;
     if (!catalog) throw new FileError(503, '文件存储尚未配置');
-    return action(catalog, actor);
+    const read = () => action(catalog, actor);
+    if (!capability && options.withManage) return options.withManage(request, actor, read);
+    return capability && options.withRead
+      ? options.withRead(request, actor, capability, read)
+      : read();
   };
   app.register(async (routes) => {
     routes.setErrorHandler((error: unknown, request, reply) => {
@@ -323,7 +402,12 @@ export function registerFileRoutes(
     if (options.commandsForRequest) {
       routes.get('/api/v1/files/version', async (request) => {
         const actor = await options.resolveActor(request);
-        return { version: await options.commandsForRequest!(request).version(actor) };
+        const version = async () => ({
+          version: await options.commandsForRequest!(request).version(actor)
+        });
+        return options.withRead
+          ? options.withRead(request, actor, 'files.list', version)
+          : version();
       });
       routes.post('/api/v1/files/commands', async (request) => {
         const actor = await options.resolveActor(request);
@@ -334,7 +418,8 @@ export function registerFileRoutes(
             operation: fileOperation
           })
           .parse(request.body);
-        return options.commandsForRequest!(request).command(actor, command);
+        const write = () => options.commandsForRequest!(request).command(actor, command);
+        return options.withManage ? options.withManage(request, actor, write) : write();
       });
       routes.get('/api/v1/files/commands/:commandId', async (request) => {
         const actor = await options.resolveActor(request);
@@ -343,14 +428,23 @@ export function registerFileRoutes(
           .min(1)
           .max(200)
           .parse((request.params as { commandId: string }).commandId);
-        return options.commandsForRequest!(request).lookupReceipt(actor, commandId);
+        const lookup = () => options.commandsForRequest!(request).lookupReceipt(actor, commandId);
+        return options.withManage ? options.withManage(request, actor, lookup) : lookup();
       });
     }
     routes.get('/api/v1/files', (request) =>
-      execute(request, (catalog, actor) => catalog.list(actor, browse.parse(request.query)))
+      execute(
+        request,
+        (catalog, actor) => catalog.list(actor, browse.parse(request.query)),
+        'files.list'
+      )
     );
     routes.get('/api/v1/files/entry', (request) =>
-      execute(request, (catalog, actor) => catalog.get(actor, entry.parse(request.query)))
+      execute(
+        request,
+        (catalog, actor) => catalog.get(actor, entry.parse(request.query)),
+        'files.read'
+      )
     );
     routes.post('/api/v1/files/folders', (request) =>
       execute(request, (catalog, actor) => catalog.createFolder(actor, folder.parse(request.body)))

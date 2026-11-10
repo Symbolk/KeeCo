@@ -15,6 +15,7 @@ import {
 } from './helpers/retired-collaboration/index.js';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
 import { RUNTIME_PROTOCOL, toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
 import { executionPreferenceProfile } from './fixtures/model-parameters.js';
@@ -59,7 +60,7 @@ describePg('archived preferences with the current execution worker', () => {
     try {
       await migrate(current, resolve('migrations'), schema);
       const config = configSchema.parse({
-        database,
+        database: boundedTestDatabase(database, schema),
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
       });

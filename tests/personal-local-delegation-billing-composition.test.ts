@@ -107,12 +107,13 @@ describe('execution: personal local delegation billing composition (R21)', () =>
   });
 
   const innerClient = (
-    outcome: { promptTokens: number; completionTokens: number; totalTokens: number } | 'fail'
+    outcome:
+      { promptTokens: number; completionTokens: number; totalTokens: number } | 'fail' | 'unknown'
   ): ModelClient => ({
     id: 'test-inner',
     async generate() {
       if (outcome === 'fail') throw new Error('provider down');
-      return { content: 'ok', toolCalls: [], usage: outcome };
+      return { content: 'ok', toolCalls: [], ...(outcome === 'unknown' ? {} : { usage: outcome }) };
     }
   });
 
@@ -280,11 +281,42 @@ describe('execution: personal local delegation billing composition (R21)', () =>
     expect(untouched).toBe(inner);
   });
 
-  it('never bills a failed call that consumed zero tokens', async () => {
+  it('does not record actual usage for a failed call without a usage receipt', async () => {
     await seedOrder(ORDER_KEY, RUN_ID, REFERENCE);
     const wrapped = billing().wrap(innerClient('fail'), binding, principal, request('att_fail'));
     await expect(wrapped.generate(request('att_fail'))).rejects.toThrow('provider down');
     expect(await usage.listByReference(TENANT, REFERENCE)).toHaveLength(0);
+  });
+
+  it('keeps a mixed delegated bill conservative until matching late usage arrives', async () => {
+    await seedOrder(ORDER_KEY, RUN_ID, REFERENCE);
+    await reserve(reservation(REFERENCE, ORDER_KEY, 2000));
+    const bridge = billing();
+    const bill = (attempt: string, counts: Parameters<typeof innerClient>[0]) =>
+      bridge
+        .wrap(innerClient(counts), binding, principal, request(attempt))
+        .generate(request(attempt));
+    await bill('missing', 'unknown');
+    await bill('zero', { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+    expect(await usage.adjustmentFor(TENANT, REFERENCE)).toMatchObject({
+      actualCount: 1,
+      actualCents: 0
+    });
+    await bridge.convergeBudgetActuals(TENANT);
+    expect(settlements).toEqual([]);
+    expect(confirms).toEqual([REFERENCE]);
+    expect(
+      (await usage.listByReference(TENANT, REFERENCE)).find((row) => row.kind === 'conservative')
+        ?.basis
+    ).toContain(':run-terminal-unpriced-calls:');
+    for (let i = 0; i < 2; i++)
+      await bill('missing', { promptTokens: 1000, completionTokens: 0, totalTokens: 1000 });
+    expect(await usage.hasUnpricedCalls(TENANT, REFERENCE)).toBe(false);
+    expect(await usage.adjustmentFor(TENANT, REFERENCE)).toMatchObject({
+      actualCount: 2,
+      actualCents: 100,
+      conservativeCount: 1
+    });
   });
 
   it('unpriced or divergent pricing writes no zero-cost fact and keeps a conservative charge', async () => {

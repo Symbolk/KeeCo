@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { ArtifactService } from '@keeco/artifacts';
 import { PackageStore } from '@keeco/harness';
-import type { Pool } from 'pg';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { firstPartyClosure, PublishedCodeRecovery } from '@keeco/plugins';
@@ -38,23 +37,17 @@ export interface OptimizationCodeOptions {
 
 /** Both API and worker retain the same installation under a shared startup lock. */
 export async function retainBuiltinOptimizationCode(
-  options: OptimizationCodeOptions & { pool: Pool }
+  options: OptimizationCodeOptions & { artifacts: Pick<ArtifactService, 'withPublicationLock'> }
 ) {
-  const client = await options.pool.connect();
-  const lock = `optimization-code:${options.tenantId}`;
-  try {
-    await client.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [lock]);
-    const code = new OptimizationCodeArchive(options);
-    const skill = await code.retain(skillOptimizerContribution());
-    const agent = await code.retain(agentOptimizerContribution());
-    return { code, skill, agent };
-  } finally {
-    try {
-      await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lock]);
-    } finally {
-      client.release();
+  const code = new OptimizationCodeArchive(options);
+  return options.artifacts.withPublicationLock(
+    `optimization-code:${options.tenantId}`,
+    async (artifacts) => {
+      const skill = await code.retain(skillOptimizerContribution(), artifacts);
+      const agent = await code.retain(agentOptimizerContribution(), artifacts);
+      return { code, skill, agent };
     }
-  }
+  );
 }
 
 /** First-party Optimization code retention using the existing verified package archive. */
@@ -68,7 +61,10 @@ export class OptimizationCodeArchive {
   >();
   constructor(private readonly options: OptimizationCodeOptions) {}
 
-  async retain(contribution: OptimizationStrategy): Promise<OptimizationStrategy> {
+  async retain(
+    contribution: OptimizationStrategy,
+    artifactsPort = this.options.artifacts
+  ): Promise<OptimizationStrategy> {
     if (!exportsByPlugin[contribution.pin.plugin])
       throw new OptimizationError('optimization_code_plugin_untrusted');
     const codes = await firstPartyClosure(
@@ -77,7 +73,7 @@ export class OptimizationCodeArchive {
     );
     const artifacts: NonNullable<OptimizationPin['code']>['artifacts'] = [];
     for (const code of codes) {
-      const { record } = await this.options.artifacts.put({
+      const { record } = await artifactsPort.put({
         tenantId: this.options.tenantId,
         createdBy: this.options.createdBy,
         name: `optimization-code-${code.name.replaceAll('/', '-')}`,
@@ -109,16 +105,17 @@ export class OptimizationCodeArchive {
     pin.digest = closureDigest(pin);
     // Execute the same retained bytes that future processes will recover. Files
     // rebuilt during development cannot silently diverge from an already imported factory.
-    return (await this.load(pin)).contribution;
+    return (await this.load(pin, artifactsPort)).contribution;
   }
 
   load(
-    pin: OptimizationPin
+    pin: OptimizationPin,
+    artifactsPort = this.options.artifacts
   ): Promise<{ contribution: OptimizationStrategy; module: Record<string, unknown> }> {
     const key = optimizationDigest(pin);
     const existing = this.loaded.get(key);
     if (existing) return existing;
-    const pending = this.loadVerified(pin);
+    const pending = this.loadVerified(pin, artifactsPort);
     this.loaded.set(key, pending);
     void pending.catch(() => {
       if (this.loaded.get(key) === pending) this.loaded.delete(key);
@@ -127,7 +124,8 @@ export class OptimizationCodeArchive {
   }
 
   private async loadVerified(
-    pin: OptimizationPin
+    pin: OptimizationPin,
+    artifactsPort = this.options.artifacts
   ): Promise<{ contribution: OptimizationStrategy; module: Record<string, unknown> }> {
     const factoryName = exportsByPlugin[pin.plugin];
     if (!factoryName || pin.code?.schema !== 'keeco.optimization-code/v1')
@@ -141,7 +139,7 @@ export class OptimizationCodeArchive {
     )
       throw new OptimizationError('optimization_code_digest_mismatch');
     const recovery = new PublishedCodeRecovery({
-      source: this.options.artifacts,
+      source: artifactsPort,
       // Each closure is an immutable installation. Workspace builds can share
       // a manifest version while differing in bytes; never overwrite an older
       // installation or weaken PackageStore's per-installation immutability.

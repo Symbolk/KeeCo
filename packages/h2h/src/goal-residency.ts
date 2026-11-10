@@ -8,6 +8,9 @@ import {
 } from '@keeco/contracts';
 import type { SessionGoalRecord } from '@keeco/session';
 
+/** Limit the complete UTF-8 JSON envelope (including escaping) on both hosts. */
+export const COMPANION_GOAL_PREPARE_MAX_BYTES = 1_048_576;
+const maxHistoryLength = 500_000;
 const id = z.uuidv7().regex(/^[a-f0-9-]+$/);
 export const companionGoalMigrationSchema = z.strictObject({
   version: z.literal(1),
@@ -25,13 +28,14 @@ export const companionGoalMigrationSchema = z.strictObject({
   delegatedTools: companionSettingsSchema.shape.delegatedTools,
   execution: sessionGoalExecutionSchema.nullable(),
   /** Authorized text is context only, never imported as executable inputs or credentials. */
-  history: z.string().max(500_000)
+  history: z.string().max(maxHistoryLength)
 });
 export type CompanionGoalMigration = z.infer<typeof companionGoalMigrationSchema>;
 export function companionGoalMigrationDigest(value: CompanionGoalMigration): string {
-  return createHash('sha256')
-    .update(JSON.stringify(companionGoalMigrationSchema.parse(value)))
-    .digest('hex');
+  const json = JSON.stringify(companionGoalMigrationSchema.parse(value));
+  if (Buffer.byteLength(json, 'utf8') > COMPANION_GOAL_PREPARE_MAX_BYTES)
+    throw new CompanionResidencyError('companion_migration_payload_too_large');
+  return createHash('sha256').update(json).digest('hex');
 }
 export class CompanionResidencyError extends Error {
   constructor(readonly code: string) {
@@ -87,6 +91,8 @@ export function prepareCompanionGoalMigration(input: {
     (deadline && Date.parse(deadline) - (input.now ?? new Date()).getTime() < 60_000)
   )
     throw new CompanionResidencyError('companion_goal_budget_exhausted');
+  if (input.history.length > maxHistoryLength)
+    throw new CompanionResidencyError('companion_migration_payload_too_large');
   return companionGoalMigrationSchema.parse({
     version: 1,
     goalId: goal.id,

@@ -799,32 +799,10 @@ describe('legacy import independent-review regressions', () => {
   });
 });
 
-describe('M01b ledger SQL candidate', () => {
+describe('Model catalog import ledger migration', () => {
   it('matches the TypeScript ledger DDL used by the PostgreSQL adapter', () => {
-    let sql: string;
-    try {
-      sql = readFileSync(resolve('docs/verification/M01b-schema.sql'), 'utf8');
-    } catch {
-      console.info(
-        'M01b schema mirror: PENDING — the retired docs/verification mirror must be re-derived before this sync check can assert'
-      );
-      expect(true).toBe(true);
-      return;
-    }
-    expect(sql).toContain('model_catalog_import_batches');
-    expect(sql).toContain('model_catalog_import_checkpoints');
-    expect(sql).toContain('snapshot_digest');
-    expect(sql).toContain('plan_digest');
-    expect(sql).toContain('owner_marker');
-    for (const token of [
-      'model_catalog_import_batches',
-      'model_catalog_import_checkpoints',
-      'transform_version',
-      'written_counts',
-      'verified_counts'
-    ]) {
-      expect(sql).toContain(token);
-      expect(IMPORT_LEDGER_SQL).toContain(token);
-    }
+    const sql = readFileSync(resolve('migrations/0039_model_catalog_import.sql'), 'utf8');
+    const statements = sql.replace(/^--.*$/gm, '').trim();
+    expect(IMPORT_LEDGER_SQL.trim()).toBe(statements);
   });
 });

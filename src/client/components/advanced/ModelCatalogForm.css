@@ -45,7 +45,7 @@
 .model-catalog-reference-option em,
 .model-catalog-reference-selected-label small,
 .model-catalog-reference-selected-label em {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
   font-style: normal;
 }
@@ -72,9 +72,9 @@
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  color: var(--tlaic-color-primary);
-  background: var(--tlaic-color-bg-container);
-  border: 1px solid var(--tlaic-color-border);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
   border-radius: 7px;
 }
 
@@ -148,7 +148,7 @@
 
 .model-catalog-price-tier + .model-catalog-price-tier {
   padding-top: 16px;
-  border-top: 1px solid var(--tlaic-color-border);
+  border-top: 1px solid var(--keeco-color-border);
 }
 
 .model-catalog-price-group {
@@ -156,13 +156,13 @@
 }
 
 .model-catalog-price-group + .model-catalog-price-group {
-  border-top: 1px solid var(--tlaic-color-border);
+  border-top: 1px solid var(--keeco-color-border);
 }
 
 .model-catalog-price-group > strong {
   display: block;
   margin-bottom: 8px;
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 13px;
 }
 

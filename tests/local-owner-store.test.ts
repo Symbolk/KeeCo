@@ -14,7 +14,7 @@ import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import Fastify from 'fastify';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
-import { registerLocalHostAuth } from '../apps/api/src/local-host-auth.js';
+import { registerLocalHostAuth, LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { createLocalHttpApp } from '../apps/api/src/app-core.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
@@ -355,7 +355,9 @@ describe('local owner authority (isolated SQLite)', () => {
     const owners = await SqliteLocalOwnerStore.open(db, options());
     await owners.ensure();
     const app = Fastify();
+    const bootstrapProofs = new LocalBootstrapProofs();
     registerLocalHostAuth(app, {
+      bootstrapProofs,
       host: '127.0.0.1',
       origin: 'http://127.0.0.1:4310',
       owners,
@@ -377,7 +379,7 @@ describe('local owner authority (isolated SQLite)', () => {
         const denied = await app.inject({
           method: 'POST',
           url: '/api/v1/auth/local-host',
-          headers: { ...headers, ...changed }
+          headers: { ...headers, 'x-keeco-local-proof': bootstrapProofs.issue(), ...changed }
         });
         expect(denied.statusCode).toBe(403);
         expect(denied.headers['set-cookie']).toBeUndefined();
@@ -387,16 +389,31 @@ describe('local owner authority (isolated SQLite)', () => {
           await app.inject({
             method: 'POST',
             url: '/api/v1/auth/local-host',
-            headers,
+            headers: { ...headers, 'x-keeco-local-proof': bootstrapProofs.issue() },
             remoteAddress: '203.0.113.1'
           })
         ).statusCode
       ).toBe(403);
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/local-host',
-        headers
-      });
+      for (const url of ['/api/v1/auth/local-host', '/api/v1/auth/local-default']) {
+        for (const supplied of [{}, { 'x-keeco-local-proof': 'forged' }]) {
+          const denied = await app.inject({
+            method: 'POST',
+            url,
+            headers: { ...headers, ...supplied }
+          });
+          expect(denied.statusCode).toBe(403);
+          expect(denied.headers['set-cookie']).toBeUndefined();
+        }
+      }
+      const proof = bootstrapProofs.issue();
+      const results = await Promise.all(
+        ['/api/v1/auth/local-host', '/api/v1/auth/local-default'].map((url) =>
+          app.inject({ method: 'POST', url, headers: { ...headers, 'x-keeco-local-proof': proof } })
+        )
+      );
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 403]);
+      expect(results.find((r) => r.statusCode === 403)!.headers['set-cookie']).toBeUndefined();
+      const response = results.find((r) => r.statusCode === 200)!;
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ kind: 'local-owner' });
       expect(response.json()).not.toHaveProperty('accountId');
@@ -430,7 +447,9 @@ describe('local owner authority (isolated SQLite)', () => {
   it('authenticates business requests with a host cookie and never supplies an account principal', async () => {
     const owners = await SqliteLocalOwnerStore.open(db, options());
     await owners.ensure();
+    const bootstrapProofs = new LocalBootstrapProofs();
     const app = createLocalHttpApp({
+      bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',
       origin: 'http://127.0.0.1:4310',
@@ -454,7 +473,11 @@ describe('local owner authority (isolated SQLite)', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/v1/auth/local-host',
-        headers: { ...headers, 'x-keeco-local-bootstrap': '1' }
+        headers: {
+          ...headers,
+          'x-keeco-local-bootstrap': '1',
+          'x-keeco-local-proof': bootstrapProofs.issue()
+        }
       });
       expect(login.statusCode).toBe(200);
       const cookie = String(login.headers['set-cookie']).split(';')[0]!;

@@ -1,3 +1,4 @@
+import { probeResourceProcess } from './helpers/probe-resource-process.js';
 import { seedFixedFilesOne } from './helpers/files-fixed-owner.js';
 import { zipFromParts } from '@keeco/office-kernel';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
@@ -24,6 +25,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
+  NativeAgentTools,
   SqliteCapabilityPermissionStorage,
   SqliteApplicationInvocation,
   createRunPrincipalReader
@@ -32,35 +34,73 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 
-it.each([false, true])(
-  'validates genuine files tool consumers and native declarations with Session binding=%s',
-  async (sessionBound) => {
+it.each([
+  { sessionBound: false, restart: false },
+  { sessionBound: true, restart: false },
+  { sessionBound: true, restart: true }
+])(
+  'validates genuine files consumers with Session binding=$sessionBound and restart=$restart',
+  async ({ sessionBound, restart }) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-files-declarations-'));
     const key = randomBytes(32);
     if (sessionBound) await seedFixedFilesOne(join(root, 'data'), key);
-    const host = await startPersonalLocal(
-      configSchema.parse({
-        identity: {
-          mode: 'local-default',
-          localOrigin: 'http://127.0.0.1',
-          cookieName: 'isolated_declarations'
-        },
-        personal: { dataRoot: join(root, 'data') },
-        artifacts: { directory: join(root, 'attachments') },
-        logging: { level: 'silent' }
-      }),
-      {
-        admissionRuns: true,
-        userTerminalHome: join(root, 'home'),
-        hostKey: {
-          id: 'isolated',
-          state: async () => 'available',
-          current: async () => ({ keyId: 'isolated', key }),
-          historical: async () => null,
-          close: async () => {}
+    const openHost = () =>
+      startPersonalLocal(
+        configSchema.parse({
+          identity: {
+            mode: 'local-default',
+            localOrigin: 'http://127.0.0.1',
+            cookieName: 'isolated_declarations'
+          },
+          personal: { dataRoot: join(root, 'data') },
+          artifacts: { directory: join(root, 'attachments') },
+          logging: { level: 'silent' }
+        }),
+        {
+          admissionRuns: true,
+          userTerminalHome: join(root, 'home'),
+          hostKey: {
+            id: 'isolated',
+            state: async () => 'available',
+            current: async () => ({ keyId: 'isolated', key }),
+            historical: async () => null,
+            close: async () => {}
+          }
         }
+      );
+    let capturedTarget: NativeAgentTools | undefined,
+      actualPermissions: CapabilityPermissions | undefined;
+    const start = async () => {
+      if (!restart) return openHost();
+      const register = NativeAgentTools.prototype.registerCapabilities,
+        attach = CapabilityPermissions.prototype.attachApplications;
+      const targets = new Set<NativeAgentTools>(),
+        policies = new Set<CapabilityPermissions>();
+      const registrations = vi
+        .spyOn(NativeAgentTools.prototype, 'registerCapabilities')
+        .mockImplementation(function (this: NativeAgentTools, ...args) {
+          targets.add(this);
+          return register.apply(this, args);
+        });
+      const authorities = vi
+        .spyOn(CapabilityPermissions.prototype, 'attachApplications')
+        .mockImplementation(function (this: CapabilityPermissions, ...args) {
+          policies.add(this);
+          return attach.apply(this, args);
+        });
+      try {
+        const host = await openHost();
+        expect(targets.size).toBe(1);
+        expect(policies.size).toBe(1);
+        [capturedTarget] = targets;
+        [actualPermissions] = policies;
+        return host;
+      } finally {
+        registrations.mockRestore();
+        authorities.mockRestore();
       }
-    );
+    };
+    let host = await start();
     try {
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
@@ -82,22 +122,105 @@ it.each([false, true])(
         delegatedBy: null,
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
+      let recoveryProject: string | undefined;
+      let recoveryHeaders: Record<string, string> = {};
+      let memoryRev = 0;
+      const memoryText = 'Remember desktop original';
+      const changeMemory = async (enabled: boolean) => {
+        const reply = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/memory/document',
+          headers: recoveryHeaders,
+          payload: {
+            scope: { kind: 'personal', id: owner.ownerId },
+            expectedRevision: memoryRev,
+            commandId: newEntityId(),
+            memory: { text: memoryText },
+            enabled,
+            private: true
+          }
+        });
+        expect(reply.statusCode, reply.body).toBe(200);
+        memoryRev = reply.json().revision;
+      };
+      const changeProjectRead = async (mode: 'allow' | 'deny') => {
+        const catalog = await host.app.inject({
+          url: '/api/v1/app-store/items?category=builtin-app',
+          headers: recoveryHeaders
+        });
+        const item = catalog
+          .json()
+          .find((v: { item: { name: string } }) => v.item.name === '项目与代码');
+        const path = '/api/v1/app-store/items/' + item.item.id + '/permissions';
+        for (const capability of ['projects.read', 'projects.files.read']) {
+          const snapshot = await host.app.inject({ url: path, headers: recoveryHeaders });
+          const current = snapshot
+            .json()
+            .capabilities.find((c: { id: string }) => c.id === capability);
+          const reply = await host.app.inject({
+            method: 'POST',
+            url: path + '/mode',
+            headers: recoveryHeaders,
+            payload: {
+              capability,
+              mode,
+              revision: current.settingsRevision,
+              definitionDigest: current.definitionDigest
+            }
+          });
+          expect(reply.statusCode, reply.body).toBe(200);
+        }
+      };
+      if (restart) {
+        const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
+        recoveryHeaders = {
+          host: '127.0.0.1',
+          origin: 'http://127.0.0.1',
+          cookie: 'isolated_declarations=' + boot.token
+        };
+        const created = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/projects',
+          headers: recoveryHeaders,
+          payload: { name: 'Desktop recovery project', commandKey: 'recover' }
+        });
+        expect(created.statusCode, created.body).toBe(200);
+        recoveryProject = created.json().project.id;
+        const saved = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/projects/' + recoveryProject + '/files/write',
+          headers: recoveryHeaders,
+          payload: { path: 'original.txt', content: 'Desktop original text', expectedVersion: 0 }
+        });
+        expect(saved.statusCode, saved.body).toBe(200);
+        await changeMemory(true);
+        await changeProjectRead('allow');
+      }
       const capability = 'files.list';
-      const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const boundTools = [
+        capability,
+        'files.read',
+        'files.manage',
+        'session.attachment.read',
+        ...(restart ? ['project.read', 'project.files.read', 'memory.read'] : [])
+      ];
+      const budget = {
+        maxCalls: restart ? 20 : 10,
+        maxAttemptsPerCall: 2,
+        runDeadlineMs: restart ? 180_000 : 60_000
+      };
       const binding = buildExecutionBinding({
         principal,
         agent: null,
         model: null,
         skills: [],
         budget,
-        tools: [capability, 'files.read', 'files.manage', 'session.attachment.read'].map(
-          (capability) => ({
-            capability,
-            capabilityVersion: '1.0.0',
-            plugin: null,
-            operations: []
-          })
-        ),
+        tools: boundTools.map((capability) => ({
+          capability,
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          operations: []
+        })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
         compilerVersion: 'execution-binding-compiler/v1'
       });
@@ -112,6 +235,7 @@ it.each([false, true])(
           actor: { type: 'human', id: owner.userId },
           submissionToken: draft.submissionToken,
           payloadDigest: 'isolated-files-tool-input',
+          ...(recoveryProject ? { projectId: recoveryProject } : {}),
           kind: 'queue',
           content: { text: '管理我的文件' },
           now: new Date()
@@ -146,7 +270,7 @@ it.each([false, true])(
         idempotencyKey: runId,
         idempotencyDigest: runId,
         prompt: '',
-        tools: [capability, 'files.read', 'files.manage', 'session.attachment.read'],
+        tools: boundTools,
         budget,
         binding,
         principal,
@@ -642,10 +766,209 @@ it.each([false, true])(
           policyKey
         );
       };
+      const actualRef = { ...readNative, callId: 'tool:recover-read', attemptId: newEntityId() };
+      const realRead = (record: typeof run) =>
+        capturedTarget!.invokeTool('files.read', readInput, record, undefined, {
+          callId: 'recover-read',
+          native: actualRef
+        });
+      const calls = [
+        {
+          capability: 'files.read',
+          args: readInput as Record<string, unknown>,
+          callId: 'recover-read',
+          native: actualRef
+        }
+      ];
+      const checkDomains = async (record: typeof run, allowed: boolean) => {
+        for (const call of calls.slice(1)) {
+          const read = capturedTarget!.invokeTool(call.capability, call.args, record, undefined, {
+            callId: call.callId,
+            native: call.native
+          });
+          if (call.capability === 'memory.read') {
+            const result = await read;
+            expect(result).toHaveProperty('text', expect.any(String));
+            expect(String(result.text).includes(memoryText)).toBe(allowed);
+          } else if (allowed)
+            expect(JSON.stringify(await read)).toContain(
+              call.capability === 'project.read'
+                ? 'Desktop recovery project'
+                : 'Desktop original text'
+            );
+          else await expect(read).rejects.toThrow();
+        }
+      };
+      if (restart) {
+        for (const [capability, args] of [
+          ['project.read', { projectId: recoveryProject }],
+          ['project.files.read', { path: 'original.txt' }],
+          ['memory.read', {}]
+        ] as const) {
+          const callId = 'recover-' + capability;
+          calls.push({
+            capability,
+            args,
+            callId,
+            native: { ...actualRef, callId: 'tool:' + callId, attemptId: newEntityId() }
+          });
+        }
+        for (const call of calls) {
+          const def = host.runtime.harness.capabilityCatalog
+            .list()
+            .find((d) => d.id === call.capability)!;
+          expect(
+            await createRunToolApprovalPolicyCore(
+              store,
+              { waiver: async () => null },
+              actualPermissions!
+            )({
+              preparation: { ...readPreparation, callId: call.native.callId },
+              runId,
+              tenantId: owner.tenantId,
+              callId: call.callId,
+              capabilityId: call.capability,
+              toolName: call.capability,
+              toolSchema: def.schema,
+              arguments: call.args,
+              sideEffect: def.sideEffect,
+              signal: new AbortController().signal
+            })
+          ).toMatchObject({ kind: 'allow' });
+          expect(
+            await ledger.beginDispatch({
+              ownership,
+              callId: call.native.callId,
+              attemptId: call.native.attemptId,
+              providerOrTool: call.capability,
+              kind: 'tool',
+              intent: {
+                executionPin: { capability: call.capability },
+                arguments: call.args,
+                sideEffect: def.sideEffect,
+                schemaDigest:
+                  'sha256:' + createHash('sha256').update(JSON.stringify(def.schema)).digest('hex')
+              }
+            })
+          ).toMatchObject({ state: 'new' });
+        }
+        expect(await realRead(run)).toMatchObject({ id: first.id });
+        await checkDomains(run, true);
+      }
       await setReadMode('deny');
       await expect(
         readTool.run(readInput, run, undefined, { callId: 'file-read', native: readNative })
       ).rejects.toThrow();
+      if (restart) {
+        await expect(realRead(run)).rejects.toThrow();
+        await checkDomains(run, true);
+        await changeProjectRead('deny');
+        await changeMemory(false);
+        await checkDomains(run, false);
+        const originalBoot = await host.owners.bootstrap({
+          ip: '127.0.0.1',
+          userAgent: 'isolated'
+        });
+        await host.close();
+        const observed = await probeResourceProcess({
+          desktop: { root, key: key.toString('base64') },
+          ownerId: owner.ownerId,
+          runId,
+          headers: {
+            host: '127.0.0.1',
+            origin: 'http://127.0.0.1',
+            cookie: 'isolated_declarations=' + originalBoot.token
+          },
+          urls: ['/api/v1/files/entry?kind=document&id=' + first.id],
+          calls
+        });
+        expect(observed.pid).not.toBe(process.pid);
+        expect(observed.digest).toBe(binding.closureDigest);
+        expect(observed.statuses).toEqual([403]);
+        expect(observed.reads.map((r) => r.ok)).toEqual([false, false, false, true]);
+        expect(observed.reads[3]?.text).not.toContain(memoryText);
+        host = await start();
+        const reopenedDb = host.runtime.context.sqliteDatabase;
+        const restoredStore = await SqliteRunStore.open(reopenedDb, {
+          sessions: new PgMirroringSessionLedgerQueries(reopenedDb)
+        });
+        const original = (await restoredStore.getRun(run.id))!;
+        expect(original.binding?.closureDigest).toBe(binding.closureDigest);
+        const invoke = () => realRead(original);
+        await checkDomains(original, false);
+        await changeProjectRead('allow');
+        await changeMemory(true);
+        await checkDomains(original, true);
+        const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
+        expect(boot.owner.ownerId).toBe(owner.ownerId);
+        const headers = {
+          host: '127.0.0.1',
+          origin: 'http://127.0.0.1',
+          cookie: 'isolated_declarations=' + boot.token
+        };
+        const path = '/api/v1/app-store/items/' + row.item.id + '/permissions';
+        const snapshot = await host.app.inject({ url: path, headers });
+        expect(snapshot.statusCode, snapshot.body).toBe(200);
+        const mode = snapshot
+          .json()
+          .capabilities.find((c: { id: string }) => c.id === 'files.read');
+        expect(mode.mode).toBe('deny');
+        await expect(invoke()).rejects.toThrow();
+        const restored = await host.app.inject({
+          method: 'POST',
+          url: path + '/mode',
+          headers,
+          payload: {
+            capability: 'files.read',
+            mode: 'allow',
+            revision: mode.settingsRevision,
+            definitionDigest: mode.definitionDigest
+          }
+        });
+        expect(restored.statusCode, restored.body).toBe(200);
+        await expect
+          .poll(async () =>
+            Boolean(await host.runtime.context.appStore.filesHost!.admitted('files.read'))
+          )
+          .toBe(true);
+        const originalEvidence = JSON.parse(
+          String(
+            (
+              await reopenedDb.query(
+                "SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND capability='files.read'",
+                [runId, actualRef.callId]
+              )
+            ).rows[0]?.record_json
+          )
+        );
+        const readyAfter = await host.runtime.context.appStore.filesHost!.admitted('files.read');
+        expect(readyAfter?.installation.id).toBe(originalEvidence.scope.installationId);
+        expect(readyAfter?.plan.versionId).toBe(originalEvidence.scope.versionId);
+        expect(readyAfter?.revision.id).not.toBe(originalEvidence.scope.revisionId);
+        expect(await invoke()).toMatchObject({ id: first.id, kind: 'document', name: 'native.md' });
+        // Re-enabling an intentionally disabled installation must not revive
+        // the previous task's declaration, even if its version is unchanged.
+        const appsAfter = host.runtime.context.appStore;
+        const filesAfter = appsAfter.filesHost!;
+        const stopped = await appsAfter.installations.control(actor, readyAfter!.installation.id, {
+          action: 'disable',
+          expectedRevision: readyAfter!.installation.controlRevision,
+          idempotencyKey: 'stop-original-read'
+        });
+        await filesAfter.tick();
+        await expect(invoke()).rejects.toThrow();
+        await appsAfter.installations.control(actor, readyAfter!.installation.id, {
+          action: 'enable',
+          expectedRevision: stopped.installation.controlRevision,
+          idempotencyKey: 'enable-after-stop-original-read'
+        });
+        await filesAfter.tick();
+        await expect
+          .poll(async () => (await filesAfter.admitted('files.read'))?.plan.versionId)
+          .toBe(originalEvidence.scope.versionId);
+        await expect(invoke()).rejects.toThrow('application_call_declaration_required');
+        return;
+      }
       await setReadMode('unset');
       const access = await invocation.invocation(run, 'files.manage', { operation }, create);
       await expect(
@@ -747,5 +1070,5 @@ it.each([false, true])(
       await rm(root, { recursive: true, force: true });
     }
   },
-  30000
+  60000
 );

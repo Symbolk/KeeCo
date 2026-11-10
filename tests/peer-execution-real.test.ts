@@ -1,6 +1,7 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { randomInt } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -25,7 +26,7 @@ it.skipIf(process.env.KEECO_REAL_PEER_EXECUTION !== '1')(
       const values = [randomInt(100, 999), randomInt(100, 999), randomInt(100, 999)];
       await writeFile(join(desktop.directory, 'project', 'numbers.json'), JSON.stringify(values));
       model = await openConnectedCodingModel(
-        join(homedir(), '.keeco-dev'),
+        acceptancePath(),
         process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
       );
       const provider = await desktop.post('/api/v1/model-providers?scope=own', {

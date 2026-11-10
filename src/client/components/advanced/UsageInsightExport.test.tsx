@@ -101,6 +101,27 @@ describe('UsageInsightExportButton', () => {
     expect(screen.getByRole('button', { name: '查询并导出' })).toBeTruthy();
   });
 
+  it('clears the protected preview when authorization is revoked before download', async () => {
+    const fetchInsight = vi
+      .fn()
+      .mockResolvedValueOnce({ summary: baseProps.summary, trend: baseProps.trend })
+      .mockRejectedValueOnce(new Error('无权查看平台用量'));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+    try {
+      renderExport({ refreshBeforeExport: true, fetchInsight });
+      await openExportMenu('导出 PNG');
+      fireEvent.click(screen.getByRole('button', { name: '查询并生成预览' }));
+      await screen.findByAltText('用量洞察导出预览');
+      fireEvent.click(screen.getByRole('button', { name: '确认下载' }));
+      expect(await screen.findByText('无权查看平台用量')).toBeTruthy();
+      expect(screen.queryByAltText('用量洞察导出预览')).toBeNull();
+      expect(fetchInsight).toHaveBeenCalledTimes(2);
+      expect(download).not.toHaveBeenCalled();
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   it('shows png preview before download and allows reconfigure', async () => {
     let resolveFetch: ((value: unknown) => void) | undefined;
     const fetchInsight = vi.fn(

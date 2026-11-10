@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildLoginHostUpdateRequest, type HostFormValues } from './loginHostForm';
 
 const requiredValues: HostFormValues = {
-  hostname: ' testplatform.tlaic.ac.cn ',
+  hostname: ' platform.example.org ',
   displayName: ' KeeCo ',
   isDefault: false,
   passwordEnabled: true,
@@ -15,7 +15,7 @@ const requiredValues: HostFormValues = {
 describe('buildLoginHostUpdateRequest', () => {
   it('saves login methods when the disabled SMTP section is unmounted', () => {
     expect(buildLoginHostUpdateRequest(requiredValues)).toEqual({
-      hostname: 'testplatform.tlaic.ac.cn',
+      hostname: 'platform.example.org',
       displayName: 'KeeCo',
       isDefault: false,
       passwordEnabled: true,

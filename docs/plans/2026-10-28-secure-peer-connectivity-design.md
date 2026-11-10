@@ -4,7 +4,7 @@
 
 状态：用户已确认的技术设计。2026-10-29 已完成桌面连接实现并取得真实公网直连、隔离云端鉴权和浏览器分项证据，见 实现与验证记录（本地记录，不随源码分发）。下文现状表保留设计时基线；不能将实现或分项证据解释为全部平台和网络组合均通过。实施顺序见 [实施计划](2026-10-28-secure-peer-connectivity-plan.md)。
 
-基线：沿用 [设备互联协议](2026-10-24-device-interconnection-protocol-design.md)、[既有交付计划](2026-10-24-device-interconnection-delivery-plan.md) 的身份、资源和任务所有者。本设计只扩展连接能力，不重置原交付记录或覆盖其他功能的验收状态。
+基线：沿用 [设备互联协议](2026-10-24-device-interconnection-protocol-design.md)、[既有交付计划](../archive/plans/2026-10-24-device-interconnection-delivery-plan.md) 的身份、资源和任务所有者。本设计只扩展连接能力，不重置原交付记录或覆盖其他功能的验收状态。
 
 ## 1. 目标与范围
 

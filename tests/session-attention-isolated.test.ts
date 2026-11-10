@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -102,6 +103,7 @@ beforeEach(async () => {
     request.resourceActors = resourceActors;
   });
   registerSessionEventRoutes(app, {
+    application: allowedSessionApplication,
     connectionRequests: {
       principalOf: (_request, candidate) => principalFor(candidate),
       interactions: {

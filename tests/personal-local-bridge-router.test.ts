@@ -344,6 +344,32 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
 
   // ---- decision order (the ordering-fix pin) ----
 
+  it('routes a direct delegation to its bound tool driver and keeps unknown kinds pending', async () => {
+    const binding = {
+      ...sealedBinding,
+      model: null,
+      skills: [],
+      tools: [{ ...sealedBinding.tools[0], capability: 'external.codex.run' }]
+    } as ExecutionBinding;
+    const run = await seedRun({ executionKind: 'legacy', binding });
+    const { router } = makeRouter({
+      agentOptionsOf: () => {
+        throw Error('Unexpected model lookup');
+      }
+    });
+    await expect(router.route(run.id)).resolves.toBe('legacy');
+    await sealComposition(run.id, 'pub-other');
+    await expect(router.route(run.id)).resolves.toBe('unrouted');
+    await sealComposition(run.id, 'pub-local');
+    await database.query("UPDATE agent_runs SET execution_kind='future' WHERE id=?", [run.id]);
+    await expect(router.route(run.id)).resolves.toBe('unrouted');
+    expect(await store.getRun(run.id)).toMatchObject({
+      executionKind: 'future',
+      status: 'pending'
+    });
+    expect(fake.log.inputs).toHaveLength(0);
+  });
+
   it('waits on a sealed publication this host cannot serve BEFORE testing binding resolution — no terminal refusal over a topology fact', async () => {
     const run = await harnessSeed();
     await sealComposition(run.id, 'pub-other');

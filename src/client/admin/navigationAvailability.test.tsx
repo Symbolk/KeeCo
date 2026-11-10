@@ -1,4 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Suspense } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, matchRoutes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCenterNavigation, buildTenantNavigation } from './navigation';
@@ -8,11 +10,25 @@ import { adminRouteChildren } from './routes';
 import CenterLandingPage from './pages/center/CenterLandingPage';
 import { enterpriseCapabilities } from './pages/EnterpriseCapabilityPendingPage';
 
-const auth = vi.hoisted(() => ({ permissions: [] as string[] }));
+const auth = vi.hoisted(() => ({ permissions: [] as string[], loadingTenants: false }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { roles: auth.permissions } }),
   hasPermission: (roles: string[], permission: string) => roles.includes(permission),
   ExternalRedirect: () => null
+}));
+vi.mock('@keeco/shared/hooks', () => ({
+  usePlatformUsage: () => ({ error: new Error('暂时无法读取统计'), refetch: vi.fn() }),
+  usePlatformServiceMonitor: () => ({ error: new Error('暂时无法读取服务'), refetch: vi.fn() }),
+  useTenants: () => ({
+    data: auth.loadingTenants ? undefined : [],
+    isLoading: auth.loadingTenants,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateTenant: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false
+  })
 }));
 vi.mock('@keeco/shared/auth/core', () => ({
   RequirePermission: ({ children, perm }: { children: React.ReactNode; perm: string }) =>
@@ -24,13 +40,17 @@ vi.mock('@keeco/shared/auth/core', () => ({
 describe('management menu availability', () => {
   beforeEach(() => {
     auth.permissions = [];
+    auth.loadingTenants = false;
   });
 
   it('keeps backed pages and required enterprise capabilities and gives every menu exactly one visible parent', () => {
     const center = buildCenterNavigation();
     const tenant = buildTenantNavigation('tenant-a');
     expect(center).toHaveLength(13);
-    expect(tenant).toHaveLength(34);
+    expect(new Set(tenant.map((item) => item.key)).size).toBe(tenant.length);
+    expect(tenant.find((item) => item.key === 'session-monitor')?.to).toBe(
+      '/tenant/session-monitor?tid=tenant-a'
+    );
     for (const [view, items] of [
       ['center', center],
       ['tenant', tenant]
@@ -66,7 +86,12 @@ describe('management menu availability', () => {
     ).toBeUndefined();
   });
 
-  it.each(restoredManagementCapabilities.filter((item) => item.scope !== 'platform' || item.path))(
+  const dedicatedRoutes = ['platform/instances', 'platform/usage', 'tenant/quotas'];
+  it.each(
+    restoredManagementCapabilities.filter(
+      (item) => item.path && !dedicatedRoutes.includes(`${item.scope}/${item.path}`)
+    )
+  )(
     'restores $scope/$path with its unavailable state and access control',
     ({ scope, path, name, status, permissions }) => {
       auth.permissions = permissions ?? ['workspace.access'];
@@ -74,12 +99,41 @@ describe('management menu availability', () => {
       const route = matchRoutes(adminRouteChildren, pathname)?.at(-1)?.route;
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       render(<MemoryRouter initialEntries={[pathname]}>{route?.element}</MemoryRouter>);
-      expect(screen.getByText(`${name}暂不可用`)).toBeTruthy();
+      if (scope === 'tenant' && ['sandboxes', 'risks'].includes(path)) {
+        expect(screen.getByRole('heading', { name })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: '暂不可用' })).toBeTruthy();
+      } else {
+        expect(screen.getByText(`${name}暂不可用`)).toBeTruthy();
+      }
       expect(screen.getByText(status)).toBeTruthy();
       expect(fetchSpy).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
     }
   );
+
+  it.each([
+    ['/center/instances', 'tenant.manage', '服务信息读取失败'],
+    ['/center/usage', 'tenant.manage', '平台用量读取失败'],
+    ['/tenant/quotas', 'quota.manage', '预算与配额暂不可用']
+  ])('opens the dedicated page for %s', async (path, permission, expected) => {
+    auth.permissions = [permission];
+    const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
+    const queryClient = new QueryClient();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('暂时无法读取服务'));
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[path]}>
+            <Suspense fallback={null}>{route?.element}</Suspense>
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      expect(await screen.findByText(expected)).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+      queryClient.clear();
+    }
+  });
 
   it.each(['/center/instances', '/center/usage', '/tenant/quotas', '/tenant/sandboxes'])(
     'guards restored direct URL %s',
@@ -90,25 +144,23 @@ describe('management menu availability', () => {
     }
   );
 
-  it.each([
-    ['/center/audit', 'platform-audit', 'platform.audit.view'],
-    ['/tenant/audit', 'tenant-audit', 'audit.view'],
-    ['/tenant/default-password', 'default-password', 'user.create'],
-    ['/tenant/exchange-rates', 'exchange-rates', 'workspace.access']
-  ] as const)('preserves %s with an honest unavailable state', (path, capability, permission) => {
-    auth.permissions = [permission];
-    const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
-    const content = enterpriseCapabilities[capability];
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
-    expect(screen.getByText(`${content.name}暂不可用`)).toBeTruthy();
-    expect(screen.getByText(content.status)).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
-  });
+  it.each([['/tenant/default-password', 'default-password', 'user.create']] as const)(
+    'preserves %s with an honest unavailable state',
+    (path, capability, permission) => {
+      auth.permissions = [permission];
+      const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
+      const content = enterpriseCapabilities[capability];
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
+      expect(screen.getByText(`${content.name}暂不可用`)).toBeTruthy();
+      expect(screen.getByText(content.status)).toBeTruthy();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    }
+  );
 
-  it.each(['/center/audit', '/tenant/audit', '/tenant/default-password'])(
+  it.each(['/center/audit', '/tenant/audit', '/tenant/default-password', '/tenant/exchange-rates'])(
     'guards direct access to %s',
     (path) => {
       const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
@@ -133,6 +185,30 @@ describe('management menu availability', () => {
     expect(screen.getByText('可访问的平台页面')).toBeTruthy();
   });
 
+  it('restores the account scroll position after the enterprise list loads and remembers scrolling', () => {
+    auth.permissions = ['tenant.manage'];
+    auth.loadingTenants = true;
+    const key = 'keeco.platform-home.scroll:';
+    sessionStorage.setItem(key, '240');
+    const overview = () => (
+      <MemoryRouter initialEntries={['/center']}>
+        <div className="console-page-scroll">
+          <CenterLandingPage />
+        </div>
+      </MemoryRouter>
+    );
+    const view = render(overview());
+    const scroller = view.container.querySelector<HTMLElement>('.console-page-scroll')!;
+    expect(scroller.scrollTop).toBe(0);
+    auth.loadingTenants = false;
+    view.rerender(overview());
+    expect(scroller.scrollTop).toBe(240);
+    scroller.scrollTop = 160;
+    fireEvent.scroll(scroller);
+    expect(sessionStorage.getItem(key)).toBe('160');
+    sessionStorage.removeItem(key);
+  });
+
   it('keeps the platform operator on the restored overview instead of redirecting to tenants', () => {
     auth.permissions = ['tenant.manage'];
     render(
@@ -140,11 +216,16 @@ describe('management menu availability', () => {
         <CenterLandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('link', { name: '租户 / 工作区' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('heading', { name: '企业' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '全部企业' }).getAttribute('href')).toBe(
       '/center/workspaces'
     );
+    expect(screen.getByRole('link', { name: '域名与准入' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '网站外观设置' })).toBeTruthy();
+    expect(screen.getByText('平台统计暂不可用')).toBeTruthy();
+    expect(screen.getByText('节点运行状态暂不可用')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '标准模型资产' })).toBeNull();
-    expect(screen.getByText('当前无法查询平台统计和运行状态。')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '平台审计' })).toBeNull();
   });
 
   it('does not redirect an operator with no permissions into a forbidden page', () => {

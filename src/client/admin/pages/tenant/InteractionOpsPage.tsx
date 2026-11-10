@@ -1,255 +1,282 @@
-import { ContentState } from '@keeco/components/basic/ContentState';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Space, Table, Tag, Typography } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { RefreshCcw } from 'lucide-react';
-import { interactionOpsApi, type InteractionOpsStatus } from '../../../shared/api/interactions';
+import { useContext } from 'react';
+import { AuthContext } from '../../../shared/auth/AuthContext';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Disclosure, Button, ContentState, Table } from '@keeco/components/basic';
+import { ManagementList } from '@keeco/components/advanced/ManagementList';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
+import { ApiError } from '../../../shared/api/errors';
+import { interactionOpsApi, type InteractionOpsStatus } from '../../../shared/api/interactions';
+import { useAdminRouteQuery } from '../../routing';
+import DeviceConsolePage from './DeviceConsolePage';
 import './InteractionOpsPage.css';
 
-/**
- * WP12 步骤 5 运维页 —— 交互资源（浏览器/桌面）租户运维面。
- *
- * 数据全部来自 GET /api/v1/interactions/ops/status 的服务端聚合：
- * - 权限归属：哪个账号持有哪些存活资源（含隔离/失败原因）；
- * - 健康：恢复清扫留账（过期租约、未知操作、孤儿收割、隔离残留）；
- * - 容量：节点存活资源 vs 上限（隔离行计入——泄漏的会话必须挡新工作）；
- * - 错误：最近 interaction 诊断事件。
- *
- * 失败诚实呈现：请求失败时显示错误，绝不渲染“一切正常”的假状态。
- */
-const { Text } = Typography;
-
-const STATUS_COLORS: Record<string, string> = {
-  provisioning: 'processing',
-  ready: 'success',
-  active: 'success',
-  draining: 'warning',
-  quarantined: 'error',
-  unavailable: 'error',
-  closed: 'default'
+const labels: Record<string, string> = {
+  provisioning: '准备中',
+  ready: '就绪',
+  active: '使用中',
+  draining: '释放中',
+  quarantined: '隔离',
+  unavailable: '不可用',
+  closed: '已关闭',
+  accepted: '已接收',
+  dispatched: '已派发',
+  executing: '执行中',
+  awaiting_verification: '待验证',
+  settled: '已结算',
+  unknown: '未知',
+  archived: '已归档',
+  browser: '浏览器',
+  computer: '桌面',
+  info: '信息',
+  warn: '警告',
+  error: '错误'
 };
 
-const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
+function shortId(id: string) {
+  return id.length > 16 ? id.slice(0, 8) + '…' + id.slice(-4) : id;
+}
 
-function CountTags({ counts }: { counts: Array<{ key: string; count: number }> }) {
-  if (counts.length === 0) return <Text type="secondary">无</Text>;
+function Identifier({ value }: { value: string }) {
   return (
-    <Space wrap size={4}>
-      {counts.map((entry) => (
-        <Tag key={entry.key}>
-          {entry.key} × {entry.count}
-        </Tag>
-      ))}
-    </Space>
+    <span title={value} aria-label={value}>
+      {shortId(value)}
+    </span>
+  );
+}
+
+type Resource = InteractionOpsStatus['resources']['live'][number];
+const columns = [
+  {
+    title: '资源 / 类型',
+    key: 'resource',
+    render: (_: unknown, row: Resource) => (
+      <div className="device-ops-cell">
+        <Identifier value={row.resourceId} />
+        <span>{labels[row.kind] ?? row.kind}</span>
+      </div>
+    )
+  },
+  {
+    title: '归属账号 / 工作区',
+    key: 'owner',
+    render: (_: unknown, row: Resource) => (
+      <div className="device-ops-cell">
+        <Identifier value={row.ownerAccountId} />
+        <Identifier value={row.workspaceId} />
+      </div>
+    )
+  },
+  {
+    title: '状态',
+    key: 'status',
+    render: (_: unknown, row: Resource) => labels[row.status] ?? row.status
+  },
+  {
+    title: '更新时间',
+    key: 'updated',
+    render: (_: unknown, row: Resource) => (
+      <time dateTime={row.updatedAt} title={formatFullDateTime(row.updatedAt)}>
+        {formatFullDateTime(row.updatedAt).slice(5)}
+      </time>
+    )
+  },
+  { title: '原因', key: 'reason', render: (_: unknown, row: Resource) => row.statusReason || '—' }
+];
+
+function ResourceList({ resources }: { resources: Resource[] }) {
+  const compact = useCompactViewport();
+  if (compact && resources.length)
+    return (
+      <ul className="device-ops-records">
+        {resources.map((row) => (
+          <li key={row.resourceId}>
+            <dl>
+              {columns.map((column) => (
+                <div key={column.key}>
+                  <dt>{column.title}</dt>
+                  <dd>{column.render(undefined, row)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <ManagementList>
+      <Table<Resource>
+        className="keeco-management-list-table"
+        rowKey="resourceId"
+        tableLayout="fixed"
+        dataSource={resources}
+        columns={columns}
+        pagination={false}
+        locale={{ emptyText: '当前企业没有存活资源' }}
+      />
+    </ManagementList>
   );
 }
 
 export default function TenantInteractionOpsPage() {
-  const [status, setStatus] = useState<InteractionOpsStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setStatus(await interactionOpsApi.status());
-    } catch (cause) {
-      setStatus(null);
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  if (error || (!status && loading))
-    return (
-      <ContentState
-        layout="fill"
-        busy={loading}
-        tone={error ? 'error' : 'neutral'}
-        title={error ? '无法加载交互运维状态' : '正在加载交互运维状态'}
-        description={error ? '当前无法读取运行状态，请稍后重试。' : undefined}
-        actions={
-          error ? (
-            <Button type="text" onClick={() => void refresh()}>
+  const { tid } = useAdminRouteQuery();
+  const user = useContext(AuthContext)?.user;
+  const client = useQueryClient();
+  const queryKey = ['interaction-ops', tid, user?.id];
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal }): Promise<InteractionOpsStatus | null> => {
+      try {
+        return await interactionOpsApi.status(signal);
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403].includes(error.status))
+          client.setQueryData(queryKey, null);
+        throw error;
+      }
+    },
+    retry: false
+  });
+  const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
+  const status = denied ? undefined : query.data;
+  const refresh = () => void query.refetch();
+  return (
+    <DeviceConsolePage
+      title="浏览器与桌面"
+      active="ops"
+      onRefresh={refresh}
+      loading={query.isFetching}
+    >
+      {query.error && (
+        <ContentState
+          title={
+            denied
+              ? '无权查看交互运行状态'
+              : status
+                ? '刷新失败，已保留上次结果'
+                : '无法加载浏览器与桌面'
+          }
+          tone="error"
+          description={denied ? '请确认当前账号的管理授权。' : '当前无法读取运行状态，请稍后重试。'}
+          actions={
+            <Button type="text" onClick={refresh}>
               重试
             </Button>
-          ) : undefined
-        }
-      />
-    );
+          }
+        />
+      )}
+      {!status && query.isPending && <ContentState busy title="正在加载浏览器与桌面" />}
+      {status && <OpsSnapshot status={status} readAt={query.dataUpdatedAt} />}
+    </DeviceConsolePage>
+  );
+}
 
+function OpsSnapshot({ status, readAt }: { status: InteractionOpsStatus; readAt: number }) {
+  const { capacity, sweep, resources, operations, events } = status;
+  const full = capacity.live >= capacity.maxLive;
+  const lastScan = sweep.lastScan;
+  const lastReap = sweep.lastReap;
   return (
-    <ProPageContainer surface="admin" className="tenant-interaction-ops-page">
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Space>
-          <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
-            刷新
-          </Button>
-          <Text type="secondary">清扫统计在服务重启后重置。</Text>
-        </Space>
-
-        {error ? (
-          <Alert type="error" showIcon message="无法加载交互运维状态" description={error} />
-        ) : status ? (
-          <>
-            {status.sweep.lastFailure ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={`最近一次清扫失败（${formatFullDateTime(status.sweep.lastFailure.at)}）`}
-                description={status.sweep.lastFailure.message}
-              />
-            ) : null}
-
-            <div className="ix-ops-grid">
-              <div className="ix-ops-card">
-                <Text strong>健康（恢复清扫）</Text>
-                <div className="ix-ops-lines">
+    <>
+      <div className="device-ops-meta">
+        <span>
+          本节点 · <Identifier value={capacity.nodeId} />
+        </span>
+        <span>读取于 {formatFullDateTime(new Date(readAt).toISOString())}</span>
+      </div>
+      <div className="device-ops-capacity" data-full={full}>
+        <strong>
+          {full ? '容量已满' : '节点容量'} · {capacity.live} / {capacity.maxLive}
+        </strong>
+        <span>{full ? '隔离资源仍计入容量，新建资源将被拒绝。' : '隔离资源仍计入容量。'}</span>
+      </div>
+      <dl className="device-ops-facts">
+        <div>
+          <dt>资源状态</dt>
+          <dd>
+            {resources.counts
+              .map(({ status, count }) => (labels[status] ?? status) + ' ' + count)
+              .join(' · ') || '暂无资源'}
+          </dd>
+        </div>
+        <div>
+          <dt>操作状态</dt>
+          <dd>
+            {operations.counts
+              .map(({ state, count }) => (labels[state] ?? state) + ' ' + count)
+              .join(' · ') || '暂无操作'}
+          </dd>
+        </div>
+        <div>
+          <dt>恢复清扫</dt>
+          <dd>
+            <Disclosure>
+              <Disclosure.Summary>
+                {sweep.sweepEnabled
+                  ? sweep.intervalMs
+                    ? '每 ' + sweep.intervalMs / 1000 + ' 秒'
+                    : '已启用'
+                  : '已停用'}{' '}
+                ·{' '}
+                {sweep.lastScanAt
+                  ? '最近 ' + formatFullDateTime(sweep.lastScanAt).slice(11)
+                  : '本进程尚未清扫'}
+              </Disclosure.Summary>
+              <div className="device-ops-sweep">
+                <span>
+                  {sweep.providerComposed ? '执行驱动已接入' : '执行驱动未接入'} ·
+                  服务重启后清扫统计重置
+                </span>
+                {lastScan && (
                   <span>
-                    清扫：
-                    {status.sweep.sweepEnabled
-                      ? `每 ${Math.round((status.sweep.intervalMs ?? 0) / 1000)}s`
-                      : '已停用'}
-                    {status.sweep.providerComposed ? '' : '（无 provider 组合）'}
+                    过期租约 {lastScan.expiredLeases} · 未知操作 {lastScan.unknownOperations} · 归档{' '}
+                    {lastScan.archivedOperations} · 静默待确认 {lastScan.quiescentPendingSurfaces} ·
+                    日志确认 {lastScan.settledFromJournal}
                   </span>
+                )}
+                {lastReap && (
                   <span>
-                    最近扫描：
-                    {status.sweep.lastScanAt
-                      ? formatFullDateTime(status.sweep.lastScanAt)
-                      : '本进程尚未清扫'}
+                    候选 {lastReap.candidates} · 回收 {lastReap.reaped} · 隔离{' '}
+                    {lastReap.quarantined}
                   </span>
-                  {status.sweep.lastScan ? (
-                    <span>
-                      过期租约 {status.sweep.lastScan.expiredLeases} · 未知操作{' '}
-                      {status.sweep.lastScan.unknownOperations} · 归档{' '}
-                      {status.sweep.lastScan.archivedOperations} · 静默待确认{' '}
-                      {status.sweep.lastScan.quiescentPendingSurfaces}
-                    </span>
-                  ) : null}
-                  {status.sweep.lastReap ? (
-                    <span>
-                      最近收割：候选 {status.sweep.lastReap.candidates} · 回收{' '}
-                      {status.sweep.lastReap.reaped} · 隔离 {status.sweep.lastReap.quarantined}
-                      （隔离资源仍计入容量）
-                    </span>
-                  ) : null}
-                </div>
+                )}
+                <span>
+                  计入容量：{capacity.countedStatuses.map((s) => labels[s] ?? s).join('、')}
+                </span>
               </div>
-              <div className="ix-ops-card">
-                <Text strong>容量（本节点）</Text>
-                <div className="ix-ops-lines">
-                  <span>
-                    存活 {status.capacity.live} / 上限 {status.capacity.maxLive}
-                    {status.capacity.live >= status.capacity.maxLive ? (
-                      <Tag color="error">已满：新开将被拒绝</Tag>
-                    ) : null}
-                  </span>
-                  <span>
-                    计入状态：
-                    <CountTags
-                      counts={status.capacity.countedStatuses.map((key) => ({ key, count: 1 }))}
-                    />
-                  </span>
-                  <span>节点 {shortId(status.capacity.nodeId)}</span>
-                </div>
-              </div>
-              <div className="ix-ops-card">
-                <Text strong>资源 / 操作分布</Text>
-                <div className="ix-ops-lines">
-                  <span>
-                    资源状态：
-                    <CountTags
-                      counts={status.resources.counts.map((row) => ({
-                        key: row.status,
-                        count: row.count
-                      }))}
-                    />
-                  </span>
-                  <span>
-                    操作状态：
-                    <CountTags
-                      counts={status.operations.counts.map((row) => ({
-                        key: row.state,
-                        count: row.count
-                      }))}
-                    />
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <Table
-              rowKey="resourceId"
-              size="small"
-              loading={loading}
-              dataSource={status.resources.live}
-              pagination={false}
-              locale={{ emptyText: '当前工作区没有存活交互资源' }}
-              columns={[
-                { title: '资源', dataIndex: 'resourceId', render: (id: string) => shortId(id) },
-                { title: '类型', dataIndex: 'kind' },
-                {
-                  title: '状态',
-                  dataIndex: 'status',
-                  render: (value: string) => (
-                    <Tag color={STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
-                  )
-                },
-                {
-                  title: '归属账号',
-                  dataIndex: 'ownerAccountId',
-                  render: (id: string) => shortId(id)
-                },
-                { title: '工作区', dataIndex: 'workspaceId', render: (id: string) => shortId(id) },
-                {
-                  title: '更新时间',
-                  dataIndex: 'updatedAt',
-                  render: (at: string) => formatFullDateTime(at)
-                },
-                {
-                  title: '原因',
-                  dataIndex: 'statusReason',
-                  render: (reason: string | null) =>
-                    reason ? <Text type="warning">{reason}</Text> : <Text type="secondary">—</Text>
-                }
-              ]}
-            />
-
-            <Table
-              rowKey={(row) => `${row.time}:${row.name}`}
-              size="small"
-              dataSource={status.events}
-              pagination={false}
-              locale={{ emptyText: '最近无 interaction 诊断事件' }}
-              columns={[
-                {
-                  title: '级别',
-                  dataIndex: 'level',
-                  render: (level: string) => (
-                    <Tag
-                      color={level === 'error' ? 'error' : level === 'warn' ? 'warning' : 'default'}
-                    >
-                      {level}
-                    </Tag>
-                  )
-                },
-                { title: '事件', dataIndex: 'name' },
-                { title: '详情', dataIndex: 'message' },
-                { title: '时间', dataIndex: 'time', render: (at: string) => formatFullDateTime(at) }
-              ]}
-            />
-          </>
-        ) : loading ? (
-          <Text type="secondary">加载中…</Text>
-        ) : null}
-      </Space>
-    </ProPageContainer>
+            </Disclosure>
+          </dd>
+        </div>
+      </dl>
+      {sweep.lastFailure && (
+        <ContentState
+          tone="warning"
+          title="最近一次清扫失败"
+          description={formatFullDateTime(sweep.lastFailure.at) + ' · ' + sweep.lastFailure.message}
+        />
+      )}
+      <section className="device-ops-section">
+        <h2>存活资源</h2>
+        <ResourceList resources={resources.live} />
+      </section>
+      <section className="device-ops-section">
+        <h2>最近诊断</h2>
+        {events.length ? (
+          <ul className="device-ops-events">
+            {events.map((event, i) => (
+              <li key={event.time + ':' + event.name + ':' + i}>
+                <time dateTime={event.time} title={formatFullDateTime(event.time)}>
+                  {formatFullDateTime(event.time).slice(11)}
+                </time>
+                <span>{labels[event.level] ?? event.level}</span>
+                <span>·</span>
+                <span title={event.name}>{event.message || event.name}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>暂无诊断事件</p>
+        )}
+      </section>
+    </>
   );
 }

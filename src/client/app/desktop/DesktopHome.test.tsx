@@ -76,6 +76,9 @@ vi.mock('./HomeOverview', () => ({
   }
 }));
 vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => null }));
+vi.mock('../todos/TodoHomeSection', () => ({
+  TodoHomeSection: () => <section aria-label="本机待办" />
+}));
 vi.mock('../session/useSessionView', () => ({
   useSessionView: (...args: unknown[]) => {
     mocks.view(...args);

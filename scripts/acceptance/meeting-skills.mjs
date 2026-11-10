@@ -59,7 +59,11 @@ try {
   const denied = await context.request.get(`${origin}/api/v1/skill`);
   assert.equal(denied.status(), 401);
   const login = await context.request.post(`${origin}/api/v1/auth/local-default`, {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(login.status(), 200);

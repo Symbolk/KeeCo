@@ -89,7 +89,7 @@ suite('enterprise session monitoring', () => {
           actor: { type: 'human', id: owner },
           audience,
           payload,
-          occurredAt: new Date()
+          occurredAt: new Date('2026-11-04T00:01:00Z')
         }
       ]);
     }
@@ -124,12 +124,21 @@ suite('enterprise session monitoring', () => {
     expect(r.json().sessions.find((s: { id: string }) => s.id === other).ownerName).toBe('成员乙');
   });
   it('combines owner, title, runtime state, time and consistent pagination', async () => {
+    const { rows } = await pool.query<{ updated_at: Date }>(
+      'SELECT updated_at FROM sessions WHERE id=$1',
+      [other]
+    );
+    const t = rows[0]!.updated_at.getTime();
     const q =
       '?owner=' +
       encodeURIComponent('成员乙') +
       '&q=' +
       encodeURIComponent('研发') +
-      '&status=running&from=2026-11-03T00:00:00Z&to=2026-11-05T00:00:00Z&pageSize=1';
+      '&status=running&from=' +
+      new Date(t - 1000).toISOString() +
+      '&to=' +
+      new Date(t + 1000).toISOString() +
+      '&pageSize=1';
     const r = (await get(q)).json();
     expect(r.total).toBe(1);
     expect(r.sessions[0].id).toBe(other);
@@ -244,6 +253,73 @@ suite('enterprise session monitoring', () => {
       decidedByName: '成员乙'
     });
   });
+  it('matches exact model requests through their run and counts recovery attempts only once', async () => {
+    const attempt = newEntityId();
+    const requestId = 'attempt:' + attempt;
+    const recovery = requestId + ':recovery:1';
+    await pool.query(
+      "INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state) VALUES($1,'monitor-model',$2,'provider','model','completed')",
+      [run, attempt]
+    );
+    for (const id of [requestId, recovery, recovery + ':other']) {
+      await pool.query(
+        'INSERT INTO request_traces(request_id,tenant_id,user_id) VALUES($1,$2,$3)',
+        [id, tenant, owner]
+      );
+    }
+    await pool.query(
+      "INSERT INTO trace_archive_ledger(tenant_id,request_id,archive_key,sha256,bytes,user_id,status,created_at) VALUES($1,$2,'key','digest',1,$3,'failed',now())",
+      [tenant, recovery, owner]
+    );
+    expect((await get('?q=' + encodeURIComponent(recovery))).json()).toMatchObject({
+      total: 1,
+      sessions: [{ id: other, requestCount: 2 }]
+    });
+    expect((await get('?q=' + encodeURIComponent(recovery + ':other'))).json().total).toBe(0);
+    const eventId = newEntityId();
+    await store.appendEvents({ tenantId: tenant }, other, [
+      {
+        eventId,
+        type: 'call.updated',
+        source: { kind: 'run', id: run, eventId },
+        actor: { type: 'agent', id: run },
+        payload: { kind: 'model', callId: 'monitor-model' },
+        occurredAt: new Date()
+      }
+    ]);
+    const event = (await get('/' + other + '/events'))
+      .json()
+      .events.find((e: { callId?: string }) => e.callId === 'monitor-model');
+    expect(event.requests).toEqual([requestId, recovery]);
+    expect(event.requestFacts[0]).toMatchObject({ input: null, output: null });
+    await pool.query(
+      "UPDATE request_traces SET response_snapshot=jsonb_build_object('usageReported',true),completion_tokens=12 WHERE request_id=$1",
+      [requestId]
+    );
+    const reported = (await get('/' + other + '/events'))
+      .json()
+      .events.find((e: { callId?: string }) => e.callId === 'monitor-model');
+    expect(reported.requestFacts[0]).toMatchObject({ input: 0, output: 12 });
+  });
+  it('returns enterprise session runs and validates the cursor as a pair', async () => {
+    const r = await get('/run-history');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({
+      items: [{ id: run, sessionId: other, runtimeRevisionId: null, status: 'running' }],
+      next: null
+    });
+    expect((await get('/run-history?beforeId=' + run)).statusCode).toBe(400);
+    expect(
+      (
+        await get(
+          '/run-history?beforeId=' +
+            run +
+            '&before=' +
+            encodeURIComponent(r.json().items[0].createdAt)
+        )
+      ).json().items
+    ).toEqual([]);
+  });
   it('shows terminal-run pending approvals as cancelled', async () => {
     await pool.query("UPDATE agent_runs SET status='canceled' WHERE id=$1", [run]);
     const result = (await get('/' + other + '/authorizations')).json();
@@ -257,7 +333,12 @@ suite('enterprise session monitoring', () => {
   it('stops all enterprise reads after management permission revocation', async () => {
     permitted = false;
     try {
-      for (const path of ['', '/' + other + '/events', '/' + other + '/authorizations'])
+      for (const path of [
+        '',
+        '/run-history',
+        '/' + other + '/events',
+        '/' + other + '/authorizations'
+      ])
         expect((await get(path)).statusCode).toBe(403);
     } finally {
       permitted = true;

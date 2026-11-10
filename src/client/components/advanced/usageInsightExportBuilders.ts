@@ -1,5 +1,11 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import type { UsageBillingPeriod, UsageBreakdown, UsageTrendPoint } from '../../shared/api';
+import type {
+  UsageBillingPeriod,
+  UsageBreakdown,
+  UsageTrendPoint,
+  UsageTotals,
+  UsageStatisticsMeta
+} from '../../shared/api';
 import {
   CACHE_TOKEN_SERIES,
   EMPTY_CACHE_TOKEN_BUCKETS,
@@ -7,7 +13,12 @@ import {
   resolveCacheTokenBuckets,
   sumCacheTokenBuckets
 } from '../../shared/cacheTokens';
-import { formatCost, formatCostByCurrency, formatTokens } from '../../shared/format';
+import {
+  formatCost,
+  formatCostByCurrency,
+  formatTokens,
+  originalCurrencyAmount
+} from '../../shared/format';
 import {
   formatBillingPeriodRange,
   formatUsageCallVolumeBucket,
@@ -34,6 +45,8 @@ export type UsageInsightExportPhase =
   | 'error';
 
 export interface UsageInsightExportPayload {
+  /** A platform ledger snapshot carries exact per-currency amounts on every row. */
+  ledger?: { from: string; to: string; meta?: UsageStatisticsMeta };
   summary: UsageInsightSummary;
   trend: UsageTrendPoint[];
   billingPeriod?: UsageBillingPeriod;
@@ -160,9 +173,9 @@ export function buildUsageInsightExportHtml(input: UsageInsightExportBuildInput)
   const dimension = usageCallVolumeDimension(resolved.period);
   const teamLine = formatUsageInsightSubjectTeam(resolved.subject);
   const exportTime = formatUsageInsightExportTimestamp(input.exportedAt ?? new Date());
-  const sections = resolved.metrics
-    .map((metric) => renderMetricSection(metric, resolved, dimension))
-    .join('');
+  const sections = resolved.payload.ledger
+    ? renderPlatformLedger(resolved)
+    : resolved.metrics.map((metric) => renderMetricSection(metric, resolved, dimension)).join('');
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -237,13 +250,27 @@ export async function buildUsageInsightExportExcel(
   input: UsageInsightExportBuildInput
 ): Promise<Blob> {
   const writeExcelFile = (await import('write-excel-file/browser')).default;
-  return writeExcelFile(buildUsageInsightExportSheets(input)).toBlob();
+  const sheets = buildUsageInsightExportSheets(input);
+  if (!input.payload.ledger) return writeExcelFile(sheets).toBlob();
+  return writeExcelFile(
+    sheets.map((sheet) => {
+      const widths: number[] = [];
+      for (const row of sheet.data) {
+        row.forEach((cell, index) => {
+          const length = String(cell).replace(/[^\x20-\x7e]/gu, '  ').length;
+          widths[index] = Math.max(widths[index] ?? 10, Math.min(64, length + 3));
+        });
+      }
+      return { ...sheet, columns: widths.map((width) => ({ width })) };
+    })
+  ).toBlob();
 }
 
 export function buildUsageInsightExportSheets(
   input: UsageInsightExportBuildInput
 ): UsageInsightExportSheet[] {
   const resolved = resolveExportBuildInput(input);
+  if (resolved.payload.ledger) return platformLedgerSheets(resolved);
   const periodCaption = formatUsageInsightExportPeriodCaption(
     resolved.period,
     resolved.anchorDate,
@@ -391,9 +418,129 @@ function buildBreakdownSheet(
   return { sheet: title.slice(0, 31), data };
 }
 
+function platformLedgerSheets(input: UsageInsightExportBuildInput): UsageInsightExportSheet[] {
+  const { summary, trend, ledger } = input.payload;
+  const codes = summary.costByCurrency?.map((c) => c.currency) ?? [];
+  const tokens = input.metrics.includes('tokens'),
+    cost = input.metrics.includes('cost'),
+    requests = input.metrics.includes('requests');
+  const header = [
+    '对象',
+    ...(tokens
+      ? ['Token', '输入', '输出', '隐式命中', '显式读取', '显式创建', '缺用量证据次数']
+      : []),
+    ...(cost ? [...codes.map((c) => '原币金额（' + c + '）'), '未计价次数', '缺汇率次数'] : []),
+    ...(requests ? ['请求数'] : [])
+  ];
+  function row(label: string, totals: UsageTotals): UsageInsightExportCell[] {
+    return [
+      label,
+      ...(tokens
+        ? [
+            totals.totalTokens,
+            totals.promptTokens,
+            totals.completionTokens,
+            totals.implicitCacheHitTokens,
+            totals.explicitCacheReadTokens,
+            totals.explicitCacheCreateTokens,
+            totals.missingUsageRequestCount ?? 0
+          ]
+        : []),
+      ...(cost
+        ? [
+            ...codes.map((c) => {
+              const item = totals.costByCurrency?.find((x) => x.currency === c);
+              return item ? originalCurrencyAmount(item) : '—';
+            }),
+            totals.unpricedRequestCount ?? 0,
+            totals.unconvertedRequestCount ?? 0
+          ]
+        : []),
+      ...(requests ? [totals.requestCount] : [])
+    ];
+  }
+  const sheets: UsageInsightExportSheet[] = [
+    {
+      sheet: '汇总',
+      data: [
+        ['时间范围（含起，不含止）', ledger!.from, ledger!.to],
+        ['待投递请求', ledger!.meta?.pendingDeliveryEvents ?? '未知'],
+        header,
+        row(input.subject.name, summary)
+      ]
+    },
+    {
+      sheet: '趋势',
+      data: [
+        ['时间（上海）', ...header.slice(1), ...(requests ? ['成功', '失败', '其他结果'] : [])],
+        ...trend.map((point) => [
+          ...row(point.bucket, point),
+          ...(requests
+            ? [
+                point.successCount,
+                point.failureCount,
+                point.requestCount - point.successCount - point.failureCount
+              ]
+            : [])
+        ])
+      ]
+    }
+  ];
+  for (const [title, items] of [
+    [input.breakdownTitle, input.payload.breakdown],
+    [input.modelBreakdownTitle, input.payload.modelBreakdown],
+    [input.apiKeyBreakdownTitle, input.payload.apiKeyBreakdown]
+  ] as const) {
+    if (title && items)
+      sheets.push({ sheet: title, data: [header, ...items.map((item) => row(item.label, item))] });
+  }
+  return sheets;
+}
+
+function renderPlatformLedger(input: UsageInsightExportBuildInput): string {
+  const sheets = platformLedgerSheets(input);
+  const table = (header: UsageInsightExportCell[], rows: UsageInsightExportCell[][]) => {
+    const headings = header
+      .map((cell) => `<th scope="col">${escapeHtml(String(cell))}</th>`)
+      .join('');
+    const body = rows
+      .map(
+        (row) => `<tr>${row.map((cell) => `<td>${escapeHtml(String(cell))}</td>`).join('')}</tr>`
+      )
+      .join('');
+    return `<table class="uie-ledger-table"><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`;
+  };
+  return sheets
+    .map(({ sheet, data }, index) => {
+      const isSummary = index === 0;
+      const [header, ...rows] = isSummary ? data.slice(2) : data;
+      const metadata = isSummary
+        ? data
+            .slice(0, 2)
+            .map(
+              ([label, ...values]) =>
+                `<p>${escapeHtml(String(label))} · ${values.map((value) => escapeHtml(String(value))).join(' — ')}</p>`
+            )
+            .join('')
+        : '';
+      const tables = [];
+      // Each panel repeats its object or time column so wide reports remain readable in a bitmap.
+      for (let offset = 1; offset < header!.length; offset += 4) {
+        const slice = (row: UsageInsightExportCell[]) => [
+          row[0]!,
+          ...row.slice(offset, offset + 4)
+        ];
+        tables.push(table(slice(header!), rows.map(slice)));
+      }
+      return `<section class="uie-export-chapter"><h2>${escapeHtml(sheet)}</h2>${metadata}${tables.join('')}</section>`;
+    })
+    .join('');
+}
+
 function resolveExportBuildInput(
   input: UsageInsightExportBuildInput
 ): UsageInsightExportBuildInput {
+  if (input.payload.ledger) return input;
   return {
     ...input,
     payload: {
@@ -814,8 +961,8 @@ function formatExportAxisValue(value: number, metric: UsageInsightMetric) {
 
 function exportHtmlStyles(): string {
   return `
-    * { box-sizing: border-box; }
-    body {
+    .uie-export-root, .uie-export-root * { box-sizing: border-box; }
+    .uie-export-root {
       margin: 0;
       background: #f8fafc;
       color: #0f172a;
@@ -829,6 +976,21 @@ function exportHtmlStyles(): string {
       overflow: hidden;
       background: #ffffff;
     }
+    .uie-ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-variant-numeric: tabular-nums;
+    }
+    .uie-ledger-table th, .uie-ledger-table td {
+      border-bottom: 1px solid #e2e8f0;
+      text-align: right;
+      vertical-align: top;
+      padding: 7px 10px;
+      overflow-wrap: anywhere;
+    }
+    .uie-ledger-table th { background: #f8fafc; }
+    .uie-ledger-table th:first-child, .uie-ledger-table td:first-child { width: 26%; text-align: left; }
     .uie-export-watermark {
       position: absolute;
       inset: 0;

@@ -8,7 +8,10 @@ import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 export function currentLocationContributor(pool: Pool): AgentContextContributor {
   const sessions = new PgSessionStore(pool);
   const projects = new PgProjects(pool);
-  const read: AgentContextContributor['contribute'] = async (request) => {
+  async function read(
+    request: Parameters<AgentContextContributor['contribute']>[0],
+    legacy: boolean
+  ) {
     const principal = request.principal;
     if (!request.sessionId || !principal || principal.subject.kind !== 'user') return null;
     if (
@@ -46,11 +49,13 @@ export function currentLocationContributor(pool: Pool): AgentContextContributor 
       }
     }
     return JSON.stringify({
-      format: 'keeco.current-location.v1',
+      format: legacy ? 'keeco.current-location.v1' : 'keeco.current-location.v2',
       session: {
         id: session.id,
-        title: session.title,
-        revision: session.revision,
+        // Titles can change while a request is entering the provider. A new
+        // location envelope identifies the conversation; session.current/read
+        // supplies its authorized title and edit revision when requested.
+        ...(legacy ? { title: session.title, revision: session.revision } : {}),
         lifecycle: session.lifecycle,
         shared
       },
@@ -58,14 +63,16 @@ export function currentLocationContributor(pool: Pool): AgentContextContributor 
       projectState: !projectId ? 'none' : project ? 'attached' : 'not_visible',
       policyRevision: session.policyRevision
     });
-  };
+  }
   return {
     id: 'keeco.current-location',
     version: '1',
     order: -95,
-    contribute: read,
+    contribute: (request) => read(request, false),
     async validate(request, content) {
-      const latest = await read(request);
+      // Keep validating every field that older in-flight calls actually sealed.
+      const legacy = content !== '' && JSON.parse(content).format === 'keeco.current-location.v1';
+      const latest = await read(request, legacy);
       if ((latest ?? '') !== content)
         throw new ReferenceMaterialChangedError(
           'keeco.current-location',

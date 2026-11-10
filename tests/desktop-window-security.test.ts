@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createSenderGuard,
+  installLocalBootstrapBroker,
   installSessionGuards,
   installWebContentsGuards,
   sameOrigin
@@ -366,5 +367,48 @@ describe('sender guard', () => {
         senderFrame: { parent: null, url: `${ORIGIN}/` }
       })
     ).toBe(false);
+  });
+});
+
+describe('local owner bootstrap', () => {
+  it('only brokers a proof for a trusted window main-frame request to its exact backend', async () => {
+    const beforeSend = vi.fn();
+    const frame = { url: ORIGIN + '/session' };
+    const contents = { isDestroyed: () => false, mainFrame: frame };
+    const issue = vi.fn(async () => 'opaque-child-proof');
+    installLocalBootstrapBroker({ webRequest: { onBeforeSendHeaders: beforeSend } } as never, {
+      origin: () => ORIGIN,
+      trustedWindow: (candidate) => candidate === (contents as never),
+      issue
+    });
+    const request = {
+      method: 'POST',
+      resourceType: 'xhr',
+      frame,
+      webContents: contents,
+      initiatorOrigin: ORIGIN,
+      url: ORIGIN + '/api/v1/auth/local-host',
+      requestHeaders: { 'x-keeco-local-bootstrap': '1' }
+    };
+    const handle = beforeSend.mock.calls[0]![1];
+    for (const delta of [
+      { url: 'http://127.0.0.1:4444/api/v1/auth/local-host' },
+      { url: ORIGIN + '/api/v1/auth/local-other' },
+      { method: 'GET' },
+      { resourceType: 'mainFrame' },
+      { initiatorOrigin: 'https://foreign.invalid' },
+      { webContents: { ...contents } },
+      { frame: { url: frame.url } },
+      { frame: null }
+    ]) {
+      const result = await new Promise((done) => handle({ ...request, ...delta }, done));
+      expect(result).toEqual({});
+    }
+    expect(issue).not.toHaveBeenCalled();
+    const admitted = await new Promise((done) => handle(request, done));
+    expect(admitted).toEqual({
+      requestHeaders: { ...request.requestHeaders, 'x-keeco-local-proof': 'opaque-child-proof' }
+    });
+    expect(issue).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,8 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
+  statSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -34,7 +36,7 @@ import { glob } from 'node:fs/promises';
  *   verification performed during the live build).
  *
  * Static checks are necessary evidence, never a substitute for building and
- * running the image; see docs/verification/P20.md for the live build record.
+ * running the image.
  */
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -116,7 +118,7 @@ export function evaluateContextWalk(rootDir, ignoreText) {
   const walk = (dir, rel) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const relPath = rel ? `${rel}/${entry.name}` : entry.name;
-      if (isContextDenied(patterns, relPath)) {
+      if (lastVerdict(patterns, relPath) === 'deny') {
         excluded.push(relPath);
         continue; // pruned subtree, exactly like the context builder
       }
@@ -280,7 +282,9 @@ const RUNTIME_REQUIRED_SOURCES = [
   'packages',
   'dist',
   'migrations',
+  'migrations-sqlite',
   'deploy/container.yaml',
+  'release-manifest.json',
   'package.json',
   'package-lock.json'
 ];
@@ -331,8 +335,8 @@ export function checkRuntimeLayout(text) {
   const build = findStage(stages, 'build');
   const prunes = (build?.runs ?? []).filter((run) => run.includes('npm prune --omit=dev'));
   if (prunes.length === 0) violations.push('build stage never runs npm prune --omit=dev');
-  if (!prunes.some((run) => run.includes('readlinkSync')))
-    violations.push('prune stage lacks the dangling workspace-link cleanup (readlinkSync walk)');
+  if (!build?.runs.some((run) => run.includes('node scripts/check-container.mjs --prune-links')))
+    violations.push('build stage lacks the dangling workspace-link cleanup');
   return { violations };
 }
 
@@ -351,30 +355,23 @@ function normalizeAppPath(source) {
 export function checkSymlinksInRoots(rootDir, roots) {
   const violations = [];
   const links = [];
+  rootDir = realpathSync(rootDir);
+  const invalidLinks = [];
   const resolvedRoots = roots.map((root) => resolve(rootDir, root));
   const insideRoots = (target) =>
     resolvedRoots.some((root) => target === root || target.startsWith(root + sep));
   const walk = (dir) => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isSymbolicLink()) {
         links.push(relative(rootDir, full));
-        let target;
-        try {
-          target = resolve(dirname(full), readlinkSync(full));
-        } catch {
-          target = '';
-        }
-        if (!target || !existsSync(target) || !insideRoots(target))
+        const target = resolve(dirname(full), readlinkSync(full));
+        if (!insideRoots(target) || !existsSync(target) || !insideRoots(realpathSync(target))) {
+          invalidLinks.push(full);
           violations.push(
-            `workspace link does not resolve inside the copied roots: ${relative(rootDir, full)} -> ${target || '?'}`
+            `workspace link does not resolve inside the copied roots: ${relative(rootDir, full)} -> ${target}`
           );
+        }
       } else if (entry.isDirectory()) {
         walk(full);
       }
@@ -382,9 +379,9 @@ export function checkSymlinksInRoots(rootDir, roots) {
   };
   for (const root of roots) {
     const rootPath = resolve(rootDir, root);
-    if (existsSync(rootPath)) walk(rootPath);
+    if (existsSync(rootPath) && statSync(rootPath).isDirectory()) walk(rootPath);
   }
-  return { violations, links };
+  return { violations, links, invalidLinks };
 }
 
 /** Orchestrates every real-repo check; used by the CLI and the tests. */
@@ -430,7 +427,14 @@ export function buildSymlinkFixture() {
 // ---- CLI ------------------------------------------------------------------
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) {
+if (isMain && process.argv[2] === '--prune-links') {
+  // Removing one link may expose another dangling link in the same tree.
+  for (;;) {
+    const { invalidLinks } = checkSymlinksInRoots(repoRoot, RUNTIME_REQUIRED_SOURCES);
+    if (invalidLinks.length === 0) break;
+    for (const link of invalidLinks) rmSync(link);
+  }
+} else if (isMain) {
   const { violations, coverage } = await runStaticChecks(repoRoot);
   const seeded = buildSymlinkFixture();
   const detectorOk =
@@ -442,9 +446,7 @@ if (isMain) {
     console.log(`  workspace manifests covered: ${coverage.manifestPaths.length}`);
     console.log(`  copied workspace trees: ${coverage.trees.join(' ')}`);
     console.log('  symlink detector self-test: 3 seeded violations detected, healthy link kept');
-    console.log(
-      '  note: static checks only — the image itself must still be built and run (see docs/verification/P20.md)'
-    );
+    console.log('  note: static checks only — the image itself must still be built and run');
   } else {
     console.error('container delivery static checks failed:');
     for (const violation of violations) console.error(`  - ${violation}`);

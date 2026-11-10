@@ -10,10 +10,12 @@ import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerMonthlyQuotaAdmin } from '../apps/api/src/monthly-quota-admin.js';
 
-const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
+
+const run = existsSync(databaseConfig) ? describe : describe.skip;
 run('monthly quota administration on an isolated real ledger', () => {
   it('enforces permissions and tenant scope, preserves exact fees and holds, and atomically changes effective limits with audit', async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(databaseConfig);
     if (!config.database) throw Error('Test database required');
     const schema = `quota_admin_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
@@ -73,7 +75,68 @@ run('monthly quota administration on an isolated real ledger', () => {
       expect(
         (await post(`/api/v1/quota/reconciliation/${newEntityId()}/retry`, {})).statusCode
       ).toBe(403);
+      const reportUrl =
+        '/api/v1/billing/cost-governance?from=2024-01-01T00:00:00Z&to=2024-01-02T00:00:00Z&interval=day&tenantId=';
+      expect((await app.inject(reportUrl + tenant)).statusCode).toBe(403);
       manage = true;
+      expect((await app.inject(reportUrl + stranger)).statusCode).toBe(403);
+      expect((await app.inject(reportUrl + tenant)).json().summary).toBeNull();
+      for (const [scope, currency, cost, error] of [
+        [tenant, 'CNY', '0.001234567891', null],
+        [tenant, 'USD', '1.33', null],
+        [tenant, null, null, 'usage_unavailable'],
+        [stranger, 'USD', '999', null]
+      ]) {
+        await pool.query(
+          `INSERT INTO usage_events(id,tenant_id,request_id,model_id,protocol,status,total_tokens,currency,cost_decimal,error_code,created_at)
+          VALUES($1,$2,$3,'model','openai.chat','succeeded',$4,$5,$6,$7,'2024-01-01T12:00:00Z')`,
+          [newEntityId(), scope, newEntityId(), error ? 0 : 5, currency, cost, error]
+        );
+      }
+      const model = newEntityId();
+      const provider = newEntityId();
+      const agent = newEntityId();
+      await pool.query(
+        `INSERT INTO model_providers(id,tenant_id,provider_key,name,base_url,credential_ref,status,created_at,updated_at)
+        VALUES($1,$2,'test','Provider','https://example.invalid','','enabled',now(),now())`,
+        [provider, tenant]
+      );
+      await pool.query(
+        `INSERT INTO models(id,tenant_id,provider_id,model_id,upstream_model_id,name,status,created_at,updated_at)
+        VALUES($1,$2,$3,'model','model','"可核对的模型名"'::jsonb,'enabled',now(),now())`,
+        [model, tenant, provider]
+      );
+      await pool.query('UPDATE usage_events SET model_catalog_id=$1 WHERE tenant_id=$2', [
+        model,
+        tenant
+      ]);
+      await pool.query(
+        `INSERT INTO request_traces(request_id,tenant_id,user_id,caller_type,agent_id,agent_name)
+        SELECT request_id,tenant_id,$3,'gateway_api',$2,'已归因智能体' FROM usage_events WHERE tenant_id=$1 AND currency='CNY'`,
+        [tenant, agent, user]
+      );
+      const report = await app.inject(reportUrl + tenant);
+      expect(report.statusCode, report.body).toBe(200);
+      expect(report.json()).toMatchObject({
+        tenantId: tenant,
+        summary: {
+          requests: 3,
+          tokens: 10,
+          missingTokens: 1,
+          missingCost: 1,
+          costs: [
+            { currency: 'CNY', amount: '0.001234567891' },
+            { currency: 'USD', amount: '1.330000000000' }
+          ]
+        },
+        byAgent: [
+          { id: null, requests: 2 },
+          { id: agent, label: '已归因智能体', requests: 1 }
+        ],
+        byModel: [{ id: model, label: '可核对的模型名', requests: 3, tokens: 10 }],
+        trend: [{ id: '2024-01-01', tokens: 10 }],
+        apiKeyAttribution: 'unavailable'
+      });
       expect(
         (await post('/api/v1/quota/policies/upsert', { ...policy, subjectId: outsider })).statusCode
       ).toBe(404);
@@ -220,9 +283,24 @@ run('monthly quota administration on an isolated real ledger', () => {
       await pool.query(
         "INSERT INTO billing_currency_rates VALUES ('USD','CNY','2026-10-01',7.1,'test')"
       );
-      expect(
-        (await app.inject({ url: '/api/v1/billing/exchange-rates' })).json().data[0]
-      ).toMatchObject({ baseCurrency: 'USD', rate: 7.1 });
+      expect((await app.inject({ url: '/api/v1/billing/exchange-rates' })).json().data[0]).toEqual({
+        baseCurrency: 'USD',
+        quoteCurrency: 'CNY',
+        rateDate: '2026-10-01',
+        rate: 7.1,
+        source: 'test'
+      });
+      await pool.query(
+        "INSERT INTO billing_currency_rates VALUES ('EUR','USD','2026-10-02',0.000000123456,'daily')"
+      );
+      const history = '/api/v1/billing/exchange-rates?limit=1&page=';
+      const newest = (await app.inject(history + '1')).json();
+      expect(newest.pagination).toEqual({ current: 1, pageSize: 1, total: 2 });
+      expect(newest.data[0].rateDecimal).toBe('0.000000123456');
+      const last = (await app.inject(history + '99')).json();
+      expect(last.pagination.current).toBe(2);
+      expect(last.data[0].rateDate).toBe('2026-10-01');
+      expect((await app.inject(history + '0')).statusCode).toBe(400);
     } finally {
       await app.close();
       try {

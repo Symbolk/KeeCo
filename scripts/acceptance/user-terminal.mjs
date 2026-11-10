@@ -78,7 +78,11 @@ try {
   const unauth = await context.request.get(origin + '/api/v1/user-terminals/environment');
   assert.equal(unauth.status(), 401);
   const auth = await context.request.post(origin + '/api/v1/auth/local-default', {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(auth.status(), 200);

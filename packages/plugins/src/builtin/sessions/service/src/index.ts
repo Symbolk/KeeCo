@@ -7,6 +7,7 @@ export * from './platform-hash.js';
 export * from './domain.js';
 export * from './ports.js';
 export * from './pg.js';
+export { withSessionCommitPolicy } from './commit-policy-pg.js';
 export * from './memory.js';
 export * from './admission.js';
 export * from './admission-pg.js';

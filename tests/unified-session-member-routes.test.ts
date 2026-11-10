@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { Context } from '@keeco/cordis';
 import { createGenuiPlugin } from '@keeco/genui';
 /**
@@ -62,6 +63,7 @@ async function makeApp(): Promise<AppStack> {
   const service = new SessionService({ store, admission, execution: new NullPort() });
   const app = Fastify({ logger: false });
   registerSessionRoutes(app, {
+    application: allowedSessionApplication,
     service,
     store,
     admission,

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { agendaEventMutationSchema } from '@keeco/contracts';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import type { Context, Plugin } from '@keeco/cordis';
 import { PgProjects, type SessionStore } from '@keeco/plugins/builtin/sessions';
@@ -52,12 +53,26 @@ export async function mountPgMeetingAgenda(options: {
           'join'
         ];
         const write = ['createPersonalEvent', 'saveInvitation', 'dismiss', 'prepareMeeting'];
-        if (!read.includes(operation) && !write.includes(operation))
-          throw Object.assign(new Error('当前服务尚未配置此日程能力。'), { statusCode: 503 });
+        const mutation =
+          operation === 'mutateEvent' ? agendaEventMutationSchema.safeParse(args[3]) : undefined;
+        if (mutation && !mutation.success)
+          throw Object.assign(new Error('日程修改参数无效。'), {
+            statusCode: 400,
+            agendaPublicMessage: '日程修改参数无效。'
+          });
+        if (!mutation && !read.includes(operation) && !write.includes(operation))
+          throw Object.assign(new Error('当前服务尚未配置此日程能力。'), {
+            statusCode: 503,
+            agendaPublicMessage: '当前服务尚未配置此日程能力。'
+          });
         const required: { key: 'agenda' | 'projects' | 'sessions'; capability: string }[] = [
           {
             key: 'agenda',
-            capability: write.includes(operation) ? 'agenda.events.create' : 'agenda.events.read'
+            capability: mutation?.success
+              ? `agenda.events.${mutation.data.kind}`
+              : write.includes(operation)
+                ? 'agenda.events.create'
+                : 'agenda.events.read'
           }
         ];
         if (operation === 'prepareMeeting' || (operation === 'project' && args[1] === true))

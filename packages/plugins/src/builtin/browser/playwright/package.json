@@ -17,6 +17,6 @@
     "@keeco/interaction-contracts": "0.1.0",
     "@keeco/interaction-runtime": "0.1.0",
     "playwright": "1.64.0",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

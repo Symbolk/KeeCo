@@ -3,6 +3,8 @@ import type {
   ProjectApplicationPermission
 } from '@keeco/plugins/builtin/projects';
 import type { Pool } from 'pg';
+import type { NativeToolDispatchReference } from '@keeco/contracts';
+import { withWebProjectFileWrite } from './web-application-call.js';
 import {
   PgProjectFiles,
   ProjectError,
@@ -48,6 +50,7 @@ export interface ProjectFileToolsAccess {
     sessionId: string;
     path: string;
     content: string;
+    native?: NativeToolDispatchReference;
     expectedVersion: number;
     signal?: AbortSignal;
   }): Promise<Record<string, unknown>>;
@@ -130,6 +133,12 @@ export function createProjectFileToolsAccess(
           | 'copy'
           | 'removeNode'
         >;
+        writeBound?: (
+          input: Parameters<ProjectFileToolsAccess['write']>[0] & {
+            native: NativeToolDispatchReference;
+          },
+          projectId: string
+        ) => Promise<ProjectFileViewResult>;
         target: (actor: FileActor, sessionId: string) => ReturnType<typeof ownedSessionProjectFile>;
       },
   application?: ProjectApplicationGuard
@@ -190,21 +199,39 @@ export function createProjectFileToolsAccess(
       };
     },
     async write(input) {
-      input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
-      if (lifecycle !== 'active')
-        throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
-      const file = await call(() =>
-        files.write(input.actor, projectId, {
-          path: input.path,
-          content: input.content,
-          expectedVersion: input.expectedVersion
-        })
-      );
-      return {
-        file,
-        note: '已保存；后续修改把这个 version 作为 expectedVersion 传入，版本不符会得到明确冲突而不是覆盖。'
+      const save = async () => {
+        input.signal?.throwIfAborted();
+        const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+        if (lifecycle !== 'active')
+          throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+        const file = await call(() =>
+          input.native && 'files' in storage && storage.writeBound
+            ? storage.writeBound({ ...input, native: input.native }, projectId)
+            : files.write(input.actor, projectId, {
+                path: input.path,
+                content: input.content,
+                expectedVersion: input.expectedVersion
+              })
+        );
+        return {
+          file,
+          note: '已保存；后续修改把这个 version 作为 expectedVersion 传入，版本不符会得到明确冲突而不是覆盖。'
+        };
       };
+      if (input.native && !('files' in storage))
+        return withWebProjectFileWrite(
+          storage,
+          input.native,
+          input.actor,
+          input.sessionId,
+          {
+            path: input.path,
+            content: input.content,
+            expectedVersion: input.expectedVersion
+          },
+          save
+        );
+      return save();
     },
     async edit(input) {
       input.signal?.throwIfAborted();

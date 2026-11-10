@@ -13,7 +13,6 @@
 // modified in the repo; tampering happens inside os.tmpdir copies only.
 
 import {
-  cpSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -30,6 +29,8 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it, afterEach } from 'vitest';
 
+import { copyProtocolFixtures } from '../scripts/protocols/copy-protocol-fixtures.js';
+
 const repoRoot = path.resolve(__dirname, '..');
 const fixtureRoot = path.join(repoRoot, 'tests', 'fixtures', 'protocols');
 const validator = path.join(repoRoot, 'scripts', 'protocols', 'validate-protocol-fixtures.mjs');
@@ -37,15 +38,14 @@ const validator = path.join(repoRoot, 'scripts', 'protocols', 'validate-protocol
 const tempDirs: string[] = [];
 
 function freshCopy(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'p25a-fixtures-'));
+  const dir = copyProtocolFixtures(fixtureRoot);
   tempDirs.push(dir);
-  cpSync(fixtureRoot, dir, { recursive: true, verbatimSymlinks: true });
   return dir;
 }
 
-function runValidator(root: string): { status: number; stdout: string; stderr: string } {
+function runValidator(root?: string): { status: number; stdout: string; stderr: string } {
   try {
-    const stdout = execFileSync(process.execPath, [validator, '--root', root], {
+    const stdout = execFileSync(process.execPath, [validator, ...(root ? ['--root', root] : [])], {
       encoding: 'utf8'
     });
     return { status: 0, stdout, stderr: '' };
@@ -96,8 +96,16 @@ afterEach(() => {
 });
 
 describe('protocol fixture validation', () => {
+  it('rejects a missing containment fixture symlink in a supplied tree', () => {
+    const root = freshCopy();
+    unlinkSync(
+      path.join(root, 'samples/agent-plugins/packages/escape-plugin/skills/linked-outside')
+    );
+    expectRejected(root, 'files/missing');
+  });
+
   it('accepts the pristine fixture tree', () => {
-    const result = runValidator(fixtureRoot);
+    const result = runValidator();
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('OK');
     expect(result.stdout).toMatch(/0 failed/);

@@ -37,26 +37,30 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return (await verifyPasswordDetailed(password, stored)) !== false;
 }
 
-export type PasswordVerification = 'pbkdf2' | false;
+export type PasswordVerification = 'pbkdf2' | 'pbkdf2-rehash' | false;
 
-/** Constant-time adaptive verification; weak and unknown formats fail closed. */
+export function parsePasswordRecord(stored: string) {
+  const parts = stored.split('$');
+  if (parts.length !== 5 || parts[0] !== '' || parts[1] !== ALGORITHM) return null;
+  const iterations = Number(parts[2]);
+  if (!Number.isInteger(iterations) || iterations < 100_000 || iterations > 5_000_000) return null;
+  const salt = Buffer.from(parts[3]!, 'base64url');
+  const expected = Buffer.from(parts[4]!, 'base64url');
+  // Historical imports accepted salts of 8 bytes and keys of 16 bytes.
+  if (salt.length < 8 || expected.length < 16) return null;
+  return { iterations, salt, expected };
+}
+
 export async function verifyPasswordDetailed(
   password: string,
   stored: string
 ): Promise<PasswordVerification> {
-  const parts = stored.split('$');
-  if (parts.length === 5 && parts[1] === ALGORITHM) {
-    // split('$') on "$algo$iters$salt$key$" yields ['', algo, iters, salt, key]
-    const iterations = Number(parts[2]);
-    if (!Number.isInteger(iterations) || iterations < 100_000 || iterations > 5_000_000)
-      return false;
-    const salt = Buffer.from(parts[3]!, 'base64url');
-    const expected = Buffer.from(parts[4]!, 'base64url');
-    if (salt.length === 0 || expected.length === 0) return false;
-    const actual = await pbkdf2(password, salt, iterations, expected.length, DIGEST);
-    return timingSafeEqual(actual, expected) ? 'pbkdf2' : false;
-  }
-  return false;
+  const record = parsePasswordRecord(stored);
+  if (!record) return false;
+  const { iterations, salt, expected } = record;
+  const actual = await pbkdf2(password, salt, iterations, expected.length, DIGEST);
+  if (!timingSafeEqual(actual, expected)) return false;
+  return iterations < PASSWORD_ITERATIONS ? 'pbkdf2-rehash' : 'pbkdf2';
 }
 
 /** New random session token. Only its SHA-256 hash is ever stored. */

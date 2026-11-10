@@ -685,9 +685,22 @@ describePg('authenticated Cordis business acceptance', () => {
       )
       .toBe(true);
     const queueOutputs = (
-      await w.pool.query('SELECT output FROM agent_runs WHERE session_id=$1', [queueSession])
+      await w.pool.query('SELECT run_role,output FROM agent_runs WHERE session_id=$1', [
+        queueSession
+      ])
     ).rows;
-    expect(JSON.stringify(queueOutputs)).toContain('NO_PLUGIN_SELECTED');
+    expect(queueOutputs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          run_role: 'root',
+          output: expect.stringContaining('1.0.0:INNER_RESULT')
+        }),
+        expect.objectContaining({
+          run_role: 'continuation',
+          output: expect.stringContaining('NO_PLUGIN_SELECTED')
+        })
+      ])
+    );
     expect(await w.sealedPluginTools(queueNext.json().inputId)).toEqual([]);
 
     // Publish and trigger an Agent via the authenticated production launch surface.

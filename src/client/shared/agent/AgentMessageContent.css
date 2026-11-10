@@ -517,7 +517,7 @@
 }
 
 .agent-message-diagram-preview :is(.nodeLabel, .edgeLabel, .label, .cluster-label, text) {
-  font-size: var(--tlaic-font-size, 14px);
+  font-size: var(--keeco-font-size, 14px);
   line-height: 1.35;
 }
 

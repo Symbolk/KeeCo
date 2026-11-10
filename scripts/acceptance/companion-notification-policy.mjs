@@ -1,5 +1,6 @@
 // Real desktop host + workspace UI; isolated SQLite, profile, attachments and cookie.
 // Notification policy needs no model: this test never installs or invokes a model.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,7 +26,7 @@ async function request(path, body) {
     body === undefined
       ? await main.context().request.get(origin + path)
       : await main.context().request.post(origin + path, {
-          headers: { origin, 'x-keeco-local-bootstrap': '1' },
+          headers: { origin },
           data: body
         });
   assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
@@ -57,7 +58,7 @@ async function launch() {
   main.setDefaultTimeout(20000);
   main.on('pageerror', (error) => report.pageErrors.push(error.message));
   await main.waitForURL((url) => url.protocol === 'http:', { timeout: 60000 });
-  await request('/api/v1/auth/local-default', {});
+  await desktopOwner(main, origin, 'keeco_companion_policy_acceptance');
   await until(() => {
     widget = desktop.windows().find((page) => page.url().includes('/companion-widget'));
     return !!widget;

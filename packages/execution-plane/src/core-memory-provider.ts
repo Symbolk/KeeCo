@@ -1,3 +1,6 @@
+import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
+import { memoryWriteToolSchema } from '@keeco/plugins/builtin/memory';
+import { PgRunStore, revalidateSessionRun } from '@keeco/agent-runtime';
 import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
 import type { Pool } from 'pg';
 import {
@@ -50,6 +53,47 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     input: MemoryWriteTarget,
     commandId: string
   ): Promise<MemoryCommandReceipt> {
+    return pgResourceMutation(this.pool, 'memory.write', request.native, async (db) => {
+      const ref = request.native;
+      if (ref) {
+        if (
+          ref.runId !== request.runId ||
+          !ref.callId.startsWith('tool:') ||
+          commandId !== 'tool:' + ref.runId + ':' + ref.callId.slice(5)
+        )
+          throw new Error('memory_write_dispatch_invalid');
+        const runs = new PgRunStore(this.pool);
+        const dispatch = await runs.readNativeToolDispatch(ref, true);
+        const declared = memoryWriteToolSchema.safeParse(dispatch?.arguments);
+        const actual = memoryWriteToolSchema.parse(input);
+        if (
+          dispatch?.capabilityId !== 'memory.write' ||
+          !declared.success ||
+          JSON.stringify(declared.data) !== JSON.stringify(actual)
+        )
+          throw new Error('memory_write_dispatch_invalid');
+        if (dispatch.resourceCommit === 'pg-atomic-v1') requirePgResourceResult();
+        if (request.sessionId)
+          await db.query(
+            `SELECT s.id FROM sessions s JOIN session_memberships m ON m.session_id=s.id
+            WHERE s.id=$1 AND s.tenant_id=$2 AND m.principal_type='human' AND m.principal_id=$3
+            FOR SHARE OF s,m`,
+            [request.sessionId, request.tenantId, request.userId]
+          );
+      }
+      const result = await this.writeCommand(request, input, commandId);
+      request.signal?.throwIfAborted();
+      if (ref && !(await new PgRunStore(this.pool).readNativeToolDispatch(ref)))
+        throw new Error('memory_write_dispatch_invalid');
+      return result;
+    });
+  }
+
+  private async writeCommand(
+    request: ResourceMemoryRequest,
+    input: MemoryWriteTarget,
+    commandId: string
+  ) {
     const policy = await this.writePolicy(request);
     const candidates = policy.scopes.filter(
       (scope) => scope.kind === input.scope && (!input.scopeId || scope.id === input.scopeId)
@@ -60,6 +104,12 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     if (input.intent === 'preference' && input.forget) throw new Error('explicit_forget_required');
     const actor = await this.actorFor(request);
     const target = { kind: scope.kind, id: scope.id };
+    // The memory editor takes the same scope lock. Re-read enabled/private after
+    // acquiring it so an intervening disable cannot be overwritten by this tool.
+    const db = pgExecutor(this.pool);
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      JSON.stringify(['memory', target])
+    ]);
     if (input.forget) {
       return this.core.forget(
         actor,
@@ -91,7 +141,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     if (!request.runId || request.delegated) return { scopes: [] };
     // Bind writes to the live, directly submitted run and its exact session.
     const run = (
-      await this.pool.query<{ agent_id: string | null }>(
+      await pgExecutor(this.pool).query<{ agent_id: string | null }>(
         `SELECT binding#>>'{agent,agentId}' AS agent_id FROM agent_runs
          WHERE id=$1 AND tenant_id=$2 AND status='running'
          AND session_id IS NOT DISTINCT FROM $4::text
@@ -120,7 +170,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
   private async actorFor(request: ResourceMemoryRequest): Promise<ScopedMemoryActor> {
     if (request.runId && !request.delegated) {
       const row = (
-        await this.pool.query<{ proof: AccountAuthentication | null }>(
+        await pgExecutor(this.pool).query<{ proof: AccountAuthentication | null }>(
           `SELECT input#>'{principal,accountAuthentication}' AS proof FROM agent_runs
          WHERE id=$1 AND tenant_id=$2 AND input#>>'{principal,subject,id}'=$3
            AND input#>>'{principal,subject,kind}'='user'
@@ -136,7 +186,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
           account: row.proof,
           user: { id: request.userId, tenantId: request.tenantId }
         };
-        if (!(await readResourceIdentity(this.pool, source)))
+        if (!(await readResourceIdentity(pgExecutor(this.pool), source, Boolean(request.native))))
           throw new Error('memory_destination_denied');
         return source;
       }
@@ -154,7 +204,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     const agentIds = new Set<string>();
     if (request.sessionId) {
       const session = (
-        await this.pool.query<{ owner_type: string; owner_id: string; kind: string }>(
+        await pgExecutor(this.pool).query<{ owner_type: string; owner_id: string; kind: string }>(
           `SELECT s.owner_type,s.owner_id,t.kind FROM sessions s JOIN identity_tenants t ON t.id=s.tenant_id AND t.status='active'
          JOIN session_memberships m ON m.session_id=s.id AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active'
          WHERE s.id=$1 AND s.tenant_id=$2 AND (s.lifecycle='open' OR ($4::boolean AND s.lifecycle='archived'))`,
@@ -163,7 +213,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
       ).rows[0];
       if (!session) throw new Error('memory_destination_denied');
       const members = (
-        await this.pool.query<{ principal_type: string; principal_id: string }>(
+        await pgExecutor(this.pool).query<{ principal_type: string; principal_id: string }>(
           `SELECT principal_type,principal_id FROM session_memberships WHERE session_id=$1 AND status='active'`,
           [request.sessionId]
         )
@@ -176,7 +226,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
       if (ownerOnlyTask && !request.delegated) {
         projectId =
           (
-            await this.pool.query<{ id: string }>(
+            await pgExecutor(this.pool).query<{ id: string }>(
               `SELECT p.id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
            WHERE ps.session_id=$1 AND ps.tenant_id=$2 AND p.owner_user_id=$3 AND p.lifecycle='active'`,
               [request.sessionId, request.tenantId, request.userId]
@@ -184,7 +234,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
           ).rows[0]?.id ?? null;
       }
       if (session.kind === 'team') {
-        const permitted = await this.pool.query(
+        const permitted = await pgExecutor(this.pool).query(
           `SELECT 1 FROM session_memberships m WHERE m.session_id=$1 AND m.status='active'
            AND NOT ((m.principal_type='human' AND EXISTS(SELECT 1 FROM identity_users u
              JOIN identity_account_memberships am ON am.user_id=u.id AND am.status='linked'
@@ -199,17 +249,24 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     }
     if (request.runId) {
       const run = (
-        await this.pool.query<{ agent_id: string | null; private_task: boolean }>(
+        await pgExecutor(this.pool).query<{ agent_id: string | null; private_task: boolean }>(
           `SELECT binding#>>'{agent,agentId}' AS agent_id,
          (input#>>'{principal,source}' IN ('http-session','ws-session')
           AND input#>>'{principal,delegatedBy}' IS NULL AND input->>'context' IS NULL
           AND session_id IS NULL) AS private_task
          FROM agent_runs WHERE id=$1 AND tenant_id=$2
-         AND input#>>'{principal,subject,id}'=$3 AND status='running'`,
-          [request.runId, request.tenantId, request.userId]
+         AND input#>>'{principal,subject,kind}'='user' AND input#>>'{principal,subject,id}'=$3 AND status='running'
+         AND NOT COALESCE((barrier->>'active')::boolean,false)
+         AND COALESCE(session_id,input#>>'{sessionContext,sessionId}') IS NOT DISTINCT FROM $4::text`,
+          [request.runId, request.tenantId, request.userId, request.sessionId]
         )
       ).rows[0];
-      if (!run) throw new Error('memory_run_denied');
+      if (
+        !run ||
+        (request.sessionId &&
+          !(await revalidateSessionRun(pgExecutor(this.pool), request.runId)).ok)
+      )
+        throw new Error('memory_run_denied');
       if (!request.sessionId) privateTask = run.private_task;
       if (run.agent_id) agentIds.add(run.agent_id);
     }
@@ -251,10 +308,14 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     // Tombstones retain ownership, so forgetting a memory does not grant or revoke
     // access to an existing conversation. Current membership and audience still do.
     const rows = (
-      await this.pool.query<{ id: string; scope_kind: string; scope_id: string; private: boolean }>(
-        'SELECT id,scope_kind,scope_id,private FROM memory_records WHERE id=ANY($1::text[])',
-        [recorded.materials.map((item) => item.source.id)]
-      )
+      await pgExecutor(this.pool).query<{
+        id: string;
+        scope_kind: string;
+        scope_id: string;
+        private: boolean;
+      }>('SELECT id,scope_kind,scope_id,private FROM memory_records WHERE id=ANY($1::text[])', [
+        recorded.materials.map((item) => item.source.id)
+      ])
     ).rows;
     request.signal?.throwIfAborted();
     return recorded.materials.every((item) => {

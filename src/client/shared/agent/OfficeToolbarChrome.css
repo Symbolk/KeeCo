@@ -16,23 +16,7 @@
   position: relative;
   flex: 0 0 auto;
   min-height: 34px;
-  padding: 5px 11px;
-  color: var(--ant-color-text-secondary, #626975);
-  font: inherit;
-  font-size: 12px;
-  background: transparent;
-  border: 0;
   cursor: pointer;
-}
-.office-command-tabs > button[aria-selected='true'] {
-  color: var(--ant-color-primary, #7b56b4);
-  font-weight: 600;
-}
-.office-command-tabs > button:focus-visible,
-.office-pending-command:focus-visible {
-  outline: 2px solid var(--ant-color-primary, #7b56b4);
-  outline-offset: -2px;
-  border-radius: 4px;
 }
 .office-command-panel {
   min-width: 0;
@@ -71,12 +55,9 @@
   display: inline-flex;
   border-radius: 4px;
 }
-.office-pending-command .ant-btn {
+.office-pending-command .keeco-button {
   min-height: 30px;
   gap: 5px;
-}
-.office-pending-command .ant-btn:disabled {
-  color: var(--ant-color-text-tertiary, #8b919b);
 }
 .office-command-ribbon .office-word-navigation {
   border-bottom: 0;
@@ -93,7 +74,7 @@
   padding: 0;
   flex-basis: auto;
 }
-.office-command-ribbon .office-word-layout-options > .ant-select {
+.office-command-ribbon .office-word-layout-options > .keeco-select {
   min-width: 100px;
 }
 .office-command-ribbon .office-format-section-heading > span {
@@ -127,13 +108,8 @@
 .office-sheet-format-strip .office-sheet-format-color > span:first-child {
   display: none;
 }
-.office-sheet-format-strip > .ant-select {
+.office-sheet-format-strip > .keeco-select {
   width: 92px;
-}
-.office-sheet-format-strip > .ant-select .ant-select-selector {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
 }
 .office-sheet-visible-tools .office-sheet-format-strip {
   display: contents;
@@ -202,22 +178,17 @@
   flex: 0 0 auto;
   flex-wrap: nowrap;
 }
-.office-sheet-visible-tools .office-sheet-font-actions > .ant-select {
+.office-sheet-visible-tools .office-sheet-font-actions > .keeco-select {
   width: 92px;
   min-width: 72px;
 }
 .office-sheet-visible-tools .office-sheet-font-actions input {
   min-width: 38px;
   width: 38px;
-  padding-inline: 3px;
 }
-.office-sheet-visible-tools .office-sheet-font-actions input::-webkit-inner-spin-button {
-  appearance: none;
-}
-.office-sheet-visible-tools .ant-btn {
+.office-sheet-visible-tools .keeco-button {
   flex-shrink: 0;
   min-width: 26px;
-  padding-inline: 4px;
 }
 .office-sheet-more-panel {
   display: grid;
@@ -238,13 +209,12 @@
   padding-left: 6px;
   border-left: 1px solid var(--app-border-soft, #e3e7ed);
 }
-.office-sheet-extended-group > .ant-select {
+.office-sheet-extended-group > .keeco-select {
   width: 88px;
   flex: 0 0 88px;
 }
-.office-sheet-extended-tools .ant-btn {
+.office-sheet-extended-tools .keeco-button {
   min-width: 28px;
-  padding-inline: 3px;
   gap: 2px;
 }
 .office-sheet-thousands-symbol {
@@ -279,7 +249,6 @@
   width: 38px;
   min-width: 38px;
   height: 30px;
-  padding: 3px;
 }
 .office-sheet-color-content {
   display: inline-flex;
@@ -311,10 +280,9 @@
   flex: 0 0 auto;
   gap: 0;
 }
-.office-sheet-split-command .office-sheet-split-arrow.ant-btn {
+.office-sheet-split-command .office-sheet-split-arrow.keeco-button {
   width: 14px;
   min-width: 14px;
-  padding-inline: 0;
 }
 .office-sheet-font-options {
   gap: 3px;
@@ -324,7 +292,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.office-sheet-more-formats > .ant-select {
+.office-sheet-more-formats > .keeco-select {
   min-width: 120px;
   flex: 1 1 120px;
 }
@@ -333,7 +301,7 @@
     display: none;
   }
   .office-sheet-visible-tools
-    .ant-btn:is(
+    .keeco-button:is(
       [data-control='sheet-menu'],
       [data-control='sheet-insert'],
       [data-control='cell-border']
@@ -341,9 +309,8 @@
     width: 34px;
     min-width: 34px;
     gap: 2px;
-    padding-inline: 3px;
   }
-  .office-sheet-visible-tools .office-sheet-font-actions > .ant-select {
+  .office-sheet-visible-tools .office-sheet-font-actions > .keeco-select {
     width: 64px;
     min-width: 64px;
   }
@@ -377,7 +344,7 @@
 .office-ppt-toolbar-shell.is-hidden .office-ppt-toolbar-quick > .office-pending-command {
   display: none;
 }
-.office-ppt-toolbar-shell.is-hidden .office-ppt-toolbar-quick > .ant-btn svg {
+.office-ppt-toolbar-shell.is-hidden .office-ppt-toolbar-quick > .keeco-button svg {
   transform: rotate(180deg);
 }
 .office-ppt-start-toolbar {
@@ -393,9 +360,9 @@
 .office-ppt-start-toolbar > * {
   flex: 0 0 auto;
 }
-.office-ppt-start-toolbar > .office-pending-command > .ant-btn,
+.office-ppt-start-toolbar > .office-pending-command > .keeco-button,
 .office-ppt-start-toolbar > .office-ppt-command,
-.office-ppt-textbox-command > .ant-btn {
+.office-ppt-textbox-command > .keeco-button {
   position: relative;
   display: inline-flex;
   flex-direction: column;
@@ -403,11 +370,9 @@
   height: 54px;
   min-width: 44px;
   gap: 5px;
-  padding: 4px 7px;
-  font-size: 11px;
 }
-.office-ppt-start-toolbar > .office-pending-command > .ant-btn svg,
-.office-ppt-textbox-command > .ant-btn svg {
+.office-ppt-start-toolbar > .office-pending-command > .keeco-button svg,
+.office-ppt-textbox-command > .keeco-button svg {
   width: 18px;
   height: 18px;
 }
@@ -426,11 +391,10 @@
 .office-ppt-history-tools .office-suite-toolbar {
   display: contents;
 }
-.office-ppt-history-tools .ant-btn {
+.office-ppt-history-tools .keeco-button {
   width: 26px;
   min-height: 26px;
   height: 26px;
-  padding: 4px;
 }
 .office-ppt-insert-menu {
   display: grid;
@@ -447,7 +411,7 @@
   align-items: center;
   gap: 3px;
 }
-.office-ppt-page-actions .ant-select {
+.office-ppt-page-actions .keeco-select {
   min-width: 130px;
 }
 
@@ -482,16 +446,15 @@
   align-items: center;
   gap: 2px;
 }
-.office-ppt-font-settings > .ant-select:first-child {
+.office-ppt-font-settings > .keeco-select:first-child {
   width: 128px;
 }
-.office-ppt-font-settings > .ant-select:nth-child(2) {
+.office-ppt-font-settings > .keeco-select:nth-child(2) {
   width: 64px;
 }
-.office-ppt-font-menu .ant-btn {
+.office-ppt-font-menu .keeco-button {
   min-width: 26px;
   height: 28px;
-  padding: 4px;
 }
 .office-ppt-font-styles .office-color-dot {
   width: 14px;
@@ -514,17 +477,15 @@
 .office-ppt-tool-row > * {
   flex: 0 0 auto;
 }
-.office-ppt-tool-row > .ant-btn,
-.office-ppt-tool-row > .office-pending-command > .ant-btn,
-.office-ppt-effect-gallery > .office-pending-command > .ant-btn {
+.office-ppt-tool-row > .keeco-button,
+.office-ppt-tool-row > .office-pending-command > .keeco-button,
+.office-ppt-effect-gallery > .office-pending-command > .keeco-button {
   display: inline-flex;
   flex-direction: column;
   justify-content: center;
   height: 54px;
   min-width: 44px;
   gap: 5px;
-  padding: 4px 7px;
-  font-size: 11px;
 }
 .office-ppt-tool-row > .office-pending-command svg {
   width: 18px;
@@ -535,10 +496,9 @@
   grid-template-rows: repeat(2, 26px);
   gap: 1px;
 }
-.office-ppt-two-row .ant-btn {
+.office-ppt-two-row .keeco-button {
   justify-content: flex-start;
   height: 26px;
-  font-size: 11px;
 }
 .office-ppt-check {
   display: inline-flex;
@@ -546,9 +506,6 @@
   font-size: 11px;
   white-space: nowrap;
   padding-inline: 4px;
-}
-.office-ppt-check .ant-checkbox-wrapper {
-  font-size: inherit;
 }
 .office-ppt-effect-gallery {
   display: flex;
@@ -577,7 +534,7 @@
   grid-template-columns: repeat(3, minmax(80px, 1fr));
   gap: 6px;
 }
-.office-ppt-effect-options .ant-btn {
+.office-ppt-effect-options .keeco-button {
   width: 100%;
   justify-content: flex-start;
 }
@@ -587,12 +544,11 @@
   padding: 4px;
   background: var(--app-surface-soft, #f5f6f8);
 }
-.office-ppt-palette-gallery .ant-btn {
+.office-ppt-palette-gallery .keeco-button {
   display: grid;
   grid-template-columns: repeat(4, 10px);
   gap: 2px;
   height: auto;
-  padding: 4px;
 }
 .office-ppt-palette-gallery i {
   width: 10px;
@@ -621,10 +577,9 @@
   display: flex;
   gap: 4px;
 }
-.office-ppt-paragraph-menu .ant-btn {
+.office-ppt-paragraph-menu .keeco-button {
   width: 30px;
   height: 28px;
-  padding: 4px;
 }
 .office-ppt-drawing-menu {
   display: flex;
@@ -636,7 +591,6 @@
   flex-direction: column;
   height: auto;
   gap: 6px;
-  padding: 8px;
 }
 .office-ppt-drawing-grid {
   display: grid;
@@ -645,10 +599,9 @@
   padding-left: 10px;
   border-left: 1px solid var(--border-color, #e8ebef);
 }
-.office-ppt-drawing-grid .ant-btn {
+.office-ppt-drawing-grid .keeco-button {
   justify-content: flex-start;
   height: 28px;
-  font-size: 12px;
 }
 .office-ppt-settings-menu {
   display: grid;
@@ -656,15 +609,13 @@
   gap: 2px;
 }
 .office-ppt-settings-menu .office-pending-command,
-.office-ppt-settings-menu .ant-btn {
+.office-ppt-settings-menu .keeco-button {
   width: 100%;
 }
-.office-ppt-settings-menu .ant-btn {
+.office-ppt-settings-menu .keeco-button {
   display: flex;
   justify-content: flex-start;
   height: 30px;
-  padding: 4px 8px;
-  font-size: 12px;
 }
 .office-ppt-submenu-trigger > svg:last-child {
   margin-left: auto;
@@ -703,13 +654,9 @@
 .office-shape-grid > span:hover {
   background: var(--hover-bg, #f3f4f7);
 }
-.office-shape-grid .ant-btn {
+.office-shape-grid .keeco-button {
   width: 28px;
   height: 28px;
-  padding: 4px;
-}
-.office-shape-grid .ant-btn:disabled {
-  color: var(--text-secondary, #737985);
 }
 .office-shape-inline {
   width: 100%;
@@ -723,23 +670,20 @@
   display: flex;
   align-items: stretch;
 }
-.office-ppt-start-toolbar .office-ppt-textbox-split > .ant-btn,
-.office-ppt-tool-row .office-ppt-textbox-split > .ant-btn {
+.office-ppt-start-toolbar .office-ppt-textbox-split > .keeco-button,
+.office-ppt-tool-row .office-ppt-textbox-split > .keeco-button {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 54px;
-  padding: 4px 5px;
   gap: 5px;
-  font-size: 11px;
 }
 .office-ppt-textbox-split > .office-ppt-split-arrow {
   width: 14px;
   min-width: 14px;
-  padding: 0;
 }
-.office-ppt-insert-menu .office-ppt-textbox-split > .ant-btn:first-child {
+.office-ppt-insert-menu .office-ppt-textbox-split > .keeco-button:first-child {
   flex: 1;
   justify-content: flex-start;
 }
@@ -769,13 +713,6 @@
 .office-ppt-table-size-grid button {
   width: 14px;
   height: 14px;
-  padding: 0;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  background: var(--app-surface-soft, #f5f6f8);
-}
-.office-ppt-table-size-grid .is-previewed button {
-  background: var(--app-primary-light, #eee7ff);
-  border-color: var(--app-primary, #7138df);
 }
 .office-ppt-table-size-grid > span:focus-visible {
   outline: 2px solid var(--app-primary, #7138df);
@@ -787,22 +724,6 @@
 .office-ppt-start-toolbar .office-ppt-textbox-split > .office-ppt-split-arrow,
 .office-ppt-tool-row .office-ppt-textbox-split > .office-ppt-split-arrow {
   justify-content: flex-start;
-  padding-top: 11px;
-}
-.office-ppt-chart-submenu.ant-dropdown-menu-submenu-popup
-  .ant-dropdown-menu
-  .ant-dropdown-menu-item-disabled {
-  color: var(--app-text-secondary, #737985);
-}
-
-.office-sheet-command-menu.ant-dropdown-menu-root,
-.office-sheet-command-menu.ant-dropdown-menu-submenu-popup > .ant-dropdown-menu {
-  max-height: min(540px, calc(100dvh - 32px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.office-sheet-command-menu.ant-dropdown-menu .ant-dropdown-menu-item-disabled {
-  color: var(--app-text-secondary, #737985);
 }
 
 .office-ppt-expanded-group {
@@ -815,7 +736,7 @@
 .office-ppt-expanded-group + .office-ppt-expanded-group {
   border-left: 0;
 }
-.office-ppt-expanded-group .office-ppt-font-settings > .ant-select:first-child {
+.office-ppt-expanded-group .office-ppt-font-settings > .keeco-select:first-child {
   width: 160px;
 }
 .office-ppt-expanded-group .office-ppt-font-settings,
@@ -828,7 +749,7 @@
     gap: 6px;
   }
   .office-ppt-start-toolbar > .office-ppt-command,
-  .office-ppt-start-toolbar > .office-pending-command > .ant-btn {
+  .office-ppt-start-toolbar > .office-pending-command > .keeco-button {
     min-width: 46px;
   }
 }
@@ -861,15 +782,13 @@
 .office-ppt-compact-toolbar > * {
   flex: 0 0 auto;
 }
-.office-ppt-compact-toolbar .ant-btn {
+.office-ppt-compact-toolbar .keeco-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 4px 5px;
   min-width: 26px;
   height: 30px;
-  font-size: 12px;
 }
 .office-ppt-compact-history {
   display: flex;
@@ -891,10 +810,10 @@
   align-items: center;
   gap: 2px;
 }
-.office-ppt-compact-font > .ant-select:first-child {
+.office-ppt-compact-font > .keeco-select:first-child {
   width: 92px;
 }
-.office-ppt-compact-font > .ant-select:nth-child(2) {
+.office-ppt-compact-font > .keeco-select:nth-child(2) {
   width: 62px;
 }
 .office-ppt-compact-font-overflow {
@@ -904,10 +823,9 @@
   flex-wrap: wrap;
   max-width: 280px;
 }
-.office-ppt-compact-font-overflow .ant-btn {
+.office-ppt-compact-font-overflow .keeco-button {
   width: 28px;
   height: 28px;
-  padding: 4px;
 }
 .office-ppt-compact-more {
   display: flex;
@@ -921,10 +839,10 @@
   min-width: 170px;
   gap: 3px;
 }
-.office-ppt-compact-menu > .ant-btn {
+.office-ppt-compact-menu > .keeco-button {
   justify-content: space-between;
 }
-.office-ppt-compact-menu > .office-pending-command > .ant-btn {
+.office-ppt-compact-menu > .office-pending-command > .keeco-button {
   justify-content: flex-start;
   width: 100%;
 }
@@ -938,10 +856,10 @@
   .office-ppt-compact-toolbar {
     gap: 0;
   }
-  .office-ppt-compact-toolbar > .ant-btn > span {
+  .office-ppt-compact-toolbar > .keeco-button > span {
     display: none;
   }
-  .office-ppt-compact-font > .ant-select:first-child {
+  .office-ppt-compact-font > .keeco-select:first-child {
     width: 76px;
   }
 }
@@ -949,13 +867,12 @@
 .office-ppt-compact-more .office-ppt-drawing-grid {
   display: contents;
 }
-.office-ppt-compact-more .ant-btn {
+.office-ppt-compact-more .keeco-button {
   height: 30px;
   min-width: 28px;
-  padding: 4px;
 }
 .office-ppt-compact-more .office-ppt-command > span,
-.office-ppt-compact-more .office-pending-command > .ant-btn > span {
+.office-ppt-compact-more .office-pending-command > .keeco-button > span {
   display: none;
 }
 .office-ppt-compact-more .office-ppt-command .office-ppt-command-arrow {
@@ -989,10 +906,10 @@
   min-width: 52px;
 }
 .office-ppt-compact-alignment .office-pending-command,
-.office-ppt-compact-alignment .ant-btn {
+.office-ppt-compact-alignment .keeco-button {
   width: 100%;
 }
-.office-ppt-compact-alignment .ant-btn {
+.office-ppt-compact-alignment .keeco-button {
   display: flex;
   align-items: center;
   justify-content: center;

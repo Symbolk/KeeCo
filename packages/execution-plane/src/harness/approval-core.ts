@@ -1,6 +1,10 @@
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
 import { operationRisk } from '../operation-risk.js';
-import { requiresToolApproval, effectiveApprovalMode } from '@keeco/agent-runtime/portable';
+import {
+  requiresToolApproval,
+  effectiveApprovalMode,
+  executionValueDigest
+} from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type { PreToolDecision } from '@keeco/harness/runtime/tools';
 import type { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
@@ -47,6 +51,14 @@ export function createRunToolApprovalPolicyCore(
       return { kind: 'deny', reason: 'approval_run_unavailable' };
     if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
       return { kind: 'deny', reason: 'session_authorization_revoked' };
+    const operation = run.binding?.goalOperation;
+    const chosenOperation =
+      operation && (input.toolName ?? input.capabilityId) === operation.capability;
+    if (
+      chosenOperation &&
+      executionValueDigest(input.toolArguments ?? input.arguments) !== operation.argumentsDigest
+    )
+      return { kind: 'deny', reason: '改期参数与用户选择不符。请核对原指令中的完整参数。' };
     await permissions?.refreshAvailability?.([input.toolName ?? input.capabilityId ?? '']);
     input.signal.throwIfAborted();
     const mode = effectiveApprovalMode(run) ?? 'on_demand';
@@ -96,7 +108,7 @@ export function createRunToolApprovalPolicyCore(
       : null;
     if (waiver === 'authorization-denied')
       return { kind: 'deny', reason: 'capability_permission_denied' };
-    let mandatory = waiver === 'confirmation-required';
+    let mandatory = !!chosenOperation || waiver === 'confirmation-required';
     if (permissions && definition && run.input.principal) {
       const offer = await permissions.offer(
         run,
@@ -140,7 +152,9 @@ export function createRunToolApprovalPolicyCore(
           permissionSource(run.input.principal),
           offer,
           run,
-          input.toolArguments ?? input.arguments
+          input.toolArguments ?? input.arguments,
+          undefined,
+          input.callId
         ))
       )
         return {

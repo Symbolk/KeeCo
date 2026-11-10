@@ -1,0 +1,14 @@
+.keeco-inline-tabs > .ant-tabs-nav {
+  height: var(--keeco-space-12);
+  margin-bottom: var(--keeco-space-4);
+}
+.keeco-inline-tabs > .ant-tabs-nav::before {
+  border: 0;
+}
+.keeco-inline-tabs .ant-tabs-tab + .ant-tabs-tab {
+  margin-inline-start: var(--keeco-inline-tab-gap, var(--keeco-space-6));
+}
+.keeco-inline-tabs .ant-tabs-tab {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}

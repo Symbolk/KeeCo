@@ -150,6 +150,36 @@ function auditActionCopy(
       tagColor: 'red',
       tone: 'red'
     },
+    'identity.roles.replace': {
+      title: '替换成员角色',
+      domain: '成员访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'account.device.credential.rotate': {
+      title: '轮换设备凭据',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'enterprise.profile.updated': {
+      title: '更新企业资料',
+      domain: '企业',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'identity.service_accounts.create': {
+      title: '创建服务账号',
+      domain: 'API 网关',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'identity.service_accounts.update': {
+      title: '更新服务账号',
+      domain: 'API 网关',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
     'identity.member.roles.update': {
       title: '更新成员角色',
       domain: '成员访问',
@@ -246,8 +276,21 @@ function auditActionCopy(
       tagColor: 'purple',
       tone: 'purple'
     },
+    'enterprise.created': { title: '企业已创建', domain: '企业', tagColor: 'blue', tone: 'blue' },
+    'enterprise.updated': {
+      title: '企业信息已更新',
+      domain: '企业',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'enterprise.suspended': {
+      title: '企业已冻结',
+      domain: '企业',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
     'quota.tenant.update': {
-      title: '调整租户配额',
+      title: '配额已调整',
       domain: '配额预算',
       tagColor: 'gold',
       tone: 'orange'
@@ -362,7 +405,7 @@ function auditContext(entry: AuditEntry) {
   return auditStatusLabel(status) || (reason ? translateKnownOperationalText(reason) : '');
 }
 
-function auditResourceTypeLabel(type: string | undefined) {
+export function auditResourceTypeLabel(type: string | undefined) {
   if (!type) return '';
   const labels: Record<string, string> = {
     agentInstance: '运行实例',
@@ -376,8 +419,10 @@ function auditResourceTypeLabel(type: string | undefined) {
     quotaPolicy: '配额策略',
     serviceAccount: '服务账号',
     team: '团队',
-    tenant: '租户',
-    tenantQuota: '租户配额',
+    tenant: '企业',
+    service_account: '服务账号',
+    login_device: '设备',
+    tenantQuota: '企业配额',
     usageExportJob: '用量导出任务',
     usageRecalculationJob: '用量重算任务',
     user: '成员'

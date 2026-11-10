@@ -1,5 +1,6 @@
 // Installed binaries + real MCP; deterministic loopback model and memory port.
 // The separate external-agent-memory acceptance verifies the real owner/approvals/UI.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
@@ -144,7 +145,7 @@ try {
       executable:
         provider === 'codex'
           ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
-          : '/Users/zhpeng/.local/bin/claude',
+          : acceptancePath('KEECO_ACCEPTANCE_CLAUDE_BINARY'),
       home: join(root, provider + '-home'),
       workspaceRoot: join(root, provider + '-work'),
       writable: false,

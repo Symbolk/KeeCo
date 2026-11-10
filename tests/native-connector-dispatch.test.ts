@@ -250,10 +250,16 @@ it('does not relabel an old native dispatch with a rewound run generation', asyn
   expect(await f.store.readNativeToolDispatch(f.reference)).toBeNull();
 });
 
-it('carries the generation actually claimed by the real SQLite-backed AgentRunBridge', async () => {
+it('carries the SQLite bridge claim into a separately loaded tool definition', async () => {
   const f = await seeded();
-  const { AgentRunBridge, HarnessBootstrap, defineNativeToolDefinitions } =
-    await import('@keeco/execution-plane');
+  const { AgentRunBridge, HarnessBootstrap } = await import('@keeco/execution-plane');
+  // A pinned Worker archive loads its own module-local dispatch reference map.
+  // Assemble the definition in a second module instance, and use only the
+  // actual dispatching bridge's read-only lookup to receive its durable fence.
+  const { defineNativeToolDefinitions } =
+    await import('../packages/execution-plane/src/harness/native-tool-bridge.js');
+  const { nativeToolDispatchOf } =
+    await import('../packages/execution-plane/dist/harness/tool-dispatch-reference.js');
   const { FixtureSessionTable, createMemoryPersistencePlugin, fixtureResolver } =
     await import('./fixtures/dsh-run-path/helpers.js');
   const table = new FixtureSessionTable();
@@ -275,6 +281,7 @@ it('carries the generation actually claimed by the real SQLite-backed AgentRunBr
   let evidence: unknown;
   tools.register(
     defineNativeToolDefinitions({
+      dispatchOf: nativeToolDispatchOf,
       specs: [
         {
           id: f.capability,

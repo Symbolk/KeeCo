@@ -1,78 +1,156 @@
-.tag-editor-primary {
-  margin-bottom: 14px;
+.tenant-tags-desc {
+  display: block;
+  font-size: var(--keeco-font-label);
+  margin-bottom: var(--keeco-space-4);
 }
 
-.tag-editor-label-field {
-  margin-bottom: 0;
+.tag-edit-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-4);
 }
 
-.tag-editor-composer {
+/*面包屑导航 */
+.tag-edit-breadcrumb {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 7px;
-  border: 1px solid var(--admin-ui-line, #cbd5e1);
-  border-radius: 8px;
-  background: var(--admin-color-bg-container);
-  transition:
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
 }
 
-.tag-editor-composer:focus-within {
-  border-color: var(--admin-ui-blue, #3264d6);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-ui-blue, #3264d6) 12%, transparent);
+.tag-edit-breadcrumb-sep {
+  color: var(--keeco-color-text-tertiary);
+  user-select: none;
 }
 
-.tag-editor-composer-preview {
+.tag-edit-breadcrumb-title {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.tag-edit-platform-badge {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+  padding: 0 var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+}
+
+.tag-edit-scope-hint {
+  display: block;
+  font-size: var(--keeco-font-label);
+}
+
+/* 双栏布局：主内容 + 预览侧栏 */
+.tag-edit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--keeco-width-side));
+  gap: var(--keeco-space-6);
+  align-items: start;
+}
+
+.tag-edit-main {
   display: flex;
-  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--keeco-space-4);
+}
+
+.tag-edit-form {
+  margin-top: var(--keeco-space-4);
+}
+
+/* 右侧预览卡片 */
+.tag-edit-sidebar {
+  position: sticky;
+  top: var(--keeco-space-4);
+}
+
+.tag-edit-preview-card {
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+}
+
+/* 完整 UUID 展示（不截断、小字号、可折行、390px窄屏内同样显示完整） */
+.tag-edit-uuid {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  word-break: break-all;
+  user-select: all;
+  line-height: var(--keeco-leading-caption);
+}
+
+/* 使用情况 */
+.tag-edit-usage {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-sm);
+}
+
+/* 底部操作栏（sticky吸附在滚动容器底部） */
+.tag-edit-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 86px;
-  max-width: 42%;
-  padding-left: 10px;
-  overflow: hidden;
-  border-left: 1px solid var(--admin-ui-soft-line, #e2e8f0);
+  justify-content: space-between;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  margin-top: var(--keeco-space-4);
+  background: var(--keeco-color-bg-container);
+  border-top: 1px solid var(--keeco-color-split);
 }
 
-.tag-editor-config {
-  display: grid;
-  gap: 14px;
-  margin-top: 12px;
+.tag-edit-footer-status {
+  font-size: var(--keeco-font-label);
 }
 
-.tag-editor-switch-row {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: 12px;
-  align-items: end;
+.tag-edit-footer-actions {
+  display: flex;
+  gap: var(--keeco-space-3);
 }
 
-.tag-editor-badge-field {
-  min-width: 0;
-}
-
-@container tag-editor (max-width: 560px) {
-  .tag-editor-switch-row {
+/*窄屏（390px）适配：垂直堆叠，侧栏移至底部 */
+@media (max-width: 700px) {
+  .tag-edit-layout {
     grid-template-columns: 1fr;
   }
 
-  .tag-editor-composer {
-    flex-wrap: wrap;
+  .tag-edit-sidebar {
+    position: static;
+    order: 2;
   }
 
-  .tag-editor-composer-preview {
-    justify-content: flex-start;
-    width: 100%;
-    max-width: none;
-    padding-top: 6px;
-    padding-left: 0;
-    border-top: 1px solid var(--admin-ui-soft-line, #e2e8f0);
-    border-left: 0;
+  .tag-edit-main {
+    order: 1;
+  }
+
+  .tag-edit-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding-inline: 0;
+    padding-block-end: max(var(--keeco-space-3), env(safe-area-inset-bottom));
+  }
+
+  .tag-edit-footer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(calc(var(--keeco-space-8) + var(--keeco-space-3)), auto);
+    gap: var(--keeco-space-4);
   }
 }
-.tag-editor-form {
-  container: tag-editor / inline-size;
+
+.tag-theme-swatch {
+  display: inline-block;
+  inline-size: var(--keeco-space-3);
+  block-size: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-checkbox);
+}
+.tag-edit-preview-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-2);
 }

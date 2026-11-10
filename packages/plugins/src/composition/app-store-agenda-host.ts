@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { AppStorePreparationPoller } from './app-store-preparation-poller.js';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -40,7 +41,7 @@ export interface BuiltinHostDefinition {
     | 'whiteboard';
   revision: string;
   compatible: readonly string[];
-  hosts: readonly ('desktop' | 'mobile')[];
+  hosts: readonly ('desktop' | 'mobile' | 'web')[];
   legacy?: readonly string[];
   path: string;
   abi: { entryId: string; name: string; version: string; abi: string };
@@ -69,8 +70,8 @@ export const projectsHostDefinition: BuiltinHostDefinition = {
 };
 export const directoryHostDefinition: BuiltinHostDefinition = {
   key: 'directory',
-  revision: '2026.11.01.2',
-  compatible: ['2026.11.01.1', '2026.11.01.2'],
+  revision: '2026.11.05.1',
+  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1'],
   legacy: ['2026.10.31.1'],
   hosts: ['desktop'],
   path: '/contacts',
@@ -103,8 +104,8 @@ export const findNativeDataApplication = (catalog: AppStoreCatalog, owner: AppSt
   findNativeBuiltinApplication(catalog, owner, dataHostDefinition);
 export const todosHostDefinition: BuiltinHostDefinition = {
   key: 'todos',
-  revision: '2026.11.01.2',
-  compatible: ['2026.11.01.1', '2026.11.01.2'],
+  revision: '2026.11.08.1',
+  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1', '2026.11.08.1'],
   hosts: ['desktop', 'mobile'],
   legacy: ['2026.10.31.1'],
   path: '/?homeView=todos',
@@ -114,6 +115,13 @@ export const todosHostDefinition: BuiltinHostDefinition = {
     version: '0.1.0',
     abi: 'keeco-todos-local-v1'
   }
+};
+export const webTodosHostDefinition: BuiltinHostDefinition = {
+  ...todosHostDefinition,
+  compatible: ['2026.11.08.1'],
+  legacy: [],
+  hosts: ['web'],
+  abi: { ...todosHostDefinition.abi, abi: 'keeco-todos-account-pg-v1' }
 };
 export const findNativeAgendaApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
   findNativeBuiltinApplication(catalog, owner, agendaHostDefinition);
@@ -276,7 +284,10 @@ export interface AgendaNativeHost {
 
 /** Owned by AppStore's Cordis lifetime. The installation ledger remains readiness authority. */
 export class AppStoreBuiltinHost {
-  private closed = false;
+  private readonly lifetime = new AbortController();
+  private get closed() {
+    return this.lifetime.signal.aborted;
+  }
   private flight: Promise<void> | undefined;
   private readonly poller = new AppStorePreparationPoller(() => this.tick());
   private readonly consumerIncarnation = newEntityId();
@@ -312,14 +323,14 @@ export class AppStoreBuiltinHost {
       : null;
   }
   private async probe() {
-    if (this.closed) throw new AppStoreError('app_store_host_unavailable');
+    this.lifetime.signal.throwIfAborted();
     const live = await this.host.probe();
+    this.lifetime.signal.throwIfAborted();
     if (
       live.entryId !== this.definition.abi.entryId ||
       live.name !== this.definition.abi.name ||
       live.version !== this.definition.abi.version ||
-      live.abi !== this.definition.abi.abi ||
-      this.closed
+      live.abi !== this.definition.abi.abi
     )
       throw new AppStoreError('app_store_host_unavailable');
     return live;
@@ -363,9 +374,15 @@ export class AppStoreBuiltinHost {
   async tick() {
     if (this.closed) return;
     if (this.flight) return this.flight;
-    this.flight = this.work().finally(() => {
-      this.flight = undefined;
-    });
+    this.flight = this.work()
+      .catch((error: unknown) => {
+        // A stopped host cannot publish readiness. Drain its own cancellation;
+        // catalog, database and live-host failures still reach the caller.
+        if (!this.closed || error !== this.lifetime.signal.reason) throw error;
+      })
+      .finally(() => {
+        this.flight = undefined;
+      });
     return this.flight;
   }
   private async legacyState(installation: AppStoreInstallation) {
@@ -441,9 +458,11 @@ export class AppStoreBuiltinHost {
           configuration: []
         };
         await this.requireSupported(scope.owner, input, scope.target);
+        this.lifetime.signal.throwIfAborted();
         const plan = await this.installations.createPlan(scope.owner, input, scope.target);
         if (plan.expectedRevision !== (prior?.controlRevision ?? 0))
           throw new AppStoreError('app_store_revision_conflict');
+        this.lifetime.signal.throwIfAborted();
         await this.installations.commit(
           scope.owner,
           plan.id,
@@ -490,6 +509,7 @@ export class AppStoreBuiltinHost {
           )
             continue;
           await this.requireSupported(scope.owner, plan, scope.target);
+          this.lifetime.signal.throwIfAborted();
           try {
             await this.installations.control(scope.owner, installation.id, {
               action: 'enable',
@@ -508,6 +528,7 @@ export class AppStoreBuiltinHost {
       }
     }
     await this.recoverTransientPreparation(scope);
+    this.lifetime.signal.throwIfAborted();
     const operation = await this.installations.claimPreparation(10_000, scope);
     if (!operation) return;
     let lease = true;
@@ -555,6 +576,7 @@ export class AppStoreBuiltinHost {
         !(await this.installations.renewPreparation(operation.id, operation.attempt, 10_000, scope))
       )
         return;
+      this.lifetime.signal.throwIfAborted();
       await this.installations.completePreparation(
         operation.id,
         operation.attempt,
@@ -626,6 +648,7 @@ export class AppStoreBuiltinHost {
       await this.requireSupported(scope.owner, plan, scope.target);
       // At most one automatic retry per operation in this host lifetime.
       // A persistent failure remains visible and explicit recovery stays available.
+      this.lifetime.signal.throwIfAborted();
       this.recoveredPreparations.add(operation.id);
       await this.installations.retry(scope.owner, operation.id);
     }
@@ -772,7 +795,85 @@ export class AppStoreBuiltinHost {
     } else if (operation?.phase === 'failed') await this.installations.retry(owner, operation.id);
     await this.tick();
   }
+  /** Trusted todo implementations can serve multiple shipped manifests through the same ABI.
+   * Consume the sealed preparation and plan for the requested revision, even after an update. */
+  async admittedTodos(capability?: string, installationId?: string, retainedRevisionId?: string) {
+    if (this.definition.key !== 'todos') return null;
+    const { owner, target } = this.host;
+    const live = await this.probe();
+    const installations = installationId
+      ? [await this.installations.get(owner, installationId)]
+      : await this.installations.list(owner);
+    for (const installation of installations) {
+      if (
+        !installation?.admissionOpen ||
+        installation.desiredState !== 'enabled' ||
+        !installation.effectiveRevisionId
+      )
+        continue;
+      const revision = await this.installations.getRevision(
+        owner,
+        retainedRevisionId ?? installation.effectiveRevisionId
+      );
+      const preparation = revision?.evidence.preparation;
+      const implementation = preparation?.implementations[0];
+      if (
+        !revision ||
+        revision.installationId !== installation.id ||
+        revision.evidence.kind !== 'cordis' ||
+        !implementation ||
+        revision.evidence.reference !== `keeco-todos-host/${implementation.incarnation}` ||
+        implementation.entryId !== live.entryId ||
+        implementation.name !== live.name ||
+        implementation.abi !== live.abi ||
+        implementation.version !== live.version
+      )
+        continue;
+      const plan = await this.installations.getPlan(owner, revision.planId);
+      const node = plan?.graph[0];
+      if (
+        !plan ||
+        !node ||
+        plan.graph.length !== 1 ||
+        node.itemId !== installation.itemId ||
+        node.versionId !== plan.versionId ||
+        !node.manifest.hosts.includes(target.host) ||
+        !this.descriptions.some(
+          (definition) =>
+            this.definition.compatible.includes(definition.revision) &&
+            definition.version.artifactDigest === node.artifactDigest &&
+            isDeepStrictEqual(definition.version.manifest, node.manifest)
+        ) ||
+        (capability && !node.manifest.permissions.includes(capability))
+      )
+        continue;
+      const scope = {
+        owner,
+        target,
+        supported: [{ itemId: node.itemId, versionId: node.versionId }]
+      };
+      const authorized = await this.installations.getAdmittedRevision(
+        owner,
+        installation.id,
+        scope,
+        retainedRevisionId
+      );
+      if (authorized?.id !== revision.id) continue;
+      return {
+        installation,
+        scope,
+        revision,
+        plan,
+        assertLive: async () => {
+          if ((await this.probe()).incarnation !== live.incarnation)
+            throw new AppStoreError('app_store_host_unavailable');
+        }
+      };
+    }
+    return null;
+  }
   async admitted(capability?: string) {
+    if (this.definition.key === 'todos') return this.admittedTodos(capability);
     const live = await this.probe(),
       scope = await this.scope();
     if (!scope) return null;
@@ -843,9 +944,37 @@ export class AppStoreBuiltinHost {
       revisionId: string;
       versionId: string;
       controlRevision: number;
-    }
+    },
+    onlyReprepared = false
   ): Promise<boolean> {
     const original = structuredClone(reference);
+    if (this.definition.key === 'todos') {
+      const originalUse = await this.admittedTodos(
+        capability,
+        original.installationId,
+        original.revisionId
+      );
+      const guard = this.installations.withUseCommitGuard;
+      if (
+        !originalUse ||
+        !guard ||
+        originalUse.scope.owner.kind !== 'local-owner' ||
+        originalUse.scope.owner.id !== original.ownerId ||
+        originalUse.plan.versionId !== original.versionId ||
+        originalUse.revision.evidence.preparation?.controlRevision !== original.controlRevision
+      )
+        return false;
+      return guard.call(
+        this.installations,
+        originalUse.installation,
+        originalUse.scope,
+        async () => {
+          await originalUse.assertLive();
+          return true;
+        },
+        original.revisionId
+      ) as Promise<boolean>;
+    }
     const current = await this.admitted(capability);
     const guard = this.installations.withUseCommitGuard;
     if (
@@ -855,6 +984,17 @@ export class AppStoreBuiltinHost {
       current.scope.owner.id !== original.ownerId ||
       current.installation.id !== original.installationId ||
       current.installation.controlRevision < original.controlRevision
+    )
+      return false;
+    if (
+      onlyReprepared &&
+      (current.plan.versionId !== original.versionId ||
+        !(await this.installations.onlyReprepared?.(
+          current.scope.owner,
+          current.installation.id,
+          original.controlRevision,
+          current.installation.controlRevision
+        )))
     )
       return false;
     const revision = await this.installations.getAdmittedRevision(
@@ -889,7 +1029,7 @@ export class AppStoreBuiltinHost {
     ) as Promise<boolean>;
   }
   async dispose() {
-    this.closed = true;
+    if (!this.closed) this.lifetime.abort(new AppStoreError('app_store_host_unavailable'));
     this.poller.dispose();
     await this.flight;
   }

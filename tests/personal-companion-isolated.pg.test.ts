@@ -112,14 +112,18 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       };
       const runId = newEntityId();
       await pool.query(
-        `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,run_role,execution_kind,session_id)
-      VALUES($1,$2,$3,'local',$1,$1,'running',$4,$5,'{}','{}',0,'{}','{}',now(),now(),'root','legacy',$6)`,
+        `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,run_role,execution_kind,session_id,session_stop_epoch)
+      SELECT $1,$2,$3,'local',$1,$1,'running',$4,$5,'{}','{}',0,'{}','{}',now(),now(),'root','legacy',id,stop_epoch FROM sessions WHERE id=$6`,
         [
           runId,
           scope.tenantId,
           scope.workspaceId,
-          { principal, context: null },
-          { principal },
+          {
+            principal,
+            context: null,
+            sessionContext: { sessionId: companion.sessionId, sourceInputSeq: 0 }
+          },
+          { principal, tools: [] },
           companion.sessionId
         ]
       );

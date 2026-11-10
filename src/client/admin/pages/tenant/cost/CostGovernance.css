@@ -1,0 +1,178 @@
+.keeco-cost-stack {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.keeco-cost-header,
+.keeco-cost-chart-heading,
+.keeco-cost-notice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.keeco-cost-header h1 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
+}
+.keeco-cost-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-4);
+}
+.keeco-cost-filters label,
+.keeco-cost-field,
+.keeco-cost-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.keeco-cost-filters label:first-child {
+  width: min(100%, calc(var(--keeco-space-12) * 3 + var(--keeco-space-8)));
+}
+.keeco-cost-filters label:last-child {
+  width: min(100%, calc(var(--keeco-space-12) * 8));
+}
+.keeco-cost-filters label > span,
+.keeco-cost-field > span,
+.keeco-cost-summary > div > span {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-cost-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-6);
+}
+.keeco-cost-summary strong {
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-body);
+  line-height: var(--keeco-leading-title);
+  overflow-wrap: anywhere;
+}
+.keeco-cost-value {
+  align-self: flex-start;
+}
+.keeco-cost-stack small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.keeco-cost-notice {
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-inline-start: 2px solid var(--keeco-color-warning);
+}
+.keeco-cost-chart-scroll {
+  overflow-x: auto;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.keeco-cost-chart {
+  display: flex;
+  gap: var(--keeco-space-2);
+  height: calc(var(--keeco-space-12) * 4 + var(--keeco-space-6));
+}
+.keeco-cost-column {
+  display: flex;
+  flex: 1 0 var(--keeco-space-8);
+}
+.keeco-cost-column-content {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.keeco-cost-column-bar {
+  width: min(60%, calc(var(--keeco-space-8) * 2));
+  background: var(--keeco-color-primary);
+}
+.keeco-cost-column-label,
+.keeco-cost-column-value {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.keeco-cost-column-label {
+  padding-bottom: var(--keeco-space-2);
+}
+.keeco-cost-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--keeco-space-3) var(--keeco-space-6);
+}
+.keeco-cost-facts dt {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-cost-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-cost-export-host {
+  position: fixed;
+  left: 100%;
+  top: 0;
+  pointer-events: none;
+}
+.keeco-cost-export-sheet {
+  width: var(--keeco-width-reading);
+  padding: var(--keeco-space-6);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+}
+.keeco-cost-export-sheet h2 {
+  margin: var(--keeco-space-6) 0 var(--keeco-space-3);
+  font-size: var(--keeco-font-title);
+}
+.keeco-cost-export-sheet dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+}
+.keeco-cost-export-sheet dt {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-cost-export-sheet dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-cost-export-sheet section {
+  padding: var(--keeco-space-3) 0;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+@container admin-content (max-width: 640px) {
+  .keeco-cost-summary {
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--keeco-space-12) * 3)), 1fr)
+    );
+    gap: var(--keeco-space-4);
+  }
+  .keeco-cost-filters label:first-child,
+  .keeco-cost-filters label:last-child {
+    width: 100%;
+  }
+}
+.keeco-cost-table thead > tr > th:first-child,
+.keeco-cost-table tbody > tr > td:first-child {
+  padding-inline-start: var(--keeco-space-3);
+}
+.keeco-cost-object-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  color: var(--keeco-color-text-body);
+}
+.keeco-cost-object-link:hover {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}

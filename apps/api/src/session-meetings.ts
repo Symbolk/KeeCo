@@ -4,6 +4,7 @@ import { DocumentError } from '@keeco/document';
 import {
   meetingReadCursorSchema,
   meetingSnapshot,
+  type MeetingActionSelection,
   type MeetingCatalogQuery
 } from '@keeco/contracts';
 
@@ -84,6 +85,19 @@ export function mountSessionMeetings(
     }
   );
   return {
+    withAction<T>(
+      request: FastifyRequest,
+      subjectId: string,
+      selection: MeetingActionSelection,
+      consume: (
+        point: import('@keeco/contracts').MeetingDigest['actions'][number],
+        origin: import('@keeco/contracts').MeetingActionPosition
+      ) => Promise<T>
+    ) {
+      const actor = resolveActor(request);
+      if (!actor) throw Object.assign(new Error('需要有效身份。'), { statusCode: 401 });
+      return service().withAction(actor, subjectId, selection, consume);
+    },
     async notices(actor: MeetingActor, sessionId: string) {
       const current = resolve();
       if (!current) return [];

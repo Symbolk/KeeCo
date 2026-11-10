@@ -78,6 +78,14 @@ export class ExecutionBindingService
     return this.authority.resolveForSubmission(input);
   }
 
+  withBindingCommitGuard<T>(
+    binding: Parameters<ExecutionBindingAuthority['withBindingCommitGuard']>[0],
+    task: () => Promise<T>,
+    options?: Parameters<ExecutionBindingAuthority['withBindingCommitGuard']>[2]
+  ): Promise<T> {
+    return this.authority.withBindingCommitGuard(binding, task, options);
+  }
+
   instructionsFor(...args: Parameters<ExecutionBindingAuthority['instructionsFor']>) {
     return this.authority.instructionsFor(...args);
   }

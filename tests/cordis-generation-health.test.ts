@@ -1,3 +1,4 @@
+import { deferred } from './helpers/resource-deferred.js';
 import { describe, expect, it } from 'vitest';
 import { type Fiber, type Message, type Plugin } from '@keeco/cordis';
 import { HarnessHost, type GenerationSpec } from '@keeco/harness';
@@ -17,6 +18,44 @@ function spec(plugin: Plugin): GenerationSpec {
 }
 
 describe('generation release confirmation', () => {
+  it('retains a failed preparation until package release is confirmed', async () => {
+    const host = new HarnessHost({ export() {} });
+    const active = await host.prepare(spec(() => {}));
+    await host.activate(active, { publicationId: active.publicationId });
+    let attempts = 0;
+    const candidate = spec(() => {});
+    try {
+      await expect(
+        host.prepare({
+          ...candidate,
+          requiredServices: ['missing-service'],
+          moduleResolver: {
+            ...candidate.moduleResolver,
+            retain: async () => async () => {
+              if (++attempts === 1) throw new Error('package still in use');
+            }
+          }
+        })
+      ).rejects.toMatchObject({ fact: { cleanupConfirmed: false } });
+      const held = host.listGenerations().find((g) => g.publicationId === candidate.publicationId);
+      expect(held?.state).toBe('release-failed');
+      expect(host.activeGenerationId).toBe(active.id);
+      const lease = await host.acquire({
+        publicationId: active.publicationId,
+        bindingId: newEntityId(),
+        kind: 'background'
+      });
+      await lease.release();
+      expect((await host.release(held!)).released).toBe(true);
+      expect((await host.release(held!)).released).toBe(true);
+      expect(held!.state).toBe('released');
+      expect(attempts).toBe(2);
+      expect(host.listGenerations()).toEqual([active]);
+    } finally {
+      await host.close();
+    }
+  });
+
   it('reports actual cleanup failure even with disabled log retention, and supports retry', async () => {
     const host = new HarnessHost({ export() {} });
     let failing = true;
@@ -158,4 +197,36 @@ describe('generation runtime admission', () => {
       await host.close();
     }
   });
+});
+
+it('waits for the pending package acquisition before confirming host shutdown', async () => {
+  const host = new HarnessHost({ export() {} });
+  const entered = deferred<void>();
+  const resume = deferred<void>();
+  const source = spec(() => {});
+  let releases = 0;
+  const preparing = host.prepare({
+    ...source,
+    moduleResolver: {
+      ...source.moduleResolver,
+      retain: async () => {
+        entered.resolve();
+        await resume.promise;
+        return async () => {
+          releases++;
+        };
+      }
+    }
+  });
+  await entered.promise;
+  const closing = host.close();
+  try {
+    await expect(host.prepare(source)).rejects.toThrow('host is closed');
+  } finally {
+    resume.resolve();
+  }
+  const generation = await preparing;
+  expect(await closing).toMatchObject([{ generationId: generation.id, released: true }]);
+  expect(releases).toBe(1);
+  expect(host.listGenerations()).toEqual([]);
 });

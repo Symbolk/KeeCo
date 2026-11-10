@@ -95,8 +95,8 @@ export function ExternalAgentManager({
             </>
           );
           return (
-            <button
-              type="button"
+            <Button
+              htmlType="button"
               className="external-agent-row"
               key={agent.provider}
               disabled={!agent.installed || busy}
@@ -107,7 +107,7 @@ export function ExternalAgentManager({
               aria-label={`${agent.name}，${agent.installed ? '已安装' : '未安装'}`}
             >
               {content}
-            </button>
+            </Button>
           );
         })}
       </div>

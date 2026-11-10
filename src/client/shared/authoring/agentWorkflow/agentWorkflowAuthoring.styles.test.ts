@@ -16,10 +16,10 @@ describe('workflow canvas theme styles', () => {
     const rule = getRule('.theme-dark .agent-workbench-design-canvas-editor-host');
 
     expect(rule).toMatch(
-      /--g-editor-background\s*:\s*var\(\s*--tlaic-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)/
+      /--g-editor-background\s*:\s*var\(\s*--keeco-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)/
     );
     expect(rule).toMatch(
-      /--g-editor-background\s*:\s*color-mix\(\s*in\s+srgb\s*,\s*var\(\s*--tlaic-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)\s+78%\s*,\s*#ffffff\s+22%\s*\)/s
+      /--g-editor-background\s*:\s*color-mix\(\s*in\s+srgb\s*,\s*var\(\s*--keeco-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)\s+78%\s*,\s*#ffffff\s+22%\s*\)/s
     );
   });
 

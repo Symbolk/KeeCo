@@ -27,6 +27,7 @@ import {
   type AgentPlatformStore
 } from '@keeco/agent-platform';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 // Execute the original factory with its own aliases; never load client code into a core package.
 const original = JSON.parse(
@@ -156,7 +157,7 @@ async function database() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `definition_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {

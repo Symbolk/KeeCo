@@ -700,29 +700,31 @@ function AgentMessageItem({
 }): JSX.Element {
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
-  const [reasoningOpen, setReasoningOpen] = useState(
-    preview !== undefined || payload.status === 'running'
-  );
+  const text = savedText ?? preview ?? payload.text ?? payload.summary;
+  const streaming =
+    (preview !== undefined && phase === 'streaming') ||
+    (!!payload.externalActivity && payload.status === 'running');
+  const thinking = streaming && !String(text ?? '').trim();
+  // An automatic expansion belongs only to the current thinking phase.
+  // A manual choice after it ends survives message settlement and rerenders.
+  const [reasoningChoice, setReasoningChoice] = useState<{ thinking: boolean; open: boolean }>();
+  const reasoningOpen = reasoningChoice?.thinking === thinking ? reasoningChoice.open : thinking;
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
-  const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
     return <></>;
-  const streaming =
-    (preview !== undefined && phase === 'streaming') ||
-    (!!payload.externalActivity && payload.status === 'running');
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
         <Disclosure
           className="sess-reasoning"
           open={reasoningOpen}
-          onToggle={(event) => setReasoningOpen(event.currentTarget.open)}
+          onToggle={(event) => setReasoningChoice({ thinking, open: event.currentTarget.open })}
         >
           <Disclosure.Summary>
             <Lightbulb size={14} aria-hidden />

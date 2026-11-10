@@ -1,11 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatActivityDateTime,
   formatFullDateTime,
   formatTokens,
   formatTokenWindow,
   formatYuanByCurrency,
+  originalCurrencyAmount,
   parseTokenWindow
 } from './format';
+
+it('reads exact original currency and supports earlier statistics responses', () => {
+  const base = { currency: 'USD' as const, costCents: 0 };
+  expect(originalCurrencyAmount({ ...base, cost: 0, costDecimal: '0.000000000001' })).toBe(
+    '0.000000000001'
+  );
+  expect(originalCurrencyAmount({ ...base, cost: '0.000015' })).toBe('0.000015');
+  expect(originalCurrencyAmount({ ...base, cost: 1.23, costCents: 123 })).toBe('1.23');
+  expect(originalCurrencyAmount({ ...base, costCents: 2 })).toBe('0.02');
+});
+
+describe('formatActivityDateTime', () => {
+  it('uses calendar days across month and year boundaries and retains older years', () => {
+    const now = new Date('2026-01-01T00:10:00');
+    expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('今天 00:05');
+    expect(formatActivityDateTime('2025-12-31T23:55:00', now)).toBe('昨天 23:55');
+    expect(formatActivityDateTime('2025-12-30T12:30:00', now)).toBe('2025-12-30 12:30');
+    expect(formatActivityDateTime('2026-02-01T12:30:00', now)).toBe('02-01 12:30');
+    expect(formatActivityDateTime('invalid', now)).toBe('—');
+  });
+});
 
 describe('formatFullDateTime', () => {
   it('formats timestamps as yyyy-mm-dd hh24:mm:ss', () => {

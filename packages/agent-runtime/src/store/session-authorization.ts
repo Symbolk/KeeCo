@@ -3,6 +3,33 @@ import { companionBindingAllowed } from '@keeco/contracts';
 import type { PoolClient } from 'pg';
 import type { RunRecord } from '../domain/state.js';
 
+/** The resource's tenant identifies the enterprise. A user's other memberships are unrelated. */
+export async function sessionEnterpriseMember(
+  database: Pick<PoolClient, 'query'>,
+  tenantId: string,
+  principal: NonNullable<RunRecord['input']['principal']>,
+  legacyRunId?: string
+) {
+  const result = await database.query<{ account_id: string; linked_at: string }>(
+    `SELECT m.account_id, EXTRACT(EPOCH FROM m.linked_at)::text AS linked_at
+       FROM identity_account_memberships m
+       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+       JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active'
+       WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='linked'
+         AND ($3::text IS NULL OR (m.account_id=$3 AND NOT t.sso_required))
+         AND ($4::text IS NULL OR m.linked_at <= (SELECT created_at FROM agent_runs WHERE id=$4))`,
+    [
+      tenantId,
+      principal.subject.id,
+      principal.accountAuthentication?.accountId ?? null,
+      legacyRunId ?? null
+    ]
+  );
+  const member = result.rows[0];
+  return member && { accountId: member.account_id, linkedAt: member.linked_at };
+}
+
 /** Shared by both execution paths; Session permission is not a model grant. */
 export async function revalidateSessionRun(
   database: Pick<PoolClient, 'query'>,
@@ -19,10 +46,12 @@ export async function revalidateSessionRun(
     input: RunRecord['input'];
     binding: RunRecord['binding'];
     h2h: boolean;
+    enterprise: boolean;
   }>(
     `SELECT tenant_id, workspace_id, to_jsonb(r)->>'session_id' AS session_id,
       to_jsonb(r)->>'session_stop_epoch' AS stop_epoch,
       to_jsonb(r)->>'run_role' AS run_role, idempotency_key, input, binding,
+      EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=r.tenant_id AND t.kind IN ('organization','team')) AS enterprise,
       EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id=r.session_id AND a.source_kind='personal-companion') AS h2h
       FROM agent_runs r WHERE id=$1`,
     [runId]
@@ -64,6 +93,22 @@ export async function revalidateSessionRun(
     context.sourceInputSeq < 0
   )
     return denied('session_authorization_missing');
+  const sealed = run.input.enterpriseMembership;
+  if ((run.enterprise || sealed) && principal.subject.kind === 'user') {
+    const member =
+      run.enterprise &&
+      (await sessionEnterpriseMember(
+        database,
+        run.tenant_id,
+        principal,
+        sealed ? undefined : runId
+      ));
+    if (
+      !member ||
+      (sealed && (sealed.accountId !== member.accountId || sealed.linkedAt !== member.linkedAt))
+    )
+      return denied('enterprise_membership_revoked');
+  }
   const membership = await database.query(
     `SELECT 1 FROM sessions s JOIN session_memberships m
        ON m.session_id=s.id AND m.tenant_id=s.tenant_id

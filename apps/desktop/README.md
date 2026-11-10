@@ -20,19 +20,36 @@ Per the 2026-10-29 user decision, **Mac full-desktop testing uses DMG**.
 iPhone/iPad continue through TestFlight. The iOS-on-Mac compatibility app is not
 the desktop product. No separate companion host or Mac TestFlight release is planned.
 The retained `mas-dev`/`mas` paths are experimental signing research, not supported
-release channels. See [Mac distribution decision and evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
+release channels.
 
-Web users open **我的 → 下载应用**, or `/download` without logging in. The page
-reads the configured public catalog; an example URL is
-`https://downloads.example.com/downloads/desktop/channels/beta/downloads.json`.
-It displays platform icons, titles and architecture download links; checksums and
-actual acceptance status stay in release records. Android and iOS cards link by QR code to the stable public pages
-`/downloads/mobile/android/` and `/downloads/mobile/ios/`. Availability must reflect the actual published artifacts. Static sources are in
-`deploy/test/mobile-downloads/`.
-Desktop hosts hide this entry
-and redirect old download routes to Settings → About.
-A failed catalog request offers retry and the stable
-download directory; it never invents a latest version.
+Web users can open **我的 → 下载应用** or go directly to `/download`. To enable
+downloads, set the optional `downloadPublisher` section in the API's YAML
+configuration and restart the service. This example uses a reserved domain:
+
+```yaml
+downloadPublisher:
+  origin: https://downloads.example.com
+  channel: beta
+  mobilePlatforms: [android, ios]
+```
+
+Supply a canonical HTTPS origin with no trailing slash, credentials, path, query
+or fragment. Publish the desktop catalog at
+`/downloads/desktop/channels/<stable-or-beta>/downloads.json` and its immutable
+installers at the paths produced by `desktop-channel.mjs`. For cross-origin
+deployments, allow unauthenticated catalog GETs from the Web application's
+origin using CORS. Only the configured desktop directory is added to the API's
+`connect-src` policy. If a reverse proxy also sets CSP, allow that exact HTTPS
+desktop directory in its `connect-src` directive as well (including the
+optional Nginx or Caddy edge templates). A catalog request failure offers retry and the download
+directory. Without a configured publisher, the page shows downloads as unavailable.
+
+Serve the Android release page at `/downloads/mobile/android/` and the iPhone/iPad
+TestFlight information at `/downloads/mobile/ios/` on that origin. List only
+platforms with an actual published page in `mobilePlatforms`. Omit the field for
+desktop-only distribution. Each enabled mobile card opens its release page and
+includes a QR code for that exact URL. Desktop hosts redirect `/download` to
+Settings → About.
 
 Update-enabled installed hosts check after startup and every four hours. Only a
 new version shows **下载更新** at the lower left; a click starts differential
@@ -43,14 +60,15 @@ Closing the app does not opt into installing. Development hosts and ordinary
 one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
 with explicit results.
 
-From beta.6, packaged test builds without an automatic installation channel
-still check the public installer catalog at startup and every 30 minutes.
-The host compares semantic versions, matches OS/architecture, and validates the
-exact HTTPS versioned installer path. A newer release shows 下载更新; clicking
-opens that installer in the system browser. The user installs it manually.
-This fallback never executes an installer, reports download progress, or promises
-incremental installation. Web deployments alone do not update desktop binaries.
-Development and normal acceptance runs do not poll the release catalog.
+For manual installer notifications, build the direct-distribution desktop app
+with `--manual-publisher-origin https://downloads.example.com`. The build
+bundles this trusted origin and selects the beta catalog for prerelease versions
+or stable for release versions. The packaged host checks at startup and every
+30 minutes. It offers a newer compatible installer from the exact versioned
+path on that origin. Clicking **下载更新** opens the installer in the system
+browser for the user to install. This option is exclusive with `--update-config`
+and Apple Store distribution. Without either packaged channel, checks are
+disabled. Development and normal acceptance runs do not poll the release catalog.
 
 The updater verifies an Ed25519-signed JSON envelope against a **bundled public
 key**, then checks platform, architecture, channel, HTTPS origin and SHA-512.
@@ -77,7 +95,7 @@ blockmap alongside DMG, require Developer ID signing and notarization. Windows
 uses NSIS with differential packages; set `KEECO_WINDOWS_PUBLISHER` to the exact
 certificate publisher for update verification. Missing signing resources fail
 the signed build. The existing ad-hoc/unsigned test pipeline remains available
-without these flags, with catalog notifications and manual installer downloads.
+without these flags. To enable manual catalog checks, specify the manual publisher option above.
 Do not bundle a
 private signing key or create a development key for a public release.
 
@@ -185,9 +203,7 @@ disable updates. Do not publish candidate feeds to the active channel.
 The script does not upload. Its `publication-plan.json` includes local paths and
 **must not be published**. Upload listed immutable assets first, verify HTTPS,
 hashes and Range, then atomically replace catalog and signed target JSON files.
-Keep test-server download links and actual acceptance records in sync. Gitee
-publication is discontinued by the user's 2026-10-20 instruction. The fixed entry
-survives future releases without changing Web source. Retain the existing old
+Keep published links and actual acceptance records in sync. Retain the existing old
 release cleanup policy: missing old blockmaps/cache means a full download,
 never a reason to install an unverified patch. Key rotation requires shipping
 the next trusted public key through a version authenticated by the existing key
@@ -198,12 +214,12 @@ host/preload/UI using disposable SQLite, attachments, cookie/profile and keychai
 identity. Update transport is explicitly simulated and no installer runs. It
 does not count as Windows/macOS signed installation or bandwidth acceptance.
 For release acceptance, add `--app /absolute/test/KeeCo.app --live-catalog
---evidence /absolute/evidence`. This launches the installed app with isolated
+--publisher-origin https://downloads.example.com --channel beta --evidence /absolute/evidence`. This launches the installed app with isolated
 data and reads the real HTTPS catalog before any network interception, so CSP
 and CORS failures cannot be hidden by UI mocks. It still simulates update
 transport and does not install an update.
 
-Use `--live-catalog --catalog-only --version <version>` to verify only the
+Add `--catalog-only --version <version>` to that live invocation to verify only the
 published download cards and require all installer links to target that version,
 without simulated update transport.
 
@@ -383,7 +399,7 @@ Use the default `--distribution direct` for Mac DMG releases. Signed releases
 require Developer ID, notarization and actual installed-package acceptance.
 The retained `mas-dev`/`mas` options are research only: sandbox terminal job
 control and Ctrl+C did not pass acceptance, and no Mac TestFlight package was
-uploaded. See [distribution evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
+uploaded.
 
 `electron-builder.yml` consumes staged inputs produced by the release step:
 `staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
@@ -440,7 +456,7 @@ rules are in `MANUAL-ACCEPTANCE.md`; `manual` and `blocked` never count as passe
 
 | Component        | Version                                                     | Verification                                                                  |
 | ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Electron         | `44.5.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
+| Electron         | `44.9.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
 | electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                          |
 | Bundled Node     | official Node 24.x matching `.nvmrc`/`engines` (`>=24 <25`) | `node --version` on the bundled binary; `verify-package.mjs` refuses non-24   |
 | SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                  |

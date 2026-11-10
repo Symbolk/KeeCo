@@ -1,6 +1,4 @@
-import { ManagementScopeContext } from '../../shared/auth/ManagementScopeContext';
-import { useContext, useLayoutEffect, useMemo, useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useLayoutEffect, useMemo, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
@@ -10,7 +8,6 @@ import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { useAdminPageTitle, useAdminRouteQuery } from '../routing';
 
 export default function TenantLayout() {
-  const { t } = useTranslation();
   const detailTitle = useAdminPageTitle();
   const { tid: routeTenantId } = useAdminRouteQuery();
   const location = useLocation();
@@ -42,27 +39,16 @@ export default function TenantLayout() {
       item.requiredAnyPermissions.some((permission) => hasPermission(user?.roles ?? [], permission))
   );
   const activeKey = resolveAdminActiveKey(location.pathname, items, 'overview');
-  const canReturnToCenter = useContext(ManagementScopeContext)?.hasPlatform;
-  const workspaceLabel = tFallback(t, 'console.workspace', '租户控制台');
-
   return (
     <AdminConsoleLayout
       surface="admin"
       activeKey={activeKey}
       items={items}
-      rootLabel={workspaceLabel}
-      ariaLabel="租户控制台导航"
-      pageLabel="租户控制台"
+      rootLabel="控制台"
+      ariaLabel="控制台导航"
+      pageLabel="控制台"
       detailTitle={detailTitle}
       excludedGroups={['platform-settings']}
-      returnLink={
-        canReturnToCenter
-          ? {
-              label: tFallback(t, 'sidebarAccount.returnCenter', '返回平台中心'),
-              to: '/center/workspaces'
-            }
-          : undefined
-      }
       account={{
         user,
         onLogout: logout
@@ -73,9 +59,4 @@ export default function TenantLayout() {
       </QueryClientProvider>
     </AdminConsoleLayout>
   );
-}
-
-function tFallback(t: (k: string) => string, key: string, fallback: string) {
-  const value = t(key);
-  return value === key ? fallback : value;
 }

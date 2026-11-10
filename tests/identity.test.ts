@@ -84,6 +84,9 @@ function identityContract(
       const stored = await hashPassword('s3cret-password');
       expect(stored.startsWith('$pbkdf2-sha256$600000$')).toBe(true);
       await expect(verifyPassword('s3cret-password', stored)).resolves.toBe(true);
+      const truncated = stored.split('$');
+      truncated[4] = Buffer.from(truncated[4]!, 'base64url').subarray(0, 1).toString('base64url');
+      expect(await verifyPasswordDetailed('s3cret-password', truncated.join('$'))).toBe(false);
       await expect(verifyPassword('wrong-password', stored)).resolves.toBe(false);
       await expect(verifyPassword('s3cret-password', '$sha256$deadbeef$cafe')).resolves.toBe(false);
       await expect(verifyPassword('s3cret-password', 'not-a-hash')).resolves.toBe(false);

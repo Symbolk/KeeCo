@@ -1,4 +1,9 @@
 import type { ProjectApplicationPermission } from '../projects/application-policy.js';
+import {
+  initializeLocalWriteEvidence,
+  writeLocalFileOnce,
+  type LocalWriteDispatch
+} from './local-write-evidence.js';
 import { LocalCodeTree } from './local-tree.js';
 import { constants } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -82,6 +87,7 @@ export class LocalCodeFiles {
         digest TEXT NOT NULL,version INTEGER NOT NULL,lifecycle TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(project_id,path))`
       }
     ]);
+    await initializeLocalWriteEvidence(this.db);
   }
   async validateAccess(
     actor: ProjectActor,
@@ -552,6 +558,43 @@ export class LocalCodeFiles {
         } finally {
           if (temporary) await rm(temporary, { force: true });
         }
+      })
+    );
+  }
+  async writeBound(
+    actor: ProjectActor,
+    id: string,
+    input: Parameters<PgProjectFiles['write']>[2],
+    dispatch: LocalWriteDispatch
+  ) {
+    if (Buffer.byteLength(input.content) > MAX_FILE)
+      throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
+    return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
+      this.db.coordinate(`local-code:${id}`, async () => {
+        const access = await this.access(actor, id, 'projects.files.write');
+        await dispatch.validate();
+        const pending =
+          (
+            await this.db.query(
+              'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
+              [dispatch.native.runId, dispatch.native.callId]
+            )
+          ).rows.length > 0;
+        const absolute = await this.path(access, input.path, !pending);
+        return writeLocalFileOnce({
+          db: this.db,
+          dispatch,
+          actor,
+          projectId: id,
+          ...input,
+          absolute,
+          read: () => this.bytes(access, input.path),
+          observe: (bytes) => this.observe(id, input.path, bytes),
+          validate: async () => {
+            await this.path(access, input.path);
+            await dispatch.validate();
+          }
+        });
       })
     );
   }

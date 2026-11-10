@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Real installed macOS app smoke. No dev entry, dev Node or shared database.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { _electron } from 'playwright';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -88,15 +90,20 @@ async function stop() {
 }
 async function boot() {
   await rm(join(data, 'run/desktop-status.json'), { force: true });
-  child = spawn(
-    executable,
-    [`--user-data-dir=${join(root, 'browser')}`, '--data-root', data, '--no-tray', '--acceptance'],
-    {
-      cwd: launchRoot,
-      env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' },
-      stdio: ['ignore', 'pipe', 'pipe']
-    }
-  );
+  const desktop = await _electron.launch({
+    executablePath: executable,
+    args: [
+      `--user-data-dir=${join(root, 'browser')}`,
+      '--data-root',
+      data,
+      '--no-tray',
+      '--acceptance'
+    ],
+    cwd: launchRoot,
+    env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' },
+    timeout: 90_000
+  });
+  child = desktop.process();
   child.stdout.on('data', (buffer) => {
     stdout += buffer.toString();
   });
@@ -127,16 +134,18 @@ async function boot() {
     headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
     body: '{}'
   });
-  assert.equal(response.status, 200);
-  const identity = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('set-cookie'), null);
+  const { identity, cookie: ownerCookie } = await desktopOwner(
+    await desktop.firstWindow(),
+    origin,
+    'keeco_desktop_acceptance'
+  );
   assert.match(
     identity.ownerId,
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   );
-  assert.equal(identity.kind, 'local-owner');
-  assert.equal('accountId' in identity, false);
-  cookie = response.headers.get('set-cookie')?.split(';')[0];
-  assert.ok(cookie?.startsWith('keeco_desktop_acceptance='));
+  cookie = ownerCookie.name + '=' + ownerCookie.value;
   return identity.ownerId;
 }
 async function request(path, body) {

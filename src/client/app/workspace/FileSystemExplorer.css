@@ -214,7 +214,7 @@
   text-align: center;
 }
 
-.file-system-path .ant-btn {
+.file-system-path .keeco-button {
   white-space: nowrap;
   flex-shrink: 0;
 }

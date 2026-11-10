@@ -6,7 +6,7 @@ import {
   HarnessBootstrap,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
-import { createUserMessage } from '@keeco/harness/runtime/types';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
 import { buildExecutionBinding } from '@keeco/agent-runtime';
@@ -979,3 +979,54 @@ it('passes the original durable writer fence to native target handlers without b
     await h.close();
   }
 });
+
+it.each([
+  ['project.files.write', true],
+  ['memory.write', true],
+  ['memory.write', false]
+] as const)(
+  'hands the rendered %s result to the resource commit before consumption (PG protocol=%s)',
+  async (capability, pgProtocol) => {
+    const body = vi.fn(async () => ({ version: 2 }));
+    const h = await fixture('execute', [
+      {
+        ...definition(body),
+        name: capability,
+        executionPin: { capability }
+      }
+    ]);
+    const commit: NonNullable<
+      import('@keeco/harness').RunLedgerPort['commitResourceResult']
+    > = async (record, execute) => {
+      const result = await execute();
+      expect(result.result).toMatchObject({ isError: false, value: { version: 2 } });
+      await h.ledger.recordReceipt(record, result);
+      return result;
+    };
+    const observed = vi.fn(commit);
+    Object.assign(h.ledger, {
+      commitResourceResult: observed,
+      ...(pgProtocol ? { resourceCommitProtocol: 'pg-atomic-v1' } : {})
+    });
+    try {
+      const result = await h.tools.execute({
+        agent: h.run.agent,
+        callId: ToolCallId('atomic-write'),
+        name: capability,
+        arguments: { text: 'update' },
+        signal: new AbortController().signal
+      });
+      expect(result).toMatchObject({ isError: false, value: { version: 2 } });
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(body).toHaveBeenCalledTimes(1);
+      expect(observed.mock.calls[0]?.[0].intent?.resourceCommit).toBe(
+        pgProtocol ? 'pg-atomic-v1' : undefined
+      );
+      expect(
+        h.ledger.correlationsOf('tool-run').find((c) => c.callId === 'tool:atomic-write')?.receipt
+      ).toMatchObject({ toolResultVersion: 'native-tool-result-v1', result });
+    } finally {
+      await h.close();
+    }
+  }
+);

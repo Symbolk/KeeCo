@@ -14,3 +14,5 @@ export * from './service.js';
 export * from './utils.js';
 /** Readonly references returned by volatile config schemas. */
 export type { Volatile, VolatileSnapshot } from '@keeco/cosmokit';
+/** Lifecycle-owned service and event namespaces. */
+export * from './scope.js';

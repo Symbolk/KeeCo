@@ -23,6 +23,9 @@
       "path": "../agent-runtime"
     },
     {
+      "path": "../app-store"
+    },
+    {
       "path": "../artifacts"
     },
     {

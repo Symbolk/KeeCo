@@ -282,6 +282,10 @@ it('initializes private native catalog only on authenticated POST and preserves 
       [a.accountId]
     );
     const headers = { cookie: a.cookie, origin: 'http://localhost' };
+    const installations = async (cookie: string) =>
+      (
+        await world.app.inject({ url: '/api/v1/app-store/installations', headers: { cookie } })
+      ).json();
     expect(
       (
         await world.app.inject({
@@ -340,6 +344,7 @@ it('initializes private native catalog only on authenticated POST and preserves 
         })
       ).statusCode
     ).toBe(403);
+    expect(await installations(a.cookie)).toEqual([]);
     const initialized = await world.app.inject({
       method: 'POST',
       url: initialize,
@@ -372,9 +377,23 @@ it('initializes private native catalog only on authenticated POST and preserves 
         })
       ).statusCode
     ).toBe(404);
-    expect(
-      (await world.app.inject({ url: '/api/v1/app-store/installations', headers })).json()
-    ).toEqual([]);
+    const todo = await world.pool.query(
+      `SELECT item_id FROM store_source_items WHERE owner_kind='account' AND owner_id=$1
+       AND source_identity='keeco.native-descriptions' AND source_key='todos'`,
+      [a.accountId]
+    );
+    expect(todo.rows).toHaveLength(1);
+    const prepared = await installations(a.cookie);
+    expect(prepared).toMatchObject([
+      {
+        owner: { kind: 'account', id: a.accountId },
+        itemId: todo.rows[0].item_id,
+        admissionOpen: true,
+        realizationState: 'ready',
+        target: { kind: 'server-service', host: 'web' }
+      }
+    ]);
+    expect(await installations(b.cookie)).toEqual([]);
     const first = rows[0];
     for (const [suffix, payload] of [
       [
@@ -405,6 +424,7 @@ it('initializes private native catalog only on authenticated POST and preserves 
       (await world.app.inject({ method: 'POST', url: initialize, headers, payload: {} })).statusCode
     ).toBe(200);
     expect((await get()).json()).toEqual(rows);
+    expect(await installations(a.cookie)).toEqual(prepared);
   } finally {
     await world.close();
   }

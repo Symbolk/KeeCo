@@ -71,9 +71,9 @@ interface UsageTotalsLite {
 const DOC_PLATFORM_ORIGIN_TOKEN = '{{PLATFORM_ORIGIN}}';
 const DOC_OPENAI_GATEWAY_PATH = '/api/gateway/v1';
 const DOC_ANTHROPIC_GATEWAY_PATH = '/api/gateway/anthropic';
-const DOC_FALLBACK_PLATFORM_ORIGIN = 'http://testplatform.tlaic.ac.cn:12000';
-const DOC_API_KEY_ENV_NAME = 'TONGMING_MAAS_API_KEY';
-const DOC_API_KEY_ENV_REF = '$TONGMING_MAAS_API_KEY';
+const DOC_FALLBACK_PLATFORM_ORIGIN = 'https://gateway.example.org';
+const DOC_API_KEY_ENV_NAME = 'KEECO_MAAS_API_KEY';
+const DOC_API_KEY_ENV_REF = '$KEECO_MAAS_API_KEY';
 const DOC_API_KEY_PLACEHOLDER = '<your-coding-agent-api-key>';
 const DOC_MODEL_PLACEHOLDER = '<authorized-model-id>';
 const DOC_CLAUDE_MODEL_PLACEHOLDER = '<authorized-model-id>';
@@ -913,10 +913,10 @@ Verify: enabled
       return `${common}
 
 # OpenCode provider profile
-providers.tlaic.type: openai-compatible
-providers.tlaic.baseURL: ${baseUrl}
-providers.tlaic.apiKeyEnv: ${DOC_API_KEY_ENV_NAME}
-providers.tlaic.models.default: ${DOC_MODEL_PLACEHOLDER}
+providers.keeco.type: openai-compatible
+providers.keeco.baseURL: ${baseUrl}
+providers.keeco.apiKeyEnv: ${DOC_API_KEY_ENV_NAME}
+providers.keeco.models.default: ${DOC_MODEL_PLACEHOLDER}
 stream: true`;
     case 'qoder':
       return `${common}
@@ -934,10 +934,10 @@ Auto-approve commands: off
       return `${common}
 
 # OpenClaw model provider
-models.provider: tlaic
-models.providers.tlaic.type: openai-compatible
-models.providers.tlaic.baseUrl: ${baseUrl}
-models.providers.tlaic.apiKeyEnv: ${DOC_API_KEY_ENV_NAME}
+models.provider: keeco
+models.providers.keeco.type: openai-compatible
+models.providers.keeco.baseUrl: ${baseUrl}
+models.providers.keeco.apiKeyEnv: ${DOC_API_KEY_ENV_NAME}
 models.defaultModel: ${DOC_MODEL_PLACEHOLDER}`;
     case 'trae':
       return `${common}

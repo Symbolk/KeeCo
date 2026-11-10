@@ -1,3 +1,4 @@
+import { pgExecutor } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { requireDefaultIdentityCrypto, type IdentityCryptoPort } from './platform-crypto.js';
@@ -819,9 +820,13 @@ export class PgDeviceTrustStore
   // cache. The join requires an active account principal, unblocked device
   // and an unretired generation; every deadline comparison uses floored time.
 
-  private async credentialState(deviceKey: string, effective: string): Promise<PgCredentialState> {
+  private async credentialState(
+    deviceKey: string,
+    effective: string,
+    executor: PgExecutor = this.pool
+  ): Promise<PgCredentialState> {
     const row = (
-      await this.pool.query<{
+      await executor.query<{
         device_id: string;
         generation: number;
         expires_at: Date | string | null;
@@ -854,8 +859,9 @@ export class PgDeviceTrustStore
   async resolveDevicePrincipal(input: {
     deviceKey: string;
   }): Promise<DeviceAuthorizationPrincipal | null> {
-    const effective = await this.effectiveTrustNow(this.pool);
-    const credential = await this.credentialState(input.deviceKey, effective);
+    const db = pgExecutor(this.pool);
+    const effective = await this.effectiveTrustNow(db);
+    const credential = await this.credentialState(input.deviceKey, effective, db);
     if (credential.state !== 'valid') return null;
     return {
       deviceId: credential.deviceId,

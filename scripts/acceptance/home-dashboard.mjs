@@ -58,7 +58,11 @@ try {
     hasTouch: true
   });
   const boot = await context.request.post(origin + '/api/v1/auth/local-default', {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(boot.status(), 200);
@@ -195,13 +199,13 @@ try {
   await page.screenshot({ path: join(evidence, 'list-desktop.png') });
   report.checks.push('settings choice is consumed on home and persists after reload');
   await page.goto(origin + '/settings?section=appearance');
-  await page.locator('.tlaic-appearance-theme-card.is-dark').click();
+  await page.locator('.keeco-appearance-theme-card.is-dark').click();
   await page.goto(origin);
   await page.locator('.theme-dark .workspace-home').waitFor();
   await home.getByRole('link', { name: /产品进展讨论/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'dark-desktop.png') });
   await page.goto(origin + '/settings?section=appearance');
-  await page.locator('.tlaic-appearance-theme-card.is-light').click();
+  await page.locator('.keeco-appearance-theme-card.is-light').click();
   await page.goto(origin);
   await page.locator('.theme-light .workspace-home').waitFor();
   report.checks.push('home content renders with both saved light and dark appearance');

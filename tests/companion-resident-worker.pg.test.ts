@@ -3,9 +3,11 @@ import { afterEach, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { newEntityId } from '@keeco/ids';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -128,35 +130,42 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     });
     expect(enrolled.statusCode, enrolled.body).toBe(200);
     let loseActivationAck = true;
+    let omitHandoffVersion = false;
     let refreshCloudPolicy = true;
+    const cloudFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/activate') && refreshCloudPolicy) {
+        refreshCloudPolicy = false;
+        const changed = await post('/api/v1/personal-companion/settings', {
+          expectedRevision: 1,
+          settings
+        });
+        expect(changed.statusCode, changed.body).toBe(200);
+      }
+      const result = await world.app.inject({
+        method: 'POST',
+        url: url.pathname,
+        headers: Object.fromEntries(new Headers(init?.headers)),
+        payload: JSON.parse(String(init?.body))
+      });
+      if (omitHandoffVersion && url.pathname.endsWith('/prepare') && result.statusCode === 200) {
+        const oldReceipt = result.json();
+        delete oldReceipt.handoffVersion;
+        return Response.json(oldReceipt);
+      }
+      if (url.pathname.endsWith('/activate') && result.statusCode === 200 && loseActivationAck) {
+        loseActivationAck = false;
+        throw new Error('simulated_lost_ack');
+      }
+      return new Response(result.body, {
+        status: result.statusCode,
+        headers: { 'content-type': 'application/json' }
+      });
+    };
     const source = await migrationSource(
       join(world.directory, 'source.sqlite'),
       registration.json().accountId,
-      async (input, init) => {
-        const url = new URL(String(input));
-        if (url.pathname.endsWith('/activate') && refreshCloudPolicy) {
-          refreshCloudPolicy = false;
-          const changed = await post('/api/v1/personal-companion/settings', {
-            expectedRevision: 1,
-            settings
-          });
-          expect(changed.statusCode, changed.body).toBe(200);
-        }
-        const result = await world.app.inject({
-          method: 'POST',
-          url: url.pathname,
-          headers: Object.fromEntries(new Headers(init?.headers)),
-          payload: JSON.parse(String(init?.body))
-        });
-        if (url.pathname.endsWith('/activate') && result.statusCode === 200 && loseActivationAck) {
-          loseActivationAck = false;
-          throw new Error('simulated_lost_ack');
-        }
-        return new Response(result.body, {
-          status: result.statusCode,
-          headers: { 'content-type': 'application/json' }
-        });
-      },
+      cloudFetch,
       deviceKey
     );
     cleanup.push(() => source.db.close());
@@ -170,6 +179,43 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     await world.pool.query('INSERT INTO companion_worker_presence VALUES($1,now())', [
       world.config.companionWorkerAuthority
     ]);
+    omitHandoffVersion = true;
+    await expect(source.service.move(source.actor, source.input)).rejects.toThrow(
+      'companion_worker_receipt_required'
+    );
+    expect((await source.db.query('SELECT status FROM session_goals')).rows[0]?.status).toBe(
+      'active'
+    );
+    omitHandoffVersion = false;
+    // Preparing a transfer cannot take another execution domain or unrelated active work.
+    await world.pool.query('UPDATE sessions SET execution_scope=$2 WHERE id=$1', [
+      sessionId,
+      'unrelated'
+    ]);
+    await expect(source.service.move(source.actor, source.input)).rejects.toThrow(
+      'companion_destination_busy'
+    );
+    await world.pool.query('UPDATE sessions SET execution_scope=$2 WHERE id=$1', [
+      sessionId,
+      world.config.runtime.authority
+    ]);
+    const otherGoal = newEntityId();
+    await world.pool.query(
+      `INSERT INTO session_goals (id,session_id,tenant_id,objective,status)
+      SELECT $1,id,tenant_id,'other work','paused' FROM sessions WHERE id=$2`,
+      [otherGoal, sessionId]
+    );
+    await expect(source.service.move(source.actor, source.input)).rejects.toThrow(
+      'companion_destination_busy'
+    );
+    expect((await source.db.query('SELECT status FROM session_goals')).rows[0]?.status).toBe(
+      'active'
+    );
+    expect(
+      (await world.pool.query('SELECT status FROM session_goals WHERE id=$1', [otherGoal])).rows[0]
+        ?.status
+    ).toBe('paused');
+    await world.pool.query("UPDATE session_goals SET status='stopped' WHERE id=$1", [otherGoal]);
     await source.db.query("INSERT INTO session_inputs(session_id,status) VALUES(?,'queued')", [
       source.sessionId
     ]);
@@ -200,6 +246,73 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       (await world.pool.query('SELECT id FROM session_goals WHERE id=$1', [source.goalId])).rows
     ).toHaveLength(1);
     const goalId = source.goalId;
+    const ownership = () =>
+      world.pool.query(
+        `SELECT m.worker_authority, m.state, s.execution_scope AS session_owner,
+        g.execution_scope AS goal_owner FROM companion_goal_migrations m JOIN sessions s ON s.id=m.session_id
+        JOIN session_goals g ON g.id=m.goal_id WHERE m.goal_id=$1`,
+        [goalId]
+      );
+    const workerAuthority = world.config.companionWorkerAuthority;
+    const receipt = {
+      worker_authority: workerAuthority,
+      state: 'active',
+      session_owner: workerAuthority,
+      goal_owner: workerAuthority
+    };
+    expect((await ownership()).rows).toEqual([receipt]);
+    // A changed deployment cannot silently retarget an accepted receipt.
+    await world.pool.query(
+      "UPDATE companion_goal_migrations SET worker_authority='another-worker' WHERE goal_id=$1",
+      [goalId]
+    );
+    await expect(source.service.move(source.actor, source.input)).rejects.toThrow(
+      'companion_goal_migration_conflict'
+    );
+    // A pre-upgrade active receipt can be reconciled by its authenticated original source.
+    await world.pool.query(
+      'UPDATE companion_goal_migrations SET worker_authority=NULL WHERE goal_id=$1',
+      [goalId]
+    );
+    await world.pool.query('UPDATE session_goals SET execution_scope=$2 WHERE id=$1', [
+      goalId,
+      world.config.runtime.authority
+    ]);
+    await world.pool.query('UPDATE sessions SET execution_scope=$2 WHERE id=$1', [
+      sessionId,
+      world.config.runtime.authority
+    ]);
+    await source.service.move(source.actor, source.input);
+    expect((await ownership()).rows).toEqual([receipt]);
+
+    // Context for a later transfer into the same resident session is admitted by its worker domain.
+    const paused = await migrationSource(
+      join(world.directory, 'paused-source.sqlite'),
+      registration.json().accountId,
+      cloudFetch,
+      deviceKey,
+      undefined,
+      'paused'
+    );
+    cleanup.push(() => paused.db.close());
+    await paused.service.move(paused.actor, paused.input);
+    expect(
+      (
+        await world.pool.query(
+          'SELECT status,execution_scope FROM session_goals WHERE id=$1 AND session_id=$2',
+          [paused.goalId, sessionId]
+        )
+      ).rows
+    ).toEqual([{ status: 'paused', execution_scope: workerAuthority }]);
+    expect(
+      (
+        await source.db.query(
+          'SELECT worker_authority FROM companion_goal_exports WHERE goal_id=?',
+          [goalId]
+        )
+      ).rows[0]?.worker_authority
+    ).toBe(workerAuthority);
+    await paused.db.close();
     await source.db.close(); // No source process, database or recovery loop is available below.
     await world.app.close();
     const configPath = join(world.directory, 'worker.json');
@@ -253,7 +366,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       while (Date.now() < end) {
         if (await check()) return;
         const paused = (
-          await world.pool.query("SELECT attention FROM session_goals WHERE status='paused'")
+          await world.pool.query(
+            "SELECT attention FROM session_goals WHERE id=$1 AND status='paused'",
+            [goalId]
+          )
         ).rows;
         if (paused.length)
           throw new Error(
@@ -304,11 +420,32 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     holdModel = true;
     start();
     await until(async () => heldModel);
+    const inFlight = (
+      await world.pool.query<{ id: string; execution_kind: string; binding: ExecutionBinding }>(
+        "SELECT id,execution_kind,binding FROM agent_runs WHERE session_id=$1 AND status='running'",
+        [sessionId]
+      )
+    ).rows;
+    expect(inFlight).toHaveLength(1);
+    const interrupted = inFlight[0]!;
+    // This worker has no artifact store or durable harness generation.
+    expect(interrupted.execution_kind).toBe('legacy');
+    expect(isBindingIntact(interrupted.binding)).toBe(true);
     await stop('SIGKILL');
     holdModel = false;
     start();
     await until(async () => (await successes()) === 2);
     await stop('SIGTERM');
+    const recovered = (
+      await world.pool.query<{ execution_kind: string; binding: ExecutionBinding; status: string }>(
+        'SELECT execution_kind,binding,status FROM agent_runs WHERE id=$1 AND session_id=$2',
+        [interrupted.id, sessionId]
+      )
+    ).rows[0]!;
+    expect(recovered.status).toBe('succeeded');
+    expect(recovered.execution_kind).toBe(interrupted.execution_kind);
+    expect(isBindingIntact(recovered.binding)).toBe(true);
+    expect(recovered.binding.closureDigest).toBe(interrupted.binding.closureDigest);
     expect(
       (
         await world.pool.query(

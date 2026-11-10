@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ModuleResolver } from '@keeco/harness';
 import { Context, type Plugin } from '@keeco/cordis';
 import { AgentContextService } from '@keeco/agent-context';
 import { configPath, configSchema, loadConfig } from '@keeco/config';
@@ -168,6 +169,32 @@ describe('official Cordis integration', () => {
       runtime.monitor.snapshot().events.filter((event) => event.name === 'monitor.released')
     ).toHaveLength(1);
   });
+  it('propagates unconfirmed generation cleanup to the platform owner and permits retry', async () => {
+    const runtime = await createPlatformRuntime(10);
+    let fail = true;
+    const resolver = Object.assign(new ModuleResolver({ mode: 'release' }), {
+      retain: async () => async () => {
+        if (fail) throw new Error('package release unavailable');
+      }
+    });
+    const generation = await runtime.harness.mount({
+      role: 'api',
+      ownerId: 'api',
+      publicationId: 'owned-publication',
+      entries: [],
+      moduleResolver: resolver
+    });
+    try {
+      await expect(runtime.close()).rejects.toThrow();
+      expect(runtime.harness.host.generation(generation.id)?.state).toBe('release-failed');
+      expect(runtime.agentContext.released).toBe(false);
+      expect(runtime.released).toBe(false);
+    } finally {
+      fail = false;
+      await runtime.close();
+    }
+    expect(runtime.harness.snapshot()).toEqual([]);
+  });
   it('releases the remaining Cordis owners when one resource callback fails', async () => {
     const runtime = await createPlatformRuntime(10);
     const failedRelease = vi.spyOn(runtime.agentContext, 'release').mockImplementation(() => {
@@ -299,13 +326,43 @@ describe('API and lifecycle', () => {
     expect(csp).not.toMatch(/upgrade-insecure-requests/i);
     expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval'(?:;|$)/);
     expect(csp).not.toContain("'unsafe-eval'");
-    expect(csp).toContain(
-      "connect-src 'self' https://testplatform.tlaic.ac.cn/downloads/desktop/;"
-    );
+    expect(csp).toContain("connect-src 'self';");
+    expect((await app.inject('/api/public/v1/download-publisher')).json()).toEqual({
+      publisher: null
+    });
     expect(response.headers['strict-transport-security']).toBeUndefined();
     const unknown = await app.inject('/api/v1/missing');
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().error.code).toBe('NOT_FOUND');
+  });
+  it('serves only the configured publisher and scopes CSP to its desktop catalog directory', async () => {
+    const publisher = {
+      origin: 'https://publisher.invalid:8443',
+      channel: 'stable',
+      mobilePlatforms: ['ios']
+    };
+    const { app } = await buildApp(
+      configSchema.parse({ logging: { level: 'silent' }, downloadPublisher: publisher })
+    );
+    cleanup.push(() => app.close());
+    const response = await app.inject('/api/public/v1/download-publisher');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ publisher });
+    expect(response.headers['content-security-policy']).toContain(
+      `connect-src 'self' ${publisher.origin}/downloads/desktop/;`
+    );
+    for (const origin of [
+      'http://publisher.invalid',
+      'https://example.invalid@publisher.invalid',
+      'https://publisher.invalid/?',
+      'https://publisher.invalid/#',
+      'https://publisher.invalid/path',
+      'https://*.invalid'
+    ]) {
+      expect(configSchema.safeParse({ downloadPublisher: { ...publisher, origin } }).success).toBe(
+        false
+      );
+    }
   });
   it('refuses to start when its configured database is unreachable', async () => {
     const settings = config();

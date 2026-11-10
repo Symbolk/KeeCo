@@ -1,12 +1,13 @@
 // Real model through the existing authorized gateway, closed mobile bundle,
 // isolated SQLite and ephemeral AES-GCM key. No model response substitutes.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { receiveMobileTransferredResult } from '../../packages/contracts/src/mobile-transfer.ts';
 import { acceptMobileInputPreview } from './mobile-input-preview-real.mjs';
 import { officeAcceptanceFiles, acceptMobileOffice } from './mobile-office-real.mjs';
 import { setImmediate } from 'node:timers';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { DatabaseSync } from 'node:sqlite';
@@ -211,7 +212,7 @@ try {
     assert.equal((await invoke('model.check', {})).status, 'empty');
     report.checks.push('empty default is empty');
     relay = await openConnectedCodingModel(
-      join(homedir(), '.keeco-dev'),
+      acceptancePath(),
       process.argv[3] ?? 'sophnet/qwen3.7-max',
       { maxOutputTokens: process.argv.includes('--office') ? 4096 : 512 }
     );

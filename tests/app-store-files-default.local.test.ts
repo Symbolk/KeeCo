@@ -12,30 +12,32 @@ it.each(['desktop', 'mobile'] as const)(
   async (hostProfile) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-files-app-'));
     const key = randomBytes(32);
-    const host = await startPersonalLocal(
-      configSchema.parse({
-        identity: {
-          mode: 'local-default',
-          localOrigin: 'http://127.0.0.1',
-          cookieName: 'isolated_files'
-        },
-        personal: { dataRoot: join(root, 'data') },
-        artifacts: { directory: join(root, 'attachments') },
-        logging: { level: 'silent' }
-      }),
-      {
-        hostProfile,
-        admissionRuns: true,
-        userTerminalHome: join(root, 'home'),
-        hostKey: {
-          id: 'isolated',
-          state: async () => 'available',
-          current: async () => ({ keyId: 'isolated', key }),
-          historical: async () => null,
-          close: async () => {}
+    const start = () =>
+      startPersonalLocal(
+        configSchema.parse({
+          identity: {
+            mode: 'local-default',
+            localOrigin: 'http://127.0.0.1',
+            cookieName: 'isolated_files'
+          },
+          personal: { dataRoot: join(root, 'data') },
+          artifacts: { directory: join(root, 'attachments') },
+          logging: { level: 'silent' }
+        }),
+        {
+          hostProfile,
+          admissionRuns: true,
+          userTerminalHome: join(root, 'home'),
+          hostKey: {
+            id: 'isolated',
+            state: async () => 'available',
+            current: async () => ({ keyId: 'isolated', key }),
+            historical: async () => null,
+            close: async () => {}
+          }
         }
-      }
-    );
+      );
+    let host = await start();
     try {
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const headers = {
@@ -133,6 +135,49 @@ it.each(['desktop', 'mobile'] as const)(
           )
         ).statusCode
       ).toBe(403);
+      if (hostProfile === 'desktop') {
+        const original = '/api/v1/artifacts/' + knownId + '/content';
+        expect((await get(original)).statusCode).toBe(403);
+        const owner = (await get('/api/v1/me')).json().ownerId;
+        const scope = { kind: 'personal', id: owner };
+        const preview = () =>
+          post('/api/v1/memory/recall-preview', { query: 'reading', scopes: [scope] });
+        const writeMemory = async (enabled: boolean, revision: number) => {
+          const saved = await post('/api/v1/memory/document', {
+            scope,
+            commandId: 'memory-' + revision,
+            expectedRevision: revision,
+            memory: { text: 'Private reading preference' },
+            enabled,
+            private: true
+          });
+          expect(saved.statusCode, saved.body).toBe(200);
+          return saved.json().revision as number;
+        };
+        const active = await writeMemory(true, 0);
+        expect((await preview()).body).toContain('Private reading preference');
+        const disabled = await writeMemory(false, active);
+        expect((await preview()).body).not.toContain('Private reading preference');
+        await host.close();
+        host = await start();
+        expect((await get(original)).statusCode).toBe(403);
+        const recalled = await preview();
+        expect(recalled.statusCode, recalled.body).toBe(200);
+        expect(recalled.body).not.toContain('Private reading preference');
+        const current = (await get(permissionPath))
+          .json()
+          .capabilities.find((c: { id: string }) => c.id === 'files.read');
+        const restored = await post(permissionPath + '/mode', {
+          capability: current.id,
+          mode: 'allow',
+          revision: current.settingsRevision,
+          definitionDigest: current.definitionDigest
+        });
+        expect(restored.statusCode, restored.body).toBe(200);
+        expect((await get(original)).body).toBe('known private bytes');
+        await writeMemory(true, disabled);
+        expect((await preview()).body).toContain('Private reading preference');
+      }
     } finally {
       await host.close();
       await rm(root, { recursive: true, force: true });

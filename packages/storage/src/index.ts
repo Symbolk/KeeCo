@@ -68,7 +68,27 @@ export function createPool(
     application_name: 'keeco',
     // Every table we manage lives in the configured schema, so unqualified SQL
     // never resolves into a co-tenant's tables in a shared database.
-    options: `-c search_path=${config.schema}${executionScope ? ` -c keeco.execution_scope=${executionScope}` : ''}`
+    options: `-c search_path=${config.schema}${executionScope ? ` -c keeco.execution_scope=${executionScope}` : ''}`,
+    // pg lets URI startup options replace Pool.options. Inspect the server's
+    // effective path before checkout, preserving explicit primary-first archive
+    // paths and refusing a fallback to another schema. pg parses the DSN itself.
+    ...(config.connectionString.includes('?')
+      ? {
+          onConnect: async (client) => {
+            await client.query(
+              `SELECT pg_catalog.set_config('search_path',
+                        CASE WHEN source = 'client' AND
+                          (pg_catalog.lower(pg_catalog.btrim(pg_catalog.split_part(setting, ',', 1))) = $1
+                           OR pg_catalog.btrim(pg_catalog.split_part(setting, ',', 1)) = '"' || $1 || '"')
+                          THEN setting ELSE $1 END, false),
+                      CASE WHEN $2::text IS NOT NULL THEN
+                        pg_catalog.set_config('keeco.execution_scope', $2, false) END
+                 FROM pg_catalog.pg_settings WHERE name = 'search_path'`,
+              [config.schema, executionScope ?? null]
+            );
+          }
+        }
+      : {})
   });
   // pg-pool owns the error listener only while a client is idle. It removes
   // that listener while the client is checked out, so a socket failure during
@@ -283,7 +303,14 @@ export async function migrate(
       if (existing.has(migration.name)) continue;
       if (lastApplied && migration.name < lastApplied && !independent(migration.name))
         throw new Error('Cannot insert a historical migration');
-      await client.query(migration.sql);
+      // Historical migrations 0030–0036 include their own transaction envelope.
+      // Execute the body inside our transaction so COMMIT cannot release the
+      // advisory lock before the ledger records the migration. Hash the original file.
+      const sql = migration.sql.replace(
+        /^(?:\s*--[^\n]*\n)*\s*BEGIN;\s*([\s\S]*?)\s*COMMIT;\s*$/i,
+        '$1'
+      );
+      await client.query(sql);
       await client.query('INSERT INTO keeco_schema_migrations(name, checksum) VALUES ($1, $2)', [
         migration.name,
         migration.checksum
@@ -331,6 +358,13 @@ export type { FairScheduler, SchedulingRequest } from './fair-scheduler.js';
 
 export { assertPersistentMountLimits, type PersistentMountLimit } from './persistent-mounts.js';
 
-export { pgExecutor, pgTransaction, pgCoordinatedTransaction } from './pg-transaction.js';
+export {
+  pgExecutor,
+  pgTransaction,
+  pgCoordinatedTransaction,
+  pgResourceResult,
+  requirePgResourceResult,
+  pgResourceMutation
+} from './pg-transaction.js';
 
 export { FsObjectStore } from './fs-object-store.js';

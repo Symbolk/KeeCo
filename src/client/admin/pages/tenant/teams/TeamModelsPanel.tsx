@@ -156,7 +156,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
       title: <PriceColumnTitle value={priceDisplayUnit} onChange={setPriceDisplayUnit} />,
       render: (_v: unknown, record: CatalogView) => (
         <Space orientation="vertical" size={0}>
-          <Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
             输入{' '}
             {formatModelTokenPrice(
               record.inputPriceCentsPer1k,
@@ -164,7 +164,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
               priceDisplayUnit
             )}
           </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
             输出{' '}
             {formatModelTokenPrice(
               record.outputPriceCentsPer1k,
@@ -172,7 +172,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
               priceDisplayUnit
             )}
           </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
             隐式命中{' '}
             {formatModelTokenPrice(
               record.implicitCacheHitPriceCentsPer1k,
@@ -180,7 +180,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
               priceDisplayUnit
             )}
           </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
             显式读取{' '}
             {formatModelTokenPrice(
               record.explicitCacheReadPriceCentsPer1k,
@@ -188,7 +188,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
               priceDisplayUnit
             )}
           </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
             显式创建{' '}
             {formatModelTokenPrice(
               record.explicitCacheCreate5mPriceCentsPer1k,

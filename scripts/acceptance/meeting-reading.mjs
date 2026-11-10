@@ -59,7 +59,7 @@ function Fixture(){
  window.setReadingState=(state)=>setRecord(state==='empty'?{...base,sources:[],digest:undefined}:state==='partial'?{...base,digest:{...digest,overview:[],decisions:[],actions:[],questions:[]}}:state==='failed'?{...base,analysis:'failed',error:'整理连接中断，已有内容已保留。'}:base);
  window.setReadingDark=setDark;
  return <ComponentsProvider theme={{algorithm:dark?theme.darkAlgorithm:theme.defaultAlgorithm}}><App>
- <main className="sess-root" style={{height:'100vh',maxWidth:800,margin:'auto', '--tlaic-color-bg-container':dark?'#181a20':'#fff','--tlaic-color-text-body':dark?'#e8e9ec':'#22252b','--tlaic-color-text-secondary':dark?'#a6abb5':'#737981','--tlaic-color-split':dark?'#373b44':'#e8eaed','--tlaic-color-primary':dark?'#94aaff':'#3264d6'}}>
+ <main className="sess-root" style={{height:'100vh',maxWidth:800,margin:'auto', '--keeco-color-bg-container':dark?'#181a20':'#fff','--keeco-color-text-body':dark?'#e8e9ec':'#22252b','--keeco-color-text-secondary':dark?'#a6abb5':'#737981','--keeco-color-split':dark?'#373b44':'#e8eaed','--keeco-color-primary':dark?'#94aaff':'#3264d6'}}>
  <div style={{width:'100%',height:'100%'}}><MeetingRecordPane meeting={{record,elapsed:600000,interim:'',audioPending:0,setOpen:()=>{}}} /></div>
  </main></App></ComponentsProvider>;
 }

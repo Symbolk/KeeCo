@@ -4,9 +4,9 @@
 
 状态：依据本次对话已讨论并获准整理的逻辑形成的设计基线；不是实现完成声明。具体线上编码、平台依赖和容量参数中尚未确定的部分在第 13 节列出，不以本文补写为既定决策。
 
-范围：无云局域网互联、设备配对与资源授权、独立多云连接、原生任务协同，以及通信、数据传输、业务数据交换、授权委托和任务协议。本文形成时仅编写文档；用户后续已授权研发，实际进展与验证边界见[首批实施记录](../reviews/2026-10-24-device-interconnection-first-batch.md)及无云配对与 TLS 记录（本地记录，不随源码分发）。
+范围：无云局域网互联、设备配对与资源授权、独立多云连接、原生任务协同，以及通信、数据传输、业务数据交换、授权委托和任务协议。本文形成时仅编写文档；用户后续已授权研发，实际进展与验证边界见首批实施记录（历史引用：`2026-10-24-device-interconnection-first-batch.md`，原文件不随当前仓库分发）及无云配对与 TLS 记录（本地记录，不随源码分发）。
 
-配套文档：[分阶段实施与验收计划](2026-10-24-device-interconnection-delivery-plan.md)。
+配套文档：[分阶段实施与验收计划](../archive/plans/2026-10-24-device-interconnection-delivery-plan.md)。
 
 ## 1. 决策来源与范围
 
@@ -51,9 +51,9 @@
 
 ### 1.2 与既有文档的关系
 
-- [端云协同总设计](2026-10-14-edge-cloud-collaboration-design.md)及[协议设计](2026-10-14-edge-cloud-collaboration-protocols.md)：沿用资源权威、持久回执、选择性同步、有限委托与失败恢复语义。
-- [设备与系统统一接入设计](2026-10-22-unified-device-system-access-design.md)：沿用设备、系统实例、运行实例、连接、身份、授权及凭据的职责划分。
-- [设备系统接入盘点](../reviews/2026-10-22-device-system-access-inventory.md)和[移动端边界记录](../reviews/2026-10-24-mobile-profile-and-device-boundaries.md)：作为历史证据，本轮源码核对见第 11 节，不将历史验收扩展成当前完整互联验收。
+- [端云协同总设计](../archive/plans/2026-10-14-edge-cloud-collaboration-design.md)及[协议设计](../archive/plans/2026-10-14-edge-cloud-collaboration-protocols.md)：沿用资源权威、持久回执、选择性同步、有限委托与失败恢复语义。
+- [设备与系统统一接入设计](../archive/plans/2026-10-22-unified-device-system-access-design.md)：沿用设备、系统实例、运行实例、连接、身份、授权及凭据的职责划分。
+- 设备系统接入盘点（历史引用：`2026-10-22-device-system-access-inventory.md`，原文件不随当前仓库分发）和移动端边界记录（历史引用：`2026-10-24-mobile-profile-and-device-boundaries.md`，原文件不随当前仓库分发）：作为历史证据，本轮源码核对见第 11 节，不将历史验收扩展成当前完整互联验收。
 - 本文将当前对话确定的混合互联方式和各层协议合并为一个阅读入口。历史方案中的额外能力、参数和旧默认值不因被引用而自动纳入本次范围。
 
 本文没有引入统一中心云、全局共享数据库、自动账号合并、任意多跳网络、自动迁移运行、透明远程调用所有 Cordis 服务或默认全量同步。
@@ -595,7 +595,7 @@ Cordis 事件负责进程内通知，不替代 outbox、租约和持久撤销。
 | 首版 HTTPS/WSS，后续 WebRTC（D08） | 先落实统一语义和可恢复闭环             | 中继流量有成本，优化不提前改变业务协议     |
 | Cordis 复用领域所有者（D13）       | 统一插件装配而保留数据及安全权威       | 需逐平台适配；Context 隔离不替代沙箱       |
 
-这些记录整理已讨论取舍，不另增加新决策。实施阶段的交付顺序、源码入口、验收编号和退出条件见[配套计划](2026-10-24-device-interconnection-delivery-plan.md)。
+这些记录整理已讨论取舍，不另增加新决策。实施阶段的交付顺序、源码入口、验收编号和退出条件见[配套计划](../archive/plans/2026-10-24-device-interconnection-delivery-plan.md)。
 
 ## 15. 协议依据与本轮验证范围
 

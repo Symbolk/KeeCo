@@ -74,6 +74,7 @@ export interface ControlGate {
     readonly expectedControlVersion: number;
     readonly idempotencyKey: string;
     readonly intentDigest: string;
+    readonly actorId?: string;
     readonly targetVersion?: string;
   }): Promise<{ readonly controlVersion: number; readonly replayed?: ManagementOutcome }>;
 
@@ -224,6 +225,8 @@ export interface OperationContext {
 
 /** Request shape every management surface shares (handoff §15.1). */
 export interface ManagementRequest {
+  /** Verified requester when issued by an interactive management surface. */
+  readonly actorId?: string;
   readonly installationId: string;
   readonly kind: ManagementOperationKind;
   readonly expectedControlVersion: number;
@@ -252,6 +255,7 @@ export function managementIntentDigest(request: ManagementRequest): string {
       JSON.stringify({
         kind: request.kind,
         installationId: request.installationId,
+        ...(request.actorId ? { actorId: request.actorId } : {}),
         expectedControlVersion: request.expectedControlVersion,
         targetVersion: request.targetVersion ?? null,
         configurationAssetHash: request.configurationAssetHash ?? null
@@ -319,6 +323,7 @@ export class LifecycleCoordinator {
       expectedControlVersion: request.expectedControlVersion,
       idempotencyKey: request.idempotencyKey,
       intentDigest: managementIntentDigest(request),
+      ...(request.actorId ? { actorId: request.actorId } : {}),
       ...(request.targetVersion ? { targetVersion: request.targetVersion } : {})
     });
     // A settled operation replaying under the same idempotency key returns

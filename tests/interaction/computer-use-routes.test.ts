@@ -127,16 +127,18 @@ describe('computer-use status route (slice ① guidance face)', () => {
       permissionHost: null,
       composed: false,
       capabilities: null,
+      probedAt: null,
       probeError: null
     });
     await server.close();
   });
 
   it('200 with the verified driver facts and the LIVE capability probe', async () => {
-    const describe = vi.fn(async () => capabilities);
+    const probedAt = Date.parse('2026-11-06T06:32:18Z');
+    const describeSnapshot = vi.fn(async () => ({ at: probedAt, value: capabilities }));
     const { server } = await makeServer({
       computerUse: DRIVER,
-      plugin: { describe } as unknown as ComputerUseStatusPlugin
+      plugin: { describeSnapshot }
     });
     const response = await server.inject({
       method: 'GET',
@@ -158,7 +160,8 @@ describe('computer-use status route (slice ① guidance face)', () => {
     expect(body.capabilities.available).toBe(false);
     expect(body.capabilities.availabilityReason).toBe('cua-driver TCC gate: Accessibility=prompt');
     expect(body.probeError).toBeNull();
-    expect(describe).toHaveBeenCalledOnce();
+    expect(body.probedAt).toBe(new Date(probedAt).toISOString());
+    expect(describeSnapshot).toHaveBeenCalledOnce();
     await server.close();
   });
 
@@ -187,12 +190,12 @@ describe('computer-use status route (slice ① guidance face)', () => {
   });
 
   it('200 with probeError (never a fake capability list) when describe() throws', async () => {
-    const describe = vi.fn(async () => {
+    const describeSnapshot = vi.fn(async () => {
       throw new Error('driver transport failure');
     });
     const { server } = await makeServer({
       computerUse: DRIVER,
-      plugin: { describe } as unknown as ComputerUseStatusPlugin
+      plugin: { describeSnapshot }
     });
     const response = await server.inject({
       method: 'GET',
@@ -202,6 +205,7 @@ describe('computer-use status route (slice ① guidance face)', () => {
     const body = response.json();
     expect(body.capabilities).toBeNull();
     expect(body.probeError).toBe('driver transport failure');
+    expect(body.probedAt).toBeNull();
     await server.close();
   });
 });

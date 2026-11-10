@@ -14,6 +14,11 @@ export interface ProjectApplicationPrincipal {
   readonly userId: string;
 }
 export interface ProjectApplicationGuard {
+  /** Check the current permission when there is no resource task to guard. */
+  assertPermission?(
+    principal: ProjectApplicationPrincipal,
+    permission: ProjectApplicationPermission
+  ): Promise<void>;
   withPermissions<T>(
     principal: ProjectApplicationPrincipal,
     permissions: readonly ProjectApplicationPermission[],

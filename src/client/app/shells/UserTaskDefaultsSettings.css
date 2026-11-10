@@ -79,11 +79,11 @@
   min-height: 160px;
 }
 
-.app-settings-page .tlaic-appearance {
+.app-settings-page .keeco-appearance {
   gap: 0;
 }
 
-.app-settings-page .tlaic-appearance-row-panel {
+.app-settings-page .keeco-appearance-row-panel {
   margin: 0;
   padding: 18px 0;
   background: transparent;
@@ -93,11 +93,11 @@
   border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
 }
 
-.app-settings-page .tlaic-appearance-row-heading strong {
+.app-settings-page .keeco-appearance-row-heading strong {
   font-size: 14px;
 }
 
-.app-settings-page .tlaic-appearance-choice-grid {
+.app-settings-page .keeco-appearance-choice-grid {
   gap: 10px;
 }
 .app-settings-page .app-settings-subheading {
@@ -118,7 +118,7 @@
   gap: 10px;
 }
 
-.app-settings-form.tlaic-appearance {
+.app-settings-form.keeco-appearance {
   gap: 12px;
 }
 
@@ -146,19 +146,19 @@
   padding: 16px 18px;
 }
 
-.app-settings-form .tlaic-appearance-choice small {
+.app-settings-form .keeco-appearance-choice small {
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
 }
 
-.app-settings-form .tlaic-appearance-row {
+.app-settings-form .keeco-appearance-row {
   grid-template-columns: 140px minmax(0, 1fr);
   align-items: center;
   gap: 20px;
 }
 @container appearance-settings (max-width: 700px) {
-  .app-settings-form .tlaic-appearance-row {
+  .app-settings-form .keeco-appearance-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }

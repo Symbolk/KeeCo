@@ -4,6 +4,10 @@
   height: auto;
   white-space: normal;
 }
+.keeco-button-inline.ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link) {
+  padding-inline: 0;
+  text-align: start;
+}
 /* Icon actions have their own geometry; text padding must not consume the glyph. */
 .keeco-button.ant-btn-icon-only,
 .keeco-icon-button.ant-btn {
@@ -25,7 +29,7 @@
 .keeco-icon-button svg {
   flex-shrink: 0;
 }
-.keeco-button.ant-btn[aria-pressed='true'],
+.keeco-button.ant-btn[aria-pressed='true']:not(.ant-btn-variant-outlined),
 .keeco-button.ant-btn[aria-selected='true'],
 .keeco-button.ant-btn[aria-current]:not([aria-current='false']) {
   color: var(--ant-color-primary);
@@ -33,12 +37,12 @@
 .keeco-button.ant-btn-color-primary:is(.ant-btn-variant-text, .ant-btn-variant-link):not(
     :disabled
   ):not(.ant-btn-disabled) {
-  color: var(--tlaic-color-primary-on-soft, var(--ant-color-primary));
+  color: var(--keeco-color-primary-on-soft, var(--ant-color-primary));
 }
 .keeco-button.ant-btn-color-dangerous:is(.ant-btn-variant-text, .ant-btn-variant-link):not(
     :disabled
   ):not(.ant-btn-disabled) {
-  color: var(--tlaic-color-error-on-soft, var(--ant-color-error));
+  color: var(--keeco-color-error-on-soft, var(--ant-color-error));
 }
 .keeco-file-picker {
   display: inline-flex;
@@ -99,7 +103,7 @@
 .keeco-menu-check {
   display: block;
   flex: none;
-  color: var(--tlaic-color-text-body, var(--ant-color-text));
+  color: var(--keeco-color-text-body, var(--ant-color-text));
 }
 
 .keeco-outline-button.ant-btn {

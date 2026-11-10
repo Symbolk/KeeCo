@@ -1,14 +1,15 @@
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Space, Steps, Typography } from '@keeco/components/basic';
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   catalogApi,
   providersApi,
   type CreateCatalogRequest,
   type ModelProtocol,
   type ModelProtocolCapability,
+  type ProtocolRouteGraph,
   type ProtocolRouteEdge
 } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -37,7 +38,7 @@ import {
   providerModelDraftFromSearchParams
 } from './ModelsPage';
 import './ModelCatalogCreatePage.css';
-import { tenantRoute, useAdminRouteQuery } from '../../routing';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 
 import { normalizeInferencePricing } from '@keeco/components/advanced';
 
@@ -65,13 +66,25 @@ export default function ModelCatalogCreatePage() {
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const { message } = App.useApp();
   const tenantId = routeTenantId || user?.tenantId || '';
 
-  const providersQuery = useProviders();
-  const modelSpecsQuery = useModelSpecs();
+  const createdId = searchParams.get('created');
+  const providersQuery = useProviders({ enabled: !createdId });
+  const modelSpecsQuery = useModelSpecs({ enabled: !createdId });
   const createCatalog = useCreateCatalog();
+  const saving = useRef(false);
+  const recovery = location.state?.catalogRecovery;
+  const pendingGraph: ProtocolRouteGraph | undefined =
+    createdId &&
+    recovery?.tenantId === tenantId &&
+    recovery?.userId === user?.id &&
+    recovery?.graph?.modelId === createdId
+      ? recovery.graph
+      : undefined;
+  const [saveError, setSaveError] = useState('');
 
   const [form] = Form.useForm<CatalogForm>();
   const [step, setStep] = useState(0);
@@ -103,49 +116,39 @@ export default function ModelCatalogCreatePage() {
   );
 
   useEffect(() => {
-    if (draftApplied || providersQuery.isLoading || modelSpecsQuery.isLoading) return;
+    if (createdId || draftApplied || !providersQuery.isSuccess || !modelSpecsQuery.isSuccess)
+      return;
     const draft = providerModelDraftFromSearchParams(searchParams);
-    const providerFromQuery = searchParams.get('provider')?.trim() || undefined;
-
-    form.setFieldsValue({
-      modelSource: 'unknown',
-      priceUnit: DEFAULT_MODEL_PRICE_INPUT_UNIT,
-      priceTiers: [defaultModelCatalogPriceTierValue()]
-    });
-
-    if (draft && providersById.has(draft.providerId)) {
-      const matchedSpec = matchProviderModelSpec(modelSpecsQuery.data ?? [], draft);
-      form.setFieldsValue(providerModelCatalogDefaults(draft, matchedSpec));
-      if (matchedSpec) {
-        message.success(`已自动匹配平台标准模型 ${matchedSpec.baseModelName}`);
+    const providerId = searchParams.get('provider')?.trim();
+    if (draft) {
+      const matchedSpec = form.isFieldTouched('modelSpecId')
+        ? undefined
+        : matchProviderModelSpec(modelSpecsQuery.data, draft);
+      const defaults = providerModelCatalogDefaults(draft, matchedSpec);
+      if (!providersById.has(draft.providerId)) delete defaults.providerId;
+      for (const name of Object.keys(defaults) as Array<keyof typeof defaults>) {
+        const value = defaults[name];
+        if (value !== undefined && !form.isFieldTouched(name)) form.setFieldValue(name, value);
       }
-    } else if (providerFromQuery && providersById.has(providerFromQuery)) {
-      form.setFieldsValue({ providerId: providerFromQuery });
-    }
-
-    const next = new URLSearchParams(searchParams);
-    next.delete('create');
-    next.delete('upstreamModelId');
-    next.delete('upstreamModelName');
-    next.delete('contextLength');
-    next.delete('provider');
-    if ([...next.keys()].length !== [...searchParams.keys()].length) {
-      setSearchParams(next, { replace: true });
+      if (matchedSpec) message.success(`已自动匹配平台标准模型 ${matchedSpec.baseModelName}`);
+    } else if (providerId && providersById.has(providerId) && !form.isFieldTouched('providerId')) {
+      form.setFieldValue('providerId', providerId);
     }
     setDraftApplied(true);
   }, [
+    createdId,
     draftApplied,
     form,
     message,
     modelSpecsQuery.data,
-    modelSpecsQuery.isLoading,
+    modelSpecsQuery.isSuccess,
     providersById,
-    providersQuery.isLoading,
-    searchParams,
-    setSearchParams
+    providersQuery.isSuccess,
+    searchParams
   ]);
 
-  const modelsListPath = tenantRoute(tenantId, 'models');
+  const modelPath = (id?: string) =>
+    rebaseAdminHref(tenantRoute(tenantId, 'models', { id }), location.pathname);
 
   const handleCheckUpstreamModel = async () => {
     try {
@@ -228,7 +231,6 @@ export default function ModelCatalogCreatePage() {
       message.error('请至少配置一档价格，且输入、输出分段区间均需连续');
       return null;
     }
-    const { priceTiers, flat } = tiersPayload;
     const baseModelName =
       values.baseModelName?.trim() || localizedAsset(values, 'zh-CN').name.trim() || '';
     const modelIdentifier = values.upstreamModelId?.trim() || baseModelName;
@@ -237,9 +239,10 @@ export default function ModelCatalogCreatePage() {
       localizedAsset(values, 'zh-CN').name.trim() || baseModelName || modelIdentifier;
     return {
       webSearchEnabled: values.webSearchEnabled ?? true,
-      inferencePricing: normalizeInferencePricing(values.inferencePricing),
       providerId: values.providerId ?? '',
       modelSpecId: values.modelSpecId,
+      modelId: modelIdentifier,
+      protocol: seed.nativeProtocol ?? seed.supportedProtocols[0],
       upstreamModelId: modelIdentifier,
       upstreamModelName,
       baseModelName: baseModelName || modelIdentifier,
@@ -249,75 +252,129 @@ export default function ModelCatalogCreatePage() {
       modelFeatures: values.capabilities ?? [],
       contextLength: parseTokenWindow(values.contextLength) ?? undefined,
       modelSource: values.modelSource ?? 'unknown',
-      priceCurrency: flat.priceCurrency,
-      inputPriceCurrency: flat.inputPriceCurrency,
-      outputPriceCurrency: flat.outputPriceCurrency,
-      cachePriceCurrency: flat.cachePriceCurrency,
-      inputPricePer1k: flat.inputPricePer1k,
-      outputPricePer1k: flat.outputPricePer1k,
-      implicitCacheHitPricePer1k: flat.implicitCacheHitPricePer1k,
-      explicitCacheReadPricePer1k: flat.explicitCacheReadPricePer1k,
-      cacheCreationPricePer1k: flat.cacheCreationPricePer1k,
-      reasoningOutputPricePer1k: flat.reasoningOutputPricePer1k,
-      imageOutputPricePer1k: flat.imageOutputPricePer1k,
-      maxOutputTokens: flat.maxOutputTokens,
-      priceTiers
+      pricing: {
+        ...tiersPayload,
+        inferencePricing: normalizeInferencePricing(values.inferencePricing)
+      }
     };
   };
 
   const handleSubmit = async () => {
-    try {
-      await form.validateFields();
-    } catch {
-      setStep(0);
-      return;
-    }
-    if (!validateRouteStep()) {
-      setStep(2);
-      return;
-    }
-    const values = form.getFieldsValue(true) as CatalogForm;
-    const payload = buildCreatePayload(values);
-    if (!payload) {
-      setStep(2);
-      return;
-    }
+    if (saving.current || (createdId && !pendingGraph)) return;
+    saving.current = true;
     setSubmitting(true);
+    setSaveError('');
     try {
-      const created = await createCatalog.mutateAsync(payload);
-      await catalogApi.putProtocolRouteGraph(created.id, {
-        modelId: created.id,
-        protocols: defaultProtocolRouteGraph(created.id).protocols,
-        edges: draftRouteEdges.map((edge) => ({
-          ingressProtocol: edge.ingressProtocol,
-          upstreamProtocol: edge.upstreamProtocol,
-          strategy: edge.strategy
-        }))
-      });
-      message.success('渠道模型已创建');
-      navigate(`${modelsListPath}?id=${encodeURIComponent(created.id)}`, { replace: true });
+      let graph = pendingGraph;
+      if (!createdId) {
+        try {
+          await form.validateFields();
+        } catch {
+          setStep(
+            Math.max(
+              0,
+              STEP_FIELDS.findIndex((fields) =>
+                form.getFieldsError(fields).some((field) => field.errors.length)
+              )
+            )
+          );
+          return;
+        }
+        if (!validateRouteStep()) {
+          setStep(2);
+          return;
+        }
+        const payload = buildCreatePayload(form.getFieldsValue(true));
+        if (!payload) {
+          setStep(3);
+          return;
+        }
+        const created = await createCatalog.mutateAsync(payload);
+        graph = { ...defaultProtocolRouteGraph(created.id), edges: draftRouteEdges };
+        // The browser history entry survives refresh, with only the pending graph.
+        setSearchParams(
+          { tid: tenantId, created: created.id },
+          { replace: true, state: { catalogRecovery: { tenantId, userId: user?.id, graph } } }
+        );
+      }
+      if (!graph) return;
+      await catalogApi.putProtocolRouteGraph(graph.modelId, graph);
+      message.success('渠道模型已保存');
+      navigate(modelPath(graph.modelId), { replace: true });
     } catch (err) {
-      message.error((err as Error).message || '创建失败');
+      setSaveError(err instanceof Error ? err.message : '保存失败');
     } finally {
+      saving.current = false;
       setSubmitting(false);
     }
   };
+
+  if (createdId)
+    return (
+      <ProPageContainer surface="admin" className="model-catalog-create-page">
+        <Space orientation="vertical">
+          <Alert
+            showIcon
+            type={saveError ? 'error' : 'info'}
+            title={
+              submitting ? '渠道模型已创建，正在保存协议路由' : '渠道模型已创建，请继续确认协议路由'
+            }
+            description={saveError || undefined}
+          />
+          <Space wrap>
+            {pendingGraph && (
+              <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
+                重试保存协议路由
+              </PrimaryActionButton>
+            )}
+            <Button
+              disabled={submitting}
+              onClick={() => navigate(modelPath(createdId), { replace: true })}
+            >
+              查看模型
+            </Button>
+          </Space>
+        </Space>
+      </ProPageContainer>
+    );
 
   return (
     <ProPageContainer surface="admin" className="model-catalog-create-page">
       <div className={`model-catalog-create-content${step === 2 ? ' is-route-step' : ''}`}>
         <div className="model-catalog-create-header">
-          <Text strong style={{ fontSize: 'calc(16px * var(--tlaic-font-size-scale, 1))' }}>
+          <Text strong style={{ fontSize: 'calc(16px * var(--keeco-font-size-scale, 1))' }}>
             新增渠道模型
           </Text>
-          <Button type="text" onClick={() => navigate(modelsListPath)}>
+          <Button type="text" disabled={submitting} onClick={() => navigate(modelPath())}>
             返回列表
           </Button>
         </div>
 
+        {providersQuery.isError && (
+          <Alert
+            showIcon
+            type="error"
+            title="供应商资料加载失败"
+            description={providersQuery.error.message}
+            action={<Button onClick={() => void providersQuery.refetch()}>重试加载供应商</Button>}
+          />
+        )}
+        {saveError && (
+          <Alert showIcon type="error" title="渠道模型保存失败" description={saveError} />
+        )}
         <Steps current={step} items={[...STEP_ITEMS]} size="small" responsive={false} />
 
-        <Form form={form} layout="vertical" className="model-catalog-create-form">
+        <Form
+          form={form}
+          layout="vertical"
+          className="model-catalog-create-form"
+          disabled={submitting}
+          initialValues={{
+            modelSource: 'unknown',
+            priceUnit: DEFAULT_MODEL_PRICE_INPUT_UNIT,
+            priceTiers: [defaultModelCatalogPriceTierValue()]
+          }}
+        >
           <div style={{ display: step === 0 ? 'block' : 'none' }}>
             <ModelCatalogForm<CatalogForm>
               form={form}
@@ -326,7 +383,7 @@ export default function ModelCatalogCreatePage() {
               sections={['asset']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
-              modelSpecs={modelSpecsQuery.data ?? []}
+              modelSpecsQuery={modelSpecsQuery}
             />
           </div>
 
@@ -338,7 +395,7 @@ export default function ModelCatalogCreatePage() {
               sections={['channel']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
-              modelSpecs={modelSpecsQuery.data ?? []}
+              modelSpecsQuery={modelSpecsQuery}
               providerPlaceholder="先在「API 与供应商」接入"
               configSubtitle="选择供应商，并填写该渠道实际接受的模型 ID 与名称。"
               checkingModel={checkingUpstreamModel}
@@ -397,7 +454,7 @@ export default function ModelCatalogCreatePage() {
               sections={['pricing']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
-              modelSpecs={modelSpecsQuery.data ?? []}
+              modelSpecsQuery={modelSpecsQuery}
             />
           </div>
         </Form>

@@ -1,4 +1,5 @@
 /** Real model, host policy, durable SQLite approvals and actual isolated file I/O. */
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -46,7 +47,7 @@ let bootstrap: HarnessBootstrap | undefined;
 let orchestrator: AgentRunOrchestrator | undefined;
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
   );
   report.calls = provider.calls;

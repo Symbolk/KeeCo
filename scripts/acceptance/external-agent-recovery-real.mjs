@@ -1,5 +1,6 @@
 /* global performance */
 // Real Codex and real gateway; faults terminate actual transport/processes.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
@@ -101,7 +102,7 @@ async function crashHost() {
 }
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.argv[3] ?? 'sophnet/qwen3.7-max'
   );
   translation = await openResponsesTranslation(provider);

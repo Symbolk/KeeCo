@@ -1,9 +1,32 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
 import { readSessionToken } from './session-auth.js';
 
 const loopback = (address: string) =>
   ['127.0.0.1', '::1', '[::1]'].includes(address.replace(/^::ffff:/, ''));
+
+/** Only the embedding host or the process that spawned the backend can issue a proof. */
+export class LocalBootstrapProofs {
+  private readonly pending = new Map<string, number>();
+
+  issue(): string {
+    const now = Date.now();
+    for (const [proof, expires] of this.pending) {
+      if (expires <= now) this.pending.delete(proof);
+    }
+    if (this.pending.size >= 64) throw new Error('local_bootstrap_busy');
+    const proof = randomBytes(32).toString('base64url');
+    this.pending.set(proof, now + 15_000);
+    return proof;
+  }
+
+  consume(proof: string): boolean {
+    const expires = this.pending.get(proof);
+    this.pending.delete(proof);
+    return expires !== undefined && expires > Date.now();
+  }
+}
 
 /** Exact host/origin admission is separate from session authentication. */
 export function registerLocalHostAuth(
@@ -13,6 +36,7 @@ export function registerLocalHostAuth(
     origin: string;
     additionalOrigins?: readonly string[];
     callbackOrigins?: readonly { origin: string; path: string }[];
+    bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
     owners: SqliteLocalOwnerStore;
     cookie: { name: string; secure: boolean };
   }
@@ -82,6 +106,10 @@ export function registerLocalHostAuth(
         request.headers['x-keeco-local-bootstrap'] !== '1'
       )
         return reply.code(403).send({ error: { code: 'local_origin_required' } });
+      // Spend the proof synchronously, before session/storage awaits. All aliases
+      // share this pool. A live session may read its owner without minting a cookie.
+      const proof = request.headers['x-keeco-local-proof'];
+      const proven = typeof proof === 'string' && options.bootstrapProofs?.consume(proof);
       const existing = readSessionToken(request.headers.cookie, options.cookie.name);
       if (existing) {
         const active = await options.owners.resolve(existing);
@@ -91,6 +119,10 @@ export function registerLocalHostAuth(
             error: { code: 'local_session_unavailable', message: '本机访问会话不可用。' }
           });
       }
+      if (!proven)
+        return reply.code(403).send({
+          error: { code: 'local_bootstrap_proof_required', message: '请从 KeeCo 桌面客户端打开。' }
+        });
       const result = await options.owners.bootstrap({
         ip: request.ip,
         userAgent: request.headers['user-agent'] ?? null

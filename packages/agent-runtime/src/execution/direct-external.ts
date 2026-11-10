@@ -10,11 +10,14 @@ export function directExternalCapability(
     binding.graph ||
     binding.agent ||
     binding.agentDebug ||
+    !Array.isArray(binding.skills) ||
     binding.skills.length ||
+    !Array.isArray(binding.tools) ||
     binding.tools.length !== 1
   )
     return null;
-  const capability = binding.tools[0]!.capability;
+  const capability = binding.tools[0]?.capability;
+  if (typeof capability !== 'string') return null;
   return /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(
     capability
   )

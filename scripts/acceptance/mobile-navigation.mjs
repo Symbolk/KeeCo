@@ -47,7 +47,12 @@ try {
   });
   const boot = await fetch(origin + '/api/v1/auth/local-default', {
     method: 'POST',
-    headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin,
+      'content-type': 'application/json',
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
+    },
     body: '{}'
   });
   assert.equal(boot.status, 200);

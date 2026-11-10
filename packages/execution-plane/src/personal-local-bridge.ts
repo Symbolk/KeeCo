@@ -1,6 +1,6 @@
 import {
   ExecutionCapacityExceededError,
-  directExternalCapability,
+  routeBeforeHarness,
   type ExecutionBinding,
   type ExecutionInstructionProvider,
   type RunStore
@@ -244,8 +244,6 @@ export function createPersonalLocalBridgedRunRouter(
         return 'unrouted';
       }
       if (await options.waitingForDecision?.(runId)) return 'unrouted';
-      if (run.executionKind !== 'harness' && run.binding?.graph) return 'legacy';
-      if (run.executionKind !== 'harness' && directExternalCapability(run.binding)) return 'legacy';
       const sealed = run.composition?.publicationId ?? null;
       const bridgeSealed = run.executionKind === 'harness';
       // Sealed-publication wait FIRST (mirroring the API lane's order): a run
@@ -262,6 +260,8 @@ export function createPersonalLocalBridgedRunRouter(
         );
         return 'unrouted';
       }
+      const driverRoute = routeBeforeHarness(run.executionKind, run.binding);
+      if (driverRoute) return driverRoute;
       const agentOptions = run.binding ? await options.agentOptionsOf(run.binding) : null;
       if (!agentOptions) {
         // R09.2: a durable condition, not a topology one — for a sealed or

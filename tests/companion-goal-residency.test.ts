@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import {
+  COMPANION_GOAL_PREPARE_MAX_BYTES,
   prepareCompanionGoalMigration,
   assertCompanionGoalDestination,
   companionGoalMigrationDigest
@@ -84,4 +85,15 @@ it('refuses unsettled usage, exhausted limits and account or cloud authorization
       new Date(Date.parse(m.deadline!) - 59000)
     )
   ).toThrow('companion_goal_budget_exhausted');
+});
+
+it('counts the complete UTF-8 JSON envelope at the byte boundary', () => {
+  const manifest = prepareCompanionGoalMigration({ ...fixture(), history: '' });
+  const available = COMPANION_GOAL_PREPARE_MAX_BYTES - Buffer.byteLength(JSON.stringify(manifest));
+  manifest.history = '中'.repeat(Math.floor(available / 3)) + 'a'.repeat(available % 3);
+  expect(Buffer.byteLength(JSON.stringify(manifest))).toBe(COMPANION_GOAL_PREPARE_MAX_BYTES);
+  expect(companionGoalMigrationDigest(manifest)).toMatch(/^[a-f0-9]{64}$/);
+  expect(() =>
+    companionGoalMigrationDigest({ ...manifest, history: manifest.history + 'x' })
+  ).toThrow('companion_migration_payload_too_large');
 });

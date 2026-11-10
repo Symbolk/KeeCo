@@ -9,50 +9,53 @@ import './Controls.css';
 import './TabControls.css';
 
 /** Text by default; `type="primary"` is the single solid action of its view region. */
-export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
-  function Button(
-    { type, color, variant, className, loading, autoInsertSpace = false, ...props },
-    ref
-  ) {
-    useInterfaceLanguage();
-    const loadingIcon = (
-      <span aria-hidden="true">
-        {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
-      </span>
-    );
-    // A leaving library spinner can retain its accessible text after loading stops.
-    // Text actions keep their own stable name; busy state is announced separately.
-    return (
-      <AntButton
-        {...props}
-        ref={ref}
-        aria-label={
-          props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
-        }
-        aria-busy={props['aria-busy'] ?? Boolean(loading)}
-        loading={
-          loading ? { ...(typeof loading === 'object' ? loading : {}), icon: loadingIcon } : false
-        }
-        className={['keeco-button', className].filter(Boolean).join(' ')}
-        autoInsertSpace={autoInsertSpace}
-        type={type === 'link' ? 'link' : 'text'}
-        color={
-          color ??
-          (type === 'primary'
+export const Button = forwardRef<
+  HTMLButtonElement | HTMLAnchorElement,
+  ButtonProps & { inline?: boolean }
+>(function Button(
+  { type, color, variant, inline, className, loading, autoInsertSpace = false, ...props },
+  ref
+) {
+  useInterfaceLanguage();
+  const loadingIcon = (
+    <span aria-hidden="true">
+      {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
+    </span>
+  );
+  // A leaving library spinner can retain its accessible text after loading stops.
+  // Text actions keep their own stable name; busy state is announced separately.
+  return (
+    <AntButton
+      {...props}
+      ref={ref}
+      aria-label={
+        props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
+      }
+      aria-busy={props['aria-busy'] ?? Boolean(loading)}
+      loading={
+        loading ? { ...(typeof loading === 'object' ? loading : {}), icon: loadingIcon } : false
+      }
+      className={['keeco-button', inline && 'keeco-button-inline', className]
+        .filter(Boolean)
+        .join(' ')}
+      autoInsertSpace={autoInsertSpace}
+      type={type === 'link' ? 'link' : 'text'}
+      color={
+        color ??
+        (type === 'primary'
+          ? props.danger
+            ? 'danger'
+            : 'primary'
+          : variant
             ? props.danger
               ? 'danger'
-              : 'primary'
-            : variant
-              ? props.danger
-                ? 'danger'
-                : 'default'
-              : undefined)
-        }
-        variant={variant ?? (type === 'primary' ? 'solid' : 'text')}
-      />
-    );
-  }
-);
+              : 'default'
+            : undefined)
+      }
+      variant={variant ?? (type === 'primary' ? 'solid' : 'text')}
+    />
+  );
+});
 
 /** The main submission for a page, form, dialog or empty state. */
 export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'>;

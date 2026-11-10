@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import updaterModule from 'electron-updater';
@@ -35,6 +35,53 @@ it('never polls or downloads the DMG channel for an Apple-distributed desktop ap
   expect(fetcher).not.toHaveBeenCalled();
   expect(download).not.toHaveBeenCalled();
   controller.stop();
+});
+
+it('enables manual checks only with a bundled publisher and no signed channel configuration', async () => {
+  const resources = await mkdtemp(join(tmpdir(), 'keeco-manual-publisher-'));
+  const fetcher = vi.fn(
+    async () => new Response(JSON.stringify({ schemaVersion: 1, downloads: [] }))
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const options = {
+    currentVersion: '0.0.1-beta',
+    packaged: true,
+    acceptance: false,
+    resources,
+    changed: vi.fn(),
+    prepareInstall: vi.fn(),
+    recoverInstall: vi.fn(),
+    openDownload: vi.fn()
+  };
+  const file = join(resources, 'desktop-manual-publisher.json');
+  const select = async () => {
+    const controller = await createDesktopUpdates(options);
+    return controller.check();
+  };
+  try {
+    expect((await select()).phase).toBe('disabled');
+    await writeFile(file, JSON.stringify({ origin: 'http://publisher.invalid', channel: 'beta' }));
+    expect((await select()).phase).toBe('disabled');
+    await writeFile(file, JSON.stringify({ origin: 'https://publisher.invalid', channel: 'beta' }));
+    await writeFile(join(resources, 'desktop-update.json'), '{invalid');
+    expect((await select()).phase).toBe('disabled');
+    expect(fetcher).not.toHaveBeenCalled();
+    await rm(join(resources, 'desktop-update.json'));
+    const supported =
+      ['darwin', 'win32'].includes(process.platform) && ['arm64', 'x64'].includes(process.arch);
+    if (supported) {
+      expect(await select()).toMatchObject({ phase: 'idle', mode: 'manual' });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        'https://publisher.invalid/downloads/desktop/channels/beta/downloads.json',
+        expect.objectContaining({ redirect: 'error', credentials: 'omit' })
+      );
+    } else {
+      expect((await select()).phase).toBe('disabled');
+      expect(fetcher).not.toHaveBeenCalled();
+    }
+  } finally {
+    await rm(resources, { recursive: true, force: true });
+  }
 });
 
 it.each([

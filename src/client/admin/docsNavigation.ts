@@ -22,7 +22,8 @@ const docsSlugOverrides: Record<AdminNavigationView, Record<string, string>> = {
     tenants: 'workspaces'
   },
   tenant: {
-    'enterprise-integration': 'enterprise-auth'
+    'enterprise-integration': 'enterprise-auth',
+    'session-monitor': 'agent-runtime-observability'
   }
 };
 

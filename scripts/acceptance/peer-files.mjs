@@ -115,7 +115,11 @@ async function open(host) {
   });
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   const response = await page.request.post(`${host.origin}/api/v1/auth/local-default`, {
-    headers: { origin: host.origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin: host.origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.runtime.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(response.status(), 200, await response.text());

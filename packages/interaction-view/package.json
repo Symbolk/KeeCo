@@ -21,6 +21,6 @@
     "@keeco/interaction-client": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",
     "@keeco/interaction-runtime": "0.1.0",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

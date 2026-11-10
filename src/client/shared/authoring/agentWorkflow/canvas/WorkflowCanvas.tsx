@@ -275,7 +275,7 @@ interface WorkflowCanvasProps {
   /** Add a node using the page's current unambiguous control-flow insertion intent. */
   onAddNode: (key: WorkflowCatalogMaterialKey) => void;
   onInsertFromPort?: (
-    kind: WorkflowNativeNodeKind,
+    kind: WorkflowCatalogMaterialKey,
     source: {
       sourceNodeId: string;
       sourcePort: string;
@@ -2471,6 +2471,7 @@ export function WorkflowCanvas({
                                   </div>
                                   {pendingConnectionInsertion ? (
                                     <FlowgramConnectionPicker
+                                      securityMaterial={securityMaterial}
                                       sourceTitle={pendingConnectionInsertion.sourceTitle}
                                       sourcePort={pendingConnectionInsertion.sourcePort}
                                       hasDownstream={Boolean(

@@ -1,5 +1,6 @@
 // Disposable personal-local host for user-assisted official login and real agent tasks.
 // No daily database, browser profile, private credentials or cloud data are imported.
+import { acceptancePath } from './acceptance-location.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, writeFile, readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
@@ -29,7 +30,7 @@ let nativeOverlay;
 let openclawSeed;
 if (nativeProviders) {
   // Only trusted launcher paths are reused. KeeCo profile/workspace/database stay disposable.
-  const daily = parse(await readFile(join(userInfo().homedir, '.keeco-dev/config.yaml'), 'utf8'));
+  const daily = parse(await readFile(acceptancePath(undefined, 'config.yaml'), 'utf8'));
   for (const provider of ['deepseek-harness', 'openclaw', 'hermes-agent']) {
     const launch = daily.personal?.externalAgents?.[provider];
     if (launch)
@@ -126,11 +127,21 @@ const runtime = await startPersonalLocal(config, {
 });
 const boot = await fetch(`${origin}/api/v1/auth/local-default`, {
   method: 'POST',
-  headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
+  headers: {
+    origin,
+    'content-type': 'application/json',
+    'x-keeco-local-bootstrap': '1',
+    'x-keeco-local-proof': runtime.issueLocalBootstrapProof()
+  },
   body: '{}'
 });
 if (!boot.ok) throw new Error(`isolated_bootstrap_${boot.status}`);
 const cookie = boot.headers.get('set-cookie').split(';')[0];
+// Child acceptance drivers share this run's cookie through its private temp directory.
+await writeFile(join(root, 'host.cookie'), JSON.stringify({ origin, cookie }), {
+  mode: 0o600,
+  flag: 'wx'
+});
 const request = async (path, body) => {
   const response = await fetch(`${origin}${path}`, {
     method: body === undefined ? 'GET' : 'POST',

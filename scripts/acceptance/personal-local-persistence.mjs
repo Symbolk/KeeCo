@@ -41,6 +41,7 @@
  * written verification-authorized gate and the global write freeze.
  */
 
+import { requestChildBootstrapProof } from '../../apps/desktop/dist/backend-supervisor.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -303,7 +304,7 @@ async function prepare() {
     backend: null,
     masterKey: null,
     cookie: null,
-    accountId: null,
+    ownerId: null,
     projectId: null,
     artifact: null,
     projection: null,
@@ -600,7 +601,12 @@ async function runChecks(state) {
   await check('local_identity_bootstrap', async () => {
     const boot = await fetch(`${origin}/api/v1/auth/local-default`, {
       method: 'POST',
-      headers: { origin, 'x-keeco-local-bootstrap': '1', 'content-type': 'application/json' },
+      headers: {
+        origin,
+        'x-keeco-local-bootstrap': '1',
+        'x-keeco-local-proof': await requestChildBootstrapProof(state.backend.child, 1),
+        'content-type': 'application/json'
+      },
       body: '{}'
     });
     assert.equal(boot.status, 200);
@@ -609,11 +615,11 @@ async function runChecks(state) {
       .find((value) => value.startsWith(`${cookieName}=`));
     assert.ok(setCookie, 'session cookie issued');
     state.cookie = setCookie.split(';')[0];
-    state.accountId = (await boot.json()).accountId;
-    assert.match(state.accountId, /^[0-9a-f-]{36}$/u);
+    state.ownerId = (await boot.json()).ownerId;
+    assert.match(state.ownerId, /^[0-9a-f-]{36}$/u);
     const me = await fetchJson(`${origin}/api/v1/me`, { headers: { cookie: state.cookie } });
     assert.equal(me.status, 200);
-    assert.equal(me.body.accountId, state.accountId);
+    assert.equal(me.body.ownerId, state.ownerId);
     assert.equal((await fetch(`${origin}/api/v1/me`)).status, 401);
     // The frozen client bootstraps identity through the legacy center alias
     // (`authApi.me` → `/api/center/v1/me`), so a host that only serves
@@ -627,13 +633,13 @@ async function runChecks(state) {
       200,
       'client bootstrap path /api/center/v1/me must answer the local session'
     );
-    assert.equal(centerMe.body.accountId, state.accountId);
+    assert.equal(centerMe.body.ownerId, state.ownerId);
     const crossOrigin = await fetch(`${origin}/api/v1/auth/local-default`, {
       method: 'POST',
       headers: { origin: 'https://evil.example', 'x-keeco-local-bootstrap': '1' }
     });
     assert.equal(crossOrigin.status, 403);
-    return `default account ${state.accountId}`;
+    return `local owner ${state.ownerId}`;
   });
 
   await check('artifact_roundtrip', async () => {
@@ -723,7 +729,7 @@ async function runChecks(state) {
     assert.equal(health.status, 200);
     const me = await fetchJson(`${origin}/api/v1/me`, { headers: { cookie: state.cookie } });
     assert.equal(me.status, 200);
-    assert.equal(me.body.accountId, state.accountId);
+    assert.equal(me.body.ownerId, state.ownerId);
     if (state.projectId !== null) {
       const project = await fetchJson(`${origin}/api/v1/projects/${state.projectId}`, {
         headers: { cookie: state.cookie }
@@ -922,7 +928,7 @@ async function startBackend(state) {
           ? { SystemRoot: process.env.SystemRoot ?? '', PATHEXT: process.env.PATHEXT ?? '' }
           : {})
       },
-      stdio: ['ignore', log, log]
+      stdio: ['ignore', log, log, 'ipc']
     }
   );
   closeSync(log);

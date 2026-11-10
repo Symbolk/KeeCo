@@ -1,75 +1,76 @@
-import fs from 'node:fs';
-import path from 'node:path';
+// The source receipt covers the public image build context, excluding itself.
+// Only an explicit build-output receipt includes files from dist directories.
 import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { evaluateContextWalk } from './check-container.mjs';
 
-const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const skip = new Set(['node_modules', 'dist', '.git', '.local', '.docusaurus', 'coverage']);
-function walk(dir, ignoreBuild = true) {
-  if (/^apps\/mobile\/(android|ios|dist-ui|dist-trusted)(\/|$)/.test(dir)) return [];
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap((entry) => {
-      if (entry.name.startsWith('._')) return []; // macOS archive metadata is not source.
-      const file = path.join(dir, entry.name);
-      if (entry.isSymbolicLink()) throw new Error(`Source must be self-contained: ${file}`);
-      if (entry.isDirectory())
-        return skip.has(entry.name) && (ignoreBuild || entry.name !== 'dist')
-          ? []
-          : walk(file, ignoreBuild);
-      if (/\.(tsbuildinfo|log|orig|rej)$/.test(file)) return [];
-      if (/^\.env/.test(entry.name) || /\.(pem|key|p12)$/.test(file))
-        throw new Error(`Private material must not enter a release: ${file}`);
-      return [file];
-    });
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const manifestPath = 'release-manifest.json';
+const mode = process.argv[2];
+if (
+  process.argv.length > 3 ||
+  ![undefined, '--verify-source', '--with-artifacts', '--verify-artifacts'].includes(mode)
+) {
+  throw new Error('Expected --verify-source, --with-artifacts, --verify-artifacts or no argument');
 }
-const inputs = [
-  ...['apps', 'packages', 'src', 'vendor', 'public', 'migrations', 'migrations-sqlite'].flatMap(
-    (p) => walk(p)
-  ),
-  'package.json',
-  'package-lock.json',
-  '.npmrc',
-  'tsconfig.json',
-  'tsconfig.base.json',
-  'deploy/Dockerfile',
-  'deploy/project-runtime.Dockerfile',
-  'deploy/container.yaml',
-  '.dockerignore',
-  'scripts/release-manifest.mjs',
-  'scripts/prepare-terminal-runtime.mjs'
-]
-  .filter((p) => fs.existsSync(p))
-  .sort();
-const sourceFiles = inputs.map((file) => ({ file, sha256: sha(fs.readFileSync(file)) }));
-const sourceDigest = sha(JSON.stringify(sourceFiles));
-if (process.argv.includes('--verify-source')) {
-  const saved = JSON.parse(fs.readFileSync('release-manifest.json', 'utf8'));
-  if (saved.sourceDigest !== sourceDigest)
-    throw new Error('Release source does not match its manifest');
-  console.log(`Verified source ${saved.release}`);
+
+function records(files) {
+  const paths = new Map();
+  for (const original of files) {
+    const file = original.normalize('NFC');
+    if (paths.has(file)) throw new Error(`Duplicate normalized file name: ${file}`);
+    if (!lstatSync(original).isFile()) throw new Error(`Expected a regular file: ${original}`);
+    paths.set(file, original);
+  }
+  return [...paths.keys()].sort().map((file) => ({
+    file,
+    sha256: digest(readFileSync(paths.get(file)))
+  }));
+}
+
+function builtFiles() {
+  const files = [];
+  function visit(relative, built) {
+    for (const entry of readdirSync(relative, { withFileTypes: true })) {
+      if (!built && (entry.name === 'node_modules' || entry.name.startsWith('.'))) continue;
+      const file = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) visit(file, built || entry.name === 'dist');
+      else if (built) files.push(file);
+    }
+  }
+  for (const root of ['apps', 'packages', 'dist']) visit(root, root === 'dist');
+  return records(files);
+}
+
+if (mode === '--verify-artifacts') {
+  const saved = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (!saved.artifacts?.length || JSON.stringify(builtFiles()) !== JSON.stringify(saved.artifacts))
+    throw new Error('Build output does not match the recorded artifacts');
+  console.log(`Verified ${saved.artifacts.length} artifacts in ${saved.release}`);
 } else {
-  const artifacts = [
-    ...['apps', 'packages'].flatMap((root) =>
-      walk(root, false).filter((file) => file.split(path.sep).includes('dist'))
-    ),
-    ...walk('dist', false)
-  ]
-    .sort()
-    .map((file) => ({ file, sha256: sha(fs.readFileSync(file)) }));
-  const manifest = {
-    release: `independent-execution-${sourceDigest.slice(0, 12)}`,
-    sourceDigest,
-    sourceFiles,
-    artifacts
-  };
-  fs.writeFileSync('release-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
-  console.log(
-    JSON.stringify({
-      release: manifest.release,
-      sourceFiles: sourceFiles.length,
-      artifacts: artifacts.length
-    })
-  );
+  const { included } = evaluateContextWalk('.', readFileSync('.dockerignore', 'utf8'));
+  const sourceFiles = records(included.filter((file) => file !== manifestPath));
+  const sourceDigest = digest(JSON.stringify(sourceFiles));
+  const release = `keeco-${sourceDigest.slice(0, 12)}`;
+  const manifest = { release, sourceDigest, sourceFiles };
+  if (mode === '--verify-source') {
+    const bytes = readFileSync(manifestPath, 'utf8');
+    if (bytes !== JSON.stringify(manifest, null, 2) + '\n') {
+      const saved = JSON.parse(bytes);
+      const prior = new Map(saved.sourceFiles?.map(({ file, sha256 }) => [file, sha256]));
+      const changed = sourceFiles.filter(({ file, sha256 }) => prior.get(file) !== sha256);
+      const current = new Set(sourceFiles.map(({ file }) => file));
+      const missing = [...prior.keys()].filter((file) => !current.has(file));
+      throw new Error(
+        'Release source does not match its manifest. ' +
+          [...changed.map(({ file }) => file), ...missing].slice(0, 8).join(', ')
+      );
+    }
+    console.log(`Verified ${sourceFiles.length} source files in ${release}`);
+  } else {
+    const receipt =
+      mode === '--with-artifacts' ? { ...manifest, artifacts: builtFiles() } : manifest;
+    writeFileSync(manifestPath, JSON.stringify(receipt, null, 2) + '\n');
+    console.log(`Recorded ${sourceFiles.length} source files in ${release}`);
+  }
 }

@@ -1,3 +1,4 @@
+import { acceptancePath } from './acceptance-location.mjs';
 /** Explicit real-model regression runner. No simulated provider or recorded response path. */
 import assert from 'node:assert/strict';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -12,6 +13,10 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { openConnectedCodingModel } from './connected-coding-model.js';
+import {
+  openLocalHarnessGateway,
+  type HarnessQualificationProvider
+} from './harness-local-gateway.js';
 import type { RealScenario } from './harness-real-worker.js';
 
 const evidence = resolve(process.env.HARNESS_REAL_EVIDENCE ?? '.local/harness-real-model');
@@ -28,7 +33,7 @@ const report: Record<string, unknown> = {
 };
 const checks = report.checks as Record<string, unknown>[];
 const workers = new Set<ChildProcess>();
-let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
+let provider: HarnessQualificationProvider | undefined;
 let pool: ReturnType<typeof createPool> | undefined;
 type Message = {
   kind: string;
@@ -92,10 +97,12 @@ function launch(s: RealScenario) {
   };
 }
 try {
-  provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
-    process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
-  );
+  provider = process.env.HARNESS_REAL_LOCAL_CONFIG
+    ? await openLocalHarnessGateway(process.env.HARNESS_REAL_LOCAL_CONFIG)
+    : await openConnectedCodingModel(
+        acceptancePath(),
+        process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
+      );
   report.model = provider.model;
   report.calls = provider.calls;
   report.unverified =
@@ -206,8 +213,8 @@ try {
     ).rows;
     const modelCount = effects.filter((e) => e.kind === 'model').length;
     const toolCount = effects.filter((e) => e.kind === 'tool').length;
-    const actual: import('./connected-coding-model.js').CodingModelCall[] =
-      provider.calls.slice(before);
+    await provider.refreshCalls?.();
+    const actual = provider.calls.slice(before);
     report.lastScenario = {
       fault,
       result,

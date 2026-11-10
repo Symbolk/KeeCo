@@ -142,11 +142,11 @@ export default function TerminalPanel({
     screen.current.options.fontSize = resolveAppearanceFontSizePx(fontSize);
     const style = getComputedStyle(root.current!);
     const foreground =
-      style.getPropertyValue('--tlaic-color-text').trim() ||
+      style.getPropertyValue('--keeco-color-text-body').trim() ||
       (resolvedThemeMode === 'dark' ? '#e4e4e7' : '#222222');
     screen.current.options.theme = {
       background:
-        style.getPropertyValue('--tlaic-color-bg-container').trim() ||
+        style.getPropertyValue('--keeco-color-bg-container').trim() ||
         (resolvedThemeMode === 'dark' ? '#18181b' : '#ffffff'),
       foreground,
       cursor: foreground,

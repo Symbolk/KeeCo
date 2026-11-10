@@ -100,6 +100,14 @@ export function registerProjectRoutes(
   workspace?: ProjectWorkspaceManager,
   documents?: ProjectDocumentSource,
   applications?: {
+    withProjectAccess?: <T>(
+      request: FastifyRequest,
+      actor: ProjectActor,
+      required: readonly ProjectApplicationPermission[],
+      read: () => Promise<T>,
+      commitsWrite: boolean
+    ) => Promise<T>;
+    sessionApplicationForRequest?: (request: FastifyRequest) => SessionApplicationGuard;
     projectApplication?: ProjectApplicationGuard;
     sessionApplication?: SessionApplicationGuard;
   }
@@ -112,10 +120,16 @@ export function registerProjectRoutes(
   const projectApplication =
     ('projects' in storage ? storage.projectApplication : undefined) ??
     applications?.projectApplication;
-  const sessionApplication =
+  const sessionPolicy = (request: FastifyRequest) =>
+    applications?.sessionApplicationForRequest?.(request) ??
     ('projects' in storage ? storage.sessionApplication : undefined) ??
     applications?.sessionApplication;
-  const readSessions = async <T>(actor: ProjectActor, read: () => Promise<T>): Promise<T> => {
+  const readSessions = async <T>(
+    request: FastifyRequest,
+    actor: ProjectActor,
+    read: () => Promise<T>
+  ): Promise<T> => {
+    const sessionApplication = sessionPolicy(request);
     if (!sessionApplication) return read();
     const result = await sessionApplication.withPermissions(actor, ['sessions.read'], read);
     // Source decoration can await other providers. Recheck after the final await
@@ -162,9 +176,23 @@ export function registerProjectRoutes(
       try {
         const actor = { tenantId: user.tenantId, userId: user.id };
         const execute = () => operation(actor, request, reply);
-        return projectApplication
-          ? await projectApplication.withPermissions(actor, required, execute)
-          : await execute();
+        const checked = required.filter(
+          (p) =>
+            p === 'projects.read' || p === 'projects.files.read' || p === 'projects.files.write'
+        );
+        const authorized = () =>
+          projectApplication
+            ? projectApplication.withPermissions(actor, required, execute)
+            : execute();
+        return applications?.withProjectAccess && checked.length
+          ? await applications.withProjectAccess(
+              request,
+              actor,
+              checked,
+              authorized,
+              required.some((p) => p !== 'projects.read' && p !== 'projects.files.read')
+            )
+          : await authorized();
       } catch (error) {
         const application =
           projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
@@ -358,7 +386,7 @@ export function registerProjectRoutes(
   app.post(
     '/api/v1/projects/session-pages',
     use(['projects.read'], async (actor, request) =>
-      readSessions(actor, async () => {
+      readSessions(request, actor, async () => {
         const input = projectSessionBatchSchema.parse(request.body);
         const pages = await projects.sessionPages(actor, input.queries);
         const sources = await nativeSources?.sources(
@@ -385,7 +413,7 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/sessions',
     use(['projects.read'], async (actor, request) =>
-      readSessions(actor, async () => {
+      readSessions(request, actor, async () => {
         const sessions = await projects.sessions(actor, idOf(request));
         const sources = await nativeSources?.sources(
           actor,
@@ -864,6 +892,7 @@ export function registerProjectRoutes(
         .parse(request.body);
       const assign = () =>
         projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
+      const sessionApplication = sessionPolicy(request);
       if (sessionApplication)
         await sessionApplication.withPermissions(actor, ['sessions.manage'], assign);
       else await assign();

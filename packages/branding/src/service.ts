@@ -241,6 +241,16 @@ export class BrandingService {
     });
   }
 
+  async manageAsset(hostId: string, actor: BrandingActor, slot: AssetSlot): Promise<Asset> {
+    this.assertOpen();
+    return this.track(async () => {
+      await this.authorizeManage(actor);
+      this.requireReadWired();
+      const resolved = await this.resolveManageHost(hostId);
+      return this.store!.getAsset(resolved, slot);
+    });
+  }
+
   async uploadAsset(
     hostId: string,
     actor: BrandingActor,

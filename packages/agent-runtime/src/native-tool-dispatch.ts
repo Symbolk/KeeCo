@@ -7,6 +7,7 @@ import { requireDefaultAgentRuntimeDeepEqual } from './platform-facilities.js';
  * asynchronous authorization and at each resource execution boundary. */
 export interface NativeToolDispatchSnapshot {
   readonly reference: NativeToolDispatchReference;
+  readonly resourceCommit?: 'pg-atomic-v1';
   readonly generation: number;
   readonly bindingDigest: string;
   readonly capabilityId: string;
@@ -98,6 +99,9 @@ export function nativeToolDispatchSnapshot(
   if (!Number.isFinite(expires) || !(expires > new Date(row.native_now).getTime())) return null;
   return {
     reference: { ...reference },
+    ...(intent.resourceCommit === 'pg-atomic-v1'
+      ? { resourceCommit: 'pg-atomic-v1' as const }
+      : {}),
     generation: run.leaseGeneration,
     bindingDigest: run.binding.closureDigest,
     capabilityId: tool.capability,

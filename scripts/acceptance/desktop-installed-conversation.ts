@@ -1,4 +1,6 @@
+import { acceptancePath } from './acceptance-location.mjs';
 /** Actual installed macOS host, bundled API/UI and a real authorized model. */
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -172,12 +174,7 @@ async function boot() {
   assert(config.includes('database: null'));
   assert(!config.includes('5173') && !config.includes('25676'), 'No development frontend');
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:/);
-  const bootstrap = await page.context().request.post(origin + '/api/v1/auth/local-default', {
-    headers: { origin, 'x-keeco-local-bootstrap': '1' },
-    data: {}
-  });
-  assert.equal(bootstrap.status(), 200);
-  const identity = (await bootstrap.json()) as { accountId: string };
+  const { identity } = await desktopOwner(page, origin, 'keeco_desktop_acceptance');
   const html = await page
     .context()
     .request.get(origin)
@@ -189,7 +186,7 @@ async function boot() {
   await page.goto(origin + '/');
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible().catch(() => false)) await skip.click();
-  return identity.accountId;
+  return identity.ownerId;
 }
 async function recoverLostRenderer() {
   assert(host && page && backendPid);
@@ -373,7 +370,7 @@ try {
       clientFilesVerified: proof.client.files
     };
   }
-  const accountId = await boot();
+  const ownerId = await boot();
   checks.push('installed_executable_bundled_api_static_ui_os_keychain');
   if (args.includes('--preparation-only')) {
     report.realModel = false;
@@ -381,7 +378,7 @@ try {
     const skip = page!.getByRole('button', { name: '先看看工作台', exact: true });
     if (await skip.isVisible()) await skip.click();
     await page!.getByRole('heading', { name: '常规', exact: true }).waitFor();
-    report.preparation = await verifyNewConversationPreparation(page!, origin, accountId, evidence);
+    report.preparation = await verifyNewConversationPreparation(page!, origin, ownerId, evidence);
     const database = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, {
       readOnly: true
     });
@@ -396,7 +393,7 @@ try {
     if (!args.includes('--conversation-only')) {
       await firstUseWithoutModel('first-use-no-model');
       await stop();
-      assert.equal(await boot(), accountId);
+      assert.equal(await boot(), ownerId);
       await firstUseWithoutModel('reopened-without-model');
       await recoverLostRenderer();
       checks.push(
@@ -410,10 +407,7 @@ try {
     // Leave the automatic companion surface while configuring this isolated model.
     await page!.goto(origin + '/settings');
     await page!.getByRole('heading', { name: '常规', exact: true }).waitFor();
-    provider = await openConnectedCodingModel(
-      '/Users/zhpeng/.keeco-dev',
-      'sophnet/DeepSeek-V4-Flash'
-    );
+    provider = await openConnectedCodingModel(acceptancePath(), 'sophnet/DeepSeek-V4-Flash');
     report.model = provider.model.name;
     report.calls = provider.calls;
     const supplied = await api<{ data: { id: string } }>(
@@ -617,7 +611,7 @@ try {
     );
     const callsBeforeRestart = provider.calls.length;
     await stop();
-    assert.equal(await boot(), accountId);
+    assert.equal(await boot(), ownerId);
     await page!.goto(origin + `/session/${sessionId}`);
     await terminal(runId);
     const restored = await api<MemoryTrace>(tracePath);

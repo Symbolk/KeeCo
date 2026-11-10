@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, type Location } from 'react-router-dom';
 import { PanelLeft, Search } from 'lucide-react';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
-import { Button } from '@keeco/components/basic';
+import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import logoMark from '../../shared/assets/logo-mark.png';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
@@ -110,7 +111,8 @@ export function WorkspaceNavigation({
                 />
               );
             return (
-              <Link
+              <SidebarLink
+                kind="rail"
                 key={key}
                 to={retained?.location ?? href}
                 state={retained?.location.state}
@@ -120,31 +122,30 @@ export function WorkspaceNavigation({
               >
                 <Icon size={22} aria-hidden />
                 <span>{label}</span>
-              </Link>
+              </SidebarLink>
             );
           })}
           {homeActive && !history?.historyOpen && (
-            <Button
-              type="text"
+            <SidebarRailButton
               aria-label={interfaceCopy('展开会话侧栏')}
               aria-expanded={false}
               onClick={history?.toggleHistory}
             >
               <PanelLeft size={21} aria-hidden />
               <span>{interfaceCopy('历史')}</span>
-            </Button>
+            </SidebarRailButton>
           )}
         </div>
         <div className="workspace-rail-utilities">
-          <Button
-            type="text"
+          <DesktopUpdateButton />
+          <SidebarRailButton
             aria-label={interfaceCopy('搜索全部内容')}
             onClick={() => setSearchOpen(true)}
           >
             <Search size={20} aria-hidden />
             <span>{interfaceCopy('搜索')}</span>
-          </Button>
-          <WorkspaceAccountMenu />
+          </SidebarRailButton>
+          <WorkspaceAccountMenu rail />
         </div>
       </nav>
       <WorkspaceSearch

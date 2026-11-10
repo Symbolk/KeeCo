@@ -12,7 +12,8 @@ import {
   type DesktopUpdateConfig
 } from './update-feed.js';
 import type { DesktopUpdateSnapshot } from './protocol.js';
-import { manualUpdatePort } from './manual-update.js';
+import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
+import { manualUpdatePort, type ManualUpdatePort } from './manual-update.js';
 
 interface SignedProviderOptions {
   config: DesktopUpdateConfig;
@@ -48,13 +49,15 @@ export async function createDesktopUpdates(options: {
   openDownload: (url: string) => Promise<void>;
 }): Promise<DesktopUpdateController> {
   let updater: AppUpdater | null = null;
+  let manual: ManualUpdatePort | null = null;
   let reason: string | null = options.appleStore
     ? 'update_managed_by_apple'
     : 'update_development_build';
   if (options.packaged && !options.acceptance && !options.appleStore) {
+    const configPath = join(options.resources, 'desktop-update.json');
     try {
       const config = parseUpdateConfig(
-        JSON.parse(await readFile(join(options.resources, 'desktop-update.json'), 'utf8')),
+        JSON.parse(await readFile(configPath, 'utf8')),
         process.platform,
         process.arch
       );
@@ -74,9 +77,32 @@ export async function createDesktopUpdates(options: {
       };
       updater.setFeedURL(provider);
       reason = null;
-    } catch {
+    } catch (error) {
       reason = 'update_channel_not_configured';
       updater = null;
+      // Only the absence of a signed configuration permits the separate manual channel.
+      if (
+        (error as NodeJS.ErrnoException).code === 'ENOENT' &&
+        (error as NodeJS.ErrnoException).path === configPath &&
+        ['darwin', 'win32'].includes(process.platform) &&
+        ['arm64', 'x64'].includes(process.arch)
+      ) {
+        try {
+          const raw = await readFile(
+            join(options.resources, 'desktop-manual-publisher.json'),
+            'utf8'
+          );
+          const publisher = downloadPublisherSchema.parse(JSON.parse(raw));
+          manual = manualUpdatePort(
+            process.platform,
+            process.arch,
+            options.openDownload,
+            publisher
+          );
+        } catch {
+          // Missing or invalid bundled publisher leaves the host disabled.
+        }
+      }
     }
   }
   return new DesktopUpdateController(
@@ -86,12 +112,6 @@ export async function createDesktopUpdates(options: {
     options.prepareInstall,
     options.recoverInstall,
     reason,
-    !updater &&
-      !options.appleStore &&
-      options.packaged &&
-      !options.acceptance &&
-      ['darwin', 'win32'].includes(process.platform)
-      ? manualUpdatePort(process.platform, process.arch, options.openDownload)
-      : null
+    manual
   );
 }

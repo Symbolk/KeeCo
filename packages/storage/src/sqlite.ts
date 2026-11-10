@@ -166,6 +166,17 @@ export class SqliteDatabase {
 
   /** Explicit local model-input read interval; default commit-guard lifetimes are unchanged. */
   async withReadConsumerGuard<T>(task: () => Promise<T>): Promise<T> {
+    return this.consumeGuardedReads(task, async (result) => {
+      await this.query('SELECT 1');
+      return result;
+    });
+  }
+
+  /** Apply the original read predicates to the transaction publishing a derived result. */
+  async consumeGuardedReads<T, R>(
+    task: () => Promise<T>,
+    consume: (result: T) => Promise<R>
+  ): Promise<R> {
     const scope = {
       active: true,
       guards: new Map<string, SqliteStatement>(),
@@ -181,8 +192,7 @@ export class SqliteDatabase {
           // append after closure or inherit these retained predicates as active rights.
           scope.active = false;
           if (scope.failed) throw scope.error;
-          await this.withCommitGuard([...scope.guards.values()], () => this.query('SELECT 1'));
-          return result;
+          return this.withCommitGuard([...scope.guards.values()], () => consume(result));
         }
       );
     } finally {

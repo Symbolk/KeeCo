@@ -1,3 +1,4 @@
+import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
@@ -8,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readSessionToken } from './session-auth.js';
-import { registerLocalHostAuth } from './local-host-auth.js';
+import { registerLocalHostAuth, type LocalBootstrapProofs } from './local-host-auth.js';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
 import { registerSessionRoutes, type SessionAuthorityCeilingProvider } from './sessions.js';
 import { registerArtifactRoutes } from './artifacts.js';
@@ -47,11 +48,13 @@ export interface LocalActor {
 
 export interface LocalHttpAppOptions {
   readonly loggingLevel: string;
+  readonly downloadPublisher?: DownloadPublisher;
   /** Loopback listener host; local-default auth enforces the boundary. */
   readonly host: string;
   /** The single configured UI origin (loopback). */
   readonly origin: string;
   readonly callbackOrigins?: readonly { origin: string; path: string }[];
+  readonly bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
   readonly status: () => LocalRuntimeStatus;
@@ -79,7 +82,12 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
         ? false
         : {
             level: options.loggingLevel,
-            redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]']
+            redact: [
+              'req.headers.authorization',
+              'req.headers.cookie',
+              'req.headers["x-keeco-local-proof"]',
+              'res.headers["set-cookie"]'
+            ]
           },
     logController: new LogController({ disableRequestLogging: true }),
     genReqId: () => newEntityId(),
@@ -90,6 +98,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     requestTimeout: 15000,
     keepAliveTimeout: 5000
   });
+  app.get(downloadPublisherPath, async () => ({ publisher: options.downloadPublisher ?? null }));
   app.decorateRequest('localActor', null);
   // The shared route modules read these via the session-auth augmentation;
   // on the local app they stay null (no account authentication tier).
@@ -100,6 +109,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     origin: options.origin,
     ...(options.callbackOrigins ? { callbackOrigins: options.callbackOrigins } : {}),
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
+    ...(options.bootstrapProofs ? { bootstrapProofs: options.bootstrapProofs } : {}),
     owners: options.owners,
     cookie: options.cookie
   });
@@ -133,6 +143,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     // registerLocalDefaultAuth); auth-mode and the capability status stay
     // reachable pre-login because the UI needs them to decide what to show.
     const publicPath =
+      pathname === downloadPublisherPath ||
       pathname === '/api/public/v1/branding' ||
       pathname === '/api/public/v1/telemetry/rum' ||
       pathname === '/api/public/v1/auth-mode' ||

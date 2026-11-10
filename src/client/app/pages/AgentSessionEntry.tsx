@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useState } from 'react';
-import { ContentState } from '@keeco/components/basic';
+import { useEffect, useState, useRef } from 'react';
+import { Button, ContentState } from '@keeco/components/basic';
 import { Link, Navigate } from 'react-router-dom';
 import { apiCommand } from '@keeco/shared/api';
 
@@ -16,9 +16,12 @@ export function AgentSessionEntry({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [result, setResult] = useState<{ key: string; sessionId: string; agentId: string }>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ key: string; message: string; retryable: boolean }>();
+  const [attempt, setAttempt] = useState(0);
+  const pending = useRef(false);
   useEffect(() => {
     let active = true;
+    pending.current = true;
     setError(undefined);
     void apiCommand<{ sessionId: string; agentId: string }>(
       '/api/v1/agent-executions/conversation',
@@ -27,20 +30,54 @@ export function AgentSessionEntry({
       .then((value) => {
         if (active) setResult({ ...value, key: runtimeSessionId });
       })
-      .catch(() => {
-        if (active) setError('无法打开智能体会话，请重新打开应用。');
+      .catch((cause: unknown) => {
+        const status =
+          typeof cause === 'object' && cause !== null && 'status' in cause
+            ? cause.status
+            : undefined;
+        const retryable = ![400, 401, 403, 404, 410].includes(Number(status));
+        if (active)
+          setError({
+            key: runtimeSessionId,
+            retryable,
+            message:
+              status === 401 || status === 403
+                ? '当前无权打开此会话。'
+                : status === 404 || status === 410
+                  ? '此会话已不可用。'
+                  : '暂时无法打开会话。'
+          });
+      })
+      .finally(() => {
+        if (active) pending.current = false;
       });
     return () => {
       active = false;
     };
-  }, [runtimeSessionId]);
-  if (error)
+  }, [runtimeSessionId, attempt]);
+  if (error?.key === runtimeSessionId)
     return (
       <ContentState
         layout="fill"
         tone="error"
-        title={error}
-        actions={<Link to="/">{interfaceCopy('返回首页')}</Link>}
+        title={interfaceCopy(error.message)}
+        actions={
+          <>
+            {error.retryable ? (
+              <Button
+                onClick={() => {
+                  if (pending.current) return;
+                  pending.current = true;
+                  setError(undefined);
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                {interfaceCopy('重试')}
+              </Button>
+            ) : null}
+            <Link to="/">{interfaceCopy('返回首页')}</Link>
+          </>
+        }
       />
     );
   if (result?.key !== runtimeSessionId)

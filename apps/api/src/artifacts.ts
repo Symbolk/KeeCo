@@ -1,3 +1,4 @@
+import type { FileReadPolicy } from './files.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco/artifacts';
@@ -18,6 +19,7 @@ export interface ArtifactActor {
 
 export interface ArtifactRouteOptions {
   service: ArtifactService;
+  withRead?: FileReadPolicy;
   forRequest?: (
     request: FastifyRequest,
     actor: ArtifactActor
@@ -86,6 +88,9 @@ async function* streamToIterable(stream: NodeJS.ReadableStream): AsyncIterable<U
 export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRouteOptions): void {
   const { resolveActor } = options;
 
+  const read: FileReadPolicy =
+    options.withRead ?? ((_request, _actor, _capability, work) => work());
+
   // Raw byte passthrough for uploads; the service streams it to the blob store.
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
     // Function parser (no parseAs): `payload` is the raw request stream; passing
@@ -135,10 +140,12 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
     const status = query['status'];
-    const rows = await service.list(who.tenantId, {
-      limit,
-      ...(status !== undefined ? { status } : {})
-    });
+    const rows = await read(request, who, 'files.list', () =>
+      service.list(who.tenantId, {
+        limit,
+        ...(status !== undefined ? { status } : {})
+      })
+    );
     return {
       data: rows
         .filter(
@@ -153,7 +160,9 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const service = options.forRequest?.(request, who) ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
-      const record = await service.get(who.tenantId, artifactId);
+      const record = await read(request, who, 'files.read', () =>
+        service.get(who.tenantId, artifactId)
+      );
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
         throw new ArtifactError('artifact_not_found', 'Artifact not found');
       return toPublic(record);
@@ -168,7 +177,9 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const service = options.forRequest?.(request, who) ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
-      const record = await service.get(who.tenantId, artifactId);
+      const record = await read(request, who, 'files.read', () =>
+        service.get(who.tenantId, artifactId)
+      );
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
         throw new ArtifactError('artifact_not_found', 'Artifact not found');
       const abort = new AbortController();
@@ -218,7 +229,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
         let offset = 0;
         try {
           while (offset <= end) {
-            const next = await reader.next();
+            const next = await read(request, who, 'files.read', () => reader.next());
             if (next.done) break;
             const bytes = next.value,
               position = offset;

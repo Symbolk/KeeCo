@@ -1,3 +1,4 @@
+import { commitSessionTransaction } from '../commit-policy-pg.js';
 import type { Pool } from 'pg';
 import { SessionError } from '../domain.js';
 import {
@@ -48,7 +49,7 @@ export async function recoverConversationPg(
     if (recovery.latest?.commandKey === recoveryCommandKey(command)) {
       if (Number(row.next_input_seq) - 1 !== recovery.latest.throughInputSeq)
         throw new SessionError('revision_conflict', '检查点之后已有新输入，请刷新查看当前对话。');
-      await client.query('COMMIT');
+      await commitSessionTransaction(pool, client);
       return recovery.latest;
     }
     const session = {
@@ -129,7 +130,7 @@ export async function recoverConversationPg(
         })
       ]
     );
-    await client.query('COMMIT');
+    await commitSessionTransaction(pool, client);
     return receipt;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);

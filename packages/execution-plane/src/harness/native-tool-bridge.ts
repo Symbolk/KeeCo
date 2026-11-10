@@ -93,6 +93,8 @@ export interface NativeToolBridgeInput {
   readonly invoke: NativeToolInvoker;
   readonly runFor: NativeRunResolver;
   readonly leaseFor?: NativeCallLeaseProvider;
+  /** The dispatching host owns the reference even when this definition came from a pinned archive. */
+  readonly dispatchOf?: typeof nativeToolDispatchOf;
   /** Name prefix for registration; tools register under `<prefix>.<id>` when set. */
   readonly namePrefix?: string;
 }
@@ -320,9 +322,10 @@ export function defineNativeToolDefinitions(
                   ];
                 })
               : undefined;
+          const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const result = await input.invoke(spec.id, record, run, signal, {
             callId: exec.callId,
-            ...(nativeToolDispatchOf(exec) ? { native: nativeToolDispatchOf(exec)! } : {}),
+            ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
           // Only this trusted first-party capability controls the loop. A

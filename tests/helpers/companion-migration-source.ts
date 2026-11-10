@@ -11,7 +11,9 @@ export async function migrationSource(
   path: string,
   accountId: string,
   fetchImpl: typeof fetch,
-  deviceKey: string
+  deviceKey: string,
+  capture = async () => 'user: 验收上下文',
+  status: 'active' | 'paused' = 'active'
 ) {
   const db = await SqliteDatabase.open(path);
   const actor = await ensureTestLocalOwner(db),
@@ -24,7 +26,7 @@ export async function migrationSource(
     sessionId,
     tenantId: actor.tenantId,
     revision: 0,
-    status: 'active',
+    status,
     objective: '隔离验收：迁云后继续',
     createdAt: now,
     updatedAt: now,
@@ -52,10 +54,11 @@ export async function migrationSource(
     await db.query(sql);
   await db.query('INSERT INTO sessions VALUES(?,0,0)', [sessionId]);
   await db.query('INSERT INTO companion_settings VALUES(?,1)', [actor.ownerId]);
-  await db.query("INSERT INTO session_goals VALUES(?,?,?,0,'active',?,?)", [
+  await db.query('INSERT INTO session_goals VALUES(?,?,?,0,?,?,?)', [
     goalId,
     sessionId,
     actor.tenantId,
+    status,
     now.getTime(),
     now.getTime()
   ]);
@@ -101,7 +104,7 @@ export async function migrationSource(
         deviceKey
       })
     } as unknown as OutboundCredentialPort,
-    capture: async () => 'user: 验收上下文',
+    capture,
     assertIdle: async () => {},
     fetchImpl
   });

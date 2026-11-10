@@ -1,6 +1,7 @@
+import { acceptancePath } from '../scripts/acceptance/acceptance-location.mjs';
 import { it, expect } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -51,7 +52,7 @@ it.skipIf(process.env.KEECO_REAL_PEER_STREAM !== '1')(
       const desktop = await createIsolatedPeerHost(root, 'desktop');
       hosts.push(desktop);
       model = await openConnectedCodingModel(
-        join(homedir(), '.keeco-dev'),
+        acceptancePath(),
         process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
       );
       const provider = await desktop.post('/api/v1/model-providers?scope=own', {

@@ -1,3 +1,4 @@
+import { acceptancePath } from './acceptance-location.mjs';
 import { dropTestSchema } from './drop-test-schema.mjs';
 // Real native API/PG/WS/driver acceptance. Only model planning is deterministic.
 // Dedicated TEST schema, attachment directory and cookies; no daily data writes.
@@ -205,8 +206,8 @@ try {
     secrets: { masterKey: randomBytes(32).toString('base64') },
     logging: { level: 'silent' },
     computerUse: {
-      driverBinary: '/Users/zhpeng/Applications/KeeComputerUse.app/Contents/Resources/cua-driver',
-      driverSocket: '/Users/zhpeng/Library/Application Support/KeeCo/ComputerUse/driver.sock',
+      driverBinary: acceptancePath('KEECO_ACCEPTANCE_CUA_BINARY'),
+      driverSocket: acceptancePath('KEECO_ACCEPTANCE_CUA_SOCKET'),
       driverVersion: '0.34.1',
       driverSha256: '56bc881744bfb956d44386e6f6ccb2f6fc7f5cef47be25cc056e08265cdf4c7d',
       nodeId: newEntityId(),

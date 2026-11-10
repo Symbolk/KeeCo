@@ -1,4 +1,5 @@
 /* global document, innerWidth */
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -100,7 +101,11 @@ async function login(host) {
     return route.continue();
   });
   const response = await page.request.post(`${host.origin}/api/v1/auth/local-default`, {
-    headers: { origin: host.origin, 'x-keeco-local-bootstrap': '1' },
+    headers: {
+      origin: host.origin,
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.runtime.issueLocalBootstrapProof()
+    },
     data: {}
   });
   assert.equal(response.status(), 200, await response.text());
@@ -123,7 +128,7 @@ const navigationOnly = process.argv.includes('--navigation-only');
 acceptance: try {
   if (!navigationOnly) {
     realModel = await openConnectedCodingModel(
-      process.env.KEECO_ACCEPTANCE_DATA_ROOT ?? '/Users/zhpeng/.keeco-dev',
+      acceptancePath(),
       process.env.KEECO_ACCEPTANCE_MODEL
     );
     report.realModel = realModel.model.modelId;

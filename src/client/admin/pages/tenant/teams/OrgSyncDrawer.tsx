@@ -37,7 +37,7 @@ import {
 } from '@keeco/shared/hooks';
 import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
 
-const onlineSyncProviders = ['feishu', 'dingtalk'] as const;
+const onlineSyncProviders = ['feishu'] as const;
 
 type OnlineSyncProvider = (typeof onlineSyncProviders)[number];
 type OrgSource = 'online' | 'excel';
@@ -74,7 +74,7 @@ export function OrgSyncDrawer({
 
   const settings: EnterpriseAuthSettings[] = settingsQuery.data ?? [];
   const onlineProviders = onlineSyncProviders.filter((provider) =>
-    settings.some((item) => item.provider === provider && item.corpId?.trim())
+    settings.some((item) => item.provider === provider && item.enabled && item.corpId?.trim())
   );
   const hasOnlineProvider = onlineProviders.length > 0;
 
@@ -86,14 +86,31 @@ export function OrgSyncDrawer({
       onClose={onClose}
       destroyOnHidden
     >
-      <OrgSyncForm
-        onlineProviders={onlineProviders}
-        hasOnlineProvider={hasOnlineProvider}
-        canManage={canManage}
-        loading={settingsQuery.isLoading}
-        teams={teamsQuery.data ?? []}
-        onApplied={onApplied}
-      />
+      {settingsQuery.isError || teamsQuery.isError ? (
+        <Alert
+          type="error"
+          title="同步来源或团队加载失败"
+          action={
+            <Button
+              onClick={() => {
+                void settingsQuery.refetch();
+                void teamsQuery.refetch();
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      ) : (
+        <OrgSyncForm
+          onlineProviders={onlineProviders}
+          hasOnlineProvider={hasOnlineProvider}
+          canManage={canManage}
+          loading={settingsQuery.isLoading}
+          teams={teamsQuery.data ?? []}
+          onApplied={onApplied}
+        />
+      )}
     </Drawer>
   );
 }

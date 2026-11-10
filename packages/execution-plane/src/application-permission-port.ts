@@ -90,7 +90,7 @@ export const applicationDomains = {
     'agenda.events.update',
     'agenda.events.delete'
   ],
-  todos: ['todos.read', 'todos.create', 'todos.update'],
+  todos: ['todos.read', 'todos.create', 'todos.update', 'todos.delete'],
   notifications: ['notifications.read', 'notifications.markRead'],
   files: ['files.list', 'files.read', 'files.manage', 'files.import'],
   sessions: ['sessions.read', 'sessions.create', 'sessions.send', 'sessions.manage'],
@@ -180,6 +180,16 @@ export const applicationPolicyCapability = (id: string, args?: Record<string, un
       : '';
   return documentApplicationPermission(operation) ?? id;
 };
+const dispatchBoundResourceReads = new Set([
+  'files.list',
+  'files.read',
+  'memory.read',
+  'projects.read',
+  'projects.files.read'
+]);
+
+export const isBoundResourceRead = (id: string) =>
+  dispatchBoundResourceReads.has(applicationPolicyCapability(id));
 export function applicationDomain(id: string): keyof typeof applicationDomains | undefined {
   if (id === 'session.office') return 'documents';
   return (Object.keys(applicationDomains) as (keyof typeof applicationDomains)[]).find((key) =>

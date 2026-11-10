@@ -1,6 +1,7 @@
 /** Isolated real-model evaluation for the Office authoring skills.
  * Deterministic checks prove file structure only.
  */
+import { acceptancePath } from './acceptance-location.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -145,7 +146,7 @@ let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
 
 try {
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/DeepSeek-V4-Flash',
     { maxOutputTokens: task.format === 'pptx' ? 8192 : 4096 }
   );
@@ -236,7 +237,12 @@ try {
   };
   const login = await request('/api/v1/auth/local-host', {
     method: 'POST',
-    headers: { ...headers(), 'x-keeco-local-bootstrap': '1', 'content-type': 'application/json' },
+    headers: {
+      ...headers(),
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof(),
+      'content-type': 'application/json'
+    },
     body: '{}'
   });
   remember(login);

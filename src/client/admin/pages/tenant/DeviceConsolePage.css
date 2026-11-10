@@ -1,0 +1,21 @@
+.device-console-page {
+  min-width: 0;
+  width: 100%;
+}
+.device-console-page .keeco-page-header {
+  margin-bottom: var(--keeco-space-1);
+}
+.device-console-content {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.device-console-content > * {
+  min-width: 0;
+}
+@container admin-content (min-width: 768px) {
+  .device-console-tabs {
+    padding-inline: var(--keeco-space-4);
+    --keeco-inline-tab-gap: var(--keeco-space-12);
+  }
+}

@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/server';
 
 /**
- * First-party loopback MCP server (official SDK 2.0.0) for the installed-MCP tests.
+ * First-party loopback MCP server (official SDK 2.3.0) for the installed-MCP tests.
  * `peer.authorization()` is supplied by the HTTP layer so `whoami` can echo the
  * credential it actually received — the leak check asserts it never reaches results.
  */

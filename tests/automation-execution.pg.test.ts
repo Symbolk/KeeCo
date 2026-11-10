@@ -312,7 +312,7 @@ describePg('published automation through API and independent worker', () => {
       actor: userId
     });
     await lifecycle.install({ tenantId, agentId, releaseId: release.id, actor: userId });
-  });
+  }, 60_000); // Each case migrates a new schema and starts the API and its plugins.
   afterEach(async () => {
     releaseModel?.();
     await worker?.close();

@@ -1,0 +1,29 @@
+name: Review public source projection
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test the exporter and verify the committed public sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy=scripts/public-projection
+          python3 "$policy/test_export_public_tree.py"
+          dest="$RUNNER_TEMP/reviewed-source"
+          python3 "$policy/export_public_tree.py" --repo . --commit "$(git rev-parse HEAD)" \
+            --manifest "$policy/manifest.tsv" --output "$dest"
+          cd "$dest"
+          git init -q
+          git add --force .
+          node scripts/check-public-source.mjs
+          node scripts/check-documentation-boundaries.mjs
+          node scripts/release-manifest.mjs --verify-source

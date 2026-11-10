@@ -188,7 +188,7 @@
   min-height: 0;
 }
 
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
+.app-app-sidebar-settings-nav-host .keeco-advanced-settings-nav {
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 2px 8px;
@@ -291,7 +291,7 @@
     display: grid;
   }
 
-  .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
+  .app-app-sidebar-settings-nav-host .keeco-advanced-settings-nav {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     padding: 0 2px 8px;
@@ -299,11 +299,11 @@
     border-bottom: 0;
   }
 
-  .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-search {
+  .app-app-sidebar-settings-nav-host .keeco-advanced-settings-search {
     grid-column: auto;
   }
 
-  .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav {
+  .app-app-sidebar-settings-nav-host .keeco-advanced-settings-nav nav {
     grid-column: auto;
     grid-auto-flow: row;
     grid-auto-columns: unset;

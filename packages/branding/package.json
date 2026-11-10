@@ -15,6 +15,6 @@
   "dependencies": {
     "@keeco/cordis": "0.1.0",
     "pg": "8.23.0",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

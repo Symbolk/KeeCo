@@ -16,6 +16,7 @@ type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string
 type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
 type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
   Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
+import { requireApplicationPolicy } from './capability-permissions-core.js';
 import type {
   CapabilityPermissionStorage,
   CapabilityAuthorizationScope,
@@ -23,8 +24,137 @@ import type {
   CapabilitySettingMode
 } from './capability-permissions-core.js';
 
+// On a first data-only boot, no permission has ever been set. These original
+// schema facts must still hold inside the Session write or read-disclosure fence.
+const noApplicationSettings = `SELECT 1 WHERE
+  NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('account_capability_settings','legacy_account_capability_settings'))
+  AND NOT EXISTS(SELECT 1 FROM keeco_schema_versions WHERE domain IN ('capability-permissions','local-owner-capability_permissions'))
+  AND NOT EXISTS(SELECT 1 FROM host_owner_migration_receipts WHERE domain='capability_permissions')`;
+
+/** Human application policy needs the original device owner and settings, independently of Run execution. */
+export class SqliteOwnerApplicationSettings {
+  constructor(protected readonly db: SqliteDatabase) {}
+
+  async withApplicationPolicy<T>(
+    source: IdentityAuthentication,
+    binding: { ownerId: string; itemId: string },
+    capability: string,
+    task: () => Promise<T>
+  ): Promise<T> {
+    const { ownerId } = await this.identity(source);
+    if (ownerId !== binding.ownerId) throw new Error('application_policy_owner_changed');
+    if (!this.db.withCommitGuard) throw new Error('application_policy_guard_unavailable');
+    const ownerGuard = {
+      sql: `SELECT 1 FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
+        JOIN identity_tenants t ON t.id=h.tenant_id WHERE h.owner_id=? AND u.id=? AND u.status='active' AND t.status='active'`,
+      params: [ownerId, String(source)],
+      repeatableRead: true as const,
+      expectRows: 1
+    };
+    // The immutable permission migration includes foreign keys to agent_runs.
+    // A host without that domain can read unset policy without creating a ledger.
+    if ((await this.db.query(noApplicationSettings)).rows.length)
+      return this.db.withCommitGuard(
+        [ownerGuard, { sql: noApplicationSettings, repeatableRead: true, expectRows: 1 }],
+        task
+      );
+    const initialized = await this.db.query(
+      `SELECT 1 FROM host_owner_migration_receipts WHERE domain='capability_permissions' AND owner_id=?
+       AND EXISTS(SELECT 1 FROM pragma_table_info('account_capability_settings') WHERE name='owner_id')`,
+      [ownerId]
+    );
+    if (!initialized.rows.length) throw new Error('application_policy_unavailable');
+    const key = `application:${binding.itemId}`;
+    const [setting] = await this.settings(ownerId, [capability], key);
+    requireApplicationPolicy(
+      setting?.mode ?? (setting ? (setting.enabled ? 'allow' : 'deny') : 'unset'),
+      capability
+    );
+    try {
+      return await this.db.withCommitGuard([ownerGuard], () =>
+        this.withPolicyGuard(ownerId, key, capability, setting?.revision ?? 0, task)
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'sqlite_compare_and_swap_failed') {
+        const [latest] = await this.settings(ownerId, [capability], key);
+        if (latest?.mode === 'deny') requireApplicationPolicy('deny', capability);
+      }
+      throw error;
+    }
+  }
+  async identity(source: IdentityAuthentication) {
+    // Account-session proofs cannot authenticate a device owner.
+    if (typeof source !== 'string') throw new Error('local_owner_authentication_required');
+    const row = (
+      await this.db.query(
+        `SELECT h.owner_id,u.id,u.tenant_id,u.display_name AS name
+      FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE u.id=?`,
+        [source]
+      )
+    ).rows[0];
+    if (!row) throw new Error('local_owner_authentication_required');
+    return {
+      ownerId: String(row.owner_id),
+      contexts: [
+        {
+          id: String(row.id),
+          tenantId: String(row.tenant_id),
+          name: String(row.name),
+          kind: 'personal' as const,
+          state: 'active' as const,
+          requiresEnterpriseAuthentication: false
+        }
+      ]
+    };
+  }
+  async withPolicyGuard<T>(
+    ownerId: string,
+    key: string,
+    capability: string,
+    revision: number,
+    task: () => Promise<T>
+  ) {
+    if (!this.db.withCommitGuard) throw new Error('application_policy_guard_unavailable');
+    return this.db.withCommitGuard(
+      [
+        {
+          sql: "SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=? AND NOT EXISTS(SELECT 1 FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=? AND mode='deny')",
+          repeatableRead: true,
+          params: [ownerId, key, capability, revision, ownerId, key, capability],
+          expectRows: 1
+        }
+      ],
+      task
+    );
+  }
+  async settings(ownerId: string, ids: string[], executorKey = 'builtin:assistant') {
+    if (!ids.length) return [];
+    const rows = (
+      await this.db.query(
+        `SELECT * FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability IN (${ids.map(() => '?').join(',')})`,
+        [ownerId, executorKey, ...ids]
+      )
+    ).rows;
+    return rows.map((r) => ({
+      capability: String(r.capability),
+      migrated_from: r.migrated_from === null ? null : String(r.migrated_from),
+      enabled: r.enabled === 1,
+      mode: r.mode as CapabilitySettingMode | null,
+      revision: Number(r.revision),
+      authorization_scope: r.authorization_scope
+        ? (JSON.parse(String(r.authorization_scope)) as CapabilityAuthorizationScope)
+        : null
+    }));
+  }
+}
+
 /** Storage only. Grant semantics and runtime checks remain in CapabilityPermissions. */
-export class SqliteCapabilityPermissionStorage implements CapabilityPermissionStorage {
+export class SqliteCapabilityPermissionStorage
+  extends SqliteOwnerApplicationSettings
+  implements CapabilityPermissionStorage
+{
   get officeTasks() {
     return new OfficeTaskPermissionEvidence(
       async (sql, values) => {
@@ -40,11 +170,28 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
     );
   }
   private constructor(
-    private readonly db: SqliteDatabase,
+    db: SqliteDatabase,
     private readonly runs: PermissionRuns,
     private readonly installedExecutors?: ExecutorSource
-  ) {}
+  ) {
+    super(db);
+  }
+  /** Finish a historical policy migration only when its original Run-schema parent exists. */
+  static async openOwnerSettings(db: SqliteDatabase): Promise<SqliteOwnerApplicationSettings> {
+    const { rows } = await db.query(`SELECT 1 WHERE
+      EXISTS(SELECT 1 FROM sqlite_master WHERE name='agent_runs' AND type='table')
+      AND EXISTS(SELECT 1 FROM keeco_schema_versions WHERE domain='capability-permissions')
+      AND NOT EXISTS(SELECT 1 FROM host_owner_migration_receipts WHERE domain='capability_permissions')`);
+    if (rows.length) await this.prepareSchema(db);
+    return new SqliteOwnerApplicationSettings(db);
+  }
+
   static async open(db: SqliteDatabase, runs: PermissionRuns, installedExecutors?: ExecutorSource) {
+    await this.prepareSchema(db);
+    return new SqliteCapabilityPermissionStorage(db, runs, installedExecutors);
+  }
+
+  private static async prepareSchema(db: SqliteDatabase) {
     const version = Number(
       (
         await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
@@ -178,73 +325,6 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
         ownerColumn: 'owner_id'
       }
     ]);
-    return new SqliteCapabilityPermissionStorage(db, runs, installedExecutors);
-  }
-  async identity(source: IdentityAuthentication) {
-    // Account-session proofs cannot authenticate a device owner.
-    if (typeof source !== 'string') throw new Error('local_owner_authentication_required');
-    const row = (
-      await this.db.query(
-        `SELECT h.owner_id,u.id,u.tenant_id,u.display_name AS name
-      FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
-      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
-      WHERE u.id=?`,
-        [source]
-      )
-    ).rows[0];
-    if (!row) throw new Error('local_owner_authentication_required');
-    return {
-      ownerId: String(row.owner_id),
-      contexts: [
-        {
-          id: String(row.id),
-          tenantId: String(row.tenant_id),
-          name: String(row.name),
-          kind: 'personal' as const,
-          state: 'active' as const,
-          requiresEnterpriseAuthentication: false
-        }
-      ]
-    };
-  }
-  async withPolicyGuard<T>(
-    ownerId: string,
-    key: string,
-    capability: string,
-    revision: number,
-    task: () => Promise<T>
-  ) {
-    if (!this.db.withCommitGuard) throw new Error('application_policy_guard_unavailable');
-    return this.db.withCommitGuard(
-      [
-        {
-          sql: "SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=? AND NOT EXISTS(SELECT 1 FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=? AND mode='deny')",
-          repeatableRead: true,
-          params: [ownerId, key, capability, revision, ownerId, key, capability],
-          expectRows: 1
-        }
-      ],
-      task
-    );
-  }
-  async settings(ownerId: string, ids: string[], executorKey = 'builtin:assistant') {
-    if (!ids.length) return [];
-    const rows = (
-      await this.db.query(
-        `SELECT * FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability IN (${ids.map(() => '?').join(',')})`,
-        [ownerId, executorKey, ...ids]
-      )
-    ).rows;
-    return rows.map((r) => ({
-      capability: String(r.capability),
-      migrated_from: r.migrated_from === null ? null : String(r.migrated_from),
-      enabled: r.enabled === 1,
-      mode: r.mode as CapabilitySettingMode | null,
-      revision: Number(r.revision),
-      authorization_scope: r.authorization_scope
-        ? (JSON.parse(String(r.authorization_scope)) as CapabilityAuthorizationScope)
-        : null
-    }));
   }
   async policies(_ids: string[], tenants: string[]) {
     if (tenants.length) throw new Error('local_enterprise_authority_unavailable');
@@ -502,6 +582,9 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
       : undefined;
     const id = existing ? String(existing.id) : newEntityId();
     const statements: SqliteStatement[] = [];
+    // The offer revision comes from the application's policy when present,
+    // while the task delegation remains bound to its actual executor/tool.
+    const settingsTarget = input.settingsTarget(tool, args);
     if (taskOnly)
       statements.push(
         {
@@ -525,8 +608,8 @@ export class SqliteCapabilityPermissionStorage implements CapabilityPermissionSt
           sql: `SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=?`,
           params: [
             identity.ownerId,
-            offer.executorKey,
-            offer.capability,
+            settingsTarget.executorKey ?? offer.executorKey,
+            settingsTarget.capability,
             offer.settingsRevision ?? 0
           ],
           expectRows: 1

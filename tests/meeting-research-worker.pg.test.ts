@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
+import { createPool } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
 import { createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
@@ -116,7 +117,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     expect(selected.statusCode, selected.body).toBe(201);
     // Meeting evidence is session-scoped. The internal discovery/read operations are always available.
     const sessionId = newEntityId();
-    await new PgSessionStore(world.pool).createSession({
+    const sessionPool = createPool(
+      world.config.database!,
+      () => {},
+      world.config.runtime.authority
+    );
+    cleanup.push(() => sessionPool.end());
+    await new PgSessionStore(sessionPool).createSession({
       sessionId,
       tenantId: me.tenantId,
       workspaceId: world.config.runtime.workspaceId,
@@ -161,7 +168,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         artifacts: null,
         runtime: {
           ...world.config.runtime,
-          authority: 'isolated-meeting-worker',
           workerId: 'isolated-meeting-worker'
         }
       }),

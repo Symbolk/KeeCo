@@ -1,3 +1,6 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
+import { LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
+import { Context } from '@keeco/cordis';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
@@ -38,6 +41,7 @@ describe('personal-local HTTP base', () => {
   let store: SqliteSessionStore;
   const automaticRequests: Array<{ modelId: string; userId: string; sessionId: string }> = [];
 
+  const bootstrapProofs = new LocalBootstrapProofs();
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-local-api-'));
     database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
@@ -65,6 +69,7 @@ describe('personal-local HTTP base', () => {
     });
 
     app = createLocalHttpApp({
+      bootstrapProofs,
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,
@@ -78,7 +83,8 @@ describe('personal-local HTTP base', () => {
       admission,
       runs: { getRun: async () => null }
     });
-    const commandPlugins = new SessionCommandPlugins();
+    const commandRoot = new Context();
+    const commandPlugins = new SessionCommandPlugins(commandRoot);
     commandPlugins.setService(
       new StandardPluginService(await SqliteStandardPluginStore.open(database), {
         artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
@@ -86,8 +92,9 @@ describe('personal-local HTTP base', () => {
         owners: { 'session-command': commandPlugins }
       })
     );
-    app.addHook('onClose', () => commandPlugins.close());
+    app.addHook('onClose', () => commandRoot.fiber.dispose());
     mountLocalSessionRoutes(app, {
+      application: allowedSessionApplication,
       commandPlugins,
       store,
       admission,
@@ -256,7 +263,12 @@ describe('personal-local HTTP base', () => {
     const bootstrap = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/local-default',
-      headers: { host: HOST, origin: ORIGIN, 'x-keeco-local-bootstrap': '1' }
+      headers: {
+        host: HOST,
+        origin: ORIGIN,
+        'x-keeco-local-bootstrap': '1',
+        'x-keeco-local-proof': bootstrapProofs.issue()
+      }
     });
     expect(bootstrap.statusCode).toBe(200);
     expect(bootstrap.json()).toMatchObject({ kind: 'local-owner', ownerId: OWNER });

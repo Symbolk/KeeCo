@@ -104,6 +104,8 @@ export const runFailureCodeSchema = z.enum([
   'unknown_side_effect',
   'model_unavailable',
   'internal_error',
+  'bridge_receipt_failed',
+  'bridge_settled_failed',
   // E01 H1: the run's accepted multi-turn history could not be loaded or
   // revalidated — never degraded into empty-history execution.
   'history_unavailable',
@@ -112,6 +114,7 @@ export const runFailureCodeSchema = z.enum([
   // explicit re-submission from standard Session history continues the work.
   'recovery_unavailable'
 ]);
+export type RunFailureCode = z.infer<typeof runFailureCodeSchema>;
 
 /** Null means no configured limit; persisted numeric budgets remain explicit limits. */
 export const runBudgetSchema = z.strictObject({
@@ -161,7 +164,8 @@ export const runPublicSchema = z.strictObject({
   status: runStatusSchema,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-  failure: z.strictObject({ code: runFailureCodeSchema, message: z.string() }).nullable(),
+  // Persisted executor receipts may carry a historical or driver-specific failure code.
+  failure: z.strictObject({ code: z.string(), message: z.string() }).nullable(),
   output: z.string().nullable(),
   budget: runBudgetSchema,
   usage: z.strictObject({
@@ -582,3 +586,8 @@ export * from './connection-interaction.js';
 export * from './application-invocation.js';
 
 export * from './agent-authoring-path.js';
+export * from './personal-todo-time.js';
+
+export * from './personal-contacts.js';
+export * from './personal-agenda.js';
+export * from './todo-sharing.js';

@@ -191,3 +191,31 @@ it('preserves commit and lifecycle checks in explicit query-only mode and resume
     await f.cleanup();
   }
 });
+
+it('rolls back a derived write if read authorization is withdrawn between observation and publication', async () => {
+  const f = await fixture();
+  try {
+    await f.db.query('CREATE TABLE notices (label TEXT)');
+    const read = () => f.db.withCommitGuard([f.guard], async () => 'calendar conflict');
+    let observed!: () => void;
+    let resume!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      observed = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const work = f.db.consumeGuardedReads(read, async (label) => {
+      observed();
+      await release;
+      await f.db.query('INSERT INTO notices VALUES (?)', [label]);
+    });
+    await ready;
+    await f.db.query('UPDATE permission SET allowed=0');
+    resume();
+    await expect(work).rejects.toThrow();
+    expect((await f.db.query('SELECT * FROM notices')).rows).toHaveLength(0);
+  } finally {
+    await f.cleanup();
+  }
+});

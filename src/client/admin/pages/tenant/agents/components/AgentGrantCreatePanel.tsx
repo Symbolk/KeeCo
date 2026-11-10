@@ -1,7 +1,7 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { Alert, App, Button, Form, Select, Space } from '@keeco/components/basic';
+import { Alert, App, Button, Form, Select, Space, Typography } from '@keeco/components/basic';
 import { useState } from 'react';
 import type { Agent, AgentVisibilityScope } from '@keeco/shared/api';
 import { useAgentReleaseCatalog, useCreateAgentGrant, useUsers } from '@keeco/shared/hooks';
@@ -61,7 +61,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
         type="info"
         showIcon
         title="请先发布智能体"
-        description="发布成功并同步到目录后，即可设置谁能使用。"
+        description="发布后即可设置可见范围。"
         action={<Button onClick={() => void releasesQuery.refetch()}>刷新发布版本</Button>}
       />
     );
@@ -119,6 +119,9 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
         >
           创建授权
         </PrimaryActionButton>
+        <Typography.Text type="secondary">
+          授权不自动开放模型、应用或数据访问；实际执行仍受发起人权限和企业资源策略约束。
+        </Typography.Text>
       </Form>
     </Space>
   );

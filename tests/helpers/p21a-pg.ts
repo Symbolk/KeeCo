@@ -7,28 +7,11 @@ import { describe } from 'vitest';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 
-/**
- * Exclusive-schema PostgreSQL harness for the P21a integration suites.
- *
- * The candidate schema in docs/verification/P21a-schema.sql is NOT a migration
- * and never claims a migration number: it is applied here, by hand, into a
- * throwaway p21a_<hex> schema created for this run and dropped afterwards.
- * Nothing in the shared keeco schema, the co-tenant old database, or
- * public is read or written; no migrations are executed and no shared table
- * is TRUNCATEd. Skipped entirely unless .local/test-database.yaml exists —
- * database coordinates always come from that file, never from the
- * environment.
- */
-
-export const P21A_TEST_DATABASE = resolve('.local/test-database.yaml');
-export const p21aDatabaseConfigured = existsSync(P21A_TEST_DATABASE);
-// §20.4: also skip when the DDL mirror was retired with the docs.
-const p21aMirrorPresent = existsSync(resolve('docs/verification/P21a-schema.sql'));
-export const p21aMirrorPending = !p21aMirrorPresent;
-
-export const describeP21a: typeof describe = (
-  p21aDatabaseConfigured && p21aMirrorPresent ? describe : describe.skip
-) as typeof describe;
+/** Each suite owns a temporary schema with the published branding migration. */
+const P21A_TEST_DATABASE = resolve('.local/test-database.yaml');
+export const describeP21a: ReturnType<typeof describe.runIf> = describe.runIf(
+  existsSync(P21A_TEST_DATABASE)
+);
 
 export interface P21aDatabase {
   readonly schema: string;
@@ -53,21 +36,7 @@ export async function openP21aDatabase(): Promise<P21aDatabase> {
     try {
       await client.query(`CREATE SCHEMA "${schema}"`);
       await client.query(`SET search_path TO "${schema}"`);
-      // Multi-statement candidate DDL via the simple query protocol; the file
-      // deliberately contains no client-side parameters.
-      // §20.4: the retired DDL mirror is NOT faked with empty SQL — a
-      // trusted mirror must be re-derived; tests depending on it report
-      // pending rather than fabricate a pass.
-      const ddlPath = resolve('docs/verification/P21a-schema.sql');
-      let ddl: string;
-      try {
-        ddl = await readFile(ddlPath, 'utf8');
-      } catch {
-        throw new Error(
-          `P21a DDL mirror PENDING: ${ddlPath} was retired with the engineering docs; re-derive a trusted mirror before this integration can assert`
-        );
-      }
-      await client.query(ddl);
+      await client.query(await readFile(resolve('migrations/0038_branding_tags.sql'), 'utf8'));
     } finally {
       client.release();
     }

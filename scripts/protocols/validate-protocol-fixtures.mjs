@@ -52,15 +52,15 @@
 // (used by tests/protocol-snapshots.test.ts tamper cases).
 
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { copyProtocolFixtures } from './copy-protocol-fixtures.ts';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-const repoRoot = path.resolve(new URL('.', import.meta.url).pathname, '..', '..');
-const require = repoRoot
-  ? createRequire(path.join(repoRoot, 'package.json'))
-  : createRequire(import.meta.url);
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
 const Ajv2020 = require('ajv/dist/2020.js').default;
 
 const args = process.argv.slice(2);
@@ -70,6 +70,9 @@ if (args[0] === '--root') {
     fail('--root requires a directory argument');
   }
   fixtureRoot = path.resolve(args[1]);
+} else {
+  fixtureRoot = copyProtocolFixtures(fixtureRoot);
+  process.once('exit', () => fs.rmSync(fixtureRoot, { recursive: true, force: true }));
 }
 
 const failures = [];

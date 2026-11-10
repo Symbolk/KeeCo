@@ -39,7 +39,12 @@ export interface ProjectFileToolsPort {
     input: ProjectFileCall & { query: string; prefix?: string; limit: number }
   ): Promise<Record<string, unknown>>;
   write(
-    input: ProjectFileCall & { path: string; content: string; expectedVersion: number }
+    input: ProjectFileCall & {
+      path: string;
+      content: string;
+      expectedVersion: number;
+      native?: import('@keeco/contracts').NativeToolDispatchReference;
+    }
   ): Promise<Record<string, unknown>>;
   edit(
     input: ProjectFileCall & {
@@ -90,6 +95,18 @@ export interface ProjectProcessToolHost {
   projectProcess?: ProjectProcessToolsPort;
 }
 
+export const projectFileWriteSchema = z.strictObject({
+  path: z.string().min(1).max(512),
+  content: z.string().max(1_100_000),
+  expectedVersion: z.number().int().nonnegative()
+});
+
+export const projectFileReadSchema = z.strictObject({
+  path: z.string().min(1).max(512),
+  offset: z.number().int().min(0).max(64_000_000).optional(),
+  expectedVersion: z.number().int().positive().optional()
+});
+
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null
 ): BuiltinToolContribution[] {
@@ -125,11 +142,7 @@ export function projectFileNativeTools(
       id: 'project.files.read',
       description:
         "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Discover project.files.list and list the directory before choosing files; do not guess filenames or pass directories, '.' or '/' to this reader. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
-      schema: z.strictObject({
-        path: z.string().min(1).max(512),
-        offset: z.number().int().min(0).max(64_000_000).optional(),
-        expectedVersion: z.number().int().positive().optional()
-      }),
+      schema: projectFileReadSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
@@ -172,16 +185,13 @@ export function projectFileNativeTools(
       sideEffect: 'external-unknown',
       description:
         "Create or overwrite a file in the current project directory with full text content, including Markdown (.md), plain text (.txt), source code, configuration and checklists. Use this for a requested project file; Office document creation saves to a separate document store and is not a substitute. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Verify the saved path with project.files.read. Keep files under 1 MiB.",
-      schema: z.strictObject({
-        path: z.string().min(1).max(512),
-        content: z.string().max(1_100_000),
-        expectedVersion: z.number().int().nonnegative()
-      }),
+      schema: projectFileWriteSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return files.write({
           actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
           sessionId: ctx.sessionId,
+          ...(dispatch?.native ? { native: dispatch.native } : {}),
           path: input['path'] as string,
           content: input['content'] as string,
           expectedVersion: input['expectedVersion'] as number,

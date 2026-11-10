@@ -9,7 +9,7 @@ export interface ComparisonSummaryRow {
   change: ReactNode;
 }
 
-/** Keep the full before/after values readable even inside a narrow overlay. */
+/** Keep current and proposed values side by side, including in a narrow overlay. */
 export function ComparisonSummary({
   label,
   rows,
@@ -24,7 +24,7 @@ export function ComparisonSummary({
       <table aria-label={label}>
         <thead>
           <tr>
-            {headings.map((heading) => (
+            {headings.slice(0, 3).map((heading) => (
               <th key={heading} scope="col">
                 {heading}
               </th>
@@ -35,14 +35,14 @@ export function ComparisonSummary({
           {rows.map((row) => (
             <tr key={row.key}>
               <th scope="row">{row.label}</th>
-              {[row.current, row.next, row.change].map((value, index) => (
-                <td key={index}>
-                  <span className="keeco-comparison-label" aria-hidden="true">
-                    {headings[index + 1]}
-                  </span>
-                  <div className="keeco-comparison-value">{value}</div>
-                </td>
-              ))}
+              <td>{row.current}</td>
+              <td>
+                {row.next}
+                <small>
+                  <span className="keeco-comparison-change-label">{headings[3]}：</span>
+                  {row.change}
+                </small>
+              </td>
             </tr>
           ))}
         </tbody>

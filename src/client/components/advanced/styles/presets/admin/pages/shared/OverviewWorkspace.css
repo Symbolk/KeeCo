@@ -7,11 +7,11 @@
   width: 100%;
   gap: 12px;
   padding: 12px;
-  color: var(--admin-color-text-body);
+  color: var(--keeco-color-text-body);
   text-align: left;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--admin-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   border-radius: 0;
 }
 
@@ -43,7 +43,7 @@
 }
 
 .center-activity-list span,
-.tenant-drawer-audit-list span {
+.tenant-drawer-audit-list > span {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   min-width: 0;
@@ -53,7 +53,7 @@
   color: inherit;
   text-align: left;
   background: transparent;
-  border-bottom: 1px solid var(--admin-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   border-left: 0;
   border-right: 0;
   border-top: 0;
@@ -68,7 +68,12 @@
   text-align: left;
 }
 
+.tenant-drawer-audit-list > span {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-1);
+}
+
 .center-activity-list span:last-child,
-.tenant-drawer-audit-list span:last-child {
+.tenant-drawer-audit-list > span:last-child {
   border-bottom: 0;
 }

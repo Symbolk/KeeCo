@@ -1,8 +1,8 @@
 # Harness、Context、Memory 与 Model 四模块落地设计
 
-初稿：2026-10-08。状态：**阶段一、阶段二及阶段三的 §8 验收测试已实施，2026-10-09 审查修复轮（5 项发现 + 失败测试夹具）已完成代码修复（代码完成、静态交接，未运行验证）**；`full` 基线测量报告与 D-3 真实供应商验收按统一验证阶段（K07/F08）执行；其余仍为设计提案。本文依据[四模块分离方向](./2026-10-07-harness-context-memory-model-separation-design.md)与 2026-10-08 当前工作区源码核对编写，是该方向文档的"怎么做"：给出四个模块的职责边界、现有资产映射、最小契约增量、组合接线与验收设计。方向文档回答"为什么分离、分到什么程度"，本文回答"每个模块具体长什么样、改哪些文件、怎么验收"。
+初稿：2026-10-08。状态：**阶段一、阶段二及阶段三的 §8 验收测试已实施，2026-10-09 审查修复轮（5 项发现 + 失败测试夹具）已完成代码修复（代码完成、静态交接，未运行验证）**；`full` 基线测量报告与 D-3 真实供应商验收按统一验证阶段（K07/F08）执行；其余仍为设计提案。本文依据[四模块分离方向](../archive/plans/2026-10-07-harness-context-memory-model-separation-design.md)与 2026-10-08 当前工作区源码核对编写，是该方向文档的"怎么做"：给出四个模块的职责边界、现有资产映射、最小契约增量、组合接线与验收设计。方向文档回答"为什么分离、分到什么程度"，本文回答"每个模块具体长什么样、改哪些文件、怎么验收"。
 
-**审查修复实施记录（2026-10-09，针对[代码审查](../reviews/2026-10-09-four-module-separation-code-review.md) 5 项发现，静态交接，未运行验证）：**
+**审查修复实施记录（2026-10-09，针对代码审查（历史引用：`2026-10-09-four-module-separation-code-review.md`，原文件不随当前仓库分发） 5 项发现，静态交接，未运行验证）：**
 
 - **#1 构建失败（P1）**：三处类型错误已修——`AgentRunService.modelCapacity` 字段显式 `| null`（TS2322）；两个 native 桥的 sealed 身份从闭包赋值改为 `current()` 返回值（`{facts, modelCatalogId, principal}`），控制流分析可在使用点收窄（TS2339，`harness/context.ts` 与 `harness/current-context.ts`）；`memory.write` 工具输入改 `z.strictObject` schema `.parse`、按字段构造 `MemoryWriteTarget`、领域回执映射为普通对象字面量返回（TS2352/TS2322，接口无索引签名不能直接当 `Record<string, unknown>`）。
 - **#2 restart-only 恢复边界（P1）**：`restart-only` 检查点现钉入**每服务实例**执行器身份 `strategy.executor`（构造时 `newEntityId()`，与配置 workerId 无关，仅 `recovery === 'restart-only'` 时写入；其他驱动 state 保持字节不变）。三处守卫封闭审查复现的两个窗口：`acceptDriver`（覆盖回执消费路径）与 `executeClaim`（直接领取）对非本执行器身份的 restart-only 检查点显式失败 `recovery_unavailable`；`recover()` 采纳扫描将外来/不可归属的 restart-only 运行收敛失败而非静默跳过。已死持有者的已落定回执无人消费的窗口由 recover 收敛；`recoverExpired` 重排与失败竞争由所有权守卫 + 既有回执栅栏界定（本轮不做 store 级 CAS 重设计，如实记录）。`tests/driver-recovery-declaration.test.ts` 新增三用例：重建服务拒绝执行外来 restart-only 检查点、未消费回执经 recover 收敛、review 的"recover 后 dispatch"复现路径不再续跑。
@@ -40,7 +40,7 @@
 - 验收：`tests/memory-command-port.test.ts`（新增，端口边界 + 替换实现可满足窄端口）；`tests/core-memory.pg.test.ts` 血缘守卫改为共用同一 provider 实例（注入语义）。按开发规则未运行，待统一验证。
 - 包级依赖核对（2026-10-08）：`agent-context` 仅依赖 agent-protocol/config/cordis；`harness` 仅依赖 cordis 系；`memory` 仅依赖 contracts/ids/cordis/pg；`model-gateway`→`model-adapters`→`agent-protocol` 不含执行引擎。四模块在包级别互不依赖，组合全部在 execution-plane 组合层。
 
-依据链：[统一记忆系统设计](./2026-10-08-unified-memory-system-design.md)（Memory 基线）、[四范围实施结果](../reviews/2026-10-08-four-scope-memory-implementation.md)、[个人优先与统一模型网关设计](./2026-10-07-personal-first-model-gateway-design.md)、[Context/Memory 分阶段计划](./2026-10-07-context-memory-implementation.md)（历史过程记录）。
+依据链：[统一记忆系统设计](../archive/plans/2026-10-08-unified-memory-system-design.md)（Memory 基线）、[四范围实施结果](../archive/plans/2026-10-08-four-scope-memory-implementation.md)、[个人优先与统一模型网关设计](./2026-10-07-personal-first-model-gateway-design.md)、[Context/Memory 分阶段计划](../archive/plans/2026-10-07-context-memory-implementation.md)（历史过程记录）。
 
 ## 0. 结论摘要
 
@@ -146,7 +146,7 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 3.4 基线先行（方向文档优先级三的落地顺序）
 
-任何新筛选策略合入前，必须先有 `full` 基线测量：指定会话的输入字节/条目、组装耗时、额外模型调用次数、任务质量口径。已有先例：`original-first-v1` 首版测得只读离线输入字节约 -33.38%（[验证记录](../reviews/2026-10-07-office-history-context-validation.md)），且明确未做真实费用评测。新策略沿用同一测量框架；不得把"更少字节"宣称为"更低 Token 费用"。
+任何新筛选策略合入前，必须先有 `full` 基线测量：指定会话的输入字节/条目、组装耗时、额外模型调用次数、任务质量口径。已有先例：`original-first-v1` 首版测得只读离线输入字节约 -33.38%（验证记录（历史引用：`2026-10-07-office-history-context-validation.md`，原文件不随当前仓库分发）），且明确未做真实费用评测。新策略沿用同一测量框架；不得把"更少字节"宣称为"更低 Token 费用"。
 
 ### 3.5 不做
 

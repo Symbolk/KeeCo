@@ -6,7 +6,7 @@
 
 实施补充：已新增桌面专用连接插件与原生调用入口的首个实现，复用 Cordis、账号能力授权、Run／Call 和 SQLite 协议映射，包含取消及未知结果核对。实现及限制见[连接插件说明](../../packages/plugins/src/builtin/external-agents/README.md)。此进展不代表本文全部阶段、三个统一或跨平台验收已经完成；外部逐 token 投影、文件产物入库及真实已登录任务仍需分别验收。
 
-后续实施：新增独立 Claude Code Cordis 连接，复用上述共享授权和工具生命周期，按提供方隔离协议事实。当前使用官方受限 print 接口，仅开放文件工具，尚无原生 A2A 接口或完整 OS 隔离。验证范围见 [Claude Code 实施记录](../reviews/2026-10-20-claude-code-connection.md)。
+后续实施：新增独立 Claude Code Cordis 连接，复用上述共享授权和工具生命周期，按提供方隔离协议事实。当前使用官方受限 print 接口，仅开放文件工具，尚无原生 A2A 接口或完整 OS 隔离。验证范围见 Claude Code 实施记录（历史引用：`2026-10-20-claude-code-connection.md`，原文件不随当前仓库分发）。
 
 OpenCode 实施补充：通信复用 ACP v1，Cordis 管理插件装配、授权及释放，沿用共享 Run／Call 与外部调用账本。macOS 通过既有 OS 隔离宿主执行，默认拒绝提权；未知结果不重发。官方 1.19.3 已完成握手、会话创建／恢复和内部服务认证核验，未验收真实模型任务。范围见 OpenCode 实施记录（本地记录，不随源码分发）。
 
@@ -50,7 +50,7 @@ KeeCo 是灵玑 OS 的产品级呈现，具备智能体接入、授权、运行�
 
 ## 2. 与已有治理设计的关系
 
-本文补充并调整[治理总体计划](2026-10-15-agent-governance-platform-master-design.md)的交付先后顺序，复用[能力授权设计](2026-10-17-capability-authorization-design.md)及[系统防护设计](2026-10-15-system-security-defense-design.md)，不建立第二套身份、审批、任务或审计引擎。
+本文补充并调整[治理总体计划](../archive/plans/2026-10-15-agent-governance-platform-master-design.md)的交付先后顺序，复用[能力授权设计](../archive/plans/2026-10-17-capability-authorization-design.md)及[系统防护设计](../archive/plans/2026-10-15-system-security-defense-design.md)，不建立第二套身份、审批、任务或审计引擎。
 
 ### 定向源码核查
 

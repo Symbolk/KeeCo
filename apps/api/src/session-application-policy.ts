@@ -13,6 +13,22 @@ export const SESSION_APPLICATION_PERMISSIONS = [
 ] as const;
 export type SessionApplicationPermission = (typeof SESSION_APPLICATION_PERMISSIONS)[number];
 
+export const sessionApplicationDefinitions = Object.entries({
+  read: '读取会话',
+  create: '新建会话',
+  send: '发送与继续',
+  manage: '管理会话'
+}).map(([operation, title]) => ({
+  id: `sessions.${operation}`,
+  capability: `sessions.${operation}`,
+  title,
+  description: title,
+  domain: '会话与消息',
+  sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
+  schema: { type: 'object', properties: {} },
+  registered: true
+}));
+
 export interface SessionApplicationPrincipal {
   readonly tenantId: string;
   readonly userId: string;
@@ -21,9 +37,7 @@ export interface SessionApplicationPrincipal {
 /**
  * Current-application authorization for the Sessions builtin (task-8 §4).
  * The principal is only ever the original route identity (resolveActor /
- * trusted request evidence); the adapter owns no authority of its own. An
- * absent guard means this host composition has not integrated the Sessions
- * application policy yet — original Session authority still applies.
+ * trusted request evidence); the adapter owns no authority of its own. Resource membership is checked by the Session owner independently.
  */
 export interface SessionApplicationGuard {
   withPermissions<T>(
@@ -33,6 +47,30 @@ export interface SessionApplicationGuard {
   ): Promise<T>;
 }
 
+export interface SessionHttpApplication {
+  application?: SessionApplicationGuard;
+  applicationForRequest?: (request: import('fastify').FastifyRequest) => SessionApplicationGuard;
+}
+
+export class SessionApplicationUnavailable extends Error {
+  readonly statusCode = 503;
+  readonly applicationPublicMessage = '会话权限服务不可用。';
+  constructor() {
+    super('session_application_unavailable');
+  }
+}
+
+export const sessionApplicationFor = (
+  host: SessionHttpApplication,
+  request: import('fastify').FastifyRequest
+): SessionApplicationGuard =>
+  host.applicationForRequest?.(request) ??
+  host.application ?? {
+    async withPermissions() {
+      throw new SessionApplicationUnavailable();
+    }
+  };
+
 /**
  * Adapter over the original capability authority: each listed permission is
  * checked against the live application policy (deny throws the shared 403),
@@ -40,7 +78,7 @@ export interface SessionApplicationGuard {
  * awaited work still fences the final commit.
  */
 export const sessionApplicationGuardOf = (
-  permissions: CapabilityPermissions
+  permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'>
 ): SessionApplicationGuard => ({
   async withPermissions<T>(
     principal: SessionApplicationPrincipal,
@@ -59,8 +97,8 @@ export const sessionApplicationGuardOf = (
 
 /** Shared 403 failure shape for the session route files. */
 export interface SessionApplicationFailure {
-  readonly status: 403;
-  readonly code: 'session_application_denied';
+  readonly status: 403 | 503;
+  readonly code: 'session_application_denied' | 'session_application_unavailable';
   readonly message: string;
 }
 
@@ -69,6 +107,18 @@ export interface SessionApplicationFailure {
  * thrown error). Any other error keeps its original propagation path.
  */
 export const sessionApplicationFailureOf = (error: unknown): SessionApplicationFailure | null => {
+  if (
+    error instanceof SessionApplicationUnavailable ||
+    (error instanceof Error && error.message === 'application_policy_unavailable')
+  )
+    return {
+      status: 503,
+      code: 'session_application_unavailable',
+      message:
+        error instanceof SessionApplicationUnavailable
+          ? error.applicationPublicMessage
+          : '会话权限服务不可用。'
+    };
   if (!(error instanceof Error)) return null;
   const capability = (error as { applicationCapability?: unknown }).applicationCapability;
   if (typeof capability === 'string' && !capability.startsWith('sessions.')) return null;

@@ -424,18 +424,46 @@ suite('project/session management through real permissions and MCP in an isolate
         scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
         sessionId: sourceId
       } as Parameters<typeof contributor.contribute>[0];
-      const location = JSON.parse((await contributor.contribute(request))!);
-      expect(location).toMatchObject({
-        session: { id: sourceId, title: '管理当前任务' },
-        projectState: 'none'
+      const savedLocation = (await contributor.contribute(request))!;
+      const location = JSON.parse(savedLocation);
+      expect(location.session).toEqual({ id: sourceId, lifecycle: 'open', shared: false });
+      expect(location.projectState).toBe('none');
+      let sourceSession = (await store.getSession(actor, sourceId))!;
+      const legacyLocation = JSON.stringify({
+        ...location,
+        format: 'keeco.current-location.v1',
+        session: {
+          id: sourceId,
+          title: sourceSession.title,
+          revision: sourceSession.revision,
+          lifecycle: 'open',
+          shared: false
+        }
       });
-      const sourceSession = (await store.getSession(actor, sourceId))!;
+      await contributor.validate!(request, legacyLocation);
+      for (const source of ['auto', 'manual'] as const) {
+        const renamed = await store.renameSession(
+          actor,
+          sourceId,
+          source + ' title',
+          sourceSession.revision,
+          new Date(),
+          source
+        );
+        expect(renamed.outcome).toBe('renamed');
+        sourceSession = renamed.session;
+        await contributor.validate!(request, savedLocation);
+        await expect(contributor.validate!(request, legacyLocation)).rejects.toThrow('当前位置');
+        expect(await call('session.current')).toMatchObject({
+          session: { id: sourceId, title: sourceSession.title, revision: sourceSession.revision }
+        });
+      }
       await new PgProjects(pool).assign(actor, sourceId, project.id, sourceSession.revision);
       expect(await call('session.current')).toMatchObject({
         project: { id: project.id },
         projectState: 'attached'
       });
-      await expect(contributor.validate!(request, JSON.stringify(location))).rejects.toThrow();
+      await expect(contributor.validate!(request, savedLocation)).rejects.toThrow();
 
       await store.addMembership({
         tenantId: actor.tenantId,
@@ -456,6 +484,23 @@ suite('project/session management through real permissions and MCP in an isolate
         project: null,
         projectState: 'not_visible'
       });
+      const viewerRequest = {
+        ...request,
+        principal: {
+          ...principal,
+          subject: { kind: 'user' as const, id: other.id },
+          accountAuthentication: {
+            kind: 'account-session' as const,
+            accountId: other.account_id,
+            sessionId: other.auth_session_id
+          }
+        }
+      };
+      const viewerLocation = (await contributor.contribute(viewerRequest))!;
+      await store.removeMembership(actor, sourceId, 'human', other.id, new Date());
+      await expect(contributor.validate!(viewerRequest, viewerLocation)).rejects.toThrow(
+        'current_location_access_denied'
+      );
       const off = await api.app.inject({
         method: 'POST',
         url: '/api/v1/account/capability-settings',

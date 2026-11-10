@@ -1,3 +1,4 @@
+import { LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,9 @@ it.each(['identity_users', 'identity_tenants'] as const)(
     const db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
     const owners = await openTestLocalOwner(db);
     const boot = await owners.bootstrap({ ip: null, userAgent: null });
+    const bootstrapProofs = new LocalBootstrapProofs();
     const app = createLocalHttpApp({
+      bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
@@ -46,7 +49,14 @@ it.each(['identity_users', 'identity_tenants'] as const)(
           url: '/api/v1/auth/local-host',
           headers: { ...headers, cookie, 'x-keeco-local-bootstrap': '1' }
         },
-        { url: '/api/v1/auth/local-host', headers: { ...headers, 'x-keeco-local-bootstrap': '1' } }
+        {
+          url: '/api/v1/auth/local-host',
+          headers: {
+            ...headers,
+            'x-keeco-local-bootstrap': '1',
+            'x-keeco-local-proof': bootstrapProofs.issue()
+          }
+        }
       ];
       for (const request of requests) {
         const response = await app.inject({ method: 'POST', ...request });

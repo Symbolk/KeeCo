@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { selectManualRelease } from '../apps/desktop/src/manual-update.js';
+import { selectManualRelease as select } from '../apps/desktop/src/manual-update.js';
 import { DesktopUpdateController } from '../apps/desktop/src/update-controller.js';
+
+const publisher = {
+  origin: 'https://publisher.invalid',
+  channel: 'beta' as const,
+  mobilePlatforms: []
+};
+const selectManualRelease = (catalog: unknown, version: string, platform: string, arch: string) =>
+  select(catalog, version, platform, arch, publisher);
 
 const entry = (version = '0.1.0-beta.5', arch = 'arm64') => ({
   platform: 'darwin',
   arch,
   version,
-  url: `https://testplatform.tlaic.ac.cn/downloads/desktop/v${version}/KeeCo-${version}-mac-${arch}.dmg`,
+  url: `${publisher.origin}/downloads/desktop/v${version}/KeeCo-${version}-mac-${arch}.dmg`,
   sha256: 'a'.repeat(64),
   bytes: 4096
 });

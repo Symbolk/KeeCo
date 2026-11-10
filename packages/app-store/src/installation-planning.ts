@@ -136,22 +136,32 @@ export class InstallationPlanning {
     // A previously admitted execution retains its own immutable graph even
     // after this same installation selects a newer graph. Other instances and
     // pending plans cannot supply this proof.
-    const retention = retained
-      ? `FROM store_install_revisions r JOIN store_install_plans source ON source.id=r.plan_id
-          JOIN json_each(source.record_json,'$.graph') retained
-          WHERE r.id=? AND r.installation_id=? AND source.owner_kind=? AND source.owner_id=?
-            AND source.id=? AND source.item_id=?`
-      : effectiveGraph;
-    const retentionParams = retained
-      ? [
-          retained.revisionId,
-          retained.installationId,
+    if (retained) {
+      return plan.graph.map((node) => ({
+        repeatableRead: true,
+        sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
+          WHERE v.item_id=? AND v.id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
+          AND v.artifact_digest=? AND v.manifest_json=?
+          AND ((i.owner_kind=? AND i.owner_id=?) OR (i.visibility='public'
+            AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id
+              AND json_extract(sr.definition_json,'$.item.visibility') <> 'public')))
+          AND EXISTS(SELECT 1 FROM store_install_revisions r JOIN store_install_plans p ON p.id=r.plan_id
+            JOIN json_each(p.record_json,'$.graph') g WHERE r.id=? AND r.installation_id=? AND p.id=?
+            AND json_extract(g.value,'$.itemId')=v.item_id AND json_extract(g.value,'$.versionId')=v.id)`,
+        params: [
+          node.itemId,
+          node.versionId,
+          node.artifactDigest,
+          JSON.stringify(node.manifest),
           plan.owner.kind,
           plan.owner.id,
-          plan.id,
-          plan.itemId
-        ]
-      : [plan.owner.kind, plan.owner.id, plan.itemId, plan.installationId, plan.id];
+          retained.revisionId,
+          retained.installationId,
+          plan.id
+        ],
+        expectRows: 1
+      }));
+    }
     return plan.graph.map((node) => ({
       repeatableRead: true,
       sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
@@ -161,7 +171,7 @@ export class InstallationPlanning {
         AND ((i.owner_kind=? AND i.owner_id=?) OR (i.visibility='public' AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public') AND
           (EXISTS(SELECT 1 FROM store_versions head WHERE head.id=h.version_id
             AND head.published_at IS NOT NULL AND head.revoked_at IS NULL)
-           OR EXISTS(SELECT 1 ${retention}
+           OR EXISTS(SELECT 1 ${effectiveGraph}
              AND json_extract(retained.value,'$.itemId')=v.item_id
              AND json_extract(retained.value,'$.versionId')=v.id))))`,
       params: [
@@ -171,7 +181,11 @@ export class InstallationPlanning {
         JSON.stringify(node.manifest),
         plan.owner.kind,
         plan.owner.id,
-        ...retentionParams
+        plan.owner.kind,
+        plan.owner.id,
+        plan.itemId,
+        plan.installationId,
+        plan.id
       ],
       expectRows: 1
     }));

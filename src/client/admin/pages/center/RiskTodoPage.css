@@ -52,7 +52,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -108,7 +108,7 @@
 .risk-project-card-head strong {
   min-width: 0;
   overflow: hidden;
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -119,9 +119,9 @@
   display: -webkit-box;
   margin: 0;
   overflow: hidden;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.55;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -132,7 +132,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -152,7 +152,7 @@
 }
 
 .risk-activity-feed-copy small {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 @media (max-width: 767px) {
@@ -173,7 +173,7 @@
 
 .risk-distribution-row-button:hover .risk-domain-label,
 .risk-distribution-row-button:focus-visible .risk-domain-label {
-  color: var(--admin-color-primary);
+  color: var(--keeco-color-primary);
 }
 
 .risk-sla-compact {
@@ -190,7 +190,7 @@
 }
 
 .risk-sla-compact-item span {
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 13px;
   font-weight: 600;
 }
@@ -212,15 +212,15 @@
 }
 
 .risk-title-button strong {
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 13px;
   font-weight: 600;
 }
 
 .risk-title-button small {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--keeco-weight-strong);
 }
 
 .risk-detail-head {
@@ -238,8 +238,8 @@
   display: grid;
   gap: 6px;
   padding: 14px;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-border);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
   border-radius: 8px;
 }
 
@@ -249,16 +249,16 @@
 }
 
 .risk-detail-summary h3 {
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .risk-detail-summary p {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 13px;
-  font-weight: 680;
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.6;
 }
 
@@ -267,15 +267,15 @@
   display: grid;
   gap: 8px;
   padding: 14px;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
+  background: var(--keeco-color-bg-fill);
+  border: 1px solid var(--keeco-color-split);
   border-radius: 8px;
 }
 
 .risk-detail-block strong,
 .risk-detail-block p {
   margin: 0;
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -291,8 +291,8 @@
   min-width: 0;
   gap: 4px;
   padding: 12px;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-split);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-split);
   border-radius: 8px;
 }
 
@@ -305,13 +305,13 @@
 }
 
 .risk-detail-facts small {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .risk-detail-facts strong {
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 13px;
   font-weight: 600;
 }
@@ -328,7 +328,7 @@
   background: transparent;
   border-top: 0;
   border-right: 0;
-  border-bottom: 1px solid var(--admin-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   border-left: 0;
 }
 
@@ -348,7 +348,7 @@
 .risk-timeline-title {
   display: block;
   min-width: 0;
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 14px;
   font-weight: 600;
   white-space: normal;
@@ -356,7 +356,7 @@
 
 .risk-timeline-empty {
   margin: 0;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 13px;
   line-height: 1.6;
   white-space: normal;
@@ -364,13 +364,13 @@
 
 .risk-activity-item:hover,
 .risk-activity-item:focus-visible {
-  color: var(--admin-ui-blue);
+  color: var(--keeco-color-primary);
 }
 
 .risk-timeline svg,
 .risk-timeline-link svg {
   grid-row: span 2;
-  color: var(--admin-ui-blue);
+  color: var(--keeco-color-primary);
 }
 
 .risk-timeline strong,
@@ -397,29 +397,29 @@
   gap: 8px;
   min-height: 132px;
   padding: 16px;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   text-align: center;
-  background: var(--admin-color-bg-fill);
-  border: 1px dashed #d9e6f8;
+  background: var(--keeco-color-bg-fill);
+  border: 1px dashed var(--keeco-color-border);
   border-radius: 8px;
 }
 
 .risk-detail-empty svg,
 .risk-inline-empty svg {
-  color: var(--admin-ui-blue);
+  color: var(--keeco-color-primary);
 }
 
 .risk-detail-empty strong {
-  color: var(--admin-ui-heading);
+  color: var(--keeco-color-text-heading);
   font-size: 14px;
   font-weight: 600;
 }
 
 .risk-detail-empty small,
 .risk-inline-empty span {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.5;
 }
 
@@ -466,20 +466,20 @@
 .risk-bar-container {
   flex: 1;
   height: 8px;
-  background: var(--admin-color-bg-fill);
-  border-radius: 4px;
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-sm);
   overflow: hidden;
 }
 
 .risk-bar-fill {
   height: 100%;
-  background: var(--admin-color-primary);
-  border-radius: 4px;
+  background: var(--keeco-color-primary);
+  border-radius: var(--keeco-radius-sm);
   transition: width 0.3s ease;
 }
 
 .risk-bar-fill-blue {
-  background: var(--admin-color-info);
+  background: var(--keeco-color-info);
 }
 
 .risk-bar-count {
@@ -502,24 +502,24 @@
   padding: 8px;
   color: inherit;
   text-align: left;
-  background: var(--admin-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--keeco-radius-sm);
   cursor: pointer;
   font-size: 12px;
 }
 
 .theme-dark .risk-detail-facts span {
-  background: var(--admin-color-bg-container);
-  border-color: var(--admin-color-border);
+  background: var(--keeco-color-bg-container);
+  border-color: var(--keeco-color-border);
 }
 
 .theme-dark .risk-detail-block,
 .theme-dark .risk-timeline,
 .theme-dark .risk-detail-empty,
 .theme-dark .risk-inline-empty {
-  background: var(--admin-color-bg-fill);
-  border-color: var(--admin-color-split);
+  background: var(--keeco-color-bg-fill);
+  border-color: var(--keeco-color-split);
 }
 
 .theme-dark .risk-table-selection-count,
@@ -531,5 +531,5 @@
 .theme-dark .risk-detail-empty small,
 .theme-dark .risk-inline-empty,
 .theme-dark .risk-inline-empty span {
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }

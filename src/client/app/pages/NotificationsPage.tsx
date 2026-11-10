@@ -7,7 +7,7 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 import { Alert, Button, Spin } from '@keeco/components/basic';
 import { Bell } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
 import { useSignedIn } from '../guestAccess';
@@ -19,8 +19,13 @@ function NotificationsPage() {
   useTranslation();
   const embedded = useDesktopWindow()?.embedded;
   const signedIn = useSignedIn();
-  const notifications = useAppNotifications({ limit: 20 }, { enabled: signedIn, retry: false });
-  const markRead = useMarkAppNotificationRead();
+  const [params] = useSearchParams(),
+    connectionId = params.get('todoConnectionId') ?? undefined;
+  const notifications = useAppNotifications(
+    { limit: 20, ...(connectionId ? { connectionId } : {}) },
+    { enabled: signedIn, retry: false }
+  );
+  const markRead = useMarkAppNotificationRead(undefined, connectionId);
   const navigate = useNavigate();
   const items = notifications.data?.data ?? [];
   const [joiningId, setJoiningId] = useState<string>();
@@ -51,7 +56,14 @@ function NotificationsPage() {
       aria-label={interfaceCopy('通知中心')}
     >
       <WindowToolbar as="header" className="app-notifications-header">
-        <div>{!embedded && <h1>{interfaceCopy('通知中心')}</h1>}</div>
+        <div>
+          {!embedded && <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>}
+        </div>
+        {connectionId && (
+          <Link to={'/?homeView=todos&todoConnectionId=' + encodeURIComponent(connectionId)}>
+            返回待办
+          </Link>
+        )}
       </WindowToolbar>
       <NotificationList
         signedIn={signedIn}
@@ -62,7 +74,13 @@ function NotificationsPage() {
         actionError={actionError}
         onRetry={() => void notifications.refetch()}
         onAction={(item) => {
-          if (safeNotificationRoute(item.actionRoute)) void navigate(item.actionRoute);
+          if (!safeNotificationRoute(item.actionRoute)) return;
+          const target = new URL(item.actionRoute, window.location.origin);
+          if (connectionId) {
+            if (target.pathname !== '/' || target.searchParams.get('homeView') !== 'todos') return;
+            target.searchParams.set('todoConnectionId', connectionId);
+          }
+          void navigate(target.pathname + target.search);
         }}
         onMarkRead={(item) => void handleMarkRead(item)}
       />

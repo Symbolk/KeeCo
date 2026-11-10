@@ -2,8 +2,11 @@ import { isDesktopVersion } from './version.js';
 import semver from 'semver';
 import { fetchUpdateFeed } from './update-feed.js';
 
-const root = 'https://testplatform.tlaic.ac.cn/downloads/desktop/';
-export const manualUpdateCatalogUrl = `${root}channels/beta/downloads.json`;
+import {
+  desktopCatalogUrl,
+  desktopDownloadRoot,
+  type DownloadPublisher
+} from '@keeco/contracts/download-publisher';
 
 export interface ManualRelease {
   version: string;
@@ -15,7 +18,8 @@ export function selectManualRelease(
   value: unknown,
   currentVersion: string,
   platform: string,
-  arch: string
+  arch: string,
+  publisher: DownloadPublisher
 ): ManualRelease | null {
   const catalog = value as { schemaVersion?: number; downloads?: unknown[] } | null;
   if (
@@ -47,7 +51,7 @@ export function selectManualRelease(
     if (targets.has(key)) throw new Error('update_metadata_invalid');
     targets.add(key);
     const suffix = item.platform === 'darwin' ? `mac-${item.arch}.dmg` : `win-${item.arch}.exe`;
-    const expected = `${root}v${item.version}/${encodeURIComponent(`KeeCo-${item.version}-${suffix}`)}`;
+    const expected = `${desktopDownloadRoot(publisher)}v${item.version}/${encodeURIComponent(`KeeCo-${item.version}-${suffix}`)}`;
     if (item.url !== expected) throw new Error('update_metadata_invalid');
     if (
       item.platform === platform &&
@@ -68,15 +72,17 @@ export interface ManualUpdatePort {
 export function manualUpdatePort(
   platform: string,
   arch: string,
-  open: ManualUpdatePort['open']
+  open: ManualUpdatePort['open'],
+  publisher: DownloadPublisher
 ): ManualUpdatePort {
   return {
     check: async (currentVersion) =>
       selectManualRelease(
-        JSON.parse(await fetchUpdateFeed(manualUpdateCatalogUrl)),
+        JSON.parse(await fetchUpdateFeed(desktopCatalogUrl(publisher))),
         currentVersion,
         platform,
-        arch
+        arch,
+        publisher
       ),
     open
   };

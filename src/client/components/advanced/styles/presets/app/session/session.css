@@ -1,6 +1,6 @@
 /* Component-owned appearance for the app/session/session.css host. Page CSS contains layout only. */
 .sess-root {
-  --keeco-message-surface: var(--tlaic-color-bg-fill, #f7f7f7);
+  --keeco-message-surface: var(--keeco-color-bg-fill, #f7f7f7);
   --keeco-message-border: transparent;
 }
 .sess-message[data-role='user'] .sess-message-bubble,
@@ -36,9 +36,6 @@
   .sess-header[data-mobile-detail] .sess-header-main h1 {
     font-size: 16px;
     font-weight: 600;
-  }
-  .sess-header[data-mobile-detail] .sess-icon-button {
-    color: var(--sess-text, var(--app-text));
   }
   .sess-root .sess-message-bubble,
   .sess-root .sess-round-pin-card {

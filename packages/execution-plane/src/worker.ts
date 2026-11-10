@@ -1,3 +1,8 @@
+import { webTodoRuntime } from './web-todos.js';
+import {
+  createPersonalTodosPlugin,
+  type PersonalTodos
+} from '@keeco/plugins/builtin/personal-todos';
 import { ConnectorToolPreparation } from './connector-preparation.js';
 import { PgAuthorizationAuditStore } from '@keeco/identity';
 import { PgEgressAuditStore } from '@keeco/connections';
@@ -76,6 +81,7 @@ import {
   defineNativeTargetToolDefinitions,
   createLedgerNativeRunResolver
 } from './harness/native-tool-bridge.js';
+import { nativeToolDispatchOf } from './harness/tool-dispatch-reference.js';
 import { type AutomationHost, type AutomationExecutionPort } from '@keeco/automation';
 import { NativeAutomationExecution } from './automation.js';
 import {
@@ -487,14 +493,7 @@ export interface ExecutionWorkerOptions {
       historyContext?: NativeSessionHistoryContext;
     }
   ) => Promise<'bridge' | 'legacy' | 'unrouted'>;
-  /**
-   * F01.5 (§28.2): invoked ONCE after the automation mount is ready, with the
-   * same binding authority `routeAutomationRun` receives — the entry runs its
-   * startup adoption scan here (recoverable bridged runs re-enter the entry's
-   * own routing callback, which re-validates every claim atomically). A
-   * failure is logged and never fatal: unadopted runs stay pending, visible
-   * to the steady-state passes.
-   */
+  /** Recheck recoverable durable sessions on each eligible, serialized worker pass. */
   adoptRecoverableRuns?: (authority: {
     instructions: ExecutionInstructionProvider | null;
     toolPreparation: import('./harness/runs.js').BridgeToolPreparation;
@@ -502,16 +501,7 @@ export interface ExecutionWorkerOptions {
   }) => Promise<void>;
   /** B08: run ids the bridge loop holds; the ledger loop excludes them. */
   bridgedRunIds?: () => readonly string[];
-  /**
-   * F02.1: seals each submission's execution authority at accept time.
-   * Graph-bound submissions must return 'legacy' (the graph driver has no
-   * bridge path); plain runs may return 'harness' only when this process
-   * can genuinely route them to a bridge (the entry's routing callback must
-   * guarantee a 'harness'-sealed run is bridged, terminally refused, or left
-   * pending for a matching owner — never handed to the legacy loop that
-   * excludes it). Absent = every submission is legacy (migration-safe).
-   * P09: persisted vocabulary 'dsh' → 'harness' (0154).
-   */
+  /** Seal the configured driver's identity when admitting an ordinary submission. */
   defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
   /** Production bootstrap mounts trusted worker capabilities through its checked Loader profile. */
   mountCapability?: (
@@ -623,21 +613,14 @@ export async function composeExecutionWorker(
   const pool =
     options.pool ??
     createPool(config.database, () => log('Database connection lost'), config.runtime.authority);
-  const preparationReleases: { name: string; close: () => Promise<unknown> }[] = ownsPool
+  const ownedReleases: { name: string; close: () => Promise<unknown> }[] = ownsPool
     ? [{ name: 'pool', close: () => pool.end() }]
     : [];
   try {
-    return await composeExecutionWorkerWithPool(
-      options,
-      pool,
-      databaseConfig,
-      preparationReleases,
-      log,
-      ownsPool
-    );
+    return await composeExecutionWorkerWithPool(options, pool, databaseConfig, ownedReleases, log);
   } catch (cause) {
     const failures: { name: string; reason: unknown }[] = [];
-    for (const resource of preparationReleases.reverse()) {
+    for (const resource of ownedReleases.reverse()) {
       try {
         await resource.close();
       } catch (reason) {
@@ -659,16 +642,16 @@ async function composeExecutionWorkerWithPool(
   options: ExecutionWorkerOptions,
   pool: Pool,
   databaseConfig: NonNullable<AppConfig['database']>,
-  preparationReleases: { name: string; close: () => Promise<unknown> }[],
-  log: (message: string) => void,
-  ownsPool: boolean
+  ownedReleases: { name: string; close: () => Promise<unknown> }[],
+  log: (message: string) => void
 ): Promise<ExecutionWorker> {
   const { config } = options;
   const toolRegistrations = new Set<() => void>();
   const retractTools = async () => {
     for (const dispose of [...toolRegistrations]) dispose();
   };
-  preparationReleases.push({ name: 'capability-tools', close: retractTools });
+  const toolRelease = { name: 'capability-tools', close: retractTools };
+  ownedReleases.push(toolRelease);
   const registerTools = options.registerCapabilityTools
     ? (definitions: readonly ToolDefinition[]) => {
         const retract = options.registerCapabilityTools!(definitions);
@@ -682,6 +665,11 @@ async function composeExecutionWorkerWithPool(
       }
     : undefined;
   const runStore = new PgRunStore(pool, options.compositionAdmission);
+  let todoOwner: (() => PersonalTodos | undefined) | undefined;
+  const webTodos =
+    !options.trustedLocal && options.capabilityCatalog
+      ? webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
+      : null;
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
   // Model client: the SAME dispatch rule as the API — per-generate principal
@@ -749,9 +737,17 @@ async function composeExecutionWorkerWithPool(
           connectTimeoutMs: config.redis.connectTimeoutMs
         })
       : null;
-  if (redisConnection)
-    preparationReleases.push({ name: 'redis', close: () => redisConnection.close() });
-  const budgetScope = options.context.isolate('budget').isolate('document');
+  if (redisConnection) ownedReleases.push({ name: 'redis', close: () => redisConnection.close() });
+  // Published rows already own these service slots. Only isolate services
+  // that this worker mounts itself, so injected dependencies retain the
+  // original owner's Cordis availability and release lifecycle.
+  const localService = (parent: Context, name: string, provided: unknown) =>
+    provided ? parent : parent.isolate(name);
+  const budgetScope = localService(
+    localService(options.context, 'budget', consumeBudget),
+    'document',
+    options.providedCapabilities?.document
+  );
   let budgetHost: BudgetHost;
   if (consumeBudget) {
     budgetHost = consumeBudget;
@@ -786,10 +782,10 @@ async function composeExecutionWorkerWithPool(
           plugin: budgetPlugin
         })
       : budgetScope.plugin(budgetPlugin);
-    preparationReleases.push({ name: 'budget-fiber', close: () => budgetFiber.dispose() });
+    ownedReleases.push({ name: 'budget-fiber', close: () => budgetFiber.dispose() });
     await budgetFiber;
     budgetHost = budgetScope.budget;
-    preparationReleases.push({ name: 'budget-host', close: () => budgetHost.close() });
+    ownedReleases.push({ name: 'budget-host', close: () => budgetHost.close() });
   }
   const quotaGuard = budgetHost.quota;
   const usageMeter = budgetHost.meter;
@@ -806,10 +802,10 @@ async function composeExecutionWorkerWithPool(
           plugin: documentPlugin
         })
       : budgetScope.plugin(documentPlugin);
-    preparationReleases.push({ name: 'document-fiber', close: () => documentFiber.dispose() });
+    ownedReleases.push({ name: 'document-fiber', close: () => documentFiber.dispose() });
     await documentFiber;
     documentHost = budgetScope.document;
-    preparationReleases.push({ name: 'document-host', close: () => documentHost.close() });
+    ownedReleases.push({ name: 'document-host', close: () => documentHost.close() });
   }
   const traceSink = createGatewayTraceSink(pool);
   const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
@@ -910,7 +906,7 @@ async function composeExecutionWorkerWithPool(
         onEvent: (name, message) => log(`sandbox ${name}: ${message}`)
       })
     : null;
-  if (sandbox) preparationReleases.push({ name: 'sandbox', close: () => sandbox.close() });
+  if (sandbox) ownedReleases.push({ name: 'sandbox', close: () => sandbox.close() });
   // T5: lane facts for sandbox-pinned admission (same rule as the API
   // composition) — only verified OS isolation serves sandbox-pinned specs.
   // capabilityIds are the operator-composed lane tools, the default sealed
@@ -959,7 +955,7 @@ async function composeExecutionWorkerWithPool(
       : null;
   const officeMount = officeOptions ? await options.mountOffice!(officeOptions) : null;
   if (officeMount)
-    preparationReleases.push({
+    ownedReleases.push({
       name: 'office-cordis-fiber',
       close: async () => {
         await officeMount.release();
@@ -1025,7 +1021,6 @@ async function composeExecutionWorkerWithPool(
     subtasks: () => workflowSubtasksRef.current,
     wake: () => kickDispatch()
   });
-  const connectionFibers: Fiber[] = [];
   const projectRepositories =
     secretsBox && options.config.projects
       ? new ProjectRepositories(
@@ -1043,7 +1038,7 @@ async function composeExecutionWorkerWithPool(
         )
       : null;
   if (projectRepositories)
-    preparationReleases.push({
+    ownedReleases.push({
       name: 'project-repositories',
       close: () => projectRepositories.dispose()
     });
@@ -1064,7 +1059,7 @@ async function composeExecutionWorkerWithPool(
         })
       : null;
   if (projectRepositoryClones)
-    preparationReleases.push({
+    ownedReleases.push({
       name: 'project-repository-clones',
       close: () => projectRepositoryClones.dispose()
     });
@@ -1094,8 +1089,7 @@ async function composeExecutionWorkerWithPool(
     const fiber = options.mountCapability
       ? await options.mountCapability(connectionScope, registration)
       : connectionScope.plugin(registration.plugin);
-    connectionFibers.push(fiber);
-    preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+    ownedReleases.push({ name: registration.name, close: () => fiber.dispose() });
     await fiber;
   };
   if (connectionCredentials) {
@@ -1241,7 +1235,6 @@ async function composeExecutionWorkerWithPool(
   let workflowGraphResolver: ExecutionBindingAuthority | null = null;
   let agentSessionDebug: AgentSessionDebugAuthority | null = null;
   let workflowAgentPins: AgentPinAuthority | null = null;
-  let mcpDshSyncStop: (() => void) | null = null;
   let webAuthorization: IdentityAuthorizationService | null = null;
   if (!options.trustedLocal) {
     const pluginParticipation = new AccountParticipationService(pool);
@@ -1318,7 +1311,7 @@ async function composeExecutionWorkerWithPool(
       const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
       const mcpCatalogChanged: { current: () => void } = { current: () => undefined };
       mcpDecisions = new McpInputDecisionMailbox(64, new PgMcpInputDecisionStore(pool));
-      preparationReleases.push({ name: 'mcp-input-decisions', close: () => mcpDecisions!.close() });
+      ownedReleases.push({ name: 'mcp-input-decisions', close: () => mcpDecisions!.close() });
       installedMcp = new InstalledMcpOwner({
         store: new PgInstalledMcpStore(pool),
         platform: {
@@ -1358,7 +1351,7 @@ async function composeExecutionWorkerWithPool(
         onOwnerDiagnostic: (event) =>
           log(`installed MCP ${event.name} (${event.bindingId}): ${event.message}`)
       });
-      preparationReleases.push({ name: 'installed-mcp', close: () => installedMcp!.close() });
+      ownedReleases.push({ name: 'installed-mcp', close: () => installedMcp!.close() });
       // B06: mirror the owner's live MCP tool catalog into THIS process's
       // harness generation — without this the sealed dispatch path executes
       // approved tools but the model never sees them (the API composition
@@ -1373,9 +1366,8 @@ async function composeExecutionWorkerWithPool(
           onError: (error) => log(`installed MCP tool sync failed: ${String(error)}`),
           pollMs: 5_000
         });
-        mcpDshSyncStop = () => mcpDshSync.stop();
         mcpCatalogChanged.current = () => mcpDshSync.resync();
-        preparationReleases.push({
+        ownedReleases.push({
           name: 'mcp-dsh-sync',
           close: () => {
             mcpDshSync.stop();
@@ -1472,6 +1464,7 @@ async function composeExecutionWorkerWithPool(
         : null;
     agentSessionDebug = debugAuthority;
     const bindingDeps = {
+      ...(webTodos ? { applicationSources: webTodos.installations.bindings } : {}),
       ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity, pool),
       services: serviceAccountLivenessAuthorityOf(
@@ -1578,18 +1571,26 @@ async function composeExecutionWorkerWithPool(
   // collaboration context reference. The read-only legacy reader below serves
   // only agent-memory owner checks against historical rows.
   const legacyCollaborations = new PgHistoricalRunContexts(pool);
-  const contextScope = executionRoot
-    .isolate('agentContext')
-    .isolate('nativeAgentTools')
+  const composerScope = localService(
+    executionRoot,
+    'agentContext',
+    options.providedCapabilities?.agentContext
+  );
+  const nativeScope = localService(
+    composerScope,
+    'nativeAgentTools',
+    options.providedCapabilities?.nativeTools
+  );
+  const contextScope = localService(
+    nativeScope,
+    'websearch',
+    options.providedCapabilities?.websearch
+  )
     .isolate('agentRuns')
     .isolate('agentDriver')
-    .isolate('websearch')
+    .isolate('h2h')
+    .isolate('intentRouter')
     .isolate('genui');
-  await contextScope.plugin(createH2hPlugin(pool, scope.workspaceId));
-  await contextScope.plugin(createIntentRouterPlugin(pool));
-  const genuiFiber = contextScope.plugin(createGenuiPlugin());
-  await genuiFiber;
-  contextScope.effect(() => () => genuiFiber.dispose());
   const contextConfig = agentContextConfigSchema.parse(config.runtime.context);
   const consumeAgentContext = options.providedCapabilities?.agentContext;
   let contextFiber: Fiber | null = null;
@@ -1604,22 +1605,65 @@ async function composeExecutionWorkerWithPool(
           config: contextConfig
         })
       : contextScope.plugin(agentContextPlugin, contextConfig);
-    preparationReleases.push({ name: 'agent-context', close: () => contextFiber!.dispose() });
+    ownedReleases.push({ name: 'agent-context', close: () => contextFiber!.dispose() });
     await contextFiber;
     agentContextService = contextScope.agentContext;
   }
-  if (!consumeAgentContext)
-    contextScope.effect(
-      () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
-      'worker-automatic-history'
-    );
+  // A published composer owns its service. This worker owns everything it adds
+  // to that service, including guards used by already sealed session inputs.
+  const contributions = (contextFiber?.ctx ?? contextScope).plugin({
+    name: 'worker-context-contributions',
+    apply(ctx) {
+      ctx.effect(
+        () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
+        'worker-automatic-history'
+      );
+    }
+  });
+  const releaseContributions = {
+    name: 'worker-context-contributions',
+    close: () => contributions.dispose()
+  };
+  ownedReleases.push(releaseContributions);
+  await contributions;
+  const contextOwner = contributions.ctx;
+  if (webTodos) {
+    const todoScope = contextOwner.isolate('personalTodos');
+    const registration = {
+      name: '@keeco/plugins/builtin/personal-todos',
+      plugin: createPersonalTodosPlugin(webTodos.service)
+    };
+    const fiber = options.mountCapability
+      ? await options.mountCapability(todoScope, registration)
+      : todoScope.plugin(registration.plugin);
+    await fiber;
+    todoOwner = () => todoScope.get('personalTodos');
+    contextOwner.effect(() => () => fiber.dispose(), registration.name);
+  }
+  const h2hProvider = contextOwner.plugin(createH2hPlugin(pool, scope.workspaceId));
+  await h2hProvider;
+  const h2h = h2hProvider.ctx.h2h;
+  const intentProvider = contextOwner.plugin(createIntentRouterPlugin(pool));
+  await intentProvider;
+  const intentRouter = intentProvider.ctx.intentRouter;
+  const genuiProvider = contextOwner.plugin(createGenuiPlugin());
+  await genuiProvider;
+  const genui = genuiProvider.ctx.genui;
   const memory = options.trustedLocal ? null : new PgCoreMemoryProvider(pool);
+  if (memory)
+    contextOwner.effect(
+      () => async () => {
+        memory.close();
+        await memory.drain();
+      },
+      'worker-memory'
+    );
   // Register only once the shared Composer is available to native dispatch.
   if (options.registerModelRoutes && catalogStore) {
     try {
       options.registerModelRoutes(
         modelClient,
-        await catalogStore.listProviders(scope.tenantId),
+        await catalogStore.listProviders(scope.tenantId, { ownerUserId: null }),
         nativeCurrentRunContext(
           runStore,
           () => agentContextService,
@@ -1632,12 +1676,12 @@ async function composeExecutionWorkerWithPool(
       log(`governed LLM route registration failed: ${String(error)}`);
     }
   }
-  if (!options.trustedLocal && !consumeAgentContext) {
-    contextFiber!.ctx.effect(
-      () => agentContextService.addContributor(contextScope.h2h.context),
+  if (!options.trustedLocal) {
+    contextOwner.effect(
+      () => agentContextService.addContributor(h2h.context),
       'worker-personal-companion'
     );
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () =>
         agentContextService.addContributor(
           taskWorkingStateContributor(runStore, new PgWorkingCheckpointStore(pool))
@@ -1645,43 +1689,38 @@ async function composeExecutionWorkerWithPool(
       'worker-task-working-context'
     );
 
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () => agentContextService.addContributor(createPgTaskContinuationContributor(pool, runStore)),
       'worker-task-continuation-context'
     );
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () => agentContextService.addContributor(currentLocationContributor(pool)),
       'worker-current-location'
     );
     // Phase 2 (2026-10-09): owner-scoped project description + material index
     // — the same shared source the API composer uses, so dispatch location
     // never changes which sessions see project context.
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () =>
         agentContextService.addContributor(projectContextContributor(pgProjectContextSource(pool))),
       'worker-project-context'
     );
     // Phase 3: workspace facts (AGENTS.md index, branch/dirty/last command) —
     // the same shared source as the API composer.
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () =>
         agentContextService.addContributor(
           projectWorkspaceContributor(pgProjectWorkspaceFactsSource(pool))
         ),
       'worker-project-workspace'
     );
-    contextFiber!.ctx.effect(
+    contextOwner.effect(
       () => agentContextService.addInputGuard(scopedMemoryLineageGuard(pool, runStore, memory!)),
       'worker-memory-lineage'
     );
   }
   if (memory) {
-    // Worker-owned effects attach to the local agent-context fiber when one
-    // exists; a consumed owner-mounted service gets them on the worker's root
-    // context instead — the owner releases the service, the worker releases
-    // only what it layered on top (B01 ownership boundary).
-    const effectOwner = contextFiber ? contextFiber.ctx : options.context;
-    await effectOwner.plugin(
+    await contextOwner.plugin(
       createMemoryContextPlugin({
         memory,
         composer: agentContextService,
@@ -1689,16 +1728,9 @@ async function composeExecutionWorkerWithPool(
         queryFor: async (request) => (await runStore.getRun(request.runId))?.input.prompt ?? ''
       })
     );
-    effectOwner.effect(
+    contextOwner.effect(
       () => agentContextService.addContributor(memoryWriteContributor(memory)),
       'worker-memory-write-context'
-    );
-    effectOwner.effect(
-      () => async () => {
-        memory.close();
-        await memory.drain();
-      },
-      'worker-memory'
     );
   }
   if (options.registerContext) {
@@ -1727,7 +1759,6 @@ async function composeExecutionWorkerWithPool(
   }
   const nonModelUsage = budgetHost.nonModel!;
   const consumeWebsearch = options.providedCapabilities?.websearch;
-  let webFiber: Fiber | null = null;
   let websearchService: Pick<WebSearchService, 'search' | 'fetch'> | null = null;
   if (consumeWebsearch) {
     websearchService = consumeWebsearch;
@@ -1752,11 +1783,10 @@ async function composeExecutionWorkerWithPool(
       // the next call.
       authorization: websearchTenantAuthorization(webAuthorization)
     });
-    webFiber = options.mountCapability
+    const webFiber = options.mountCapability
       ? await options.mountCapability(contextScope, { name: '@keeco/websearch', plugin })
       : contextScope.plugin(plugin);
-    const mountedWebFiber = webFiber;
-    preparationReleases.push({ name: 'websearch', close: () => mountedWebFiber.dispose() });
+    ownedReleases.push({ name: 'websearch', close: () => webFiber.dispose() });
     await webFiber;
     websearchService = contextScope.websearch.service;
   }
@@ -1770,7 +1800,6 @@ async function composeExecutionWorkerWithPool(
     const retained =
       artifacts && config.artifacts?.directory
         ? await retainBuiltinCreatorCode({
-            pool,
             artifacts,
             tenantId: config.runtime.tenantId,
             createdBy: config.runtime.workerId,
@@ -1787,7 +1816,7 @@ async function composeExecutionWorkerWithPool(
         ? await options.mountCapability(contextScope, registration)
         : contextScope.plugin(registration.plugin);
       await fiber;
-      preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+      ownedReleases.push({ name: registration.name, close: () => fiber.dispose() });
     }
     creatorServices = createPersonalCreatorServices({
       pool,
@@ -1807,7 +1836,6 @@ async function composeExecutionWorkerWithPool(
     const retainedOptimizers =
       artifacts && config.artifacts?.directory
         ? await retainBuiltinOptimizationCode({
-            pool,
             artifacts,
             tenantId: config.runtime.tenantId,
             createdBy: config.runtime.workerId,
@@ -1836,7 +1864,7 @@ async function composeExecutionWorkerWithPool(
           ? await options.mountCapability(contextScope, registration)
           : contextScope.plugin(registration.plugin);
         await fiber;
-        preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+        ownedReleases.push({ name: registration.name, close: () => fiber.dispose() });
       }
       optimizationServices = createPersonalOptimizationServices({
         pool,
@@ -1857,7 +1885,7 @@ async function composeExecutionWorkerWithPool(
     ? await options.mountCapability(contextScope, automationCreatorRegistration)
     : contextScope.plugin(automationCreatorRegistration.plugin);
   await automationCreatorFiber;
-  preparationReleases.push({
+  ownedReleases.push({
     name: automationCreatorRegistration.name,
     close: () => automationCreatorFiber.dispose()
   });
@@ -1872,9 +1900,9 @@ async function composeExecutionWorkerWithPool(
     permissions: businessPermissions,
     knowledge: businessKnowledge
   });
-  preparationReleases.push({ name: 'business-modules', close: businessModules.close });
+  ownedReleases.push({ name: 'business-modules', close: businessModules.close });
   const businessContributions = createBusinessToolContributions({
-    services: businessModules.tools,
+    services: [...businessModules.tools, ...(webTodos?.tools ?? [])],
     authoring: {
       pool,
       permissions: businessPermissions,
@@ -1945,7 +1973,7 @@ async function composeExecutionWorkerWithPool(
           plugin: nativeToolPlugin
         })
       : contextScope.plugin(nativeToolPlugin);
-    preparationReleases.push({
+    ownedReleases.push({
       name: 'native-agent-tools',
       close: () => nativeToolFiber.dispose()
     });
@@ -1956,7 +1984,13 @@ async function composeExecutionWorkerWithPool(
   if (options.capabilityCatalog) {
     const owner = (consumeNativeTools?.target ?? contextScope.nativeAgentTools.target) as {
       bindPermissions?: (permissions: CapabilityPermissions) => void;
+      bindBindingCommitGuard?: import('./native-agent-tools.js').NativeAgentTools['bindBindingCommitGuard'];
     };
+    if (webTodos) {
+      if (!resolver || !owner.bindBindingCommitGuard)
+        throw new Error('application_source_commit_guard_unavailable');
+      owner.bindBindingCommitGuard(resolver.withBindingCommitGuard.bind(resolver));
+    }
     owner.bindPermissions?.(new CapabilityPermissions(pool, options.capabilityCatalog));
   }
   // The business plugin owns the advertisement; the worker also retains its
@@ -1967,6 +2001,7 @@ async function composeExecutionWorkerWithPool(
     };
     host.registerCapabilities?.({
       register: registerTools,
+      dispatchOf: nativeToolDispatchOf,
       runFor: createLedgerNativeRunResolver(pool, runStore)
     });
   }
@@ -1977,7 +2012,7 @@ async function composeExecutionWorkerWithPool(
         plugin: driverPlugin
       })
     : contextScope.plugin(driverPlugin);
-  preparationReleases.push({ name: 'agent-driver', close: () => driverFiber.dispose() });
+  ownedReleases.push({ name: 'agent-driver', close: () => driverFiber.dispose() });
   await driverFiber;
   const agentRunPlugin = createAgentLoopPlugin({
     onDispatchSettled: () => {
@@ -2034,10 +2069,10 @@ async function composeExecutionWorkerWithPool(
         plugin: agentRunPlugin
       })
     : contextScope.plugin(agentRunPlugin);
-  preparationReleases.push({ name: 'agent-runs-fiber', close: () => agentRunFiber.dispose() });
+  ownedReleases.push({ name: 'agent-runs-fiber', close: () => agentRunFiber.dispose() });
   await agentRunFiber;
   const agentRunHost = contextScope.agentRuns;
-  preparationReleases[preparationReleases.length - 1] = {
+  ownedReleases[ownedReleases.length - 1] = {
     name: 'agent-runs',
     close: async () => {
       await agentRunFiber.dispose();
@@ -2073,93 +2108,59 @@ async function composeExecutionWorkerWithPool(
       { runs: runStore, reader: () => sessionEvidence }
     )
   });
-  if (!consumeAgentContext)
-    (contextFiber ? contextFiber.ctx : options.context).effect(
+  contextOwner.effect(
+    () =>
+      agentContextService.addInputGuard(
+        coreMemoryInputGuard(
+          runStore,
+          () => memory ?? null,
+          () => sessionEvidence,
+          legacyCollaborations.memoryContexts
+        )
+      ),
+    'worker-core-memory-input'
+  );
+  contextOwner.effect(
+    () =>
+      agentContextService.addInputGuard(
+        officeHistoryInputGuard(runStore, () => sessionEvidence, {
+          runs: runStore,
+          reader: () => sessionEvidence
+        })
+      ),
+    'worker-office-history-input'
+  );
+  if (!options.trustedLocal)
+    contextOwner.effect(
       () =>
-        agentContextService.addInputGuard(
-          coreMemoryInputGuard(
+        agentContextService.addContributor(
+          createPgOfficeWorkingResourceContributor(
+            pool,
             runStore,
-            () => memory ?? null,
-            () => sessionEvidence,
-            legacyCollaborations.memoryContexts
+            documentHost.store,
+            sessionEvidence
           )
         ),
-      'worker-core-memory-input'
+      'worker-office-resources'
     );
-  if (!consumeAgentContext)
-    (contextFiber ? contextFiber.ctx : options.context).effect(
-      () =>
-        agentContextService.addInputGuard(
-          officeHistoryInputGuard(runStore, () => sessionEvidence, {
-            runs: runStore,
-            reader: () => sessionEvidence
-          })
-        ),
-      'worker-office-history-input'
-    );
-  if (!consumeAgentContext)
-    (contextFiber ? contextFiber.ctx : options.context).effect(() => {
-      const removeResources = !options.trustedLocal
-        ? agentContextService.addContributor(
-            createPgOfficeWorkingResourceContributor(
-              pool,
-              runStore,
-              documentHost.store,
-              sessionEvidence
-            )
-          )
-        : () => {};
-      const remove = agentContextService.addStrategy(
-        officeHistoryStrategy(runStore, sessionEvidence)
-      );
-      const removeFacts = agentContextService.addStrategy(
-        officeHistoryFactsStrategy(runStore, sessionEvidence)
-      );
-      const removeInspections = agentContextService.addStrategy(
-        officeHistoryInspectionStrategy(runStore, sessionEvidence)
-      );
-      const removeCurrent = agentContextService.addStrategy(
-        officeCurrentRunStrategy(
-          runStore,
-          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore)
-        )
-      );
-      const removeCombined = agentContextService.addStrategy(
-        officeCombinedStrategy(
-          runStore,
-          sessionEvidence,
-          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore)
-        )
-      );
-      const removeCombinedInspections = agentContextService.addStrategy(
-        officeCombinedStrategy(
-          runStore,
-          sessionEvidence,
-          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
-          'office-combined-v2'
-        )
-      );
-      const removeWorkingSet = agentContextService.addStrategy(
-        workingSetStrategy([
-          officeCombinedStrategy(
-            runStore,
-            sessionEvidence,
-            officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
-            'office-combined-v2'
-          )
-        ])
-      );
-      return () => {
-        removeWorkingSet();
-        removeResources();
-        removeCombinedInspections();
-        removeCombined();
-        removeCurrent();
-        removeInspections();
-        removeFacts();
-        remove();
-      };
-    }, 'worker-office-history-context');
+  const officeEvidence = officeRunEvidenceAuthorizer(pool, documentHost.store, runStore);
+  const combinedInspections = officeCombinedStrategy(
+    runStore,
+    sessionEvidence,
+    officeEvidence,
+    'office-combined-v2'
+  );
+  for (const strategy of [
+    officeHistoryStrategy(runStore, sessionEvidence),
+    officeHistoryFactsStrategy(runStore, sessionEvidence),
+    officeHistoryInspectionStrategy(runStore, sessionEvidence),
+    officeCurrentRunStrategy(runStore, officeEvidence),
+    officeCombinedStrategy(runStore, sessionEvidence, officeEvidence),
+    combinedInspections,
+    workingSetStrategy([combinedInspections])
+  ]) {
+    contextOwner.effect(() => agentContextService.addStrategy(strategy), 'worker-' + strategy.id);
+  }
   const nativeSessionResources = new SessionResources({
     store: nativeSessionStore,
     resources: new PgSessionResourceStore(pool),
@@ -2203,7 +2204,7 @@ async function composeExecutionWorkerWithPool(
       : {}),
     runStore,
     workspaceId: scope.workspaceId,
-    h2h: contextScope.h2h,
+    h2h,
     nativeTools: nativeToolIds.filter(
       (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
     ),
@@ -2251,15 +2252,15 @@ async function composeExecutionWorkerWithPool(
       ceiling: async (actor) => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
     })
   });
-  preparationReleases.push({ name: 'native-meeting', close: () => nativeMeeting.dispose() });
+  ownedReleases.push({ name: 'native-meeting', close: () => nativeMeeting.dispose() });
   const nativeDelegations = new SessionDelegation({
     store: nativeSessionStore,
     delegations: nativeSessionStore,
     sessions: nativeSessions,
     execution: nativeSessionExecution
   });
-  contextScope.genui.interactions.bind({ questions: nativeDelegations });
-  contextScope.genui.bindSession({
+  genui.interactions.bind({ questions: nativeDelegations });
+  genui.bindSession({
     store: nativeSessionStore,
     surfaces: new PgGenuiStore(pool),
     provenance: createSessionCallProvenance(pool),
@@ -2354,8 +2355,8 @@ async function composeExecutionWorkerWithPool(
           nativeSessionStore
         ).reconcile(scope, id)
     }),
-    h2h: contextScope.h2h,
-    intentRouter: contextScope.intentRouter,
+    h2h,
+    intentRouter,
     // Phase 3 file workspace: same store, same per-call ownership rechecks as
     // the API process.
     projectFiles: createProjectFileToolsAccess(pool),
@@ -2373,7 +2374,7 @@ async function composeExecutionWorkerWithPool(
       : {}),
     delegations: nativeDelegations,
     resources: nativeSessionResources,
-    genui: contextScope.genui,
+    genui,
     titles: new SessionTitles({
       store: nativeSessionStore,
       firstInputText: firstInputTextOf(nativeSessionAdmission)
@@ -2473,7 +2474,7 @@ async function composeExecutionWorkerWithPool(
           plugin: workflowPlugin
         })
       : contextScope.plugin(workflowPlugin);
-    preparationReleases.push({
+    ownedReleases.push({
       name: 'workflow-runs-fiber',
       close: () => workflowRunFiber!.dispose()
     });
@@ -2486,7 +2487,7 @@ async function composeExecutionWorkerWithPool(
     // fail-closed instead of silently narrowing.
     workflowRuntimeRef.current = workflowRunsHost.runtime;
     workflowSubtasksRef.current = workflowRunsHost.runtime;
-    preparationReleases[preparationReleases.length - 1] = {
+    ownedReleases[ownedReleases.length - 1] = {
       name: 'workflow-runs',
       close: async () => {
         await workflowRunFiber!.dispose();
@@ -2545,26 +2546,7 @@ async function composeExecutionWorkerWithPool(
           pool
         )
       : null;
-  if (automation) preparationReleases.push({ name: 'automation', close: () => automation.close() });
-  // F01.5: one startup adoption scan before the steady-state ticks — the
-  // entry re-routes recoverable bridged runs through its own routing callback
-  // (which re-validates every claim atomically). Failure is logged, never
-  // fatal: unadopted runs stay pending and the steady passes still see them.
-  if (options.adoptRecoverableRuns) {
-    try {
-      await options.adoptRecoverableRuns({
-        instructions: resolver,
-        historyContext,
-        toolPreparation: connectorPreparation
-      });
-    } catch (error) {
-      log(
-        `startup run adoption did not complete: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
-  }
+  if (automation) ownedReleases.push({ name: 'automation', close: () => automation.close() });
   let interval: ReturnType<typeof setInterval> | null = null;
   let pass: Promise<void> = Promise.resolve();
   let closed = false;
@@ -2595,7 +2577,7 @@ async function composeExecutionWorkerWithPool(
           if (options.afterRunPass) {
             try {
               await options.afterRunPass({
-                h2h: contextScope.h2h,
+                h2h,
                 service,
                 documents: documentHost.store,
                 ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
@@ -2647,6 +2629,19 @@ async function composeExecutionWorkerWithPool(
           automationFailures.push(error);
         }
       };
+      if (admitNewWork && options.adoptRecoverableRuns) {
+        try {
+          await options.adoptRecoverableRuns({
+            instructions: resolver,
+            historyContext,
+            toolPreparation: connectorPreparation
+          });
+        } catch (error) {
+          log(
+            `run adoption did not complete: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      }
       if (admitNewWork) await schedule();
       if (admitNewWork && installedMcp) {
         const resumed = await installedMcp.resumeRecoverable();
@@ -2751,130 +2746,12 @@ async function composeExecutionWorkerWithPool(
           service.quiesce({ abort: false }),
           workflowRunsHost?.runs.quiesce({ abort: false })
         ]);
-        // Borrowers release before the shared pool. A failed borrower must
-        // remain visible but must not skip the pool's own release.
-        let borrowerFailure: unknown;
-        try {
-          await reportResourceCleanup(
-            [
-              { name: 'native-meeting', close: () => nativeMeeting.dispose() },
-              { name: 'capability-tools', close: retractTools },
-              ...(projectRepositories
-                ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }]
-                : []),
-              ...(projectRepositoryClones
-                ? [
-                    {
-                      name: 'project-repository-clones',
-                      close: () => projectRepositoryClones.dispose()
-                    }
-                  ]
-                : []),
-              ...[...connectionFibers].reverse().map((fiber, index) => ({
-                name: `connections-${index}`,
-                close: () => fiber.dispose()
-              })),
-              ...(automation ? [{ name: 'automation', close: () => automation.close() }] : []),
-              // Workflow graph service releases before the loop services it
-              // shares the driver with (borrower order, same as agent-runs).
-              ...(workflowRunFiber
-                ? [
-                    {
-                      name: 'workflow-runs',
-                      close: async () => {
-                        await workflowRunFiber!.dispose();
-                        if (!workflowRunsHost!.released)
-                          throw new Error('Workflow run cleanup not confirmed');
-                      }
-                    }
-                  ]
-                : []),
-              {
-                name: 'agent-runs',
-                close: async () => {
-                  await agentRunFiber.dispose();
-                  if (!agentRunHost.released) throw new Error('Agent run cleanup not confirmed');
-                }
-              },
-              { name: 'agent-driver', close: () => driverFiber.dispose() },
-              ...(webFiber ? [{ name: 'websearch', close: () => webFiber.dispose() }] : []),
-              ...(contextFiber
-                ? [{ name: 'agent-context', close: () => contextFiber.dispose() }]
-                : []),
-              // MCP: the tool sync retracts its registrations before the
-              // owner suspends bindings and confirms transport cleanup.
-              ...(mcpDshSyncStop
-                ? [
-                    {
-                      name: 'mcp-dsh-sync',
-                      close: () => {
-                        mcpDshSyncStop();
-                        return Promise.resolve();
-                      }
-                    }
-                  ]
-                : []),
-              ...(installedMcp
-                ? [{ name: 'installed-mcp', close: () => installedMcp.close() }]
-                : []),
-              ...(mcpDecisions
-                ? [{ name: 'mcp-input-decisions', close: () => mcpDecisions.close() }]
-                : []),
-              ...(officeMount
-                ? [
-                    {
-                      name: 'office-cordis-fiber',
-                      close: async () => {
-                        await officeMount.release();
-                        if (!officeMount.host.released)
-                          throw new Error('Office Cordis resource release was not acknowledged');
-                      }
-                    }
-                  ]
-                : []),
-              ...(sandbox ? [{ name: 'sandbox', close: () => sandbox.close() }] : [])
-            ],
-            log
-          );
-        } catch (error) {
-          borrowerFailure = error;
-        }
-        try {
-          await reportResourceCleanup(
-            [
-              {
-                name: 'document',
-                close: async () => {
-                  await documentHost.close();
-                }
-              },
-              {
-                name: 'budget',
-                close: async () => {
-                  await budgetHost.close();
-                }
-              },
-              ...(redisConnection ? [{ name: 'redis', close: () => redisConnection.close() }] : [])
-            ],
-            log
-          );
-        } catch (error) {
-          borrowerFailure = borrowerFailure
-            ? new AggregateError([borrowerFailure, error], 'Capability cleanup failed')
-            : error;
-        }
-        let poolFailure: unknown;
-        if (ownsPool)
-          try {
-            await reportResourceCleanup([{ name: 'pool', close: () => pool.end() }], log);
-          } catch (error) {
-            poolFailure = error;
-          }
-        if (borrowerFailure || poolFailure)
-          throw new AggregateError(
-            [borrowerFailure, poolFailure].filter((error) => error !== undefined),
-            'Execution worker resource cleanup failed'
-          );
+        // Withdraw exposed tools before their providers. Release the same owned
+        // resources used for preparation rollback; the optional owned pool is last.
+        await reportResourceCleanup(
+          [toolRelease, ...ownedReleases.filter((entry) => entry !== toolRelease).reverse()],
+          log
+        );
       })();
       return closing;
     }

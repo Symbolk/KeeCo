@@ -39,6 +39,7 @@ import {
 } from './agent-runtime-sessions.js';
 
 export const DEVICE_RESOURCE_PATHS = [
+  '/api/v1/device-resources/todos',
   '/api/v1/device-resources/catalog',
   '/api/v1/device-resources/summary',
   '/api/v1/device-resources/model',

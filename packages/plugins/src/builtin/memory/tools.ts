@@ -81,7 +81,10 @@ export function memoryTools(options: {
               input: Record<string, unknown>,
               run: RunRecord,
               signal?: AbortSignal,
-              dispatch?: { readonly callId: string }
+              dispatch?: {
+                readonly callId: string;
+                readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+              }
             ) {
               const principal = run.input.principal;
               if (!dispatch?.callId || principal?.subject.kind !== 'user' || principal.delegatedBy)
@@ -102,6 +105,7 @@ export function memoryTools(options: {
               const receipt = await commands.command(
                 {
                   runId: run.id,
+                  ...(dispatch.native ? { native: dispatch.native } : {}),
                   tenantId: run.tenantId,
                   userId: principal.subject.id,
                   sessionId: run.input.sessionContext?.sessionId ?? null,

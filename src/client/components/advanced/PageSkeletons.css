@@ -15,7 +15,7 @@
 }
 .keeco-page-header h1 {
   margin: 0;
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
@@ -47,18 +47,18 @@
   min-width: 0;
   min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
   padding: var(--keeco-space-3);
-  border-bottom: 1px solid var(--tlaic-color-split);
-  color: var(--tlaic-color-text-body);
+  border-bottom: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-body);
   box-sizing: border-box;
 }
 .keeco-list-row:is([role='link'], [role='button']) {
   cursor: pointer;
 }
 .keeco-list-row:is([role='link'], [role='button']):hover {
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 .keeco-list-row:focus-visible {
-  outline: 2px solid var(--tlaic-color-primary);
+  outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
 }
 .keeco-list-row-actions {
@@ -74,7 +74,7 @@
 }
 .keeco-settings-section > h2 {
   margin: 0;
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);
   line-height: var(--keeco-leading-section);
   font-weight: var(--keeco-weight-strong);
@@ -87,7 +87,7 @@
   gap: var(--keeco-space-3) var(--keeco-space-6);
   min-width: 0;
   padding-block: var(--keeco-space-4);
-  border-bottom: 1px solid var(--tlaic-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .keeco-settings-row-heading {
   flex: 1;
@@ -95,13 +95,13 @@
   overflow-wrap: anywhere;
 }
 .keeco-settings-row-heading > label {
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-body);
 }
 .keeco-settings-row-description {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
   margin-top: var(--keeco-space-1);

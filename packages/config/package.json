@@ -17,8 +17,9 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/secrets": "0.1.0",
-    "zod": "4.6.5",
+    "zod": "4.6.6",
     "yaml": "2.9.1"
   }
 }

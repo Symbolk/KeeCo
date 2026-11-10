@@ -119,6 +119,7 @@ import {
   type WorkflowSemanticCommand
 } from './canvas/WorkflowCanvasAdapter';
 import type { WorkflowNodeResources } from './canvas/workflowNodeResources';
+import { AgentDraftReview, type DraftReview } from './components/AgentDraftConversation';
 import { AgentDebugSession } from './components/AgentDebugSession';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
@@ -923,6 +924,7 @@ function AuthoringWorkbench({
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const compact = !screens.xl;
+  const debugInputState = useState('');
   const forceCanvas = target.kind === 'workflow';
   const [securityMaterial, setSecurityMaterial] = useState<WorkflowSecurityMaterial>({
     key: UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
@@ -973,7 +975,12 @@ function AuthoringWorkbench({
         setSecurityMaterial((current) => ({
           ...current,
           available: false,
-          unavailableReason: error instanceof Error ? error.message : '无法读取 UCP/DAP 安全物料'
+          unavailableReason:
+            error instanceof ApiError && error.status === 501
+              ? '当前服务未提供授权 SDK'
+              : error instanceof Error
+                ? error.message
+                : '无法读取 UCP/DAP 安全物料'
         }));
       });
     return () => {
@@ -986,9 +993,6 @@ function AuthoringWorkbench({
   // On the market surface the member session cannot read the tenant catalog
   // routes (workspace.access); fall back to the self-service projections.
   const agentsQuery = useAgents({ enabled: forceCanvas && surface === 'admin' });
-  const membersQuery = useWorkflowApprovers(tenantId, {
-    enabled: forceCanvas
-  });
   const nonNativeAgent =
     target.kind === 'agent' &&
     agentQuery.isSuccess &&
@@ -1031,6 +1035,9 @@ function AuthoringWorkbench({
   const mcpToolsQuery = useAgentMcpTools({ enabled: forceCanvas });
   const skillCatalog = surface === 'market' ? selfSkillsQuery : skillsQuery;
   const [spec, setSpec] = useState<AuthoringSpec>();
+  const membersQuery = useWorkflowApprovers(tenantId, {
+    enabled: forceCanvas && Boolean(spec?.graph.nodes.some((node) => node.kind === 'HumanApproval'))
+  });
   const pluginResources = useMemo(() => {
     const plugins = new Map(
       [...(pluginCatalog.data ?? []), ...(mcpToolsQuery.data ?? [])].map((plugin) => [
@@ -3363,6 +3370,22 @@ function AuthoringWorkbench({
       }
       workspace
     >
+      {surface === 'admin' && target.kind === 'agent' && location.state?.draftReview ? (
+        <AgentDraftReview
+          target={location.state.draftReview as DraftReview}
+          tenantId={tenantId}
+          agentId={target.agentId}
+          version={activeDraft.version}
+          prompt={requireAgentSpec(activeSpec).instructions.system}
+          onClose={() =>
+            navigate(location.pathname + location.search, { replace: true, state: null })
+          }
+          onSaved={async () => {
+            await Promise.all([agentDraftQuery.refetch(), agentQuery.refetch()]);
+            message.success(interfaceCopy('草稿已保存'));
+          }}
+        />
+      ) : null}
       {target.kind === 'agent' ? (
         <ConversationalStudioLayout
           previewDrawerOpen={previewDrawerOpen}
@@ -3456,6 +3479,13 @@ function AuthoringWorkbench({
           }
           preview={
             <AgentDebugSession
+              allowDraftConversation={surface === 'admin'}
+              dirty={draftDirty || identityDirty}
+              draftVersion={activeDraft.version}
+              inputState={debugInputState}
+              modelListLoading={modelsQuery.isFetching}
+              modelListFailed={modelsQuery.isError}
+              onReloadModels={() => void modelsQuery.refetch()}
               onClose={compact ? () => setPreviewDrawerOpen(false) : undefined}
               agentId={target.agentId}
               tenantId={tenantId}

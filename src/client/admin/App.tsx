@@ -1,3 +1,4 @@
+import { readStoredCustomThemeColor, customThemePreferenceChanged } from '@keeco/shared/theme';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import {
   App as AntApp,
@@ -16,9 +17,7 @@ import {
   createThemePackageCssVars,
   createThemeCssVars,
   customThemePalette,
-  defaultCustomThemeColor,
   getCustomThemeHalf,
-  normalizeCustomThemeColor,
   createTypographyCssVars,
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
@@ -29,7 +28,6 @@ import {
   normalizeAppearanceFontSizeLevel,
   normalizeThemeSelectionId,
   resolveAppearanceFontSizePx,
-  resolveAppearanceFontStack,
   resolveThemeMode,
   themeClass,
   themePackagePalette,
@@ -45,7 +43,6 @@ import { AdminSitePreferencesContext } from './sitePreferences';
 // the same persisted keys and no longer maintains console-specific choices.
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
-const CUSTOM_THEME_COLOR_STORAGE_KEY = 'tlaic.app.customThemeColor';
 const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
@@ -75,14 +72,6 @@ function readStoredThemePackageId(): ThemeSelectionId {
     return defaultThemePackageId;
   } catch {
     return defaultThemePackageId;
-  }
-}
-
-function readStoredCustomThemeColor(): string {
-  try {
-    return normalizeCustomThemeColor(window.localStorage.getItem(CUSTOM_THEME_COLOR_STORAGE_KEY));
-  } catch {
-    return defaultCustomThemeColor;
   }
 }
 
@@ -162,8 +151,7 @@ export default function AdminApp() {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
       if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
-      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY))
-        setCustomThemeColor(readStoredCustomThemeColor());
+      if (customThemePreferenceChanged(event)) setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
     };
@@ -230,7 +218,10 @@ export default function AdminApp() {
   );
 
   const typographyCssVars = useMemo(
-    () => createTypographyCssVars(fontId, fontSize),
+    () => ({
+      ...createTypographyCssVars(fontId, fontSize),
+      '--keeco-font-family': '"KeeCo Noto Sans SC", sans-serif'
+    }),
     [fontId, fontSize]
   );
 
@@ -255,17 +246,33 @@ export default function AdminApp() {
       ? customThemePalette(customThemeColor, resolvedThemeMode)
       : themePackagePalette(themePackageId, resolvedThemeMode);
   const adminTokens = themeHalf.surfaces;
-  const fontFamily = resolveAppearanceFontStack(fontId);
+  const fontFamily = '"KeeCo Noto Sans SC", sans-serif';
   const fontSizePx = resolveAppearanceFontSizePx(fontSize);
 
   return (
     <ConfigProvider
-      density="compact"
+      density="management"
       empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       variant="outlined"
       theme={{
         algorithm: algorithms,
+        components: {
+          Menu: {
+            itemSelectedBg: adminTokens.bgFill,
+            itemSelectedColor: themePalette.primary,
+            itemHoverBg: adminTokens.bgFill,
+            itemColor: adminTokens.textBody,
+            itemBorderRadius: 8,
+            subMenuItemBorderRadius: 8,
+            itemMarginInline: 0,
+            itemMarginBlock: 8,
+            iconSize: 18,
+            iconMarginInlineEnd: 12,
+            itemPaddingInline: 8,
+            activeBarBorderWidth: 0
+          }
+        },
         token: {
           colorPrimary: themePalette.primary,
           colorInfo: themePalette.info,

@@ -312,6 +312,10 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  /** Bounded OS scheduling; only the trusted reminder producer supplies content. */
+  reminders?: {
+    call(operation: 'status' | 'request' | 'replace' | 'poll' | 'take', payload: string): string;
+  };
   /** Optional independently negotiated Android executor; absent on existing hosts and iOS. */
   deviceExecution?: import('./trusted-device-execution.js').TrustedDeviceExecutionFacility;
   device?: import('./trusted-device.js').TrustedDeviceFacility;

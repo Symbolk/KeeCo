@@ -10,7 +10,7 @@
 .external-model-source-label {
   font-weight: 500;
 }
-.external-model-source .ant-select {
+.external-model-source .keeco-select {
   flex: 1 1 180px;
   min-width: 0;
   max-width: 100%;

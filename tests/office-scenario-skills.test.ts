@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { SkillService, InMemorySkillStore } from '@keeco/skills';
@@ -162,6 +163,7 @@ describe('office scenario skills', () => {
     });
     const app = Fastify();
     registerSessionRoutes(app, {
+      application: allowedSessionApplication,
       service,
       store,
       admission,

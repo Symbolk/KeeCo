@@ -70,20 +70,20 @@ describe('delegation domain migrations restart safely (A05 defect fix)', () => {
       await first.inbox.initialize();
       await first.outbox.initialize();
       await first.usage.initialize();
-      expect(await first.recordedVersion()).toBe(3);
+      expect(await first.recordedVersion()).toBe(4);
     } finally {
       await first.database.close();
     }
-    // Boot 2: recorded version is 3; the v1 inbox step is now BEHIND it and
+    // Boot 2: recorded version is 4; the v1 inbox step is now BEHIND it and
     // used to throw sqlite_domain_schema_newer_than_runtime here, failing
     // the whole local entry at initialize.
     const second = await boot('restart.db');
     try {
       await second.inbox.initialize();
       await second.outbox.initialize();
-      // v3 === recorded 3 re-runs as the checksum-verifying no-op.
+      // v4 === recorded 4 re-runs as the checksum-verifying no-op.
       await second.usage.initialize();
-      expect(await second.recordedVersion()).toBe(3);
+      expect(await second.recordedVersion()).toBe(4);
     } finally {
       await second.database.close();
     }

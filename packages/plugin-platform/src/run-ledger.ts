@@ -27,6 +27,7 @@
  * proving the write right.
  */
 
+import { pgTransaction, pgResourceResult } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
 import {
   readNativeFinalization,
@@ -121,6 +122,7 @@ interface RunInputRow {
 export class PgRunLedgerPort implements RunLedgerPort {
   readonly modelInputProtocol = 'native-model-input-v1' as const;
   readonly modelEntryProtocol = 'native-model-entry-v1' as const;
+  readonly resourceCommitProtocol = 'pg-atomic-v1' as const;
   readonly toolReceiptRecoveryProtocol = 'native-tool-receipt-v1' as const;
   readonly toolBatchRecoveryProtocol = 'native-tool-batch-v1' as const;
   readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
@@ -345,10 +347,16 @@ export class PgRunLedgerPort implements RunLedgerPort {
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
     readonly replayOnly?: boolean;
+    readonly reviewedResourceInputIds?: readonly string[];
     readonly modelInput?: ModelDispatchInput;
     readonly deferModelEntry?: boolean;
     readonly continuedFrom?: NativeInputContinuation;
   }): Promise<BeginDispatchResult> {
+    if (
+      input.intent?.resourceCommit &&
+      (input.kind !== 'tool' || !atomicResourceIntent(input.intent))
+    )
+      return { state: 'refused', reason: 'dispatch_resource_protocol_invalid' };
     if (
       input.continuedFrom &&
       (!input.deferModelEntry ||
@@ -365,6 +373,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
         !validModelDispatchInput(input.modelInput))
     )
       return { state: 'refused', reason: 'dispatch_model_input_invalid' };
+    if (input.intent) input = { ...input, intent: structuredClone(input.intent) };
+    if (input.reviewedResourceInputIds)
+      input = { ...input, reviewedResourceInputIds: [...input.reviewedResourceInputIds] };
     if (input.modelInput) input = { ...input, modelInput: structuredClone(input.modelInput) };
     if (input.continuedFrom)
       input = { ...input, continuedFrom: structuredClone(input.continuedFrom) };
@@ -390,12 +401,14 @@ export class PgRunLedgerPort implements RunLedgerPort {
       // lock serializes child reservations and every fresh native dispatch.
       const runStatus = await client.query<{
         status: string;
+        barrier: RunRecord['barrier'];
+        db_now: Date;
         budget: RunRecord['budget'];
         usage: RunRecord['usage'];
         input: RunRecord['input'];
         created_at: Date;
       }>(
-        'SELECT status,budget,usage,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
+        'SELECT status,budget,usage,input,barrier,created_at,clock_timestamp() AS db_now FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
         [ownership.runId]
       );
       await this.assertLiveHold(client, ownership);
@@ -420,7 +433,16 @@ export class PgRunLedgerPort implements RunLedgerPort {
           [ownership.runId, input.callId]
         );
         await client.query('COMMIT');
-        if (replay.rows[0]) return this.mapExisting(replay.rows[0], ownership.writerFence, input);
+        const existing = replay.rows[0];
+        if (existing) {
+          const observed = this.mapExisting(existing, ownership.writerFence, input);
+          if (!(
+            input.reviewedResourceInputIds &&
+            atomicResourceIntent(existing.intent) &&
+            (observed.state === 'in-flight' || observed.state === 'external-unknown')
+          ))
+            return observed;
+        }
         return { state: 'refused', reason: authorization.reason };
       }
       // Replays retain the exact effect without consuming budget twice.
@@ -435,6 +457,65 @@ export class PgRunLedgerPort implements RunLedgerPort {
           return this.mapExisting(row, ownership.writerFence, input);
         }
         const run = runStatus.rows[0]!;
+        if (
+          row.kind === 'tool' &&
+          atomicResourceIntent(row.intent) &&
+          row.writer_fence !== null &&
+          row.writer_fence !== ownership.writerFence &&
+          ['external-unknown', 'in-flight'].includes(row.dispatch_state) &&
+          row.receipt === null &&
+          row.receipt_recorded_at === null
+        ) {
+          // A missing result proves rollback only for a resource whose owner enforced
+          // this commit protocol. Keep the logical attempt and its original budget charge.
+          if (
+            row.attempt_id !== input.attemptId ||
+            row.provider_or_tool !== input.providerOrTool ||
+            input.kind !== 'tool' ||
+            canonicalIntent(row.intent) !== canonicalIntent(input.intent)
+          ) {
+            await client.query('COMMIT');
+            return { state: 'refused', reason: 'dispatch_identity_conflict' };
+          }
+          if (input.reviewedResourceInputIds === undefined) {
+            await client.query('COMMIT');
+            return { state: 'refused', reason: 'dispatch_resource_recovery_required' };
+          }
+          if (
+            run.barrier?.active !== false ||
+            runDeadlineExceeded(
+              {
+                budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
+                input: run.input,
+                createdAt: run.created_at
+              },
+              run.db_now
+            )
+          ) {
+            await client.query('COMMIT');
+            return {
+              state: 'refused',
+              reason: run.barrier?.active !== false ? 'run-not-running' : 'budget_exhausted'
+            };
+          }
+          const pending = await client.query(
+            `SELECT 1 FROM agent_run_inputs WHERE run_id=$1
+              AND (processed_at IS NULL OR processed_event_seq IS NULL)
+              AND (session_event_seq IS NULL OR accepted_at IS NULL OR legacy_processed_at IS NOT NULL
+                OR NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS reviewed(id) WHERE reviewed.id = input_id)) LIMIT 1`,
+            [ownership.runId, input.reviewedResourceInputIds]
+          );
+          if (pending.rowCount) {
+            await client.query('COMMIT');
+            return { state: 'refused', reason: 'input-pending' };
+          }
+          await client.query(
+            "UPDATE agent_call_correlations SET writer_fence=$3,dispatch_state='in-flight' WHERE run_id=$1 AND call_id=$2",
+            [ownership.runId, input.callId, ownership.writerFence]
+          );
+          await client.query('COMMIT');
+          return { state: 'new', fence: ownership.writerFence };
+        }
         if (
           input.continuedFrom &&
           (!validNativeModelEntry(row.intent) ||
@@ -506,6 +587,12 @@ export class PgRunLedgerPort implements RunLedgerPort {
         }
         await client.query('COMMIT');
         return this.mapExisting(replay.rows[0], ownership.writerFence, input);
+      }
+      // A recovery plan refers to an existing correlation, including when it
+      // reviewed an empty set of inputs. It never authorizes a fresh call.
+      if (input.reviewedResourceInputIds !== undefined) {
+        await client.query('COMMIT');
+        return { state: 'refused', reason: 'dispatch_resource_intent_missing' };
       }
       let superseded: CorrelationRow | undefined;
       if (input.replayOnly) {
@@ -696,27 +783,47 @@ export class PgRunLedgerPort implements RunLedgerPort {
     }
   }
 
+  async commitResourceResult(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    execute: () => Promise<DispatchReceipt>
+  ): Promise<DispatchReceipt> {
+    // A tool may convert an exception into an error result. Roll back any
+    // resource writes before recording that result on a fresh transaction.
+    let refusal: DispatchReceipt | undefined;
+    const rollback = new Error('resource_result_refused');
+    try {
+      const capability = record.intent?.executionPin?.capability;
+      if (!capability || record.kind !== 'tool') throw new Error('resource_dispatch_required');
+      return await pgResourceResult(this.pool, capability, record, async () => {
+        const receipt = await execute();
+        if (receipt.outcome !== 'succeeded') {
+          refusal = receipt;
+          throw rollback;
+        }
+        await this.recordReceipt(record, receipt);
+        return receipt;
+      });
+    } catch (error) {
+      if (error !== rollback || !refusal) throw error;
+      await this.recordReceipt(record, refusal);
+      return refusal;
+    }
+  }
+
   async recordReceipt(
     record: CallCorrelationRecord & { readonly writerFence: string },
     receipt: DispatchReceipt
   ): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return pgTransaction(this.pool, async (client) => {
       // Lock the live mapping BEFORE its correlation (same order as claim
       // and begin). A takeover cannot race a checked receipt into this hold.
-      const hold = await client.query<{ released_at: Date | null; lease_expires_at: Date | null }>(
-        `SELECT released_at, lease_expires_at FROM agent_session_mappings
-         WHERE run_id=$1 AND writer_fence=$2 FOR UPDATE`,
+      const hold = await client.query<{ released_at: Date | null; live: boolean }>(
+        `SELECT released_at, lease_expires_at > clock_timestamp() AS live FROM agent_session_mappings
+         WHERE run_id=$1 AND writer_fence=$2 FOR SHARE`,
         [record.runId, record.writerFence]
       );
       const holdRow = hold.rows[0];
-      if (
-        !holdRow ||
-        holdRow.released_at !== null ||
-        !holdRow.lease_expires_at ||
-        holdRow.lease_expires_at.getTime() <= Date.now()
-      )
+      if (!holdRow || holdRow.released_at !== null || !holdRow.live)
         throw new LateWriteError({
           runId: record.runId,
           callId: record.callId,
@@ -764,13 +871,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
             cause: 'fence-mismatch'
           });
       }
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   /** Existing intents/receipts (with payload) for recovery (C10.6, R04.3). */
@@ -1746,9 +1847,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
     const hold = await client.query<{
       writer_fence: string;
       released_at: Date | null;
-      lease_expires_at: Date | null;
+      live: boolean;
     }>(
-      `SELECT writer_fence, released_at, lease_expires_at FROM agent_session_mappings
+      `SELECT writer_fence, released_at, lease_expires_at > clock_timestamp() AS live FROM agent_session_mappings
        WHERE run_id = $1 AND runtime_session_id = $2 FOR UPDATE`,
       [ownership.runId, ownership.runtimeSessionId]
     );
@@ -1772,7 +1873,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         expectedFence: ownership.writerFence,
         cause: 'released'
       });
-    if (row.lease_expires_at === null || row.lease_expires_at.getTime() <= Date.now())
+    if (!row.live)
       throw new LateWriteError({
         runId: ownership.runId,
         expectedFence: ownership.writerFence,
@@ -1801,7 +1902,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       expected &&
       (row.provider_or_tool !== expected.providerOrTool ||
         row.kind !== expected.kind ||
-        (expected.intent && canonicalIntent(row.intent) !== canonicalIntent(expected.intent)) ||
+        (expected.intent && !matchesToolIntent(row, expected.intent)) ||
         (expected.modelInput && !sameModelDispatchInput(row.intent, expected.modelInput)) ||
         (row.kind === 'model' && row.intent && !expected.modelInput))
     )
@@ -1858,6 +1959,34 @@ export class PgRunLedgerPort implements RunLedgerPort {
         : {})
     };
   }
+}
+
+function atomicResourceIntent(intent: CorrelationRow['intent']): boolean {
+  if (
+    !intent ||
+    !('resourceCommit' in intent) ||
+    intent.resourceCommit !== 'pg-atomic-v1' ||
+    intent.notDispatched ||
+    !/^sha256:[a-f0-9]{64}$/.test(intent.schemaDigest)
+  )
+    return false;
+  return (
+    intent.executionPin?.capability === 'project.files.write' ||
+    intent.executionPin?.capability === 'memory.write'
+  );
+}
+
+function matchesToolIntent(row: CorrelationRow, expected: ToolDispatchIntent): boolean {
+  if (
+    row.dispatch_state === 'completed' &&
+    expected.resourceCommit &&
+    row.intent &&
+    !('resourceCommit' in row.intent)
+  ) {
+    const { resourceCommit: _protocol, ...legacy } = expected;
+    return canonicalIntent(row.intent) === canonicalIntent(legacy);
+  }
+  return canonicalIntent(row.intent) === canonicalIntent(expected);
 }
 
 /** JSONB object key order is not invocation identity. */

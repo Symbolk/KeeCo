@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,10 +15,7 @@ import {
   runStaticChecks
 } from '../scripts/check-container.mjs';
 
-/**
- * D01 container-delivery static invariants (P20). These complement — never
- * replace — the live image build/run recorded in docs/verification/P20.md.
- */
+/** Container input, receipt and runtime layout invariants. */
 
 const repoRoot = join(import.meta.dirname, '..');
 const dockerfile = (): string => readFileSync(join(repoRoot, 'deploy', 'Dockerfile'), 'utf8');
@@ -59,6 +57,11 @@ function makeContextFixture(): string {
   write('apps/api/dist/index.js'); // build output
   write('secret.key');
   write('host.pem');
+  write('apps/desktop/release/product.dmg');
+  write('src/documentation/build/assets/bundle.js');
+  write('public/ui/index.html');
+  write('scripts/maintenance/operator.mjs');
+  write('deploy/unlisted/override.yaml');
   write('deploy/compose.yaml'); // orchestration, not an image input
   write('deploy/edge/Caddyfile');
   write('docs/screenshots/x.png'); // test artifacts
@@ -134,6 +137,48 @@ describe('build context whitelist (.dockerignore)', () => {
     expect(isContextDenied(patterns, 'apps/api/src/index.ts')).toBe(false);
     expect(isContextDenied(patterns, 'package.json')).toBe(false);
     expect(isContextDenied(patterns, 'packages/x/index.js')).toBe(true); // only !apps re-included
+  });
+});
+
+describe('source release receipt', () => {
+  it('is byte-identical after a build and detects changed, extra or missing inputs', () => {
+    const dir = makeContextFixture();
+    const receipt = join(dir, 'release-manifest.json');
+    const script = join(repoRoot, 'scripts', 'release-manifest.mjs');
+    const run = (...args: string[]) =>
+      execFileSync(process.execPath, [script, ...args], { cwd: dir, stdio: 'pipe' });
+    try {
+      writeFileSync(join(dir, '.dockerignore'), dockerignore());
+      run();
+      const initial = readFileSync(receipt, 'utf8');
+      expect(JSON.parse(initial)).not.toHaveProperty('artifacts');
+      mkdirSync(join(dir, 'dist'), { recursive: true });
+      writeFileSync(join(dir, 'dist', 'bundle.js'), 'built');
+      run('--verify-source');
+      run();
+      expect(readFileSync(receipt, 'utf8')).toBe(initial);
+
+      run('--with-artifacts');
+      run('--verify-artifacts');
+      expect(() => run('--verify-source')).toThrow();
+      writeFileSync(join(dir, 'dist', 'bundle.js'), 'changed');
+      expect(() => run('--verify-artifacts')).toThrow();
+      run();
+
+      for (const [file, content] of [
+        ['apps/api/src/index.ts', 'changed'],
+        ['apps/api/src/new-file.ts', 'extra']
+      ] as const) {
+        writeFileSync(join(dir, file), content);
+        expect(() => run('--verify-source')).toThrow();
+        if (file.endsWith('index.ts')) writeFileSync(join(dir, file), 'marker\n');
+        else rmSync(join(dir, file));
+      }
+      rmSync(join(dir, 'public', 'logo.svg'));
+      expect(() => run('--verify-source')).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

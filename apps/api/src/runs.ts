@@ -286,7 +286,10 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     // never from the body — and every submission (free runs included) must
     // resolve to a sealed binding before any ledger row exists.
     const submitted = await service.submit(parsed.data, {
-      principal: principalOf ? principalOf(request) : null
+      principal: principalOf ? principalOf(request) : null,
+      // A caller supplying a tool list has selected the scope of this Run.
+      // Automatic discovery is available when the list is omitted.
+      ...(parsed.data.tools !== undefined ? { includeConnectionTools: false } : {})
     });
     if (submitted.outcome === 'refused') {
       return reply.code(refusalStatus(submitted.reason)).send({

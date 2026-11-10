@@ -63,6 +63,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false,
     refetch: vi.fn()
   }),
+  useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
   useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
 }));
 

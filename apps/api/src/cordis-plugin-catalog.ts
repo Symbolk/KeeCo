@@ -4,7 +4,12 @@ import type { SessionPluginSelection, PluginDocumentationFile } from '@keeco/con
 import type { HarnessBootstrap } from '@keeco/execution-plane';
 import type { PluginPlatformStore } from '@keeco/plugin-platform';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
-import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
+import {
+  TEXT_CONTENT_DIGEST,
+  TEXT_PACKAGE_DIGEST,
+  TEXT_PACKAGE_NAME,
+  TEXT_PACKAGE_VERSION
+} from './first-party-text-package.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 
 export interface CordisPluginDocument {
@@ -47,6 +52,12 @@ export interface CordisPluginDocument {
     controlVersion: number;
     effectiveVersion?: number;
     desiredState: string;
+    /** Scoped lifecycle facts for the management adapter, never part of a display document. */
+    observedState?: string;
+    moduleName?: string;
+    singleRoot?: boolean;
+    trusted?: boolean;
+    textConfiguration?: boolean;
     entryId: string;
   };
   /** Server-owned executable projection; never part of the public display schema. */
@@ -189,16 +200,27 @@ export async function cordisPluginCatalog(options: {
         declarations.length === 1 && declaredByRoot
           ? pkg.packageKey
           : `${pkg.packageKey}.${entry.id}`;
+      const firstPartyText =
+        pkg.sourceNamespace === 'keeco' &&
+        pkg.packageKey === 'text-tools' &&
+        pkg.digest === TEXT_PACKAGE_DIGEST &&
+        pkg.contentDigest === TEXT_CONTENT_DIGEST &&
+        pkg.version === TEXT_PACKAGE_VERSION &&
+        entry.name === TEXT_PACKAGE_NAME;
       const native: CordisPluginDocument = {
-        ...(pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
-          ? { documentationFiles: bundledPluginDocumentation('text-tools') }
-          : {}),
+        ...(firstPartyText ? { documentationFiles: bundledPluginDocumentation('text-tools') } : {}),
         native: {
           installationId: installation.id,
           packageId: pkg.id,
           controlVersion: installation.controlVersion,
           effectiveVersion: installation.effectiveVersion ?? installation.controlVersion,
           desiredState: installation.desiredState,
+          observedState: installation.observedState,
+          moduleName: entry.name,
+          singleRoot: declaredByRoot && declarations.length === 1,
+          trusted: pkg.trust === 'trusted',
+          textConfiguration:
+            firstPartyText && entry.id === 'keeco-text-tools' && declarations.length === 1,
           entryId: entry.id
         },
         schemaVersion: 'keeco.plugin.display/v4',
@@ -218,20 +240,13 @@ export async function cordisPluginCatalog(options: {
               summary: entry.name === '@keeco/text-tools' ? '规范化 Unicode、空白和大小写。' : ''
             }).summary ??
             '',
-          documentation:
-            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
-              ? bundledPluginDocumentation('text-tools')[0]!.content
-              : typeof pkg.manifest['documentation'] === 'string'
-                ? pkg.manifest['documentation'].slice(0, 128 * 1024)
-                : '发布者尚未提供用途、配置、依赖和权限说明。',
-          publisher:
-            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
-              ? 'KeeCo'
-              : pkg.sourceNamespace,
-          publisherOrigin:
-            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
-              ? 'first-party'
-              : 'third-party',
+          documentation: firstPartyText
+            ? bundledPluginDocumentation('text-tools')[0]!.content
+            : typeof pkg.manifest['documentation'] === 'string'
+              ? pkg.manifest['documentation'].slice(0, 128 * 1024)
+              : '发布者尚未提供用途、配置、依赖和权限说明。',
+          publisher: firstPartyText ? 'KeeCo' : pkg.sourceNamespace,
+          publisherOrigin: firstPartyText ? 'first-party' : 'third-party',
           distributionSource: enterpriseProvided ? 'enterprise' : 'community',
           delivery: 'builtin-static',
           sceneTags: ['Cordis', '原生插件'],

@@ -131,7 +131,9 @@ export class AccountIdentityService {
         credential.account_id !== input.expectedAccountId
       )
         return null;
-      if (!(await verifyPasswordDetailed(input.password, credential.password_hash))) return null;
+      const verified = await verifyPasswordDetailed(input.password, credential.password_hash);
+      if (!verified) return null;
+      const upgraded = verified === 'pbkdf2-rehash' ? await hashPassword(input.password) : null;
       return this.transaction(async (client) => {
         await client.query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [
           credential.account_id
@@ -141,6 +143,14 @@ export class AccountIdentityService {
           [credential.account_id, credential.version]
         );
         if (!valid.rowCount) throw new AccountIdentityError('account_unavailable');
+        if (upgraded) {
+          // A cost upgrade preserves active sessions. Real password changes increment
+          // version and are fenced by the credential lock above.
+          await client.query(
+            'UPDATE identity_account_credentials SET password_hash=$1,updated_at=now() WHERE account_id=$2 AND version=$3 AND password_hash=$4',
+            [upgraded, credential.account_id, credential.version, credential.password_hash]
+          );
+        }
         this.options.throttle.reset(key);
         return this.mint(client, credential, input);
       });

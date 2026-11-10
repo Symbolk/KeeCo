@@ -2,11 +2,16 @@
  * Only the external provider/tool and deterministic crash barriers are fixtures. */
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { createPgSessionPersistencePlugin, PgRunLedgerPort } from '@keeco/plugin-platform';
+import { createPool, pgResourceMutation } from '@keeco/storage';
+import {
+  createPgSessionPersistencePlugin,
+  PgRunLedgerPort,
+  PgRunToolApprovalPort
+} from '@keeco/plugin-platform';
 import {
   AgentRunOrchestrator,
   HarnessBootstrap,
+  defineNativeToolDefinitions,
   registerReferenceComposer
 } from '@keeco/execution-plane';
 import {
@@ -31,6 +36,7 @@ export type CrashBoundary =
   | 'tool-unconfirmed'
   | 'model-prepared-unconfirmed'
   | 'model-entered-unconfirmed'
+  | 'resource-intent'
   | 'tool-intent-unconfirmed'
   | 'compaction-written'
   | 'none'
@@ -56,6 +62,8 @@ export interface NativeProcessScenario {
   resume: boolean;
   hasTool: boolean;
   mixedTools?: boolean;
+  resourceRetry?: 'allow' | 'deny' | 'correction';
+  resourceCapability?: 'project.files.write' | 'memory.write';
   planCompaction?: boolean;
   coordinateResponse?: boolean;
   partialToolArguments?: boolean;
@@ -105,7 +113,25 @@ const bootstrap = new HarnessBootstrap({
   ownerId: `native-process-${process.pid}`,
   sessionPersistence: createPgSessionPersistencePlugin({ pool })
 });
-const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+const orchestrator = new AgentRunOrchestrator({
+  bootstrap,
+  ledger,
+  ...(scenario.resourceRetry
+    ? {
+        approvals: {
+          port: new PgRunToolApprovalPort(pool),
+          policy: async (request) => {
+            await effect('policy', { callId: request.callId });
+            return request.capabilityId === scenario.resourceCapability &&
+              scenario.resume &&
+              scenario.resourceRetry === 'deny'
+              ? { kind: 'deny', reason: 'resource_grant_revoked' }
+              : { kind: 'allow' };
+          }
+        }
+      }
+    : {})
+});
 const lostCommit = () => {
   throw Object.assign(new Error('fixture lost commit acknowledgement'), { code: 'ECONNRESET' });
 };
@@ -152,6 +178,12 @@ ledger.beginDispatch = async (input) => {
   if (scenario.boundary === 'before-successor' && input.continuedFrom)
     await pause('before-successor', input.callId);
   const result = await begin(input);
+  if (
+    scenario.boundary === 'resource-intent' &&
+    input.providerOrTool === scenario.resourceCapability &&
+    result.state === 'new'
+  )
+    await pause('resource-intent', input.callId);
   if (
     !scenario.resume &&
     ((scenario.boundary === 'model-prepared-unconfirmed' && input.kind === 'model') ||
@@ -234,15 +266,16 @@ try {
     entries: [],
     moduleResolver: new ModuleResolver({ mode: 'release' })
   });
-  generation.internalContext().provide('approval', {
-    check: async (execution) =>
-      ['durable_probe', 'agent.plan', 'read_source', 'agent.result'].includes(execution.name)
-        ? { kind: 'allow' as const }
-        : { kind: 'deny' as const, reason: 'outside process recovery fixture grant' },
-    request: async () => {
-      throw new Error('No approval interaction expected');
-    }
-  });
+  if (!scenario.resourceRetry)
+    generation.internalContext().provide('approval', {
+      check: async (execution) =>
+        ['durable_probe', 'agent.plan', 'read_source', 'agent.result'].includes(execution.name)
+          ? { kind: 'allow' as const }
+          : { kind: 'deny' as const, reason: 'outside process recovery fixture grant' },
+      request: async () => {
+        throw new Error('No approval interaction expected');
+      }
+    });
   (generation.internalContext().get('tools') as ToolRuntime).register({
     name: 'durable_probe',
     executionPin: { capability: 'durable_probe' },
@@ -271,6 +304,30 @@ try {
       return null;
     }
   });
+  if (scenario.resourceCapability) {
+    const [tool] = defineNativeToolDefinitions({
+      specs: [
+        {
+          id: scenario.resourceCapability,
+          description: 'Write an isolated fixture row',
+          schema: { type: 'object', properties: { text: { type: 'string' } } },
+          sideEffect: 'idempotent'
+        }
+      ],
+      runFor: async () => (await runStore.getRun(scenario.runId))!,
+      invoke: async (capability, args, _run, _signal, dispatch) => {
+        if (!dispatch?.native) throw new Error('Missing native dispatch authority');
+        await pgResourceMutation(pool, capability, dispatch.native, (client) =>
+          client.query(
+            'INSERT INTO native_crash_effects(run_id,pid,kind,body) VALUES($1,$2,$3,$4::jsonb)',
+            [scenario.runId, process.pid, 'resource', JSON.stringify(args)]
+          )
+        );
+        return { written: true };
+      }
+    });
+    (generation.internalContext().get('tools') as ToolRuntime).register(tool!);
+  }
   if (scenario.planCompaction) {
     const tools = generation.internalContext().get('tools') as ToolRuntime;
     tools.register({
@@ -448,6 +505,22 @@ try {
     id: 'native-process-provider',
     generate: async (request) => {
       await effect('model', { transcript: request.transcript });
+      if (scenario.resourceCapability)
+        return {
+          content: 'Fixture response',
+          toolCalls:
+            (await effects('model')) === 1
+              ? [
+                  { id: 'confirmed-tool', name: 'durable_probe', arguments: '{}' },
+                  {
+                    id: 'resource',
+                    name: scenario.resourceCapability,
+                    arguments: '{"text":"original"}'
+                  }
+                ]
+              : [],
+          usage: { promptTokens: 3, completionTokens: 5, totalTokens: 8 }
+        };
       if (scenario.queuedFollowup && (await effects('model')) === 1) {
         if (
           !(await orchestrator.deliver(

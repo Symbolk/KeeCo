@@ -1,4 +1,8 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import {
+  AgentDraftConversation,
+  type DraftEvidence
+} from '../../shared/authoring/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
@@ -8,7 +12,7 @@ import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
 import type { AgentSessionDebugReference } from '@keeco/contracts';
@@ -21,7 +25,6 @@ import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
-import SessionStart from './SessionStart';
 import type { AgentInputComposerModelSource } from '@keeco/components/index';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
@@ -39,6 +42,12 @@ export interface SessionAgentDebugConversationProps {
   agentProfile: { name: string; avatarUrl?: string };
   model?: AgentInputComposerModelSource;
   unavailableReason?: string;
+  onReloadModels?: () => void;
+  modelListLoading?: boolean;
+  draftVersion?: number;
+  allowDraftConversation?: boolean;
+  dirty?: boolean;
+  inputState?: [string, Dispatch<SetStateAction<string>>];
   /**
    * Builds the draft's plugin provider selections from live catalogs (the
    * same picker output publish uses). Required to debug a draft with plugin
@@ -65,6 +74,12 @@ export default function SessionAgentDebugConversation({
   agentProfile,
   model,
   unavailableReason,
+  onReloadModels,
+  modelListLoading,
+  draftVersion,
+  allowDraftConversation,
+  dirty,
+  inputState,
   resolvePluginSelections,
   onClose
 }: SessionAgentDebugConversationProps): JSX.Element {
@@ -101,7 +116,8 @@ export default function SessionAgentDebugConversation({
     enabled: !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked',
     api: sessionApi
   });
-  const [value, setValue] = useState('');
+  const localInput = useState('');
+  const [value, setValue] = inputState ?? localInput;
   const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
   const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [preparing, setPreparing] = useState(false);
@@ -129,9 +145,18 @@ export default function SessionAgentDebugConversation({
     enabled: Boolean(agentId) && Boolean(user) && historyOpen,
     queryFn: () =>
       apiGet<{ sessions: DebugSessionHistoryEntry[] }>('/api/v1/agents/session-debug-sessions', {
+        inheritTenantScope: false,
         query: { agentId }
       })
   });
+  const evidence: DraftEvidence[] = orderedItems(session.state).flatMap((item) => {
+    if (item.kind !== 'user_message' && item.kind !== 'agent_message') return [];
+    const text = (item.payload as { text?: unknown } | null)?.text;
+    return typeof text === 'string' && text.trim()
+      ? [{ key: item.itemId, label: item.kind === 'user_message' ? '调试输入' : '调试输出', text }]
+      : [];
+  });
+  if (value.trim()) evidence.push({ key: 'unsent', label: '未发送的调试问题', text: value.trim() });
   const questions = openQuestions(session.state);
   const approvals = pendingApprovals(orderedItems(session.state));
   const busy = preparing || session.submitting || Boolean(session.state.liveRun);
@@ -252,8 +277,14 @@ export default function SessionAgentDebugConversation({
             </ControlButton>
           ) : null}
           <div className="sess-header-main">
-            <h1>{interfaceCopy('调试')}</h1>
-            <span className="sess-status">{interfaceCopy('当前草稿')}</span>
+            <h1>
+              {agentProfile.name} · {interfaceCopy('调试')}
+            </h1>
+            <span className="sess-status">
+              {draftVersion
+                ? interfaceCopy('草稿修订 {{v0}}', { v0: draftVersion })
+                : interfaceCopy('当前草稿')}
+            </span>
           </div>
           <ControlButton
             htmlType="button"
@@ -279,7 +310,11 @@ export default function SessionAgentDebugConversation({
             {interfaceCopy('新建调试')}
           </ControlButton>
         </header>
-        <div className="sess-conversation" data-start={showStart || undefined}>
+        <section
+          className="sess-conversation"
+          aria-label={showStart ? interfaceCopy('开始新会话') : undefined}
+          data-start={showStart || undefined}
+        >
           {showStart ? null : (
             <SessionTimeline
               state={session.state}
@@ -295,10 +330,28 @@ export default function SessionAgentDebugConversation({
           )}
           <div className="sess-composer-wrap">
             <div className="sess-composer">
-              {showStart ? <SessionStart /> : null}
+              {allowDraftConversation && agentId && draftVersion ? (
+                <AgentDraftConversation
+                  agentId={agentId}
+                  version={draftVersion}
+                  prompt={spec.instructions.system}
+                  evidence={evidence}
+                  dirty={Boolean(dirty || busy)}
+                />
+              ) : null}
               {unavailableReason || error || session.controlError ? (
                 <p className="sess-notice" role="status">
-                  {unavailableReason || error || session.controlError}
+                  {interfaceCopy(unavailableReason || error || session.controlError || '')}
+                  {onReloadModels ? (
+                    <ControlButton
+                      htmlType="button"
+                      className="sess-text-button"
+                      disabled={modelListLoading}
+                      onClick={onReloadModels}
+                    >
+                      {interfaceCopy('重新读取模型')}
+                    </ControlButton>
+                  ) : null}
                 </p>
               ) : null}
               <SubmissionRecovery
@@ -366,7 +419,7 @@ export default function SessionAgentDebugConversation({
                 onSubmit={submit}
                 submitPending={busy}
                 placeholder={interfaceCopy('输入消息，调试当前草稿…')}
-                inputDisabled={Boolean(unavailableReason)}
+                inputDisabled={!agentId}
                 submitDisabled={Boolean(unavailableReason)}
                 onFilesSelected={handleFiles}
                 attachments={attachments}
@@ -403,7 +456,7 @@ export default function SessionAgentDebugConversation({
               ) : null}
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

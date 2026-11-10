@@ -462,6 +462,7 @@ function interpolate(
 class PromptLayer {
   readonly sections: NamedEntries<PromptSection>;
   readonly contexts: NamedEntries<PromptContext>;
+  readonly contributions = new AnonymousEntries<{ source: SystemPrompt; active: boolean }>();
   readonly runtimeContextSuppressors = new AnonymousEntries<true>();
   readonly toolProviders = new AnonymousEntries<(context: AssembleContext) => ToolProviderResult>();
   readonly variables: NamedEntries<(context: AssembleContext) => string | undefined>;
@@ -502,6 +503,7 @@ class PromptLayer {
     return (
       this.sections.isEmpty() &&
       this.contexts.isEmpty() &&
+      this.contributions.isEmpty() &&
       this.runtimeContextSuppressors.isEmpty() &&
       this.toolProviders.isEmpty() &&
       this.variables.isEmpty()
@@ -528,9 +530,14 @@ export class SystemPrompt extends Service {
 
   private readonly toolOrder: string[] | undefined;
 
-  constructor(ctx: Context, config: Config = {}) {
+  constructor(
+    ctx: Context,
+    config: Config = {},
+    private readonly mode: 'host' | 'contributions' = 'host'
+  ) {
     super(ctx, 'systemPrompt');
     this.toolOrder = validateToolOrder(config.toolOrder);
+    if (mode === 'contributions') return;
     if (config.includeHarnessIdentity ?? true)
       this.section({
         name: 'harness:identity',
@@ -641,6 +648,30 @@ export class SystemPrompt extends Service {
     });
   }
 
+  /** Adopt text contributions from a private plugin namespace into this caller's
+   * prompt layer. Its events, tool schemas and assembly context stay local.
+   */
+  includeContributions(source: SystemPrompt): () => void {
+    if (
+      this.mode !== 'host' ||
+      source.mode !== 'contributions' ||
+      source.ctx.root.fiber === this.ctx.root.fiber
+    )
+      throw new Error('Prompt contributions require a private contribution namespace and a host');
+    return this.layers.effect(
+      this.ctx,
+      (layer) => {
+        const registration = { source, active: true };
+        const remove = layer.contributions.append(registration);
+        return () => {
+          registration.active = false;
+          remove();
+        };
+      },
+      { label: 'session prompt contributions' }
+    );
+  }
+
   /**
    * Assemble global and scoped providers, detach tool parameters, apply
    * canonical ordering, then run the assembly waterfall. Scoped sections and
@@ -652,18 +683,96 @@ export class SystemPrompt extends Service {
    * @returns the post-waterfall assembly with any complete prompt enforced.
    */
   async assemble(context: AssembleContext = {}): Promise<PromptAssembly> {
+    return (await this.buildAssembly(context, false, false)).assembly;
+  }
+
+  private async buildAssembly(
+    context: AssembleContext,
+    forParent: boolean,
+    suppressContexts: boolean
+  ): Promise<{
+    assembly: PromptAssembly;
+    sections: ReadonlyMap<string, PromptSection>;
+    contexts: ReadonlyMap<string, PromptContext>;
+  }> {
     const scope = context.scope;
     const scopeLayers = this.layers.chainLayers(scope);
     const runtimeContextSuppressed =
+      suppressContexts ||
       !this.layers.global.runtimeContextSuppressors.isEmpty() ||
       scopeLayers.some((layer) => !layer.runtimeContextSuppressors.isEmpty());
     const variables: Record<string, string | undefined> = {};
-    for (const [name, provider] of this.layers.global.variables.entries())
-      variables[name] = provider(context);
-    for (const layer of scopeLayers)
+    const sectionByName = new Map<string, PromptSection>();
+    const contextByName = new Map<string, PromptContext>();
+    const contributionChecks: Array<(signal?: AbortSignal) => void | Promise<void>> = [];
+    for (const layer of [this.layers.global, ...scopeLayers]) {
       for (const [name, provider] of layer.variables.entries()) variables[name] = provider(context);
-    const sectionByName = this.layers.merge(scope, (layer) => layer.sections);
-    const contextByName = this.layers.merge(scope, (layer) => layer.contexts);
+      for (const [name, section] of layer.sections.entries()) sectionByName.set(name, section);
+      for (const [name, entry] of layer.contexts.entries()) contextByName.set(name, entry);
+      if (layer.contributions.isEmpty()) continue;
+      const names = {
+        section: new Set(layer.sections.keys()),
+        context: new Set(layer.contexts.keys()),
+        variable: new Set(layer.variables.keys())
+      };
+      const claim = (kind: keyof typeof names, name: string) => {
+        if (names[kind].has(name))
+          throw new Error(`prompt ${kind} "${name}" is already registered in this scope`);
+        names[kind].add(name);
+      };
+      for (const registration of layer.contributions.values()) {
+        const { source } = registration;
+        const confirm = () => {
+          if (
+            !registration.active ||
+            source.ctx.root.fiber.uid === null ||
+            source.ctx.fiber.uid === null
+          )
+            throw new Error('Session prompt contribution withdrawn');
+        };
+        confirm();
+        const {
+          assembly: fragment,
+          sections,
+          contexts
+        } = await source.buildAssembly(
+          context.signal ? { signal: context.signal } : {},
+          true,
+          runtimeContextSuppressed
+        );
+        confirm();
+        contributionChecks.push(confirm);
+        for (const section of fragment.sections) {
+          claim('section', section.name);
+          const definition = sections.get(section.name);
+          sectionByName.set(section.name, {
+            name: section.name,
+            text: section.text,
+            ...(section.interpolate !== undefined ? { interpolate: section.interpolate } : {}),
+            order: definition?.order ?? 0,
+            ...(definition?.complete ? { complete: true } : {})
+          });
+        }
+        for (const entry of fragment.contexts) {
+          claim('context', entry.name);
+          contextByName.set(entry.name, {
+            name: entry.name,
+            order: contexts.get(entry.name)?.order ?? 0,
+            ...(entry.interpolate !== undefined ? { interpolate: entry.interpolate } : {}),
+            text: () => ({
+              text: entry.text,
+              ...(entry.validate ? { validate: entry.validate } : {}),
+              ...(entry.evidence ? { evidence: entry.evidence } : {})
+            })
+          });
+        }
+        for (const [name, value] of Object.entries(fragment.variables)) {
+          claim('variable', name);
+          variables[name] = value;
+        }
+        if (fragment.validate) contributionChecks.push(fragment.validate);
+      }
+    }
     const providers = [
       ...this.layers.global.toolProviders.values(),
       ...scopeLayers.flatMap((layer) => [...layer.toolProviders.values()])
@@ -719,7 +828,7 @@ export class SystemPrompt extends Service {
       variables
     };
     const adoptions = assembly.contexts.map((entry) => ({ ...entry }));
-    const transformed = await this.ctx.waterfall(
+    let transformed = await this.ctx.waterfall(
       scopeTarget(this, scope),
       'system-prompt/assemble',
       assembly,
@@ -738,21 +847,39 @@ export class SystemPrompt extends Service {
         throw new Error('context_adoption_text_changed');
     const evidence = retained.flatMap((entry) => (entry.evidence ? [entry.evidence] : []));
     if (evidence.length) transformed.evidence = evidence;
-    if (retained.some((entry) => entry.validate)) {
+    if (forParent) {
+      // Carry source receipts through local waterfall replacements. The outer
+      // assembly validates the retained contributions after its own waterfall.
+      transformed = {
+        ...transformed,
+        contexts: transformed.contexts.map((entry) => {
+          const receipt = retained.find((candidate) => candidate.name === entry.name);
+          return {
+            ...entry,
+            ...(receipt?.validate ? { validate: receipt.validate } : {}),
+            ...(receipt?.evidence ? { evidence: receipt.evidence } : {})
+          };
+        })
+      };
+    } else {
+      for (const entry of retained) if (entry.validate) contributionChecks.push(entry.validate);
+    }
+    if (contributionChecks.length) {
       const prior = transformed.validate;
       transformed.validate = async (signal) => {
         signal?.throwIfAborted();
         await prior?.(signal);
-        await Promise.all(retained.map((entry) => entry.validate?.(signal)));
+        await Promise.all(contributionChecks.map((check) => check(signal)));
         signal?.throwIfAborted();
       };
     }
-    if (completeSection === undefined && !runtimeContextSuppressed) return transformed;
-    return {
-      ...transformed,
-      sections: completeSection === undefined ? transformed.sections : [completeSection],
-      contexts: runtimeContextSuppressed ? [] : transformed.contexts
-    };
+    if (completeSection !== undefined || runtimeContextSuppressed)
+      transformed = {
+        ...transformed,
+        sections: completeSection === undefined ? transformed.sections : [completeSection],
+        contexts: runtimeContextSuppressed ? [] : transformed.contexts
+      };
+    return { assembly: transformed, sections: sectionByName, contexts: contextByName };
   }
 }
 

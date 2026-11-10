@@ -1,539 +1,480 @@
+import { MemberAccountId } from './MemberAccountId';
+import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { EnterpriseInviteDialog } from '../../../shared/connections/EnterpriseInviteDialog';
-import { copyTextToClipboard } from '@keeco/components/basic';
 import {
   App,
   Button,
   CopyableText,
+  ConfirmActionButton,
   Descriptions,
-  Drawer,
-  FieldActions,
+  Alert,
+  Table,
+  Form,
+  type TableColumnsType,
+  Disclosure,
+  ListItemButton,
   Grid,
   Input,
   RoleTag,
   Space,
   StatusTag,
-  Tag,
-  Typography
+  Select
 } from '@keeco/components/basic';
-import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Activity, Plus, ShieldCheck } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
-import { TableActionGroup, useRemoteTableState } from '@keeco/components';
-import { type MemberDeliveryResponse, type UserDTO } from '@keeco/shared/api';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { Fragment, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ManagementList } from '@keeco/components/advanced/ManagementList';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { type UserDTO } from '@keeco/shared/api';
 import { formatFullDateTime, formatTeamPath } from '@keeco/shared/domain';
 import {
-  useClearUserLoginFailures,
-  useResetUserPassword,
   useRestoreUser,
   useSuspendUser,
   useTeams,
-  useUserDelivery,
+  useRoleGovernance,
+  useUpdateUserRoles,
   useUsersTable
 } from '@keeco/shared/hooks';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import './UserManagementPage.css';
-import { useAdminRouteQuery } from '../../routing';
-
-const { Text } = Typography;
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 
 type UserStatusFilter = 'all' | UserDTO['status'];
 
-interface UserQueryForm {
-  keyword?: string;
-  status: UserStatusFilter;
+function lastLogin(value: UserDTO['lastLoginAt']) {
+  return value === null ? '无登录记录' : value ? formatFullDateTime(value) : '未提供';
 }
-
-const DEFAULT_USER_FILTERS: UserQueryForm = {
-  keyword: '',
-  status: 'all'
-};
 
 const userStatusOptions: Array<{ value: UserStatusFilter; label: string }> = [
   { value: 'all', label: '全部状态' },
   { value: 'active', label: '启用' },
   { value: 'invited', label: '邀请中' },
-  { value: 'suspended', label: '已冻结' },
+  { value: 'suspended', label: '已停用' },
   { value: 'archived', label: '已归档' }
 ];
 
 export default function UserManagementPage() {
-  const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
-  const navigate = useNavigate();
+  const canManage = useCan('user.create');
+
   const { tid: tenantId } = useAdminRouteQuery();
-  const queryFormRef = useRef<ProFormInstance<UserQueryForm> | undefined>(undefined);
+  const [params, setParams] = useSearchParams();
+  const search = params.get('users_q') ?? '';
+  const status =
+    userStatusOptions.find((option) => option.value === params.get('users_status'))?.value ?? 'all';
+  const page = Math.max(1, Number.parseInt(params.get('users_page') ?? '1', 10) || 1);
+  const pageSize = Math.min(
+    200,
+    Math.max(1, Number.parseInt(params.get('users_pageSize') ?? '20', 10) || 20)
+  );
   const [createOpen, setCreateOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<UserDTO>();
-  const [userStatus, setUserStatus] = useState<UserStatusFilter>('all');
-  const [userTableState, setUserTableState] = useRemoteTableState({
-    prefix: 'users',
-    defaultPageSize: 20
+  const [selectedId, setSelectedId] = useState<string>();
+  const usersQuery = useUsersTable({
+    search,
+    status: status === 'all' ? undefined : status,
+    page,
+    pageSize
   });
-
-  const userParams = useMemo(
-    () => ({
-      ...userTableState,
-      status: userStatus === 'all' ? undefined : userStatus
-    }),
-    [userStatus, userTableState]
-  );
-  const usersQuery = useUsersTable(userParams);
   const teamsQuery = useTeams();
-  const users = usersQuery.error ? [] : (usersQuery.data?.data ?? []);
-  const total = usersQuery.data?.pagination?.total ?? users.length;
+  const denied = usersQuery.error?.status === 401 || usersQuery.error?.status === 403;
+  const users = denied ? [] : (usersQuery.data?.data ?? []);
+  const selected = users.find((user) => user.id === selectedId);
   const teams = teamsQuery.data ?? [];
-
-  const resetPassword = useResetUserPassword({
-    onSuccess: () => message.success('密码已重置，用户下次登录必须修改密码'),
-    onError: (error) => message.error(error.message || '密码重置失败，请稍后重试')
-  });
-  const clearFailures = useClearUserLoginFailures({
-    onSuccess: () => message.success('登录错误次数已清除'),
-    onError: (error) => message.error(error.message || '登录错误次数清除失败，请稍后重试')
-  });
-  const suspendUser = useSuspendUser({
-    onSuccess: () => message.success('账号已停用'),
-    onError: (error) => message.error(error.message || '账号停用失败，请稍后重试')
-  });
-  const restoreUser = useRestoreUser({
-    onSuccess: () => message.success('账号已恢复'),
-    onError: (error) => message.error(error.message || '账号恢复失败，请稍后重试')
-  });
-
-  const handleUserQuery = (values: UserQueryForm) => {
-    setUserStatus(values.status ?? 'all');
-    setUserTableState({
-      search: values.keyword?.trim() || undefined,
-      page: 1
-    });
-  };
-
-  const resetUserQuery = () => {
-    queryFormRef.current?.setFieldsValue(DEFAULT_USER_FILTERS);
-    setUserStatus('all');
-    setUserTableState({
-      search: undefined,
-      page: 1,
-      sort: undefined,
-      order: undefined
-    });
-  };
-
-  const userColumns: ProColumns<UserDTO>[] = useMemo(
-    () => [
-      {
-        title: '搜索',
-        dataIndex: 'keyword',
-        key: 'keyword',
-        hideInTable: true,
-        order: 2,
-        fieldProps: {
-          allowClear: true,
-          placeholder: '搜索账号或姓名'
+  const total = denied ? 0 : (usersQuery.data?.pagination?.total ?? users.length);
+  const updateQuery = (values: Record<string, string>) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [name, value] of Object.entries(values)) {
+          if (value) next.set(name, value);
+          else next.delete(name);
         }
+        return next;
       },
-      {
-        title: '状态',
-        dataIndex: 'status',
-        key: 'statusFilter',
-        valueType: 'select',
-        hideInTable: true,
-        order: 1,
-        fieldProps: {
-          options: userStatusOptions,
-          allowClear: false
-        }
-      },
-      {
-        title: '账号',
-        dataIndex: 'email',
-        key: 'email',
-        search: false,
-        width: 250,
-        render: (_dom, user) => <CopyableText value={user.email} ellipsis />
-      },
-      {
-        title: '用户',
-        dataIndex: 'displayName',
-        key: 'displayName',
-        search: false,
-        width: 180,
-        render: (_dom, user) => (
-          <Text strong ellipsis title={user.displayName}>
+      { replace: true }
+    );
+  const roles = (user: UserDTO) =>
+    user.roles?.length ? (
+      <Space wrap>
+        {user.roles.map((role) => (
+          <RoleTag key={role} value={role} />
+        ))}
+      </Space>
+    ) : (
+      '未分配'
+    );
+  const columns: TableColumnsType<UserDTO> = [
+    {
+      title: '成员',
+      key: 'member',
+      render: (_, user) => (
+        <div className="keeco-member-cell">
+          <ListItemButton aria-label={user.displayName} onClick={() => setSelectedId(user.id)}>
             {user.displayName}
-          </Text>
-        )
-      },
-      {
-        title: '团队',
-        key: 'team',
-        search: false,
-        width: 260,
-        render: (_dom, user) => {
-          const path = teamPathForUser(user, teams);
-          return (
-            <Text ellipsis title={path}>
-              {path}
-            </Text>
-          );
-        }
-      },
-      {
-        title: '角色',
-        dataIndex: 'roles',
-        key: 'roles',
-        search: false,
-        width: 210,
-        render: (_dom, user) => (
-          <Space size={[4, 4]} wrap>
-            {(user.roles ?? []).map((role) => (
-              <RoleTag key={role} value={role} />
-            ))}
-            {!user.roles?.length ? <Text type="secondary">未分配</Text> : null}
-          </Space>
-        )
-      },
-      {
-        title: '状态',
-        dataIndex: 'status',
-        key: 'status',
-        search: false,
-        width: 105,
-        render: (_dom, user) => <StatusTag value={user.status} />
-      },
-      {
-        title: '登录安全',
-        key: 'loginSecurity',
-        search: false,
-        width: 170,
-        render: (_dom, user) => <LoginSecuritySummary user={user} />
-      },
-      {
-        title: '最近登录',
-        dataIndex: 'lastLoginAt',
-        key: 'lastLoginAt',
-        search: false,
-        width: 180,
-        render: (_dom, user) => formatFullDateTime(user.lastLoginAt)
-      },
-      {
-        title: '操作',
-        key: 'actions',
-        valueType: 'option',
-        search: false,
-        width: 160,
-        fixed: 'right',
-        render: (_dom, user) => (
-          <TableActionGroup
-            maxVisible={1}
-            actions={[
-              {
-                key: 'view-calls',
-                label: '查看调用',
-                type: 'link',
-                icon: <Activity size={14} />,
-                ariaLabel: `查看用户 ${user.email || user.displayName || user.id} 的模型调用`,
-                onClick: () => {
-                  const q = user.email?.trim() || user.id;
-                  navigate(gatewayRequestTracesPath(tenantId, { q }));
-                }
-              },
-              {
-                key: 'reset-password',
-                label: '重置密码',
-                icon: <ShieldCheck size={14} />,
-                confirm: {
-                  title: '重置用户密码',
-                  okText: '确认重置',
-                  subject: user.email,
-                  impact: '旧密码将立即失效，并重置为当前租户初始密码。',
-                  recoverability: '用户首次使用新密码登录后必须修改密码。',
-                  auditNote: '本次操作将写入租户操作审计。',
-                  tone: 'warning'
-                },
-                onClick: async () => {
-                  await resetPassword.mutateAsync(user.id);
-                }
-              },
-              {
-                key: 'clear-failures',
-                label: '清除错误次数',
-                disabled: !user.loginFailureCount,
-                disabledReason: !user.loginFailureCount ? '当前没有登录失败计数' : undefined,
-                confirm: {
-                  title: '清除登录错误次数',
-                  okText: '确认清除',
-                  subject: user.email,
-                  impact: '立即解除该账号的登录保护计数，不删除历史登录记录。',
-                  recoverability: '后续登录失败会重新累计。',
-                  auditNote: '本次操作将写入租户操作审计。',
-                  tone: 'warning'
-                },
-                onClick: async () => {
-                  await clearFailures.mutateAsync(user.id);
-                }
-              },
-              user.status === 'suspended'
-                ? {
-                    key: 'restore',
-                    label: '恢复账号',
-                    confirm: {
-                      title: '恢复用户账号',
-                      okText: '确认恢复',
-                      subject: user.email,
-                      impact: '用户将恢复登录和工作区访问能力。',
-                      auditNote: '本次操作将写入租户操作审计。',
-                      tone: 'warning' as const
-                    },
-                    onClick: async () => {
-                      await restoreUser.mutateAsync(user.id);
-                    }
-                  }
-                : {
-                    key: 'suspend',
-                    label: '停用账号',
-                    danger: true,
-                    confirm: {
-                      title: '停用用户账号',
-                      okText: '确认停用',
-                      subject: user.email,
-                      impact: '用户将无法继续登录当前工作区。',
-                      recoverability: '租户管理员可在此页面恢复账号。',
-                      auditNote: '本次操作将写入租户操作审计。',
-                      tone: 'danger' as const
-                    },
-                    onClick: async () => {
-                      await suspendUser.mutateAsync(user.id);
-                    }
-                  }
-            ]}
-          />
-        )
-      }
-    ],
-    [clearFailures, navigate, resetPassword, restoreUser, suspendUser, teams, tenantId]
-  );
-
-  return (
-    <ProPageContainer
-      surface="admin"
-      className="tenant-user-management-page tenant-access-list-page"
-    >
-      <DataProTable<UserDTO, UserQueryForm>
-        rowKey="id"
-        className="tenant-users-table"
-        columns={userColumns}
-        dataSource={users}
-        loading={usersQuery.isLoading}
-        listTitle="用户列表"
-        total={total}
-        totalUnit="人"
-        columnsStateKey="tenant-user-management-protable-v1"
-        loadError={
-          usersQuery.error
-            ? {
-                message: '用户列表加载失败',
-                onRetry: () => {
-                  void usersQuery.refetch();
-                }
-              }
-            : null
-        }
-        formRef={queryFormRef}
-        form={{
-          initialValues: {
-            keyword: userTableState.search ?? '',
-            status: userStatus
+          </ListItemButton>
+          <span>{user.email}</span>
+          {!screens.md && (
+            <>
+              <span>团队：{teamPathForUser(user, teams)}</span>
+              <span>
+                企业角色：
+                {user.roles?.length
+                  ? user.roles.map((role, i) => (
+                      <Fragment key={role}>
+                        {i > 0 && '、'}
+                        <RoleTag value={role} plain />
+                      </Fragment>
+                    ))
+                  : '未分配'}
+              </span>
+              <span>
+                成员状态：
+                {userStatusOptions.find((s) => s.value === user.status)?.label ?? user.status}
+              </span>
+              <span>最近登录：{lastLogin(user.lastLoginAt)}</span>
+            </>
+          )}
+        </div>
+      )
+    },
+    ...(screens.md
+      ? [
+          {
+            title: '团队',
+            key: 'team',
+            render: (_: unknown, user: UserDTO) => teamPathForUser(user, teams)
+          },
+          { title: '企业角色', key: 'roles', render: (_: unknown, user: UserDTO) => roles(user) },
+          {
+            title: '成员状态',
+            key: 'status',
+            render: (_: unknown, user: UserDTO) => <StatusTag value={user.status} />
+          },
+          {
+            title: '最近登录',
+            dataIndex: 'lastLoginAt',
+            render: lastLogin
           }
-        }}
-        onSubmit={handleUserQuery}
-        onReset={resetUserQuery}
-        options={{
-          reload: () => {
-            void usersQuery.refetch();
-            void teamsQuery.refetch();
-          }
-        }}
-        toolBarRender={() => [
-          <Button
-            key="create"
-            type="primary"
-            aria-label="邀请成员"
-            icon={<Plus size={14} aria-hidden />}
-            onClick={() => setCreateOpen(true)}
-          >
-            {screens.sm ? '邀请成员' : null}
-          </Button>
-        ]}
-        pagination={{
-          current: usersQuery.data?.pagination?.current ?? userTableState.page,
-          pageSize: usersQuery.data?.pagination?.pageSize ?? userTableState.pageSize,
-          total
-        }}
-        onChange={(pagination, _filters, sorter) => {
-          const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
-          const field = activeSorter?.field;
-          const sort =
-            typeof activeSorter?.columnKey === 'string'
-              ? activeSorter.columnKey
-              : typeof field === 'string'
-                ? field
-                : undefined;
-          const order =
-            activeSorter?.order === 'ascend'
-              ? 'asc'
-              : activeSorter?.order === 'descend'
-                ? 'desc'
-                : undefined;
-          setUserTableState({
-            page: pagination.current ?? userTableState.page,
-            pageSize: pagination.pageSize ?? userTableState.pageSize,
-            sort,
-            order
-          });
-        }}
-        rowClassName="admin-row-clickable"
-        onRow={(user) => ({ onClick: () => setSelectedUser(user) })}
-        locale={{
-          emptyText: '暂无用户'
-        }}
+        ]
+      : [])
+  ];
+  if (selected)
+    return (
+      <UserDetailPage
+        key={selected.id}
+        user={selected}
+        teamPath={teamPathForUser(selected, teams)}
+        canManage={canManage}
+        onUpdated={() => void usersQuery.refetch()}
+        onClose={() => setSelectedId(undefined)}
       />
-
+    );
+  const refresh = (
+    <Button
+      type="link"
+      loading={usersQuery.isFetching}
+      onClick={() => {
+        void usersQuery.refetch();
+        void teamsQuery.refetch();
+      }}
+    >
+      刷新
+    </Button>
+  );
+  return (
+    <ProPageContainer surface="admin" className="tenant-access-list-page">
+      <PageHeader
+        title="用户管理"
+        actions={
+          <>
+            {screens.md && refresh}
+            {canManage && (
+              <Button type="primary" onClick={() => setCreateOpen(true)}>
+                邀请成员
+              </Button>
+            )}
+          </>
+        }
+      />
+      <Form
+        key={search + '|' + status}
+        layout="vertical"
+        className="keeco-member-filter"
+        initialValues={{ search, status }}
+        onFinish={(values: { search?: string; status: UserStatusFilter }) =>
+          updateQuery({
+            users_q: values.search?.trim() ?? '',
+            users_status: values.status === 'all' ? '' : values.status,
+            users_page: ''
+          })
+        }
+      >
+        <Form.Item name="search" label="查找成员">
+          <Input placeholder="姓名或邮箱" allowClear />
+        </Form.Item>
+        <Form.Item name="status" label="成员状态">
+          <Select options={userStatusOptions} />
+        </Form.Item>
+        <Form.Item className="keeco-member-filter-actions">
+          <Space>
+            {!screens.md && refresh}
+            <Button type="link" htmlType="submit">
+              查询
+            </Button>
+          </Space>
+        </Form.Item>
+      </Form>
+      {usersQuery.error && (
+        <Alert
+          type="error"
+          showIcon
+          title="用户列表加载失败"
+          action={
+            <Button type="text" onClick={() => void usersQuery.refetch()}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      {(!usersQuery.error || users.length > 0) && (
+        <ManagementList>
+          <Table<UserDTO>
+            rowKey="id"
+            columns={columns}
+            showHeader={!!screens.md}
+            size="small"
+            dataSource={users}
+            loading={usersQuery.isLoading}
+            onRow={(user) => ({ onClick: () => setSelectedId(user.id) })}
+            rowClassName="admin-row-clickable"
+            locale={{ emptyText: search || status !== 'all' ? '没有匹配的成员' : '暂无成员' }}
+            pagination={{
+              current: page,
+              pageSize,
+              total,
+              showSizeChanger: !!screens.md,
+              simple: !screens.md,
+              showTotal: (n) => '共 ' + n + ' 人',
+              onChange: (next, size) =>
+                updateQuery({
+                  users_page: next === 1 ? '' : String(next),
+                  users_pageSize: size === 20 ? '' : String(size)
+                })
+            }}
+          />
+        </ManagementList>
+      )}
       <EnterpriseInviteDialog
-        key={tenantId ?? 'current'}
+        key={tenantId || 'current'}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
-      />
-      <UserDetailDrawer
-        user={selectedUser}
-        teamPath={selectedUser ? teamPathForUser(selectedUser, teams) : ''}
-        onClose={() => setSelectedUser(undefined)}
       />
     </ProPageContainer>
   );
 }
 
-function UserDetailDrawer({
+function UserDetailPage({
   user,
+  canManage,
+  onUpdated,
   teamPath,
   onClose
 }: {
-  user?: UserDTO;
+  user: UserDTO;
+  canManage: boolean;
+  onUpdated: () => void;
   teamPath: string;
   onClose: () => void;
 }) {
   const { message } = App.useApp();
+  const operator = useCurrentUser();
 
-  const delivery = useUserDelivery();
-  const [deliveredCredential, setDeliveredCredential] = useState<{
-    userId: string;
-    response: MemberDeliveryResponse;
-  }>();
-  const temporaryPassword =
-    deliveredCredential && deliveredCredential.userId === user?.id
-      ? deliveredCredential.response.temporaryPassword?.trim()
-      : undefined;
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { tid } = useAdminRouteQuery();
+  const [roleDraft, setRoleDraft] = useState<UserDTO['roles']>();
 
-  const closeDrawer = () => {
-    setDeliveredCredential(undefined);
-    delivery.reset();
-    onClose();
-  };
-
-  const loadTemporaryPassword = async () => {
-    if (!user) return;
+  const roleCatalog = useRoleGovernance({ enabled: !!roleDraft && canManage });
+  const updateRoles = useUpdateUserRoles();
+  const saveRoles = async () => {
+    if (!user || !roleDraft) return;
     try {
-      const response = await delivery.mutateAsync(user.id);
-      setDeliveredCredential({ userId: user.id, response });
-      if (!response.passwordChangeRequired || !response.temporaryPassword?.trim()) {
-        message.warning('该用户当前没有可交付的临时密码');
-      }
+      await updateRoles.mutateAsync({ id: user.id, body: { roles: roleDraft } });
+      setRoleDraft(undefined);
+      onUpdated();
+      message.success('企业角色已保存');
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '临时密码读取失败');
+      message.error(error instanceof Error ? error.message : '角色保存失败');
     }
   };
-
-  const copyTemporaryPassword = async () => {
-    if (!temporaryPassword) return;
-    try {
-      if (!(await copyTextToClipboard(temporaryPassword))) throw new Error('复制失败');
-      message.success('临时密码已复制');
-    } catch {
-      message.error('临时密码复制失败，请手动选择后复制');
-    }
+  const canSuspend = useCan('user.suspend');
+  const suspendUser = useSuspendUser();
+  const restoreUser = useRestoreUser();
+  const memberStatus = user.status;
+  const changeMemberStatus = async () => {
+    if (!user) return;
+    const change = memberStatus === 'suspended' ? restoreUser : suspendUser;
+    await change.mutateAsync(user.id);
+    onClose();
+    onUpdated();
   };
-
   return (
-    <Drawer title="用户详情" overlaySize="standard" open={Boolean(user)} onClose={closeDrawer}>
-      {user ? (
-        <Descriptions column={1} size="small" bordered>
-          <Descriptions.Item label="姓名">{user.displayName}</Descriptions.Item>
-          <Descriptions.Item label="账号">
-            <CopyableText value={user.email} />
-          </Descriptions.Item>
-          <Descriptions.Item label="状态">
-            <StatusTag value={user.status} />
-          </Descriptions.Item>
-          <Descriptions.Item label="团队">{teamPath}</Descriptions.Item>
-          <Descriptions.Item label="角色">
-            <Space wrap>
-              {(user.roles ?? []).map((role) => (
-                <RoleTag key={role} value={role} />
-              ))}
-            </Space>
-          </Descriptions.Item>
-          <Descriptions.Item label="首次登录改密">
-            {user.passwordResetRequired ? '需要' : '不需要'}
-          </Descriptions.Item>
-          {user.passwordResetRequired ? (
-            <Descriptions.Item label="临时密码">
-              {temporaryPassword ? (
-                <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-                  <FieldActions
-                    field={
-                      <Input.Password aria-label="临时密码" readOnly value={temporaryPassword} />
-                    }
-                    actions={<Button onClick={() => void copyTemporaryPassword()}>复制</Button>}
-                  />
-                  <Text type="secondary">
-                    仅用于首次登录；用户修改密码后，该临时密码将立即失效。
-                  </Text>
-                </Space>
-              ) : (
+    <ProPageContainer surface="admin" className="tenant-access-list-page">
+      <PageHeader
+        title={user.displayName}
+        actions={
+          <>
+            <Button type="link" onClick={onUpdated}>
+              刷新
+            </Button>
+            <Button type="link" onClick={onClose}>
+              返回用户列表
+            </Button>
+            {canManage && operator?.id !== user.id && !roleDraft && (
+              <Button type="primary" onClick={() => setRoleDraft(user.roles ?? [])}>
+                修改企业角色
+              </Button>
+            )}
+          </>
+        }
+      />
+      <Descriptions column={1} size="middle">
+        <Descriptions.Item label="账号 ID">
+          {canManage ? <MemberAccountId userId={user.id} /> : '无读取权限'}
+        </Descriptions.Item>
+        <Descriptions.Item label="邮箱">
+          <CopyableText value={user.email} />
+        </Descriptions.Item>
+        <Descriptions.Item label="成员状态">
+          <StatusTag value={memberStatus ?? user.status} />
+        </Descriptions.Item>
+        <Descriptions.Item label="团队">{teamPath}</Descriptions.Item>
+        <Descriptions.Item label="企业角色">
+          <Space wrap>
+            {(user.roles ?? []).map((role) => (
+              <RoleTag key={role} value={role} />
+            ))}
+            {roleDraft && (
+              <>
+                {' '}
+                <Select
+                  mode="multiple"
+                  aria-label="企业角色"
+                  className="keeco-member-roles"
+                  value={roleDraft}
+                  loading={roleCatalog.isLoading}
+                  disabled={updateRoles.isPending}
+                  options={(roleCatalog.data?.roles ?? [])
+                    .filter((r) => r.code !== 'system_admin' || user.roles?.includes(r.code))
+                    .map((r) => ({ value: r.code, label: r.name }))}
+                  onChange={setRoleDraft}
+                />
+                {roleCatalog.error && (
+                  <Button type="link" onClick={() => void roleCatalog.refetch()}>
+                    角色读取失败，重试
+                  </Button>
+                )}
                 <Button
-                  size="small"
-                  loading={delivery.isPending}
-                  onClick={() => void loadTemporaryPassword()}
+                  type="text"
+                  disabled={updateRoles.isPending}
+                  onClick={() => setRoleDraft(undefined)}
                 >
-                  读取临时密码
+                  取消
                 </Button>
-              )}
+                <Button
+                  type="primary"
+                  disabled={!roleCatalog.data || !roleDraft.length}
+                  loading={updateRoles.isPending}
+                  onClick={() => void saveRoles()}
+                >
+                  保存角色
+                </Button>
+              </>
+            )}
+          </Space>
+        </Descriptions.Item>
+        <Descriptions.Item label="最近登录">{lastLogin(user.lastLoginAt)}</Descriptions.Item>
+        <Descriptions.Item label="加入时间">
+          {user.joinedAt ? formatFullDateTime(user.joinedAt) : '未提供'}
+        </Descriptions.Item>
+        {canSuspend &&
+          operator?.id !== user.id &&
+          (memberStatus === 'active' || memberStatus === 'suspended') && (
+            <Descriptions.Item label="成员管理">
+              <ConfirmActionButton
+                confirmTitle={memberStatus === 'suspended' ? '恢复企业成员？' : '停用企业成员？'}
+                confirmContent={
+                  memberStatus === 'suspended'
+                    ? '该成员将恢复对本企业资源的访问。'
+                    : '该成员将失去本企业资源的访问权限，其个人账号和个人资源保留。'
+                }
+                onConfirm={changeMemberStatus}
+              >
+                {memberStatus === 'suspended' ? '恢复成员' : '停用成员'}
+              </ConfirmActionButton>
             </Descriptions.Item>
-          ) : null}
-          <Descriptions.Item label="登录错误次数">{user.loginFailureCount ?? 0}</Descriptions.Item>
-          <Descriptions.Item label="最近登录">
-            {formatFullDateTime(user.lastLoginAt)}
+          )}
+        <Descriptions.Item label="相关记录">
+          <Space wrap>
+            <Button
+              type="link"
+              onClick={() =>
+                navigate(
+                  rebaseAdminHref(
+                    tenantRoute(tid, 'login-events', {
+                      logins_member: user.id,
+                      logins_member_label: user.email
+                    }),
+                    pathname
+                  )
+                )
+              }
+            >
+              登录记录
+            </Button>
+            <Button
+              type="link"
+              onClick={() =>
+                navigate(
+                  rebaseAdminHref(
+                    gatewayRequestTracesPath(tid, { q: user.email || user.id }),
+                    pathname
+                  )
+                )
+              }
+            >
+              查看模型调用
+            </Button>
+          </Space>
+        </Descriptions.Item>
+      </Descriptions>
+      <Disclosure>
+        <Disclosure.Summary>登录安全操作</Disclosure.Summary>
+        <Descriptions column={1} size="small">
+          <Descriptions.Item label="首次登录改密">
+            {user.passwordResetRequired === undefined
+              ? '未提供'
+              : user.passwordResetRequired
+                ? '需要'
+                : '不需要'}
           </Descriptions.Item>
-          <Descriptions.Item label="创建时间">
-            {formatFullDateTime(user.createdAt)}
+          <Descriptions.Item label="登录错误次数">
+            {user.loginFailureCount ?? '未提供'}
           </Descriptions.Item>
+          <Descriptions.Item label="密码重置">
+            暂不可用，统一账号密码由账号本人管理。
+          </Descriptions.Item>
+          <Descriptions.Item label="清除登录错误次数">暂不可用</Descriptions.Item>
         </Descriptions>
-      ) : null}
-    </Drawer>
+      </Disclosure>
+    </ProPageContainer>
   );
 }
 
 function teamPathForUser(user: UserDTO, teams: Parameters<typeof formatTeamPath>[0]) {
-  return formatTeamPath(teams, user.teamId, user.teamName || '未分配团队');
-}
-
-function LoginSecuritySummary({ user }: { user: UserDTO }) {
-  if (user.loginLocked) return <Tag color="red">已临时锁定</Tag>;
-  if ((user.loginFailureCount ?? 0) > 0) {
-    return <Tag color="orange">失败 {user.loginFailureCount} 次</Tag>;
-  }
-  if (user.passwordResetRequired) return <Tag color="blue">待首次改密</Tag>;
-  return <Tag color="green">正常</Tag>;
+  return formatTeamPath(
+    teams,
+    user.teamId,
+    user.teamName || (user.teamId ? '团队名称未提供' : '未分配团队')
+  );
 }

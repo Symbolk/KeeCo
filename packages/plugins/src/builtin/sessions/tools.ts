@@ -184,6 +184,15 @@ function contextOf(
   return { owners, ctx };
 }
 
+export const sessionAttachmentReadSchema = z.strictObject({
+  attachmentId: z.string().min(1),
+  digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  mode: z.enum(['structure', 'pages']).default('structure'),
+  target: z.record(z.string(), z.unknown()).optional(),
+  fromPage: z.number().int().min(1).optional(),
+  count: z.number().int().min(1).max(4).optional()
+});
+
 /**
  * `session.prompt`, `intent.suggest`, `session.continuation`, the model and
  * attachment reads, evidence and resource access, and the title entry.
@@ -342,14 +351,7 @@ export function sessionRuntimeTools(options: {
       sideEffect: 'none',
       description:
         'Read an authorized attachment at its exact content digest. structure returns Document/Office blocks, cells, page scope and coverage. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
-      schema: z.strictObject({
-        attachmentId: z.string().min(1),
-        digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-        mode: z.enum(['structure', 'pages']).default('structure'),
-        target: z.record(z.string(), z.unknown()).optional(),
-        fromPage: z.number().int().min(1).optional(),
-        count: z.number().int().min(1).max(4).optional()
-      }),
+      schema: sessionAttachmentReadSchema,
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
         if (!owners.attachments) throw new Error('attachment_reader_unavailable');

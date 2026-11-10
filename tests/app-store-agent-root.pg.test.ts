@@ -122,6 +122,35 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       tenantId
     );
     expect(receipt.store.item.owner).toEqual({ kind: 'enterprise', id: tenantId });
+    const releases = '/api/v1/agent-center/releases';
+    const catalog = await world.app.inject({ url: releases, headers: creator.headers });
+    expect(catalog.json().data).toContainEqual(
+      expect.objectContaining({ releaseId: receipt.id, publishedAt: receipt.createdAt })
+    );
+    const grantInput = { visibility: { scope: 'users', userIds: [administrator.userId] } };
+    const grant = await world.app.inject({
+      method: 'POST',
+      url: releases + '/grants?releaseId=' + receipt.id,
+      headers: creator.headers,
+      payload: grantInput
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const listForMember = (headers: typeof creator.headers) =>
+      world.app.inject({
+        url: '/api/self/v1/agent-center/grants',
+        headers: { cookie: headers.cookie.split('; ')[0]! }
+      });
+    expect((await listForMember(creator.headers)).json().data).toEqual([]);
+    expect((await listForMember(administrator.headers)).json().data).toContainEqual(
+      expect.objectContaining({
+        grant: expect.objectContaining({
+          grantId: grant.json().grantId,
+          currentReleaseId: receipt.id,
+          ...grantInput
+        })
+      })
+    );
+
     const exportPersonal = await world.app.inject({
       method: 'POST',
       url: url.replace(`&enterpriseId=${tenantId}`, ''),
@@ -186,6 +215,9 @@ it('keeps enterprise source ownership after creator departure while requiring cu
     });
     expect(retained.statusCode, retained.body).toBe(200);
     expect(retained.json()).toEqual(receipt);
+    // Enterprise publishing and grant management must not prepare either
+    // administrator's personal applications.
+    expect((await world.pool.query('SELECT id FROM store_install_plans')).rows).toEqual([]);
     const plan = await world.app.inject({
       method: 'POST',
       url: `/api/v1/app-store/plans?enterpriseId=${tenantId}`,
@@ -211,6 +243,23 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       payload
     });
     expect(expired.statusCode, expired.body).toBe(403);
+
+    const personal = await world.app.inject({
+      url: '/api/v1/account/profile',
+      headers: { cookie: administrator.headers.cookie.split('; ')[0]! }
+    });
+    expect(personal.statusCode, personal.body).toBe(200);
+    await expect
+      .poll(
+        async () =>
+          (
+            await world.pool.query(
+              `SELECT p.owner_kind,p.owner_id,s.source_key FROM store_install_plans p
+             JOIN store_source_items s ON s.item_id=p.item_id`
+            )
+          ).rows
+      )
+      .toEqual([{ owner_kind: 'account', owner_id: administrator.accountId, source_key: 'todos' }]);
   } finally {
     await world.close();
   }

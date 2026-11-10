@@ -2246,7 +2246,7 @@ export interface AdapterRegistrationHandle {
    * so anything registered afterwards would have no owner left to release it.
    * @param providers - the complete next route set for this registration.
    */
-  replace(providers: string[], adapter?: LlmAdapter): void;
+  replace(providers: string[], adapter?: LlmAdapter, boundNamespace?: string | null): void;
 }
 
 /**
@@ -2427,6 +2427,7 @@ async function* validateLlmStream(
  */
 export class LlmRuntime extends Service {
   private readonly adapters = new Map<string, AdapterRegistration>();
+  private readonly boundAdapters = new Map<string, () => LlmAdapter>();
   private readonly directory = new Map<string, StoredDirectoryEntry>();
   private readonly discoveries = new Map<string, ModelDiscovery>();
 
@@ -2496,16 +2497,55 @@ export class LlmRuntime extends Service {
    * @param adapter - the adapter that streams calls for those providers.
    * @returns the disposer, carrying {@link AdapterRegistrationHandle.replace}.
    */
-  registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle {
+  registerAdapter(
+    providers: string[],
+    adapter: LlmAdapter,
+    boundNamespace?: string
+  ): AdapterRegistrationHandle {
     const owned = new Set<string>();
+    const current = () => adapter;
+    let namespace: string | null = null;
     let released = false;
+    const replace = (next: string[], replacement = adapter, nextNamespace = namespace) => {
+      if (released)
+        throw new LlmError(
+          'a disposed adapter registration cannot replace its routes',
+          'REGISTRATION_DISPOSED'
+        );
+      if (nextNamespace !== null && nextNamespace !== namespace) {
+        if (!/^[a-z][a-z0-9-]*:$/.test(nextNamespace))
+          throw new LlmError('invalid bound adapter namespace', 'INVALID_ADAPTER');
+        if (
+          this.boundAdapters.has(nextNamespace) ||
+          [...this.adapters.keys()].some((id) => id.startsWith(nextNamespace) && !owned.has(id))
+        )
+          throw new LlmError('unavailable bound adapter namespace', 'DUPLICATE_ADAPTER');
+      }
+      const candidate = this.prepareRoutes(next, replacement, owned, current);
+      const previousAdapter = adapter;
+      const previousNamespace = namespace;
+      if (namespace) this.boundAdapters.delete(namespace);
+      namespace = nextNamespace;
+      if (namespace) this.boundAdapters.set(namespace, current);
+      adapter = replacement;
+      try {
+        this.commitRoutes(owned, candidate);
+      } catch (error) {
+        adapter = previousAdapter;
+        if (namespace) this.boundAdapters.delete(namespace);
+        namespace = previousNamespace;
+        if (namespace) this.boundAdapters.set(namespace, current);
+        throw error;
+      }
+    };
     const dispose = this.ctx.effect(
       function* (this: LlmRuntime) {
-        if (providers.length === 0)
+        if (providers.length === 0 && !boundNamespace)
           throw new LlmError('an adapter must register at least one provider', 'INVALID_ADAPTER');
-        this.commitRoutes(owned, this.prepareRoutes(providers, adapter, owned));
+        replace(providers, adapter, boundNamespace ?? null);
         yield () => {
           released = true;
+          if (namespace) this.boundAdapters.delete(namespace);
           for (const provider of owned) this.adapters.delete(provider);
           owned.clear();
           this.emitAdaptersUpdated();
@@ -2514,16 +2554,7 @@ export class LlmRuntime extends Service {
       'llm.registerAdapter()'
     );
     const handle = (() => void dispose()) as AdapterRegistrationHandle;
-    handle.replace = (next: string[], replacement = adapter) => {
-      if (released)
-        throw new LlmError(
-          'a disposed adapter registration cannot replace its routes',
-          'REGISTRATION_DISPOSED'
-        );
-      const candidate = this.prepareRoutes(next, replacement, owned);
-      this.commitRoutes(owned, candidate);
-      adapter = replacement;
-    };
+    handle.replace = replace;
     return handle;
   }
 
@@ -2535,40 +2566,50 @@ export class LlmRuntime extends Service {
   private prepareRoutes(
     providers: string[],
     adapter: LlmAdapter,
-    owned: Set<string>
+    owned: Set<string>,
+    owner: () => LlmAdapter
   ): AdapterRegistration[] {
     const unique = new Set<string>();
     const registrations: AdapterRegistration[] = [];
     for (const provider of providers) {
       if (provider.length === 0)
         throw new LlmError('adapter provider names must be non-empty', 'INVALID_ADAPTER');
-      if (unique.has(provider) || (this.adapters.has(provider) && !owned.has(provider)))
+      const namespaceOwner = this.boundAdapters.get(provider.slice(0, provider.indexOf(':') + 1));
+      if (
+        unique.has(provider) ||
+        (this.adapters.has(provider) && !owned.has(provider)) ||
+        (namespaceOwner && namespaceOwner !== owner)
+      )
         throw new LlmError(
           `an adapter for provider "${provider}" is already registered`,
           'DUPLICATE_ADAPTER'
         );
-      const info = adapter.providerInfo(provider);
-      if (
-        typeof info.id !== 'string' ||
-        info.id !== provider ||
-        typeof info.name !== 'string' ||
-        info.name.length === 0
-      )
-        throw new LlmError(
-          `adapter metadata for provider "${provider}" must preserve its id and have a non-empty name`,
-          'INVALID_ADAPTER'
-        );
       unique.add(provider);
-      const retryPolicy =
-        adapter.providerRetryPolicy(provider) ??
-        resolveRetryPolicy(undefined, `llm: provider "${provider}" retryPolicy`);
-      registrations.push({
-        adapter,
-        provider: { id: info.id, name: info.name },
-        retryPolicy
-      });
+      registrations.push(this.adapterRegistration(provider, adapter));
     }
     return registrations;
+  }
+
+  private adapterRegistration(provider: string, adapter: LlmAdapter): AdapterRegistration {
+    const info = adapter.providerInfo(provider);
+    if (
+      typeof info.id !== 'string' ||
+      info.id !== provider ||
+      typeof info.name !== 'string' ||
+      info.name.length === 0
+    )
+      throw new LlmError(
+        `adapter metadata for provider "${provider}" must preserve its id and have a non-empty name`,
+        'INVALID_ADAPTER'
+      );
+    const retryPolicy =
+      adapter.providerRetryPolicy(provider) ??
+      resolveRetryPolicy(undefined, `llm: provider "${provider}" retryPolicy`);
+    return {
+      adapter,
+      provider: { id: info.id, name: info.name },
+      retryPolicy
+    };
   }
 
   /**
@@ -2800,7 +2841,7 @@ export class LlmRuntime extends Service {
    * @returns the owning adapter's image pricing for the route, when declared.
    */
   imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined {
-    return this.adapters.get(provider)?.adapter.imageRequestPricing(provider, model);
+    return this.findRegistration(provider)?.adapter.imageRequestPricing(provider, model);
   }
 
   /**
@@ -3118,8 +3159,18 @@ export class LlmRuntime extends Service {
     });
   }
 
+  /** Bound routes are addressed by their original id without publishing private providers in discovery. */
+  private findRegistration(provider: string): AdapterRegistration | undefined {
+    const exact = this.adapters.get(provider);
+    if (exact) return exact;
+    const end = provider.indexOf(':') + 1;
+    const bound =
+      end && provider.length > end ? this.boundAdapters.get(provider.slice(0, end)) : undefined;
+    return bound ? this.adapterRegistration(provider, bound()) : undefined;
+  }
+
   registration(provider: string): AdapterRegistration {
-    const registration = this.adapters.get(provider);
+    const registration = this.findRegistration(provider);
     if (registration === undefined)
       throw new LlmError(`no adapter registered for provider "${provider}"`, 'NO_ADAPTER');
     return registration;
@@ -3131,7 +3182,13 @@ export class LlmRuntime extends Service {
       if (message.role !== 'assistant') return message;
       const source = message.source;
       if (source.replayState === undefined) return message;
-      if (this.adapters.get(source.provider)?.adapter === adapter) return message;
+      const sameBinding = source.provider === options.provider && source.model === options.model;
+      const namespace = source.provider.slice(0, source.provider.indexOf(':') + 1);
+      if (
+        (sameBinding || !this.boundAdapters.has(namespace)) &&
+        this.findRegistration(source.provider)?.adapter === adapter
+      )
+        return message;
       return freezeMessage({
         ...message,
         source: {

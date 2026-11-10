@@ -10,6 +10,7 @@ import { PgIdentityStore, hashPassword } from '@keeco/identity';
 import { PgProjects, PgSessionStore, projectContextSnapshot } from '@keeco/session';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organization'] as const)(
   '%s: project memories follow the owner destination, retain revisions and isolate owners',
@@ -17,7 +18,7 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'project_memory_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-project-memory-'));
-    const database = { ...config.database!, schema };
+    const database = boundedTestDatabase(config.database!, schema);
     const organizationId = newEntityId();
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;

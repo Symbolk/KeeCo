@@ -1,4 +1,5 @@
 // Real model + current application, isolated SQLite, attachments, cookie and browser.
+import { acceptancePath, acceptanceOrigin } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -129,7 +130,8 @@ async function boot() {
       origin,
       'content-type': 'application/json',
       'idempotency-key': randomBytes(12).toString('hex'),
-      'x-keeco-local-bootstrap': '1'
+      'x-keeco-local-bootstrap': '1',
+      'x-keeco-local-proof': host.issueLocalBootstrapProof()
     },
     body: '{}'
   });
@@ -223,7 +225,7 @@ try {
   const me = await req('/api/v1/me');
   if (connected) {
     report.authorization = await req('/api/v1/account/connection/authorization/start', {
-      origin: 'https://testplatform.tlaic.ac.cn'
+      origin: acceptanceOrigin()
     });
     await persist();
     console.log(JSON.stringify({ authorization: report.authorization }));
@@ -260,7 +262,7 @@ try {
   } else if (connectedHost) {
     const { openConnectedCodingModel } = await import('./connected-coding-model.ts');
     connectedProvider = await openConnectedCodingModel(
-      '/Users/zhpeng/.keeco-dev',
+      acceptancePath(),
       process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max',
       { maxOutputTokens: 8192 }
     );

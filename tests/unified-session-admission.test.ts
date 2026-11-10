@@ -1,3 +1,4 @@
+import { allowedSessionApplication } from './helpers/session-application.js';
 /**
  * US03 (runtime/UNIFIED-SESSION-CONTRACTS.md §4): SessionService admission,
  * evidence and control semantics over the in-memory twin. The PG twin is
@@ -514,6 +515,7 @@ it('forwards edited text through the HTTP route and resumes object content as us
   if (!accepted.ok) throw new Error(accepted.code);
   const app = Fastify();
   registerSessionRoutes(app, {
+    application: allowedSessionApplication,
     ...h,
     workspaceId: WORKSPACE,
     resolveActor: () => ({ tenantId: TENANT, userId: actor.id })

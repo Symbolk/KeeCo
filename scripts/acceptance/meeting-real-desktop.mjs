@@ -1,6 +1,7 @@
 /* global document, innerWidth, navigator, AudioContext, MediaStream, localStorage, getComputedStyle */
 // Real authorized model + ASR through the actual workspace desktop host.
 // Audio is prerecorded speech, captured by Chromium's file microphone. No model/ASR responses are fabricated.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -103,14 +104,14 @@ acceptance: try {
   await mkdir(evidence, { recursive: true });
   await mkdir(data, { recursive: true });
   provider = await openConnectedCodingModel(
-    '/Users/zhpeng/.keeco-dev',
+    acceptancePath(),
     process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
   );
   report.model = provider.model;
   report.calls = provider.calls;
   report.speechChecks = provider.speechChecks;
   report.sourceHostBefore = JSON.parse(
-    await readFile('/Users/zhpeng/.keeco-dev/run/desktop-status.json', 'utf8')
+    await readFile(acceptancePath(undefined, 'run/desktop-status.json'), 'utf8')
   ).backend.pid;
   const selectedSpeech = provider.speechModels.find((m) => m.modelId === 'fun-asr-realtime');
   assert(selectedSpeech, 'Authorized real speech model required');
@@ -1482,7 +1483,7 @@ acceptance: try {
   if (nativeAudio)
     report.captureAudit = await host?.evaluate(() => globalThis.captureAudit ?? []).catch(() => []);
   report.sourceHostAfter = await readFile(
-    '/Users/zhpeng/.keeco-dev/run/desktop-status.json',
+    acceptancePath(undefined, 'run/desktop-status.json'),
     'utf8'
   )
     .then((s) => JSON.parse(s).backend.pid)

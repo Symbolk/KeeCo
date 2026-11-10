@@ -1,3 +1,4 @@
+import { itWithExternalScanner as test } from './helpers/real-external-scanner.js';
 import { expect, it } from 'vitest';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import { ExternalPublicationService, publicationBinding } from '@keeco/app-store';
 import { externalWorld } from './helpers/external-publication-world.js';
 
-it('blocks actual secret leakage and never stores plaintext or publishes a failed package', async () => {
+test('blocks actual secret leakage and never stores plaintext or publishes a failed package', async () => {
   const w = await externalWorld();
   try {
     const token = ['ghp_', 'aB3dE6gH9jK2mN5pQ8sT1vW4xY7zA0bC3dE6'].join('');
@@ -91,7 +92,7 @@ it('fences cancellation and expired claims without accepting late writes or crea
   }
 });
 
-it('blocks expired acquisition, rescans immutable bytes without changing a withdrawn head, and invalidates deleted retained artifacts', async () => {
+test('blocks expired acquisition, rescans immutable bytes without changing a withdrawn head, and invalidates deleted retained artifacts', async () => {
   const w = await externalWorld();
   try {
     const queued = await w.service.submit(w.actor, w.input());
@@ -125,7 +126,7 @@ it('blocks expired acquisition, rescans immutable bytes without changing a withd
   }
 }, 60000);
 
-it('does not reuse an old passed result when a requested rescan has no engine', async () => {
+test('does not reuse an old passed result when a requested rescan has no engine', async () => {
   const w = await externalWorld();
   let missing: ExternalPublicationService | undefined;
   try {
@@ -150,7 +151,7 @@ it('does not reuse an old passed result when a requested rescan has no engine', 
   }
 }, 60000);
 
-it('binds multi-skill components to the complete package and retries only unfinished fenced publication', async () => {
+test('binds multi-skill components to the complete package and retries only unfinished fenced publication', async () => {
   const w = await externalWorld();
   try {
     const input = w.input();
@@ -189,7 +190,7 @@ it('binds multi-skill components to the complete package and retries only unfini
   }
 }, 60000);
 
-it('authenticates ciphertext and preserves source class history after withdrawal', async () => {
+test('authenticates ciphertext and preserves source class history after withdrawal', async () => {
   const w = await externalWorld();
   try {
     const queued = await w.service.submit(w.actor, w.input());
@@ -276,7 +277,7 @@ it('creates a stable shared owner partition under concurrent first intake and bl
   }
 });
 
-it('retires fenced interrupted encrypted uploads before they exhaust artifact owner slots and cleans late completions', async () => {
+test('retires fenced interrupted encrypted uploads before they exhaust artifact owner slots and cleans late completions', async () => {
   const w = await externalWorld();
   let release!: () => void;
   const gate = new Promise<void>((r) => {
@@ -321,7 +322,7 @@ it('retires fenced interrupted encrypted uploads before they exhaust artifact ow
   }
 }, 60000);
 
-it('disposal aborts the real scan, fences pending completion and leaves durable work recoverable', async () => {
+test('disposal aborts the real scan, fences pending completion and leaves durable work recoverable', async () => {
   const w = await externalWorld();
   let resumed: ExternalPublicationService | undefined;
   try {
@@ -363,7 +364,7 @@ it('disposal aborts the real scan, fences pending completion and leaves durable 
   }
 }, 60000);
 
-it('never refits an old intent to a withdrawn head and permits an explicitly new fenced candidate', async () => {
+test('never refits an old intent to a withdrawn head and permits an explicitly new fenced candidate', async () => {
   const w = await externalWorld();
   try {
     const first = await w.service.submit(w.actor, w.input());

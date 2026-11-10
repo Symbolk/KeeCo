@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { sessionGoalExecutionSchema, sessionGoalSourceSchema } from '@keeco/contracts';
+import {
+  sessionGoalCalendarWatchSchema,
+  sessionGoalCalendarChoiceSchema,
+  sessionGoalExecutionSchema,
+  sessionGoalSourceSchema
+} from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SessionAuthorityCeilingProvider } from './sessions.js';
 import {
@@ -12,6 +17,7 @@ export function registerSessionGoalRoutes(
   app: FastifyInstance,
   options: {
     goals: SessionGoalContinuation;
+    calendarWatchAvailable?: boolean;
     admission: SessionAdmissionStore;
     resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
     authorityCeiling?: SessionAuthorityCeilingProvider;
@@ -25,6 +31,7 @@ export function registerSessionGoalRoutes(
     draftId: z.string().uuid().optional(),
     objective: z.string().trim().min(1).max(20_000),
     execution: sessionGoalExecutionSchema.optional(),
+    calendarWatch: sessionGoalCalendarWatchSchema.optional(),
     sourceInput: sessionGoalSourceSchema.optional(),
     nextWake: z.iso.datetime().optional(),
     quota: z.strictObject({
@@ -69,6 +76,12 @@ export function registerSessionGoalRoutes(
     const goals = await options.goals.listForActor(auth.scope, auth.actor, sessionId);
     if (goals === null) return reply.code(404).send({ error: { code: 'session_not_found' } });
     return {
+      ...(options.calendarWatchAvailable &&
+      'localOwnerAuthentication' in auth.actor.authorityCeiling &&
+      auth.actor.authorityCeiling.localOwnerAuthentication &&
+      (await options.goals.canObserveCalendar(auth.scope, auth.actor, sessionId))
+        ? { calendarWatchAvailable: true }
+        : {}),
       goals: await Promise.all(
         goals.map(async (goal) => {
           const limit = goal.quota?.maxTokens;
@@ -126,6 +139,7 @@ export function registerSessionGoalRoutes(
         creationToken: body.creationToken,
         actor: auth.actor,
         objective: body.objective,
+        ...(body.calendarWatch ? { calendarWatch: body.calendarWatch } : {}),
         ...(body.execution === undefined ? {} : { execution: body.execution }),
         ...(body.sourceInput === undefined ? {} : { sourceInput: body.sourceInput }),
         stopEpoch: 0,
@@ -167,6 +181,32 @@ export function registerSessionGoalRoutes(
         .send({ error: { code: error.code, message: error.message, requestId: request.id } });
     }
   });
+  app.post(
+    '/api/v1/sessions/:sessionId/goals/:goalId/calendar-decision',
+    async (request, reply) => {
+      const auth = actorOf(request);
+      if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });
+      const parsed = sessionGoalCalendarChoiceSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+      const { sessionId, goalId } = request.params as { sessionId: string; goalId: string };
+      try {
+        const goal = await options.goals.chooseCalendarTime(
+          auth.scope,
+          auth.actor,
+          sessionId,
+          goalId,
+          parsed.data
+        );
+        options.kick();
+        return { goal };
+      } catch (error) {
+        if (!(error instanceof SessionError)) throw error;
+        return reply
+          .code(error.code === 'goal_authorization_required' ? 403 : 409)
+          .send({ error: { code: error.code, message: error.message } });
+      }
+    }
+  );
   app.post('/api/v1/sessions/:sessionId/goals/:goalId/control', async (request, reply) => {
     const auth = actorOf(request);
     if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });

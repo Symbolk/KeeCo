@@ -26,6 +26,7 @@ import { StandardMcpPluginCatalog } from '../apps/api/src/standard-mcp-catalog.j
 import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
@@ -115,7 +116,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
       const baseUrl = `http://127.0.0.1:${(modelServer.address() as AddressInfo).port}/v1`;
       const config = configSchema.parse({
-        database,
+        database: boundedTestDatabase(database, schema),
         artifacts: { directory: artifactDir },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
         logging: { level: 'silent' }

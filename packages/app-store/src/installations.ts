@@ -67,6 +67,13 @@ export interface AppStoreInstallations {
   get(owner: AppStoreOwner, id: string): Promise<AppStoreInstallation | null>;
   list(owner: AppStoreOwner): Promise<AppStoreInstallation[]>;
   getOperation(owner: AppStoreOwner, id: string): Promise<AppStoreOperation | null>;
+  /** Every intervening control revision must have successfully re-prepared the saved graph. */
+  onlyReprepared?(
+    owner: AppStoreOwner,
+    id: string,
+    after: number,
+    through: number
+  ): Promise<boolean>;
   getRevision(owner: AppStoreOwner, id: string): Promise<AppStoreInstallationRevision | null>;
   control(
     owner: AppStoreOwner,

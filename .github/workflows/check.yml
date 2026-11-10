@@ -26,6 +26,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Install Chromium for browser integration tests
+        run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
       - run: npm run setup
       - name: Configure isolated integration database
         run: |
@@ -35,6 +37,51 @@ jobs:
             connectionString: postgresql://keeco:test_only@127.0.0.1:55439/keeco_test
             maxConnections: 3
           YAML
+      - name: Build sandbox image for project workspace tests
+        run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
       - run: npm run check
+        env:
+          KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:55439/keeco_test
+          P25D_CODEX_PG: '1'
+          DOCUMENT_IMPORT_PG: '1'
+          M01B_CODEX_PG: '1'
       - name: Build deployment image
         run: docker build -f deploy/Dockerfile -t keeco:ci .
+      - name: Verify the built image with an isolated database
+        run: sh scripts/smoke-container.sh keeco:ci
+  external-content-scanner:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - run: npm run test:scanner:install
+      - name: Start an isolated PostgreSQL 17 instance
+        run: |
+          brew list --versions postgresql@17 || brew install postgresql@17
+          pg_bin="$(brew --prefix postgresql@17)/bin"
+          pg_data="$RUNNER_TEMP/scanner-postgres"
+          umask 077
+          printf '%s\n' test_only > "$RUNNER_TEMP/scanner-db-password"
+          "$pg_bin/initdb" -D "$pg_data" -U scanner --locale=C -E UTF8 --auth-local=trust --auth-host=scram-sha-256 --pwfile="$RUNNER_TEMP/scanner-db-password"
+          rm "$RUNNER_TEMP/scanner-db-password"
+          "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/scanner-postgres.log" -o "-h 127.0.0.1 -p 55439 -k $RUNNER_TEMP" -w start
+          "$pg_bin/createdb" -h "$RUNNER_TEMP" -p 55439 -U scanner scanner_test
+          mkdir -p .local
+          cat > .local/test-database.yaml <<'YAML'
+          database:
+            connectionString: postgresql://scanner:test_only@127.0.0.1:55439/scanner_test
+            maxConnections: 3
+          YAML
+      - name: Exercise real scanner and external package publication
+        run: npm test -- tests/app-store-external-*.test.ts tests/skill-external-*.test.ts
+      - name: Stop the test database
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/scanner-postgres/postmaster.pid"; then
+            "$(brew --prefix postgresql@17)/bin/pg_ctl" -D "$RUNNER_TEMP/scanner-postgres" -w -m fast stop
+          fi

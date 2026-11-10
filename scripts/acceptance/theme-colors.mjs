@@ -1,4 +1,5 @@
 // Current-workspace desktop UI with disposable SQLite, attachments, cookie and keychain.
+import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -93,11 +94,8 @@ try {
       });
       page = await context.newPage();
       page.on('pageerror', (error) => report.pageErrors.push(String(error)));
-      const response = await page.request.post(origin + '/api/v1/auth/local-default', {
-        headers: { origin, 'x-keeco-local-bootstrap': '1' },
-        data: {}
-      });
-      assert.equal(response.status(), 200);
+      const { cookie } = await desktopOwner(nativePage, origin, 'keeco_theme_colors_acceptance');
+      await context.addCookies([cookie]);
     }
     await page.goto(origin + (width === 390 ? '/settings' : '/settings?section=appearance'));
     await page.getByRole('combobox', { name: '色彩主题', exact: true }).waitFor();
@@ -121,7 +119,7 @@ try {
             expected,
           primary
         );
-        const swatch = page.locator('.ant-select .tlaic-appearance-color-option > span').first();
+        const swatch = page.locator('.ant-select .keeco-appearance-color-option > span').first();
         const color = await swatch.evaluate(
           (el) => globalThis.getComputedStyle(el).backgroundColor
         );

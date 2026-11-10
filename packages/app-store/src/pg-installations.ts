@@ -1,6 +1,6 @@
 import { manageLegacyPgStatements } from './legacy-inventory.js';
 import type { Pool } from 'pg';
-import { pgExecutor, pgCoordinatedTransaction } from '@keeco/storage';
+import { pgExecutor, pgCoordinatedTransaction, pgTransaction } from '@keeco/storage';
 import { writeAppStoreStatements, type AppStorePgStatement } from './pg-statements.js';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -396,37 +396,90 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
     inputScope: AppStorePreparationScope,
     revisionId?: string
   ): Promise<AppStoreInstallationRevision | null> {
+    return pgTransaction(this.pool, () =>
+      this.admittedRevision(owner, id, preparationScope(inputScope), revisionId)
+    );
+  }
+
+  private async admittedRevision(
+    owner: AppStoreOwner,
+    id: string,
+    scope: AppStorePreparationScope,
+    revisionId?: string,
+    expected?: AppStoreInstallation
+  ) {
+    validate(appStoreOwnerSchema, owner);
+    requireId(id);
+    const client = pgExecutor(this.pool);
+    const row = (
+      await client.query(
+        `SELECT record_json FROM store_installations WHERE id=$1 AND owner_kind=$2 AND owner_id=$3
+        AND ($4::jsonb IS NULL OR record_json::jsonb=$4::jsonb) FOR SHARE`,
+        [id, owner.kind, owner.id, expected ? JSON.stringify(expected) : null]
+      )
+    ).rows[0];
+    const installation = row
+      ? appStoreInstallationSchema.parse(JSON.parse(String(row.record_json)))
+      : null;
+    // A pending/failed update does not disable an already effective binding.
+    if (
+      !installation ||
+      installation.desiredState !== 'enabled' ||
+      !installation.admissionOpen ||
+      !installation.effectiveRevisionId
+    )
+      return null;
+    const revision = await this.records.revision(
+      owner,
+      revisionId ?? installation.effectiveRevisionId
+    );
+    if (!revision || revision.installationId !== installation.id) return null;
+    const plan = await this.records.requirePlan(owner, revision.planId);
+    if (
+      plan.itemId !== installation.itemId ||
+      !scopeCovers(scope, owner, installation.target, graphBindings(plan.graph)) ||
+      !sameTarget(plan.target, installation.target) ||
+      !sameTarget(revision.evidence.preparation?.target, installation.target)
+    )
+      return null;
+    const versions = await client.query(
+      `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
+         WHERE v.id=ANY($1::text[]) AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
+           AND ((i.owner_kind=$2 AND i.owner_id=$3) OR (i.visibility='public'
+             AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id
+               AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public')))
+         ORDER BY v.id FOR SHARE OF i,v`,
+      [plan.graph.map((node) => node.versionId), owner.kind, owner.id]
+    );
+    if (versions.rowCount !== plan.graph.length) return null;
+    try {
+      await this.planning.revalidateEffective(plan);
+    } catch (error) {
+      if (error instanceof AppStoreError) return null;
+      throw error;
+    }
+    return revision;
+  }
+
+  /** Hold the installation controls and every selected version until the domain
+   * transaction commits. Different installations can execute concurrently. */
+  async withUseCommitGuard<T>(
+    expected: AppStoreInstallation,
+    inputScope: AppStorePreparationScope,
+    task: () => Promise<T>,
+    revisionId?: string
+  ): Promise<T> {
     const scope = preparationScope(inputScope);
-    return pgCoordinatedTransaction(this.pool, 'app-store:catalog', async () => {
-      const installation = await this.records.installation(owner, id);
-      // A pending/failed update does not disable an already effective binding.
-      if (
-        !installation ||
-        installation.desiredState !== 'enabled' ||
-        !installation.admissionOpen ||
-        !installation.effectiveRevisionId
-      )
-        return null;
-      const revision = await this.records.revision(
-        owner,
-        revisionId ?? installation.effectiveRevisionId
+    return pgTransaction(this.pool, async () => {
+      const revision = await this.admittedRevision(
+        expected.owner,
+        expected.id,
+        scope,
+        revisionId,
+        expected
       );
-      if (!revision || revision.installationId !== installation.id) return null;
-      const plan = await this.records.requirePlan(owner, revision.planId);
-      if (
-        plan.itemId !== installation.itemId ||
-        !scopeCovers(scope, owner, installation.target, graphBindings(plan.graph)) ||
-        !sameTarget(plan.target, installation.target) ||
-        !sameTarget(revision.evidence.preparation?.target, installation.target)
-      )
-        return null;
-      try {
-        await this.planning.revalidateEffective(plan);
-      } catch (error) {
-        if (error instanceof AppStoreError) return null;
-        throw error;
-      }
-      return revision;
+      if (!revision) throw new AppStoreError('app_store_operation_stale');
+      return task();
     });
   }
   claimPreparation(

@@ -1023,6 +1023,33 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       expect(await recovered.getMessage(scope.tenantId, sessionId, run.id, id)).toBeNull();
   });
 
+  it('records one approval for concurrent calls of the same selected operation', async () => {
+    const run = await seed();
+    const { ownership } = await claimRun(run.id);
+    const ask = {
+      runId: run.id,
+      runtimeSessionId: ownership.runtimeSessionId,
+      toolName: 'agenda.events.update',
+      argumentsDigest: 'selected',
+      argumentsJson: '{}',
+      reason: 'mandatory-confirmation',
+      writerFence: ownership.writerFence,
+      expiresAt: new Date(Date.now() + 60_000),
+      oncePerRun: true as const
+    };
+    const calls = [newEntityId(), newEntityId()];
+    const requests = await Promise.all(
+      calls.map((callId) => approvals.recordPendingApproval({ ...ask, callId }))
+    );
+    expect(requests.map((r) => r.outcome).sort()).toEqual(['recorded', 'refused']);
+    const recorded = requests.find((r) => r.outcome === 'recorded');
+    if (recorded?.outcome !== 'recorded') throw Error('selected approval missing');
+    expect(
+      (await approvals.recordPendingApproval({ ...ask, callId: recorded.record.callId })).outcome
+    ).toBe('resumed');
+    expect(await approvals.listApprovals(run.id)).toHaveLength(1);
+  });
+
   it('tool approvals: record idempotency, policy auto-approve, decisions, expiry, terminal cancel (L14)', async () => {
     const run = await seed({
       runId: 'run_ap',

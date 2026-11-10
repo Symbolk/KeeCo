@@ -16,7 +16,7 @@
     "@keeco/storage": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@keeco/contracts": "0.1.0",
-    "zod": "4.6.5",
+    "zod": "4.6.6",
     "@keeco/session": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@a2ui/web_core": "0.12.0",

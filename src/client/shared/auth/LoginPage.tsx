@@ -25,7 +25,7 @@ import {
 } from '../api';
 import { languageOptions, type LanguageCode } from '../i18n';
 import { auroraTokens, type ResolvedThemeMode } from '../theme';
-import { resolveBrandingAsset, useBranding } from '../branding';
+import { resolveBrandingAsset, useBranding, type BrandingProfile } from '../branding';
 import { useAuth } from './useCurrentUser';
 import { loginActivationCandidates, readRememberedEmail, safeLoginReturnPath } from './loginFlow';
 import { AUTH_PROCESSING_PATH, createOAuthState, saveOAuthAttempt } from './authProcessing';
@@ -232,7 +232,6 @@ export function LoginPage({
   const socialProviders = useMemo(() => resolveSocialProviders(loginConfig), [loginConfig]);
   const showLoginModeSwitch = passwordEnabled && emailOtpEnabled;
   const showSocialLogin = socialProviders.length > 0;
-  const footerYear = new Date().getFullYear();
   const loginLogoUrl = resolveBrandingAsset(
     branding,
     appearance === 'light' ? 'logo' : 'logo_dark'
@@ -390,10 +389,6 @@ export function LoginPage({
               </span>
             </h1>
           </div>
-
-          <footer className="tm-login-showcase-footer">
-            © {footerYear} {branding.productName}
-          </footer>
         </section>
 
         <section className="tm-login-panel">
@@ -600,10 +595,38 @@ export function LoginPage({
                 </div>
               </>
             ) : null}
+            <LoginBrandingFooter profile={branding} />
           </div>
         </section>
       </main>
     </div>
+  );
+}
+
+function LoginBrandingFooter({ profile }: { profile: BrandingProfile }) {
+  const { t } = useTranslation();
+  const links = [
+    { label: t('brandingPage.supportUrl'), value: profile.supportUrl },
+    { label: t('settings.about.privacy'), value: profile.privacyUrl },
+    { label: t('auth.termsOfService'), value: profile.termsUrl }
+  ].filter(({ value }) => /^https?:\/\//i.test(value));
+  if (!profile.copyrightText && !profile.icpNumber && !profile.supportEmail && !links.length)
+    return null;
+  return (
+    <footer className="keeco-login-branding-footer">
+      {profile.copyrightText && <span>{profile.copyrightText}</span>}
+      {profile.icpNumber && <span>{profile.icpNumber}</span>}
+      {profile.supportEmail && (
+        <a href={`mailto:${encodeURIComponent(profile.supportEmail).replace('%40', '@')}`}>
+          {profile.supportEmail}
+        </a>
+      )}
+      {links.map(({ label, value }) => (
+        <a key={label} href={value} target="_blank" rel="noopener noreferrer">
+          {label}
+        </a>
+      ))}
+    </footer>
   );
 }
 

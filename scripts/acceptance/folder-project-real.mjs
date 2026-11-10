@@ -1,4 +1,5 @@
 // Real model and session pipeline; only synthetic project files enter the isolated account.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -62,7 +63,7 @@ try {
     new Map()
   ).document;
   await writeFile(join(folder, '交流材料', '首开园区合作方案.pptx'), bytes);
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', process.argv[3], {
+  provider = await openConnectedCodingModel(acceptancePath(), process.argv[3], {
     maxOutputTokens: 8192
   });
   report.model = { id: provider.model.modelId, name: provider.model.name };

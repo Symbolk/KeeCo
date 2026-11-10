@@ -1,4 +1,5 @@
 // Real model, natural-language session inputs, isolated personal-local data.
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -50,7 +51,7 @@ let host, provider, vite, browser, page, sessionId, taskId, expectedDue, api, re
 let currentPhase = '';
 let currentInputText = '';
 try {
-  provider = await openConnectedCodingModel('/Users/zhpeng/.keeco-dev', 'sophnet/qwen3.7-max', {
+  provider = await openConnectedCodingModel(acceptancePath(), 'sophnet/qwen3.7-max', {
     maxOutputTokens: 4096
   });
   report.model = { id: provider.model.modelId, name: provider.model.name };

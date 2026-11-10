@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { isDesktopVersion } from '../apps/desktop/src/version.js';
-import { selectManualRelease } from '../apps/desktop/src/manual-update.js';
+import { selectManualRelease as select } from '../apps/desktop/src/manual-update.js';
+
+const publisher = {
+  origin: 'https://publisher.invalid',
+  channel: 'beta' as const,
+  mobilePlatforms: []
+};
+const selectManualRelease = (catalog: unknown, version: string, platform: string, arch: string) =>
+  select(catalog, version, platform, arch, publisher);
 
 it.each([
   '0.0.0',
@@ -50,7 +58,7 @@ it('uses standard SemVer precedence without reordering historical versions', () 
         arch: 'arm64',
         bytes: 1,
         sha256: 'a'.repeat(64),
-        url: `https://testplatform.tlaic.ac.cn/downloads/desktop/v${version}/${encodeURIComponent(`KeeCo-${version}-mac-arm64.dmg`)}`
+        url: `${publisher.origin}/downloads/desktop/v${version}/${encodeURIComponent(`KeeCo-${version}-mac-arm64.dmg`)}`
       }
     ]
   });

@@ -9,7 +9,7 @@
 //                                                  migrating violations away)
 //
 // Rules:
-//   color          hex / rgb() / hsl() literals instead of --tlaic-color-* tokens
+//   color          hex / rgb() / hsl() literals instead of --keeco-color-* tokens
 //   font-size      px font sizes outside the type scale
 //   font-weight    weights other than 400 / 500 / 600
 //   radius         px radii outside the radius scale
@@ -61,7 +61,7 @@ const rules = [
   'legacy-alias'
 ];
 
-async function walk(dir, files) {
+async function walk(dir, files, includeExcluded = false) {
   let entries;
   try {
     entries = await readdir(path.join(root, dir), { withFileTypes: true });
@@ -71,19 +71,25 @@ async function walk(dir, files) {
   for (const entry of entries) {
     const rel = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
-      if (entry.name !== 'node_modules' && entry.name !== 'dist') await walk(rel, files);
-    } else if (/\.(css|tsx?)$/.test(entry.name) && !excluded.some((re) => re.test(rel))) {
+      if (entry.name !== 'node_modules' && entry.name !== 'dist')
+        await walk(rel, files, includeExcluded);
+    } else if (
+      (includeExcluded ? /\.(css|[cm]?[jt]sx?)$/ : /\.(css|tsx?)$/).test(entry.name) &&
+      (includeExcluded || !excluded.some((re) => re.test(rel)))
+    ) {
       files.push(rel);
     }
   }
 }
 
-async function collectFiles() {
+async function collectFiles(includeExcluded = false) {
   const files = [];
-  for (const dir of scanRoots) await walk(dir, files);
+  for (const dir of scanRoots) await walk(dir, files, includeExcluded);
+  if (includeExcluded) await walk('src/documentation/src', files, true);
   const plugins = await readdir(path.join(root, pluginRoot), { withFileTypes: true });
   for (const plugin of plugins) {
-    if (plugin.isDirectory()) await walk(`${pluginRoot}/${plugin.name}/client`, files);
+    if (plugin.isDirectory())
+      await walk(`${pluginRoot}/${plugin.name}/client`, files, includeExcluded);
   }
   return files.sort();
 }
@@ -138,7 +144,7 @@ function scanCss(rel, source) {
       const shadow = value.replace(/\s*!important/, '').trim();
       if (
         shadow !== 'none' &&
-        !/^var\(--(?:keeco|tlaic)-shadow-[a-z]+(?:,\s*[^)]*)?\)$/.test(shadow) &&
+        !/^var\(--keeco-shadow-[a-z]+(?:,\s*[^)]*)?\)$/.test(shadow) &&
         !/^var\(--ant-box-shadow[a-z-]*\)$/.test(shadow)
       ) {
         result.shadow += 1;
@@ -165,6 +171,20 @@ function scanTs(source) {
 
 function compact(result) {
   return Object.fromEntries(Object.entries(result).filter(([, value]) => value > 0));
+}
+
+// Design names have no legacy allowance, including token definitions and tests.
+// Persisted storage keys and protocol identifiers are separate compatibility contracts.
+const namingFailures = [];
+for (const rel of await collectFiles(true)) {
+  const source = await readFile(path.join(root, rel), 'utf8');
+  if (/--tlaic-|\btlaic-(?:appearance|advanced|settings-section)\b|tlaic:themechange/.test(source))
+    namingFailures.push(rel);
+}
+if (namingFailures.length) {
+  console.error('style tokens: use KeeCo names in design tokens, classes and theme events:');
+  for (const rel of namingFailures) console.error(`  ${rel}`);
+  process.exit(1);
 }
 
 const files = await collectFiles();
@@ -221,7 +241,7 @@ for (const [rel, counts] of Object.entries(baseline)) {
 
 if (exemptions.length) console.log(`style tokens: token-exempt lines in ${exemptions.join(', ')}`);
 if (failures.length) {
-  console.error('style tokens: new violations — use --keeco-* / --tlaic-color-* tokens:');
+  console.error('style tokens: new violations — use --keeco-* tokens:');
   for (const failure of failures) console.error(`  ${failure}`);
   process.exit(1);
 }

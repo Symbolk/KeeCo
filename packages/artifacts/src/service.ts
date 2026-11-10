@@ -63,6 +63,19 @@ export class ArtifactService {
     private readonly references?: ArtifactReferenceRetainer
   ) {}
 
+  /** Share the startup lock connection for all metadata access while retaining deployment code. */
+  withPublicationLock<T>(
+    key: string,
+    work: (artifacts: Pick<ArtifactService, 'put' | 'open' | 'findLiveByDigest'>) => Promise<T>
+  ): Promise<T> {
+    return this.meta.coordinate(
+      key,
+      (store) =>
+        work(new ArtifactService(store, this.blobs, this.now, this.limits, this.references)),
+      'deployment'
+    );
+  }
+
   /** Uses the original publication/byte owners; activation is committed by the shared handoff transaction. */
   get authorityHandoff() {
     const metadata = this.meta.authorityHandoff;

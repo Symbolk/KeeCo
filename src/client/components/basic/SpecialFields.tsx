@@ -1,5 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Checkbox, Radio, ColorPicker, type CheckboxProps, type RadioProps } from 'antd';
+import {
+  Checkbox,
+  Radio,
+  ColorPicker,
+  type ButtonProps,
+  type CheckboxProps,
+  type RadioProps
+} from 'antd';
 import { Check, Palette, Upload } from 'lucide-react';
 import { forwardRef, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Button } from './Controls';
@@ -112,10 +119,10 @@ export function ColorInput({
 export type FilePickerProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'type' | 'style' | 'className'
->;
+> & { showSelection?: boolean };
 /** Native file access stays inside the shared control; visible actions use shared buttons. */
 export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function FilePicker(
-  { hidden, disabled, onChange, ...props },
+  { hidden, disabled, onChange, showSelection = true, ...props },
   ref
 ) {
   useInterfaceLanguage();
@@ -154,9 +161,11 @@ export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function
         icon={<Upload size={16} />}
         onClick={() => input.current?.click()}
       >
-        {interfaceCopy('选择文件')}
+        {props['aria-label']
+          ? interfaceCopy('选择{{v0}}', { v0: props['aria-label'] })
+          : interfaceCopy('选择文件')}
       </Button>
-      {selection && <span aria-live="polite">{selection}</span>}
+      {showSelection && selection && <span aria-live="polite">{selection}</span>}
     </span>
   );
 });
@@ -166,22 +175,24 @@ export function ColorSwatch({
   transparent,
   label,
   active,
-  onPick
+  onPick,
+  ...interaction
 }: {
   color?: string;
   transparent?: boolean;
   label?: string;
   active?: boolean;
   onPick: () => void;
-}) {
+} & Pick<ButtonProps, 'disabled' | 'tabIndex' | 'onMouseDown' | 'title'>) {
   useInterfaceLanguage();
   return (
     <Button
+      {...interaction}
       htmlType="button"
       role="option"
       aria-selected={Boolean(active)}
       aria-label={label ?? color}
-      title={label ?? color}
+      title={interaction.title ?? label ?? color}
       className={`keeco-color-swatch${active ? ' is-active' : ''}`}
       style={
         transparent

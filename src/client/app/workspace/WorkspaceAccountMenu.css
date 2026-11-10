@@ -10,18 +10,7 @@
   gap: 12px;
   justify-content: flex-start;
   min-height: 42px;
-  padding: 8px 12px;
-  color: var(--app-text);
   text-decoration: none;
-  border: 0;
-  background: transparent;
-}
-.workspace-account-menu > :is(a, button):hover {
-  background: var(--app-surface-soft);
-}
-.workspace-account-menu > :is(a, button):focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: -2px;
 }
 .workspace-account-menu > .workspace-account-identity {
   padding-block: 12px;

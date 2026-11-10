@@ -1,0 +1,127 @@
+/* Shared control chrome for management headers, navigation and page tabs. */
+.console-frame .console-search-icon,
+.console-frame .console-sidebar-collapse {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  cursor: pointer;
+}
+.console-search-icon {
+  justify-content: center;
+  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  margin: var(--keeco-space-3) auto 0;
+  border-radius: var(--keeco-radius-md);
+}
+.console-frame .console-sidebar-collapse {
+  justify-content: flex-start;
+  font-weight: var(--keeco-weight-regular);
+  flex: none;
+  width: calc(100% - var(--keeco-space-6));
+  min-height: calc(var(--keeco-space-12) + 1px);
+  margin: 0 var(--keeco-space-3) var(--keeco-space-3);
+  padding: var(--keeco-space-4) var(--keeco-space-2) var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+  text-align: start;
+}
+.console-sidebar[data-collapsed='true'] .console-sidebar-collapse {
+  justify-content: center;
+  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  margin-inline: auto;
+  padding: var(--keeco-space-3) 0;
+}
+.console-search-icon:hover,
+.console-search-icon:focus-visible,
+.console-sidebar-collapse:hover,
+.console-sidebar-collapse:focus-visible {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+}
+.console-frame button:focus-visible,
+.console-frame a:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 1px;
+}
+.console-frame .admin-page-tab-actions {
+  display: inline-flex;
+  justify-content: flex-start;
+  width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-6));
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  margin-inline-start: auto;
+  margin-bottom: 0;
+  font-weight: var(--keeco-weight-regular);
+  padding: var(--keeco-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  cursor: pointer;
+}
+.admin-page-tab-actions:hover,
+.admin-page-tab-actions:focus-visible {
+  color: var(--keeco-color-text-body);
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 1px;
+}
+.console-frame .admin-pro-account-trigger {
+  padding: var(--keeco-space-1);
+  font-weight: var(--keeco-weight-medium);
+}
+.console-frame .console-scope-control button {
+  font-weight: var(--keeco-weight-regular);
+}
+.console-frame .console-sidebar-collapse > span {
+  justify-content: flex-start;
+}
+@media (max-width: 767px) {
+  .console-frame .admin-page-tab-actions {
+    width: auto;
+    font-size: var(--keeco-font-caption);
+  }
+}
+
+.admin-pro-layout-content > .console-scope-control button {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: var(--keeco-space-8);
+  padding: 0;
+}
+.admin-pro-layout-content > .console-scope-control button > span {
+  flex: 1;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.keeco-management-range-preset {
+  min-height: 0;
+  height: auto;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-body);
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.keeco-management-range-preset[aria-pressed='false'] {
+  border-width: 0;
+}
+
+.keeco-management-range-preset[aria-pressed='false']:not(:disabled):not(:hover):not(
+    :focus-visible
+  ) {
+  color: var(--keeco-color-primary);
+}
+
+.keeco-management-range-preset[aria-pressed='true']:not(:disabled):not(:hover):not(:focus-visible) {
+  border-color: var(--keeco-color-split);
+}

@@ -22,6 +22,8 @@ const receipt = z.object({
   goalId: z.uuidv7(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   sessionId: z.uuidv7(),
+  workerAuthority: z.string().min(1).max(200),
+  handoffVersion: z.literal(1),
   state: z.enum(['prepared', 'active'])
 });
 
@@ -52,6 +54,9 @@ export class LocalCompanionGoalMigration {
     ]);
     await migrateLocalOwnerTables(this.deps.db, 'companion_goal_exports', [
       { table: 'companion_goal_exports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
+    await this.deps.db.migrate('companion-goal-worker-authority', 1, [
+      { sql: 'ALTER TABLE companion_goal_exports ADD COLUMN worker_authority TEXT' }
     ]);
   }
 
@@ -101,6 +106,8 @@ export class LocalCompanionGoalMigration {
         body: JSON.stringify(body)
       }
     );
+    if (response.status === 413 && action === 'prepare')
+      throw new CompanionResidencyError('companion_migration_payload_too_large');
     if (!response.ok) {
       const error = (await response.json().catch(() => null)) as {
         error?: { code?: unknown };
@@ -112,7 +119,9 @@ export class LocalCompanionGoalMigration {
           : 'companion_cloud_refused'
       );
     }
-    return receipt.parse(await response.json());
+    const confirmed = receipt.safeParse(await response.json());
+    if (!confirmed.success) throw new CompanionResidencyError('companion_worker_receipt_required');
+    return confirmed.data;
   }
 
   async move(
@@ -221,7 +230,7 @@ export class LocalCompanionGoalMigration {
           expectRows: 1
         },
         {
-          sql: "INSERT INTO companion_goal_exports(goal_id,owner_id,tenant_id,session_id,connection_id,digest,manifest,target_session_id,state,updated_at) VALUES(?,?,?,?,?,?,?,?, 'sealed',?)",
+          sql: "INSERT INTO companion_goal_exports(goal_id,owner_id,tenant_id,session_id,connection_id,digest,manifest,target_session_id,worker_authority,state,updated_at) VALUES(?,?,?,?,?,?,?,?,?, 'sealed',?)",
           params: [
             goal.id,
             actor.ownerId,
@@ -231,6 +240,7 @@ export class LocalCompanionGoalMigration {
             digest,
             JSON.stringify(manifest),
             staged.sessionId,
+            staged.workerAuthority,
             now
           ]
         }
@@ -243,40 +253,48 @@ export class LocalCompanionGoalMigration {
   private async resume(actor: Actor, goalId: string) {
     const row = (
       await this.deps.db.query(
-        "SELECT * FROM companion_goal_exports WHERE goal_id=? AND owner_id=? AND state='sealed'",
+        'SELECT * FROM companion_goal_exports WHERE goal_id=? AND owner_id=?',
         [goalId, actor.ownerId]
       )
     ).rows[0];
     if (!row) return;
     const manifest = JSON.parse(String(row.manifest)) as CompanionGoalMigration;
-    await this.deps.sessions.appendEvents(actor, String(row.session_id), [
-      {
-        eventId: `goal:${goalId}:migrated`,
-        type: 'goal.stopped',
-        source: { kind: 'session', id: String(row.session_id), eventId: `goal:${goalId}:migrated` },
-        actor: { type: 'human', id: actor.userId },
-        itemId: `goal:${goalId}`,
-        payload: { goalId, reason: 'cloud_migration', connectionId: row.connection_id },
-        occurredAt: new Date(String(row.updated_at))
-      }
-    ]);
+    if (row.state === 'sealed')
+      await this.deps.sessions.appendEvents(actor, String(row.session_id), [
+        {
+          eventId: `goal:${goalId}:migrated`,
+          type: 'goal.stopped',
+          source: {
+            kind: 'session',
+            id: String(row.session_id),
+            eventId: `goal:${goalId}:migrated`
+          },
+          actor: { type: 'human', id: actor.userId },
+          itemId: `goal:${goalId}`,
+          payload: { goalId, reason: 'cloud_migration', connectionId: row.connection_id },
+          occurredAt: new Date(String(row.updated_at))
+        }
+      ]);
     const link = await this.target(actor, String(row.connection_id));
     if (manifest.accountId !== link.accountId)
       throw new CompanionResidencyError('companion_cloud_connection_changed');
     const activated = await this.request(link, 'activate', {
       goalId,
       digest: row.digest,
+      ...(row.worker_authority == null ? {} : { workerAuthority: row.worker_authority }),
       sealedRevision: manifest.sourceRevision + 1
     });
     if (
       activated.state !== 'active' ||
+      activated.goalId !== goalId ||
+      (row.worker_authority != null && row.worker_authority !== activated.workerAuthority) ||
       activated.digest !== row.digest ||
       activated.sessionId !== row.target_session_id
     )
       throw new CompanionResidencyError('companion_goal_migration_conflict');
     await this.deps.db.query(
-      "UPDATE companion_goal_exports SET state='active',last_error=NULL,updated_at=? WHERE goal_id=? AND owner_id=?",
-      [new Date().toISOString(), goalId, actor.ownerId]
+      "UPDATE companion_goal_exports SET state='active',worker_authority=?,last_error=NULL,updated_at=? WHERE goal_id=? AND owner_id=?",
+      [activated.workerAuthority, new Date().toISOString(), goalId, actor.ownerId]
     );
   }
 
@@ -342,7 +360,7 @@ export function registerLocalCompanionGoals(
       if (error instanceof z.ZodError)
         return reply.code(400).send({ error: { code: 'companion_migration_invalid' } });
       if (error instanceof CompanionResidencyError)
-        return reply.code(409).send({
+        return reply.code(error.code === 'companion_migration_payload_too_large' ? 413 : 409).send({
           error: {
             code: error.code,
             message: migrationMessage(error.code)
@@ -355,12 +373,16 @@ export function registerLocalCompanionGoals(
 
 function migrationMessage(code: string): string {
   const messages: Record<string, string> = {
+    companion_migration_payload_too_large:
+      '会话上下文超出迁移大小限制，原目标保留在本机，可继续在本机推进。',
     companion_account_claim_required: '本机与云端账号不同，请先在账号设置中完成认领。',
     companion_cloud_worker_offline: '云端执行器尚未就绪，本地目标没有交出。请稍后重试。',
     companion_cloud_not_authorized:
       '请先在云端常驻会话设置中开启持续推进，并允许接收其他设备的目标。',
     companion_cloud_tools_exceed_source: '云端委托工具超出本地目标的授权，请先收窄云端工具范围。',
     companion_goal_dependencies_unavailable: '此目标依赖尚未迁移的附件或执行资源，本地目标已保留。',
+    companion_worker_receipt_required: '云端未确认指定执行器的接管能力，请更新云端服务后重试。',
+    companion_destination_busy: '目标会话正在处理其他工作或由其他服务执行，暂时无法接管。',
     companion_goal_unsettled: '当前任务或工具调用尚未结束，请待结果确认后重试。',
     companion_goal_budget_exhausted: '此目标剩余预算或有效时长不足，无法迁移。',
     companion_goal_policy_changed: '本地分身设置已变化，请重新确认目标授权。',

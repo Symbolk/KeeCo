@@ -72,6 +72,7 @@ export default defineConfig({
       'shared/test/cleanup-setup.ts'
     ],
     include: [
+      'apiProxyTarget.test.ts',
       '{app,admin,shared,components}/**/*.test.{ts,tsx}',
       '../docs/site/**/*.test.{ts,tsx}'
     ],

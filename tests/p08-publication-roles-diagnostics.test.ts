@@ -28,6 +28,7 @@
  * (P05/P06) plus P07 reconcile; V96's convergence is P07.3's 'current'
  * outcome plus the B09/P14 UI adaptation.
  */
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -138,11 +139,11 @@ async function freshSchema(): Promise<Pool> {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `p08_owners_${randomBytes(8).toString('hex')}`;
-  const database = { ...config.database, schema };
+  const database = boundedTestDatabase(config.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -248,7 +249,7 @@ describePg('P08b — composition owner/lease projection and slot-aware associati
       });
       // The tenant lifecycle projection: only a SERVING slot backs a durable
       // association row — the candidate generation on the same process
-      // never does (the runtime observation still reports both).
+      // never does. With no tenant associations the process count must stay private.
       const status = await app.inject({
         method: 'GET',
         url: '/api/v1/plugin-harness/lifecycle-status'
@@ -257,7 +258,7 @@ describePg('P08b — composition owner/lease projection and slot-aware associati
       const projected = status.json() as {
         runtimeObservation: { liveGenerationCount: number };
       };
-      expect(projected.runtimeObservation.liveGenerationCount).toBe(2);
+      expect(projected.runtimeObservation.liveGenerationCount).toBe(0);
     } finally {
       await app.close();
     }

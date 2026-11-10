@@ -188,6 +188,162 @@ describe.skipIf(!existsSync(configPath))(
       }
     }
 
+    it.each(['allow', 'deny', 'correction'] as const)(
+      'reclaims a sealed PG resource call through the native bridge after writer death (%s)',
+      async (mode) => {
+        const runId = newEntityId();
+        const principal = {
+          tenantId: 'native-process-tenant',
+          workspaceId: 'native-process-workspace',
+          subject: { kind: 'user' as const, id: newEntityId() },
+          source: 'trusted-local' as const,
+          delegatedBy: null
+        };
+        const resourceCapability =
+          mode === 'allow' ? ('project.files.write' as const) : ('memory.write' as const);
+        const budget = { maxCalls: 8, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
+        const binding = buildExecutionBinding({
+          principal,
+          agent: null,
+          model: null,
+          skills: [],
+          budget,
+          tools: ['durable_probe', resourceCapability].map((capability) => ({
+            capability,
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          })),
+          compilerVersion: 'process-recovery-test',
+          targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+        });
+        await store.submitRun({
+          runId,
+          taskId: newEntityId(),
+          tenantId: principal.tenantId,
+          workspaceId: principal.workspaceId,
+          authority: 'isolated-test',
+          idempotencyKey: runId,
+          idempotencyDigest: runId,
+          prompt: 'Save the approved text',
+          tools: [],
+          budget,
+          binding,
+          principal,
+          history: null,
+          now: new Date(),
+          executionKind: 'harness'
+        });
+        const base = {
+          runId,
+          hasTool: true,
+          references: false,
+          resourceRetry: mode,
+          resourceCapability
+        };
+        const first = launch({ ...base, resume: false, boundary: 'resource-intent' });
+        expect(await first.next()).toMatchObject({ kind: 'paused', callId: 'tool:resource' });
+        const calls = await ledger.loadCorrelations(runId);
+        const original = calls.find((call) => call.callId === 'tool:resource')!;
+        expect(original).toMatchObject({
+          dispatchState: 'in-flight',
+          intent: { resourceCommit: 'pg-atomic-v1', arguments: { text: 'original' } }
+        });
+        expect(original.receipt).toBeUndefined();
+        if (mode === 'allow') {
+          const prior = (await ledger.resolveRunForSession(`session:${runId}`))!;
+          const events = (
+            await pool.query<{ event: SessionEvent }>(
+              'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+              [prior.runtimeSessionId]
+            )
+          ).rows.map((row) => row.event);
+          const inputs = await ledger.loadRunInputs(runId);
+          const owner = { ...prior, writerFence: newEntityId() };
+          const plan = (rows: typeof calls) =>
+            nativeToolRecoveryPlan(owner, events, inputs, rows, true, { pgAtomic: true });
+          expect(plan(calls)?.pending.map((entry) => entry.kind)).toEqual(['resource-retry']);
+          const { resourceCommit: _marker, ...legacy } = original.intent!;
+          const diskRows = calls.map((call) =>
+            call.callId === original.callId ? { ...call, intent: legacy } : call
+          );
+          const diskPlan = (ids: readonly string[]) =>
+            nativeToolRecoveryPlan(owner, events, inputs, diskRows, true, {
+              diskCalls: new Set(ids)
+            });
+          expect(diskPlan([original.callId])?.pending.map((entry) => entry.kind)).toEqual([
+            'resource-retry'
+          ]);
+          expect(diskPlan(['tool:other'])).toBeUndefined();
+          for (const changed of [
+            { ...original, intent: legacy },
+            { ...original, attemptId: 'different-attempt' },
+            { ...original, intent: { ...original.intent!, arguments: { text: 'changed' } } }
+          ]) {
+            expect(
+              plan(calls.map((call) => (call.callId === original.callId ? changed : call)))
+            ).toBeUndefined();
+          }
+          expect(plan([...calls, { ...original, callId: 'tool:another' }])).toBeUndefined();
+        }
+        await killAndExpire(first, runId);
+        if (mode === 'correction')
+          await ledger.recordRunInput({
+            runId,
+            inputId: 'correction',
+            content: 'Cancel this write',
+            deliveryBoundary: 'tool'
+          });
+        const second = launch({ ...base, resume: true, boundary: 'none' });
+        const outcome = await second.next();
+        const after = await ledger.loadCorrelations(runId);
+        const recovered = after.find((call) => call.callId === original.callId)!;
+        const effects = (
+          await pool.query<{ kind: string; pid: number; body: { callId?: string; text?: string } }>(
+            'SELECT kind,pid,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        expect(effects.filter((effect) => effect.kind === 'tool')).toHaveLength(1);
+        expect(recovered.attemptId).toBe(original.attemptId);
+        if (mode === 'correction') {
+          expect(outcome.kind).toBe('refused');
+          expect(recovered.receipt).toBeUndefined();
+          expect(effects.filter((effect) => effect.kind === 'resource')).toHaveLength(0);
+          expect(
+            (await ledger.loadRunInputs(runId)).find((row) => row.inputId === 'correction')
+              ?.processedAt
+          ).toBeUndefined();
+          return;
+        }
+        expect(outcome, JSON.stringify(outcome)).toMatchObject({ kind: 'done' });
+        expect(recovered.writerFence).not.toBe(original.writerFence);
+        expect(
+          effects
+            .filter((effect) => effect.kind === 'policy' && effect.pid === second.child.pid)
+            .map((effect) => effect.body.callId)
+        ).toEqual(['resource']);
+        expect(recovered.receipt).toMatchObject({
+          outcome: mode === 'allow' ? 'succeeded' : 'failed',
+          result:
+            mode === 'allow'
+              ? { value: { written: true } }
+              : { isError: true, error: { message: 'resource_grant_revoked' } }
+        });
+        const writes = effects
+          .filter((effect) => effect.kind === 'resource')
+          .map((effect) => effect.body);
+        expect(writes).toEqual(mode === 'allow' ? [{ text: 'original' }] : []);
+        const sessionResults = await pool.query(
+          "SELECT event FROM agent_session_events WHERE runtime_session_id=$1 AND event->>'type'='tool/result' AND event#>>'{data,message,source,callId}'='resource'",
+          [`session:${runId}`]
+        );
+        expect(sessionResults.rowCount).toBe(1);
+        expect(effects.filter((effect) => effect.kind === 'model')).toHaveLength(2);
+      },
+      45000
+    );
+
     it.each([false, true])(
       'retains the authoritative plan after SIGKILL at a persisted compaction boundary (failed tool: %s)',
       async (failedTool) => {

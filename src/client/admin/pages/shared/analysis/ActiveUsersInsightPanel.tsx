@@ -35,7 +35,7 @@ export function ActiveUsersInsightPanel({
   chartMode?: TrendChartMode;
 }) {
   const { token } = theme.useToken();
-  const colorPrimary = token.colorPrimary || '#3264d6';
+  const colorPrimary = token.colorPrimary;
   const periodLabel = analysisPeriodLabel(range, period);
   const grainLabel = analysisBucketGrainLabel(range, period);
   const interval = analysisTrendInterval(range, period);

@@ -286,6 +286,36 @@ describe('graph execution binding authority', () => {
     ).toBe(false);
   });
 
+  it('leaves a deferred graph pending until its graph driver recovers the original run', async () => {
+    const f = fixture();
+    const host = new AgentRunService({
+      store: f.store,
+      targets: [],
+      authority: 'fixture',
+      scope: graphPrincipal,
+      resolver: f.authority,
+      graph: graphExecutionFixture(f.plan),
+      defaultExecutionKind: () => 'harness'
+    });
+    const input = { idempotencyKey: 'deferred-graph', prompt: '"hello"' };
+    const context = { principal: graphPrincipal, agent: graphAgent, deferInitialization: true };
+    const first = await host.submit(input, context);
+    if (first.outcome !== 'created') throw Error('Expected a new graph');
+    expect(first.run).toMatchObject({ executionKind: 'legacy', status: 'pending' });
+    await f.service(false).recover();
+    expect(await f.store.getRun(first.run.id)).toMatchObject({ status: 'pending' });
+    expect(await host.submit(input, context)).toMatchObject({
+      outcome: 'duplicate',
+      run: { id: first.run.id }
+    });
+    await f.service().recover();
+    expect(await f.store.getRun(first.run.id)).toMatchObject({
+      status: 'running',
+      executionKind: 'legacy',
+      binding: { closureDigest: first.run.binding!.closureDigest }
+    });
+  });
+
   it('does not reinterpret historical bindings or allow graphs to fall back to the legacy loop', async () => {
     const f = fixture(),
       graph = await f.resolve();

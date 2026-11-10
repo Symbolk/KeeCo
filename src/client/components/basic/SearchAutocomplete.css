@@ -4,7 +4,7 @@
 }
 .keeco-search-autocomplete .ant-select-prefix {
   display: inline-flex;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
 }
 .keeco-search-shortcut {
   display: inline-flex;

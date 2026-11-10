@@ -16,8 +16,7 @@ export function validateMeetingActionChanges(
   next: readonly Action[],
   changes: readonly MeetingActionChange[],
   through: number
-): number[][] {
-  const predecessors = next.map((): number[] => []);
+): void {
   const reviewed = new Set<number>();
   for (const change of changes) {
     if (!previous[change.previousIndex] || reviewed.has(change.previousIndex))
@@ -30,24 +29,16 @@ export function validateMeetingActionChanges(
       const replacement = next[change.nextIndex];
       if (!replacement)
         throw new Error('actionChanges.nextIndex 必须对应本次提交的待办位置（从 0 开始）。');
-      predecessors[change.nextIndex]!.push(change.previousIndex);
       if (change.sources.some((source) => !replacement.sources.includes(source)))
         throw new Error('修改后的待办必须包含 actionChanges 声明的变更依据。');
     }
     reviewed.add(change.previousIndex);
   }
-  const missing: number[] = [];
-  for (const [index, action] of previous.entries()) {
-    if (reviewed.has(index)) continue;
-    const target = next.findIndex(
-      (candidate, position) => !predecessors[position]!.length && sameAction(action, candidate)
-    );
-    if (target < 0) missing.push(index);
-    else predecessors[target]!.push(index);
-  }
+  const missing = previous.flatMap((action, index) =>
+    reviewed.has(index) || next.some((candidate) => sameAction(action, candidate)) ? [] : [index]
+  );
   if (missing.length)
     throw new Error(
       `已有待办 ${missing.join('、')} 被修改或移除但未说明去向。请保留原待办，或在 actionChanges 中逐项提供 previousIndex、nextIndex（明确撤回才为 null）、reason 和 sources；改期仍须保留对应待办，不能只写入摘要或决定。`
     );
-  return predecessors;
 }

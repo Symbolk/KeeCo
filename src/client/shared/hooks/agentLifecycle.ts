@@ -802,7 +802,6 @@ export function useCreateAgentRelease(
     mutationFn: ({ agentId, body }) => agentLifecycleApi.createRelease(agentId, body),
     onSuccess: async (release, variables, context, mutationContext) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.agents });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll });
       await queryClient.invalidateQueries({
         queryKey: queryKeys.agentLifecycle.releases(release.agentId)
       });

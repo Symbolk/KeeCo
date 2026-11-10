@@ -99,12 +99,12 @@ export function AdvancedSettings({
 
   const hosted = navHost !== undefined;
   const nav = (
-    <aside className="keeco-advanced-settings-nav">
+    <aside className="tlaic-advanced-settings-nav">
       {onClose ? (
         <TextButton
           autoInsertSpace={false}
           htmlType="button"
-          className="keeco-advanced-settings-close"
+          className="tlaic-advanced-settings-close"
           aria-label={closeLabel}
           onClick={onClose}
           type="text"
@@ -113,14 +113,14 @@ export function AdvancedSettings({
         </TextButton>
       ) : null}
       {navTitle && !embedded ? (
-        <div className="keeco-advanced-settings-nav-intro">
+        <div className="tlaic-advanced-settings-nav-intro">
           <strong>{navTitle}</strong>
           {navDescription ? <span>{navDescription}</span> : null}
         </div>
       ) : null}
       <UnifiedSearchInput
         type="search"
-        className="keeco-advanced-settings-search"
+        className="tlaic-advanced-settings-search"
         id={searchId}
         value={query}
         placeholder={searchPlaceholder}
@@ -147,12 +147,12 @@ export function AdvancedSettings({
 
   return (
     <div
-      className={`keeco-advanced-settings keeco-advanced-settings-${variant}${
-        hosted ? ' keeco-advanced-settings-hosted-nav' : ''
+      className={`tlaic-advanced-settings tlaic-advanced-settings-${variant}${
+        hosted ? ' tlaic-advanced-settings-hosted-nav' : ''
       }${className ? ` ${className}` : ''}`}
     >
       {hosted && navHost ? createPortal(nav, navHost) : hosted ? null : nav}
-      <section className="keeco-advanced-settings-panel" aria-label={active?.label ?? title}>
+      <section className="tlaic-advanced-settings-panel" aria-label={active?.label ?? title}>
         {active ? (
           <>
             {showSectionTitle && !active.hideSectionTitle && !embedded ? (
@@ -162,7 +162,7 @@ export function AdvancedSettings({
                 className="settings-window-toolbar"
               >
                 {active.icon ? (
-                  <span className="keeco-advanced-settings-panel-icon" aria-hidden="true">
+                  <span className="tlaic-advanced-settings-panel-icon" aria-hidden="true">
                     {active.icon}
                   </span>
                 ) : null}
@@ -174,7 +174,7 @@ export function AdvancedSettings({
             {active.content}
           </>
         ) : (
-          <p className="keeco-advanced-settings-empty">{emptyLabel}</p>
+          <p className="tlaic-advanced-settings-empty">{emptyLabel}</p>
         )}
       </section>
     </div>
@@ -192,7 +192,7 @@ export function SettingsSectionPanel({
   className?: string;
 }) {
   return (
-    <section className={`keeco-settings-section-panel${className ? ` ${className}` : ''}`}>
+    <section className={`tlaic-settings-section-panel${className ? ` ${className}` : ''}`}>
       {title ? (
         <header>
           <h2>{title}</h2>

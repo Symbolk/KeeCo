@@ -135,7 +135,7 @@
   color: color-mix(
     in srgb,
     var(--global-tag-accent, #3264d6) 66%,
-    var(--keeco-color-text-secondary, #64748b)
+    var(--tlaic-color-text-secondary, #64748b)
   );
   background: transparent;
   border: 0;
@@ -147,7 +147,7 @@
   background: color-mix(
     in srgb,
     var(--global-tag-accent, #3264d6) 12%,
-    var(--keeco-color-bg-container, #ffffff)
+    var(--tlaic-color-bg-container, #ffffff)
   );
 }
 

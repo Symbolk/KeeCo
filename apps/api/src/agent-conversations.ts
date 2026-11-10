@@ -1,8 +1,12 @@
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
-/** Read-only compatibility for persisted legacy conversations.
- * New work uses the shared Session authority. No historical IDs or rows change. */
+/**
+ * Agent conversations — the user's chat sessions with agents (list, create,
+ * detail, update, send message, delete) plus the agent runtime config read.
+ * Backed by migration 0064; all literal /api/v1 paths.
+ */
 
 export interface AgentConvRouteOptions {
   pool: Pool;
@@ -12,7 +16,6 @@ export interface AgentConvRouteOptions {
 function convWire(row: QueryResultRow): Record<string, unknown> {
   return {
     id: row['id'],
-    readOnly: true,
     tenantId: row['tenant_id'],
     userId: row['user_id'],
     agentId: row['agent_id'],
@@ -48,46 +51,45 @@ export function registerAgentConvRoutes(
     return actor;
   };
 
-  const retired = async (request: FastifyRequest, reply: FastifyReply) => {
+  app.get('/api/self/v1/agent/runtime-config', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    return reply.code(410).send({
-      error: {
-        code: 'legacy_conversation_read_only',
-        message: 'Legacy conversations are read-only. Start new work in a Session.'
-      }
-    });
-  };
-  app.get('/api/self/v1/agent/runtime-config', retired);
-
-  const offsetFor = (request: FastifyRequest, reply: FastifyReply): number | null => {
-    const raw = (request.query as { offset?: string }).offset ?? '0';
-    const offset = Number(raw);
-    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(offset)) {
-      reply.code(400).send({
-        error: { code: 'invalid_request', message: 'A nonnegative integer offset is required.' }
-      });
-      return null;
-    }
-    return offset;
-  };
+    return reply.send({ defaultModel: '', streamingEnabled: true, maxTokens: 4096 });
+  });
 
   app.post('/api/self/v1/agent/conversations/list', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const offset = offsetFor(request, reply);
-    if (offset === null) return reply;
     const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_conversations WHERE tenant_id = $1 AND user_id = $2 ORDER BY updated_at DESC, id DESC LIMIT 51 OFFSET $3`,
-      [actor.tenantId, actor.userId, offset]
+      `SELECT * FROM agent_conversations WHERE tenant_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 50`,
+      [actor.tenantId, actor.userId]
     );
-    return reply.send({
-      data: rows.rows.slice(0, 50).map(convWire),
-      nextOffset: rows.rows.length > 50 ? offset + 50 : null
-    });
+    return reply.send({ data: rows.rows.map(convWire) });
   });
 
-  app.post('/api/self/v1/agent/conversations', retired);
+  app.post('/api/self/v1/agent/conversations', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const id = newEntityId();
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO agent_conversations (id, tenant_id, user_id, agent_id, agent_name, model_id, model_name, title)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        [
+          id,
+          actor.tenantId,
+          actor.userId,
+          String(body['agentId'] ?? ''),
+          String(body['agentName'] ?? ''),
+          String(body['modelId'] ?? ''),
+          String(body['modelName'] ?? ''),
+          String(body['title'] ?? 'New Conversation')
+        ]
+      )
+    ).rows[0]!;
+    return reply.code(201).send({ ...convWire(inserted), messages: [] });
+  });
 
   app.get('/api/self/v1/agent/conversations/detail', async (request, reply) => {
     const actor = await requireActor(request, reply);
@@ -103,16 +105,13 @@ export function registerAgentConvRoutes(
       return reply
         .code(404)
         .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
-    const offset = offsetFor(request, reply);
-    if (offset === null) return reply;
     const messages = await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_conversation_messages WHERE conversation_id = $1 ORDER BY created_at ASC, id ASC LIMIT 101 OFFSET $2`,
-      [id, offset]
+      `SELECT * FROM agent_conversation_messages WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 100`,
+      [id]
     );
     return reply.send({
       ...convWire(row),
-      nextOffset: messages.rows.length > 100 ? offset + 100 : null,
-      messages: messages.rows.slice(0, 100).map((m) => ({
+      messages: messages.rows.map((m) => ({
         id: m['id'],
         role: m['role'],
         content: m['content'],
@@ -121,7 +120,83 @@ export function registerAgentConvRoutes(
     });
   });
 
-  app.post('/api/self/v1/agent/conversations/update', retired);
-  app.post('/api/self/v1/agent/conversations/messages', retired);
-  app.post('/api/self/v1/agent/conversations/delete', retired);
+  app.post('/api/self/v1/agent/conversations/update', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    const id = String((request.query as { id?: string }).id ?? '').trim();
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const updated = (
+      await pool.query<QueryResultRow>(
+        `UPDATE agent_conversations SET
+         title = COALESCE(NULLIF($3, ''), title),
+         pinned = COALESCE($4, pinned),
+         updated_at = now()
+       WHERE id = $1 AND tenant_id = $2 AND user_id = $5 RETURNING *`,
+        [
+          id,
+          actor.tenantId,
+          typeof body['title'] === 'string' ? body['title'] : '',
+          typeof body['pinned'] === 'boolean' ? body['pinned'] : null,
+          actor.userId
+        ]
+      )
+    ).rows[0];
+    if (!updated)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+    return reply.send(convWire(updated));
+  });
+
+  app.post('/api/self/v1/agent/conversations/messages', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    const id = String((request.query as { id?: string }).id ?? '').trim();
+    const body = (request.body ?? {}) as { content?: string };
+    const conv = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
+        [id, actor.tenantId, actor.userId]
+      )
+    ).rows[0];
+    if (!conv)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+    const msgId = newEntityId();
+    const content = String(body['content'] ?? '');
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO agent_conversation_messages (id, conversation_id, role, content)
+       VALUES ($1, $2, 'user', $3) RETURNING *`,
+        [msgId, id, content]
+      )
+    ).rows[0]!;
+    await pool.query(
+      `UPDATE agent_conversations SET last_message = $2, message_count = message_count + 1, updated_at = now() WHERE id = $1`,
+      [id, content.slice(0, 200)]
+    );
+    return reply.code(201).send({
+      id: inserted['id'],
+      role: inserted['role'],
+      content: inserted['content'],
+      createdAt: new Date(String(inserted['created_at'])).toISOString()
+    });
+  });
+
+  app.post('/api/self/v1/agent/conversations/delete', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    const id = String((request.query as { id?: string }).id ?? '').trim();
+    const result = await pool.query(
+      `DELETE FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
+      [id, actor.tenantId, actor.userId]
+    );
+    if (result.rowCount === 0) {
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+    }
+    return reply.send({ id, status: 'deleted' });
+  });
 }

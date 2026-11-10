@@ -3,23 +3,6 @@ import { effectiveRole, type SessionRecord } from './domain.js';
 import type { SessionMembershipRecord } from './domain.js';
 import type { SessionStore, SessionTenantScope } from './ports.js';
 
-export function privateCalendarOwner(
-  session: SessionRecord,
-  members: SessionMembershipRecord[],
-  principalId: string
-): boolean {
-  return (
-    session.ownerType === 'human' &&
-    session.ownerId === principalId &&
-    !members.some(
-      (member) =>
-        member.principalType === 'human' &&
-        member.principalId !== principalId &&
-        member.status !== 'removed'
-    )
-  );
-}
-
 /**
  * US08 the ONE audience gate (contract §6): model inputs, summaries,
  * retrieval, logs, exports and streams all decide visibility through the

@@ -3,38 +3,38 @@
 /* ============================================================
    Admin dark-mode safety net (compatibility layer)
    Loaded last so page-level light hardcodes cannot leak through.
-   Prefer --keeco-color-* / --admin-color-* at authoring time.
+   Prefer --tlaic-color-* / --admin-color-* at authoring time.
    Do not add new business selectors here; migrate them to tokens.
    ============================================================ */
 
 .theme-dark {
   color-scheme: dark;
-  --admin-modern-surface: var(--keeco-color-bg-container, var(--admin-color-bg-container));
-  --admin-modern-surface-soft: var(--keeco-color-bg-fill, var(--admin-color-bg-fill));
-  --admin-modern-surface-elevated: var(--keeco-color-bg-elevated, var(--admin-color-bg-elevated));
-  --admin-modern-border: var(--keeco-color-border, var(--admin-color-border));
-  --admin-modern-border-soft: var(--keeco-color-split, var(--admin-color-split));
-  --admin-modern-heading: var(--keeco-color-text-heading, var(--admin-color-text-heading));
-  --admin-modern-text: var(--keeco-color-text-body, var(--admin-color-text-body));
-  --admin-modern-muted: var(--keeco-color-text-secondary, var(--admin-color-text-secondary));
-  --admin-modern-subtle: var(--keeco-color-text-tertiary, var(--admin-color-text-tertiary));
+  --admin-modern-surface: var(--tlaic-color-bg-container, var(--admin-color-bg-container));
+  --admin-modern-surface-soft: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --admin-modern-surface-elevated: var(--tlaic-color-bg-elevated, var(--admin-color-bg-elevated));
+  --admin-modern-border: var(--tlaic-color-border, var(--admin-color-border));
+  --admin-modern-border-soft: var(--tlaic-color-split, var(--admin-color-split));
+  --admin-modern-heading: var(--tlaic-color-text-heading, var(--admin-color-text-heading));
+  --admin-modern-text: var(--tlaic-color-text-body, var(--admin-color-text-body));
+  --admin-modern-muted: var(--tlaic-color-text-secondary, var(--admin-color-text-secondary));
+  --admin-modern-subtle: var(--tlaic-color-text-tertiary, var(--admin-color-text-tertiary));
   --admin-modern-header-bg: transparent;
   --admin-modern-row-alt: color-mix(
     in srgb,
-    var(--keeco-color-bg-fill, var(--admin-color-bg-fill)) 82%,
+    var(--tlaic-color-bg-fill, var(--admin-color-bg-fill)) 82%,
     transparent
   );
   --admin-modern-row-hover: color-mix(
     in srgb,
-    var(--keeco-color-primary, var(--admin-color-primary)) 12%,
-    var(--keeco-color-bg-container, var(--admin-color-bg-container))
+    var(--tlaic-color-primary, var(--admin-color-primary)) 12%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
   );
-  --admin-modern-primary-soft: var(--keeco-color-primary-soft, var(--admin-color-primary-soft));
-  --admin-modern-success-soft: var(--keeco-color-success-soft, var(--admin-color-success-soft));
-  --admin-modern-warning-soft: var(--keeco-color-warning-soft, var(--admin-color-warning-soft));
-  --admin-modern-error-soft: var(--keeco-color-error-soft, var(--admin-color-error-soft));
-  --admin-modern-model-soft: var(--keeco-color-model-soft, var(--admin-color-model-soft));
-  --admin-modern-runtime-soft: var(--keeco-color-runtime-soft, var(--admin-color-runtime-soft));
+  --admin-modern-primary-soft: var(--tlaic-color-primary-soft, var(--admin-color-primary-soft));
+  --admin-modern-success-soft: var(--tlaic-color-success-soft, var(--admin-color-success-soft));
+  --admin-modern-warning-soft: var(--tlaic-color-warning-soft, var(--admin-color-warning-soft));
+  --admin-modern-error-soft: var(--tlaic-color-error-soft, var(--admin-color-error-soft));
+  --admin-modern-model-soft: var(--tlaic-color-model-soft, var(--admin-color-model-soft));
+  --admin-modern-runtime-soft: var(--tlaic-color-runtime-soft, var(--admin-color-runtime-soft));
 }
 
 /* ─── Surfaces: cards / panels / KPI / drawers / modals ─── */
@@ -43,7 +43,9 @@
 .theme-dark .admin-console-shell .tenant-watermark-row,
 .theme-dark .admin-console-shell .installed-agent-card,
 .theme-dark .admin-console-shell .usage-page-header,
+.theme-dark .admin-console-shell .quota-save-strip,
 .theme-dark .admin-console-shell .usage-echarts-canvas,
+.theme-dark .admin-console-shell .quota-setting-current,
 .theme-dark .admin-console-shell .usage-page-meta {
   background: var(--admin-modern-surface) !important;
   border-color: var(--admin-modern-border) !important;
@@ -54,6 +56,7 @@
 .theme-dark .admin-console-shell .usage-breakdown-card .usage-echarts-canvas,
 .theme-dark .admin-console-shell .usage-empty-line,
 .theme-dark .admin-console-shell .usage-chart-empty,
+.theme-dark .admin-console-shell .quota-setting-current,
 .theme-dark .admin-console-shell .usage-page-meta {
   background: var(--admin-modern-surface-soft) !important;
 }
@@ -61,9 +64,14 @@
 .theme-dark .admin-console-shell .risk-detail-block,
 .theme-dark .admin-console-shell .risk-timeline,
 .theme-dark .admin-console-shell .tenant-team-member-stat,
+.theme-dark .admin-console-shell .tenant-command-health-card,
+.theme-dark .admin-console-shell .tenant-command-focus-card,
+.theme-dark .admin-console-shell .tenant-governance-item,
+.theme-dark .admin-console-shell .tenant-action-item,
+.theme-dark .admin-console-shell .tenant-recommendation-item,
 .theme-dark .admin-console-shell .tenant-audit-activity-item,
 .theme-dark .admin-console-shell .settings-summary-item,
-.theme-dark .admin-console-shell .keeco-appearance-language-card,
+.theme-dark .admin-console-shell .tlaic-appearance-language-card,
 .theme-dark .admin-console-shell .settings-option-card,
 .theme-dark .admin-console-shell .settings-provider-card,
 .theme-dark .admin-console-shell .settings-help-card,
@@ -95,6 +103,13 @@
 
 /* Soft / fill surfaces */
 
+.theme-dark .admin-console-shell .tenant-trend-empty-state {
+  background: transparent;
+  color: var(--admin-modern-text);
+  border: 0;
+  border-radius: 0;
+}
+
 /* ─── Typography ─── */
 
 /* Keep white text on colored icon badges / primary buttons */
@@ -123,9 +138,13 @@
 }
 
 /* ─── Page-specific soft fills that commonly hardcode #f8fafc / #f8fbff ─── */
+.theme-dark .admin-console-shell .tenant-action-item,
+.theme-dark .admin-console-shell .tenant-recommendation-item,
+.theme-dark .admin-console-shell .tenant-risk-summary-footer span,
 .theme-dark .admin-console-shell .member-cell-meta,
 .theme-dark .admin-console-shell .provider-identity,
 .theme-dark .admin-console-shell .gateway-trace-meta,
+.theme-dark .admin-console-shell .ops-governance-chip,
 .theme-dark .admin-console-shell .tag-chip,
 .theme-dark .admin-console-shell .endpoint-chip,
 .theme-dark .admin-console-shell .instance-chip,
@@ -183,11 +202,15 @@
 
 /* Tenants page / center pages without dedicated dark blocks */
 
+.theme-dark .admin-console-shell .tenants-page .tenant-stat-card,
+.theme-dark .admin-console-shell .tenants-page .tenant-detail-panel,
+.theme-dark .admin-console-shell .tenants-page .tenant-quota-bar,
 .theme-dark .admin-console-shell .model-providers-page .provider-detail-section {
   background: var(--admin-modern-surface) !important;
   border-color: var(--admin-modern-border) !important;
   color: var(--admin-modern-text) !important;
 }
+.theme-dark .admin-console-shell .tenants-page .panel,
 .theme-dark .admin-console-shell .model-catalog-page .panel {
   background: transparent;
   color: var(--admin-modern-text) !important;
@@ -195,6 +218,8 @@
   border-radius: 0;
 }
 
+.theme-dark .admin-console-shell .tenants-page [class*='-muted'],
+.theme-dark .admin-console-shell .tenants-page small,
 .theme-dark .admin-console-shell .provider-detail-section h3 {
   color: var(--admin-modern-muted) !important;
 }

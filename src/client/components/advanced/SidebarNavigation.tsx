@@ -7,7 +7,7 @@ import './SidebarNavigation.css';
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
-    kind?: 'entry' | 'project' | 'shortcut' | 'icon' | 'rail';
+    kind?: 'entry' | 'project' | 'shortcut' | 'icon';
   }
 >(function SidebarLink({ kind = 'entry', className, ...props }, ref) {
   return (
@@ -36,19 +36,6 @@ export const SidebarIconButton = forwardRef<
     />
   );
 });
-
-export const SidebarRailButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
-  function SidebarRailButton({ className, ...props }, ref) {
-    return (
-      <Button
-        {...props}
-        ref={ref}
-        type="text"
-        className={['keeco-sidebar-rail-button', className].filter(Boolean).join(' ')}
-      />
-    );
-  }
-);
 
 export function SidebarSectionButton({ className, ...props }: ButtonProps) {
   return (

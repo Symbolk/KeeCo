@@ -11,7 +11,7 @@
   padding: 16px;
   border: 1px solid var(--sess-border);
   border-radius: 18px;
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b12;
 }
 .sess-hl-card > header {
@@ -177,7 +177,7 @@
   padding: 8px 14px;
   border-radius: 12px;
   border: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b1f;
   font-size: 13px;
 }
@@ -279,11 +279,17 @@
   gap: 16px;
   width: 100%;
 }
-.sess-hl-status-bar > .keeco-tabs {
+.sess-hl-status-bar > .ant-tabs {
   flex: 1;
   min-width: 0;
+}
+.sess-hl-status-bar .ant-tabs-nav {
+  margin-bottom: 0;
 }
 .sess-hl-open {
   justify-content: stretch;
   justify-items: stretch;
+}
+.sess-hl-status-bar .ant-tabs-nav::before {
+  border-bottom: 0;
 }

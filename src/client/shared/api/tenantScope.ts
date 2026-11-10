@@ -1,7 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { useContext } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ManagementScopeContext } from '../auth/ManagementScopeContext';
 
 let activeTenantScope: string | null = null;
 let activeTenantScopeGeneration = 0;
@@ -46,13 +44,13 @@ export function getActiveTenantScope(): string | null {
 }
 
 /**
- * The console may be entered without a URL hint after the operator selects an enterprise.
- * Use its verified scope when present and preserve the unwrapped legacy route.
+ * Read the active tenant id from the current route's `tid` query. Used by
+ * tenant-scoped hooks/layouts to key cache and requests. Returns null outside a
+ * tenant route (e.g. on /center).
  */
 export function useActiveTenantScope(): string | null {
   const [params] = useSearchParams();
-  const management = useContext(ManagementScopeContext);
-  return management ? management.tenantId || null : params.get('tid');
+  return params.get('tid');
 }
 
 /**

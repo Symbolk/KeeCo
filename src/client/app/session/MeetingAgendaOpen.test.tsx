@@ -28,10 +28,7 @@ async function chooseOpen() {
     fireEvent.click(screen.getByRole('button', { name: '打开会议' }));
   fireEvent.click(screen.getByRole('button', { name: '仅打开会议' }));
 }
-vi.mock('@keeco/shared/api/client', () => ({
-  apiCommand: command,
-  apiGet: vi.fn(async () => ({ todos: [] }))
-}));
+vi.mock('@keeco/shared/api/client', () => ({ apiCommand: command }));
 const url = 'https://meeting.tencent.com/s/example';
 let popup: {
   closed: boolean;

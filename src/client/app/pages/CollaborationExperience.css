@@ -278,7 +278,7 @@
 }
 .collaboration-rename-error {
   margin: 12px 0 0;
-  color: var(--keeco-color-error, var(--app-error));
+  color: var(--tlaic-color-error, var(--app-error));
   font-size: 12px;
   line-height: 1.7;
 }
@@ -395,7 +395,7 @@
   border-top: 0;
 }
 .collaboration-home-task-foot .is-waiting {
-  color: var(--keeco-color-warning, var(--app-warning));
+  color: var(--tlaic-color-warning, var(--app-warning));
 }
 
 /* Preserve the two workspace columns above the collaboration compact breakpoint,
@@ -469,10 +469,10 @@
   color: var(--coll-ink);
 }
 .collaboration-overview-card.is-attention {
-  border-color: var(--keeco-color-warning-border, var(--app-warning));
+  border-color: var(--tlaic-color-warning-border, var(--app-warning));
   background: color-mix(
     in srgb,
-    var(--keeco-color-warning-soft, var(--app-warning)) 40%,
+    var(--tlaic-color-warning-soft, var(--app-warning)) 40%,
     var(--app-surface)
   );
 }
@@ -544,8 +544,8 @@
   line-height: 1.7;
 }
 .matter-capture-intro[data-captured='true'] {
-  background: var(--keeco-color-success-soft, var(--app-surface));
-  border-color: var(--keeco-color-success-border, var(--coll-border));
+  background: var(--tlaic-color-success-soft, var(--app-surface));
+  border-color: var(--tlaic-color-success-border, var(--coll-border));
 }
 
 .collaboration-approval-notice {
@@ -553,18 +553,18 @@
   flex: none;
 }
 .collaboration-overview-card.is-authorization {
-  border-color: var(--keeco-color-warning-border, var(--app-warning));
-  background: var(--keeco-color-warning-soft, var(--app-surface));
+  border-color: var(--tlaic-color-warning-border, var(--app-warning));
+  background: var(--tlaic-color-warning-soft, var(--app-surface));
 }
 .collaboration-overview-card.is-authorization header strong {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--keeco-color-warning-on-soft, var(--app-warning));
+  color: var(--tlaic-color-warning-on-soft, var(--app-warning));
 }
 .collaboration-overview-card.is-authorization > p {
   margin: 0 0 10px;
-  color: var(--keeco-color-warning-muted, var(--coll-muted));
+  color: var(--tlaic-color-warning-muted, var(--coll-muted));
   font-size: 12px;
 }
 

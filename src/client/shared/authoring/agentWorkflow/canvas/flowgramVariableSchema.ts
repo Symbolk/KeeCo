@@ -8,8 +8,8 @@ import type {
   ValueSchema
 } from '@keeco/shared/agent-lifecycle';
 
-export const FLOWGRAM_OUTPUT_SCHEMA_META_KEY = 'keecoOutputSchema';
-export const FLOWGRAM_SCHEMA_REGISTRY_META_KEY = 'keecoSchemaRegistry';
+export const FLOWGRAM_OUTPUT_SCHEMA_META_KEY = 'tlaicOutputSchema';
+export const FLOWGRAM_SCHEMA_REGISTRY_META_KEY = 'tlaicSchemaRegistry';
 
 export type FlowgramSchemaRegistry = Readonly<Record<string, IJsonSchema>>;
 type CanonicalSchemaCollection = readonly WorkflowSpec['graph']['schemas'][number][];

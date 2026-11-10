@@ -180,7 +180,7 @@ export function CompanionSettingsForm({
   if (selected && !options.some((option) => option.value === selected))
     options.push({ value: selected, label: `${selected}（当前不可用）` });
   return (
-    <section className="companion-settings keeco-appearance">
+    <section className="companion-settings tlaic-appearance">
       <DocumentNavigationGuard
         active={dirty}
         canLeave={async () =>

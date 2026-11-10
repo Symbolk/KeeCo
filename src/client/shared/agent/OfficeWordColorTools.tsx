@@ -1,8 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type KeyboardEvent } from 'react';
-import { Button, ColorSwatch, Tooltip } from '@keeco/components/basic';
+import { Button, Tooltip } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
-import { ChevronDown, ChevronRight, PaintBucket } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, PaintBucket } from 'lucide-react';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
 // Visible swatches observed in the reference editor, ordered by rows.
@@ -131,16 +131,21 @@ export function OfficeWordColorTool({
   const swatches = (colors: string[], name: string) => (
     <div className="office-word-color-grid" role="listbox" aria-label={name} onKeyDown={moveSwatch}>
       {colors.map((color, index) => (
-        <ColorSwatch
+        <Button
           key={color}
-          color={color}
+          type="text"
+          role="option"
+          aria-label={color}
           title={shading ? interfaceCopy('{{v0}} · 底纹颜色暂未接入', { v0: color }) : color}
-          active={current === color}
+          aria-selected={current === color}
           disabled={unavailable}
           tabIndex={index === Math.max(0, colors.indexOf(current || '')) ? 0 : -1}
           onMouseDown={(event) => event.preventDefault()}
-          onPick={() => pick(color)}
-        />
+          onClick={() => pick(color)}
+          style={{ background: color }}
+        >
+          {current === color ? <Check size={13} aria-hidden /> : null}
+        </Button>
       ))}
     </div>
   );

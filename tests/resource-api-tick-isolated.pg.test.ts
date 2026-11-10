@@ -9,15 +9,13 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { decodeTraceArchiveAsync } from '@keeco/traces';
 import { buildApp } from '../apps/api/dist/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 it('the actual API timer archives multiple tenants through HTTP object storage and drains on close', async () => {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Dedicated test database required');
   const schema = 'resource_tick_' + newEntityId().replaceAll('-', '');
   const directory = await mkdtemp(join(tmpdir(), 'keeco-resource-tick-'));
-  const database = boundedTestDatabase(loaded.database, schema);
-  const pool = createPool(database, () => {});
+  const pool = createPool({ ...loaded.database, schema }, () => {});
   const objects = new Map<string, Buffer>();
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -52,7 +50,7 @@ it('the actual API timer archives multiple tenants through HTTP object storage a
     if (!address || typeof address === 'string') throw new Error('missing fixture address');
     api = await buildApp(
       configSchema.parse({
-        database,
+        database: { ...loaded.database, schema },
         artifacts: { directory },
         identity: { cookieName: 'keeco_' + schema },
         logging: { level: 'silent' },

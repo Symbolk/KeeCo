@@ -15,7 +15,6 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import {
-  permissionDigest,
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   SessionModelMessages,
@@ -2901,80 +2900,4 @@ it.each(['disable', 'version', 'host-race', 'control-race'] as const)(
     }
   },
   60000
-);
-
-it.each([false, true])(
-  'checks the application policy when approving a task (revoked=%s)',
-  async (revoked) => {
-    const f = await fixture();
-    try {
-      const key = f.permissions.applicationPolicyKey(f.capability)!;
-      const setting = (await f.permissions.snapshot(f.owner.userId, key)).capabilities.find(
-        (entry) => entry.id === f.capability
-      )!;
-      await f.permissions.setMode(
-        f.owner.userId,
-        {
-          capability: f.capability,
-          revision: setting.settingsRevision,
-          definitionDigest: setting.definitionDigest
-        },
-        'allow',
-        key
-      );
-      const offer = (await f.permissions.offer(f.run, f.capability, f.args))!;
-      expect(offer.settingsRevision).toBeGreaterThan(0);
-      const port = new SqliteRunToolApprovalPort(f.db);
-      await port.recordPendingApproval({
-        runId: f.run.id,
-        runtimeSessionId: f.reference.runtimeSessionId,
-        callId: 'task-approval',
-        toolName: f.capability,
-        argumentsDigest: 'a'.repeat(64),
-        argumentsJson: JSON.stringify(f.args),
-        reason: 'delegation-required',
-        writerFence: f.ownership.writerFence,
-        expiresAt: new Date(Date.now() + 60000)
-      });
-      if (revoked) {
-        await f.permissions.setMode(
-          f.owner.userId,
-          {
-            capability: f.capability,
-            revision: offer.settingsRevision!,
-            definitionDigest: setting.definitionDigest
-          },
-          'deny',
-          key
-        );
-        await expect(
-          f.permissions.remember(
-            f.run,
-            'task-approval',
-            'a'.repeat(64),
-            f.run.input.principal!,
-            permissionDigest(offer),
-            true
-          )
-        ).rejects.toThrow();
-        expect(
-          (await port.listApprovals(f.run.id)).find((row) => row.callId === 'task-approval')?.status
-        ).toBe('pending');
-        return;
-      }
-      await f.permissions.remember(
-        f.run,
-        'task-approval',
-        'a'.repeat(64),
-        f.run.input.principal!,
-        permissionDigest(offer),
-        true
-      );
-      expect(
-        (await port.listApprovals(f.run.id)).find((row) => row.callId === 'task-approval')?.status
-      ).toBe('approved');
-    } finally {
-      await f.close();
-    }
-  }
 );

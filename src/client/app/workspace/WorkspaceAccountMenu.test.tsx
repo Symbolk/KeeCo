@@ -3,7 +3,6 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import type { AuthUser } from '../../shared/auth/AuthContext';
-import { apiRequest } from '../../shared/api/client';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
 const state = vi.hoisted(() => ({
@@ -15,7 +14,6 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: state.user, status: 'authenticated', logout: state.logout }),
   useAuthChallenge: () => ({ requestLogin: state.login })
 }));
-vi.mock('../../shared/api/client', () => ({ apiRequest: vi.fn() }));
 vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 vi.mock('../../shared/host/useHostFeature', () => ({ useHostFeature: () => true }));
 function Location() {
@@ -43,7 +41,6 @@ beforeEach(() => {
     email: '',
     roles: []
   };
-  vi.mocked(apiRequest).mockReset().mockResolvedValue({ scopes: [] });
   state.logout.mockReset();
   state.login.mockReset();
 });
@@ -98,66 +95,4 @@ it('retains Web account identity and explicit logout confirmation', async () => 
   fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }));
   expect(await screen.findByText('确定退出当前账号？')).toBeTruthy();
   expect(state.logout).not.toHaveBeenCalled();
-});
-
-it.each([
-  { scopes: [{ tenantId: '', roles: ['system_admin'] }], platform: true, console: false },
-  { scopes: [{ tenantId: 'enterprise', roles: ['tenant_admin'] }], platform: false, console: true },
-  {
-    scopes: [
-      { tenantId: '', roles: ['system_admin'] },
-      { tenantId: 'enterprise', roles: ['tenant_admin'] }
-    ],
-    platform: true,
-    console: true
-  },
-  { scopes: [], platform: false, console: false }
-])(
-  'exposes only live authorized management entries: $platform / $console',
-  async ({ scopes, platform, console: consoleAccess }) => {
-    state.user = {
-      kind: 'account',
-      accountId: 'account',
-      id: 'user',
-      name: '小林',
-      email: '',
-      roles: ['system_admin'],
-      productSurface: 'web'
-    };
-    vi.mocked(apiRequest).mockResolvedValue({ scopes });
-    show();
-    fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
-    await waitFor(() => expect(screen.queryByText('读取管理权限')).toBeNull());
-    expect(Boolean(screen.queryByRole('menuitem', { name: '平台管理' }))).toBe(platform);
-    expect(Boolean(screen.queryByRole('menuitem', { name: '控制台' }))).toBe(consoleAccess);
-    if (platform || consoleAccess) {
-      fireEvent.click(screen.getByRole('menuitem', { name: platform ? '平台管理' : '控制台' }));
-      expect(screen.getByLabelText('当前位置').textContent).toBe(
-        platform ? '/platform' : '/console'
-      );
-      expect(screen.getByRole('button', { name: '账户菜单' }).getAttribute('aria-expanded')).toBe(
-        'false'
-      );
-    }
-  }
-);
-it('recovers a failed management lookup without granting access from account roles', async () => {
-  state.user = {
-    kind: 'account',
-    accountId: 'account',
-    id: 'user',
-    name: '小林',
-    email: '',
-    roles: ['system_admin'],
-    productSurface: 'web'
-  };
-  vi.mocked(apiRequest)
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValue({ scopes: [{ tenantId: '', roles: ['system_admin'] }] });
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
-  const retry = await screen.findByRole('menuitem', { name: '重新读取管理权限' });
-  expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
-  fireEvent.click(retry);
-  expect(await screen.findByRole('menuitem', { name: '平台管理' })).toBeTruthy();
 });

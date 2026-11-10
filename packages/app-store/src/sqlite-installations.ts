@@ -461,49 +461,39 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
     task: () => Promise<T>,
     revisionId?: string
   ): Promise<T> {
-    return guardedAppStoreDatabase(this.db).withCommitGuard(
-      await this.useCommitGuards(expected, scope, revisionId),
-      task
-    );
-  }
-  /** Portable atomic consumers prepend these exact authority predicates to their own batch.
-   * They must execute the predicates and mutation in ONE database transaction. */
-  async useCommitGuards(
-    expected: AppStoreInstallation,
-    scope: AppStorePreparationScope,
-    revisionId?: string
-  ): Promise<import('@keeco/storage').SqliteStatement[]> {
     const revision = await this.getAdmittedRevision(expected.owner, expected.id, scope, revisionId);
     if (!revision || revision.id !== (revisionId ?? expected.effectiveRevisionId))
       throw new AppStoreError('app_store_operation_stale');
     const plan = await this.records.requirePlan(expected.owner, revision.planId);
-    return [
-      {
-        sql: 'SELECT id FROM store_installations WHERE id=? AND owner_kind=? AND owner_id=? AND record_json=?',
-        repeatableRead: true,
-        beforeCommit: true,
-        params: [expected.id, expected.owner.kind, expected.owner.id, JSON.stringify(expected)],
-        expectRows: 1
-      },
-      {
-        sql: 'SELECT r.id FROM store_install_revisions r JOIN store_installations i ON i.id=r.installation_id WHERE r.id=? AND r.installation_id=? AND i.owner_kind=? AND i.owner_id=? AND r.record_json=?',
-        params: [
-          revision.id,
-          expected.id,
-          expected.owner.kind,
-          expected.owner.id,
-          JSON.stringify(revision)
-        ],
-        expectRows: 1,
-        repeatableRead: true,
-        beforeCommit: true
-      },
-      ...this.planning
-        .guards(plan, { installationId: expected.id, revisionId: revision.id })
-        .map((guard) => ({ ...guard, beforeCommit: true as const }))
-    ];
+    return guardedAppStoreDatabase(this.db).withCommitGuard(
+      [
+        {
+          sql: 'SELECT id FROM store_installations WHERE id=? AND owner_kind=? AND owner_id=? AND record_json=?',
+          repeatableRead: true,
+          beforeCommit: true,
+          params: [expected.id, expected.owner.kind, expected.owner.id, JSON.stringify(expected)],
+          expectRows: 1
+        },
+        {
+          sql: 'SELECT r.id FROM store_install_revisions r JOIN store_installations i ON i.id=r.installation_id WHERE r.id=? AND r.installation_id=? AND i.owner_kind=? AND i.owner_id=? AND r.record_json=?',
+          params: [
+            revision.id,
+            expected.id,
+            expected.owner.kind,
+            expected.owner.id,
+            JSON.stringify(revision)
+          ],
+          expectRows: 1,
+          repeatableRead: true,
+          beforeCommit: true
+        },
+        ...this.planning
+          .guards(plan, { installationId: expected.id, revisionId: revision.id })
+          .map((guard) => ({ ...guard, beforeCommit: true as const }))
+      ],
+      task
+    );
   }
-
   claimPreparation(
     leaseMs: number,
     scope: AppStorePreparationScope,

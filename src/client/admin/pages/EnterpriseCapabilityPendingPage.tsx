@@ -2,9 +2,21 @@ import { ContentState } from '@keeco/components/basic';
 import { Link } from 'react-router-dom';
 
 export const enterpriseCapabilities = {
+  'platform-audit': {
+    name: '平台审计',
+    status: '当前无法查询审计记录。'
+  },
+  'tenant-audit': {
+    name: '操作审计',
+    status: '当前无法查询审计记录。'
+  },
   'default-password': {
     name: '默认初始密码',
     status: '当前无法查看或修改初始密码策略。'
+  },
+  'exchange-rates': {
+    name: '汇率管理',
+    status: '当前无法查询或同步汇率。'
   }
 } as const;
 

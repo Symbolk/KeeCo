@@ -126,8 +126,4 @@ describe('原生智能体首次授权', () => {
     expect(await screen.findByText('请至少选择一名成员')).toBeTruthy();
     expect(mocks.create).not.toHaveBeenCalled();
   });
-  it('显示授权边界说明，不让用户误以为授权涵盖模型和数据权限', () => {
-    show();
-    expect(screen.getByText(/实际执行仍受发起人权限和企业资源策略约束/)).toBeTruthy();
-  });
 });

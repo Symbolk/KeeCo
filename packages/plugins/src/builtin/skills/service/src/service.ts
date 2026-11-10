@@ -556,7 +556,6 @@ export class SkillService {
     sourceDigest?: string;
     actor: string;
     expectedLatestRevisionId?: string | null;
-    replayCommittedEdit?: boolean;
     expectedDraft?: {
       ownerUserId: string;
       contentDigest: string;
@@ -622,24 +621,14 @@ export class SkillService {
           );
       }
     }
-    // The editor may have lost the response to its own committed POST. Allow
-    // reuse of that exact active head; the store still fences subsequent edits.
-    let base = input.expectedLatestRevisionId;
-    if (input.replayCommittedEdit && base !== undefined) {
-      const head = await this.mustSkill(input.tenantId, input.skillId);
-      if (
-        head.latestRevisionStatus === 'ready' &&
-        !head.latestRevisionRevoked &&
-        head.latestRevisionDigest === canonical.digest
-      )
-        base = head.latestRevisionId;
-    }
     return this.store.appendRevision({
       tenantId: input.tenantId,
       skillId: input.skillId,
       now: this.now(),
       skipIfLatestDigest: canonical.digest,
-      ...(base !== undefined ? { expectedLatestRevisionId: base } : {}),
+      ...(input.expectedLatestRevisionId !== undefined
+        ? { expectedLatestRevisionId: input.expectedLatestRevisionId }
+        : {}),
       ...(input.expectedDraft ? { expectedDraft: input.expectedDraft } : {}),
       make: (_number, predecessorRevisionId) => {
         const id = newId('srev');

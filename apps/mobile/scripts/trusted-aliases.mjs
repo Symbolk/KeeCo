@@ -3,32 +3,6 @@ import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
-    '@keeco/plugins/builtin/personal-todos/remote': resolve(
-      repoRoot,
-      'packages/plugins/src/builtin/personal-todos/remote.ts'
-    ),
-    '@keeco/notifications/portable': resolve(repoRoot, 'packages/notifications/src/portable.ts'),
-    '@keeco/plugins/builtin/directory/personal-repository': resolve(
-      repoRoot,
-      'packages/plugins/src/builtin/directory/personal-repository.ts'
-    ),
-    '@keeco/plugins/builtin/meeting-agenda/personal': resolve(
-      repoRoot,
-      'packages/plugins/src/builtin/meeting-agenda/personal.ts'
-    ),
-    '@keeco/plugins/builtin/meeting-agenda/sqlite': resolve(
-      repoRoot,
-      'packages/plugins/src/builtin/meeting-agenda/sqlite.ts'
-    ),
-    '@keeco/plugins/composition/app-store-native-core': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/app-store-native-core.ts'
-    ),
-    '@keeco/plugins/composition/personal-application-history': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/personal-application-history.ts'
-    ),
-
     '@keeco/contracts/interaction-provider': resolve(
       repoRoot,
       'packages/contracts/src/interaction-provider.ts'
@@ -80,14 +54,6 @@ export function trustedAliases(repoRoot) {
     '@keeco/interaction-view/control': resolve(
       repoRoot,
       'packages/interaction-view/src/control-core.ts'
-    ),
-    '@keeco/plugins/builtin/personal-todos/portable': resolve(
-      repoRoot,
-      'packages/plugins/src/builtin/personal-todos/repository.ts'
-    ),
-    '@keeco/plugins/composition/todo-application': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/todo-application.ts'
     ),
     '@keeco/plugins/composition/device-application': resolve(
       repoRoot,

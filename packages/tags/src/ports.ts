@@ -17,7 +17,6 @@ export type SortOrder = 'asc' | 'desc';
 
 /** Database-neutral list query; offset is derived by the service, never transport input. */
 export interface ListQuery {
-  id?: string;
   page: number;
   pageSize: number;
   offset: number;

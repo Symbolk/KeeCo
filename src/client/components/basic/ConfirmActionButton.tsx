@@ -1,17 +1,13 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Alert } from 'antd';
+import { Alert, type ButtonProps } from 'antd';
 import { Button } from './Controls';
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Modal } from './Overlays';
 
-export interface ConfirmActionButtonProps extends Omit<
-  ComponentProps<typeof Button>,
-  'onClick' | 'danger' | 'ref'
-> {
+export interface ConfirmActionButtonProps extends Omit<ButtonProps, 'onClick' | 'danger'> {
   onConfirm: () => void | Promise<unknown>;
   confirmTitle?: ReactNode;
   confirmContent?: ReactNode;
-  describeError?: (error: unknown) => string;
 }
 
 /** Destructive actions only execute from the modal's explicit confirmation. */
@@ -19,7 +15,6 @@ export function ConfirmActionButton({
   onConfirm,
   confirmTitle,
   confirmContent = interfaceCopy('请确认后继续。'),
-  describeError,
   children,
   type = 'text',
   disabled,
@@ -29,7 +24,7 @@ export function ConfirmActionButton({
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<{ description?: string | undefined } | null>(null);
+  const [failed, setFailed] = useState(false);
   const running = useRef(false);
   return (
     <>
@@ -42,7 +37,7 @@ export function ConfirmActionButton({
         loading={loading || pending}
         onClick={(event) => {
           event.stopPropagation();
-          setFailure(null);
+          setFailed(false);
           setOpen(true);
         }}
       >
@@ -73,12 +68,12 @@ export function ConfirmActionButton({
           if (running.current || disabled || loading) return;
           running.current = true;
           setPending(true);
-          setFailure(null);
+          setFailed(false);
           try {
             await onConfirm();
             setOpen(false);
-          } catch (error) {
-            setFailure({ description: describeError?.(error) });
+          } catch {
+            setFailed(true);
           } finally {
             running.current = false;
             setPending(false);
@@ -86,13 +81,8 @@ export function ConfirmActionButton({
         }}
       >
         {confirmContent}
-        {failure ? (
-          <Alert
-            type="error"
-            showIcon
-            title={interfaceCopy('操作未完成，请重试。')}
-            description={failure.description}
-          />
+        {failed ? (
+          <Alert type="error" showIcon title={interfaceCopy('操作未完成，请重试。')} />
         ) : null}
       </Modal>
     </>

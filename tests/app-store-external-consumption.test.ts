@@ -1,5 +1,4 @@
-import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
-import { expect, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { publicationBinding } from '@keeco/app-store';
 import { externalWorld } from './helpers/external-publication-world.js';

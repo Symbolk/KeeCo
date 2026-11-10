@@ -3,9 +3,9 @@
   flex-direction: column;
   overflow-y: auto;
   padding: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-bg-container);
+  background: var(--tlaic-color-bg-container);
   box-shadow: none;
 }
 .sess-dock[data-kind][data-presentation='inline'] {
@@ -30,7 +30,7 @@
   padding: var(--keeco-space-1);
 }
 .sess-question-text {
-  color: var(--keeco-color-text-body);
+  color: var(--tlaic-color-text-body);
   font-size: var(--keeco-font-content);
   font-weight: var(--keeco-weight-regular);
   line-height: var(--keeco-leading-content);
@@ -69,12 +69,12 @@
   margin-bottom: var(--keeco-space-2);
   object-fit: contain;
   border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-fill-secondary);
+  background: var(--tlaic-color-fill-secondary);
 }
 .sess-dock-option-missing {
   display: block;
   margin-bottom: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 .sess-dock-question-footer {
@@ -86,8 +86,8 @@
   gap: var(--keeco-space-2);
   margin: var(--keeco-space-3) 0 0;
   padding-top: var(--keeco-space-3);
-  border-top: 1px solid var(--keeco-color-split);
-  background: var(--keeco-color-bg-container);
+  border-top: 1px solid var(--tlaic-color-split);
+  background: var(--tlaic-color-bg-container);
 }
 .sess-dock-question-footer > .sess-dock-error {
   flex-basis: 100%;
@@ -96,7 +96,7 @@
 }
 .sess-dock-hint {
   margin-right: auto;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 .sess-dock-reply > .sess-dock-answer-input {
@@ -114,9 +114,9 @@
 .sess-interaction-result,
 .sess-question-results {
   padding: var(--keeco-space-3) var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-bg-container);
+  background: var(--tlaic-color-bg-container);
   margin: var(--keeco-space-3) 0;
 }
 .sess-interaction-result-head {
@@ -132,10 +132,10 @@
 .sess-interaction-kind {
   flex: none;
   padding-inline: var(--keeco-space-2);
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: var(--keeco-radius-sm);
-  color: var(--keeco-color-text-secondary);
-  background: var(--keeco-color-bg-layout);
+  color: var(--tlaic-color-text-secondary);
+  background: var(--tlaic-color-bg-layout);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-label);
   font-weight: var(--keeco-weight-regular);
@@ -144,14 +144,14 @@
 .sess-interaction-result-title,
 .sess-question-receipt-title.sess-question-text,
 .sess-interaction-result-title .sess-question-text {
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
   font-weight: var(--keeco-weight-medium);
 }
 .sess-interaction-result-answer {
   margin: var(--keeco-space-2) 0 0;
-  color: var(--keeco-color-text-body);
+  color: var(--tlaic-color-text-body);
   font-size: var(--keeco-font-content);
   line-height: var(--keeco-leading-content);
   white-space: pre-wrap;
@@ -173,14 +173,14 @@
 .sess-question-results > * + * {
   margin-top: var(--keeco-space-3);
   padding-top: var(--keeco-space-3);
-  border-top: 1px solid var(--keeco-color-split);
+  border-top: 1px solid var(--tlaic-color-split);
 }
 .sess-surface-field-hint {
   color: var(--sess-muted);
   font-size: 12px;
 }
 .sess-surface-field-error {
-  color: var(--keeco-color-error, #b4372f);
+  color: var(--tlaic-color-error, #b4372f);
   font-size: 12px;
 }
 .sess-surface-required {
@@ -193,13 +193,13 @@
   justify-content: flex-end;
   align-items: center;
 }
-.sess-surface-actions .keeco-button.keeco-button,
-.sess-dock-actions .keeco-button.keeco-button {
+.sess-surface-actions .keeco-button.ant-btn,
+.sess-dock-actions .keeco-button.ant-btn {
   white-space: nowrap;
 }
 .sess-dock-scope {
   margin: var(--keeco-space-3) 0 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-label);
   overflow-wrap: anywhere;

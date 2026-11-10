@@ -9,6 +9,8 @@
 3. 进入 <a class="docs-product-jump" href="/profile/billing" target="_top" rel="noopener">费用账单</a>查看本月费用、费用额度和剩余额度。
 4. 时间或金额异常时，先检查筛选范围，再按模型、智能体或应用定位来源。
 
+![Token 用量](./assets/07-token-usage.png)
+
 ## 指标怎么理解
 
 | 指标       | 含义                           | 适合判断什么                 |

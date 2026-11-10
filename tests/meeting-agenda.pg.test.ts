@@ -78,41 +78,6 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
       })
     ).rejects.toThrow('rollback-check');
     expect((await store.sources(accountId))[0]?.label).toBe(sourceBefore.label);
-    const move = {
-      action: 'mutate-event',
-      sourceId: saved[0]!.sourceId,
-      eventId,
-      mutation: {
-        kind: 'update',
-        commandKey: 'next-day',
-        expectedRevisionAt: saved[0]!.revisionAt,
-        changes: {
-          time: {
-            kind: 'timed',
-            startsAt: '2026-11-10T09:00:00Z',
-            endsAt: '2026-11-10T10:00:00Z',
-            timeZone: 'UTC'
-          }
-        }
-      }
-    };
-    const moved = await command(move);
-    expect(moved.statusCode, moved.body).toBe(200);
-    expect(moved.json().event).toMatchObject({ id: eventId, startsAt: '2026-11-10T09:00:00.000Z' });
-    expect((await command(move)).json().event.revisionAt).toBe(moved.json().event.revisionAt);
-    expect(
-      (await command({ ...move, mutation: { ...move.mutation, commandKey: 'stale-next-day' } }))
-        .statusCode
-    ).toBe(409);
-    const stop = {
-      ...move,
-      mutation: {
-        kind: 'delete',
-        commandKey: 'withdraw',
-        expectedRevisionAt: moved.json().event.revisionAt
-      }
-    };
-    expect((await command(stop)).json().event.status).toBe('cancelled');
     const meetings = createPgMeetingStore(w.pool);
     const nestedReads = await Promise.all(
       Array.from({ length: 24 }, () =>

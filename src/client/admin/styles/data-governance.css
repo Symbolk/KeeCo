@@ -30,21 +30,21 @@
 }
 
 .admin-console-shell .app-data-table {
-  --table-header-bg: var(--keeco-color-bg-fill, var(--admin-color-bg-fill));
-  --table-cell-bg: var(--keeco-color-bg-container, var(--admin-color-bg-container));
-  --table-cell-bg-alt: var(--keeco-color-bg-fill, var(--admin-color-bg-fill));
-  --table-cell-bg-hover: var(--keeco-color-primary-soft, var(--admin-color-primary-soft));
+  --table-header-bg: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg: var(--tlaic-color-bg-container, var(--admin-color-bg-container));
+  --table-cell-bg-alt: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg-hover: var(--tlaic-color-primary-soft, var(--admin-color-primary-soft));
   --table-row-alt: color-mix(
     in srgb,
-    var(--keeco-color-primary, var(--admin-color-primary)) 4%,
+    var(--tlaic-color-primary, var(--admin-color-primary)) 4%,
     transparent
   );
   --table-row-hover: color-mix(
     in srgb,
-    var(--keeco-color-primary, var(--admin-color-primary)) 10%,
-    var(--keeco-color-bg-container, var(--admin-color-bg-container))
+    var(--tlaic-color-primary, var(--admin-color-primary)) 10%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
   );
-  --table-grid: var(--keeco-color-border, var(--admin-color-border));
+  --table-grid: var(--tlaic-color-border, var(--admin-color-border));
 }
 
 .admin-table-identity-cell {

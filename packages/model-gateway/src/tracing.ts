@@ -172,7 +172,6 @@ function summarizeResponse(
   response: Awaited<ReturnType<ModelClient['generate']>>
 ): Record<string, unknown> {
   return {
-    usageReported: response.usage != null,
     contentChars: typeof response.content === 'string' ? response.content.length : 0,
     toolCallCount: response.toolCalls.length
   };
@@ -425,7 +424,7 @@ export function createTracedModelClient(
           errorCode,
           errorMessage,
           usage,
-          { usageReported: isProviderHttpError(error) && error.usage != null }
+          {}
         );
         throw error;
       }

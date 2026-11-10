@@ -189,7 +189,7 @@ describe('GatewayRequestTracesPage layout', () => {
 
     expect(document.querySelector('.gateway-request-page')).toBeTruthy();
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
-    expect(screen.getByText('请求列表')).toBeTruthy();
+    expect(screen.getByText('链路列表')).toBeTruthy();
     expect(document.querySelector('button[aria-label="刷新"]')).toBeNull();
     expect(screen.getByRole('columnheader', { name: '请求' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: '调用方' })).toBeTruthy();
@@ -245,7 +245,7 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.getByText('sophnet/gpt-5.5')).toBeTruthy();
     expect(screen.getByText('sophnet')).toBeTruthy();
     expect(screen.getByText(/入 .* · 出 /)).toBeTruthy();
-    expect(getRoleElement(document, 'button', '查看请求')).toBeTruthy();
+    expect(getRoleElement(document, 'button', '查看链路')).toBeTruthy();
     expect(document.querySelector('.gateway-icon-button')).toBeNull();
     expect(document.querySelector('.gateway-caller-cell')).toBeNull();
   });
@@ -309,9 +309,9 @@ describe('GatewayRequestTracesPage layout', () => {
 
     renderTraceStudio('/tenant/traces?tid=Tenant123456');
 
-    fireEvent.click(getRoleElement(document, 'button', '查看请求'));
+    fireEvent.click(getRoleElement(document, 'button', '查看链路'));
 
-    expect(screen.getByText('返回请求列表')).toBeTruthy();
+    expect(screen.getByText('返回链路列表')).toBeTruthy();
     expect(document.querySelector('.data-pro-detail-stack')).toBeTruthy();
     expect(document.querySelector('.data-pro-section')).toBeTruthy();
     expect(screen.getByText('Trace')).toBeTruthy();
@@ -359,7 +359,7 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(getRoleElement(moreInformation, 'tab', '记录信息')).toBeTruthy();
 
     fireEvent.click(getRoleElement(spanDetail, 'button', '独立页打开'));
-    expect(screen.getByText('步骤详情')).toBeTruthy();
+    expect(screen.getByText('Span 详情')).toBeTruthy();
     expect(screen.getByText('调用关系')).toBeTruthy();
     expect(document.querySelector('.gateway-span-detail-stats')).toBeTruthy();
   });
@@ -451,7 +451,7 @@ describe('GatewayRequestTracesPage layout', () => {
       '/tenant/traces/detail?tid=Tenant123456&request=20260717120000complete123456'
     );
 
-    expect(screen.getByText('返回请求列表')).toBeTruthy();
+    expect(screen.getByText('返回链路列表')).toBeTruthy();
     expect(screen.getByText('更多信息')).toBeTruthy();
     expect(document.querySelector('.gateway-trace-span-detail')).toBeTruthy();
 

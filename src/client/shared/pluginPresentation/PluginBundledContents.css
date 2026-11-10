@@ -14,8 +14,8 @@
   width: 38px;
   height: 38px;
   flex: none;
-  color: var(--keeco-color-text-secondary);
-  border: 1px solid var(--keeco-color-split);
+  color: var(--tlaic-color-text-secondary);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: var(--keeco-radius-lg);
 }
 .plugin-bundled-content strong {
@@ -25,6 +25,6 @@
 .plugin-bundled-content p {
   font-size: var(--keeco-font-label);
   line-height: 1.7;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   margin: var(--keeco-space-1) 0 0;
 }

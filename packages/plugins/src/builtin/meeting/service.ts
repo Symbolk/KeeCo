@@ -22,9 +22,6 @@ import { newEntityId } from '@keeco/ids';
 import {
   emptyMeetingDraft,
   meetingActionChangeSchema,
-  type MeetingActionSelection,
-  type MeetingDigest,
-  type MeetingActionPosition,
   meetingDigestSchema,
   parseMeetingDigest,
   type SessionMeeting
@@ -120,8 +117,7 @@ export interface MeetingServiceOptions {
     actor: MeetingActor,
     sessionId: string,
     write: boolean,
-    action: () => Promise<T>,
-    selection?: MeetingActionSelection
+    action: () => Promise<T>
   ) => Promise<T>;
   store: MeetingStore;
   sessions: SessionStore;
@@ -844,8 +840,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         }
         if (!record.audioIds.includes(input.id)) record.audioIds.push(input.id);
       } else if (input.action === 'analyze') {
-        if (!record.sources.length || (record.finalized && !input.refresh))
-          return { meeting: record };
+        if (!record.sources.length) return { meeting: record };
         if (!options.tasks) throw fail(503, '会议整理任务暂不可用。');
         if (record.task) {
           const status = await options.tasks.status(owner, sessionId, record.task);
@@ -995,20 +990,11 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           throw fail(409, '会议记录已更新，请重新读取后整理。');
         const digest = parseMeetingDigest(JSON.stringify(input.digest), input.through);
         try {
-          const predecessors = validateMeetingActionChanges(
+          validateMeetingActionChanges(
             latest.digest?.actions ?? [],
             digest.actions,
             input.actionChanges ?? [],
             input.through
-          );
-          const previousOrigins = latest.actionOrigins;
-          latest.actionOrigins = predecessors.map((positions, index) =>
-            positions.length
-              ? positions.flatMap(
-                  (previous) =>
-                    previousOrigins?.[previous] ?? [{ revision: latest.revision, index: previous }]
-                )
-              : [{ revision: latest.revision + 1, index }]
           );
         } catch (error) {
           throw fail(400, error instanceof Error ? error.message : '待办变更无效，请核对后重试。');
@@ -1226,34 +1212,6 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     },
     get: (...args: Parameters<typeof get>) =>
       application(args[0], 'meeting.read', () => get(...args)),
-    withAction<T>(
-      actor: MeetingActor,
-      subjectId: string,
-      selection: MeetingActionSelection,
-      consume: (
-        point: MeetingDigest['actions'][number],
-        origin: MeetingActionPosition
-      ) => Promise<T>
-    ) {
-      const { sessionId, meetingId, revision, index } = selection;
-      return application(actor, 'meeting.read', async () => {
-        if (personalDataOwnerId(actor) !== subjectId) throw fail(403, '会议与待办主体不一致。');
-        await authorize(actor, sessionId, false);
-        return store.coordinate(sessionId, async (tx) => {
-          const meeting = await read(sessionId, subjectId, tx);
-          const point = meeting?.digest?.actions[index];
-          if (!point || meeting?.id !== meetingId || meeting.revision !== revision)
-            throw fail(409, '会议行动项已变化，请重新查看。');
-          const origins = meeting.actionOrigins?.[index] ?? [{ revision, index }];
-          if (origins.length !== 1) throw fail(409, '此项合并了多项承诺，请先核对原待办。');
-          await authorize(actor, sessionId, false);
-          const write = () => consume(point, origins[0]!);
-          return options.commitGuard
-            ? options.commitGuard(actor, sessionId, false, write, selection)
-            : write();
-        });
-      });
-    },
     catalog: (...args: Parameters<typeof service.catalog>) =>
       application(args[0], 'meeting.read', () => service.catalog(...args)),
     overview: (...args: Parameters<typeof service.overview>) =>

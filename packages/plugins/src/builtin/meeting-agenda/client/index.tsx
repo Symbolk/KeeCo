@@ -138,9 +138,7 @@ const Page = lazy(async () => {
       const navigate = useNavigate();
       const startRecording = useStartAgendaRecording();
       const focusEventId =
-        new URLSearchParams(useLocation().search).get('agendaEvent') ??
-        new URLSearchParams(useLocation().search).get('event') ??
-        undefined;
+        new URLSearchParams(useLocation().search).get('agendaEvent') ?? undefined;
       if (!active) return <p role="status">日程插件已停用。</p>;
       if (!authSubjectId(user)) return <p role="status">正在读取…</p>;
       return (
@@ -191,10 +189,8 @@ export function MeetingAgendaSurface() {
   const unavailable = useAgendaUnavailable();
   const navigate = useNavigate();
   const search = new URLSearchParams(useLocation().search);
-  const eventId = search.get('event') ?? search.get('agendaEvent');
-  const [standalone, setStandalone] = useState(false);
+  const eventId = search.get('event');
   const sourceTab = search.get('tab') === 'sources';
-  const creating = search.get('create') === '1';
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -203,13 +199,6 @@ export function MeetingAgendaSurface() {
     void (async () => {
       const owner = await (runtime ??= createMeetingAgendaUI());
       owner.registry.assertActive();
-      const capability = await apiGet<{ meetingSession: boolean }>(
-        '/api/v1/meeting-agenda/capability'
-      );
-      if (capability.meetingSession === false) {
-        if (current) setStandalone(true);
-        return;
-      }
       const result = await apiCommand<{ projectId: string }>('/api/v1/meeting-agenda', {
         action: 'open-project'
       });
@@ -217,7 +206,7 @@ export function MeetingAgendaSurface() {
       owner.registry.assertActive();
       window.dispatchEvent(new Event('keeco-projects-changed'));
       void navigate(
-        `/session?project=${encodeURIComponent(result.projectId)}${eventId ? `&agendaEvent=${encodeURIComponent(eventId)}` : ''}${sourceTab ? '&tab=sources' : ''}${creating ? '&create=1' : ''}`,
+        `/session?project=${encodeURIComponent(result.projectId)}${eventId ? `&agendaEvent=${encodeURIComponent(eventId)}` : ''}${sourceTab ? '&tab=sources' : ''}`,
         { replace: true }
       );
     })().catch((cause) => {
@@ -226,16 +215,8 @@ export function MeetingAgendaSurface() {
     return () => {
       current = false;
     };
-  }, [authSubjectId(user), navigate, attempt, eventId, sourceTab, creating, unavailable]);
+  }, [authSubjectId(user), navigate, attempt, eventId, sourceTab, unavailable]);
   if (unavailable) return <p role="status">当前设备不支持日程。</p>;
-  if (standalone)
-    return (
-      <AgendaBoundary>
-        <Suspense fallback={<p role="status">正在加载日程…</p>}>
-          <Page />
-        </Suspense>
-      </AgendaBoundary>
-    );
   return error ? (
     <div role="alert">
       {error}

@@ -26,9 +26,9 @@ Model ID: <authorized-model-id>
 在 OpenClaw 部署目录创建 `.env`：
 
 ```bash
-KEECO_MAAS_API_KEY=<your-coding-agent-api-key>
-KEECO_MAAS_BASE_URL={{PLATFORM_ORIGIN}}/api/gateway/v1
-KEECO_MAAS_MODEL=<authorized-model-id>
+TONGMING_MAAS_API_KEY=<your-coding-agent-api-key>
+TONGMING_MAAS_BASE_URL={{PLATFORM_ORIGIN}}/api/gateway/v1
+TONGMING_MAAS_MODEL=<authorized-model-id>
 ```
 
 把 `.env` 加入 `.gitignore`。不要把真实 Key 写进 `docker-compose.yml` 或部署文档。
@@ -44,9 +44,9 @@ services:
     env_file:
       - .env
     environment:
-      OPENAI_API_KEY: ${KEECO_MAAS_API_KEY}
-      OPENAI_BASE_URL: ${KEECO_MAAS_BASE_URL}
-      OPENAI_MODEL: ${KEECO_MAAS_MODEL}
+      OPENAI_API_KEY: ${TONGMING_MAAS_API_KEY}
+      OPENAI_BASE_URL: ${TONGMING_MAAS_BASE_URL}
+      OPENAI_MODEL: ${TONGMING_MAAS_MODEL}
 ```
 
 具体变量名以 OpenClaw 部署包为准。如果管理后台支持模型供应商配置，也可以在后台新增 OpenAI-compatible Provider。

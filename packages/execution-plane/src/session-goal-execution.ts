@@ -2,8 +2,6 @@ import { sessionGoalExecutionSchema } from '@keeco/contracts';
 import {
   canonicalJson,
   effectiveRole,
-  privateCalendarOwner,
-  goalWakeText,
   goalAdmissionFence,
   goalAdmissionMatches,
   isGoalContinuationActor,
@@ -19,16 +17,16 @@ export type GoalExecutionStore = SessionStore & Partial<Pick<SessionGoalStore, '
 /** Selections are human consent, never a service actor's self-issued authority.
  * Read the durable goal before resource lookup; admission rechecks the version
  * under its transaction after preflight, including pause/revoke races. */
-export async function authorizedExecutionGoal(
+export async function authorizeGoalExecution(
   store: GoalExecutionStore | undefined,
   input: Parameters<SessionExecutionPort['preflight']>[0],
   workspaceId: string,
   now = new Date()
-) {
-  if (!isGoalContinuationActor(input.actor)) return null;
+): Promise<boolean> {
+  if (!isGoalContinuationActor(input.actor)) return false;
   const fence = goalAdmissionFence(input.actor);
   const ceiling = input.actor.authorityCeiling as { tenantId?: string } | null;
-  if (!fence || !store?.getGoal || !input.sessionId || !ceiling?.tenantId) return null;
+  if (!fence || !store?.getGoal || !input.sessionId || !ceiling?.tenantId) return false;
   const scope = { tenantId: ceiling.tenantId };
   const goal = await store.getGoal(scope, input.sessionId, fence.goalId);
   const session = await store.getSession(scope, input.sessionId);
@@ -38,11 +36,11 @@ export async function authorizedExecutionGoal(
     session.lifecycle !== 'open' ||
     session.workspaceId !== workspaceId
   )
-    return null;
+    return false;
   const token = `goal:${goal.id}:wake:${fence.wake}`;
   if (
     input.idempotencyKey !== `session-preflight:${token}` ||
-    input.prompt !== goalWakeText(goal, fence.wake) ||
+    input.prompt !== `[goal continuation ${fence.wake}] ${goal.objective}` ||
     input.externalAgent ||
     input.externalProjectGrantId ||
     input.agentDebug ||
@@ -67,19 +65,18 @@ export async function authorizedExecutionGoal(
       { ...session, dispatchPaused: session.dispatchPaused === true }
     )
   )
-    return null;
+    return false;
   const members = await store.listMemberships(scope, input.sessionId);
   const owner = goal.authorization.principalId;
   const role = effectiveRole(members, 'human', owner);
   const position = readingPositionOf(session, members, 'human', owner);
   if (
-    (goal.authorization.calendarWatch && !privateCalendarOwner(session, members, owner)) ||
     !role ||
     !roleAllows(role, 'input.submit') ||
     !position ||
     position.historyFromInputSeq > goal.authorization.sourceInputSeq
   )
-    return null;
+    return false;
   const selected = sessionGoalExecutionSchema.safeParse(
     Object.fromEntries(
       Object.keys(sessionGoalExecutionSchema.shape).map((key) => [
@@ -99,13 +96,9 @@ export async function authorizedExecutionGoal(
     knowledgeBaseIds: value.knowledgeBaseIds ?? [],
     resourceReferences: value.resourceReferences ?? []
   });
-  return selected.success &&
+  return (
+    selected.success &&
     retained.success &&
     canonicalJson(normalized(selected.data)) === canonicalJson(normalized(retained.data))
-    ? goal
-    : null;
-}
-
-export async function authorizeGoalExecution(...args: Parameters<typeof authorizedExecutionGoal>) {
-  return Boolean(await authorizedExecutionGoal(...args));
+  );
 }

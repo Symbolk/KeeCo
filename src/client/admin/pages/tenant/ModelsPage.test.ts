@@ -221,46 +221,14 @@ describe('latest model_price_tiers form contract', () => {
       reasoningOutputPricePer1k: 0.005,
       imageOutputPricePer1k: 0.006
     });
-    expect(payload).toMatchObject({
-      currency: 'CNY',
-      inputPer1k: 0.01,
-      outputPer1k: 0.02,
-      cacheCreationPer1k: 0.004,
-      reasoningOutputPer1k: 0.005,
-      imageOutputPer1k: 0.006
-    });
-  });
-
-  it('round-trips fourteen distinct rates across both editing units and retains the band boundaries', () => {
-    const keys = [
-      'inputPrice',
-      'outputPrice',
-      'reasoningOutputPrice',
-      'imageOutputPrice',
-      'implicitCacheHitPrice',
-      'explicitCacheReadPrice',
-      'cacheCreationPrice'
-    ] as const;
-    const bands = [
-      { minInputTokens: 0, maxInputTokens: 32768, minOutputTokens: 0, maxOutputTokens: null },
-      { minInputTokens: 32768, maxInputTokens: null, minOutputTokens: 0, maxOutputTokens: null }
-    ];
-    const values = (divisor: number) =>
-      bands.map((band, i) => ({
-        ...band,
-        ...Object.fromEntries(keys.map((key, j) => [key, (9 + 12 * i + j) / divisor]))
-      }));
-    const perMillion = buildModelPriceTiersPayload(values(1), 'cny_1m')!;
-    const perThousand = buildModelPriceTiersPayload(values(1000), 'cny_1k');
-    expect(perThousand).toEqual(perMillion);
-    expect(
-      catalogPriceFormValues({
-        priceCurrency: perMillion.currency,
-        priceTiers: perMillion.priceTiers
-      })
-    ).toEqual({
-      priceUnit: 'cny_1m',
-      priceTiers: values(1)
+    expect(payload?.flat).toMatchObject({
+      priceCurrency: 'CNY',
+      inputPricePer1k: 0.01,
+      outputPricePer1k: 0.02,
+      cacheCreationPricePer1k: 0.004,
+      reasoningOutputPricePer1k: 0.005,
+      imageOutputPricePer1k: 0.006,
+      maxOutputTokens: null
     });
   });
 

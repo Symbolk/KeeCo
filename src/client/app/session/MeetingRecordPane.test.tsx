@@ -11,7 +11,6 @@ import { nearbyMeetingAudio } from '../../../../packages/plugins/src/builtin/mee
 import * as api from '@keeco/shared/api';
 
 beforeEach(() => {
-  vi.spyOn(api, 'apiGet').mockResolvedValue({ todos: [] });
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
 
@@ -609,40 +608,4 @@ it('aborts an in-flight export when the meeting changes and never downloads the 
   );
   expect(create).not.toHaveBeenCalled();
   read.mockRestore();
-});
-
-it('recovers backlink reads and drops an old confirmation after the authoritative list changes', async () => {
-  const m = meeting();
-  const title = m.record!.digest!.actions[0]!.text;
-  const source = {
-    sessionId: m.record!.sessionId,
-    meetingId: m.record!.id,
-    revision: 1,
-    index: 0,
-    originRevision: 1,
-    originIndex: 0
-  };
-  const read = vi.mocked(api.apiGet);
-  read.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ todos: [] });
-  render(<MeetingRecordPane meeting={m} embedded />);
-  expect(await screen.findByText('关联待办暂不可读。')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await waitFor(() => expect(screen.queryByText('关联待办暂不可读。')).toBeNull());
-  const todo = { id: 'saved', title, completed: false, meetingAction: source };
-  read.mockResolvedValueOnce({ todos: [todo] });
-  const create = vi.spyOn(api, 'apiCommand').mockResolvedValueOnce({ todo });
-  fireEvent.click(screen.getAllByRole('button', { name: '加入我的待办' })[0]!);
-  expect(await screen.findByRole('link', { name: '查看待办 ' + title })).toBeTruthy();
-  expect(create).toHaveBeenCalledWith('/api/v1/personal-todos', {
-    fromMeeting: {
-      meetingId: source.meetingId,
-      sessionId: source.sessionId,
-      revision: 1,
-      index: 0
-    }
-  });
-  await waitFor(() => expect(read.mock.calls.length).toBeGreaterThanOrEqual(3));
-  fireEvent.focus(window);
-  await waitFor(() => expect(screen.queryByRole('link', { name: '查看待办 ' + title })).toBeNull());
-  create.mockRestore();
 });

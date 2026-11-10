@@ -1,14 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import {
-  Alert,
-  Button,
-  Input,
-  Modal,
-  ProductStatus,
-  UnifiedSearchInput
-} from '@keeco/components/basic';
+import { Alert, Button, Input, Modal, ProductStatus } from '@keeco/components/basic';
 import { ListRow, ListToolbar, PageHeader, ProPageContainer } from '@keeco/components/advanced';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -161,14 +154,14 @@ export default function PersonalContactsPage() {
           </Button>
         }
       >
-        <UnifiedSearchInput
+        <Input
           aria-label={interfaceCopy('搜索联系人')}
           placeholder={interfaceCopy('搜索姓名、邮箱或电话')}
           allowClear
           value={search}
           onChange={(event) => {
             const next = new URLSearchParams(params);
-            const value = event;
+            const value = event.target.value;
             setSearch(value);
             writtenSearch.current = value;
             if (value) next.set('q', value);

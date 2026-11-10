@@ -271,7 +271,6 @@ export { EditorActionBar, EditorActionGroup } from './EditorActionBar';
 export {
   SidebarLink,
   SidebarIconButton,
-  SidebarRailButton,
   SidebarSectionButton,
   SidebarRow
 } from './SidebarNavigation';

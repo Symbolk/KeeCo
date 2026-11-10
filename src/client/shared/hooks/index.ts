@@ -24,12 +24,16 @@ import type {
   AccountQuota,
   AgentAttachmentView,
   AgentCatalogView,
+  AgentConversation,
+  AgentConversationDetail,
   AgentExecutionObservationView,
   AgentExecutionResultView,
   AgentExecutionView,
   AgentGrant,
   AgentLaunchResult,
+  AgentMessage,
   AgentReleaseProjection,
+  AgentRuntimeConfig,
   AnswerWorkflowQuestionRequest,
   ApiError,
   APIKeyGovernanceView,
@@ -51,7 +55,9 @@ import type {
   CollaborationSummaryView,
   CollaborationUsageView,
   CollaboratorView,
+  CreateAgentConversationRequest,
   CreateAgentGrantRequest,
+  CreateAgentMessageRequest,
   CreateCatalogRequest,
   CreateGatewayAPIKeyRequest,
   CreateGatewayAPIKeyResponse,
@@ -87,8 +93,6 @@ import type {
   GlobalTagStatus,
   GlobalTagType,
   GlobalTagView,
-  GlobalTagQuery,
-  GlobalTagsResponse,
   GrantView,
   HostOAuthProvider,
   HostOAuthSettings,
@@ -199,6 +203,7 @@ import type {
   TriggerAgentExecutionRequest,
   TriggerWorkflowExecutionRequest,
   UnknownWorkflowEffectResolutionCandidate,
+  UpdateAgentConversationRequest,
   UpdateAgentGrantRequest,
   UpdateCatalogRequest,
   UpdateEnterpriseAuthSettingsRequest,
@@ -239,6 +244,7 @@ import type {
   WorkspaceSandboxStatus
 } from '../api';
 import {
+  agentApi,
   agentCenterApi,
   agentExecutionsApi,
   auditApi,
@@ -322,7 +328,6 @@ export * from './agentLifecycle';
 export * from './automation';
 export * from './conversion';
 export * from './knowledge';
-export * from './platformServiceMonitor';
 export { queryKeys } from './queryKeys';
 export * from './skillHub';
 
@@ -2045,17 +2050,17 @@ export function useCreateTenantSkillRevision(
   options?: UseMutationOptions<
     TenantSkillRevisionView,
     ApiError,
-    { skillId: string; enterpriseId?: string } & CreateTenantSkillRevisionRequest
+    { skillId: string } & CreateTenantSkillRevisionRequest
   >
 ) {
   const qc = useQueryClient();
   return useMutation<
     TenantSkillRevisionView,
     ApiError,
-    { skillId: string; enterpriseId?: string } & CreateTenantSkillRevisionRequest
+    { skillId: string } & CreateTenantSkillRevisionRequest
   >({
-    mutationFn: ({ skillId, enterpriseId, ...body }) =>
-      tenantSkillsApi.createSkillRevision(skillId, body, enterpriseId),
+    mutationFn: ({ skillId, manifest, sourceDigest, conversion }) =>
+      tenantSkillsApi.createSkillRevision(skillId, { manifest, sourceDigest, conversion }),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
       options?.onSuccess?.(...args);
@@ -2094,16 +2099,11 @@ export function useUploadTenantSkillAsset(
   options?: UseMutationOptions<
     SkillAssetMetadataView,
     ApiError,
-    { content: string; mediaType: string; enterpriseId?: string }
+    { content: string; mediaType: string }
   >
 ) {
-  return useMutation<
-    SkillAssetMetadataView,
-    ApiError,
-    { content: string; mediaType: string; enterpriseId?: string }
-  >({
-    mutationFn: ({ content, mediaType, ...scope }) =>
-      tenantSkillsApi.uploadSkillAsset(content, mediaType, scope),
+  return useMutation<SkillAssetMetadataView, ApiError, { content: string; mediaType: string }>({
+    mutationFn: ({ content, mediaType }) => tenantSkillsApi.uploadSkillAsset(content, mediaType),
     ...options
   });
 }
@@ -2172,7 +2172,7 @@ export function useSubmitFeedback(
 // ---- Employee notifications ----
 
 export function useAppNotifications(
-  params?: { limit?: number; connectionId?: string },
+  params?: { limit?: number },
   options?: QueryOpts<AppNotificationsResponse>
 ) {
   const { user, status } = useAuth();
@@ -2187,12 +2187,11 @@ export function useAppNotifications(
 }
 
 export function useMarkAppNotificationRead(
-  options?: UseMutationOptions<AppNotificationReadReceipt, ApiError, string>,
-  connectionId?: string
+  options?: UseMutationOptions<AppNotificationReadReceipt, ApiError, string>
 ) {
   const qc = useQueryClient();
   return useMutation<AppNotificationReadReceipt, ApiError, string>({
-    mutationFn: (id) => notificationsApi.markRead(id, connectionId),
+    mutationFn: (id) => notificationsApi.markRead(id),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.notifications.all });
       options?.onSuccess?.(...args);
@@ -2212,7 +2211,7 @@ export function useTenants(options?: QueryOpts<TenantDTO[]>) {
 }
 
 export function useTenantsTable(
-  params: TableQueryParams & { status?: string; id?: string },
+  params: TableQueryParams & { status?: string },
   options?: QueryOpts<ListResponse<TenantDTO>>
 ) {
   return useQuery<ListResponse<TenantDTO>, ApiError>({
@@ -2231,7 +2230,6 @@ export function useCreateTenant(
     mutationFn: (body) => tenantsApi.create(body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenants });
-      qc.invalidateQueries({ queryKey: queryKeys.audit.center });
       options?.onSuccess?.(...args);
     },
     ...options
@@ -2246,24 +2244,30 @@ export function useUpdateTenant(
     mutationFn: ({ id, body }) => tenantsApi.update(id, body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenants });
-      qc.invalidateQueries({ queryKey: queryKeys.audit.center });
       options?.onSuccess?.(...args);
     },
     ...options
   });
 }
 
-type SuspendTenantMutationInput = { id: string; body: SuspendTenantRequest };
+type SuspendTenantMutationInput =
+  | string
+  | {
+      id: string;
+      body?: SuspendTenantRequest;
+    };
 
 export function useSuspendTenant(
   options?: UseMutationOptions<{ id: string; status: string }, ApiError, SuspendTenantMutationInput>
 ) {
   const qc = useQueryClient();
   return useMutation<{ id: string; status: string }, ApiError, SuspendTenantMutationInput>({
-    mutationFn: ({ id, body }) => tenantsApi.suspend(id, body),
+    mutationFn: (input) =>
+      typeof input === 'string'
+        ? tenantsApi.suspend(input)
+        : tenantsApi.suspend(input.id, input.body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenants });
-      qc.invalidateQueries({ queryKey: queryKeys.audit.center });
       options?.onSuccess?.(...args);
     },
     ...options
@@ -2330,9 +2334,8 @@ export function useUpdateCenterTenantQuota(
   return useMutation<TenantQuota, ApiError, { id: string; body: UpdateTenantQuotaRequest }>({
     mutationFn: ({ id, body }) => tenantsApi.updateQuota(id, body),
     onSuccess: (...args) => {
-      const [saved, variables] = args;
-      qc.setQueryData(queryKeys.quota.centerTenant(variables.id), saved);
-      qc.invalidateQueries({ queryKey: queryKeys.audit.center });
+      const [, variables] = args;
+      qc.invalidateQueries({ queryKey: queryKeys.quota.centerTenant(variables.id) });
       qc.invalidateQueries({ queryKey: queryKeys.tenants });
       qc.invalidateQueries({ queryKey: ['usage'] });
       options?.onSuccess?.(...args);
@@ -2438,14 +2441,10 @@ export function useCreateTeam(
 }
 
 export function useUpdateTeam(
-  options?: UseMutationOptions<
-    TeamGovernanceNode,
-    ApiError,
-    { id: string; body: Partial<TeamRequest> }
-  >
+  options?: UseMutationOptions<TeamGovernanceNode, ApiError, { id: string; body: TeamRequest }>
 ) {
   const qc = useQueryClient();
-  return useMutation<TeamGovernanceNode, ApiError, { id: string; body: Partial<TeamRequest> }>({
+  return useMutation<TeamGovernanceNode, ApiError, { id: string; body: TeamRequest }>({
     mutationFn: ({ id, body }) => identityGovernanceApi.updateTeam(id, body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.identityGovernance.members });
@@ -3091,13 +3090,12 @@ export function useUpdateGatewaySecurityPolicy(
 ) {
   const qc = useQueryClient();
   return useMutation<GatewaySecurityPolicyView, ApiError, UpdateGatewaySecurityPolicyRequest>({
-    ...options,
     mutationFn: (body) => gatewaySecurityApi.update(body),
     onSuccess: (...args) => {
-      qc.setQueryData(queryKeys.gatewaySecurity.policy, args[0]);
-      void qc.invalidateQueries({ queryKey: queryKeys.gatewaySecurity.policy });
-      return options?.onSuccess?.(...args);
-    }
+      qc.invalidateQueries({ queryKey: queryKeys.gatewaySecurity.policy });
+      options?.onSuccess?.(...args);
+    },
+    ...options
   });
 }
 
@@ -3402,22 +3400,6 @@ export function useCatalog(options?: QueryOpts<CatalogView[]>) {
   });
 }
 
-export function useGrantedCatalogModel(tenantId: string, modelId: string, enabled: boolean) {
-  const displayAsset = useAssetDisplay();
-  return useQuery<CatalogView | null, ApiError>({
-    queryKey: [...queryKeys.catalog, 'granted-detail', tenantId, modelId],
-    queryFn: async () => {
-      const model = await catalogApi.grantedDetail(modelId);
-      return model.id === modelId && model.tenantId === tenantId && model.ownerUserId === null
-        ? model
-        : null;
-    },
-    select: (model) => model && displayAsset(model),
-    enabled: enabled && Boolean(tenantId && modelId),
-    retry: false
-  });
-}
-
 export function useCatalogTable(
   params: TableQueryParams & { providerId?: string; status?: string; modelSource?: string },
   options?: QueryOpts<ListResponse<CatalogView>>
@@ -3558,7 +3540,6 @@ export function useUpdateProtocolRouteGraph(
   return useMutation<ProtocolRouteGraph, ApiError, ProtocolRouteGraph>({
     mutationFn: (body) => catalogApi.putProtocolRouteGraph(catalogId, body),
     onSuccess: (...args) => {
-      qc.setQueryData(queryKeys.protocolRouteGraph.forCatalog(catalogId), args[0]);
       qc.invalidateQueries({ queryKey: queryKeys.protocolRouteGraph.forCatalog(catalogId) });
       options?.onSuccess?.(...args);
     },
@@ -3610,17 +3591,14 @@ export function useGlobalTags(
 }
 
 export function useGlobalTagsTable(
-  params: GlobalTagQuery,
-  options?: QueryOpts<GlobalTagsResponse>
+  params: TableQueryParams & { type?: GlobalTagType; status?: GlobalTagStatus },
+  options?: QueryOpts<ListResponse<GlobalTagView>>
 ) {
   const displayAsset = useAssetDisplay();
-  return useQuery<GlobalTagsResponse, ApiError>({
+  return useQuery<ListResponse<GlobalTagView>, ApiError>({
     select: (data) => ({ ...data, data: data.data.map(displayAsset) }),
     queryKey: queryKeys.tables.tags(params),
-    queryFn: async () => {
-      const result = await tagsApi.list(params);
-      return { ...result, ...withFallbackPagination(result, params) };
-    },
+    queryFn: async () => withFallbackPagination(await tagsApi.list(params), params),
     placeholderData: (previous) => previous,
     ...options
   });
@@ -4136,6 +4114,135 @@ export function useDeleteGatewayAPIKey(
 }
 
 export const useRevokeGatewayAPIKey = useDeleteGatewayAPIKey;
+
+// ---- Agent conversations ----
+
+export function useAgentRuntimeConfig(
+  params?: { id?: string },
+  options?: QueryOpts<AgentRuntimeConfig>
+) {
+  const normalizedParams = {
+    id: params?.id?.trim() || undefined
+  };
+  const queryParams = normalizedParams.id ? normalizedParams : undefined;
+  return useQuery<AgentRuntimeConfig, ApiError>({
+    queryKey: queryKeys.agent.runtimeConfig(queryParams),
+    queryFn: () => agentApi.runtimeConfig(queryParams),
+    ...options
+  });
+}
+
+export function useAgentConversations(
+  agentID?: string,
+  search?: string,
+  options?: QueryOpts<AgentConversation[]>
+) {
+  const params = { agentId: agentID?.trim() || undefined, search: search?.trim() || undefined };
+  return useQuery<AgentConversation[], ApiError>({
+    queryKey: queryKeys.agent.conversations(params),
+    queryFn: async () => unwrap(await agentApi.listConversations(params)),
+    ...options
+  });
+}
+
+export function useAgentConversation(
+  id: string | undefined,
+  agentID?: string,
+  options?: QueryOpts<AgentConversationDetail>
+) {
+  const normalizedAgentID = agentID?.trim() || undefined;
+  return useQuery<AgentConversationDetail, ApiError>({
+    queryKey: queryKeys.agent.conversation(id ?? '', normalizedAgentID),
+    queryFn: () =>
+      agentApi.getConversation(id!, normalizedAgentID ? { agentId: normalizedAgentID } : undefined),
+    enabled: Boolean(id),
+    ...options
+  });
+}
+
+export function useCreateAgentConversation(
+  options?: UseMutationOptions<AgentConversationDetail, ApiError, CreateAgentConversationRequest>
+) {
+  const qc = useQueryClient();
+  return useMutation<AgentConversationDetail, ApiError, CreateAgentConversationRequest>({
+    mutationFn: (body) => agentApi.createConversation(body),
+    onSuccess: (...args) => {
+      qc.invalidateQueries({ queryKey: queryKeys.agent.all });
+      options?.onSuccess?.(...args);
+    },
+    ...options
+  });
+}
+
+export function useUpdateAgentConversation(
+  options?: UseMutationOptions<
+    AgentConversation,
+    ApiError,
+    { id: string; agentID?: string; body: UpdateAgentConversationRequest }
+  >
+) {
+  const qc = useQueryClient();
+  return useMutation<
+    AgentConversation,
+    ApiError,
+    { id: string; agentID?: string; body: UpdateAgentConversationRequest }
+  >({
+    mutationFn: ({ id, agentID, body }) =>
+      agentApi.updateConversation(id, body, agentID ? { agentId: agentID } : undefined),
+    onSuccess: (conversation, ...args) => {
+      qc.invalidateQueries({ queryKey: queryKeys.agent.all });
+      qc.invalidateQueries({
+        queryKey: queryKeys.agent.conversation(conversation.id, conversation.agentId)
+      });
+      options?.onSuccess?.(conversation, ...args);
+    },
+    ...options
+  });
+}
+
+export function useCreateAgentMessage(
+  options?: UseMutationOptions<
+    AgentMessage,
+    ApiError,
+    { conversationId: string; body: CreateAgentMessageRequest }
+  >
+) {
+  const qc = useQueryClient();
+  return useMutation<
+    AgentMessage,
+    ApiError,
+    { conversationId: string; body: CreateAgentMessageRequest }
+  >({
+    mutationFn: ({ conversationId, body }) => agentApi.createMessage(conversationId, body),
+    onSuccess: (message, ...args) => {
+      qc.invalidateQueries({ queryKey: queryKeys.agent.all });
+      qc.invalidateQueries({
+        queryKey: queryKeys.agent.conversation(message.conversationId)
+      });
+      options?.onSuccess?.(message, ...args);
+    },
+    ...options
+  });
+}
+
+export function useDeleteAgentConversation(
+  options?: UseMutationOptions<
+    { id: string; status: string },
+    ApiError,
+    { id: string; agentID?: string }
+  >
+) {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; status: string }, ApiError, { id: string; agentID?: string }>({
+    mutationFn: ({ id, agentID }) =>
+      agentApi.deleteConversation(id, agentID ? { agentId: agentID } : undefined),
+    onSuccess: (...args) => {
+      qc.invalidateQueries({ queryKey: queryKeys.agent.all });
+      options?.onSuccess?.(...args);
+    },
+    ...options
+  });
+}
 
 export { useRuntimeModes } from './runtimeModes';
 
@@ -4757,27 +4864,23 @@ export function useTenantAudit(options?: QueryOpts<AuditEntry[]>, params?: Audit
 
 // ---- WebSearch gateway ----
 
-export function useWebSearchPolicy(
-  scope: string | null,
-  options?: QueryOpts<WebSearchTenantPolicy>
-) {
+export function useWebSearchPolicy(options?: QueryOpts<WebSearchTenantPolicy>) {
   return useQuery<WebSearchTenantPolicy, ApiError>({
-    queryKey: [...queryKeys.websearch.policy, scope],
+    queryKey: queryKeys.websearch.policy,
     queryFn: async () => await websearchApi.getPolicy(),
     ...options
   });
 }
 
-export function useWebSearchOverview(scope: string | null, options?: QueryOpts<WebSearchOverview>) {
+export function useWebSearchOverview(options?: QueryOpts<WebSearchOverview>) {
   return useQuery<WebSearchOverview, ApiError>({
-    queryKey: [...queryKeys.websearch.overview, scope],
+    queryKey: queryKeys.websearch.overview,
     queryFn: async () => await websearchApi.getOverview(),
     ...options
   });
 }
 
 export function useUpdateWebSearchPolicy(
-  scope: string | null,
   options?: UseMutationOptions<WebSearchTenantPolicy, ApiError, UpdateWebSearchPolicyRequest>
 ) {
   const qc = useQueryClient();
@@ -4786,21 +4889,20 @@ export function useUpdateWebSearchPolicy(
     ...rest,
     mutationFn: async (body) => await websearchApi.updatePolicy(body),
     onSuccess: (...args) => {
-      qc.setQueryData([...queryKeys.websearch.policy, scope], args[0]);
-      qc.invalidateQueries({ queryKey: ['websearch', 'audit'] });
+      qc.invalidateQueries({ queryKey: queryKeys.websearch.policy });
+      qc.invalidateQueries({ queryKey: queryKeys.audit.tenant });
       onSuccess?.(...args);
     }
   });
 }
 
-export function useWebSearchAudit(
-  scope: string | null,
-  offset: number,
-  options?: QueryOpts<ListResponse<AuditEntry>>
-) {
-  return useQuery<ListResponse<AuditEntry>, ApiError>({
-    queryKey: ['websearch', 'audit', scope, offset],
-    queryFn: () => websearchApi.audit(offset),
+export function useWebSearchAudit(options?: QueryOpts<AuditEntry[]>) {
+  return useQuery<AuditEntry[], ApiError>({
+    queryKey: queryKeys.audit.tenantList({ action: 'websearch' }),
+    queryFn: async () => {
+      const rows = unwrap(await auditApi.tenant({ limit: 50 }));
+      return rows.filter((entry) => entry.action.startsWith('websearch.'));
+    },
     ...options
   });
 }
@@ -4859,24 +4961,22 @@ export function useWorkspaceSandboxStatus(options?: QueryOpts<WorkspaceSandboxSt
   });
 }
 
-export function useAsrSettings(tenantId: string, options?: QueryOpts<AsrSettings>) {
+export function useAsrSettings(options?: QueryOpts<AsrSettings>) {
   return useQuery<AsrSettings, ApiError>({
-    queryKey: [...queryKeys.asrSettings, tenantId],
-    queryFn: () => asrSettingsApi.get(tenantId),
+    queryKey: queryKeys.asrSettings,
+    queryFn: () => asrSettingsApi.get(),
     ...options
   });
 }
 
 export function useUpdateAsrSettings(
-  tenantId: string,
   options?: UseMutationOptions<AsrSettings, ApiError, UpdateAsrSettingsRequest>
 ) {
   const qc = useQueryClient();
   return useMutation<AsrSettings, ApiError, UpdateAsrSettingsRequest>({
-    mutationFn: (body) => asrSettingsApi.update(tenantId, body),
+    mutationFn: (body) => asrSettingsApi.update(body),
     onSuccess: (...args) => {
-      qc.setQueryData([...queryKeys.asrSettings, tenantId], args[0]);
-      void qc.invalidateQueries({ queryKey: [...queryKeys.asrSettings, tenantId] });
+      qc.invalidateQueries({ queryKey: queryKeys.asrSettings });
       options?.onSuccess?.(...args);
     },
     ...options

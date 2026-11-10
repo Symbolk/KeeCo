@@ -105,64 +105,6 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       headers: { cookie: `${cookie}; ${management}`, 'x-keeco-credential-audience': 'management' }
     });
 
-  it('isolates tab cookies and rejects stale implicit reads and writes before dispatch', async () => {
-    const cookie = await login();
-    const tab = 'a'.repeat(32);
-    const other = 'b'.repeat(32);
-    const endpoint = '/api/v1/auth/management-session';
-    const enter = (id: string) =>
-      world.app.inject({
-        method: 'POST',
-        url: endpoint,
-        headers: { cookie, origin: 'http://localhost', 'x-keeco-management-tab': id },
-        payload: { tenantId }
-      });
-    const one = await enter(tab);
-    const two = await enter(other);
-    expect([one.statusCode, two.statusCode]).toEqual([200, 200]);
-    const tokenCookie = (res: typeof one) => String(res.headers['set-cookie']).split(';')[0];
-    const jar = [cookie, tokenCookie(one), tokenCookie(two)].join('; ');
-    const headers = (id: string, scope: string) => ({
-      cookie: jar,
-      'x-keeco-management-tab': id,
-      'x-keeco-management-scope': scope,
-      'x-keeco-credential-audience': 'management',
-      origin: 'http://localhost'
-    });
-    for (const method of ['GET', 'POST'] as const) {
-      const stale = await world.app.inject({
-        method,
-        url: method === 'GET' ? '/api/v1/identity/roles-governance' : '/api/v1/model-providers',
-        ...(method === 'POST'
-          ? {
-              payload: {
-                providerKey: 'stale-write',
-                name: 'Stale',
-                baseUrl: 'https://invalid.example/v1'
-              }
-            }
-          : {}),
-        headers: headers(tab, 'platform')
-      });
-      expect(stale.statusCode, stale.body).toBe(403);
-      expect(stale.json().error.code).toBe('management_scope_mismatch');
-    }
-    const revoke = await world.app.inject({
-      method: 'DELETE',
-      url: endpoint,
-      headers: headers(tab, `tenant/${tenantId}`)
-    });
-    expect(revoke.statusCode).toBe(200);
-    const read = (id: string) =>
-      world.app.inject({
-        url: '/api/v1/identity/roles-governance',
-        headers: headers(id, `tenant/${tenantId}`)
-      });
-    expect((await read(tab)).statusCode).toBe(403);
-    expect((await read(other)).statusCode).toBe(200);
-    expect(await snapshots()).toEqual(retained);
-  });
-
   it('retains ordinary Web use and enterprise grants while refusing role/header/cookie substitution', async () => {
     const cookie = await login();
     expect(

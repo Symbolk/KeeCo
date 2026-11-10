@@ -49,7 +49,7 @@ runtime:
   maxConcurrentAttempts: 4
   # Lease renewal cadence for in-flight attempts; null = leaseTtlMs/3 (floor 500ms).
   leaseRenewIntervalMs: null
-  # Legacy runtime scope labels; these do not authenticate users or grant access.
+  # Local-trusted tenant/workspace scope until real authentication arrives (S2).
   tenantId: local
   workspaceId: default
   # Full context remains the default; no implicit character/token truncation.
@@ -57,18 +57,20 @@ runtime:
   #   strategy: auto # pressure-based recoverable tool views; full preserves all originals
   #   contributorTimeoutMs: 10000
 # Enable explicitly to use the isolated development PostgreSQL service.
-# Use a disposable database for integration tests; never target daily-use or production data.
+# Tables live inside the configured schema only — safe even when the database
+# is shared with an existing system (its public tables stay untouched).
 # database:
 #   connectionString: postgresql://keeco:keeco_dev_only@127.0.0.1:55432/keeco
 #   schema: keeco
 #   maxConnections: 5
-database: null # Web requires PostgreSQL. Desktop storage is managed by the trusted host.
+database: null # Configure PostgreSQL before running the API; null is only for in-memory tests.
 # Session-cookie identity (requires database above). Users and sessions live
 # in PostgreSQL — never in YAML. Bootstrap the first account with:
 #   npm run cli -- users create --email you@example.com --name "You"
 # Defaults shown below; uncomment to tune. cookieSecure belongs behind TLS.
 # identity:
-#   # Identity mode is determined by the trusted host; legacy mode/localOrigin do not switch it.
+#   mode: managed                 # local-default: one persistent default account, no login UI
+#   localOrigin: http://127.0.0.1:4310 # local-default requires PostgreSQL and a loopback listener/origin
 #   cookieName: keeco_session
 #   cookieSecure: false
 #   sessionTtlMs: 28800000        # 8h
@@ -81,12 +83,12 @@ database: null # Web requires PostgreSQL. Desktop storage is managed by the trus
 # configured, the catalog (providers/models/routes/grants in PostgreSQL) is the
 # model authority and this master key seals provider credentials at rest
 # (AES-256-GCM, compatible with the legacy platform's ciphertext format).
-# The desktop host obtains its key from the OS keychain. Web deployments use
-# a controlled credentials provider that writes a permission-restricted runtime
-# JSON file (0600); reference that ephemeral file by an absolute path:
-# credentialsFile: /absolute/runtime/credentials.json
-# Do not store master keys in ordinary YAML, exported configuration or source.
-# Retain retired decryption keys through a recoverable rotation procedure.
+# Generate a key with:  npm run cli -- secrets generate-key
+# Keep the real key in gitignored local.yaml only — never commit it.
+# secrets:
+#   masterKey: paste-base64-32-byte-key-in-local-yaml
+#   previousMasterKeys: []     # retired keys stay readable during rotation
+#   allowDevFallback: false    # legacy fixed-seed dev key; local-only, never real data
 secrets: null
 # Artifact plane (P13): the shared content-addressed byte store behind
 # attachments, office renders/exports and future knowledge/plugin/skill
@@ -107,9 +109,23 @@ secrets: null
 #     timeoutMs: 30000
 #     partSizeBytes: 8388608              # multipart part size; >= 5 MiB
 artifacts: null
-# Models are configured through the authorized model catalog and gateway.
-# A missing real provider is unavailable, not an echo/simulated model.
-# Do not store provider credentials or model grants in this template.
+# Development-only model override for environments WITHOUT the database
+# catalog. Ignored when database + secrets are configured — the catalog is the
+# model authority. Omit (models: null) to keep the local echo adapter, which
+# answers without credentials and is NOT a model integration.
+# Protocol identifiers and URL/auth conventions match the legacy platform's
+# gateway, so its provider records (protocol/base URL) transfer as-is:
+#   openai.chat          {base}/v1/chat/completions  · Authorization: Bearer
+#   anthropic.messages   {base}/v1/messages          · x-api-key + anthropic-version
+# A base URL already ending in a version segment (/v1, /v3, /v1beta) is used
+# verbatim; otherwise /v1 is appended. Keys belong in gitignored local YAML.
+# models:
+#   default:
+#     protocol: openai.chat
+#     baseUrl: https://api.example.com
+#     model: example-model
+#     apiKey: paste-a-real-key-in-local-yaml
+#     timeoutMs: 120000
 models: null
 # Optional additional input counting on explicitly approved provider endpoints.
 # This sends the selected model input to the same provider once before generation.

@@ -1,36 +1,65 @@
 .keeco-comparison-summary {
+  container-type: inline-size;
   min-width: 0;
+  margin-block-end: 16px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
 }
 .keeco-comparison-summary table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-label);
+  color: var(--ant-color-text);
+  font-size: var(--ant-font-size-sm);
 }
 .keeco-comparison-summary th,
 .keeco-comparison-summary td {
   min-width: 0;
-  padding: var(--keeco-space-3) var(--keeco-space-2);
-  border-bottom: 1px solid var(--keeco-color-split);
+  padding: 10px 12px;
   text-align: start;
   overflow-wrap: anywhere;
-  vertical-align: middle;
-  font-weight: var(--keeco-weight-regular);
+  vertical-align: top;
 }
 .keeco-comparison-summary thead {
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text-secondary);
 }
-.keeco-comparison-summary small {
-  display: block;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+.keeco-comparison-summary tbody tr {
+  border-block-start: 1px solid var(--ant-color-border-secondary);
 }
-.keeco-comparison-change-label {
-  position: absolute;
-  clip-path: inset(50%);
-  overflow: hidden;
-  width: 1px;
-  height: 1px;
+.keeco-comparison-label {
+  display: none;
+}
+.keeco-comparison-value {
+  min-width: 0;
+}
+@container (max-width: 540px) {
+  .keeco-comparison-summary thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .keeco-comparison-summary tbody,
+  .keeco-comparison-summary tr,
+  .keeco-comparison-summary th {
+    display: block;
+  }
+  .keeco-comparison-summary tbody tr:first-child {
+    border-block-start: 0;
+  }
+  .keeco-comparison-summary td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 12px;
+    padding-block: 6px;
+  }
+  .keeco-comparison-summary td:last-child {
+    padding-block-end: 12px;
+  }
+  .keeco-comparison-label {
+    display: block;
+    color: var(--ant-color-text-secondary);
+  }
 }

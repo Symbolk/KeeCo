@@ -43,8 +43,8 @@ export function QRCode({ value, size = 256, className, ...props }: QRCodeProps) 
       icon={logoMarkUrl}
       iconSize={Math.round(size * 0.14)}
       marginSize={4}
-      color="var(--keeco-color-qr-ink)"
-      bgColor="var(--keeco-color-qr-paper)"
+      color="var(--tlaic-color-qr-ink)"
+      bgColor="var(--tlaic-color-qr-paper)"
       bordered={false}
       style={{ maxWidth: '100%', height: 'auto', padding: 0, border: 0, borderRadius: 0 }}
     />

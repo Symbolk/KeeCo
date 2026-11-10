@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button, Input, Modal, DateTimePicker } from '@keeco/components/basic';
+import { Button, Input, Modal } from '@keeco/components/basic';
 import {
   ApiError,
   apiProblemCode,
@@ -44,8 +44,8 @@ export function ManualEventDialog({
       setError('请输入有效的 UTC 偏移，例如 +08:00。');
       return;
     }
-    const startsAt = `${start}${offset}`,
-      endsAt = `${end}${offset}`;
+    const startsAt = `${start}:00${offset}`,
+      endsAt = `${end}:00${offset}`;
     if (
       !title.trim() ||
       !Number.isFinite(Date.parse(startsAt)) ||
@@ -115,11 +115,25 @@ export function ManualEventDialog({
         </label>
         <label>
           开始时间
-          <DateTimePicker aria-label="开始时间" value={start} onChange={setStart} disabled={busy} />
+          <Input
+            aria-label="开始时间"
+            type="datetime-local"
+            required
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+            disabled={busy}
+          />
         </label>
         <label>
           结束时间
-          <DateTimePicker aria-label="结束时间" value={end} onChange={setEnd} disabled={busy} />
+          <Input
+            aria-label="结束时间"
+            type="datetime-local"
+            required
+            value={end}
+            onChange={(event) => setEnd(event.target.value)}
+            disabled={busy}
+          />
         </label>
         <label>
           时区（UTC 偏移）

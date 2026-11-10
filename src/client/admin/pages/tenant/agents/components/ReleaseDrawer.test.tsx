@@ -2,7 +2,6 @@ import { assetLocalization } from '@keeco/contracts';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { formatFullDateTime } from '@keeco/shared/domain';
 import { ReleaseDrawer } from './ReleaseDrawer';
 
 const createRelease = { isPending: false, mutateAsync: vi.fn() };
@@ -37,16 +36,7 @@ const revisionsQuery = {
 
 vi.mock('@keeco/shared/hooks', () => ({
   useAgentReleases: () => ({
-    data: [
-      {
-        id: 'release-1',
-        releaseNotes: '正式发布记录',
-        createdAt: '2026-08-01T09:13:00Z',
-        channel: 'stable',
-        revisionDigest: 'digest',
-        rolloutConstraints: []
-      }
-    ],
+    data: [],
     isLoading: false,
     error: null,
     refetch: vi.fn()
@@ -150,16 +140,6 @@ describe('ReleaseDrawer', () => {
         releaseNotes: '小范围验证历史版本'
       }
     });
-  });
-
-  it('displays the correct product title for agent releases', async () => {
-    renderDrawer();
-
-    expect(await screen.findByText('发布智能体')).toBeTruthy();
-    const time = screen.getByText('发布时间：').querySelector('time');
-    expect(time?.dateTime).toBe('2026-08-01T09:13:00Z');
-    expect(time?.textContent).toBe(formatFullDateTime('2026-08-01T09:13:00Z'));
-    expect(screen.queryByText('发布工作流')).toBeNull();
   });
 
   it('offers a direct next step when no publishable version exists', () => {

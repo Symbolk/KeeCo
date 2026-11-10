@@ -1,6 +1,6 @@
 .remote-session-status {
   margin: var(--keeco-space-3) var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
 .remote-session-device-label {
@@ -15,7 +15,7 @@
   align-items: center;
   gap: var(--keeco-space-1) var(--keeco-space-2);
   padding: var(--keeco-space-1) var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
 .remote-session-recovery > span {

@@ -7,7 +7,7 @@ import { agentLifecycleApi, createClientIdempotencyKey } from '@keeco/shared/api
 import { useCreateAgent, useStartAgentConstruction } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
-import { agentImportStudioPath, agentLibraryPath } from './agentRoutes';
+import { agentLibraryPath } from './agentRoutes';
 import { createInitialAgentSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import './agentImportStudio.css';
 import { useAdminRouteQuery } from '../../../routing';
@@ -159,12 +159,9 @@ function SourceImportUnavailable() {
         title="源代码包导入尚未开放"
         description="可从空白配置开始，或使用 Git 仓库导入。"
         actions={
-          <Space>
-            <Button onClick={() => navigate(agentLibraryPath(tenantId))}>返回智能体管理</Button>
-            <Button type="primary" onClick={() => navigate(agentImportStudioPath(tenantId, 'git'))}>
-              Git 仓库导入
-            </Button>
-          </Space>
+          <Button type="primary" onClick={() => navigate(agentLibraryPath(tenantId))}>
+            返回智能体管理
+          </Button>
         }
       />
     </ProPageContainer>

@@ -15,7 +15,6 @@ let headers: Record<string, string>, connectionId: string;
 let mode: 'clone' | 'wait' = 'clone',
   starts = 0,
   stopped = false;
-let waiting: (() => void) | undefined;
 const token = 'isolated-clone-token';
 const key = randomBytes(32);
 const post = (url: string, payload: object, custom = headers) =>
@@ -35,16 +34,6 @@ async function invokeJob(operation: string, input: Record<string, unknown> = {})
     operation,
     input
   );
-}
-async function startWaitingClone(name: string): Promise<string> {
-  mode = 'wait';
-  const ready = new Promise<void>((resolveReady) => {
-    waiting = resolveReady;
-  });
-  const result = await post('/api/v1/repository-clones', await request(name));
-  expect(result.statusCode, result.body).toBe(200);
-  await ready;
-  return result.json().clone.id;
 }
 async function terminal(id: string) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -124,8 +113,6 @@ async function openHost() {
                 }, 40);
               if (input.signal.aborted) end();
               else input.signal.addEventListener('abort', end, { once: true });
-              waiting?.();
-              waiting = undefined;
             });
           }
           input.progress('receiving', 50);
@@ -295,7 +282,10 @@ it('refuses existing folders and preserves their files', async () => {
   expect(starts).toBe(1);
 });
 it('reports cancellation as pending until the runner has really stopped', async () => {
-  const id = await startWaitingClone('cancel');
+  mode = 'wait';
+  const result = await post('/api/v1/repository-clones', await request('cancel'));
+  const id = result.json().clone.id;
+  for (let i = 0; starts < 2 && i < 50; i++) await new Promise((done) => setTimeout(done, 10));
   const cancel = await post(`/api/v1/repository-clones/${id}/cancel`, {});
   expect(cancel.json().clone.status).toBe('canceling');
   expect(stopped).toBe(false);
@@ -311,7 +301,11 @@ it('reports cancellation as pending until the runner has really stopped', async 
   expect(stopped).toBe(true);
 });
 it('stops after the destination directory is replaced without touching the replacement', async () => {
-  const id = await startWaitingClone('replaced');
+  const count = starts;
+  const result = await post('/api/v1/repository-clones', await request('replaced'));
+  const id = result.json().clone.id;
+  for (let i = 0; starts === count && i < 50; i++)
+    await new Promise((done) => setTimeout(done, 10));
   await rename(join(parent, 'replaced'), join(parent, 'original-partial'));
   await mkdir(join(parent, 'replaced'));
   await writeFile(join(parent, 'replaced', 'mine.txt'), 'keep');
@@ -477,7 +471,11 @@ it('recovers a complete retained native download after reopening the host, witho
   mode = 'wait';
 });
 it('stops an in-flight clone when its connection is revoked, keeping the incomplete directory', async () => {
-  const id = await startWaitingClone('revoked');
+  const count = starts;
+  const result = await post('/api/v1/repository-clones', await request('revoked'));
+  const id = result.json().clone.id;
+  for (let i = 0; starts === count && i < 50; i++)
+    await new Promise((done) => setTimeout(done, 10));
   await post(`/api/v1/connections/${connectionId}/disconnect`, {});
   const job = await terminal(id);
   expect(job.status).toBe('failed');

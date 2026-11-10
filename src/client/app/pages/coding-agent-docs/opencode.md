@@ -8,20 +8,20 @@ OpenCode 是开源编程代理，更适合终端和配置文件场景。接入 {
 
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key 环境变量: KEECO_MAAS_API_KEY
+API Key 环境变量: TONGMING_MAAS_API_KEY
 Model ID: <authorized-model-id>
 ```
 
 OpenCode 配置文件里不要直接写真实 Key。把真实 Key 放进环境变量：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
 ```
 
 ## 安装 OpenCode
@@ -56,16 +56,16 @@ Windows: %APPDATA%\opencode\opencode.json
 ```json
 {
   "providers": {
-    "keeco": {
+    "tlaic": {
       "type": "openai-compatible",
       "baseURL": "{{PLATFORM_ORIGIN}}/api/gateway/v1",
-      "apiKeyEnv": "KEECO_MAAS_API_KEY",
+      "apiKeyEnv": "TONGMING_MAAS_API_KEY",
       "models": {
         "default": "<authorized-model-id>"
       }
     }
   },
-  "defaultProvider": "keeco",
+  "defaultProvider": "tlaic",
   "defaultModel": "<authorized-model-id>",
   "stream": true
 }

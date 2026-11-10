@@ -586,8 +586,3 @@ export * from './connection-interaction.js';
 export * from './application-invocation.js';
 
 export * from './agent-authoring-path.js';
-export * from './personal-todo-time.js';
-
-export * from './personal-contacts.js';
-export * from './personal-agenda.js';
-export * from './todo-sharing.js';

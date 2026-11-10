@@ -9,6 +9,7 @@
 }
 .sess-goal-completion summary {
   cursor: pointer;
+  color: var(--app-text);
 }
 .sess-goal-completion ol {
   padding-inline-start: 24px;

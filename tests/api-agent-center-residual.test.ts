@@ -66,10 +66,11 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
     cleanup.push(() => app.close());
     await app.ready();
 
-    const catalog = await app.inject({ url: '/api/v1/agent-center/releases' });
-    expect(catalog.statusCode).toBe(200);
-    expect(catalog.json().data).toEqual([]);
-    expect((await app.inject('/api/v1/agent-center/agents')).statusCode).toBe(501);
+    for (const path of ['/api/v1/agent-center/agents', '/api/v1/agent-center/releases']) {
+      const response = await app.inject({ url: path });
+      expect(response.statusCode).toBe(200);
+      expect(Array.isArray(response.json().data)).toBe(true);
+    }
     const grants = await app.inject({ url: '/api/v1/agent-center/grants' });
     expect(grants.statusCode).toBe(200);
     expect(Array.isArray(grants.json().data)).toBe(true);
@@ -86,8 +87,8 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
       url: '/api/v1/agent-center/releases/grants',
       payload: { releaseId: 'it-release' }
     });
-    expect(releaseGrant.statusCode).toBe(400);
-    expect(releaseGrant.json().error.code).toBe('invalid_grant');
+    expect(releaseGrant.statusCode).toBe(501);
+    expect(releaseGrant.json().error.code).toBe('business_operation_not_implemented');
 
     const grantUpdate = await app.inject({
       method: 'POST',
@@ -100,8 +101,8 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
       url: '/api/v1/agent-center/grants/upgrade',
       payload: { id: 'grant_absent_it' }
     });
-    expect(grantUpgrade.statusCode).toBe(400);
-    expect(grantUpgrade.json().error.code).toBe('invalid_grant');
+    expect(grantUpgrade.statusCode).toBe(501);
+    expect(grantUpgrade.json().error.code).toBe('business_operation_not_implemented');
 
     const launch = await app.inject({
       method: 'POST',

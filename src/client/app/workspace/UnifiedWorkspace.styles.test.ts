@@ -14,7 +14,7 @@ const COMPACT_CONDITION = '(max-width: 767px), (max-height: 500px) and (pointer:
 /**
  * The keyboard-resize layout contract, measured on real devices: portrait
  * 412×528 with the IME open had html/body/#root at 528px but the antd App
- * wrapper (`.keeco-app`) still intrinsically sized at 666px, pushing the
+ * wrapper (`.ant-app`) still intrinsically sized at 666px, pushing the
  * composer below the viewport; landscape 864×360 rendered the JS compact
  * bottom nav while the CSS stayed in wide row layout. Both halves of the
  * condition (narrow OR short+coarse) must drive the SAME compact layout,
@@ -36,7 +36,7 @@ describe('unified workspace keyboard-resize usable height', () => {
     // The antd App wrapper and theme layer between #root and the unified
     // host must pass that height through instead of re-intrinsicing.
     expect(compactLayout).toMatch(
-      /\.keeco-app:has\(\.unified-workspace\.sess-root\),\s*\.keeco-app:has\(\.unified-workspace\.sess-root\)\s*>\s*\.self-theme\s*\{[^}]*height:\s*100%[^}]*min-height:\s*0/s
+      /\.ant-app:has\(\.unified-workspace\.sess-root\),\s*\.ant-app:has\(\.unified-workspace\.sess-root\)\s*>\s*\.self-theme\s*\{[^}]*height:\s*100%[^}]*min-height:\s*0/s
     );
     // The workspace root itself follows that chain instead of the
     // keyboard-immune 100dvh.

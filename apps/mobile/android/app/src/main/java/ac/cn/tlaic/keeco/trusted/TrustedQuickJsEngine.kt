@@ -527,9 +527,6 @@ class TrustedQuickJsEngine private constructor(
             KeecoCrypto.sha256Hex(text)
         }
         quickJs.function("__keecoToken") { _: Array<Any?> -> KeecoCrypto.randomUrlSafeToken() }
-        quickJs.function("__keecoPersonalWallTime") { args: Array<Any?> ->
-            PersonalWallTime.at(args.getOrNull(0) as? String, args.getOrNull(1) as? Number)
-        }
         quickJs.function("__keecoNow") { _: Array<Any?> -> System.currentTimeMillis() }
         // Secrets facility (seal/open, JSON-in/JSON-out like sqlite): the
         // result envelope is {"value": …} or {"__error__": "<kind>: <detail>"}
@@ -627,8 +624,6 @@ class TrustedQuickJsEngine private constructor(
                 else -> error("unsupported_device_operation")
             }
         }
-        val todoReminders=appContext?.let { TodoReminders(it) }
-        quickJs.function("__keecoTodoReminders") { args:Array<Any?> -> todoReminders?.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}") ?: "{\"status\":\"unavailable\"}" }
         quickJs.function("__keecoDevice") { args: Array<Any?> ->
             device.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
         }

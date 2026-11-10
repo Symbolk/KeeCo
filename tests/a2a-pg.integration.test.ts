@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, Pool } from 'pg';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -55,6 +54,129 @@ function quoteIdent(name: string): string {
   return `"${name}"`;
 }
 
+/** Isolated A2A protocol fixture. See migrations/0045_protocol_a2a.sql. */
+const DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS a2a_inbound_intents (
+     intent_id        text PRIMARY KEY,
+     tenant_id        text NOT NULL,
+     workspace_id     text NOT NULL,
+     peer_key         text NOT NULL,
+     message_id       text NOT NULL,
+     request_digest   text NOT NULL,
+     agent_key        text NOT NULL,
+     context_id       text NOT NULL,
+     local_submit_key text NOT NULL,
+     external_task_id text,
+     run_id           text,
+     state            text NOT NULL,
+     refusal_reason   text,
+     created_at       timestamptz NOT NULL,
+     updated_at       timestamptz NOT NULL,
+     CONSTRAINT a2a_inbound_intents_identity UNIQUE (peer_key, message_id, agent_key)
+   )`,
+  `CREATE INDEX IF NOT EXISTS a2a_inbound_intents_peer_key_idx ON a2a_inbound_intents (peer_key)`,
+  `CREATE TABLE IF NOT EXISTS a2a_task_bindings (
+     external_task_id     text PRIMARY KEY,
+     external_context_id  text NOT NULL,
+     run_id               text NOT NULL,
+     tenant_id            text NOT NULL,
+     workspace_id         text NOT NULL,
+     owner_subject_id     text NOT NULL,
+     owner_subject_kind   text NOT NULL,
+     agent_key            text NOT NULL,
+     origin_message_id    text NOT NULL,
+     origin_message_text  text,
+     created_at           timestamptz NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS a2a_task_bindings_owner_idx
+     ON a2a_task_bindings (tenant_id, workspace_id, owner_subject_id, owner_subject_kind)`,
+  `CREATE TABLE IF NOT EXISTS a2a_outbound_intents (
+     intent_id          text PRIMARY KEY,
+     peer_id            text NOT NULL,
+     message_id         text NOT NULL,
+     tenant_id          text NOT NULL,
+     workspace_id       text NOT NULL,
+     owner_subject_id   text NOT NULL,
+     owner_subject_kind text NOT NULL,
+     scope_key          text NOT NULL,
+     request_digest     text NOT NULL,
+     local_submit_key   text NOT NULL,
+     context_id         text NOT NULL,
+     remote_task_id     text,
+     state              text NOT NULL,
+     remote_state       text,
+     remote_terminal    boolean NOT NULL DEFAULT false,
+     cancel_requested   boolean NOT NULL DEFAULT false,
+     unknown_reason     text,
+     failure_detail     text,
+     send_attempts      integer NOT NULL DEFAULT 0,
+     created_at         timestamptz NOT NULL,
+     updated_at         timestamptz NOT NULL,
+     CONSTRAINT a2a_outbound_intents_identity UNIQUE (peer_id, message_id, scope_key)
+   )`,
+  `CREATE INDEX IF NOT EXISTS a2a_outbound_intents_scope_idx
+     ON a2a_outbound_intents (peer_id, scope_key)`,
+  `CREATE INDEX IF NOT EXISTS a2a_outbound_intents_anchor_task_idx
+     ON a2a_outbound_intents (peer_id, remote_task_id)`,
+  `CREATE INDEX IF NOT EXISTS a2a_outbound_intents_anchor_context_idx
+     ON a2a_outbound_intents (peer_id, context_id)`,
+  `CREATE TABLE IF NOT EXISTS a2a_peer_cards (
+     peer_id        text PRIMARY KEY,
+     card_json      jsonb NOT NULL,
+     card_version   text NOT NULL,
+     credential_ref text,
+     base_url       text NOT NULL,
+     observed_at    timestamptz NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS a2a_observation_cursors (
+     peer_id    text PRIMARY KEY,
+     cursor     text NOT NULL,
+     updated_at timestamptz NOT NULL
+   )`,
+  // P25b approved-peer authorization facts:
+  // scope-owned approval rows, DISTINCT from the mutable a2a_peer_cards cache.
+  `CREATE TABLE IF NOT EXISTS a2a_approved_peers (
+     peer_id        text NOT NULL,
+     tenant_id      text NOT NULL,
+     workspace_id   text NOT NULL,
+     card_json      jsonb NOT NULL,
+     card_version   text NOT NULL,
+     base_url       text NOT NULL,
+     credential_ref text,
+     revision       integer NOT NULL,
+     enabled        boolean NOT NULL,
+     revoked_at     timestamptz,
+     approved_by    text NOT NULL,
+     created_at     timestamptz NOT NULL,
+     updated_at     timestamptz NOT NULL,
+     CONSTRAINT a2a_approved_peers_identity UNIQUE (tenant_id, workspace_id, peer_id)
+   )`,
+  `CREATE INDEX IF NOT EXISTS a2a_approved_peers_scope_idx
+     ON a2a_approved_peers (tenant_id, workspace_id)`,
+  // P25b review1 outbound credential configuration: SEALED SecretsBox ciphertext only — the plaintext
+  // header set never persists. Distinct from inbound machine credentials
+  // (gateway_api_keys keeps irreversible hashes of tokens presented TO this
+  // deployment and is never read by the A2A outbound side).
+  `CREATE TABLE IF NOT EXISTS a2a_peer_credentials (
+     tenant_id        text NOT NULL,
+     workspace_id     text NOT NULL,
+     peer_id          text NOT NULL,
+     credential_ref   text NOT NULL,
+     origin           text NOT NULL,
+     sealed_headers   text NOT NULL,
+     sealed_by_key_id text NOT NULL,
+     revision         integer NOT NULL,
+     revoked_at       timestamptz,
+     created_by       text NOT NULL,
+     created_at       timestamptz NOT NULL,
+     updated_at       timestamptz NOT NULL,
+     CONSTRAINT a2a_peer_credentials_identity UNIQUE (tenant_id, workspace_id, peer_id)
+   )`,
+  `CREATE INDEX IF NOT EXISTS a2a_peer_credentials_scope_idx
+     ON a2a_peer_credentials (tenant_id, workspace_id)`
+];
+
+/** Creates ONE exclusive schema and applies the candidate DDL inside it. */
 async function prepareSchema(schema: string): Promise<void> {
   const client = new Client({ connectionString: TEST_URL });
   await client.connect();
@@ -62,7 +184,7 @@ async function prepareSchema(schema: string): Promise<void> {
     await client.query(`CREATE SCHEMA ${quoteIdent(schema)}`);
     // search_path WITHOUT public: every CREATE below lands in THIS schema.
     await client.query(`SET search_path TO ${quoteIdent(schema)}`);
-    await client.query(await readFile('migrations/0045_protocol_a2a.sql', 'utf8'));
+    for (const statement of DDL) await client.query(statement);
   } finally {
     await client.end();
   }

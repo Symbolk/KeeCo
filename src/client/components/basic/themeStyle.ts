@@ -48,8 +48,8 @@ export function createComponentThemeStyle(
   };
   const chrome: ComponentThemeStyle = { ...shared };
   for (const [alias, role] of Object.entries(aliases))
-    chrome[`--${alias}`] = shared[`--keeco-color-${role}`];
-  chrome['--app-card-shadow'] = shared['--keeco-shadow-card'];
-  chrome['--app-float-shadow'] = shared['--keeco-shadow-popup'];
+    chrome[`--${alias}`] = shared[`--tlaic-color-${role}`];
+  chrome['--app-card-shadow'] = shared['--tlaic-shadow-card'];
+  chrome['--app-float-shadow'] = shared['--tlaic-shadow-popup'];
   return chrome;
 }

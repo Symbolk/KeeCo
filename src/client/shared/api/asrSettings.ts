@@ -38,13 +38,12 @@ export interface AsrSettings {
 export interface UpdateAsrSettingsRequest {
   enabled: boolean;
   provider: AsrProviderKey;
-  /** 同一供应商保留未提交字段；空文本清除普通字段，空密钥保留原凭据 */
+  /** 只提交有值（非空）的字段；留空表示保持已保存值 */
   providerConfig: Record<string, string>;
 }
 
 export const asrSettingsApi = {
-  get: (tenantId: string) =>
-    apiQuery<AsrSettings>('/api/center/v1/settings/asr', { query: { tenantId } }),
-  update: (tenantId: string, body: UpdateAsrSettingsRequest) =>
-    apiUpdate<AsrSettings>('/api/center/v1/settings/asr/update', body, { query: { tenantId } })
+  get: () => apiQuery<AsrSettings>('/api/center/v1/settings/asr'),
+  update: (body: UpdateAsrSettingsRequest) =>
+    apiUpdate<AsrSettings>('/api/center/v1/settings/asr/update', body)
 };

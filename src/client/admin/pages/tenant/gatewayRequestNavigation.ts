@@ -4,7 +4,6 @@ import { tenantRoute } from '../../routing';
 export interface GatewayTraceQueryForm {
   keyword?: string;
   agentId?: string;
-  model?: string;
   gatewayRevision?: string;
   gatewayInstance: 'all' | 'gateway-a' | 'gateway-b' | 'api';
   status: 'all' | 'succeeded' | 'failed';
@@ -27,7 +26,6 @@ export const DEFAULT_GATEWAY_TRACE_FILTERS: GatewayTraceQueryForm = {
 export interface GatewayRequestTracesLinkInput {
   q?: string;
   agentId?: string;
-  model?: string;
   status?: GatewayTraceQueryForm['status'];
   callerType?: GatewayTraceQueryForm['callerType'];
   gatewayRevision?: string;
@@ -62,7 +60,6 @@ export function gatewayRequestTracesPath(
     filters: {
       keyword: input.q?.trim() ?? '',
       agentId: input.agentId?.trim() ?? '',
-      model: input.model?.trim(),
       gatewayRevision: input.gatewayRevision?.trim() ?? '',
       gatewayInstance: input.gatewayInstance ?? 'all',
       status: input.status ?? 'all',
@@ -106,7 +103,6 @@ export function gatewayTraceStateFromSearch(searchParams: URLSearchParams): Gate
     filters: {
       keyword: searchParams.get('q')?.trim() ?? '',
       agentId: searchParams.get('agentId')?.trim() ?? '',
-      ...(searchParams.get('model') ? { model: searchParams.get('model')!.trim() } : {}),
       gatewayRevision: searchParams.get('gatewayRevision')?.trim() ?? '',
       gatewayInstance: GATEWAY_INSTANCE_VALUES.has(gatewayInstanceRaw)
         ? (gatewayInstanceRaw as GatewayTraceQueryForm['gatewayInstance'])
@@ -131,7 +127,6 @@ export function gatewayTraceSearchParams(state: GatewayTraceUrlState): URLSearch
 
   if (keyword) params.set('q', keyword);
   if (agentId) params.set('agentId', agentId);
-  if (filters.model?.trim()) params.set('model', filters.model.trim());
   if (gatewayRevision) params.set('gatewayRevision', gatewayRevision);
   if (filters.gatewayInstance && filters.gatewayInstance !== 'all') {
     params.set('gatewayInstance', filters.gatewayInstance);

@@ -116,17 +116,8 @@ it.each(['projects', 'directory'])(
       (entry) => entry.sourceKey === key && entry.revision === '2026.11.01.1'
     )!;
     expect(permissionRevision.predecessor).toBe(original.revision);
-    const retainedCoverage = nativeAppStoreDescriptionHistory().find(
-      (entry) => entry.sourceKey === key && entry.revision === '2026.11.01.2'
-    )!;
-    expect(retainedCoverage.predecessor).toBe(permissionRevision.revision);
-    if (key === 'directory') {
-      expect(current.predecessor).toBe(retainedCoverage.revision);
-      expect(current.revision).toBe('2026.11.05.1');
-      expect(current.version.manifest.hosts).toContain('mobile');
-    } else {
-      expect(current).toEqual(retainedCoverage);
-    }
+    expect(current.predecessor).toBe(permissionRevision.revision);
+    expect(current.revision).toBe('2026.11.01.2');
     expect(current.version.manifest.permissions).toContain(`${key}.read`);
     expect(current.version.manifest.hosts).toEqual(
       expect.arrayContaining(original.version.manifest.hosts)

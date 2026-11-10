@@ -1,5 +1,4 @@
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -133,7 +132,7 @@ describe('Creator retained executable closures', () => {
           name:input.content.name, summary:input.content.strategy + ':${marker}',digest:host.digest(input.content)}; }
       }; }
     `,
-        { zod: createRequire(import.meta.url)('zod/package.json').version as string }
+        { zod: '4.6.5' }
       );
     await write('old');
     const old = await new CreatorCodeArchive(f.options).retain(metadata);

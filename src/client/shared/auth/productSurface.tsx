@@ -1,9 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ReactNode } from 'react';
-import { useContext, useEffect } from 'react';
-import { Button } from '@keeco/components/basic';
-import { useAuthChallenge } from './AuthChallenge';
+import { useContext } from 'react';
 import { AuthContext } from './AuthContext';
 import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
 import { readHostBridge } from '../host/hostBridge';
@@ -38,34 +36,11 @@ export function useManagementSurface(): boolean {
   return hasManagementSurface(auth?.user);
 }
 
-function ManagementSignIn() {
-  const { requestLogin } = useAuthChallenge();
-  useEffect(() => requestLogin('manual'), [requestLogin]);
-  return (
-    <ContentState
-      layout="fill"
-      title={interfaceCopy('登录')}
-      actions={
-        <Button variant="solid" onClick={() => requestLogin('manual')}>
-          {interfaceCopy('登录')}
-        </Button>
-      }
-    />
-  );
-}
-
 export function ManagementSurfaceBoundary({ children }: { children: ReactNode }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const auth = useContext(AuthContext);
   if (auth?.status === 'loading') return null;
-  if (
-    auth?.status === 'unauthenticated' &&
-    !readHostBridge() &&
-    !readNativeBridgeCarrier(globalThis) &&
-    !isMobileBrowser()
-  )
-    return <ManagementSignIn />;
   if (!hasManagementSurface(auth?.user))
     return (
       <ContentState

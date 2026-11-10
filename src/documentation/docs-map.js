@@ -127,7 +127,11 @@ const sections = [
         label: '更新日志',
         collapsed: false,
         link: doc('platform/changelog/index', '中心管理台更新日志'),
-        items: [doc('platform/changelog/2026-07-11', '2026-07-11 文档站分端')]
+        items: [
+          doc('platform/changelog/2026-08-03', '2026-08-03 智能体数据化受控输入门禁'),
+          doc('platform/changelog/2026-07-29', '2026-07-29 TL-Claw / ArtifactTrace 数据化'),
+          doc('platform/changelog/2026-07-11', '2026-07-11 文档站分端')
+        ]
       }
     ]
   },

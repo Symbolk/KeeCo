@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
 import { configSchema, loadConfig } from '@keeco/config';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { createPool, migrate } from '@keeco/storage';
 import {
   InMemoryImportStore,
   PgImportStore,
@@ -21,11 +22,6 @@ import {
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
-
-const cleanup: (() => Promise<unknown>)[] = [];
-afterEach(async () => {
-  for (const close of cleanup.splice(0).reverse()) await close();
-});
 
 /**
  * Narrows the round-20 submit union — these suites proceed on the run the
@@ -129,10 +125,19 @@ describe('static import inspection', () => {
 
 interface StoreHandle {
   store: ImportStore;
+  pool?: Pool;
 }
 
-function importStoreContract(name: string, make: () => Promise<StoreHandle>, enabled = true) {
-  (enabled ? describe : describe.skip)(`${name} import store contract`, () => {
+function importStoreContract(
+  name: string,
+  make: () => Promise<StoreHandle>,
+  cleanup?: () => Promise<void>
+) {
+  describe(`${name} import store contract`, () => {
+    beforeEach(async () => {
+      await cleanup?.();
+    });
+
     it('upserts by identity, lists per source and fetches by id or key', async () => {
       const handle = await make();
       const manifest: ImportManifest = {
@@ -177,22 +182,36 @@ function importStoreContract(name: string, make: () => Promise<StoreHandle>, ena
 
 importStoreContract('in-memory', async () => ({ store: new InMemoryImportStore() }));
 
-const databaseConfig = resolve(
-  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
-);
-importStoreContract(
-  'PostgreSQL',
-  async () => {
-    const config = await loadConfig(databaseConfig);
-    if (!config.database) throw new Error('Integration database is not configured');
-    const pool = await openMigratedTestPool(config.database, cleanup);
-    return { store: new PgImportStore(pool) };
-  },
-  existsSync(databaseConfig)
-);
+const databaseConfig = resolve('.local/test-database.yaml');
+if (existsSync(databaseConfig)) {
+  importStoreContract(
+    'PostgreSQL',
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) throw new Error('Integration database is not configured');
+      const pool = createPool(config.database, () => {});
+      await migrate(pool, resolve('migrations'));
+      return { store: new PgImportStore(pool), pool };
+    },
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) return;
+      const pool = createPool(config.database, () => {});
+      try {
+        await pool.query('TRUNCATE agent_import_records');
+      } finally {
+        await pool.end();
+      }
+    }
+  );
+}
 
 describe('import API and the untrusted execution boundary', () => {
   const config = () => configSchema.parse({ logging: { level: 'silent' } });
+  const cleanup: (() => Promise<unknown>)[] = [];
+  beforeEach(() => {
+    cleanup.splice(0);
+  });
 
   it('inspects, records and lists imports over HTTP', async () => {
     const { app, monitor } = await buildApp(config());

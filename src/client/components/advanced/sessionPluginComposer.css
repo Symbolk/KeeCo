@@ -16,7 +16,7 @@
 .session-plugin-composer__list article,
 .session-plugin-composer__list li {
   padding: 14px 2px;
-  border-bottom: 1px solid var(--keeco-color-split);
+  border-bottom: 1px solid var(--tlaic-color-split);
 }
 .session-plugin-composer__list article > div {
   min-width: 0;

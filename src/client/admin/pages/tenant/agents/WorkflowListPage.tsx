@@ -16,7 +16,7 @@ import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import {
-  useUsers,
+  useMembersGovernance,
   useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
   useWorkflows
@@ -67,19 +67,6 @@ export function WorkflowIdentityCell({ workflow }: { workflow: Workflow }) {
   );
 }
 
-export function WorkflowDraftCell({ workflow }: { workflow: Workflow }) {
-  const status =
-    workflow.attention != null
-      ? presentWorkflowAttention(workflow)
-      : { label: '尚未检查', color: undefined };
-  return (
-    <Space size={2} orientation="vertical">
-      <Text type="secondary">修订{workflow.version}</Text>
-      <Tag color={status.color}>{status.label}</Tag>
-    </Space>
-  );
-}
-
 function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
   const graph = presentWorkflowGraph(workflow.graph);
   if (graph.nodeCount === 0) {
@@ -108,17 +95,13 @@ export default function WorkflowListPage() {
   const workflowsQuery = useWorkflows();
   const authorizationModeQuery = useWorkflowAuthorizationMode({ staleTime: 10_000 });
   const updateAuthorizationMode = useUpdateWorkflowAuthorizationMode();
-  const canReadMembers = useCan('user.create');
-  const membersQuery = useUsers({
-    enabled: canReadMembers && Boolean(workflowsQuery.data?.length),
-    staleTime: 60_000
-  });
+  const membersQuery = useMembersGovernance({ staleTime: 60_000 });
   const currentUser = useCurrentUser();
   const canManageAuthorizationMode = useCan('agent.manage');
   const workflows = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : [];
   const usersById = useMemo(
-    () => workflowUsersById(canReadMembers ? membersQuery.data : undefined, currentUser),
-    [canReadMembers, currentUser, membersQuery.data]
+    () => workflowUsersById(membersQuery.data?.members, currentUser),
+    [currentUser, membersQuery.data?.members]
   );
   const [importOpen, setImportOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -174,12 +157,15 @@ export default function WorkflowListPage() {
         }
       },
       {
-        title: '草稿',
+        title: '关注',
         dataIndex: 'attention',
         key: 'attention',
         search: false,
-        width: 150,
-        render: (_dom, workflow) => <WorkflowDraftCell workflow={workflow} />
+        width: 120,
+        render: (_dom, workflow) => {
+          const status = presentWorkflowAttention(workflow);
+          return <Tag color={status.color}>{status.label}</Tag>;
+        }
       },
       {
         title: '节点',

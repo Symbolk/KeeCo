@@ -355,10 +355,10 @@
   width: 100%;
   text-align: left;
   padding: var(--keeco-space-4) var(--keeco-space-2);
-  border-bottom: 1px solid var(--keeco-color-split);
+  border-bottom: 1px solid var(--tlaic-color-split);
 }
 .wb-library-list button:hover {
-  background: var(--keeco-color-bg-fill);
+  background: var(--tlaic-color-bg-fill);
 }
 .wb-library-list button svg {
   flex-shrink: 0;
@@ -366,7 +366,7 @@
 .wb-library-list button span {
   margin-left: auto;
   font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   flex-shrink: 0;
 }
 .wb-library-list strong {

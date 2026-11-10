@@ -101,8 +101,7 @@ export {
   createDatabaseModelClient,
   validateAuthorizedModelBinding,
   resolveAuthorizedModel,
-  resolveAuthorizedModelById,
-  resolveModelRoute
+  resolveAuthorizedModelById
 } from './resolver.js';
 export { createMeteredModelClient } from './metering.js';
 export type { MeteredModelContext, MeteredModelOptions } from './metering.js';

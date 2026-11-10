@@ -129,7 +129,6 @@ export async function openLocalSkills(options: {
     );
   }
   registerSkillRoutes(options.app, {
-    artifacts: options.artifacts,
     authoringPrincipal: agentAuthoringPrincipal,
     prepareCatalog: async (tenantId) => {
       await coding.ctx.codingSkills.ensure(tenantId);

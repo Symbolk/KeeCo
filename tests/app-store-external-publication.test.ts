@@ -1,8 +1,7 @@
-import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import * as store from '@keeco/app-store';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
@@ -81,10 +80,6 @@ it('publishes only after a persisted real scan, protects quarantine bytes and re
         }
       ]
     };
-    // Legacy account references must never become valid source entity IDs.
-    await expect(
-      service.submit(actor, { ...input, sourceId: 'acct:usr_0123456789abcdef01234567' })
-    ).rejects.toMatchObject({ code: 'app_store_invalid' });
     const queued = await service.submit(actor, input);
     expect(queued.status).toBe('queued');
     expect(queued.retainedFiles).toBe(2);

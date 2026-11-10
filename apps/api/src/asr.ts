@@ -1,4 +1,3 @@
-import type { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import type { SpeechModelResources } from './speech-models.js';
 import type { ModelPrincipal } from '@keeco/model-gateway';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -48,7 +47,6 @@ export interface AsrActor {
 export interface AsrRouteOptions {
   service: AsrService | (() => AsrService);
   personalOnly?: boolean;
-  enterpriseBinding?: EnterpriseSpeechBinding;
   models?: SpeechModelResources | undefined;
   resolveActor: (request: FastifyRequest) => AsrActor | Promise<AsrActor>;
 }
@@ -147,30 +145,6 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
       };
     });
 
-    const enterpriseBinding = options.enterpriseBinding;
-    if (enterpriseBinding) {
-      const path = '/api/v1/settings/enterprise-speech-model';
-      for (const method of ['GET', 'POST'] as const) {
-        scope.route({
-          method,
-          url: path,
-          handler: async (request, reply) => {
-            const actor = await resolveActor(request);
-            if (!actor.admin) return fail(reply, request, 403, 'forbidden', 'Forbidden.');
-            try {
-              return method === 'GET'
-                ? await enterpriseBinding.settings(actor.tenantId)
-                : await enterpriseBinding.update(
-                    actor.tenantId,
-                    (request.body as { modelId?: unknown } | null)?.modelId
-                  );
-            } catch (error) {
-              return sendError(error, request, reply);
-            }
-          }
-        });
-      }
-    }
     if (!options.personalOnly) {
       scope.get('/api/center/v1/settings/asr', async (request, reply) => {
         const actor = await resolveActor(request);
@@ -257,7 +231,6 @@ export interface AsrStreamRouteOptions {
   models?: SpeechModelResources | undefined;
   path?: string;
   requireModel?: boolean;
-  allowEnterpriseBinding?: boolean;
   revalidate?: (request: FastifyRequest) => Promise<void>;
   service: AsrService | (() => AsrService);
   /**
@@ -356,17 +329,10 @@ export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamR
         try {
           const query = request.query as Record<string, unknown>;
           const modelId = query['modelId'];
-          const bound = query['enterpriseBinding'];
-          if (bound !== undefined && (bound !== '1' || !options.allowEnterpriseBinding))
-            throw new AsrError('asr_invalid', '企业转写模型不可用。');
-          if (modelId !== undefined || options.requireModel || bound !== undefined) {
+          if (modelId !== undefined || options.requireModel) {
             if (typeof modelId !== 'string' || !modelId || modelId.length > 2048 || !options.models)
               throw new AsrError('asr_invalid', '请选择可用的实时转写模型。');
-            client = await options.models.open(
-              actor.modelPrincipal ?? actor,
-              modelId,
-              bound === '1'
-            );
+            client = await options.models.open(actor.modelPrincipal ?? actor, modelId);
           } else {
             const { guardSpeechStream } = await import('./speech-models.js');
             client = await guardSpeechStream(

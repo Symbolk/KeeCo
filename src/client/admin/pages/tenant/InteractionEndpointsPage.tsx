@@ -1,83 +1,239 @@
-import { Form, Input } from '@keeco/components/basic';
-import { enterpriseAttachApi } from '../../../shared/api/interactions';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Form, Input, Space, Table, Tag, Typography } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { ConfirmActionButton, CopyableText } from '@keeco/components/basic';
+import { RefreshCcw } from 'lucide-react';
 import {
-  EnterpriseRegistryPage,
-  trimRegistryField,
-  type RegistryRow
-} from './EnterpriseRegistryPage';
+  enterpriseAttachApi,
+  type EnterpriseAttachEndpoint
+} from '../../../shared/api/interactions';
+import { formatFullDateTime } from '@keeco/shared/domain';
 
-async function listEndpoints() {
-  const { endpoints, manageableTenantId } = await enterpriseAttachApi.list();
-  return {
-    rows: endpoints.map((endpoint) => ({
-      ...endpoint,
-      name: endpoint.ref,
-      displayId: endpoint.id
-    })),
-    manageableTenantId
-  };
+/**
+ * 企业浏览器 attach 端点（WP12 步骤 1，A23 企业 overlay）——配置页。
+ *
+ * 数据面即服务端三端点：成员发现（本账号当前属主的所有企业的生效行，
+ * LIVE 成员资格即授权）、企业管理员注册（ref + URL）、企业管理员撤销。
+ * 注册/撤销是集体租户行为：服务端直接校验 tenant_admin 角色，本页不预判
+ * ——非管理员的写请求会收到如实的 403 呈现，而不是隐藏按钮的假象。
+ *
+ * 语义要点（页面如实传达）：
+ * - 撤销立即生效：下一次 browser.open 的解析不再命中该行（无缓存、无
+ *   纪元）；已打开的资源由撤销清扫主动失效（tombstone + fence），清扫
+ *   失败时行仍已撤销（使用边界对撤销行一律 fail-closed）。
+ * - 同一 ref 活跃在多个企业 = 诚实的歧义：模型引用的是裸 ref，必须由
+ *   管理员重命名其一，运行时不会静默选一个浏览器。
+ */
+const { Text } = Typography;
+
+const KIND_LABELS: Record<string, string> = {
+  organization: '组织',
+  team: '团队'
+};
+
+interface RegisterFormValues {
+  ref: string;
+  url: string;
 }
 
-async function registerEndpoint(
-  { ref, url }: { ref: string; url: string },
-  expectedTenantId: string
-) {
-  await enterpriseAttachApi.register({ ref, url, expectedTenantId });
-  return '端点 ' + ref + ' 已注册生效。';
-}
+/** 存值即 trim：校验与提交看到同一份已清理的值（规则不必重复容错）。 */
+const trimmed = (value: unknown): unknown => (typeof value === 'string' ? value.trim() : value);
 
-async function revokeEndpoint(row: RegistryRow) {
-  const { sweep } = await enterpriseAttachApi.revoke(row.id);
-  return sweep === 'failed'
-    ? {
-        type: 'warning' as const,
-        text:
-          '端点 ' + row.name + ' 已撤销，后续访问将被拒绝。已打开资源的清理失败，请等待租约到期。'
-      }
-    : { type: 'success' as const, text: '端点 ' + row.name + ' 已撤销。' };
-}
+const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
 
 export default function TenantInteractionEndpointsPage() {
+  const [endpoints, setEndpoints] = useState<EnterpriseAttachEndpoint[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [form] = Form.useForm<RegisterFormValues>();
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const body = await enterpriseAttachApi.list();
+      setEndpoints(body.endpoints);
+    } catch (cause) {
+      setEndpoints([]);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const register = useCallback(
+    async (values: RegisterFormValues) => {
+      setSubmitting(true);
+      setNotice(null);
+      try {
+        await enterpriseAttachApi.register({ ref: values.ref.trim(), url: values.url.trim() });
+        form.resetFields();
+        setNotice({ type: 'success', text: `端点 ${values.ref.trim()} 已注册生效。` });
+        await refresh();
+      } catch (cause) {
+        setNotice({
+          type: 'error',
+          text: cause instanceof Error ? cause.message : String(cause)
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [form, refresh]
+  );
+
+  const revoke = useCallback(
+    async (endpoint: EnterpriseAttachEndpoint) => {
+      setRevokingId(endpoint.id);
+      setNotice(null);
+      try {
+        const body = await enterpriseAttachApi.revoke(endpoint.id);
+        setNotice({
+          type: body.sweep === 'failed' ? 'warning' : 'success',
+          text:
+            body.sweep === 'failed'
+              ? `端点 ${endpoint.ref} 已撤销，后续访问将被拒绝；已打开资源的清理失败，请稍后重试或等待租约到期。`
+              : `端点 ${endpoint.ref} 已撤销，已打开资源已失效。`
+        });
+        await refresh();
+      } catch (cause) {
+        setNotice({
+          type: 'error',
+          text: cause instanceof Error ? cause.message : String(cause)
+        });
+      } finally {
+        setRevokingId(null);
+      }
+    },
+    [refresh]
+  );
+
   return (
-    <EnterpriseRegistryPage
-      kind="endpoints"
-      list={listEndpoints}
-      register={registerEndpoint}
-      revoke={revokeEndpoint}
-    >
-      <Form.Item
-        name="ref"
-        label="引用名称"
-        extra="在你加入的企业中须唯一，重名端点无法调用。"
-        normalize={trimRegistryField}
-        rules={[
-          { required: true, message: '请输入引用名称' },
-          {
-            pattern: /^[a-z][a-z0-9-]{0,63}$/,
-            message: '以小写字母开头，仅含小写字母、数字和连字符，最多 64 个字符'
-          }
-        ]}
-      >
-        <Input aria-label="引用名称" placeholder="例如：team-browser" />
-      </Form.Item>
-      <Form.Item
-        name="url"
-        label="端点 URL"
-        normalize={trimRegistryField}
-        extra="注册后企业有效成员可使用此端点。"
-        rules={[
-          { required: true, message: '请输入端点 URL' },
-          { max: 2048, message: '端点 URL 最多 2048 个字符' },
-          {
-            validator: async (_, value: string | undefined) => {
-              if (value && (!URL.canParse(value) || !/^(?:https?|wss?):\/\//.test(value)))
-                throw new Error('请输入完整的 HTTP、HTTPS、WS 或 WSS 地址');
+    <ProPageContainer surface="admin" className="tenant-interaction-endpoints-page">
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space>
+          <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
+            刷新
+          </Button>
+        </Space>
+
+        {error ? (
+          <Alert type="error" showIcon message="无法加载企业 attach 端点" description={error} />
+        ) : null}
+        {notice ? <Alert type={notice.type} showIcon message={notice.text} /> : null}
+
+        <Form
+          form={form}
+          layout="inline"
+          onFinish={(values) => void register(values)}
+          requiredMark={false}
+        >
+          <Form.Item
+            name="ref"
+            label="引用名称"
+            extra="在你加入的企业中须唯一，重名端点无法调用。"
+            normalize={trimmed}
+            rules={[
+              { required: true, message: '请输入 ref' },
+              {
+                pattern: /^[a-z][a-z0-9-]{0,63}$/,
+                message: 'ref 须以小写字母开头，仅含小写字母/数字/连字符，最长 64 字符'
+              }
+            ]}
+          >
+            <Input aria-label="引用名称" placeholder="例如：team-browser" style={{ width: 220 }} />
+          </Form.Item>
+          <Form.Item
+            name="url"
+            label="端点 URL"
+            normalize={trimmed}
+            rules={[
+              { required: true, message: '请输入 attach 端点 URL' },
+              {
+                pattern: /^https?:|^wss?:/,
+                message: 'URL 须为 http(s)/ws(s) 地址'
+              }
+            ]}
+          >
+            <Input
+              aria-label="端点 URL"
+              placeholder="http(s)/ws(s) 端点 URL"
+              style={{ width: 360 }}
+            />
+          </Form.Item>
+          <Form.Item>
+            <Button type="primary" htmlType="submit" loading={submitting}>
+              注册端点
+            </Button>
+          </Form.Item>
+        </Form>
+        <Text type="secondary">
+          仅企业管理员可注册和撤销端点。注册后企业有效成员可使用，退出企业后失效。
+        </Text>
+
+        <Table
+          rowKey="id"
+          size="small"
+          loading={loading}
+          dataSource={endpoints}
+          pagination={false}
+          locale={{ emptyText: error ? '端点列表加载失败' : '你的企业尚无生效的浏览器端点' }}
+          columns={[
+            {
+              title: 'ref',
+              dataIndex: 'ref',
+              render: (ref: string) => <Tag color="blue">{ref}</Tag>
+            },
+            {
+              title: '所属企业',
+              dataIndex: 'tenantName',
+              render: (name: string, row) => (
+                <Space size={4}>
+                  <span>{name || shortId(row.tenantId)}</span>
+                  {row.tenantKind ? (
+                    <Tag>{KIND_LABELS[row.tenantKind] ?? row.tenantKind}</Tag>
+                  ) : null}
+                </Space>
+              )
+            },
+            {
+              title: '端点 id',
+              dataIndex: 'id',
+              render: (id: string) => <CopyableText value={id} code ellipsis />
+            },
+            {
+              title: '注册时间',
+              dataIndex: 'createdAt',
+              render: (at: string) => formatFullDateTime(at)
+            },
+            {
+              title: '操作',
+              key: 'actions',
+              render: (_: unknown, row: EnterpriseAttachEndpoint) => (
+                <ConfirmActionButton
+                  size="small"
+                  loading={revokingId === row.id}
+                  confirmTitle={`撤销端点 ${row.ref}？`}
+                  confirmContent="撤销后，成员无法再通过这项企业授权打开端点，已打开资源将失效。节点配对及个人资源保留。"
+                  onConfirm={() => revoke(row)}
+                >
+                  撤销
+                </ConfirmActionButton>
+              )
             }
-          }
-        ]}
-      >
-        <Input aria-label="端点 URL" placeholder="http(s)/ws(s) 端点 URL" />
-      </Form.Item>
-    </EnterpriseRegistryPage>
+          ]}
+        />
+      </Space>
+    </ProPageContainer>
   );
 }

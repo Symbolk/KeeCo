@@ -1,4 +1,3 @@
-import { speechModelSelections } from '@keeco/shared/api/asrStream';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { ProductStatus } from '@keeco/components/basic/ProductStatus';
@@ -39,7 +38,6 @@ import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
 import { meetingDetailSections, meetingTopicGroups } from './digest';
 import { nearbyMeetingAudio } from './audioEvidence';
-import { MeetingActionTodo, useMeetingTodos } from './MeetingActionTodo';
 import { MeetingEvidence } from './MeetingEvidence';
 import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
 import { apiQuery, readAgentAttachmentBlob } from '@keeco/shared/api';
@@ -58,10 +56,10 @@ export function MeetingControls({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ending, setEnding] = useState(false);
   if (!m.open && !m.record) return null;
-  const choices = speechModelSelections(m.speechModels, m.transcriptionModel);
   const modelOptions = [
     { value: '', label: '个人语音配置', source: '' },
-    ...(m.transcriptionModel && !choices.some((item) => item.value === m.transcriptionModel)
+    ...(m.transcriptionModel &&
+    !m.speechModels.some((item) => item.modelId === m.transcriptionModel)
       ? [
           {
             value: m.transcriptionModel,
@@ -71,15 +69,11 @@ export function MeetingControls({
           }
         ]
       : []),
-    ...choices.map((item) => ({
-      value: item.value,
+    ...m.speechModels.map((item) => ({
+      value: item.modelId,
       modelOrigin: item.modelOrigin,
       label: localizedAssetField(item, 'name', i18n.language),
-      source: item.designation
-        ? item.designation +
-          ' · ' +
-          (i18n.language.startsWith('en') ? 'Organization selection' : '企业指定')
-        : localizedAssetField(item, 'source', i18n.language)
+      source: localizedAssetField(item, 'source', i18n.language)
     }))
   ];
   return (
@@ -338,7 +332,7 @@ export function MeetingControls({
               labelRender={({ value, label }) => (
                 <ModelLabel
                   model={{
-                    modelOrigin: choices.find((item) => item.value === value)?.modelOrigin
+                    modelOrigin: m.speechModels.find((item) => item.modelId === value)?.modelOrigin
                   }}
                 >
                   {label}
@@ -538,9 +532,6 @@ function MeetingRecordContent({
   const [locatedAudio, setLocatedAudio] = useState<string>();
   const audioPlayer = useRef<HTMLAudioElement>(null);
   const value = m.record;
-  const followups = useMeetingTodos(
-    tab === 'notes' && value?.digest?.actions.length ? value.sessionId : undefined
-  );
   const revisions = history?.revisions ?? value?.revisions;
   useEffect(() => () => exportAbort.current?.abort(), []);
   useEffect(() => {
@@ -705,20 +696,6 @@ function MeetingRecordContent({
   function ungrouped(points: MeetingPoint[] = []) {
     return points.filter((point) => !point.topic);
   }
-  function followupFor(point: MeetingPoint) {
-    if (tab !== 'notes' || !value?.digest) return null;
-    const index = value.digest.actions.findIndex((action) => action === point);
-    return index < 0 ? null : (
-      <MeetingActionTodo
-        key={`${value.id}:${value.revision}:${index}`}
-        meeting={value}
-        index={index}
-        linked={followups.todos}
-        confirmed={followups.confirmed}
-        refresh={followups.refresh}
-      />
-    );
-  }
   function section(
     kind: 'notes' | 'decisions' | 'actions' | 'requirements' | 'issues' | 'risks' | 'questions',
     title: string,
@@ -751,7 +728,6 @@ function MeetingRecordContent({
                     <span className="sess-meeting-point-label">{point.topic}</span>
                   ) : null}
                   {pointBody(point)}
-                  {kind === 'actions' && followupFor(point)}
                 </li>
               )
             )}
@@ -935,11 +911,6 @@ function MeetingRecordContent({
               core: true,
               topic: true
             })}
-            {followups.failed && tab === 'notes' && (
-              <p role="status">
-                关联待办暂不可读。<Button onClick={followups.refresh}>重试</Button>
-              </p>
-            )}
             {section(
               'actions',
               '下一步',

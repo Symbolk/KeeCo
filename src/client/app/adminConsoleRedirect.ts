@@ -5,8 +5,9 @@ export interface LegacyManagementLocation {
 }
 
 /**
- * Old `/admin/...` bookmarks leave the user-home layout. `/platform` and
- * `/console` are the current entries; `/center` and `/tenant` stay reachable.
+ * Management sites now live directly at `/tenant` and `/center`. Preserve old
+ * `/admin/...` and `/platform/...` bookmarks without mounting either site in
+ * the user-home layout.
  */
 export function legacyManagementSurfaceHref({
   pathname,
@@ -16,17 +17,17 @@ export function legacyManagementSurfaceHref({
   let destination: string;
 
   if (pathname === '/admin' || pathname === '/admin/') {
-    destination = '/console';
+    destination = '/tenant';
   } else if (/^\/admin\/tenant(?:\/|$)/.test(pathname)) {
-    destination = `/console${pathname.slice('/admin/tenant'.length)}`;
+    destination = pathname.slice('/admin'.length);
   } else if (/^\/admin\/center(?:\/|$)/.test(pathname)) {
-    destination = `/platform${pathname.slice('/admin/center'.length)}`;
-  } else if (pathname === '/platform' || pathname.startsWith('/platform/')) {
-    destination = pathname;
-  } else if (pathname === '/console' || pathname.startsWith('/console/')) {
-    destination = pathname;
+    destination = pathname.slice('/admin'.length);
+  } else if (pathname === '/platform' || pathname === '/platform/') {
+    destination = '/center';
+  } else if (pathname.startsWith('/platform/')) {
+    destination = `/center/${pathname.slice('/platform/'.length)}`;
   } else {
-    destination = '/console';
+    destination = '/tenant';
   }
 
   return `${destination.replace(/\/$/, '')}${search}${hash}`;

@@ -15,8 +15,9 @@ import {
  * different (finer-grained) model than the legacy agent catalog. Until the
  * legacy agent catalog is migrated into KeeCo, the projection lists only
  * installed agents with a live execution pin and its public metadata — no ratings,
- * no fake usage counts or launch routes. Web grants are read through the
- * release catalog and filtered by each server-resolved membership.
+ * no fake usage counts, no launch routes that cannot work. Grants have no
+ * KeeCo-domain counterpart yet, so the grants list is an honest empty list
+ * rather than a fabricated catalog.
  */
 
 interface AgentCenterRouteOptions {
@@ -24,7 +25,6 @@ interface AgentCenterRouteOptions {
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: AgentAuthoringService;
   lifecycle: AgentLifecycleService;
-  selfGrants?: (actor: { tenantId: string; userId: string }) => Promise<unknown[]>;
   checkGraph?: (spec: AgentSpec) => void;
 }
 
@@ -189,16 +189,10 @@ export function registerAgentCenterRoutes(
 
   app.get('/api/self/v1/agent-center/grants', async (request, reply) => {
     const principal = request.sessionPrincipal;
-    const actor = options.resolveActor
-      ? options.resolveActor(request)
-      : principal
-        ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-        : null;
-    if (!actor) return unauthorized(reply, request);
-    const actors = request.resourceActors ?? [actor];
-    const data = options.selfGrants
-      ? (await Promise.all(actors.map(options.selfGrants))).flat()
-      : [];
-    return reply.send({ data, total: data.length, hasMore: false });
+    if (!(options.resolveActor ? options.resolveActor(request) : principal))
+      return unauthorized(reply, request);
+    // No KeeCo-domain grant store yet: the legacy grant catalog migrates
+    // later; an empty list is the honest state, not a fake catalog.
+    return reply.send({ data: [], total: 0, hasMore: false });
   });
 }

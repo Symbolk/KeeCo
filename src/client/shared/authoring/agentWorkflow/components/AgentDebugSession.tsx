@@ -1,9 +1,7 @@
 import { localizedAssetField } from '@keeco/contracts';
 
 import { useMemo } from 'react';
-import SessionAgentDebugConversation, {
-  type SessionAgentDebugConversationProps
-} from '../../../../app/session/SessionAgentDebugConversation';
+import SessionAgentDebugConversation from '../../../../app/session/SessionAgentDebugConversation';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type { AuthorizedModelAuthoringView, PluginProviderSelection } from '@keeco/shared/api';
 import {
@@ -18,13 +16,6 @@ export interface AgentDebugSessionProps {
   boundWorkflowId?: string;
   avatarUrl?: string;
   models: AuthorizedModelAuthoringView[];
-  allowDraftConversation?: boolean;
-  dirty?: boolean;
-  draftVersion?: number;
-  modelListLoading?: boolean;
-  modelListFailed?: boolean;
-  onReloadModels?: () => void;
-  inputState?: SessionAgentDebugConversationProps['inputState'];
   onModelChange?: (modelCatalogId?: string) => Promise<void> | void;
   /** Live-catalog plugin selections for drafts with plugin bindings (T2). */
   resolvePluginSelections?: () => Promise<PluginProviderSelection[]>;
@@ -38,13 +29,6 @@ export function AgentDebugSession({
   boundWorkflowId,
   avatarUrl,
   models,
-  modelListLoading,
-  modelListFailed,
-  onReloadModels,
-  inputState,
-  draftVersion,
-  dirty,
-  allowDraftConversation,
   resolvePluginSelections,
   onClose
 }: AgentDebugSessionProps) {
@@ -58,12 +42,11 @@ export function AgentDebugSession({
   }, [modelDependencyId, models]);
   const previewAgentId = agentId ? `studio-preview:${agentId}` : `studio-preview:draft:${tenantId}`;
   const agentName = localizedAssetField(spec.metadata, 'name').trim() || '未命名智能体';
-  let unavailableReason: string | undefined;
-  if (!agentId) unavailableReason = '请先保存智能体，再开始调试';
-  else if (modelListFailed) unavailableReason = '已授权模型读取失败';
-  else if (!defaultModel && modelListLoading) unavailableReason = '正在读取已授权模型…';
-  else if (!models.length) unavailableReason = '当前没有可用于调试的已授权模型';
-  else if (!defaultModel) unavailableReason = '请先选择默认模型，再开始调试';
+  const unavailableReason = !agentId
+    ? '请先保存智能体，再开始调试'
+    : !defaultModel
+      ? '请先选择默认模型，再开始调试'
+      : undefined;
 
   return (
     <SessionAgentDebugConversation
@@ -75,12 +58,6 @@ export function AgentDebugSession({
       model={defaultModel}
       resolvePluginSelections={resolvePluginSelections}
       onClose={onClose}
-      allowDraftConversation={allowDraftConversation}
-      dirty={dirty}
-      draftVersion={draftVersion}
-      inputState={inputState}
-      modelListLoading={modelListLoading}
-      onReloadModels={agentId && unavailableReason ? onReloadModels : undefined}
       unavailableReason={unavailableReason}
     />
   );

@@ -19,8 +19,7 @@ import {
  * peer elicitation. There is NO legacy contract for these paths (the old
  * system never exposed MCP administration); the shape follows the existing
  * API conventions — fail() envelope, session guard via PROTECTED_API_PREFIXES,
- * per-request directory permission judgment (mcp.approve) for administration.
- * Input decisions instead belong to the authenticated request owner.
+ * per-request directory permission judgment (mcp.approve).
  *
  * The owner service owns all semantics (endpoint/tool/credential validation,
  * optimistic concurrency, secret sealing); this file validates request shape,
@@ -149,7 +148,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     source: 'http-session'
   });
 
-  const requireActor = async (
+  const requireApproveScope = async (
     request: FastifyRequest,
     reply: FastifyReply
   ): Promise<McpAdminActor | null> => {
@@ -158,15 +157,6 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
       fail(reply, request, 401, 'authentication_required', 'Authentication required');
       return null;
     }
-    return actor;
-  };
-
-  const requireApproveScope = async (
-    request: FastifyRequest,
-    reply: FastifyReply
-  ): Promise<McpAdminActor | null> => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return null;
     if (await hasPermission(actor, 'mcp.approve')) return actor;
     fail(reply, request, 403, 'mcp_unauthorized', 'MCP administration scope required');
     return null;
@@ -310,14 +300,13 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
   });
 
   app.get('/api/v1/mcp/input-requests', async (request, reply) => {
-    // The mailbox enforces tenant, workspace, user and request-lifetime ownership.
-    const actor = await requireActor(request, reply);
+    const actor = await requireApproveScope(request, reply);
     if (!actor) return reply;
     return { data: await decisions.list(actor.tenantId, workspaceId, actor.userId) };
   });
 
   app.post('/api/v1/mcp/input-requests/decide', async (request, reply) => {
-    const actor = await requireActor(request, reply);
+    const actor = await requireApproveScope(request, reply);
     if (!actor) return reply;
     const parsed = decideSchema.safeParse(request.body);
     if (!parsed.success)

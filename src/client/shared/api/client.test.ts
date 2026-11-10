@@ -209,31 +209,6 @@ describe('apiRequest', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['/console/agent', '/tenant/agent'])(
-    'binds agent creation to the managed enterprise at %s',
-    async (pathname) => {
-      const previous = window.location.href;
-      window.history.replaceState(null, '', pathname);
-      setActiveTenantScope('enterprise-a');
-      setManagementCredentialActive(true);
-      try {
-        fetchMock.mockResolvedValueOnce(new Response('{}'));
-        await apiRequest('/api/v1/agents', { method: 'POST', body: { name: 'agent' } });
-        const [url, init] = fetchMock.mock.calls[0];
-        expect(new URL(url, window.location.origin).searchParams.get('enterpriseId')).toBe(
-          'enterprise-a'
-        );
-        expect(new Headers(init.headers).get('X-KeeCo-Credential-Audience')).toBe('management');
-        expect(new Headers(init.headers).get('X-KeeCo-Management-Scope')).toBe(
-          'tenant/enterprise-a'
-        );
-      } finally {
-        setManagementCredentialActive(false);
-        window.history.replaceState(null, '', previous);
-      }
-    }
-  );
-
   it('sends credentials + JSON body, returns parsed JSON (session via cookie, no bearer)', async () => {
     setActiveTenantScope('7Qx4mN9pL2aZ');
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: '1' }), { status: 200 }));

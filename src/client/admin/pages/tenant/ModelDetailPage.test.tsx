@@ -100,7 +100,6 @@ const { catalogRows, providerRows, refetch, protocolRouteGraphData } = vi.hoiste
 }));
 
 vi.mock('@keeco/shared/auth', () => ({
-  useCan: () => true,
   useAuth: () => ({ user: { tenantId: 'Tenant123456' } })
 }));
 
@@ -119,7 +118,6 @@ vi.mock('@keeco/shared/hooks', () => ({
     error: null,
     refetch
   }),
-  useGrantedCatalogModel: () => ({ data: undefined, error: null, isLoading: false, refetch }),
   useGrants: () => ({ data: [], isLoading: false, error: null }),
   useModelSpecs: () => ({ data: [], isLoading: false, error: null }),
   useProtocolSpecs: () => ({ data: [], isLoading: false, error: null }),
@@ -195,7 +193,7 @@ describe('ModelDetailPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders three tabs and shows basic-info content by default', () => {
+  it('renders read-only detail blocks and an edit action', () => {
     render(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
@@ -206,136 +204,14 @@ describe('ModelDetailPage', () => {
       </AntdApp>
     );
 
-    // Tabs are rendered
-    expect(screen.getByRole('tab', { name: '基本信息' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '协议路由' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '价格' })).toBeTruthy();
-
-    // Default tab (基本信息) shows model info sections
     expect(screen.getAllByText('GPT Test').length).toBeGreaterThan(0);
     expect(screen.getByText('渠道配置')).toBeTruthy();
     expect(screen.getByText('模型资产')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(2);
-
-    // Header meta shows enterprise scope and provider
-    expect(screen.getByText(/企业资源/)).toBeTruthy();
-    expect(screen.getByText('可用范围：按授权')).toBeTruthy();
-    expect(screen.getAllByText(/供应商/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: '查看请求' }).getAttribute('href')).toBe(
-      '/tenant/traces?tid=Tenant123456&model=model-1'
-    );
-    expect(screen.getByText('返回模型目录')).toBeTruthy();
-
-    // Protocol and price sections are NOT shown on default tab
-    expect(screen.queryByText('协议路由图')).toBeNull();
-    expect(screen.queryByText('Token 分段价格')).toBeNull();
-  });
-
-  it('shows protocol-route section when protocol tab is active via URL', () => {
-    render(
-      <AntdApp>
-        <MemoryRouter
-          initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=protocol']}
-        >
-          <Routes>
-            <Route path="/tenant/models" element={<ModelDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AntdApp>
-    );
-
-    expect(screen.getByText('协议路由图')).toBeTruthy();
-    expect(screen.queryByText('渠道配置')).toBeNull();
-    expect(screen.queryByText('Token 分段价格')).toBeNull();
-  });
-
-  it('keeps each original currency on narrow pricing rows, including a zero price', () => {
-    Object.assign(catalogRows[0]!, {
-      priceCurrency: 'USD',
-      inputPriceCurrency: 'USD',
-      outputPriceCurrency: 'CNY',
-      cachePriceCurrency: 'USD',
-      priceTiers: [
-        {
-          minInputTokens: 0,
-          maxInputTokens: null,
-          minOutputTokens: 0,
-          maxOutputTokens: null,
-          inputPricePer1k: 0.0012345,
-          outputPricePer1k: 0,
-          implicitCacheHitPricePer1k: 0.003
-        }
-      ]
-    });
-    const { container } = render(
-      <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=price']}>
-          <ModelDetailPage />
-        </MemoryRouter>
-      </AntdApp>
-    );
-    expect(screen.getByText('美元 USD · $ / 人民币 CNY · 元')).toBeTruthy();
-    const values = new Map(
-      Array.from(container.querySelectorAll('.price-tier-card-row'), (row) => [
-        row.querySelector('.price-tier-card-label')?.textContent,
-        row.querySelector('.price-tier-card-value')?.textContent
-      ])
-    );
-    expect(values.get('输入')).toBe('USD 1.2345');
-    expect(values.get('输出')).toBe('CNY 0.00');
-    expect(values.get('推理输出')).toBe('未配置');
-  });
-
-  it('shows price section when price tab is active via URL', () => {
-    render(
-      <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=price']}>
-          <Routes>
-            <Route path="/tenant/models" element={<ModelDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AntdApp>
-    );
-
-    expect(screen.getByText('Token 分段价格')).toBeTruthy();
-    expect(screen.getByText('人民币 CNY · 元')).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '输入区间' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '缓存创建' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '编辑价格' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: '价格单位' })).toBeTruthy();
-
-    expect(screen.queryByText('渠道配置')).toBeNull();
-    expect(screen.queryByText('协议路由图')).toBeNull();
-  });
-
-  it('defaults to info tab for unknown section param values', () => {
-    render(
-      <AntdApp>
-        <MemoryRouter
-          initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=unknown']}
-        >
-          <Routes>
-            <Route path="/tenant/models" element={<ModelDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AntdApp>
-    );
-
-    expect(screen.getByText('渠道配置')).toBeTruthy();
-    expect(screen.queryByText('协议路由图')).toBeNull();
-    expect(screen.queryByText('Token 分段价格')).toBeNull();
-  });
-
-  it('does not show 候选路由 anywhere', () => {
-    render(
-      <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
-          <Routes>
-            <Route path="/tenant/models" element={<ModelDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AntdApp>
-    );
+    expect(screen.getByText('分段计价')).toBeTruthy();
     expect(screen.queryByText('候选路由')).toBeNull();
+    expect(screen.getByText('协议路由图')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(3);
+    expect(screen.getByRole('columnheader', { name: '输入 Token' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '缓存创建' })).toBeTruthy();
   });
 });

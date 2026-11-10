@@ -44,11 +44,11 @@
   flex: 0 0 28px;
   text-align: right;
 }
-.office-page-settings-measure .keeco-input-number {
+.office-page-settings-measure .ant-input-number {
   min-width: 0;
   width: 100%;
 }
-.office-page-settings-measure > .keeco-select {
+.office-page-settings-measure > .ant-select {
   flex: 0 0 62px;
 }
 .office-page-settings-select {
@@ -60,12 +60,13 @@
 .office-page-settings-select > span {
   flex: 0 0 auto;
 }
-.office-page-settings-select .keeco-select {
+.office-page-settings-select .ant-select {
   flex: 1;
   min-width: 0;
 }
-.office-page-settings-controls .keeco-checkbox {
+.office-page-settings-controls .ant-checkbox-wrapper {
   display: flex;
+  font-size: 12px;
   margin-bottom: 12px;
 }
 .office-page-settings-edge-label {
@@ -75,12 +76,18 @@
   display: flex;
   gap: 10px;
 }
-.office-page-settings-orientations .keeco-button {
+.office-page-settings-orientations .ant-btn {
   height: auto;
   min-height: 72px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-size: 12px;
+}
+.office-page-settings-orientations .ant-btn[aria-pressed='true'] {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
 }
 .office-page-settings-preview {
   display: flex;

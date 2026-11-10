@@ -1,97 +1,97 @@
-.keeco-appearance {
+.tlaic-appearance {
   container: appearance-settings / inline-size;
-  --keeco-appearance-accent: var(--keeco-color-primary);
-  --keeco-appearance-accent-soft: var(--keeco-color-primary-soft);
-  --keeco-appearance-accent-border: color-mix(in srgb, var(--keeco-color-primary) 32%, transparent);
-  --keeco-appearance-panel: var(--keeco-color-bg-container);
-  --keeco-appearance-border: var(--keeco-color-border);
-  --keeco-appearance-text: var(--keeco-color-text-heading);
-  --keeco-appearance-muted: var(--keeco-color-text-secondary);
-  --keeco-appearance-split: var(--keeco-color-split);
+  --tlaic-appearance-accent: var(--tlaic-color-primary);
+  --tlaic-appearance-accent-soft: var(--tlaic-color-primary-soft);
+  --tlaic-appearance-accent-border: color-mix(in srgb, var(--tlaic-color-primary) 32%, transparent);
+  --tlaic-appearance-panel: var(--tlaic-color-bg-container);
+  --tlaic-appearance-border: var(--tlaic-color-border);
+  --tlaic-appearance-text: var(--tlaic-color-text-heading);
+  --tlaic-appearance-muted: var(--tlaic-color-text-secondary);
+  --tlaic-appearance-split: var(--tlaic-color-split);
   display: grid;
   gap: 0;
   min-width: 0;
 }
 
-.keeco-appearance-row-panel {
+.tlaic-appearance-row-panel {
   padding: var(--keeco-space-4) 0 var(--keeco-space-4);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--keeco-appearance-split);
+  border-bottom: 1px solid var(--tlaic-appearance-split);
   border-radius: 0;
 }
 
-.keeco-appearance-row-panel:first-child {
+.tlaic-appearance-row-panel:first-child {
   padding-top: 0;
 }
 
-.keeco-appearance-row-panel:last-child {
+.tlaic-appearance-row-panel:last-child {
   padding-bottom: 0;
   border-bottom: 0;
 }
 
-.keeco-appearance-row-panel .keeco-settings-row {
+.tlaic-appearance-row-panel .keeco-settings-row {
   display: grid;
   gap: var(--keeco-space-3);
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-heading {
+.tlaic-appearance-row-panel .keeco-settings-row-heading {
   min-width: 0;
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-description {
+.tlaic-appearance-row-panel .keeco-settings-row-description {
   display: block;
   margin-top: 2px;
-  color: var(--keeco-appearance-muted);
+  color: var(--tlaic-appearance-muted);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
   line-height: 1.45;
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-heading > label {
-  color: var(--keeco-appearance-text);
+.tlaic-appearance-row-panel .keeco-settings-row-heading > label {
+  color: var(--tlaic-appearance-text);
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-medium);
   line-height: 1.4;
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-control {
+.tlaic-appearance-row-panel .keeco-settings-row-control {
   min-width: 0;
 }
 
-.keeco-appearance-choice-grid {
+.tlaic-appearance-choice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--keeco-space-2);
 }
 
-.keeco-appearance-theme-card {
+.tlaic-appearance-theme-card {
   position: relative;
   display: grid;
   min-width: 0;
-  color: var(--keeco-appearance-text);
+  color: var(--tlaic-appearance-text);
   background: transparent;
   cursor: pointer;
 }
 
-.keeco-appearance-theme-card strong {
+.tlaic-appearance-theme-card strong {
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-strong);
 }
 
-.keeco-appearance-theme-tone {
+.tlaic-appearance-theme-tone {
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
-  color: var(--keeco-appearance-muted);
+  color: var(--tlaic-appearance-muted);
 }
 
-.keeco-appearance-theme-card:hover {
-  background: var(--keeco-appearance-accent-soft);
+.tlaic-appearance-theme-card:hover {
+  background: var(--tlaic-appearance-accent-soft);
 }
 
-.keeco-appearance-selected-check {
+.tlaic-appearance-selected-check {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -99,120 +99,120 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  color: var(--keeco-appearance-accent);
+  color: var(--tlaic-appearance-accent);
 }
 
-.keeco-appearance-theme-package-custom-controls {
+.tlaic-appearance-theme-package-custom-controls {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--keeco-space-2);
 }
 
 @container appearance-settings (max-width: 480px) {
-  .keeco-appearance-choice-grid:not(.keeco-appearance-theme-choice-grid) {
+  .tlaic-appearance-choice-grid:not(.tlaic-appearance-theme-choice-grid) {
     grid-template-columns: 1fr;
   }
 }
 
 /* General preferences share one readable label / description / control layout. */
-.keeco-appearance-row-panel > .keeco-settings-row {
+.tlaic-appearance-row-panel > .keeco-settings-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--keeco-width-side));
   align-items: center;
   gap: var(--keeco-space-6);
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-control {
+.tlaic-appearance-row-panel .keeco-settings-row-control {
   display: flex;
   justify-content: flex-end;
 }
 
-.keeco-appearance-row-panel .keeco-settings-row-description {
+.tlaic-appearance-row-panel .keeco-settings-row-description {
   margin-top: var(--keeco-space-2);
   line-height: 1.6;
 }
 
-.keeco-appearance-select,
-.keeco-appearance-color-controls {
+.tlaic-appearance-select,
+.tlaic-appearance-color-controls {
   width: 100%;
   min-width: 0;
 }
 
-.keeco-appearance-select {
+.tlaic-appearance-select {
   min-height: 40px;
 }
 
-.keeco-appearance-color-controls {
+.tlaic-appearance-color-controls {
   display: grid;
   gap: var(--keeco-space-3);
 }
 
-.keeco-appearance-color-option {
+.tlaic-appearance-color-option {
   display: inline-flex;
   align-items: center;
   gap: 9px;
 }
 
-.keeco-appearance-color-option > span {
+.tlaic-appearance-color-option > span {
   width: 12px;
   height: 12px;
   flex: none;
   border-radius: 50%;
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--tlaic-color-split);
 }
 
-.keeco-appearance-mode-panel .keeco-settings-row-control {
+.tlaic-appearance-mode-panel .keeco-settings-row-control {
   display: block;
 }
 
-.keeco-appearance-mode-panel.keeco-appearance-row-panel .keeco-settings-row {
+.tlaic-appearance-mode-panel.tlaic-appearance-row-panel .keeco-settings-row {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-4);
 }
 
-.keeco-appearance-theme-card {
+.tlaic-appearance-theme-card {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--keeco-space-3);
   min-height: 98px;
   padding: var(--keeco-space-4) var(--keeco-space-3);
-  border: 1px solid var(--keeco-appearance-border);
+  border: 1px solid var(--tlaic-appearance-border);
   border-radius: var(--keeco-radius-lg);
   text-align: center;
 }
 
-.keeco-appearance-theme-card-selected {
-  border-color: var(--keeco-appearance-accent);
-  background: var(--keeco-appearance-accent-soft);
+.tlaic-appearance-theme-card-selected {
+  border-color: var(--tlaic-appearance-accent);
+  background: var(--tlaic-appearance-accent-soft);
 }
 
-.keeco-appearance-theme-card-selected .keeco-appearance-theme-tone {
-  color: var(--keeco-appearance-accent);
+.tlaic-appearance-theme-card-selected .tlaic-appearance-theme-tone {
+  color: var(--tlaic-appearance-accent);
 }
 
-.keeco-appearance-theme-card-selected > span:nth-child(2) {
+.tlaic-appearance-theme-card-selected > span:nth-child(2) {
   padding-right: 0;
 }
 
-.keeco-appearance-theme-card:focus-visible {
-  outline: 2px solid var(--keeco-appearance-accent);
+.tlaic-appearance-theme-card:focus-visible {
+  outline: 2px solid var(--tlaic-appearance-accent);
   outline-offset: 3px;
 }
 
 @container appearance-settings (max-width: 480px) {
-  .keeco-appearance-row-panel > .keeco-settings-row {
+  .tlaic-appearance-row-panel > .keeco-settings-row {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--keeco-space-3);
   }
-  .keeco-appearance-row-panel .keeco-settings-row-control {
+  .tlaic-appearance-row-panel .keeco-settings-row-control {
     justify-content: flex-start;
   }
-  .keeco-appearance-select {
+  .tlaic-appearance-select {
     max-width: 100%;
   }
 }
 
-.keeco-appearance-row-panel > .keeco-settings-row {
+.tlaic-appearance-row-panel > .keeco-settings-row {
   padding: 0;
   border: 0;
 }

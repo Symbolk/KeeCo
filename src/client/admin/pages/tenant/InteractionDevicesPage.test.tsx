@@ -1,22 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionDevicesPage from './InteractionDevicesPage';
 import type { EnterpriseDevice } from '../../../shared/api/interactions';
 
-import { ApiError } from '../../../shared/api/errors';
-import { MemoryRouter } from 'react-router-dom';
-import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
-
-const managed = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8391';
-function renderPage() {
-  return render(
-    <MemoryRouter>
-      <ManagementScopeContext.Provider value={{ tenantId: managed }}>
-        <InteractionDevicesPage />
-      </ManagementScopeContext.Provider>
-    </MemoryRouter>
-  );
-}
+/**
+ * 企业共享设备配置页（slice ②）—— 渲染契约：成员发现列表（label/nodeId/
+ * 归属空间）、注册表单（空 label 省略字段）、模态确认撤销（按 nodeId）、
+ * 加载/写失败诚实呈现错误。写权限由服务端 tenant_admin 门，页面不预判。
+ */
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -55,114 +46,72 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
 
   it('renders the member-discovery rows with union semantics shown per row', async () => {
     api.list.mockResolvedValue({
-      manageableTenantId: managed,
-      devices: [
-        device(),
-        device({
-          id: 'r2',
-          tenantId: 'foreign',
-          tenantName: '另一组织',
-          tenantKind: 'organization'
-        })
-      ]
+      devices: [device(), device({ id: 'r2', tenantName: '另一组织', tenantKind: 'organization' })]
     });
-    renderPage();
+    render(<InteractionDevicesPage />);
     await waitFor(() => expect(screen.getAllByText('前台 MacBook').length).toBe(2));
     expect(screen.getByText('示例团队')).toBeDefined();
     expect(screen.getByText('另一组织')).toBeDefined();
-    expect(screen.getAllByRole('button', { name: '撤销' })).toHaveLength(1);
-    expect(screen.getByText('无管理权限')).toBeDefined();
-    expect(screen.getByText(/同一节点有两项企业授权/)).toBeDefined();
+    // 并集语义如实呈现：同一节点两行并列。
   });
 
   it('registers with the nodeId and omits an empty label', async () => {
-    api.list.mockResolvedValue({ manageableTenantId: managed, devices: [] });
+    api.list.mockResolvedValue({ devices: [] });
     api.register.mockResolvedValue({
       device: { id: 'x', nodeId: NODE_ID, tenantId: 't', createdAt: '2026-10-17T04:00:00Z' }
     });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '注册设备' }));
+    render(<InteractionDevicesPage />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
     fireEvent.change(screen.getByRole('textbox', { name: '节点 ID' }), {
       target: { value: ` ${NODE_ID} ` }
     });
-    fireEvent.change(screen.getByRole('textbox', { name: '设备标注（可选）' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '标注' }), {
       target: { value: '  ' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '注册' }));
-    await waitFor(() =>
-      expect(api.register).toHaveBeenCalledWith({ expectedTenantId: managed, nodeId: NODE_ID })
-    );
+    fireEvent.click(screen.getByText('注册设备'));
+    await waitFor(() => expect(api.register).toHaveBeenCalledWith({ nodeId: NODE_ID }));
     expect(await screen.findByText(/设备已注册/)).toBeDefined();
   });
 
   it('registers with a trimmed label when provided', async () => {
-    api.list.mockResolvedValue({ manageableTenantId: managed, devices: [] });
+    api.list.mockResolvedValue({ devices: [] });
     api.register.mockResolvedValue({
       device: { id: 'x', nodeId: NODE_ID, tenantId: 't', createdAt: '2026-10-17T04:00:00Z' }
     });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '注册设备' }));
+    render(<InteractionDevicesPage />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
     fireEvent.change(screen.getByRole('textbox', { name: '节点 ID' }), {
       target: { value: NODE_ID }
     });
-    fireEvent.change(screen.getByRole('textbox', { name: '设备标注（可选）' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '标注' }), {
       target: { value: ' 前台 MacBook ' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '注册' }));
+    fireEvent.click(screen.getByText('注册设备'));
     await waitFor(() =>
-      expect(api.register).toHaveBeenCalledWith({
-        expectedTenantId: managed,
-        nodeId: NODE_ID,
-        label: '前台 MacBook'
-      })
+      expect(api.register).toHaveBeenCalledWith({ nodeId: NODE_ID, label: '前台 MacBook' })
     );
   });
 
-  it('retries a failed revocation on the same registration through the confirm modal', async () => {
-    api.list.mockResolvedValue({ manageableTenantId: managed, devices: [device()] });
-    api.revoke.mockRejectedValueOnce(new Error('服务暂不可用')).mockResolvedValueOnce({
+  it('revokes by nodeId through the confirm modal', async () => {
+    api.list.mockResolvedValue({ devices: [device()] });
+    api.revoke.mockResolvedValue({
       device: { id: device().id, nodeId: NODE_ID, revokedAt: '2026-10-17T05:00:00Z' }
     });
-    renderPage();
+    render(<InteractionDevicesPage />);
     await waitFor(() => expect(screen.getByText('前台 MacBook')).toBeDefined());
     fireEvent.click(screen.getByText('撤销'));
     await waitFor(() => expect(screen.getByText('撤销设备 前台 MacBook？')).toBeDefined());
     fireEvent.click(screen.getByText('确认'));
-    expect(await screen.findByText('操作未完成，请重试。')).toBeDefined();
-    const confirmation = within(screen.getByRole('dialog'));
-    expect(confirmation.getByText('服务暂不可用')).toBeDefined();
-    fireEvent.click(confirmation.getByRole('button', { name: /确\s*认/ }));
-    await waitFor(() => expect(api.revoke).toHaveBeenNthCalledWith(2, NODE_ID, device().id));
+    await waitFor(() => expect(api.revoke).toHaveBeenCalledWith(NODE_ID));
     expect(await screen.findByText(/已撤销企业授权/)).toBeDefined();
-  });
-
-  it('discards denied rows permanently across a later network failure', async () => {
-    api.list
-      .mockResolvedValueOnce({ manageableTenantId: managed, devices: [device()] })
-      .mockRejectedValueOnce(new ApiError(403, '权限已变更'))
-      .mockRejectedValueOnce(new Error('断网'));
-    renderPage();
-    expect(await screen.findByText('前台 MacBook')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
-    expect(await screen.findByText('无法加载共享设备')).toBeDefined();
-    expect(screen.queryByText('前台 MacBook')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('断网')).toBeDefined();
-    expect(screen.queryByText('前台 MacBook')).toBeNull();
-    expect(screen.queryByRole('button', { name: '注册设备' })).toBeNull();
   });
 
   it('shows the load failure honestly — never a fake list', async () => {
     api.list.mockRejectedValue(new Error('tenant_not_eligible'));
-    renderPage();
-    await waitFor(() => expect(screen.getByText('无法加载共享设备')).toBeDefined());
+    render(<InteractionDevicesPage />);
+    await waitFor(() => expect(screen.getByText('无法加载企业设备')).toBeDefined());
     expect(screen.getByText(/tenant_not_eligible/)).toBeDefined();
     expect(screen.queryByText('前台 MacBook')).toBeNull();
     expect(screen.queryByText('你的企业尚无生效的共享设备')).toBeNull();
-    api.list.mockResolvedValueOnce({ devices: [device()], manageableTenantId: null });
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('前台 MacBook')).toBeDefined();
-    expect(screen.queryByRole('button', { name: '注册设备' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '撤销' })).toBeNull();
   });
 });

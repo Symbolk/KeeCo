@@ -1,9 +1,8 @@
-import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { SkillService, SqliteSkillStore } from '@keeco/skills';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';

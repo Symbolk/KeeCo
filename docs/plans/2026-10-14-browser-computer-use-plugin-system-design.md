@@ -8,7 +8,7 @@
 
 **主要选型：** TypeScript / Node 24、仓库本地 `@keeco/cordis`、Playwright SDK + Chromium、可选 Playwright MCP 适配、Cua Driver 独立子进程、macOS 签名原生 Helper、HTTPS/WSS、现有存储和附件端口。所有发行依赖锁定精确版本和摘要，禁止运行时拉取 `latest`。
 
-阅读方式：§1—5 决定产品和架构，其中 §3.1—3.4 明确跨形态统一；§6—17 指导接口、状态与实现；§18—22 指导工程拆分、验收和交付；§23—24 为决策与证据。配套任务清单见 [开发工作包](../archive/plans/2026-10-14-browser-computer-use-development-work-packages.md)。
+阅读方式：§1—5 决定产品和架构，其中 §3.1—3.4 明确跨形态统一；§6—17 指导接口、状态与实现；§18—22 指导工程拆分、验收和交付；§23—24 为决策与证据。配套任务清单见 [开发工作包](2026-10-14-browser-computer-use-development-work-packages.md)。
 
 ## 1. 目标、范围与非目标
 
@@ -783,4 +783,4 @@ P0 需要解决的开放项：Playwright/Chromium 精确发行组合；Cua 候�
 
 ## 24. 参考与证据范围
 
-- KeeCo [IAM](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号](2026-10-13-unified-account-identity.md)、[设备插件设计](../archive/plans/2026-09-23-cordis-device-network-design.md)、设备设计复审（本地记录，不随源码分发）。旧专题与最新 AGENTS 冲突时，以账号/本地直接使用等最新约束为准。
+- KeeCo [IAM](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号](2026-10-13-unified-account-identity.md)、[设备插件设计](2026-09-23-cordis-device-network-design.md)、设备设计复审（本地记录，不随源码分发）。旧专题与最新 AGENTS 冲突时，以账号/本地直接使用等最新约束为准。

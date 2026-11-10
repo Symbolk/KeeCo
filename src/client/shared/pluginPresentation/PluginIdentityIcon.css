@@ -1,28 +1,28 @@
 .plugin-identity-icon {
-  --plugin-identity-color: var(--keeco-color-text-heading);
+  --plugin-identity-color: var(--tlaic-color-text-heading);
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
   border-radius: var(--keeco-radius-lg);
   color: var(--plugin-identity-color);
-  background: color-mix(in srgb, var(--plugin-identity-color) 9%, var(--keeco-color-bg-container));
+  background: color-mix(in srgb, var(--plugin-identity-color) 9%, var(--tlaic-color-bg-container));
   border: 1px solid color-mix(in srgb, var(--plugin-identity-color) 10%, transparent);
 }
 .plugin-identity-icon[data-tone='violet'] {
-  --plugin-identity-color: var(--keeco-color-primary);
+  --plugin-identity-color: var(--tlaic-color-primary);
 }
 .plugin-identity-icon[data-tone='blue'] {
-  --plugin-identity-color: var(--keeco-color-primary);
+  --plugin-identity-color: var(--tlaic-color-primary);
 }
 .plugin-identity-icon[data-tone='teal'] {
-  --plugin-identity-color: var(--keeco-color-success);
+  --plugin-identity-color: var(--tlaic-color-success);
 }
 .plugin-identity-icon[data-tone='amber'] {
-  --plugin-identity-color: var(--keeco-color-warning);
+  --plugin-identity-color: var(--tlaic-color-warning);
 }
 .plugin-identity-icon[data-tone='rose'] {
-  --plugin-identity-color: var(--keeco-color-error);
+  --plugin-identity-color: var(--tlaic-color-error);
 }
 .plugin-identity-icon img {
   width: 100%;

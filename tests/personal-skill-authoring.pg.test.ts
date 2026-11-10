@@ -132,54 +132,6 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(await w.listIds(person.headers)).toEqual([...baseline, first.json().id].sort());
   }, 60_000);
 
-  it('recovers a metadata-only JSON upload and reads the exact bytes after a restart', async () => {
-    const w = await world();
-    const person = await w.register('schema-owner');
-    const stranger = await w.register('other-owner');
-    const content = '{\n  "title": "输入字段"\n}\n';
-    const digest = sha256Digest(content);
-    const { tenantId, userId } = person.actor;
-    await new SkillService(new PgSkillStore(w.pool)).registerAssetMeta({
-      tenantId,
-      actor: userId,
-      mediaType: 'application/json',
-      contentDigest: digest,
-      sizeBytes: Buffer.byteLength(content)
-    });
-    const url = '/api/v1/skill/assets/detail?format=content&digest=' + digest;
-    expect((await w.app.inject({ url, headers: person.headers })).statusCode).toBe(422);
-    const upload = (wireType: string, query = '', body = content) =>
-      w.app.inject({
-        method: 'POST',
-        url: '/api/v1/skill/assets' + query,
-        headers: { ...person.headers, 'content-type': wireType },
-        payload: body
-      });
-    const repair = '?mediaType=application/json&expectedDigest=' + digest;
-    expect((await upload('application/octet-stream', repair, '{}')).statusCode).toBe(400);
-    for (const result of [
-      await upload('application/octet-stream', repair),
-      await upload('application/json')
-    ]) {
-      expect(result.statusCode, result.body).toBe(201);
-      expect(result.json()).toMatchObject({
-        contentDigest: digest,
-        sizeBytes: Buffer.byteLength(content)
-      });
-    }
-    await w.restart();
-    expect((await w.app.inject({ url, headers: person.headers })).json()).toEqual({ content });
-    expect((await w.app.inject({ url, headers: stranger.headers })).statusCode).toBe(404);
-    expect(
-      (
-        await w.pool.query(
-          "SELECT id FROM artifacts WHERE tenant_id=$1 AND digest=$2 AND status='available'",
-          [tenantId, digest]
-        )
-      ).rowCount
-    ).toBe(1);
-  }, 60_000);
-
   it('authors, publishes and maintains personal Skills without any directory role', async () => {
     const w = await world();
     const person = await w.register('author');

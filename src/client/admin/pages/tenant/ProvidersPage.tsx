@@ -1,8 +1,9 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { useQuery } from '@tanstack/react-query';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { CheckCard, ProDescriptions } from '@keeco/components/advanced/ProControls';
 import {
   ApiError,
+  DiscoverProviderModelsResponse,
   DiscoveredProviderModel,
   ModelProtocol,
   ProviderProtocolCheckEvidence,
@@ -12,15 +13,18 @@ import {
   apiProblemCode,
   providersApi
 } from '@keeco/shared/api';
+import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
   MEDIA_INFERENCE_INTERFACES,
   formatFullDateTime,
+  formatTokenWindow,
   latestProviderProtocolCheckEvidence,
   providerProtocolVerificationState,
   type ProviderProtocolVerificationState
 } from '@keeco/shared/domain';
 import {
   useCatalog,
+  useCheckProviderModels,
   useCheckProviderProtocol,
   useCreateProvider,
   useDeleteProvider,
@@ -32,15 +36,13 @@ import {
   Alert,
   App,
   Button,
+  Divider,
   Drawer,
-  Dropdown,
   Form,
   QueryState,
-  Select,
   Space,
-  Grid,
-  Pagination,
-  InlineTabs,
+  StatusTag,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -55,12 +57,24 @@ import {
   type ProviderFormValues
 } from '@keeco/components/advanced';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { ChevronDown } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
-import { openModelDetailInNewTab } from './modelDetailNavigation';
+import {
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+  KeyRound,
+  Layers,
+  Link2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { tenantRoute, useAdminRouteQuery } from '../../routing';
 import { filterDiscoveredModels, sortDiscoveredModels } from './modelDiscoverySelection';
+import { DrawerForm } from '@keeco/components/advanced/OverlayForms';
 
 export { buildProviderMutation, isHttpOrHttpsUrl };
 export type { ProviderFormValues };
@@ -128,6 +142,28 @@ type ProviderEditorState =
   | { open: false; mode: 'create' }
   | { open: true; mode: 'create' }
   | { open: true; mode: 'edit'; providerId: string };
+
+type AutomaticProtocolCheckPhase = ProviderProtocolCheckEvidence['status'] | 'checking' | 'error';
+
+interface AutomaticProtocolCheckState {
+  phase: AutomaticProtocolCheckPhase;
+  message?: string;
+}
+
+type ProviderModelsLoadStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
+
+interface ProviderModelsState {
+  status: ProviderModelsLoadStatus;
+  models: DiscoveredProviderModel[];
+  total: number;
+  error?: string;
+}
+
+const PROVIDER_MODELS_PREVIEW = 8;
+
+function providerProtocolKey(providerId: string, protocol: ModelProtocol) {
+  return `${providerId}:${protocol}`;
+}
 
 export type ProtocolCheckState = ProviderProtocolVerificationState;
 
@@ -200,46 +236,56 @@ export function providerModelDraftSearchParams(
   return params;
 }
 
-type ProviderDrawerTab = 'config' | 'protocols' | 'models';
+type ProviderDrawerTab = 'config' | 'protocols';
 
 export default function ProvidersPage() {
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const { tid: tenantId } = useAdminRouteQuery();
   const highImpact = useHighImpactConfirm();
   const [editor, setEditor] = useState<ProviderEditorState>({ open: false, mode: 'create' });
   const [drawerTab, setDrawerTab] = useState<ProviderDrawerTab>('config');
-  const compact = Grid.useBreakpoint().md === false;
-  const tenantName = useContext(ManagementToolbarContext)?.name || tenantId;
-  const [dirty, setDirty] = useState(false);
-  const [current, setCurrent] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const directoryRef = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const directoryScroll = useRef(0);
-  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const [protocolProviderId, setProtocolProviderId] = useState<string>();
+  const [modelProviderId, setModelProviderId] = useState<string>();
+  const [checkingProtocol, setCheckingProtocol] = useState<ModelProtocol>();
+  const [checkingModelInspection, setCheckingModelInspection] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
+  const [protocolEvidenceByProvider, setProtocolEvidenceByProvider] = useState<
+    Record<string, ProviderProtocolCheckEvidence[]>
+  >({});
+  const [automaticProtocolChecks, setAutomaticProtocolChecks] = useState<
+    Record<string, AutomaticProtocolCheckState>
+  >({});
+  const [modelsByProvider, setModelsByProvider] = useState<Record<string, ProviderModelsState>>({});
+  const [expandedModelsByProvider, setExpandedModelsByProvider] = useState<Record<string, boolean>>(
+    {}
+  );
+  const automaticProtocolRunRef = useRef(0);
   const [form] = Form.useForm<ProviderFormValues>();
-  const [providerSearchQuery, setProviderSearchQuery] = useState('');
-  const [providerStatusFilter, setProviderStatusFilter] = useState<string>('');
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   const providersQuery = useProviders();
   const catalogQuery = useCatalog();
   const createProvider = useCreateProvider();
   const updateProvider = useUpdateProvider();
   const deleteProvider = useDeleteProvider();
-  const protocolChecks = useProviderProtocolChecks(
-    editor.open && editor.mode === 'edit' ? editor.providerId : undefined
-  );
+  const protocolChecks = useProviderProtocolChecks(protocolProviderId);
   const checkProtocol = useCheckProviderProtocol();
+  const checkModels = useCheckProviderModels();
 
-  const providerRows = providersQuery.data ?? [];
+  const providers = providersQuery.data ?? [];
+  const providerRows = providers;
   const catalog = catalogQuery.data ?? [];
   const editingProvider =
     editor.open && editor.mode === 'edit'
-      ? providerRows.find((provider) => provider.id === editor.providerId)
+      ? (providers.find((provider) => provider.id === editor.providerId) ??
+        providerRows.find((provider) => provider.id === editor.providerId))
       : undefined;
+  const protocolProvider =
+    providers.find((provider) => provider.id === protocolProviderId) ??
+    providerRows.find((provider) => provider.id === protocolProviderId);
+  const modelProvider =
+    providers.find((provider) => provider.id === modelProviderId) ??
+    providerRows.find((provider) => provider.id === modelProviderId);
   const modelCountsByProvider = useMemo(() => {
     const counts = new Map<string, number>();
     for (const model of catalog) {
@@ -247,66 +293,98 @@ export default function ProvidersPage() {
     }
     return counts;
   }, [catalog]);
-  const drawerConfiguredModelIDs = useMemo(
+  const configuredModelIDs = useMemo(
     () =>
       new Set(
         catalog
-          .filter(
-            (model) =>
-              editor.open && editor.mode === 'edit' && model.providerId === editor.providerId
-          )
+          .filter((model) => model.providerId === modelProviderId)
           .map((model) => model.upstreamModelId)
       ),
-    [catalog, editor]
+    [catalog, modelProviderId]
   );
-  const filteredProviderRows = useMemo(() => {
-    let rows = providerRows;
-    if (providerStatusFilter) {
-      rows = rows.filter((p) => p.status === providerStatusFilter);
-    }
-    if (providerSearchQuery.trim()) {
-      const q = providerSearchQuery.trim().toLowerCase();
-      rows = rows.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.providerKey?.toLowerCase().includes(q) ||
-          p.baseUrl.toLowerCase().includes(q)
-      );
-    }
-    return rows;
-  }, [providerRows, providerSearchQuery, providerStatusFilter]);
-  const saving = createProvider.isPending || updateProvider.isPending;
-  const rememberDirectory = () => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    directoryScroll.current = directoryRef.current?.closest('.console-page-scroll')?.scrollTop ?? 0;
-    setDirty(false);
-    setSaveError(null);
-  };
   useEffect(() => {
-    if (!editor.open) return;
-    if (compact) directoryRef.current?.closest('.console-page-scroll')?.scrollTo(0, 0);
-    detailHeading.current?.focus({ preventScroll: true });
-  }, [compact, editor]);
+    const runId = automaticProtocolRunRef.current + 1;
+    automaticProtocolRunRef.current = runId;
+    if (providerRows.length === 0) {
+      setAutomaticProtocolChecks({});
+      setModelsByProvider({});
+      return;
+    }
+
+    const initialChecks: Record<string, AutomaticProtocolCheckState> = {};
+    const initialModels: Record<string, ProviderModelsState> = {};
+    for (const provider of providerRows) {
+      if (provider.status === 'active') {
+        initialModels[provider.id] = { status: 'waiting', models: [], total: 0 };
+      } else {
+        initialModels[provider.id] = { status: 'idle', models: [], total: 0 };
+      }
+    }
+    setAutomaticProtocolChecks(initialChecks);
+    setModelsByProvider(initialModels);
+
+    const updateEvidence = (providerId: string, evidence: ProviderProtocolCheckEvidence[]) => {
+      if (automaticProtocolRunRef.current !== runId) return;
+      setProtocolEvidenceByProvider((current) => ({ ...current, [providerId]: evidence }));
+    };
+
+    const updateModels = (providerId: string, state: ProviderModelsState) => {
+      if (automaticProtocolRunRef.current !== runId) return;
+      setModelsByProvider((current) => ({ ...current, [providerId]: state }));
+    };
+
+    const refreshProviderProtocols = async (provider: ProviderView) => {
+      try {
+        const evidence = (await providersApi.listProtocolChecks(provider.id)).data ?? [];
+        updateEvidence(provider.id, evidence);
+      } catch {
+        // A fresh endpoint check can still recover the visible state below.
+      }
+    };
+
+    const loadProviderModels = async (provider: ProviderView) => {
+      updateModels(provider.id, { status: 'loading', models: [], total: 0 });
+      try {
+        const result = await providersApi.checkModels(provider.id);
+        if (automaticProtocolRunRef.current !== runId) return;
+        const models = result.data ?? result.models ?? [];
+        const total = result.pagination?.total ?? result.pagination?.modelsFetched ?? models.length;
+        updateModels(provider.id, { status: 'ready', models, total });
+      } catch (error) {
+        updateModels(provider.id, {
+          status: 'error',
+          models: [],
+          total: 0,
+          error: errorMessage(error, '读取模型失败')
+        });
+      }
+    };
+
+    const runSequentialChecks = async () => {
+      for (const provider of providerRows) {
+        if (automaticProtocolRunRef.current !== runId) return;
+        if (provider.status !== 'active') continue;
+        await refreshProviderProtocols(provider);
+        if (automaticProtocolRunRef.current !== runId) return;
+        await loadProviderModels(provider);
+      }
+    };
+
+    void runSequentialChecks();
+    return () => {
+      if (automaticProtocolRunRef.current === runId) automaticProtocolRunRef.current += 1;
+    };
+  }, [providerRows, providersQuery.dataUpdatedAt]);
 
   const closeEditor = () => {
-    form.resetFields();
     setEditor({ open: false, mode: 'create' });
     setDrawerTab('config');
-    setSaveError(null);
-    requestAnimationFrame(() => {
-      directoryRef.current?.closest('.console-page-scroll')?.scrollTo(0, directoryScroll.current);
-      const target = opener.current;
-      if (target?.isConnected && directoryRef.current?.contains(target))
-        target.focus({ preventScroll: true });
-      else
-        directoryRef.current
-          ?.querySelector<HTMLInputElement>('input')
-          ?.focus({ preventScroll: true });
-    });
+    setProtocolProviderId(undefined);
+    setCheckingProtocol(undefined);
+    form.resetFields();
   };
 
   const openCreate = () => {
-    rememberDirectory();
     form.resetFields();
     form.setFieldsValue({
       providerKey: '',
@@ -317,22 +395,23 @@ export default function ProvidersPage() {
       tpmLimit: 0
     });
     setDrawerTab('config');
+    setProtocolProviderId(undefined);
     setEditor({ open: true, mode: 'create' });
   };
 
   const openEdit = (provider: ProviderView, tab: ProviderDrawerTab = 'config') => {
-    rememberDirectory();
     form.resetFields();
     form.setFieldsValue({
       providerKey: provider.providerKey,
       name: provider.name,
       baseUrl: provider.baseUrl,
       apiKey: '',
-      rpmLimit: provider.rpmLimit ?? 0,
-      tpmLimit: provider.tpmLimit ?? 0,
+      rpmLimit: provider.rpmLimit,
+      tpmLimit: provider.tpmLimit,
       status: provider.status
     });
     setDrawerTab(tab);
+    setProtocolProviderId(provider.id);
     setEditor({ open: true, mode: 'edit', providerId: provider.id });
   };
 
@@ -365,8 +444,7 @@ export default function ProvidersPage() {
       return true;
     } catch (error) {
       if (isFormValidationError(error)) return false;
-      setDrawerTab('config');
-      setSaveError(errorMessage(error, '保存供应商失败'));
+      message.error(errorMessage(error, '保存供应商失败'));
       return false;
     }
   };
@@ -407,9 +485,25 @@ export default function ProvidersPage() {
   };
 
   const runProtocolCheck = async (protocol: ModelProtocol) => {
-    if (!editingProvider || checkProtocol.isPending) return;
+    if (!protocolProvider) return;
     try {
-      const result = await checkProtocol.mutateAsync({ providerId: editingProvider.id, protocol });
+      setCheckingProtocol(protocol);
+      const result = await checkProtocol.mutateAsync({
+        providerId: protocolProvider.id,
+        protocol
+      });
+      const refreshed = await protocolChecks.refetch();
+      if (refreshed.data) {
+        setProtocolEvidenceByProvider((current) => ({
+          ...current,
+          [protocolProvider.id]: refreshed.data ?? []
+        }));
+      }
+      setAutomaticProtocolChecks((current) => {
+        const next = { ...current };
+        delete next[providerProtocolKey(protocolProvider.id, protocol)];
+        return next;
+      });
       if (result.endpointExists) {
         message.success('接口存在');
       } else {
@@ -417,378 +511,584 @@ export default function ProvidersPage() {
       }
     } catch (error) {
       message.error(errorMessage(error, '协议接口检测失败'));
+    } finally {
+      setCheckingProtocol(undefined);
     }
   };
 
-  const manageModels = (provider: ProviderView, query?: string) => {
+  const runModelCheck = async (providerOverride?: ProviderView) => {
+    const provider = providerOverride ?? modelProvider;
+    if (!provider) return;
+    try {
+      setCheckingModelInspection(true);
+      const result = await checkModels.mutateAsync(provider.id);
+      const count = result.data?.length ?? result.models?.length ?? 0;
+      message.success(count > 0 ? `已读取 ${count} 个模型` : '未返回模型');
+    } catch (error) {
+      message.error(errorMessage(error, '读取模型失败'));
+    } finally {
+      setCheckingModelInspection(false);
+    }
+  };
+
+  const manageModels = (provider: ProviderView) => {
+    navigate(tenantRoute(tenantId, 'models', { provider: provider.id }));
+  };
+
+  const addDiscoveredModel = (provider: ProviderView, model: DiscoveredProviderModel) => {
     navigate(
-      rebaseAdminHref(
-        tenantRoute(tenantId, 'models', { provider: provider.id, q: query }),
-        pathname
+      tenantRoute(
+        tenantId,
+        'models',
+        Object.fromEntries(providerModelDraftSearchParams(provider.id, model).entries())
       )
     );
   };
 
-  const addDiscoveredModel = (provider: ProviderView, model: DiscoveredProviderModel) => {
-    const params = providerModelDraftSearchParams(provider.id, model);
-    navigate(
-      rebaseAdminHref(tenantRoute(tenantId, 'models/new', Object.fromEntries(params)), pathname)
-    );
-  };
-
   const viewConfiguredModel = (provider: ProviderView, model: DiscoveredProviderModel) => {
-    const matches = catalog.filter(
-      (record) => record.providerId === provider.id && record.upstreamModelId === model.id
-    );
-    if (matches.length === 1) {
-      openModelDetailInNewTab(tenantId, matches[0].id);
-    } else {
-      manageModels(provider, model.id);
-    }
+    const params = new URLSearchParams({
+      provider: provider.id,
+      q: model.id
+    });
+    navigate(tenantRoute(tenantId, 'models', Object.fromEntries(params.entries())));
   };
 
+  const drawerOpen = editor.open;
   const isEditMode = editor.open && editor.mode === 'edit';
 
-  const apiKeyLabelForEdit =
-    isEditMode && editingProvider
-      ? `API Key · ${credentialStatusLabel(editingProvider.credentialStatus)}`
-      : undefined;
-
-  const configForm = (
-    <Form
-      form={form}
-      layout="vertical"
-      disabled={saving}
-      onValuesChange={() => setDirty(true)}
-      onFinish={saveProvider}
-      scrollToFirstError={{ focus: true }}
-    >
-      <ProviderConfigFields
-        editing={isEditMode}
-        showStatus={isEditMode}
-        requireApiKey={editor.mode === 'create'}
-        limitsOptional
-        apiKeyLabel={apiKeyLabelForEdit}
-        apiKeyPlaceholder={isEditMode ? '留空保持不变' : 'sk-...'}
-        apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : undefined}
-      />
-    </Form>
+  const providerConfigFields = (
+    <ProviderConfigFields
+      editing={isEditMode}
+      showStatus={isEditMode}
+      requireApiKey={editor.mode === 'create'}
+      limitsOptional
+      apiKeyPlaceholder={isEditMode ? editingProvider?.apiKeyPreview || '留空保持不变' : 'sk-...'}
+    />
   );
 
-  const detailTitle = isEditMode ? (editingProvider?.name ?? '供应商详情') : '新增供应商';
-  const scope = editingProvider?.modelOrigin?.endsWith('personal') ? '个人资源' : '企业资源';
-  const title = (
-    <h2 ref={detailHeading} tabIndex={-1} className="provider-detail-title">
-      {detailTitle}
-    </h2>
-  );
-  const dismiss = () => {
-    if (!saving) closeEditor();
-  };
-  const detailBody = editor.open && (
-    <>
-      <div className="provider-detail-heading">
-        {compact && (
-          <Button type="link" onClick={dismiss} disabled={saving}>
-            返回
-          </Button>
-        )}
-        {title}
-        {!compact && (
-          <Button type="link" onClick={dismiss} disabled={saving}>
-            关闭
-          </Button>
-        )}
-      </div>
-      <p className="provider-resource-scope">{[tenantName, scope].filter(Boolean).join(' · ')}</p>
-      {isEditMode && editingProvider ? (
-        <InlineTabs
-          activeKey={drawerTab}
-          onChange={(key) => setDrawerTab(key as ProviderDrawerTab)}
-          items={[
-            { key: 'config', label: '配置', forceRender: true, children: configForm },
-            {
-              key: 'protocols',
-              label: '协议检测',
-              children: (
-                <ProtocolCheckPanel
-                  provider={editingProvider}
-                  evidence={protocolChecks.data ?? []}
-                  loading={protocolChecks.isLoading}
-                  error={protocolChecks.error}
-                  checkingProtocol={
-                    checkProtocol.isPending ? checkProtocol.variables?.protocol : undefined
-                  }
-                  onRetry={() => void protocolChecks.refetch()}
-                  onCheck={runProtocolCheck}
-                />
-              )
-            },
-            {
-              key: 'models',
-              label: '模型',
-              children: (
-                <ProviderModelsTab
-                  provider={editingProvider}
-                  active={drawerTab === 'models'}
-                  configuredModelIDs={drawerConfiguredModelIDs}
-                  configuredCount={modelCountsByProvider.get(editingProvider.id) ?? 0}
-                  catalogReady={Boolean(catalogQuery.data) && !catalogQuery.error}
-                  onManage={() => manageModels(editingProvider)}
-                  onAddModel={(model) => addDiscoveredModel(editingProvider, model)}
-                  onViewModel={(model) => viewConfiguredModel(editingProvider, model)}
-                />
-              )
-            }
-          ]}
-        />
-      ) : editor.mode === 'create' ? (
-        configForm
-      ) : (
-        <Alert type="warning" title="供应商已不可用" />
-      )}
-    </>
-  );
-  const footer = drawerTab === 'config' && (editingProvider || editor.mode === 'create') && (
-    <div className="provider-footer">
-      <ProviderSaveErrorAlert error={saveError} />
-      <div className="provider-footer-actions">
-        {dirty && <span className="provider-dirty">有未保存修改</span>}
-        <Button type="link" disabled={saving} onClick={dismiss}>
-          取消
-        </Button>
-        <Button type="primary" loading={saving} onClick={() => form.submit()}>
-          {saveError ? '重试保存' : '保存'}
-        </Button>
-      </div>
-    </div>
-  );
-  const page = Math.min(current, Math.max(1, Math.ceil(filteredProviderRows.length / pageSize)));
-  const visibleRows = filteredProviderRows.slice((page - 1) * pageSize, page * pageSize);
   return (
-    <ProPageContainer surface="admin" className="tenant-endpoints-page">
+    <ProPageContainer
+      workspace={
+        providersQuery.isLoading || Boolean(providersQuery.error) || providerRows.length === 0
+      }
+      surface="admin"
+      className="tenant-endpoints-page"
+    >
       {highImpact.node}
-      <div ref={directoryRef} hidden={compact && editor.open}>
-        <div className="provider-page-toolbar">
-          <div className="provider-filters">
-            <UnifiedSearchInput
-              className="provider-directory-search"
-              value={providerSearchQuery}
-              placeholder="搜索名称、标识或地址"
-              onChange={(query) => {
-                setProviderSearchQuery(query);
-                setCurrent(1);
-              }}
-            />
-            <Select
-              className="provider-status-filter"
-              value={providerStatusFilter || undefined}
-              aria-label="供应商状态"
-              placeholder="全部状态"
-              allowClear
-              options={[
-                { label: '启用', value: 'active' },
-                { label: '停用', value: 'disabled' }
-              ]}
-              onChange={(value) => {
-                setProviderStatusFilter(value ?? '');
-                setCurrent(1);
-              }}
-            />
-            <Button
-              type="link"
-              onClick={() => {
-                setProviderSearchQuery('');
-                setProviderStatusFilter('');
-                setCurrent(1);
-              }}
-            >
-              重置
-            </Button>
-          </div>
-          <div className="provider-toolbar-actions">
-            <Button
-              variant="outlined"
-              loading={providersQuery.isFetching}
-              onClick={() => void providersQuery.refetch()}
-            >
-              刷新
-            </Button>
-            <Button type="primary" onClick={openCreate}>
-              新增供应商
-            </Button>
-          </div>
-        </div>
-        <QueryState
-          isLoading={providersQuery.isLoading}
-          error={providersQuery.error}
-          data={filteredProviderRows}
-          isEmpty={(rows) => !rows.length}
-          onRetry={() => void providersQuery.refetch()}
-          emptyDescription={providerRows.length ? '无匹配供应商' : '暂无供应商'}
-        >
-          {() => (
-            <>
-              <table className="provider-directory" aria-label="供应商">
-                <thead>
-                  <tr>
-                    {['供应商', '连接地址', '状态', '凭据', '协议检测', '已配置模型', '操作'].map(
-                      (label) => (
-                        <th scope="col" key={label}>
-                          {label}
-                        </th>
-                      )
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRows.map((provider) => {
-                    const count = modelCountsByProvider.get(provider.id) ?? 0;
-                    const catalogReady = Boolean(catalogQuery.data) && !catalogQuery.error;
-                    const deleteReason = !catalogReady
-                      ? '尚未确认关联模型'
-                      : count
-                        ? `仍关联 ${count} 个模型，请先解除模型绑定`
-                        : undefined;
-                    return (
-                      <tr key={provider.id}>
-                        <td className="provider-identity">
-                          <Button type="link" inline onClick={() => openEdit(provider)}>
-                            {provider.name}
-                          </Button>
-                          <span>{provider.providerKey}</span>
-                        </td>
-                        <td data-label="连接地址">
-                          <span className="provider-address" title={provider.baseUrl}>
-                            {provider.baseUrl}
-                          </span>
-                        </td>
-                        <td data-label="状态">{provider.status === 'active' ? '启用' : '停用'}</td>
-                        <td data-label="凭据">
-                          {credentialStatusLabel(provider.credentialStatus)}
-                        </td>
-                        <td data-label="协议检测">
-                          <ProviderProtocolLink
-                            provider={provider}
-                            onOpen={() => openEdit(provider, 'protocols')}
-                          />
-                        </td>
-                        <td data-label="已配置模型">
-                          {catalogReady ? (
-                            <Button inline type="link" onClick={() => manageModels(provider)}>
-                              {count.toLocaleString(interfaceLocale())}
-                            </Button>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td className="provider-row-actions">
-                          <Button inline type="link" onClick={() => openEdit(provider, 'models')}>
-                            模型
-                          </Button>
-                          <Dropdown
-                            trigger={['click']}
-                            menu={{
-                              items: [
-                                {
-                                  key: 'delete',
-                                  label: <span title={deleteReason}>删除</span>,
-                                  disabled: Boolean(deleteReason),
-                                  danger: true,
-                                  onClick: () => confirmRemoveProvider(provider)
-                                }
-                              ]
-                            }}
-                          >
-                            <Button type="link" inline aria-haspopup="menu">
-                              更多 <ChevronDown size={12} />
-                            </Button>
-                          </Dropdown>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <div className="provider-pagination">
-                <Text type="secondary">共 {filteredProviderRows.length} 个供应商</Text>
-                <Pagination
-                  size="small"
-                  current={page}
-                  total={filteredProviderRows.length}
-                  pageSize={pageSize}
-                  showSizeChanger
-                  onChange={(next, size) => {
-                    setCurrent(next);
-                    setPageSize(size);
-                  }}
-                />
-              </div>
-            </>
-          )}
-        </QueryState>
+
+      <div className="provider-page-toolbar">
+        <Button type="primary" icon={<Plus size={14} />} onClick={openCreate}>
+          新增供应商
+        </Button>
       </div>
-      {editor.open &&
-        (compact ? (
-          <section className="provider-inline-detail" aria-label={detailTitle}>
-            {detailBody}
-            {footer}
-          </section>
+
+      <QueryState
+        layout="fill"
+        isLoading={providersQuery.isLoading}
+        error={providersQuery.error}
+        data={providerRows}
+        isEmpty={(data) => data.length === 0}
+        onRetry={() => void providersQuery.refetch()}
+        emptyDescription="暂无供应商"
+      >
+        {(data) => (
+          <div className="provider-list">
+            {data.map((provider) => (
+              <ProviderCard
+                key={provider.id}
+                provider={provider}
+                linkedModels={modelCountsByProvider.get(provider.id) ?? 0}
+                evidence={protocolEvidenceByProvider[provider.id] ?? []}
+                automaticChecks={automaticProtocolChecks}
+                modelsState={
+                  modelsByProvider[provider.id] ?? {
+                    status: 'idle',
+                    models: [],
+                    total: 0
+                  }
+                }
+                modelsExpanded={Boolean(expandedModelsByProvider[provider.id])}
+                configuredModelIDs={
+                  new Set(
+                    catalog
+                      .filter((model) => model.providerId === provider.id)
+                      .map((model) => model.upstreamModelId)
+                  )
+                }
+                onToggleModels={() =>
+                  setExpandedModelsByProvider((current) => ({
+                    ...current,
+                    [provider.id]: !current[provider.id]
+                  }))
+                }
+                onEdit={() => openEdit(provider, 'config')}
+                onProtocols={() => openEdit(provider, 'protocols')}
+                onManageModels={() => manageModels(provider)}
+                onAddModel={(model) => addDiscoveredModel(provider, model)}
+                onViewModel={(model) => viewConfiguredModel(provider, model)}
+                onDelete={() => confirmRemoveProvider(provider)}
+                deleteDisabledReason={
+                  catalogQuery.isLoading || Boolean(catalogQuery.error)
+                    ? '正在确认关联模型，请稍后'
+                    : (modelCountsByProvider.get(provider.id) ?? 0) > 0
+                      ? `仍关联 ${modelCountsByProvider.get(provider.id)} 个模型，请先解除模型绑定`
+                      : undefined
+                }
+              />
+            ))}
+          </div>
+        )}
+      </QueryState>
+
+      <DrawerForm<ProviderFormValues>
+        className="provider-drawer-form"
+        title={editor.mode === 'create' ? '新增供应商' : '供应商详情'}
+        open={drawerOpen}
+        form={form}
+        layout="vertical"
+        autoFocusFirstInput
+        overlaySize="standard"
+        drawerProps={{ destroyOnHidden: true, className: 'provider-editor-drawer' }}
+        submitter={
+          drawerTab === 'protocols'
+            ? false
+            : {
+                searchConfig: { submitText: '保存', resetText: '取消' },
+                submitButtonProps: {
+                  loading: createProvider.isPending || updateProvider.isPending
+                }
+              }
+        }
+        onOpenChange={(open) => {
+          if (!open) closeEditor();
+        }}
+        onFinish={saveProvider}
+      >
+        {isEditMode && editingProvider ? (
+          <>
+            <ProDescriptions
+              className="provider-drawer-summary"
+              column={2}
+              size="small"
+              columns={[
+                {
+                  title: '标识',
+                  render: () => editingProvider.providerKey
+                },
+                {
+                  title: '凭据',
+                  render: () => credentialStatusLabel(editingProvider.credentialStatus)
+                },
+                {
+                  title: '关联模型',
+                  span: 2,
+                  render: () => (
+                    <Button type="link" size="small" onClick={() => manageModels(editingProvider)}>
+                      {(modelCountsByProvider.get(editingProvider.id) ?? 0).toLocaleString(
+                        interfaceLocale()
+                      )}{' '}
+                      个
+                    </Button>
+                  )
+                },
+                {
+                  title: '连接地址',
+                  span: 2,
+                  render: () => (
+                    <Tooltip title={editingProvider.baseUrl}>
+                      <Text code ellipsis style={{ maxWidth: '100%' }}>
+                        {editingProvider.baseUrl}
+                      </Text>
+                    </Tooltip>
+                  )
+                }
+              ]}
+              title={
+                <Space size={10}>
+                  <BrandLogoAvatar
+                    logo={resolveModelProviderLogo(editingProvider.name, editingProvider.baseUrl)}
+                    label={editingProvider.name}
+                    className="admin-brand-logo"
+                    imgClassName="admin-brand-logo-img"
+                    fallbackClassName="admin-brand-logo-fallback"
+                  />
+                  <span>{editingProvider.name}</span>
+                  <StatusTag value={editingProvider.status} />
+                </Space>
+              }
+            />
+
+            <Tabs
+              className="provider-drawer-tabs"
+              activeKey={drawerTab}
+              onChange={(key) => setDrawerTab(key as ProviderDrawerTab)}
+              items={[
+                { key: 'config', label: '配置', children: providerConfigFields },
+                {
+                  key: 'protocols',
+                  label: '协议检测',
+                  children: (
+                    <ProtocolCheckPanel
+                      provider={editingProvider}
+                      evidence={
+                        protocolChecks.data ?? protocolEvidenceByProvider[editingProvider.id] ?? []
+                      }
+                      loading={protocolChecks.isLoading}
+                      error={protocolChecks.error}
+                      checkingProtocol={checkingProtocol}
+                      onRetry={() => void protocolChecks.refetch()}
+                      onCheck={runProtocolCheck}
+                    />
+                  )
+                }
+              ]}
+            />
+          </>
         ) : (
-          <Drawer
-            open
-            headerHidden
-            aria-label={detailTitle}
-            overlaySize={drawerTab === 'config' ? 'standard' : 'form'}
-            onClose={dismiss}
-            footer={footer || undefined}
-          >
-            <div className="provider-detail-body">{detailBody}</div>
-          </Drawer>
-        ))}
+          providerConfigFields
+        )}
+      </DrawerForm>
+
+      <ModelListCheckModal
+        provider={modelProvider}
+        result={checkModels.data}
+        loading={checkingModelInspection}
+        error={checkModels.error}
+        search={modelSearch}
+        configuredModelIDs={configuredModelIDs}
+        onCheck={runModelCheck}
+        onSearchChange={setModelSearch}
+        onAddModel={addDiscoveredModel}
+        onViewModel={viewConfiguredModel}
+        onClose={() => {
+          setModelProviderId(undefined);
+          setCheckingModelInspection(false);
+          setModelSearch('');
+          checkModels.reset();
+        }}
+      />
     </ProPageContainer>
   );
 }
 
-export function ProviderSaveErrorAlert({ error }: { error: string | null }) {
-  return error ? (
-    <div role="alert" className="provider-save-error">
-      <span>保存失败，修改尚未生效。填写内容已保留。</span>
-      <span>{error}</span>
-    </div>
-  ) : null;
-}
-
-function ProviderProtocolLink({
+function ProviderCard({
   provider,
-  onOpen
+  linkedModels,
+  evidence,
+  automaticChecks,
+  modelsState,
+  modelsExpanded,
+  configuredModelIDs,
+  deleteDisabledReason,
+  onToggleModels,
+  onEdit,
+  onProtocols,
+  onManageModels,
+  onAddModel,
+  onViewModel,
+  onDelete
 }: {
   provider: ProviderView;
-  onOpen: () => void;
+  linkedModels: number;
+  evidence: ProviderProtocolCheckEvidence[];
+  automaticChecks: Record<string, AutomaticProtocolCheckState>;
+  modelsState: ProviderModelsState;
+  modelsExpanded: boolean;
+  configuredModelIDs: ReadonlySet<string>;
+  deleteDisabledReason?: string;
+  onToggleModels: () => void;
+  onEdit: () => void;
+  onProtocols: () => void;
+  onManageModels: () => void;
+  onAddModel: (model: DiscoveredProviderModel) => void;
+  onViewModel: (model: DiscoveredProviderModel) => void;
+  onDelete: () => void;
 }) {
-  const checks = useProviderProtocolChecks(provider.id);
-  const protocols = [...new Set(checks.data?.map((item) => item.protocol))];
-  const states = protocols.map((protocol) =>
-    protocolCheckState(provider, latestProtocolCheck(checks.data ?? [], protocol))
-  );
-  const label = checks.isError
-    ? '读取失败'
-    : checks.isLoading
-      ? '读取中'
-      : states.includes('stale')
-        ? '需重检'
-        : states.includes('failed')
-          ? '异常'
-          : protocols.length
-            ? `查看 ${protocols.length} 项`
-            : provider.status === 'disabled'
-              ? '历史记录'
-              : '待检测';
+  const [modelSearch, setModelSearch] = useState('');
+  const protocolChips = [...new Set(evidence.map((item) => item.protocol))].map((protocol) => {
+    const automatic = automaticChecks[providerProtocolKey(provider.id, protocol)];
+    const latest = latestProviderProtocolCheckEvidence(evidence, protocol);
+    const phase = automatic?.phase ?? providerProtocolVerificationState(provider, latest);
+    return {
+      protocol,
+      label: PROTOCOL_DETAILS[protocol]?.label ?? protocol,
+      ...protocolPhaseDisplay(phase, automatic?.message, latest)
+    };
+  });
+  const health = aggregateProtocolHealth(protocolChips.map((item) => item.phase));
+  const credentialTone =
+    provider.credentialStatus === 'ok'
+      ? 'success'
+      : provider.credentialStatus === 'missing'
+        ? 'warning'
+        : 'danger';
+  const totalModels = modelsState.total || modelsState.models.length;
+  const sortedModels = sortDiscoveredModels(modelsState.models);
+  const filteredModels = filterDiscoveredModels(sortedModels, modelSearch);
+  const filtering = modelSearch.trim().length > 0;
+  const previewModels = filteredModels.slice(0, PROVIDER_MODELS_PREVIEW);
+  const visibleModels = modelsExpanded || filtering ? filteredModels : previewModels;
+  const modelsReady = modelsState.status === 'ready';
+  const canExpand = modelsReady && !filtering && filteredModels.length > PROVIDER_MODELS_PREVIEW;
+
   return (
-    <Button inline type="link" onClick={onOpen}>
-      {label}
-    </Button>
+    <section className="provider-card" aria-label={provider.name}>
+      <header className="provider-card-header">
+        <ControlButton htmlType="button" className="provider-card-identity" onClick={onEdit}>
+          <BrandLogoAvatar
+            logo={resolveModelProviderLogo(provider.name, provider.baseUrl)}
+            label={provider.name}
+            className="admin-brand-logo provider-card-logo"
+            imgClassName="admin-brand-logo-img"
+            fallbackClassName="admin-brand-logo-fallback"
+          />
+          <div className="provider-card-titles">
+            <div className="provider-card-title-line">
+              <strong>{provider.name}</strong>
+              <StatusTag value={provider.status} />
+              <Tag color={health.color} variant="filled">
+                协议{health.label}
+              </Tag>
+            </div>
+            <span>
+              {provider.providerKey}
+              <Text type="secondary"> · 更新于 {formatFullDateTime(provider.updatedAt)}</Text>
+            </span>
+          </div>
+        </ControlButton>
+        <Space wrap className="provider-card-header-actions">
+          <Button type="text" icon={<Layers size={14} />} onClick={onManageModels}>
+            管理模型
+          </Button>
+          <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
+            编辑
+          </Button>
+          <Tooltip title={deleteDisabledReason}>
+            <Button
+              danger
+              type="text"
+              icon={<Trash2 size={14} />}
+              disabled={Boolean(deleteDisabledReason)}
+              onClick={onDelete}
+            >
+              删除
+            </Button>
+          </Tooltip>
+        </Space>
+      </header>
+
+      <div className="provider-card-metrics">
+        <section className="provider-metric">
+          <div className="provider-metric-label">
+            <Link2 size={14} />
+            <span>连接地址</span>
+          </div>
+          <Tooltip title={provider.baseUrl}>
+            <code className="provider-metric-url">{provider.baseUrl}</code>
+          </Tooltip>
+        </section>
+        <section className={`provider-metric provider-metric-${credentialTone}`}>
+          <div className="provider-metric-label">
+            <KeyRound size={14} />
+            <span>凭据</span>
+          </div>
+          <strong>{credentialStatusLabel(provider.credentialStatus)}</strong>
+          {provider.apiKeyPreview ? <small>{provider.apiKeyPreview}</small> : null}
+        </section>
+        <section className="provider-metric">
+          <div className="provider-metric-label">
+            <Gauge size={14} />
+            <span>限流</span>
+          </div>
+          <strong>RPM {rateLabel(provider.rpmLimit)}</strong>
+          <small>TPM {rateLabel(provider.tpmLimit)}</small>
+        </section>
+        <section className="provider-metric">
+          <div className="provider-metric-label">
+            <Layers size={14} />
+            <span>已配置</span>
+          </div>
+          <strong>{linkedModels.toLocaleString(interfaceLocale())}</strong>
+        </section>
+      </div>
+
+      <Divider className="provider-card-divider" />
+
+      <section className="provider-card-protocols">
+        <div className="provider-card-protocols-head">
+          <strong>协议</strong>
+          <Button type="link" icon={<ShieldCheck size={14} />} onClick={onProtocols}>
+            详情
+          </Button>
+        </div>
+        {protocolChips.length === 0 ? (
+          <Text type="secondary">未声明</Text>
+        ) : (
+          <div className="provider-protocol-chips">
+            {protocolChips.map((item) => (
+              <Tooltip key={item.protocol} title={item.tooltip}>
+                <ControlButton
+                  htmlType="button"
+                  className={`provider-protocol-chip is-${item.tone}`}
+                  onClick={onProtocols}
+                >
+                  <span>{item.label}</span>
+                  <em>{item.statusLabel}</em>
+                </ControlButton>
+              </Tooltip>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="provider-models-block">
+        <div className="provider-models-head">
+          <strong>模型</strong>
+          <span className="provider-models-count">
+            {modelsState.status === 'waiting' || modelsState.status === 'loading'
+              ? '检测中'
+              : modelsState.status === 'error'
+                ? '读取失败'
+                : modelsState.status === 'ready'
+                  ? filtering
+                    ? `${filteredModels.length}/${totalModels}`
+                    : `${linkedModels}/${totalModels}`
+                  : '—'}
+          </span>
+        </div>
+
+        {modelsState.status === 'error' ? (
+          <div className="provider-models-status is-error">{modelsState.error || '读取失败'}</div>
+        ) : null}
+
+        {modelsReady ? (
+          <>
+            <UnifiedSearchInput
+              allowClear
+              value={modelSearch}
+              className="provider-models-search"
+              placeholder="筛选模型"
+              aria-label="筛选模型"
+              onChange={setModelSearch}
+            />
+            <div
+              className={[
+                'provider-models-panel',
+                modelsExpanded || filtering ? 'is-expanded' : 'is-collapsed',
+                canExpand && !modelsExpanded ? 'has-fade' : ''
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {sortedModels.length === 0 ? (
+                <div className="provider-models-status">无模型</div>
+              ) : visibleModels.length === 0 ? (
+                <div className="provider-models-status">没有匹配的模型</div>
+              ) : (
+                <div className="provider-models-grid" role="list">
+                  {visibleModels.map((model) => {
+                    const configured = configuredModelIDs.has(model.id);
+                    const displayName = model.displayName?.trim() || model.id;
+                    const description =
+                      model.id !== displayName ? model.id : model.ownedBy?.trim() || undefined;
+                    return (
+                      <CheckCard
+                        key={model.id}
+                        size="small"
+                        bordered
+                        checked={configured}
+                        className="provider-model-checkcard"
+                        title={displayName}
+                        description={description}
+                        extra={
+                          <Tag variant="filled" color={configured ? 'green' : 'default'}>
+                            {configured ? '已选' : '可选'}
+                          </Tag>
+                        }
+                        onClick={() => (configured ? onViewModel(model) : onAddModel(model))}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {canExpand || (modelsExpanded && !filtering) ? (
+              <ControlButton
+                htmlType="button"
+                className="provider-models-toggle"
+                onClick={onToggleModels}
+              >
+                {modelsExpanded ? (
+                  <>
+                    收起 <ChevronUp size={14} />
+                  </>
+                ) : (
+                  <>
+                    展开全部 {totalModels} 个 <ChevronDown size={14} />
+                  </>
+                )}
+              </ControlButton>
+            ) : null}
+          </>
+        ) : null}
+      </section>
+    </section>
   );
+}
+
+type ProtocolPhase = AutomaticProtocolCheckPhase | ProviderProtocolVerificationState;
+
+function protocolPhaseDisplay(
+  phase: ProtocolPhase,
+  automaticMessage?: string,
+  latest?: ProviderProtocolCheckEvidence
+): {
+  phase: ProtocolPhase;
+  statusLabel: string;
+  tone: 'ok' | 'warn' | 'danger' | 'muted' | 'busy';
+  tooltip: string;
+} {
+  const statusLabel =
+    phase === 'checking'
+      ? '检测中'
+      : phase === 'error'
+        ? '检测异常'
+        : phase === 'passed'
+          ? '已确认'
+          : phase === 'failed'
+            ? '异常'
+            : phase === 'stale'
+              ? '需重检'
+              : '待检测';
+  const tone =
+    phase === 'checking'
+      ? 'busy'
+      : phase === 'passed'
+        ? 'ok'
+        : phase === 'failed' || phase === 'error'
+          ? 'danger'
+          : phase === 'stale'
+            ? 'warn'
+            : 'muted';
+  const tooltip = automaticMessage
+    ? automaticMessage
+    : latest
+      ? `${latest.endpointPath} · HTTP ${latest.statusCode || '—'} · ${formatFullDateTime(latest.createdAt)}`
+      : phase === 'checking'
+        ? '正在后台检测该协议接口'
+        : '尚无协议检测记录';
+  return { phase, statusLabel, tone, tooltip };
+}
+
+function aggregateProtocolHealth(phases: ProtocolPhase[]): { label: string; color?: string } {
+  if (phases.length === 0) return { label: '未检测' };
+  if (phases.some((phase) => phase === 'checking')) return { label: '检测中', color: 'processing' };
+  if (phases.some((phase) => phase === 'failed' || phase === 'error')) {
+    return { label: '异常', color: 'red' };
+  }
+  if (phases.some((phase) => phase === 'stale')) return { label: '需重检', color: 'orange' };
+  if (phases.every((phase) => phase === 'passed')) return { label: '正常', color: 'green' };
+  return { label: '待检测' };
 }
 
 function ProtocolCheckPanel({
@@ -808,81 +1108,55 @@ function ProtocolCheckPanel({
   onRetry: () => void;
   onCheck: (protocol: ModelProtocol) => Promise<void>;
 }) {
-  const mediaProtocolSet = useMemo(
-    () => new Set<ModelProtocol>(MEDIA_INFERENCE_INTERFACES.map((i) => i.protocol)),
-    []
-  );
-  const allProtocols = MODEL_PROTOCOL_OPTIONS.map((option) => option.value);
-  const conversationProtocols = allProtocols.filter((p) => !mediaProtocolSet.has(p));
-  const mediaProtocols = allProtocols.filter((p) => mediaProtocolSet.has(p));
-
-  const renderProtocolRows = (protocols: typeof allProtocols) => (
-    <div className="provider-protocol-panel">
-      {protocols.map((protocol) => {
-        const latest = latestProtocolCheck(evidence, protocol);
-        const detail = PROTOCOL_DETAILS[protocol];
-        return (
-          <div key={protocol} className="provider-protocol-row">
-            <div className="provider-protocol-row-copy">
-              <strong>{detail.label}</strong>
-              <Tooltip title={protocol}>
-                <Text type="secondary">{detail.endpoint}</Text>
-              </Tooltip>
-              <ProtocolCheckConclusion provider={provider} evidence={latest} />
-              {latest ? (
-                <Text type="secondary">
-                  HTTP {latest.statusCode || '—'} · {latest.latencyMs} ms ·{' '}
-                  {formatFullDateTime(latest.createdAt)}
-                </Text>
-              ) : null}
-            </div>
-            <Button
-              variant="outlined"
-              disabled={
-                provider.status !== 'active' ||
-                Boolean(checkingProtocol && checkingProtocol !== protocol)
-              }
-              loading={checkingProtocol === protocol}
-              onClick={() => void onCheck(protocol)}
-            >
-              检测
-            </Button>
-          </div>
-        );
-      })}
-    </div>
-  );
-
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <p className="provider-note">检测使用已保存的配置，结果仅确认接口，模型调用仍需单独验证。</p>
       {provider.status !== 'active' ? (
         <Alert showIcon type="warning" title="供应商已停用，无法执行新检测" />
       ) : null}
       <QueryState
         isLoading={loading}
         error={error}
-        data={allProtocols}
+        data={MODEL_PROTOCOL_OPTIONS.map((option) => option.value)}
         isEmpty={(protocols) => protocols.length === 0}
         onRetry={onRetry}
         emptyDescription="暂无平台协议"
       >
-        {() => (
-          <InlineTabs
-            size="small"
-            items={[
-              {
-                key: 'conversation',
-                label: '对话与向量',
-                children: renderProtocolRows(conversationProtocols)
-              },
-              {
-                key: 'media',
-                label: '重排、图像与语音',
-                children: renderProtocolRows(mediaProtocols)
-              }
-            ]}
-          />
+        {(protocols) => (
+          <div className="provider-protocol-panel">
+            {protocols.map((protocol) => {
+              const latest = latestProtocolCheck(evidence, protocol);
+              const detail = PROTOCOL_DETAILS[protocol];
+              return (
+                <div key={protocol} className="provider-protocol-row">
+                  <div className="provider-protocol-row-copy">
+                    <strong>{detail.label}</strong>
+                    <Tooltip title={protocol}>
+                      <Text type="secondary">{detail.endpoint}</Text>
+                    </Tooltip>
+                    <ProtocolCheckConclusion provider={provider} evidence={latest} />
+                    {latest ? (
+                      <Text type="secondary">
+                        HTTP {latest.statusCode || '—'} · {latest.latencyMs} ms ·{' '}
+                        {formatFullDateTime(latest.createdAt)}
+                      </Text>
+                    ) : (
+                      <Text type="secondary">尚无检测记录</Text>
+                    )}
+                  </div>
+                  <Button
+                    size="small"
+                    color="primary"
+                    icon={<RefreshCw size={13} />}
+                    disabled={provider.status !== 'active'}
+                    loading={checkingProtocol === protocol}
+                    onClick={() => void onCheck(protocol)}
+                  >
+                    检测
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
         )}
       </QueryState>
     </Space>
@@ -926,131 +1200,135 @@ function credentialStatusLabel(status?: ProviderView['credentialStatus']) {
   return '未知';
 }
 
-function ProviderModelsTab({
+export function ModelListCheckModal({
   provider,
-  active,
+  result,
+  loading,
+  error,
+  search,
   configuredModelIDs,
-  configuredCount,
-  catalogReady,
-  onManage,
+  onCheck,
+  onSearchChange,
   onAddModel,
-  onViewModel
+  onViewModel,
+  onClose
 }: {
-  provider: ProviderView;
-  active: boolean;
+  provider?: ProviderView;
+  result?: DiscoverProviderModelsResponse;
+  loading: boolean;
+  error: ReturnType<typeof useCheckProviderModels>['error'];
+  search: string;
   configuredModelIDs: ReadonlySet<string>;
-  configuredCount: number;
-  catalogReady: boolean;
-  onManage: () => void;
-  onAddModel: (model: DiscoveredProviderModel) => void;
-  onViewModel: (model: DiscoveredProviderModel) => void;
+  onCheck: () => Promise<void>;
+  onSearchChange: (value: string) => void;
+  onAddModel: (provider: ProviderView, model: DiscoveredProviderModel) => void;
+  onViewModel: (provider: ProviderView, model: DiscoveredProviderModel) => void;
+  onClose: () => void;
 }) {
-  const [search, setSearch] = useState('');
-  const result = useQuery({
-    queryKey: ['provider-model-discovery', provider.id, provider.updatedAt],
-    queryFn: () => providersApi.checkModels(provider.id),
-    enabled: provider.status === 'active' && active,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
-  });
-  const models = result.data?.data ?? result.data?.models ?? [];
-  const filtered = filterDiscoveredModels(sortDiscoveredModels(models), search);
+  const models = result?.data ?? result?.models ?? [];
+
   return (
-    <section className="provider-models">
-      <div className="provider-model-tools">
-        <UnifiedSearchInput
-          className="provider-model-search"
-          value={search}
-          onChange={setSearch}
-          placeholder="搜索上游模型"
-        />
+    <Drawer
+      className="provider-model-check-drawer"
+      title={provider ? `${provider.name} · 模型列表检测` : '模型列表检测'}
+      open={Boolean(provider)}
+      overlaySize="wide"
+      extra={
         <Button
-          variant="outlined"
-          loading={result.isFetching}
-          onClick={() => void result.refetch()}
+          type="primary"
+          icon={<RefreshCw size={14} />}
+          loading={loading}
+          onClick={() => void onCheck()}
         >
-          {result.data || result.isError ? '重新读取' : '读取模型'}
+          {result ? '重新读取' : '读取模型'}
         </Button>
-      </div>
-      {result.data && (
-        <Text type="secondary">
-          已读取 {models.length} 个 ·{' '}
-          {formatFullDateTime(new Date(result.dataUpdatedAt).toISOString())}
-        </Text>
-      )}
-      <p className="provider-note">读取结果来自供应商，添加到 KeeCo 后仍需完成模型配置。</p>
-      {result.isError ? (
-        <Alert showIcon type="error" title={errorMessage(result.error, '读取模型失败')} />
-      ) : result.isLoading ? (
-        <Text type="secondary">正在读取模型</Text>
-      ) : !result.data ? (
-        <Text type="secondary">尚未读取上游模型</Text>
-      ) : (
-        <ProviderModelRows
-          models={filtered}
-          configuredModelIDs={configuredModelIDs}
-          catalogReady={catalogReady}
-          search={search}
-          onAddModel={onAddModel}
-          onViewModel={onViewModel}
-        />
-      )}
-      <div className="provider-model-footer">
-        <Text type="secondary">
-          {catalogReady ? `当前供应商已配置 ${configuredCount} 个模型` : '尚未确认已配置模型'}
-        </Text>
-        <Button type="link" onClick={onManage}>
-          管理全部模型
-        </Button>
-      </div>
-    </section>
+      }
+      destroyOnHidden
+      onClose={onClose}
+    >
+      {provider ? (
+        <div className="provider-model-check-drawer-body">
+          <QueryState
+            isLoading={loading}
+            error={error}
+            data={result ? models : undefined}
+            isEmpty={(items) => items.length === 0}
+            onRetry={() => void onCheck()}
+            emptyDescription={result ? '未返回模型' : '暂无数据'}
+          >
+            {(items) => {
+              const visibleModels = sortDiscoveredModels(filterDiscoveredModels(items, search));
+              return (
+                <div className="provider-model-picker">
+                  <div className="provider-model-picker-head">
+                    <Text strong>选择模型</Text>
+                    <UnifiedSearchInput
+                      allowClear
+                      value={search}
+
+                      className="provider-model-picker-search"
+                      placeholder="搜索模型"
+                      aria-label="搜索模型"
+                      onChange={(value) => onSearchChange(value)}
+                    />
+                  </div>
+                  {visibleModels.length > 0 ? (
+                    <div className="provider-model-picker-grid" role="list">
+                      {visibleModels.map((model) => {
+                        const configured = configuredModelIDs.has(model.id);
+                        const displayName = model.displayName?.trim() || model.id;
+                        const meta = [
+                          model.id !== displayName ? model.id : undefined,
+                          model.ownedBy ? `所有者 ${model.ownedBy}` : undefined,
+                          model.contextLength != null
+                            ? `上下文 ${formatTokenWindow(model.contextLength)}`
+                            : undefined
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                        return (
+                          <ControlButton
+                            key={model.id}
+                            htmlType="button"
+                            role="listitem"
+                            className={`provider-model-picker-item${configured ? ' is-configured' : ''}`}
+                            aria-label={`${configured ? '查看' : '配置'}模型 ${displayName}`}
+                            onClick={() =>
+                              configured
+                                ? onViewModel(provider, model)
+                                : onAddModel(provider, model)
+                            }
+                          >
+                            <span className="provider-model-picker-item-copy">
+                              <span className="provider-model-picker-item-title">
+                                <span>{displayName}</span>
+                                <Tag variant="filled" color={configured ? 'green' : 'blue'}>
+                                  {configured ? '已配置' : '去配置'}
+                                </Tag>
+                              </span>
+                              {meta ? (
+                                <span className="provider-model-picker-item-meta">{meta}</span>
+                              ) : null}
+                            </span>
+                          </ControlButton>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="provider-model-picker-empty">没有匹配的模型</div>
+                  )}
+                </div>
+              );
+            }}
+          </QueryState>
+        </div>
+      ) : null}
+    </Drawer>
   );
 }
 
-export function ProviderModelRows({
-  models,
-  configuredModelIDs,
-  catalogReady,
-  search,
-  onAddModel,
-  onViewModel
-}: {
-  models: DiscoveredProviderModel[];
-  configuredModelIDs: ReadonlySet<string>;
-  catalogReady: boolean;
-  search: string;
-  onAddModel: (model: DiscoveredProviderModel) => void;
-  onViewModel: (model: DiscoveredProviderModel) => void;
-}) {
-  if (!models.length)
-    return <Text type="secondary">{search.trim() ? '没有匹配的模型' : '未返回模型'}</Text>;
-  return (
-    <ul className="provider-model-list">
-      {models.map((model) => {
-        const configured = configuredModelIDs.has(model.id);
-        const title = model.displayName?.trim() || model.id;
-        return (
-          <li key={model.id}>
-            <div>
-              <strong>{title}</strong>
-              {title !== model.id && <span>{model.id}</span>}
-            </div>
-            <Text type="secondary">
-              {catalogReady ? (configured ? '已配置' : '未配置') : '配置状态未知'}
-            </Text>
-            <Button
-              type="link"
-              disabled={!catalogReady}
-              onClick={() => (configured ? onViewModel(model) : onAddModel(model))}
-            >
-              {configured ? '查看配置' : '去配置'}
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
-  );
+function rateLabel(value: number) {
+  return value > 0 ? value.toLocaleString(interfaceLocale()) : '不限';
 }
 
 function isFormValidationError(error: unknown) {

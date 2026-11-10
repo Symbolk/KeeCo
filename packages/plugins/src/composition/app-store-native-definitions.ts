@@ -1,8 +1,3 @@
-import { personalApplicationDescription } from './personal-application-history.js';
-import {
-  todoApplicationDescription,
-  todoApplicationDescriptions
-} from './app-store-todos-history.js';
 import {
   deviceApplicationDescription,
   legacyDeviceApplicationDescription
@@ -321,7 +316,7 @@ function compile(description: NativeDescription): AppStoreSourceInput {
 const compiled = definitions.map(compile).map((value) => JSON.stringify(value));
 export function nativeAppStoreDescriptions(): AppStoreSourceInput[] {
   return [
-    JSON.stringify(personalApplicationDescription('agenda')),
+    JSON.stringify(agendaWriteScope),
     ...compiled
       .slice(1, -1)
       .map((value) =>
@@ -338,11 +333,11 @@ export function nativeAppStoreDescriptions(): AppStoreSourceInput[] {
                   : JSON.parse(value).sourceKey === 'notifications'
                     ? JSON.stringify(notificationsCurrent)
                     : JSON.parse(value).sourceKey === 'todos'
-                      ? JSON.stringify(todoApplicationDescription())
+                      ? JSON.stringify(todosLocalHosts)
                       : JSON.parse(value).sourceKey === 'projects'
                         ? JSON.stringify(projectsCurrent)
                         : JSON.parse(value).sourceKey === 'directory'
-                          ? JSON.stringify(personalApplicationDescription('directory'))
+                          ? JSON.stringify(directoryCurrent)
                           : JSON.parse(value).sourceKey === 'data'
                             ? JSON.stringify(dataCurrent)
                             : value
@@ -356,13 +351,12 @@ export function nativeAppStoreDescriptions(): AppStoreSourceInput[] {
 
 /** Shipped host ABI, not executable verification or a runtime-readiness assertion. */
 const AGENDA_WRITE_REVISION = '2026.11.03.1';
-export const AGENDA_NATIVE_REVISION = '2026.11.05.1';
+export const AGENDA_NATIVE_REVISION = '2026.11.03.2';
 export const AGENDA_COMPATIBLE_REVISIONS = [
   '2026.11.01.1',
   '2026.11.01.2',
   '2026.11.01.3',
   AGENDA_WRITE_REVISION,
-  '2026.11.03.2',
   AGENDA_NATIVE_REVISION
 ] as const;
 export const AGENDA_HOST_ABI = {
@@ -402,11 +396,9 @@ export function nativeAppStoreDescriptionHistory(): AppStoreSourceInput[] {
     JSON.stringify(legacyDeviceApplicationDescription()),
     JSON.stringify(deviceApplicationDescription()),
     ...compiled,
-    ...['directory', 'agenda'].map((key) =>
-      JSON.stringify(personalApplicationDescription(key as 'directory' | 'agenda'))
-    ),
     JSON.stringify(agendaCurrent),
-    ...todoApplicationDescriptions().map((row) => JSON.stringify(row)),
+    JSON.stringify(todosCurrent),
+    JSON.stringify(todosLocalHosts),
     JSON.stringify(notificationsCurrent),
     JSON.stringify(filesCurrent),
     JSON.stringify(filesNativeAttachments),
@@ -525,7 +517,7 @@ const agendaExternalWrites: AppStoreSourceInput = {
 // Correct implementation metadata through a successor, preserving its exact bytes.
 const agendaWriteScopeArtifact = JSON.stringify({
   ...JSON.parse(agendaWriteArtifact),
-  revision: '2026.11.03.2',
+  revision: AGENDA_NATIVE_REVISION,
   predecessor: AGENDA_WRITE_REVISION,
   hostABI: { ...AGENDA_HOST_ABI, operations: [...AGENDA_HOST_ABI.operations, 'mutateEvent'] },
   implementations: [
@@ -545,11 +537,11 @@ const agendaWriteScopeArtifact = JSON.stringify({
 });
 const agendaWriteScope: AppStoreSourceInput = {
   ...agendaExternalWrites,
-  revision: '2026.11.03.2',
+  revision: AGENDA_NATIVE_REVISION,
   predecessor: AGENDA_WRITE_REVISION,
   artifact: agendaWriteScopeArtifact,
   version: {
-    label: '2026.11.03.2',
+    label: AGENDA_NATIVE_REVISION,
     artifactDigest: descriptionDigest(agendaWriteScopeArtifact),
     manifest: agendaWriteManifest
   }
@@ -788,6 +780,97 @@ export function feishuInstalledDescriptions(): AppStoreSourceInput[] {
     feishuWriteSource
   ]);
 }
+
+// Complete version authored before publication. Prior source descriptions remain byte-exact.
+const todosPrevious = JSON.parse(
+  compiled.find((value) => JSON.parse(value).sourceKey === 'todos')!
+) as AppStoreSourceInput;
+const todosManifest = appStoreManifestSchema.parse({
+  ...todosPrevious.version.manifest,
+  hosts: ['desktop'],
+  permissions: ['todos.read', 'todos.create', 'todos.update'],
+  presentation: {
+    summary: '记录个人待办，修改标题并跟踪完成状态。',
+    body: '待办保存在本机。可以新建待办、修改标题、标记完成或恢复为未完成；重新打开后保留已有内容。\n\n读取、新建与更新分别受权限声明控制。更新权限包含修改标题和完成状态；关闭权限会阻止对应操作，不删除已有内容。会话中的待答复与审批继续归属原会话。\n\n当前版本支持桌面端个人待办，不提供删除和外部任务同步。原生智能体每次调用仍需声明权限并通过任务授权。',
+    capabilityNotes: [
+      {
+        capabilityKey: 'todos',
+        text: '读取本机个人待办；新建待办；更新标题与完成状态。三项权限独立生效，不包含删除、外部任务或会话审批。'
+      }
+    ],
+    releaseNotes:
+      '支持从应用商店直接打开现有待办视图，新增应用级读取、新建与更新权限，保留已有待办与重试记录。原生智能体沿用真实任务声明和调用授权。'
+  }
+});
+const todosArtifact = JSON.stringify({
+  ...JSON.parse(todosPrevious.artifact),
+  revision: '2026.11.01.1',
+  predecessor: todosPrevious.revision,
+  manifest: todosManifest,
+  implementations: [
+    {
+      path: 'packages/plugins/src/builtin/personal-todos/service.ts',
+      symbol: 'PersonalTodos',
+      operations: ['list', 'create', 'update'],
+      authorization:
+        'Trusted local owner, application policy, native declaration and dispatch evidence, installation and policy commit guards'
+    }
+  ],
+  gaps: [
+    'No delete, external tasks, or Web host preparation. Unsupported execution principals are refused.'
+  ],
+  hostABI: {
+    entryId: 'keeco-personal-todos',
+    name: '@keeco/plugins/builtin/personal-todos',
+    version: '0.1.0',
+    abi: 'keeco-todos-local-v1',
+    operations: ['list', 'create', 'update'],
+    foundations: []
+  }
+});
+const todosCurrent: AppStoreSourceInput = {
+  ...todosPrevious,
+  revision: '2026.11.01.1',
+  predecessor: todosPrevious.revision,
+  artifact: todosArtifact,
+  version: {
+    label: '2026.11.01.1',
+    artifactDigest: descriptionDigest(todosArtifact),
+    manifest: todosManifest
+  }
+};
+
+// Forward-only host-profile adaptation; the shipped .1 description above stays byte-exact.
+const todosLocalHostsManifest = appStoreManifestSchema.parse({
+  ...todosManifest,
+  hosts: ['desktop', 'mobile'],
+  presentation: {
+    ...todosManifest.presentation!,
+    body: '待办保存在本机。可以新建待办、修改标题、标记完成或恢复为未完成；重新打开后保留已有内容。\n\n读取、新建与更新分别受权限声明控制。更新权限包含修改标题和完成状态；关闭权限会阻止对应操作，不删除已有内容。会话中的待答复与审批继续归属原会话。\n\n需要本机待办宿主可用，不提供删除和外部任务同步。原生智能体每次调用仍需声明权限并通过任务授权。',
+    releaseNotes:
+      '完善本机待办的准备与恢复，保留已有内容、重试记录和权限设置。读取、新建与更新继续受权限声明控制。'
+  }
+});
+const todosLocalHostsArtifact = JSON.stringify({
+  ...JSON.parse(todosCurrent.artifact),
+  revision: '2026.11.01.2',
+  predecessor: todosCurrent.revision,
+  manifest: todosLocalHostsManifest,
+  gaps: [
+    'No delete, external tasks, or Web host preparation. Mobile platform bridge integration is not provided by this Node host-profile adapter. Unsupported execution principals are refused.'
+  ]
+});
+const todosLocalHosts: AppStoreSourceInput = {
+  ...todosCurrent,
+  revision: '2026.11.01.2',
+  predecessor: todosCurrent.revision,
+  artifact: todosLocalHostsArtifact,
+  version: {
+    label: '2026.11.01.2',
+    artifactDigest: descriptionDigest(todosLocalHostsArtifact),
+    manifest: todosLocalHostsManifest
+  }
+};
 
 // Finalized before first consumption; prior notification and other domain releases are immutable.
 const notificationsPrevious = JSON.parse(

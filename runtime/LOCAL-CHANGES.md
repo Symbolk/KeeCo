@@ -27,7 +27,3 @@
 6. 对应 C/B/F/V/A、静态交接状态和最终验证证据。
 
 允许直接使用成熟实现逻辑，禁止只改包名后保留完整上游依赖。许可和来源照实保留，不把代码改写包装成从零原创。
-
-## 2026-11-08 宿主作用域
-
-KeeCo 在本地 Cordis 内核中增加了由宿主 Fiber 持有的服务和事件命名空间。显式导出的操作随提供方撤回，图节点、会话模块及执行代次各自释放其注册。变更涉及 `context.ts`、`fiber.ts`、`reflect.ts`、`index.ts` 和新增的 `scope.ts`。来源版本及许可证见 [upstream-lock.json](upstream-lock.json)，作用域的实现与回归分别见 [scope.ts](../packages/cordis/src/scope.ts) 和 [cordis-scope-boundaries.test.ts](../tests/cordis-scope-boundaries.test.ts)。

@@ -8,23 +8,23 @@
 /* Match the dark selector's specificity so generated dark defaults cannot mask preferences. */
 .resource-document,
 .theme-dark .resource-document {
-  --ifm-font-family-base: var(--keeco-font-family, sans-serif);
-  --ifm-heading-font-family: var(--keeco-font-family, sans-serif);
+  --ifm-font-family-base: var(--tlaic-font-family, sans-serif);
+  --ifm-heading-font-family: var(--tlaic-font-family, sans-serif);
   --ifm-font-size-base: var(--keeco-font-content, 15px);
-  --ifm-color-primary: var(--keeco-color-primary);
-  --ifm-color-primary-dark: var(--keeco-color-primary-hover);
-  --ifm-color-primary-darker: var(--keeco-color-primary-active);
-  --ifm-color-primary-darkest: var(--keeco-color-primary-active);
-  --ifm-color-primary-light: var(--keeco-color-primary);
-  --ifm-color-primary-lighter: var(--keeco-color-primary-soft);
-  --ifm-color-primary-lightest: var(--keeco-color-primary-soft);
-  --ifm-color-primary-contrast-background: var(--keeco-color-primary-soft);
-  --ifm-color-primary-contrast-foreground: var(--keeco-color-primary-on-soft);
-  --ifm-font-color-base: var(--keeco-color-text-body);
-  --ifm-heading-color: var(--keeco-color-text-heading);
-  --ifm-font-color-secondary: var(--keeco-color-text-secondary);
-  --ifm-link-color: var(--keeco-color-primary);
-  --ifm-link-hover-color: var(--keeco-color-primary-hover);
+  --ifm-color-primary: var(--tlaic-color-primary);
+  --ifm-color-primary-dark: var(--tlaic-color-primary-hover);
+  --ifm-color-primary-darker: var(--tlaic-color-primary-active);
+  --ifm-color-primary-darkest: var(--tlaic-color-primary-active);
+  --ifm-color-primary-light: var(--tlaic-color-primary);
+  --ifm-color-primary-lighter: var(--tlaic-color-primary-soft);
+  --ifm-color-primary-lightest: var(--tlaic-color-primary-soft);
+  --ifm-color-primary-contrast-background: var(--tlaic-color-primary-soft);
+  --ifm-color-primary-contrast-foreground: var(--tlaic-color-primary-on-soft);
+  --ifm-font-color-base: var(--tlaic-color-text-body);
+  --ifm-heading-color: var(--tlaic-color-text-heading);
+  --ifm-font-color-secondary: var(--tlaic-color-text-secondary);
+  --ifm-link-color: var(--tlaic-color-primary);
+  --ifm-link-hover-color: var(--tlaic-color-primary-hover);
 }
 .resource-document-layout {
   min-width: 0;

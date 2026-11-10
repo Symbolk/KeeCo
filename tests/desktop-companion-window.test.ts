@@ -142,7 +142,6 @@ it('refuses generic URLs, traversal, extra properties and invalid commands', asy
   expect(open).not.toHaveBeenCalled();
   await controller.command({ action: 'open', route: '/session/companion' });
   for (const route of [
-    '/session',
     '/session/agenda?event=019a1440-0000-7000-8000-000000000001',
     '/?homeTab=todos',
     '/session/019a1440-0000-7000-8000-000000000001?meeting=1'

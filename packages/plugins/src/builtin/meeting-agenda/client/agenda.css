@@ -252,7 +252,7 @@ a.meeting-agenda-recover {
   align-self: start;
   padding-top: 2px;
   overflow-wrap: normal;
-  white-space: normal;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -413,7 +413,6 @@ a.meeting-agenda-recover {
   }
   .meeting-agenda-card.meeting-agenda-row > .meeting-agenda-row-time {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     gap: 8px;
   }

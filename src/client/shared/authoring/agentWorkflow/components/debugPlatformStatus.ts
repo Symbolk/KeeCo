@@ -77,13 +77,13 @@ const HOST_COPY: Readonly<Record<DebugMethod, Readonly<Record<string, string>>>>
     waiting: '本轮调试正在等待，请查看上方待办。',
     suspended: '本轮调试已暂停，等待外部条件恢复后会自动继续。',
     cancelled: '本轮调试已停止。',
-    failed: '本轮执行失败。',
+    failed: '本轮执行失败，请在画布查看失败节点。',
     timed_out: '本轮调试已超时。',
     internal_error: '等待调试执行完成失败，请稍后重试'
   },
   'runtime.executions.result': {
     ...FAILURE_COPY,
-    non_conversational_output: '工作流已完成，未返回对话文本。',
+    non_conversational_output: '工作流已完成，但最终输出不是对话文本。请检查输出节点。',
     internal_error: '读取调试结果失败，请稍后重试'
   }
 };

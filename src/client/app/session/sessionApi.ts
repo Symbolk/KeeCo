@@ -72,7 +72,6 @@ export interface SessionResourceDescription {
 }
 
 export interface CreateSessionGoalRequest {
-  calendarWatch?: import('@keeco/contracts').SessionGoalCalendarWatch;
   execution?: import('@keeco/contracts').SessionGoalExecution;
   sourceInput?: import('@keeco/contracts').SessionGoalSource;
   creationToken: string;
@@ -444,9 +443,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  function listSessionGoals(
-    sessionId: string
-  ): Promise<{ goals: SessionGoalView[]; calendarWatchAvailable?: boolean }> {
+  function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoalView[] }> {
     return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`);
   }
 
@@ -469,11 +466,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   /** Issue a one-shot submission credential. Opening the page never calls this. */
-  function createSessionDraft(target?: {
-    sessionId?: string;
-    debugAgentId?: string;
-  }): Promise<CreateSessionDraftResponse> {
-    return apiCommand<CreateSessionDraftResponse>(`${BASE}/session-drafts`, target);
+  function createSessionDraft(): Promise<CreateSessionDraftResponse> {
+    return apiCommand<CreateSessionDraftResponse>(`${BASE}/session-drafts`);
   }
 
   function createEmptySession(body: {

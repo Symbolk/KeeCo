@@ -1,29 +1,3 @@
-/** Call during the user gesture; deferred data preserves WebKit clipboard activation. */
-export function copyDeferredTextToClipboard(
-  content: Promise<string>,
-  signal: AbortSignal
-): Promise<boolean> {
-  if (
-    typeof ClipboardItem === 'undefined' ||
-    typeof navigator === 'undefined' ||
-    !navigator.clipboard?.write
-  )
-    return Promise.resolve(false);
-  const blob = content.then((text) => {
-    signal.throwIfAborted();
-    return new Blob([text], { type: 'text/plain' });
-  });
-  void blob.catch(() => {});
-  try {
-    return navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]).then(
-      () => true,
-      () => false
-    );
-  } catch {
-    return Promise.resolve(false);
-  }
-}
-
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   const value = text.trim();
   if (!value) return false;

@@ -148,20 +148,10 @@ describe('interaction ops status route (WP12 step 5)', () => {
   it('200: tenant-scoped counts, 权限归属 list, capacity truth, sweep retention, filtered events', async () => {
     const ops = await makeServer();
     const mine = await seed(ops.store, TENANT);
-    const foreign = await seed(ops.store, OTHER_TENANT);
+    await seed(ops.store, OTHER_TENANT); // invisible to this caller
     const sweptAt = new Date('2026-10-16T04:00:00Z');
     ops.health.recordScan(scanReport(), sweptAt);
-    ops.health.recordReap(
-      {
-        ...reapReport(),
-        skipped: [mine.id, foreign.id].map((resourceId) => ({
-          resourceId,
-          reason: 'lease-live' as const
-        }))
-      },
-      sweptAt
-    );
-    ops.health.recordFailure('/private/foreign/workspace', sweptAt);
+    ops.health.recordReap(reapReport(), sweptAt);
 
     const response = await ops.server.inject({
       method: 'GET',
@@ -201,10 +191,7 @@ describe('interaction ops status route (WP12 step 5)', () => {
     });
     expect(body.sweep.lastScan).toMatchObject({ expiredLeases: 1, archivedOperations: 1 });
     expect(body.sweep.lastReap).toMatchObject({ candidates: 2, reaped: 2, quarantined: 1 });
-    expect(body.sweep.lastReap.skipped).toEqual([{ resourceId: mine.id, reason: 'lease-live' }]);
-    expect(response.body).not.toContain(foreign.id);
-    expect(response.body).not.toContain('/private/foreign/workspace');
-    expect(body.events[1].message).toBe('已回收残留资源。');
+    expect(body.sweep.lastReap.skipped).toEqual([{ resourceId: 'r-3', reason: 'lease-live' }]);
 
     // Events: interaction-component only, newest first.
     expect(body.events.map((entry: { name: string }) => entry.name)).toEqual([

@@ -1,4 +1,3 @@
-import { Button } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -627,8 +626,8 @@ function SessionLayoutHost({
         >
           {mobile && navigation && !mobileHome && (
             <header className="mobile-page-header">
-              <Button
-                htmlType="button"
+              <button
+                type="button"
                 aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
                 className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
                 aria-expanded={settingsDetail ? undefined : historyVisible}
@@ -643,14 +642,14 @@ function SessionLayoutHost({
                 ) : (
                   <NavigationMenuIcon />
                 )}
-              </Button>
+              </button>
               <h1>
                 {settingsSurface
                   ? settingsPageTitle(location.pathname, location.search, location.hash)
                   : 'KeeCo'}
               </h1>
-              <Button
-                htmlType="button"
+              <button
+                type="button"
                 aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
                 onClick={() => {
                   if (settingsSurface) {
@@ -661,13 +660,13 @@ function SessionLayoutHost({
                 }}
               >
                 <X size={22} />
-              </Button>
+              </button>
             </header>
           )}
           {children ?? <Outlet context={context} />}
         </main>
         {mobile && historyVisible && (
-          <Button
+          <button
             className="mobile-navigation-dismiss"
             aria-label={interfaceCopy('收起导航')}
             onClick={() => closeHistory()}

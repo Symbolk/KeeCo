@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, writeFile, rm, symlink, link } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, symlink, link } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
@@ -22,8 +22,7 @@ it('imports text, binary, empty directories and executable modes without catalog
   await writeFile(join(root, '.git', 'config'), 'not a project file');
   await mkdir(join(root, 'empty'));
   await mkdir(join(root, 'src'));
-  await writeFile(join(root, 'src', 'run.sh'), '#!/bin/sh\necho ok\n');
-  await chmod(join(root, 'src', 'run.sh'), 0o755);
+  await writeFile(join(root, 'src', 'run.sh'), '#!/bin/sh\necho ok\n', { mode: 0o755 });
   await writeFile(join(root, 'image.bin'), Buffer.from([0, 255, 1]));
   const snapshot = await readRepositoryCloneImport(root, new AbortController().signal);
   expect(snapshot.nodes.map((node) => node.path)).toEqual([

@@ -1,8 +1,4 @@
-import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
-import { GoalCalendarDecision } from './GoalCalendarDecision';
-import { GoalCalendarBindings } from './GoalCalendarBindings';
-import { sessionGoalCalendarWatchSchema, type SessionGoalCalendarWatch } from '@keeco/contracts';
-import { useRemoteSession, useSessionApi } from './SessionAccess';
+import { useSessionApi } from './SessionAccess';
 import { CompanionGoalCloud } from '../settings/CompanionGoalCloud';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -36,7 +32,6 @@ function pendingGoal(value: unknown): value is CreateSessionGoalRequest {
   if (!value || typeof value !== 'object') return false;
   const body = value as Partial<CreateSessionGoalRequest>;
   return (
-    (!body.calendarWatch || sessionGoalCalendarWatchSchema.safeParse(body.calendarWatch).success) &&
     typeof body.creationToken === 'string' &&
     body.creationToken.length >= 16 &&
     typeof body.objective === 'string' &&
@@ -79,9 +74,6 @@ function GoalPaneContent({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
-  const remote = useRemoteSession();
-  const [watchAvailable, setWatchAvailable] = useState(false);
-  const [bindings, setBindings] = useState<SessionGoalCalendarWatch[number][] | null>(null);
   const [objective, setObjective] = useState('');
   const [maxWakes, setMaxWakes] = useState(3);
   const [intervalMinutes, setIntervalMinutes] = useState(10);
@@ -108,7 +100,6 @@ function GoalPaneContent({
       const result = await listSessionGoals(sessionId);
       if (active.current !== storageKey || readVersion.current !== version) return;
       setGoals(result.goals);
-      setWatchAvailable(result.calendarWatchAvailable === true);
       setLoading(false);
       if (clearError) setError(undefined);
       if (
@@ -125,7 +116,6 @@ function GoalPaneContent({
           /* memory acknowledgement remains valid */
         }
         setObjective('');
-        setBindings(null);
         setError(undefined);
       }
     },
@@ -138,7 +128,6 @@ function GoalPaneContent({
       .then((result) => {
         if (closed || readVersion.current !== version) return;
         setGoals(result.goals);
-        setWatchAvailable(result.calendarWatchAvailable === true);
         setLoading(false);
         if (
           pending.current &&
@@ -149,7 +138,6 @@ function GoalPaneContent({
         ) {
           pending.current = null;
           setObjective('');
-          setBindings(null);
           setError(undefined);
           try {
             window.sessionStorage.removeItem(storageKey);
@@ -177,7 +165,6 @@ function GoalPaneContent({
         if (pendingGoal(body)) {
           pending.current = body;
           setObjective(pending.current.objective);
-          setBindings(pending.current.calendarWatch ?? null);
           setMaxWakes(pending.current.quota.maxWakes);
           setValidMinutes((pending.current.quota.maxElapsedMs ?? 3_600_000) / 60_000);
           setIntervalMinutes((pending.current.continuationPolicy?.intervalMs ?? 600_000) / 60_000);
@@ -195,22 +182,13 @@ function GoalPaneContent({
   }, [storageKey]);
 
   const create = async () => {
-    const watching = bindings !== null;
-    if (lock.current || !canWrite || paused || (!watching && !objective.trim())) return;
-    const watch = sessionGoalCalendarWatchSchema.safeParse(bindings);
-    if (
-      watching &&
-      (!watch.success || !watchAvailable || remote || companion || role !== 'owner')
-    ) {
-      setError('请选择两项不同的会议待办及本机日程。');
-      return;
-    }
+    if (lock.current || !canWrite || paused || !objective.trim()) return;
     if (
       !pending.current &&
-      ((!watching && !validLimit(maxWakes, 1000)) ||
+      (!validLimit(maxWakes, 1000) ||
         !validLimit(validMinutes, 43200) ||
         !validLimit(intervalMinutes, 1440) ||
-        (!watching && maxTokens.trim() && !validLimit(Number(maxTokens), 1_000_000_000)))
+        (maxTokens.trim() && !validLimit(Number(maxTokens), 1_000_000_000)))
     ) {
       setError('请填写范围内的整数预算；Token 上限可以留空。');
       return;
@@ -224,18 +202,14 @@ function GoalPaneContent({
       const body = pending.current ?? {
         creationToken: draft!.submissionToken,
         draftId: draft!.draftId,
-        objective: watching ? '跟进会议待办的日程冲突' : objective.trim(),
-        ...(watch.success ? { calendarWatch: watch.data } : {}),
+        objective: objective.trim(),
         nextWake: new Date().toISOString(),
         quota: {
-          maxWakes: watching ? 1 : maxWakes,
+          maxWakes,
           maxElapsedMs: validMinutes * 60_000,
-          ...(!watching && maxTokens.trim() ? { maxTokens: Number(maxTokens) } : {})
+          ...(maxTokens.trim() ? { maxTokens: Number(maxTokens) } : {})
         },
-        continuationPolicy: {
-          intervalMs: intervalMinutes * 60_000,
-          ...(watching ? {} : { maxWakes })
-        }
+        continuationPolicy: { intervalMs: intervalMinutes * 60_000, maxWakes }
       };
       if (active.current !== storageKey) return;
       pending.current = body;
@@ -253,7 +227,6 @@ function GoalPaneContent({
       if (active.current !== storageKey) return;
       pending.current = null;
       setObjective('');
-      setBindings(null);
       await reload();
     } catch (cause) {
       if (active.current === storageKey) {
@@ -338,16 +311,11 @@ function GoalPaneContent({
             </span>
           </div>
           <p className="sess-goal-schedule">
-            {goal.status === 'active' && goal.authorization?.calendarDecision?.phase === 'admitted'
-              ? '改期正在执行，等候执行回执。'
-              : goal.status === 'active' &&
-                  goal.authorization?.calendarDecision?.phase === 'pending'
-                ? '已收到改期选择，等待执行。'
-                : goal.status === 'active' && goal.nextWake
-                  ? interfaceCopy('下次检查 {{v0}}', {
-                      v0: new Date(goal.nextWake).toLocaleString(interfaceLocale())
-                    })
-                  : null}
+            {goal.status === 'active' && goal.nextWake
+              ? interfaceCopy('下次检查 {{v0}}', {
+                  v0: new Date(goal.nextWake).toLocaleString(interfaceLocale())
+                })
+              : null}
             {goal.status === 'budget_exhausted'
               ? interfaceCopy('预算限制已停止继续推进，目标尚未完成。')
               : null}
@@ -357,38 +325,13 @@ function GoalPaneContent({
               {goalAttentionText(goal.attention)}
             </p>
           ) : null}
-          {!remote &&
-            goal.attention?.reason === 'calendar_conflict' &&
-            goal.authorization?.calendarWatch?.map(({ eventId }, index) => (
-              <a key={eventId} href={'/session/agenda?agendaEvent=' + encodeURIComponent(eventId)}>
-                查看第{index + 1}项日程
-              </a>
-            ))}
-          {!remote &&
-            !paused &&
-            goal.status === 'paused' &&
-            goal.attention?.reason === 'calendar_conflict' &&
-            goal.authorization?.principalId === userId &&
-            goal.authorization?.calendarWatch && (
-              <GoalCalendarDecision
-                key={goal.id + ':' + goal.revision}
-                sessionId={sessionId}
-                goalId={goal.id}
-                revision={goal.revision}
-                bindings={goal.authorization.calendarWatch}
-                refresh={reload}
-              />
-            )}
-          {goal.authorization?.calendarDecision?.phase === 'applied' && (
-            <p role="status">所选日程已改期。</p>
-          )}
           {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
           {companion && canWrite && (
             <CompanionGoalCloud goal={goal} sessionId={sessionId} onMoved={() => reload()} />
           )}
           <dl className="sess-goal-limits">
             <div>
-              <dt>{goal.authorization?.calendarWatch ? '最多改期' : interfaceCopy('最多续行')}</dt>
+              <dt>{interfaceCopy('最多续行')}</dt>
               <dd>
                 {goal.quota?.maxWakes ?? 1}
                 {interfaceCopy(' 次')}
@@ -454,13 +397,9 @@ function GoalPaneContent({
                   disabled={busy || paused || goal.authorization?.principalId !== userId}
                   onClick={() => void control(goal, 'active')}
                 >
-                  {goal.attention?.reason === 'calendar_conflict'
-                    ? '保留时段，继续观察'
-                    : goal.attention?.reason === 'calendar_change_unconfirmed'
-                      ? '重新核对日程'
-                      : goalAttentionText(goal.attention)
-                        ? interfaceCopy('重试续行')
-                        : interfaceCopy('继续')}
+                  {goalAttentionText(goal.attention)
+                    ? interfaceCopy('重试续行')
+                    : interfaceCopy('继续')}
                 </ControlButton>
               ) : null}
               <ControlButton
@@ -501,52 +440,31 @@ function GoalPaneContent({
               )}
             </p>
           ) : null}
-          {watchAvailable && !remote && !companion && role === 'owner' && (
-            <ChoiceInput
-              type="checkbox"
-              checked={bindings !== null}
-              disabled={busy || !!pending.current}
-              onChange={(event) => setBindings(event.target.checked ? [] : null)}
-            >
-              跟进会议待办的日程冲突
-            </ChoiceInput>
-          )}
-          {bindings !== null ? (
-            <GoalCalendarBindings
-              sessionId={sessionId}
-              value={bindings}
-              onChange={setBindings}
-              disabled={busy || !!pending.current}
+          <label>
+            {interfaceCopy('目标内容')}
+            <MultilineInput
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              required
+              value={objective}
+              maxLength={20_000}
+              disabled={busy || Boolean(pending.current)}
+              onChange={(event) => setObjective(event.target.value)}
             />
-          ) : (
+          </label>
+          <div className="sess-goal-fields">
             <label>
-              {interfaceCopy('目标内容')}
-              <MultilineInput
-                autoSize={{ minRows: 2, maxRows: 6 }}
+              {interfaceCopy('最多续行次数')}
+              <TextInput
+                type="number"
                 required
-                value={objective}
-                maxLength={20_000}
+                step={1}
+                min={1}
+                max={1000}
+                value={maxWakes}
                 disabled={busy || Boolean(pending.current)}
-                onChange={(event) => setObjective(event.target.value)}
+                onChange={(event) => setMaxWakes(Number(event.target.value))}
               />
             </label>
-          )}
-          <div className="sess-goal-fields">
-            {bindings === null && (
-              <label>
-                {interfaceCopy('最多续行次数')}
-                <TextInput
-                  type="number"
-                  required
-                  step={1}
-                  min={1}
-                  max={1000}
-                  value={maxWakes}
-                  disabled={busy || Boolean(pending.current)}
-                  onChange={(event) => setMaxWakes(Number(event.target.value))}
-                />
-              </label>
-            )}
             <label>
               {interfaceCopy('续行有效时长（分钟，含暂停）')}
               <TextInput
@@ -573,35 +491,26 @@ function GoalPaneContent({
                 onChange={(event) => setIntervalMinutes(Number(event.target.value))}
               />
             </label>
-            {bindings === null && (
-              <label>
-                {interfaceCopy('模型 Token 上限（可选）')}
-                <TextInput
-                  type="number"
-                  min={1}
-                  max={1_000_000_000}
-                  step={1}
-                  placeholder={interfaceCopy('不额外限制')}
-                  value={maxTokens}
-                  disabled={busy || Boolean(pending.current)}
-                  onChange={(event) => setMaxTokens(event.target.value)}
-                />
-              </label>
-            )}
+            <label>
+              {interfaceCopy('模型 Token 上限（可选）')}
+              <TextInput
+                type="number"
+                min={1}
+                max={1_000_000_000}
+                step={1}
+                placeholder={interfaceCopy('不额外限制')}
+                value={maxTokens}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setMaxTokens(event.target.value)}
+              />
+            </label>
           </div>
           <p className="sess-goal-help">
             {interfaceCopy(
-              bindings !== null
-                ? '宿主运行时按间隔核对。出现冲突时由你选择，最多可委托一次改期，执行前须审批。'
-                : '时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo 管理的模型调用，不包含外部智能体的自有调用。'
+              '时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo 管理的模型调用，不包含外部智能体的自有调用。'
             )}
           </p>
-          <ControlButton
-            htmlType="submit"
-            disabled={
-              busy || paused || (bindings === null ? !objective.trim() : bindings.length !== 2)
-            }
-          >
+          <ControlButton htmlType="submit" disabled={busy || paused || !objective.trim()}>
             {pending.current ? interfaceCopy('重试原配置') : interfaceCopy('开启目标')}
           </ControlButton>
         </form>

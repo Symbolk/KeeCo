@@ -14,15 +14,15 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { Download } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   OpenSkillMarket,
   OpenSkillMarketView,
   SkillImportListingView,
-  SkillImportRequest,
   SkillImportPreviewView
 } from '../../shared/api';
-import { ApiError, useActiveTenantScope } from '../../shared/api';
+import { getActiveTenantScope, setActiveTenantScope } from '../../shared/api';
+import { useAuth } from '../../shared/auth';
 import {
   useImportOpenSkill,
   useOpenSkillMarkets,
@@ -33,32 +33,18 @@ import {
 const { Paragraph, Text } = Typography;
 
 export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const tenantId = useActiveTenantScope();
-  return open ? <ImportForm key={tenantId} onClose={onClose} /> : null;
-}
-
-function ImportForm({ onClose }: { onClose: () => void }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
-  const requestGeneration = useRef(0);
+  const { user } = useAuth();
 
   const [market, setMarket] = useState<OpenSkillMarket>('skillhub');
   const [query, setQuery] = useState('');
   const [refInput, setRefInput] = useState('');
   const [listings, setListings] = useState<SkillImportListingView[]>([]);
-  const [review, setReview] = useState<{
-    preview: SkillImportPreviewView;
-    source: SkillImportRequest;
-  } | null>(null);
-  const preview = review?.preview;
-  function invalidatePreview() {
-    requestGeneration.current += 1;
-    setReview(null);
-    return requestGeneration.current;
-  }
+  const [preview, setPreview] = useState<SkillImportPreviewView | null>(null);
 
-  const marketsQuery = useOpenSkillMarkets();
+  const marketsQuery = useOpenSkillMarkets({ enabled: open });
   const searchMutation = useSearchSkillImports();
   const previewMutation = usePreviewSkillImport();
   const importMutation = useImportOpenSkill();
@@ -70,18 +56,33 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   const selectedMarket = markets.find((item) => item.id === market) ?? markets[0];
   const supportsSearch = selectedMarket?.supportsSearch ?? market !== 'url';
 
-  useEffect(
-    () => () => {
-      requestGeneration.current += 1;
-    },
-    []
-  );
   useEffect(() => {
-    if (markets.length && !markets.some((item) => item.id === market)) {
-      invalidatePreview();
+    if (!open) return;
+    // Tenant command routes require `tid`; the employee marketplace does not
+    // keep an active scope for self reads, so bind it while the drawer is open.
+    if (user?.tenantId) {
+      setActiveTenantScope(user.tenantId);
+    }
+  }, [open, user?.tenantId]);
+
+  useEffect(() => {
+    if (!open || markets.length === 0) return;
+    if (!markets.some((item) => item.id === market)) {
       setMarket(markets[0].id);
     }
-  }, [markets, market]);
+  }, [open, markets, market]);
+
+  function ensureTenantScope(): boolean {
+    if (user?.tenantId) {
+      setActiveTenantScope(user.tenantId);
+      return true;
+    }
+    if (getActiveTenantScope()) {
+      return true;
+    }
+    void message.error('当前账号没有可用租户，无法导入开源技能');
+    return false;
+  }
 
   async function runSearch() {
     if (!supportsSearch) {
@@ -93,17 +94,16 @@ function ImportForm({ onClose }: { onClose: () => void }) {
       void message.warning('请输入搜索关键词');
       return;
     }
-    const generation = invalidatePreview();
+    if (!ensureTenantScope()) return;
     try {
       const data = await searchMutation.mutateAsync({ market, query: q, limit: 10 });
-      if (generation !== requestGeneration.current) return;
       setListings(data);
+      setPreview(null);
       if (data.length === 0) {
         void message.info('没有找到匹配的开源技能');
       }
     } catch (error) {
-      if (generation === requestGeneration.current)
-        void message.error(error instanceof Error ? error.message : '搜索失败');
+      void message.error(error instanceof Error ? error.message : '搜索失败');
     }
   }
 
@@ -113,41 +113,59 @@ function ImportForm({ onClose }: { onClose: () => void }) {
     slug?: string;
     ref?: string;
   }) {
-    const generation = invalidatePreview();
-    setRefInput(body.ref ?? `${body.owner}/${body.slug}`);
+    if (!ensureTenantScope()) return;
     try {
       const result = await previewMutation.mutateAsync(body);
-      if (generation === requestGeneration.current) setReview({ preview: result, source: body });
+      setPreview(result);
+      if (body.owner && body.slug) {
+        setRefInput(`${body.owner}/${body.slug}`);
+      } else if (body.ref) {
+        setRefInput(body.ref);
+      }
     } catch (error) {
-      if (generation === requestGeneration.current)
-        void message.error(error instanceof Error ? error.message : '预览失败');
+      void message.error(error instanceof Error ? error.message : '预览失败');
     }
   }
 
   async function runImport() {
-    if (
-      !review ||
-      !preview?.draft.review.allowed ||
-      preview.revisionAction === 'blocked' ||
-      importMutation.isPending
-    )
+    if (!preview?.draft.review.allowed) {
+      void message.error('安全审查未通过，无法注册');
       return;
-    const generation = requestGeneration.current;
+    }
+    if (!ensureTenantScope()) return;
     try {
-      const result = await importMutation.mutateAsync({
-        ...review.source,
-        expectedSourceDigest: preview.draft.sourceDigest
-      });
-      if (generation !== requestGeneration.current) return;
+      const draftMarket = preview.draft.market;
+      const sourceUrl = preview.draft.sourceUrl ?? '';
+      const preferRef =
+        draftMarket === 'url' ||
+        draftMarket === 'skillsmp' ||
+        draftMarket === 'skillssh' ||
+        /github\.com|githubusercontent\.com/i.test(sourceUrl);
+      const result = await importMutation.mutateAsync(
+        preferRef && sourceUrl
+          ? {
+              market: draftMarket,
+              ref: sourceUrl,
+              version: preview.draft.version
+            }
+          : {
+              market: draftMarket,
+              owner: preview.draft.owner,
+              slug: preview.draft.slug,
+              version: preview.draft.version
+            }
+      );
       void message.success(
         result.revisionAction === 'skip'
           ? `已存在相同版本：${result.key}`
           : `已注册开源技能：${result.key}`
       );
       onClose();
+      setPreview(null);
+      setListings([]);
+      setQuery('');
+      setRefInput('');
     } catch (error) {
-      if (generation !== requestGeneration.current) return;
-      if (error instanceof ApiError && error.status === 409) invalidatePreview();
       void message.error(error instanceof Error ? error.message : '导入失败');
     }
   }
@@ -155,10 +173,8 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   return (
     <Drawer
       title={interfaceCopy('导入开源技能')}
-      open
-      onClose={() => {
-        if (!importMutation.isPending) onClose();
-      }}
+      open={open}
+      onClose={onClose}
       overlaySize="standard"
       destroyOnHidden
       extra={
@@ -180,12 +196,11 @@ function ImportForm({ onClose }: { onClose: () => void }) {
             <Radio.Group
               aria-label={interfaceCopy('技能来源市场')}
               className="tm-option-switch"
-              disabled={importMutation.isPending}
               value={market}
               onChange={(event) => {
                 setMarket(event.target.value);
                 setListings([]);
-                invalidatePreview();
+                setPreview(null);
               }}
               optionType="button"
               options={
@@ -211,21 +226,12 @@ function ImportForm({ onClose }: { onClose: () => void }) {
 
                 placeholder={interfaceCopy('搜索公开技能')}
                 value={query}
-                disabled={importMutation.isPending}
-                onChange={(value) => {
-                  invalidatePreview();
-                  setListings([]);
-                  setQuery(value);
-                }}
+                onChange={(value) => setQuery(value)}
                 onPressEnter={() => void runSearch()}
               />
             }
             actions={
-              <Button
-                disabled={importMutation.isPending}
-                loading={searchMutation.isPending}
-                onClick={() => void runSearch()}
-              >
+              <Button loading={searchMutation.isPending} onClick={() => void runSearch()}>
                 {interfaceCopy('搜索')}
               </Button>
             }
@@ -234,7 +240,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
           <Alert
             type="info"
             showIcon
-            title="该来源不提供目录搜索"
+            message="该来源不提供目录搜索"
             description={interfaceCopy(
               '请粘贴 GitHub blob/raw 或 allowlisted 的 SKILL.md HTTPS 链接后预览导入。'
             )}
@@ -252,17 +258,12 @@ function ImportForm({ onClose }: { onClose: () => void }) {
                   : interfaceCopy('粘贴 SKILL.md / GitHub blob 或 raw URL')
               }
               value={refInput}
-              disabled={importMutation.isPending}
-              onChange={(event) => {
-                invalidatePreview();
-                setRefInput(event.target.value);
-              }}
+              onChange={(event) => setRefInput(event.target.value)}
               onPressEnter={() => void runPreview({ market, ref: refInput.trim() })}
             />
           }
           actions={
             <Button
-              disabled={importMutation.isPending}
               loading={previewMutation.isPending}
               onClick={() => void runPreview({ market, ref: refInput.trim() })}
             >
@@ -280,7 +281,6 @@ function ImportForm({ onClose }: { onClose: () => void }) {
               <List.Item
                 actions={[
                   <Button
-                    disabled={importMutation.isPending}
                     key="preview"
                     type="link"
                     onClick={() =>
@@ -321,7 +321,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
             <Alert
               type={preview.draft.review.allowed ? 'success' : 'error'}
               showIcon
-              title={
+              message={
                 preview.draft.review.allowed
                   ? `可注册 · 项目 ${preview.projectAction} · 修订 ${preview.revisionAction}`
                   : '安全审查未通过，不能注册'

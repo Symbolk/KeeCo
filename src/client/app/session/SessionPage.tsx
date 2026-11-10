@@ -1,4 +1,3 @@
-import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { ContentState } from '@keeco/components/basic';
@@ -1736,16 +1735,6 @@ function SessionPageContent() {
           {desktopWindow?.embedded
             ? desktopWindow.titlebarElement && createPortal(header, desktopWindow.titlebarElement)
             : header}
-          {state.session?.agentDraftTarget &&
-          state.role === 'owner' &&
-          !remoteSession &&
-          state.connection !== 'revoked' ? (
-            <AgentDraftSessionActions
-              sessionId={state.session.id}
-              target={state.session.agentDraftTarget}
-              items={orderedItems(state)}
-            />
-          ) : null}
           {state.connection === 'offline' || state.connection === 'revoked' ? (
             <div className="sess-connection-banner" role="status">
               {state.connection === 'revoked'

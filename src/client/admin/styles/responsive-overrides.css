@@ -17,6 +17,10 @@
     border-right: 0;
   }
 
+  .tenant-dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .agent-center-workbench,
   .agent-center-command-layout,
   .tenant-agent-runtime-link {
@@ -52,7 +56,10 @@
   .admin-console-shell .admin-console-content .admin-ui-page-heading,
   .admin-ui-split-grid,
   .tenant-agent-extension-grid,
+  .tenant-overview-top-grid,
+  .tenant-dashboard-split,
   .tenant-dashboard-side,
+  .tenant-model-distribution,
   .agent-section-head,
   .agent-registry-row {
     grid-template-columns: 1fr;

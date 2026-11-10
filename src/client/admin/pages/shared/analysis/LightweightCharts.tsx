@@ -179,7 +179,7 @@ export function LightweightTrendChart({
             <circle
               cx={active.cx}
               cy={active.cy}
-              fill="var(--keeco-color-bg-container)"
+              fill="#fff"
               r={compact ? 3.5 : 5}
               stroke={color}
               strokeWidth={2}
@@ -237,14 +237,14 @@ export function LightweightTrendChart({
 }
 
 const DONUT_COLORS = [
-  'var(--keeco-color-primary)',
-  'var(--keeco-color-runtime)',
-  'var(--keeco-color-success)',
-  'var(--keeco-color-warning)',
-  'var(--keeco-color-model)',
-  'var(--keeco-color-error)',
-  'var(--keeco-color-info)',
-  'var(--keeco-color-danger)'
+  '#7c3aed',
+  '#36cfc9',
+  '#73d13d',
+  '#fadb14',
+  '#fa8c16',
+  '#f759ab',
+  '#9254de',
+  '#597ef7'
 ];
 
 export function LightweightDonutChart({
@@ -265,14 +265,7 @@ export function LightweightDonutChart({
   return (
     <div aria-label={ariaLabel} className="analysis-light-donut" role="img">
       <svg aria-hidden className="analysis-light-donut-plot" viewBox="0 0 220 220">
-        <circle
-          cx="110"
-          cy="110"
-          fill="none"
-          r={radius}
-          stroke="var(--keeco-color-bg-fill)"
-          strokeWidth="34"
-        />
+        <circle cx="110" cy="110" fill="none" r={radius} stroke="#f0f2f5" strokeWidth="34" />
         {items.map((item, index) => {
           const value = finiteNumber(item.y);
           const length = total > 0 ? (value / total) * circumference : 0;

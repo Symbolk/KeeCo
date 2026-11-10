@@ -80,7 +80,6 @@ export class InMemoryTagStore implements TagStore {
   async list(query: ListQuery): Promise<ListResult> {
     const needle = query.search.toLowerCase();
     const filtered = [...this.tags.values()].filter((tag) => {
-      if (query.id && tag.id !== query.id) return false;
       if (query.type !== '' && tag.type !== query.type) return false;
       if (query.status !== '' && tag.status !== query.status) return false;
       if (needle === '') return true;

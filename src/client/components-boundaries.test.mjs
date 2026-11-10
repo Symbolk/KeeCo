@@ -179,12 +179,12 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
           )
             violations.push(`${rel}: editable DOM belongs in a shared editor`);
           if (tag === 'SaveButton') {
-            // `variant` is the library's supported action hierarchy contract:
-            // form submission may be solid; callers still cannot style the control.
             for (const attr of n.attributes.properties) {
               if (
                 ts.isJsxAttribute(attr) &&
-                ['type', 'color', 'style', 'styles', 'className'].includes(attr.name.getText(sf))
+                ['type', 'color', 'variant', 'style', 'styles', 'className'].includes(
+                  attr.name.getText(sf)
+                )
               )
                 violations.push(`${rel}: SaveButton appearance override ${attr.name.getText(sf)}`);
             }
@@ -224,13 +224,10 @@ test('appearance audit follows nested positive selectors without treating exclus
       .example-save span { font-weight: 600; }
       .example-entry { background: purple; }
       .page .catalog-item__icon { border-radius: 0; }
-      .page .keeco-input { background: orange; }
-      .page .keeco-select { width: 100%; }
     `
     );
     const violations = controlAudit.findControlOverrides(fixture);
-    assert.equal(violations.length, 7);
-    assert.ok(violations.some((message) => message.includes('.keeco-input')));
+    assert.equal(violations.length, 6);
     assert.ok(violations.some((message) => message.includes('background: purple')));
     assert.ok(violations.some((message) => message.includes(':where(:is(')));
     assert.ok(violations.some((message) => message.includes('.example-card')));

@@ -70,8 +70,20 @@
   align-items: center;
   gap: 16px;
   width: 100%;
+  padding: 20px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
   text-align: start;
+  font: inherit;
   cursor: pointer;
+}
+.personal-model-service-row:hover {
+  background: var(--app-surface-soft);
+}
+.personal-model-service-row:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
 }
 .personal-model-service-row > .personal-model-row-copy {
   flex: 1;
@@ -121,7 +133,7 @@
 .personal-model-source-actions {
   justify-content: flex-end;
 }
-.personal-model-source-actions > .keeco-input,
+.personal-model-source-actions > .ant-input-affix-wrapper,
 .personal-model-source-actions > input {
   flex: 1;
   min-width: 180px;

@@ -31,14 +31,7 @@ export async function purgePersonalBusinessData(
   // Transaction-local exception permits DELETE only; INSERT/UPDATE guards stay active.
   await client.query("SET LOCAL keeco.purge = 'on'");
   const columns = await client.query<{ table_name: string; column_name: string }>(
-    `SELECT rel.relname AS table_name, col.attname AS column_name
-     FROM pg_catalog.pg_namespace ns
-     JOIN pg_catalog.pg_class rel ON rel.relnamespace = ns.oid
-     JOIN pg_catalog.pg_attribute col ON col.attrelid = rel.oid
-     WHERE ns.nspname = current_schema() AND rel.relkind IN ('r', 'p')
-       AND rel.relpersistence <> 't' AND col.attnum > 0 AND NOT col.attisdropped
-       AND (pg_has_role(rel.relowner, 'USAGE')
-         OR has_column_privilege(rel.oid, col.attnum, 'SELECT, INSERT, UPDATE, REFERENCES'))`
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE')`
   );
   const allTables = new Set(columns.rows.map((row) => row.table_name));
   const tenantTables = new Set(

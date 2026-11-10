@@ -6,6 +6,7 @@
       "@keeco/shared/*": ["./src/client/shared/*"]
     }
   },
+  "exclude": ["scripts/public-projection/overrides"],
   "include": [
     "scripts/**/*.ts",
     "apps/mobile/host/core-js-modules.d.ts",

@@ -124,9 +124,7 @@ const baseResources = {
         dateRangeWeek: '本周',
         dateRangeMonth: '本月',
         dateRangeYear: '本年',
-        dateRangeBilling: '结算周期',
-        dateRangeRecent7: '最近 7 天',
-        dateRangeBillingPeriod: '本账期'
+        dateRangeBilling: '结算周期'
       },
       metric: {
         tenantCount: '租户数',
@@ -175,7 +173,6 @@ const baseResources = {
         welcome: '欢迎登录',
         subtitle: '企业级 AI 中台 · 多模型网关',
         enterpriseSecurity: '企业级安全',
-        termsOfService: '服务条款',
         heroLineOne: '让 AI 成为',
         heroLineTwoLead: '每个团队的',
         heroHighlight: '日常生产力',
@@ -664,9 +661,7 @@ const baseResources = {
         dateRangeWeek: 'This week',
         dateRangeMonth: 'This month',
         dateRangeYear: 'This year',
-        dateRangeBilling: 'Billing cycle',
-        dateRangeRecent7: 'Last 7 days',
-        dateRangeBillingPeriod: 'This billing period'
+        dateRangeBilling: 'Billing cycle'
       },
       metric: {
         tenantCount: 'Tenants',
@@ -715,7 +710,6 @@ const baseResources = {
         welcome: 'Sign in',
         subtitle: 'Enterprise AI platform · unified model gateway',
         enterpriseSecurity: 'Enterprise security',
-        termsOfService: 'Terms of service',
         heroLineOne: 'Make AI part of',
         heroLineTwoLead: 'every team\u2019s ',
         heroHighlight: 'daily work',

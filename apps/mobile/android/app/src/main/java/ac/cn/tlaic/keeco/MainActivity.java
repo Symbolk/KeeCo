@@ -76,7 +76,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);
         KeecoDeviceFacilities.attach(this);
-        ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, getIntent());
         if (!webViewCapable || bridge == null) {
             // load() normally swaps in the notice during super.onCreate(),
             // but the superclass can also return from its layout-failure
@@ -229,12 +228,6 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         TrustedHostHolder.requestPause();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, intent);
     }
 
     @Override

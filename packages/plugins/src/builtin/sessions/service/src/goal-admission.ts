@@ -88,11 +88,6 @@ export function goalAdmissionMatches(
     !fence ||
     !goal ||
     !goal.authorization ||
-    (!!goal.authorization.calendarWatch &&
-      (goal.authorization.calendarDecision?.phase !== 'pending' ||
-        goal.authorization.calendarDecision.controlRevision !== session.controlRevision ||
-        goal.authorization.calendarDecision.policyRevision !== session.policyRevision ||
-        goal.authorization.calendarDecision.wake !== fence.wake)) ||
     !content ||
     input.kind !== 'advance' ||
     input.submissionToken !== `goal:${fence.goalId}:wake:${fence.wake}` ||

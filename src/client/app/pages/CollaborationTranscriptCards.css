@@ -211,8 +211,8 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 
 .collaboration-experience-active :is(.collaboration-process-line, .collaboration-agent-span) {
-  --event-color: var(--keeco-color-runtime, var(--app-runtime));
-  --event-soft: var(--keeco-color-runtime-soft, var(--coll-soft));
+  --event-color: var(--tlaic-color-runtime, var(--app-runtime));
+  --event-soft: var(--tlaic-color-runtime-soft, var(--coll-soft));
   position: relative;
   min-width: 0;
   margin: 0;
@@ -224,14 +224,14 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 
 .collaboration-experience-active [data-family='skill'] {
-  --event-color: var(--keeco-color-warning, var(--app-warning));
-  --event-soft: var(--keeco-color-warning-soft, var(--coll-soft));
+  --event-color: var(--tlaic-color-warning, var(--app-warning));
+  --event-soft: var(--tlaic-color-warning-soft, var(--coll-soft));
 }
 
 .collaboration-experience-active [data-family='plugin'],
 .collaboration-experience-active [data-family='workflow'] {
-  --event-color: var(--keeco-color-info, var(--app-primary));
-  --event-soft: var(--keeco-color-info-soft, var(--coll-soft));
+  --event-color: var(--tlaic-color-info, var(--app-primary));
+  --event-soft: var(--tlaic-color-info-soft, var(--coll-soft));
 }
 
 .collaboration-experience-active [data-family='agent'] {
@@ -325,16 +325,16 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 
 .collaboration-experience-active .collaboration-event-status.is-success {
-  color: var(--keeco-color-success, var(--app-success));
+  color: var(--tlaic-color-success, var(--app-success));
 }
 .collaboration-experience-active .collaboration-event-status.is-running {
   color: var(--coll-accent);
 }
 .collaboration-experience-active .collaboration-event-status.is-attention {
-  color: var(--keeco-color-warning, var(--app-warning));
+  color: var(--tlaic-color-warning, var(--app-warning));
 }
 .collaboration-experience-active .collaboration-event-status.is-error {
-  color: var(--keeco-color-error, var(--app-error));
+  color: var(--tlaic-color-error, var(--app-error));
 }
 
 .collaboration-experience-active .collaboration-plugin-name::before,

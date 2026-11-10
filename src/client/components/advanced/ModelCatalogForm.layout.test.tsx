@@ -3,12 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, useState } from 'react';
-import { ApiError, type ModelSpecView } from '../../shared/api';
-import type {
-  ModelCatalogFormProps,
-  ModelCatalogFormSection,
-  ModelCatalogFormValues
-} from './ModelCatalogForm';
+import type { ModelSpecView } from '../../shared/api';
+import type { ModelCatalogFormSection, ModelCatalogFormValues } from './ModelCatalogForm';
 import { defaultModelCatalogPriceTierValue, ModelCatalogForm } from './ModelCatalogForm';
 
 const modelSpec: ModelSpecView = {
@@ -33,12 +29,10 @@ const modelSpec: ModelSpecView = {
 
 function Fixture({
   modelSpecs = [modelSpec],
-  modelSpecsQuery,
   selectedModelSpecId,
   sections
 }: {
   modelSpecs?: ModelSpecView[];
-  modelSpecsQuery?: ModelCatalogFormProps<ModelCatalogFormValues>['modelSpecsQuery'];
   selectedModelSpecId?: string;
   sections?: readonly ModelCatalogFormSection[];
 }) {
@@ -63,7 +57,6 @@ function Fixture({
             form={form}
             providerOptions={[]}
             modelSpecs={modelSpecs}
-            {...(modelSpecsQuery ? { modelSpecsQuery } : {})}
             priceMode="tiers"
             sections={sections}
           />
@@ -198,25 +191,6 @@ describe('ModelCatalogForm standard layout', () => {
     expect(screen.getByText('暂无标准模型资产')).toBeTruthy();
     expect(screen.getByText(/联系平台超级管理员添加/)).toBeTruthy();
     expect((screen.getByLabelText('标准模型资产') as HTMLInputElement).disabled).toBe(true);
-  });
-
-  it('offers a retry instead of reporting an empty catalog when the upstream is unavailable', () => {
-    const refetch = vi.fn();
-    render(
-      <Fixture
-        sections={['asset']}
-        modelSpecsQuery={{
-          data: undefined,
-          error: new ApiError(503, 'community_model_hub_unavailable'),
-          isLoading: false,
-          refetch
-        }}
-      />
-    );
-    expect(screen.getByText('依赖服务暂不可用')).toBeTruthy();
-    expect(screen.queryByText('暂无标准模型资产')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it('uses the compact selected label and asset summary after an asset is chosen', async () => {

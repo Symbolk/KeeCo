@@ -36,7 +36,7 @@
 .office-word-settings-field > span:first-child {
   flex: 0 0 64px;
 }
-.office-word-settings-field > .keeco-select {
+.office-word-settings-field > .ant-select {
   flex: 1;
   min-width: 0;
 }
@@ -47,7 +47,7 @@
   gap: 6px;
   min-width: 0;
 }
-.office-word-settings-number .keeco-input-number {
+.office-word-settings-number .ant-input-number {
   width: 100%;
   min-width: 0;
 }
@@ -63,7 +63,7 @@
   flex: 1;
   min-width: 0;
 }
-.office-word-settings-measure > .keeco-select {
+.office-word-settings-measure > .ant-select {
   flex: 0 0 62px;
 }
 .office-word-settings-effects {
@@ -76,7 +76,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.office-word-settings .keeco-checkbox {
+.office-word-settings .ant-checkbox-wrapper {
+  font-size: 12px;
   align-items: flex-start;
 }
 .office-word-settings-preview {
@@ -134,7 +135,7 @@
   margin-bottom: 18px;
 }
 .office-word-settings-grid + .office-word-settings-checks,
-.office-word-settings-grid + .keeco-checkbox {
+.office-word-settings-grid + .ant-checkbox-wrapper {
   margin-top: 12px;
 }
 .office-word-settings-color {

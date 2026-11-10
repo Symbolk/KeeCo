@@ -22,15 +22,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!config.database) throw new Error('Independent test database required');
     const schema = 'companion_settings_' + randomBytes(8).toString('hex');
     const database = boundedTestDatabase(config.database, schema);
+    const pool = createPool(database, () => {});
     const directory = await mkdtemp(join(tmpdir(), 'keeco-companion-pg-'));
-    const appConfig = configSchema.parse({
-      database,
-      artifacts: { directory },
-      identity: { cookieName: 'isolated_' + schema },
-      secrets: { masterKey: randomBytes(32).toString('base64') },
-      logging: { level: 'silent' }
-    });
-    const pool = createPool(database, () => {}, appConfig.runtime.authority);
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
@@ -65,7 +58,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           .paused
       ).toBe(true);
       expect((await store.read(other)).settings.notifications.paused).toBe(false);
-      api = await buildApp(appConfig);
+      api = await buildApp(
+        configSchema.parse({
+          database,
+          artifacts: { directory },
+          identity: { cookieName: 'isolated_' + schema },
+          secrets: { masterKey: randomBytes(32).toString('base64') },
+          logging: { level: 'silent' }
+        })
+      );
       const url = '/api/v1/personal-companion/settings';
       expect((await api.app.inject(url)).statusCode).toBe(401);
       const registration = await api.app.inject({

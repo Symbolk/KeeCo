@@ -1,155 +1,37 @@
 /* Tenant settings page: layout only. Visual treatment stays with stock Ant
    Design components and DataProSection cards. */
 .settings-page {
-  max-width: var(--keeco-width-reading);
+  max-width: 860px;
 }
 
 .settings-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-4);
+  gap: 16px;
 }
 
 .settings-form {
-  max-width: var(--keeco-width-form);
+  max-width: 560px;
 }
 
 .settings-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--keeco-space-4);
+  column-gap: 16px;
 }
 
 .settings-hint {
   display: block;
-  margin-bottom: var(--keeco-space-4);
+  margin-bottom: 16px;
 }
 
 .settings-label-help {
-  margin-inline-start: var(--keeco-space-1);
+  margin-inline-start: 4px;
   opacity: 0.45;
 }
 
 @media (max-width: 700px) {
   .settings-field-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-.asr-description,
-.asr-field-hint {
-  display: block;
-  margin-block-end: var(--keeco-space-3);
-}
-.asr-field-hint {
-  margin-block-start: var(--keeco-space-1);
-}
-.asr-label-detail {
-  margin-inline-start: var(--keeco-space-1);
-}
-.asr-verification {
-  margin-block-end: var(--keeco-space-4);
-}
-.asr-verification {
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  background: var(--keeco-color-bg-fill);
-  border-radius: var(--keeco-radius-sm);
-}
-
-.console-page-scroll:has(.asr-panel) {
-  container-type: size;
-}
-.asr-panel {
-  display: flex;
-  flex-direction: column;
-  min-block-size: calc(100cqh - var(--keeco-page-padding) * 2);
-  gap: var(--keeco-space-4);
-}
-.asr-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-  flex-wrap: wrap;
-}
-.asr-heading {
-  display: grid;
-  grid-template-areas: 'title enabled' 'scope scope';
-  align-items: center;
-  row-gap: var(--keeco-space-8);
-  padding-block: var(--keeco-space-2) var(--keeco-space-4);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-.asr-heading h2 {
-  grid-area: title;
-  margin: 0;
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-.asr-scope {
-  grid-area: scope;
-}
-.asr-enterprise-name {
-  margin-inline-end: var(--keeco-space-2);
-}
-.asr-enabled {
-  grid-area: enabled;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--keeco-space-4);
-}
-.asr-enabled-label {
-  display: none;
-}
-.asr-fields {
-  inline-size: 100%;
-  max-inline-size: calc(var(--keeco-width-form) + var(--keeco-space-4));
-}
-.asr-footer-actions {
-  display: flex;
-  gap: var(--keeco-space-3);
-}
-.asr-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin-block-start: auto;
-  padding-block: var(--keeco-space-3);
-  border-top: 1px solid var(--keeco-color-split);
-  background: var(--keeco-color-bg-container);
-}
-
-@media (max-width: 700px) {
-  .asr-heading {
-    grid-template-areas: 'title' 'scope' 'enabled';
-    row-gap: var(--keeco-space-4);
-  }
-  .asr-heading h2 {
-    font-size: var(--keeco-font-title);
-  }
-  .asr-enterprise-name {
-    display: block;
-    margin-block-end: var(--keeco-space-3);
-  }
-  .asr-enabled {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--keeco-space-3);
-  }
-  .asr-enabled-label {
-    display: block;
-    grid-column: 1 / -1;
-  }
-  .asr-footer {
-    display: grid;
-    grid-template-columns: 1fr;
-    padding-block-end: max(var(--keeco-space-3), env(safe-area-inset-bottom));
-  }
-  .asr-footer-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: minmax(calc(var(--keeco-space-8) + var(--keeco-space-3)), auto);
-    gap: var(--keeco-space-4);
   }
 }

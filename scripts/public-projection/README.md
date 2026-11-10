@@ -23,6 +23,10 @@
 
 ```sh
 set -eu
+PRIVATE_REPO=$(git rev-parse --show-toplevel)
+PRIVATE_COMMIT=$(git -C "$PRIVATE_REPO" rev-parse --verify "refs/heads/test^{commit}")
+MANIFEST=scripts/public-projection/manifest.tsv
+EXPORTER=scripts/public-projection/export_public_tree.py
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
 git --no-replace-objects -C "$PRIVATE_REPO" cat-file blob "$PRIVATE_COMMIT:$EXPORTER" > "$scratch/export.py"

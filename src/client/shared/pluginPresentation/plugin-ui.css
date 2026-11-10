@@ -32,20 +32,20 @@
 
 /* Keep the external product document within KeeCo's shared visual system. */
 .lk-plugin {
-  --lk-brand: var(--keeco-color-primary);
-  --lk-action: var(--keeco-color-primary);
-  --lk-action-hover: var(--keeco-color-primary-hover);
-  --lk-ink: var(--keeco-color-text-heading);
-  --lk-muted: var(--keeco-color-text-secondary);
-  --lk-line: var(--keeco-color-split);
-  --lk-paper: var(--keeco-color-bg-container);
-  --lk-card: var(--keeco-color-bg-container);
-  --lk-tag: var(--keeco-color-bg-fill);
-  --lk-tag-ink: var(--keeco-color-text-secondary);
-  --lk-icon-bg: var(--keeco-color-bg-fill);
-  --lk-icon-ink: var(--keeco-color-text-secondary);
-  --lk-acquire: var(--keeco-color-primary);
-  --lk-acquire-hover: var(--keeco-color-primary-hover);
+  --lk-brand: var(--tlaic-color-primary);
+  --lk-action: var(--tlaic-color-primary);
+  --lk-action-hover: var(--tlaic-color-primary-hover);
+  --lk-ink: var(--tlaic-color-text-heading);
+  --lk-muted: var(--tlaic-color-text-secondary);
+  --lk-line: var(--tlaic-color-split);
+  --lk-paper: var(--tlaic-color-bg-container);
+  --lk-card: var(--tlaic-color-bg-container);
+  --lk-tag: var(--tlaic-color-bg-fill);
+  --lk-tag-ink: var(--tlaic-color-text-secondary);
+  --lk-icon-bg: var(--tlaic-color-bg-fill);
+  --lk-icon-ink: var(--tlaic-color-text-secondary);
+  --lk-acquire: var(--tlaic-color-primary);
+  --lk-acquire-hover: var(--tlaic-color-primary-hover);
   --lk-shadow: none;
   font-family: inherit;
 }
@@ -76,7 +76,7 @@
 }
 .lk-plugin .lk-detail-summary {
   margin-top: var(--keeco-space-4);
-  color: var(--keeco-color-text-body);
+  color: var(--tlaic-color-text-body);
   font-size: var(--keeco-font-body);
   line-height: 1.65;
 }

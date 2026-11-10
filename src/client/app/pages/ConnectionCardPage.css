@@ -48,6 +48,8 @@
   list-style: none;
   min-height: 40px;
   width: fit-content;
+  color: var(--app-muted);
+  font-size: 13px;
 }
 .profile-card-account > summary::-webkit-details-marker {
   display: none;
@@ -196,12 +198,18 @@
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
+.connection-card-body > .ant-btn {
+  color: var(--app-primary);
+}
 .profile-card-scan-action {
   display: flex;
   justify-content: center;
   border-top: 1px solid var(--app-border-soft);
   margin-top: 24px;
   padding-top: 18px;
+}
+.profile-card-scan-action .ant-btn {
+  color: var(--app-primary);
 }
 .connection-card-tools {
   display: flex;
@@ -226,6 +234,13 @@
 .connection-card-request summary {
   min-height: 44px;
   cursor: pointer;
+}
+.profile-card-account > summary:focus-visible,
+.profile-current-device-row a:focus-visible,
+.profile-usage-link:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 @container profile-overview (max-width: 740px) {
   .profile-overview-grid {

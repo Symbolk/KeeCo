@@ -24,8 +24,8 @@
     min-width: 0;
     overflow: hidden;
   }
-  .keeco-app:has(.unified-workspace.sess-root),
-  .keeco-app:has(.unified-workspace.sess-root) > .self-theme {
+  .ant-app:has(.unified-workspace.sess-root),
+  .ant-app:has(.unified-workspace.sess-root) > .self-theme {
     height: 100%;
     min-height: 0;
   }
@@ -81,6 +81,68 @@
   padding-top: 14px;
   border-top: 1px solid var(--sess-border);
 }
+.workspace-rail :is(.workspace-rail-primary, .workspace-rail-utilities) > :is(a, button) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 48px;
+  height: auto;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 10px;
+  text-decoration: none;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--sess-muted);
+  background: transparent;
+  box-shadow: none;
+}
+.workspace-rail :is(.workspace-rail-primary, .workspace-rail-utilities) > :is(a, button) > span {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.workspace-rail :is(a, button):hover,
+.workspace-rail [aria-current='page'] {
+  color: var(--sess-accent) !important;
+  background: color-mix(in srgb, var(--sess-accent) 10%, transparent) !important;
+}
+.workspace-rail .workspace-rail-more.is-active {
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+}
+.workspace-rail-more-menu {
+  display: grid;
+  gap: 4px;
+  min-width: 156px;
+}
+.workspace-rail-more-menu a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  color: var(--app-text, #334155);
+  text-decoration: none;
+  border-radius: 8px;
+}
+.workspace-rail-more-menu a:hover,
+.workspace-rail-more-menu a[aria-current='page'] {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3edff);
+}
+.workspace-rail-more-menu a:focus-visible {
+  outline: 2px solid var(--app-primary, #3264d6);
+  outline-offset: -2px;
+}
+.workspace-rail :is(a, button):focus-visible,
+.unified-resource-nav a:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
 .unified-workspace > .sess-history {
   flex-basis: 260px;
   width: 260px;
@@ -95,9 +157,21 @@
   justify-content: flex-start;
   min-height: 40px;
   margin: 0;
+  border-radius: 10px;
+  color: var(--sess-accent);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 550;
 }
 .unified-workspace .sess-history-tools .sess-new-session > svg {
   color: inherit;
+}
+.unified-workspace .sess-history-tools .sess-new-session:hover {
+  background: color-mix(in srgb, var(--sess-accent) 8%, transparent);
+}
+.unified-workspace .sess-history-tools .sess-new-session:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 3px;
 }
 .unified-workspace > .sess-main {
   overflow: hidden;
@@ -155,6 +229,8 @@
   width: 100%;
   min-height: 38px;
   justify-content: flex-start;
+  color: var(--sess-muted);
+  padding-inline: 10px;
 }
 .unified-loading {
   padding: 24px;
@@ -176,6 +252,10 @@
   .workspace-rail {
     gap: 6px;
     padding-top: 8px;
+  }
+  .workspace-rail :is(.workspace-rail-primary, .workspace-rail-utilities) > :is(a, button) {
+    min-height: 46px;
+    padding: 5px 2px;
   }
   .workspace-rail-utilities {
     gap: 0;
@@ -204,6 +284,11 @@
   .unified-resource-nav {
     gap: 18px;
     padding-inline: 12px;
+  }
+  .workspace-rail :is(.workspace-rail-primary, .workspace-rail-utilities) > :is(a, button) {
+    min-height: 46px;
+    padding: 5px 1px;
+    font-size: 10px;
   }
 }
 
@@ -440,12 +525,19 @@
   .unified-workspace > .sess-history .sess-project-heading h2 {
     margin: 0;
   }
+  .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
+    color: var(--sess-text);
+    font-size: 13px;
+    font-weight: 600;
+  }
   .unified-workspace > .sess-history .sess-project-tree-item {
     margin-bottom: 12px;
   }
   .unified-workspace > .sess-history .sess-project-tree-name {
     min-height: 42px;
+    padding-left: 8px;
     gap: 10px;
+    font-size: 14px;
   }
   .unified-workspace > .sess-history .sess-project-tree-name > svg {
     width: 22px;
@@ -466,6 +558,7 @@
   .unified-workspace > .sess-history .sess-project-children .sess-history-entry {
     min-height: 38px;
     gap: 10px;
+    font-size: 13px;
   }
   .unified-workspace > .sess-history .sess-project-children .sess-history-entry > svg {
     flex-shrink: 0;

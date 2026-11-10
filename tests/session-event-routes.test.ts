@@ -114,7 +114,7 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('preserves every incremental preview while permission checking is pending', async () => {
+  it('coalesces thousands of previews while permission checking is pending', async () => {
     const gate = deferred<boolean>();
     const { app, hub } = await fixture({ previewVisible: () => gate.promise });
     const abort = new AbortController();
@@ -136,7 +136,7 @@ describe('Session event route read boundaries', () => {
           /* canceled by test */
         }
       })();
-      for (let chunkIndex = 0; chunkIndex < 64; chunkIndex++)
+      for (let chunkIndex = 0; chunkIndex < 1000; chunkIndex++)
         hub.publish({
           sessionId: 'stream-session',
           runId: 'r1',
@@ -147,11 +147,11 @@ describe('Session event route read boundaries', () => {
           delta: 'chunk'
         });
       gate.resolve(true);
-      await vi.waitFor(() => expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(64));
+      await new Promise((resolve) => setTimeout(resolve, 100));
       abort.abort();
       await reading;
-      const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));
-      expect(indices).toEqual(Array.from({ length: 64 }, (_, index) => index));
+      expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(2);
+      expect(text).toContain('"chunkIndex":999');
     } finally {
       gate.resolve(false);
       abort.abort();

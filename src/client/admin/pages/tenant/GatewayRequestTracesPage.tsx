@@ -121,8 +121,7 @@ export function buildGatewayTraceQueryParams(
   const search = filters.keyword?.trim() ?? '';
   const agentId = filters.agentId?.trim() ?? '';
   const gatewayRevision = filters.gatewayRevision?.trim() ?? '';
-  const base = {
-    ...(filters.model?.trim() ? { model: filters.model.trim() } : {}),
+  const base: GatewayRequestTraceQuery = {
     page: tableState.page,
     pageSize: tableState.pageSize,
     status: filters.status === 'all' ? undefined : filters.status,
@@ -168,7 +167,9 @@ export default function GatewayRequestTracesPage() {
       interval: gatewayTraceStatisticsInterval(traceFilters.from, traceFilters.to)
     };
   }, [traceFilters.from, traceFilters.to, traceQueryParams]);
-  const requestTracesQuery = useGatewayRequestTraces(traceQueryParams);
+  const requestTracesQuery = useGatewayRequestTraces(traceQueryParams, {
+    placeholderData: (previous) => previous
+  });
   // Do not keep previous statistics across filter changes — stale totals look like invented KPI.
   const statisticsQuery = useGatewayRequestTraceStatistics(statisticsQueryParams);
   const traces = requestTracesQuery.error ? [] : (requestTracesQuery.data?.data ?? []);
@@ -205,16 +206,13 @@ export default function GatewayRequestTracesPage() {
   };
 
   const openTraceDetail = (requestId: string) => {
-    navigate(traceDetailPath(tenantId, requestId), {
-      state: { traceListSearch: searchParams.toString() }
-    });
+    navigate(traceDetailPath(tenantId, requestId), {state:{traceListSearch:searchParams.toString()}});
   };
 
   const handleTraceQuery = (values: GatewayTraceQueryFormValues) => {
     const nextFilters = withDefaultGatewayTraceRange({
       keyword: values.keyword?.trim() ?? '',
       agentId: values.agentId?.trim() ?? '',
-      model: values.model?.trim(),
       gatewayRevision: values.gatewayRevision?.trim() ?? '',
       gatewayInstance: values.gatewayInstance ?? 'all',
       status: values.status ?? 'all',
@@ -245,7 +243,7 @@ export default function GatewayRequestTracesPage() {
       order: 7,
       fieldProps: {
         allowClear: true,
-        placeholder: '请求 ID / 智能体 / 模型'
+        placeholder: '请求 ID / 链路 ID / 智能体 / 模型'
       }
     },
     {
@@ -282,13 +280,6 @@ export default function GatewayRequestTracesPage() {
         allowClear: true,
         placeholder: 'agent id，例如 coding-api'
       }
-    },
-    {
-      title: '模型标识',
-      dataIndex: 'model',
-      key: 'model',
-      hideInTable: true,
-      fieldProps: { allowClear: true }
     },
     {
       title: '网关版本',
@@ -351,7 +342,7 @@ export default function GatewayRequestTracesPage() {
     },
     {
       title: '模型',
-      key: 'modelCell',
+      key: 'model',
       search: false,
       width: 200,
       responsive: ['md'],
@@ -402,7 +393,7 @@ export default function GatewayRequestTracesPage() {
         <Button
           type="link"
           size="small"
-          aria-label="查看请求"
+          aria-label="查看链路"
           onClick={(event) => {
             event.stopPropagation();
             openTraceDetail(record.requestId);
@@ -413,29 +404,6 @@ export default function GatewayRequestTracesPage() {
       )
     }
   ];
-
-  if ([requestTracesQuery.error, statisticsQuery.error].some((error) => error?.status === 403)) {
-    return (
-      <ProPageContainer surface="admin" className="gateway-request-page">
-        <Alert
-          type="error"
-          showIcon
-          title="没有查看企业模型请求的权限"
-          action={
-            <Button
-              size="small"
-              onClick={() => {
-                void requestTracesQuery.refetch();
-                void statisticsQuery.refetch();
-              }}
-            >
-              重试
-            </Button>
-          }
-        />
-      </ProPageContainer>
-    );
-  }
 
   return (
     <ProPageContainer surface="admin" className="gateway-request-page">
@@ -459,7 +427,7 @@ export default function GatewayRequestTracesPage() {
         columns={traceColumns}
         dataSource={traces}
         loading={requestTracesQuery.isLoading}
-        listTitle="请求列表"
+        listTitle="链路列表"
         total={totalTraces}
         totalUnit="条"
         columnsStateKey="tenant-gateway-request-traces-protable-v2"
@@ -517,19 +485,18 @@ export default function GatewayRequestTracesPage() {
         loading={statisticsQuery.isLoading}
         error={Boolean(statisticsQuery.error)}
       />
+
     </ProPageContainer>
   );
 }
 
 export function TraceDetail({
-  fromMonitor = false,
   tenantId,
   trace,
   selectedSpanId,
   onSelectSpan,
   onOpenSpan
 }: {
-  fromMonitor?: boolean;
   tenantId: string;
   trace: GatewayRequestTrace;
   selectedSpanId?: string;
@@ -554,33 +521,6 @@ export function TraceDetail({
   const error = traceErrorPresentation(trace.errorReason, trace.errorMessage);
   const modelConfigPath = failedTraceModelConfigPath(tenantId, trace);
 
-  const chain = (
-    <DataProSection
-      title="Trace"
-      className="gateway-trace-section"
-      extra={spanCount ? <Text type="secondary">{spanCount} Span</Text> : undefined}
-    >
-      {trace.spans?.length ? (
-        <>
-          {trace.stageEvents?.length ? (
-            <ProCard className="gateway-trace-stage-chain" variant="borderless" size="small">
-              <TraceStageChain stages={trace.stageEvents} />
-            </ProCard>
-          ) : null}
-          <SpanGantt
-            spans={trace.spans}
-            selectedSpanId={selectedSpanId}
-            onSelectSpan={onSelectSpan}
-            onOpenSpan={onOpenSpan}
-          />
-        </>
-      ) : trace.stageEvents?.length ? (
-        <StageTimeline stages={trace.stageEvents} />
-      ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="历史记录未采集阶段与 Span 数据" />
-      )}
-    </DataProSection>
-  );
   return (
     <>
       <DataProDetailHeader
@@ -618,18 +558,39 @@ export function TraceDetail({
         />
       ) : null}
 
-      {!fromMonitor && chain}
-
       <DataProSection
-        title={fromMonitor ? undefined : '更多信息'}
-        className="gateway-trace-more"
-        headerBordered
+        title="Trace"
+        className="gateway-trace-section"
+        extra={spanCount ? <Text type="secondary">{spanCount} Span</Text> : undefined}
       >
+        {trace.spans?.length ? (
+          <>
+            {trace.stageEvents?.length ? (
+              <ProCard className="gateway-trace-stage-chain" variant="borderless" size="small">
+                <TraceStageChain stages={trace.stageEvents} />
+              </ProCard>
+            ) : null}
+            <SpanGantt
+              spans={trace.spans}
+              selectedSpanId={selectedSpanId}
+              onSelectSpan={onSelectSpan}
+              onOpenSpan={onOpenSpan}
+            />
+          </>
+        ) : trace.stageEvents?.length ? (
+          <StageTimeline stages={trace.stageEvents} />
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="历史记录未采集阶段与 Span 数据"
+          />
+        )}
+      </DataProSection>
+
+      <DataProSection title="更多信息" className="gateway-trace-more" headerBordered>
         <Tabs
-          defaultActiveKey={fromMonitor ? 'record' : 'io'}
           size="small"
           items={[
-            ...(fromMonitor ? [{ key: 'chain', label: '执行链路', children: chain }] : []),
             {
               key: 'io',
               label: '输入输出',
@@ -680,36 +641,7 @@ export function TraceDetail({
             {
               key: 'record',
               label: '记录信息',
-              children: fromMonitor ? (
-                <Tabs
-                  size="small"
-                  items={[
-                    {
-                      key: 'source',
-                      label: '调用来源与模型',
-                      children: (
-                        <div className="gateway-monitor-record">
-                          <TraceCallerRecord trace={trace} user={user} singleColumn />
-                          <TraceModelRouteRecord trace={trace} singleColumn />
-                        </div>
-                      )
-                    },
-                    {
-                      key: 'identity',
-                      label: '关联与计量',
-                      children: (
-                        <div className="gateway-monitor-record">
-                          <TraceIdentityRecord trace={trace} />
-                          <TraceUsageTimeRecord trace={trace} cache={cache} />
-                        </div>
-                      )
-                    },
-                    { key: 'raw', label: '完整记录', children: <JsonPreview value={trace} /> }
-                  ]}
-                />
-              ) : (
-                <TraceRecordSectionBody trace={trace} cache={cache} user={user} />
-              )
+              children: <TraceRecordSectionBody trace={trace} cache={cache} user={user} />
             }
           ]}
         />
@@ -759,7 +691,7 @@ export function TraceSpanDetail({
             <Text type="secondary" copyable={{ text: span.spanId }}>
               {shortId(span.spanId)}
             </Text>
-            <Link to={traceDetailPath(tenantId, requestId)}>返回请求</Link>
+            <Link to={traceDetailPath(tenantId, requestId)}>返回链路</Link>
           </>
         }
       />
@@ -820,7 +752,7 @@ export function TraceSpanDetail({
                 ))
               : '—'}
           </DataProDescriptions.Item>
-          <DataProDescriptions.Item label="所属请求">
+          <DataProDescriptions.Item label="所属链路">
             <Link to={traceDetailPath(tenantId, requestId)}>{shortId(requestId)}</Link>
           </DataProDescriptions.Item>
           <DataProDescriptions.Item label="模型">
@@ -829,7 +761,7 @@ export function TraceSpanDetail({
         </DataProDescriptions>
       </DataProSection>
 
-      <DataProSection title="步骤详情">
+      <DataProSection title="Span 详情">
         <Tabs
           size="small"
           items={[
@@ -885,12 +817,6 @@ export function TraceSpanDetail({
   );
 }
 
-function traceTokenValue(trace: GatewayRequestTrace, count: number) {
-  return count > 0 || recordFromSnapshot(trace.responseSnapshot).usageReported === true
-    ? formatTokens(count)
-    : '未返回';
-}
-
 function TraceMetricStrip({
   trace,
   firstChunkLatency
@@ -900,7 +826,7 @@ function TraceMetricStrip({
 }) {
   const items = [
     { key: 'latency', title: '耗时', value: formatTraceLatency(trace) },
-    { key: 'tokens', title: 'Token', value: traceTokenValue(trace, trace.totalTokens) },
+    { key: 'tokens', title: 'Token', value: formatTokens(trace.totalTokens) },
     {
       key: 'cost',
       title: '费用',
@@ -1325,19 +1251,14 @@ function TraceIdentityRecord({ trace }: { trace: GatewayRequestTrace }) {
 
 function TraceCallerRecord({
   trace,
-  singleColumn,
   user
 }: {
-  singleColumn?: boolean;
   trace: GatewayRequestTrace;
   user: ReturnType<typeof userIdentity>;
 }) {
   const caller = resolveCallerPresentation(trace);
   return (
-    <DataProDescriptions
-      column={singleColumn ? 1 : undefined}
-      title={singleColumn ? '调用来源' : undefined}
-    >
+    <DataProDescriptions>
       <DataProDescriptions.Item label="调用方">
         <Space size={4} wrap>
           <Text>{caller.name}</Text>
@@ -1395,13 +1316,7 @@ function TraceCallerRecord({
   );
 }
 
-function TraceModelRouteRecord({
-  trace,
-  singleColumn
-}: {
-  trace: GatewayRequestTrace;
-  singleColumn?: boolean;
-}) {
+function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
   const route = trace.routeDecision ?? {};
   const attempts = resolveRoutingAttempts(route);
   const resolvedRoute = resolveTraceRouteEdge(route, attempts);
@@ -1426,10 +1341,7 @@ function TraceModelRouteRecord({
 
   return (
     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-      <DataProDescriptions
-        column={singleColumn ? 1 : undefined}
-        title={singleColumn ? '模型与路由' : undefined}
-      >
+      <DataProDescriptions>
         <DataProDescriptions.Item label="供应商">
           {recordValue(trace.provider)}
         </DataProDescriptions.Item>
@@ -1540,27 +1452,27 @@ function TraceUsageTimeRecord({
   return (
     <DataProDescriptions>
       <DataProDescriptions.Item label="输入 Token">
-        {traceTokenValue(trace, trace.promptTokens)}
+        {formatTokens(trace.promptTokens)}
       </DataProDescriptions.Item>
       <DataProDescriptions.Item label="输出 Token">
-        {traceTokenValue(trace, trace.completionTokens)}
+        {formatTokens(trace.completionTokens)}
       </DataProDescriptions.Item>
       <DataProDescriptions.Item label="总量 Token">
-        {traceTokenValue(trace, trace.totalTokens)}
+        {formatTokens(trace.totalTokens)}
       </DataProDescriptions.Item>
       <DataProDescriptions.Item label="缓存 Token">
-        {traceTokenValue(trace, trace.cachedTokens)}
+        {formatTokens(trace.cachedTokens)}
       </DataProDescriptions.Item>
       {CACHE_TOKEN_SERIES.map((series) => (
         <DataProDescriptions.Item key={series.key} label={series.label}>
-          {traceTokenValue(trace, cache[series.key])}
+          {formatTokens(cache[series.key])}
         </DataProDescriptions.Item>
       ))}
       <DataProDescriptions.Item label="显式缓存创建（5 分钟）">
-        {traceTokenValue(trace, trace.explicitCacheCreate5mTokens)}
+        {formatTokens(trace.explicitCacheCreate5mTokens)}
       </DataProDescriptions.Item>
       <DataProDescriptions.Item label="显式缓存创建（1 小时）">
-        {traceTokenValue(trace, trace.explicitCacheCreate1hTokens)}
+        {formatTokens(trace.explicitCacheCreate1hTokens)}
       </DataProDescriptions.Item>
       <DataProDescriptions.Item label="费用">
         {formatTraceCost(trace.costCents, trace.costCurrency)}
@@ -3239,7 +3151,7 @@ function TraceRequestTrendChart({ items }: { items: GatewayRequestTraceTrendPoin
     return {
       aria: {
         enabled: true,
-        label: { description: '请求数趋势图，按时间展示成功与失败请求。' }
+        label: { description: '链路请求数趋势图，按时间展示成功与失败请求。' }
       },
       color: [palette.blue, palette.green, palette.amber],
       grid: { left: 48, right: 18, top: 40, bottom: 34 },
@@ -3308,7 +3220,7 @@ function TraceRequestTrendChart({ items }: { items: GatewayRequestTraceTrendPoin
     };
   }, [points, themeRevision]);
 
-  return <TraceEChartsCanvas ariaLabel="请求趋势图" height={240} option={option} />;
+  return <TraceEChartsCanvas ariaLabel="链路请求趋势图" height={240} option={option} />;
 }
 
 function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCount[] }) {
@@ -3324,7 +3236,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
       return palette.blue;
     };
     return {
-      aria: { enabled: true, label: { description: '请求状态分布环形图。' } },
+      aria: { enabled: true, label: { description: '链路状态分布环形图。' } },
       color: chartItems.map((item) => statusColor(item.status)),
       tooltip: {
         trigger: 'item',
@@ -3360,7 +3272,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
     };
   }, [chartItems, themeRevision]);
 
-  return <TraceEChartsCanvas ariaLabel="请求状态分布图" height={240} option={option} />;
+  return <TraceEChartsCanvas ariaLabel="链路状态分布图" height={240} option={option} />;
 }
 
 const TraceEChartsCanvas = SharedChartCanvas;
@@ -3371,11 +3283,11 @@ function traceChartPalette() {
   const token = (name: string, fallback: string) =>
     styles.getPropertyValue(name).trim() || fallback;
   return {
-    blue: token('--keeco-color-primary', '#3264d6'),
-    green: token('--keeco-color-success', '#52c41a'),
-    amber: token('--keeco-color-warning', '#faad14'),
-    muted: token('--keeco-color-text-secondary', 'rgba(0, 0, 0, 0.45)'),
-    split: token('--keeco-color-border', '#f0f0f0')
+    blue: token('--tlaic-color-primary', '#3264d6'),
+    green: token('--tlaic-color-success', '#52c41a'),
+    amber: token('--tlaic-color-warning', '#faad14'),
+    muted: token('--tlaic-color-text-secondary', 'rgba(0, 0, 0, 0.45)'),
+    split: token('--tlaic-color-border', '#f0f0f0')
   };
 }
 
@@ -3426,8 +3338,7 @@ const callerTypeOptions = [
 
 function callerTypeLabel(value?: string) {
   switch (normalizeCallerType(value)) {
-    case 'platform':
-      return 'KeeCo 原生智能体';
+    case 'platform': return 'KeeCo 原生智能体';
     case 'tl_agent':
       return 'TL-Agent';
     case 'coding_agent':

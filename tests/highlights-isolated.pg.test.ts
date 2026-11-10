@@ -22,7 +22,6 @@ import {
   type HighlightsSemanticAnalyzer
 } from '@keeco/highlights';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 interface Actor {
   headers: { cookie: string };
@@ -35,7 +34,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'highlights_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-highlights-'));
-    const database = boundedTestDatabase(config.database!, schema);
+    const database = { ...config.database!, schema };
     let organizationId = newEntityId();
     // Same logical execution authority as the app's pool: the agent_runs
     // admission trigger rejects rows whose session belongs to another scope.

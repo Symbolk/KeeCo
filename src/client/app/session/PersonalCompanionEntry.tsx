@@ -1,25 +1,25 @@
 import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { readPersonalCompanionRoute } from './personalCompanionApi';
+import { personalCompanionApi } from './personalCompanionApi';
 
-/** Resolve an old bookmark without creating a resident session. */
+/** Resolve a server-owned singleton, then enter the ordinary Session page. */
 function PersonalCompanionEntry() {
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const navigate = useNavigate();
-  const { search, hash } = useLocation();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (status !== 'authenticated') return;
     let active = true;
     setError('');
-    void readPersonalCompanionRoute(search + hash)
-      .then((route) => {
-        if (active) navigate(route, { replace: true });
+    void personalCompanionApi
+      .ensure()
+      .then(({ companion }) => {
+        if (active) navigate(`/session/${companion.sessionId}`, { replace: true });
       })
       .catch((cause: unknown) => {
         if (!active) return;
@@ -28,7 +28,7 @@ function PersonalCompanionEntry() {
     return () => {
       active = false;
     };
-  }, [user?.id, user?.tenantId, status, navigate, retry, search, hash]);
+  }, [user?.id, user?.tenantId, status, navigate, retry]);
   return (
     <div className="sess-load-state">
       <h1>KeeCo</h1>

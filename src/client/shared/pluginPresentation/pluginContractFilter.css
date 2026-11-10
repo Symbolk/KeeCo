@@ -7,7 +7,7 @@
   min-width: 0;
 }
 .plugin-contract-tag {
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 .plugin-contract-filter__options {

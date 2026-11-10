@@ -1,17 +1,7 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Server } from 'lucide-react';
-import {
-  Alert,
-  App,
-  Button,
-  Form,
-  Input,
-  Modal,
-  Select,
-  Spin,
-  UnifiedSearchInput
-} from '@keeco/components/basic';
+import { Alert, App, Button, Form, Input, Modal, Select, Spin } from '@keeco/components/basic';
 import {
   useSelfExecutionModels,
   useSelfMaasProviders,
@@ -247,12 +237,12 @@ export function PersonalModelSettings() {
           </div>
           <div className="personal-model-toolbar personal-model-source-actions">
             {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
-              <UnifiedSearchInput
+              <Input
                 type="search"
                 aria-label={interfaceCopy('搜索模型或服务')}
                 placeholder={interfaceCopy('搜索模型或服务')}
                 value={search}
-                onChange={(event) => setSearch(event)}
+                onChange={(event) => setSearch(event.target.value)}
                 allowClear
               />
             )}
@@ -293,7 +283,7 @@ export function PersonalModelSettings() {
             <ul className="personal-model-list">
               {filteredServices.map((service) => (
                 <li key={service.id}>
-                  <Button
+                  <button
                     className="personal-model-service-row"
                     onClick={() => setSelectedId(service.id)}
                   >
@@ -306,7 +296,7 @@ export function PersonalModelSettings() {
                       {interfaceCopy(serviceState(service))}
                     </span>
                     <ChevronRight size={16} aria-hidden />
-                  </Button>
+                  </button>
                 </li>
               ))}
               {!filteredServices.length && (
@@ -425,13 +415,13 @@ function AuthorizedModelSources({
               <ul className="personal-model-list">
                 {rows.map((model) => (
                   <li key={model.modelId}>
-                    <Button className="personal-model-service-row" onClick={() => choose(model)}>
+                    <button className="personal-model-service-row" onClick={() => choose(model)}>
                       <span className="personal-model-row-copy">
                         <strong>{model.displayName || model.modelId}</strong>
                         {model.providerName && <span>{model.providerName}</span>}
                       </span>
                       <ChevronRight size={16} aria-hidden />
-                    </Button>
+                    </button>
                   </li>
                 ))}
                 {!rows.length && (

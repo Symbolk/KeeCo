@@ -1,6 +1,6 @@
-import { acceptancePath } from './acceptance-location.mjs';
 /** Actual installed macOS host, bundled API/UI and a real authorized model. */
 import { desktopOwner } from './desktop-owner.mjs';
+import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';

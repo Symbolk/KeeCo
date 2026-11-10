@@ -675,8 +675,7 @@ export interface InteractionOpsStatus {
 }
 
 export const interactionOpsApi = {
-  status: (signal?: AbortSignal) =>
-    apiQuery<InteractionOpsStatus>('/api/v1/interactions/ops/status', { signal })
+  status: () => apiQuery<InteractionOpsStatus>('/api/v1/interactions/ops/status')
 };
 
 /**
@@ -686,7 +685,6 @@ export const interactionOpsApi = {
  * 答 200（configured:false），页面据此引导而不是死路。
  */
 export interface ComputerUseStatus {
-  probedAt?: string | null;
   configured: boolean;
   permissionHost?: { name: string; settingsUrl: string } | null;
   driver: {
@@ -713,8 +711,7 @@ export interface ComputerUseStatus {
 }
 
 export const computerUseApi = {
-  status: (signal?: AbortSignal) =>
-    apiQuery<ComputerUseStatus>('/api/v1/interactions/computer-use/status', { signal })
+  status: () => apiQuery<ComputerUseStatus>('/api/v1/interactions/computer-use/status')
 };
 
 /**
@@ -735,10 +732,10 @@ export interface EnterpriseAttachEndpoint {
 
 export const enterpriseAttachApi = {
   list: () =>
-    apiQuery<{ endpoints: EnterpriseAttachEndpoint[]; manageableTenantId: string | null }>(
+    apiQuery<{ endpoints: EnterpriseAttachEndpoint[] }>(
       '/api/v1/interactions/enterprise-attach-endpoints'
     ),
-  register: (body: { ref: string; url: string; expectedTenantId?: string }) =>
+  register: (body: { ref: string; url: string }) =>
     apiCommand<{ endpoint: { id: string; ref: string; tenantId: string; createdAt: string } }>(
       '/api/v1/interactions/enterprise-attach-endpoints',
       body
@@ -769,19 +766,16 @@ export interface EnterpriseDevice {
 }
 
 export const enterpriseDevicesApi = {
-  list: () =>
-    apiQuery<{ devices: EnterpriseDevice[]; manageableTenantId: string | null }>(
-      '/api/v1/interactions/enterprise-devices'
-    ),
-  register: (body: { nodeId: string; label?: string; expectedTenantId?: string }) =>
+  list: () => apiQuery<{ devices: EnterpriseDevice[] }>('/api/v1/interactions/enterprise-devices'),
+  register: (body: { nodeId: string; label?: string }) =>
     apiCommand<{ device: { id: string; nodeId: string; tenantId: string; createdAt: string } }>(
       '/api/v1/interactions/enterprise-devices',
       body
     ),
-  revoke: (nodeId: string, registrationId?: string) =>
+  revoke: (nodeId: string) =>
     apiRequest<{ device: { id: string; nodeId: string; revokedAt: string } }>(
       `/api/v1/interactions/enterprise-devices/${encodeURIComponent(nodeId)}`,
-      { method: 'DELETE', query: { registrationId } }
+      { method: 'DELETE' }
     )
 };
 

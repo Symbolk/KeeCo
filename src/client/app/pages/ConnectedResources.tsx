@@ -2,10 +2,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Input, Modal, Skeleton, UnifiedSearchInput } from '@keeco/components/basic';
+import { Alert, Button, Input, Modal, Skeleton } from '@keeco/components/basic';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
-import { Bot, Cloud, RefreshCw, Send, Server } from 'lucide-react';
+import { Bot, Cloud, RefreshCw, Search, Send, Server } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useAccountConnection, type AccountConnectionView } from './ProfileUnifiedConnection';
 import './ConnectedResources.css';
@@ -176,9 +176,9 @@ function ResourceConnection({
         />
       </header>
       {connected && keyword === undefined && (
-        <UnifiedSearchInput
+        <Input
           type="search"
-
+          prefix={<Search size={15} aria-hidden />}
           className="connected-resource-search"
           aria-label={
             kind === 'models' ? interfaceCopy('搜索授权模型') : interfaceCopy('搜索授权智能体')
@@ -189,7 +189,7 @@ function ResourceConnection({
               : interfaceCopy('搜索智能体或企业')
           }
           value={search}
-          onChange={(event) => setSearch(event)}
+          onChange={(event) => setSearch(event.target.value)}
           allowClear
         />
       )}

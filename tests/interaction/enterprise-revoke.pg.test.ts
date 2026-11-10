@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { dropTestSchema } from '../helpers/bounded-test-database.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -47,7 +46,6 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 const hex = randomBytes(5).toString('hex');
-const schema = `ent_revoke_${hex}`;
 const ORG = `entrev-org-${hex}`;
 const ADMIN_USER = `entrev-admin-${hex}`;
 const MEMBER_USER = `entrev-member-${hex}`;
@@ -71,6 +69,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
   beforeAll(async () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
+    const schema = `ent_revoke_${hex}`;
     pool = createPool({ ...loaded.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
 
@@ -159,13 +158,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
 
   afterAll(async () => {
     await server?.close().catch(() => undefined);
-    if (pool) {
-      try {
-        await dropTestSchema(pool, schema);
-      } finally {
-        await pool.end();
-      }
-    }
+    await pool?.end().catch(() => undefined);
   });
 
   /** Provision an enterprise-sealed resource row (no browser involved). */

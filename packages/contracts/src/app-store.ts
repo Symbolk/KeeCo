@@ -39,17 +39,11 @@ export function appStoreKindForCategory(category: AppStoreCategory): AppStoreKin
   return category === 'builtin-app' ? 'system-app' : category;
 }
 
-/** Supplied by the authenticated authority, never an ownership assertion from a form.
- * Migration 0079 account references remain valid until their recoverable identity migration.
- * This only references an existing account; new entities still require UUID v7. */
-export const appStoreOwnerSchema = z
-  .strictObject({
-    kind: z.enum(['local-owner', 'account', 'enterprise']),
-    id: z.union([entityId, z.string().regex(/^acct:[A-Za-z0-9_-]{1,200}$/)])
-  })
-  .refine((owner) => owner.kind === 'account' || entityId.safeParse(owner.id).success, {
-    path: ['id']
-  });
+/** Supplied by the authenticated authority, never an ownership assertion from a form. */
+export const appStoreOwnerSchema = z.strictObject({
+  kind: z.enum(['local-owner', 'account', 'enterprise']),
+  id: entityId
+});
 export type AppStoreOwner = z.infer<typeof appStoreOwnerSchema>;
 
 export const appStoreItemInputSchema = z.strictObject({

@@ -21,7 +21,9 @@
   border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
 }
 .workspace-file-conflict > summary {
+  padding: 8px 20px;
   cursor: pointer;
+  font-size: 13px;
 }
 .workspace-file-error,
 .workspace-file-notice {
@@ -167,7 +169,7 @@
 .workspace-git-commit-files {
   padding-left: 20px;
 }
-.workspace-git-commit-files .keeco-button {
+.workspace-git-commit-files .ant-btn {
   white-space: normal;
   height: auto;
   text-align: left;
@@ -203,6 +205,7 @@
   justify-content: flex-start;
   height: auto;
   min-height: 42px;
+  padding: 8px;
   text-align: start;
 }
 .workspace-git-branches > button > span {

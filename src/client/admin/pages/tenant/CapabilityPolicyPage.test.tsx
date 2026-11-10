@@ -47,7 +47,7 @@ beforeEach(() => {
   command.mockReset();
   scope.id = 'enterprise';
   get.mockResolvedValue(data);
-  command.mockResolvedValue({ revision: 5 });
+  command.mockResolvedValue({});
 });
 afterEach(cleanup);
 it('edits policy in details and sends its original revision only on explicit save', async () => {
@@ -90,29 +90,16 @@ it('discards the previous enterprise editor when its resource scope changes', as
   expect(command).not.toHaveBeenCalled();
 });
 
-it('requires review after a version conflict before writing the latest revision', async () => {
-  command.mockRejectedValueOnce({ status: 409 });
+it('switches enterprise use immediately while preserving delegation and persistence limits', async () => {
+  get.mockResolvedValue({ ...data, policies: [{ ...data.policies[0], allowPersistent: false }] });
   render(<CapabilityPolicyPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '查看检索知识详情' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /允许成员保存长期授权/ }));
-  fireEvent.click(screen.getByRole('button', { name: '保存策略' }));
-  const reload = await screen.findByRole('button', { name: '读取最新规则' });
-  expect((screen.getByRole('button', { name: '保存策略' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
-  get.mockResolvedValue({ ...data, policies: [{ ...data.policies[0], revision: 7 }] });
-  fireEvent.click(reload);
+  fireEvent.click(await screen.findByRole('switch', { name: '允许企业使用检索知识' }));
   await waitFor(() =>
-    expect(
-      (screen.getByRole('checkbox', { name: /允许成员保存长期授权/ }) as HTMLInputElement).checked
-    ).toBe(true)
-  );
-  fireEvent.click(screen.getByRole('checkbox', { name: /允许成员保存长期授权/ }));
-  fireEvent.click(screen.getByRole('button', { name: '保存策略' }));
-  await waitFor(() =>
-    expect(command).toHaveBeenLastCalledWith(
-      '/api/v1/capability-permission-policies',
-      expect.objectContaining({ revision: 7, allowPersistent: false })
-    )
+    expect(command).toHaveBeenCalledWith('/api/v1/capability-permission-policies', {
+      ...data.policies[0],
+      tenantId: 'enterprise',
+      allowUse: false,
+      allowPersistent: false
+    })
   );
 });

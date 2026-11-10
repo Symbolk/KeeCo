@@ -1,23 +1,14 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Modal,
-  Form,
-  Grid,
-  Input,
-  Select,
-  Table,
-  Tag
-} from '@keeco/components/basic';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button, Checkbox, Switch, Modal } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
-import './ConsolePolicy.css';
-import { capabilityCopy, matchesCapability } from '@keeco/shared/capabilities/capabilityCopy';
+import { Building2 } from 'lucide-react';
 import { apiGet, apiCommand, useActiveTenantScope } from '@keeco/shared/api';
 import {
+  CapabilityDirectory,
+  CapabilityRowInfo,
   CapabilityDetails,
+  CapabilityStatus,
   type CapabilityItem
 } from '@keeco/shared/capabilities/CapabilityDirectory';
 interface Policy {
@@ -43,86 +34,47 @@ const defaults = (id: string): Policy => ({
 });
 export default function CapabilityPolicyPage() {
   const tenantId = useActiveTenantScope();
-  return <EnterprisePolicy key={tenantId} tenantId={tenantId} />;
-}
-function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
-  const { md: wideTable } = Grid.useBreakpoint();
+  const currentTenant = useRef(tenantId);
+  currentTenant.current = tenantId;
   const [data, setData] = useState<Catalog>();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Policy>();
-  const [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [busy, setBusy] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [term, setTerm] = useState(''),
-    [domain, setDomain] = useState<string>();
-  const [filter, setFilter] = useState<{ term: string; domain?: string }>({ term: '' });
   const load = useCallback(async () => {
     const next = await apiGet<Catalog>(endpoint, { query: { tenantId } });
-    if (next.tenantId !== tenantId) throw new Error('企业范围已变更');
-    setData(next);
-    setError('');
-    return next;
-  }, [tenantId]);
-  const refresh = async (restore = false) => {
-    setBusy(true);
-    try {
-      const next = await load();
-      if (restore && draft) {
-        setDraft(
-          next.policies.find((p) => p.capability === draft.capability) ?? defaults(draft.capability)
-        );
-        setConflict(false);
-      }
-    } catch (e) {
-      if (e && typeof e === 'object' && 'status' in e && (e.status === 403 || e.status === 401)) {
-        setData(undefined);
-        setDraft(undefined);
-      }
-      setError('无法读取企业授权策略。');
-    } finally {
-      setBusy(false);
+    if (currentTenant.current === tenantId) {
+      setData(next);
+      setError('');
     }
-  };
+  }, [tenantId]);
   useEffect(() => {
-    void load().catch(() => setError('无法读取企业授权策略。'));
-  }, [load]);
+    setData(undefined);
+    setDraft(undefined);
+    setError('');
+    setNotice('');
+    void load().catch(() => {
+      if (currentTenant.current === tenantId) setError('无法读取企业授权策略。');
+    });
+  }, [load, tenantId]);
   const catalog = data?.tenantId === tenantId ? data : undefined;
   const capability = catalog?.capabilities.find((c) => c.id === draft?.capability);
-  const save = async () => {
-    if (
-      !catalog ||
-      !draft ||
-      busy ||
-      conflict ||
-      (capability?.registered === false && draft.allowUse)
-    )
-      return;
+  const save = async (value = draft) => {
+    if (!catalog || !value || busy) return;
     setBusy(true);
     setError('');
     setNotice('');
+    const targetTenant = tenantId;
     try {
-      const changes =
-        capability?.registered === false
-          ? { ...draft, allowDelegation: false, allowPersistent: false }
-          : draft;
-      const result = await apiCommand<{ revision: number }>(endpoint, { ...changes, tenantId });
-      const saved = { ...changes, revision: result.revision };
-      setData({
-        ...catalog,
-        policies: [...catalog.policies.filter((p) => p.capability !== saved.capability), saved]
-      });
-      setDraft(undefined);
-      setNotice('企业策略已保存。');
-    } catch (e) {
-      const status = e && typeof e === 'object' && 'status' in e ? e.status : undefined;
-      if (status === 401 || status === 403) {
-        setData(undefined);
+      await apiCommand(endpoint, { ...value, tenantId: catalog.tenantId });
+      await load();
+      if (currentTenant.current === targetTenant) {
         setDraft(undefined);
-        setError('无权修改企业策略。');
-      } else if (status === 409) {
-        setConflict(true);
-        setError('策略已变更。请读取最新规则并重新核对。');
-      } else setError('策略未保存，请重试。');
+        setNotice('企业策略已保存。用户后续使用这项企业能力时会按新策略检查。');
+      }
+    } catch {
+      if (currentTenant.current === targetTenant)
+        setError('策略保存失败或已被他人修改，请重新读取后核对。');
     } finally {
       setBusy(false);
     }
@@ -149,140 +101,99 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
         }
       />
     );
-  const policyFor = (id: string) =>
-    catalog.policies.find((p) => p.capability === id) ?? defaults(id);
-  const metadata = [
-    { title: '领域', value: (c: CapabilityItem) => c.domain },
-    {
-      title: '可用性',
-      value: (c: CapabilityItem) => <Tag>{c.registered === false ? '尚未启用' : '可用'}</Tag>
-    },
-    {
-      title: '企业使用规则',
-      value: (c: CapabilityItem) => {
-        const p = policyFor(c.id);
-        return !p.allowUse
-          ? '禁止使用'
-          : !p.allowDelegation
-            ? '不允许委托'
-            : [
-                p.allowPersistent ? '允许成员授权' : '不允许长期授权',
-                ...(p.requireConfirmation ? ['每次使用确认'] : [])
-              ].join(' · ');
-      }
-    },
-    {
-      title: '策略来源',
-      value: (c: CapabilityItem) => (policyFor(c.id).revision ? '已设置' : '默认策略')
-    }
-  ];
   return (
-    <ProPageContainer surface="admin">
-      <section className="keeco-policy-flow" aria-label="企业能力授权策略">
-        <header className="keeco-policy-header">
-          <h2>能力策略</h2>
-          <Button type="text" loading={busy} onClick={() => void refresh()}>
-            刷新
-          </Button>
+    <ProPageContainer surface="admin" workspace title="智能体授权策略">
+      <section className="cap-page cap-enterprise-page" aria-label="企业能力授权策略">
+        <header className="cap-page-header">
+          <div>
+            <h2>企业能力授权策略</h2>
+          </div>
         </header>
-        {error && !draft && (
+        {error && (
           <Alert
             type="error"
             showIcon
-            title={error}
-            action={<Button onClick={() => void refresh()}>重试</Button>}
+            message={error}
+            action={
+              <Button
+                type="text"
+                onClick={() => {
+                  setDraft(undefined);
+                  void load().catch(() => setError('读取失败'));
+                }}
+              >
+                重新读取
+              </Button>
+            }
           />
         )}
-        {notice && <div role="status">{notice}</div>}
-        <Form
-          layout="vertical"
-          className="keeco-policy-search"
-          onFinish={() => setFilter({ term, domain })}
-        >
-          <Form.Item label="搜索能力" htmlFor="policy-capability">
-            <Input
-              id="policy-capability"
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              placeholder="名称、标识或来源"
-              allowClear
-            />
-          </Form.Item>
-          <Form.Item label="领域" htmlFor="policy-domain">
-            <Select
-              id="policy-domain"
-              value={domain}
-              allowClear
-              placeholder="全部领域"
-              onChange={setDomain}
-              options={[...new Set(catalog.capabilities.map((c) => c.domain))]
-                .sort()
-                .map((v) => ({ value: v, label: v }))}
-            />
-          </Form.Item>
-          <Button type="link" htmlType="submit">
-            查询
-          </Button>
-        </Form>
-        <div className="keeco-policy-table">
-          <Table<CapabilityItem>
-            rowKey="id"
-            showHeader={Boolean(wideTable)}
-            pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
-            locale={{ emptyText: '没有匹配的能力' }}
-            dataSource={catalog.capabilities.filter(
-              (c) =>
-                (!filter.domain || c.domain === filter.domain) && matchesCapability(c, filter.term)
-            )}
-            columns={[
-              {
-                title: '能力',
-                render: (_, c) => {
-                  const title = capabilityCopy(c).title || c.title;
-                  return (
-                    <div>
-                      <Button
-                        type="link"
-                        aria-label={`查看${title}详情`}
-                        onClick={() => {
-                          setDraft({ ...policyFor(c.id) });
-                          setConflict(false);
-                          setError('');
-                          setNotice('');
-                        }}
-                      >
-                        {title}
-                      </Button>
-                      <div className="keeco-policy-secondary">{c.id}</div>
-                      {!wideTable && (
-                        <dl className="keeco-policy-record">
-                          {metadata.map(({ title: label, value }) => (
-                            <div key={label}>
-                              <dt>{label}</dt>
-                              <dd>{value(c)}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </div>
-                  );
-                }
-              },
-              ...(wideTable
-                ? metadata.map(({ title, value }) => ({
-                    title,
-                    key: title,
-                    render: (_: unknown, c: CapabilityItem) => value(c)
-                  }))
-                : [])
-            ]}
+        {notice && (
+          <Alert
+            type="success"
+            showIcon
+            message={notice}
+            closable
+            afterClose={() => setNotice('')}
           />
+        )}
+        <div className="cap-guide">
+          <Building2 size={18} aria-hidden />
+          <div>
+            <strong>只约束本企业提供的资源。</strong>{' '}
+            用户仍需自行授权智能体；这里的策略不会改变他们的个人资料和个人授权。
+          </div>
         </div>
-        <p className="keeco-policy-secondary">
-          策略仅约束本企业资源；不会直接授予应用或智能体权限，也不改变个人授权。
-        </p>
+        {!catalog && !error && <p role="status">正在读取策略…</p>}
+        {catalog && (
+          <CapabilityDirectory
+            searchLabel="搜索企业系统能力"
+            capabilities={catalog.capabilities}
+            renderRow={(c) => {
+              const p = catalog.policies.find((p) => p.capability === c.id) ?? defaults(c.id);
+              const open = () => {
+                setDraft({ ...p });
+                setNotice('');
+              };
+              return (
+                <>
+                  <CapabilityRowInfo
+                    capability={c}
+                    securityConfigured={p.revision > 0}
+                    onClick={open}
+                  />
+                  <div className="cap-row-status">
+                    <CapabilityStatus
+                      tone={!p.allowUse || !p.allowDelegation ? 'warning' : 'success'}
+                    >
+                      {!p.allowUse
+                        ? '禁止使用'
+                        : !p.allowDelegation
+                          ? '不允许委托'
+                          : p.allowPersistent
+                            ? '允许成员授权'
+                            : '不允许长期授权'}
+                    </CapabilityStatus>
+                    <small>
+                      {c.registered === false
+                        ? '能力尚未启用'
+                        : p.revision
+                          ? '已设置企业策略'
+                          : '使用默认策略'}
+                    </small>
+                  </div>
+                  <Switch
+                    aria-label={`允许企业使用${c.title}`}
+                    checked={p.allowUse}
+                    disabled={busy}
+                    onChange={(allowUse) => void save({ ...p, allowUse })}
+                  />
+                </>
+              );
+            }}
+          />
+        )}
         <Modal
-          title={capability ? capabilityCopy(capability).title : '企业能力授权策略'}
+          title="企业能力授权策略"
           overlaySize="wide"
           bodyLayout="fixed"
           centered
@@ -296,23 +207,11 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
           {capability && draft && (
             <div className="cap-detail">
               <CapabilityDetails capability={capability} securityConfigured={draft.revision > 0} />
-              {error && (
-                <Alert
-                  type="error"
-                  showIcon
-                  title={error}
-                  action={
-                    conflict ? (
-                      <Button disabled={busy} onClick={() => void refresh(true)}>
-                        读取最新规则
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              )}
+              {error && <Alert type="error" showIcon message={error} />}
               {capability.registered === false && (
                 <div className="cap-guide">
-                  {capability.unavailableReason ?? '该能力尚未启用，只能保存禁止使用规则。'}
+                  {capability.unavailableReason ??
+                    '该能力尚未启用。可先设置策略，启用后再按策略使用。'}
                 </div>
               )}
               <section className="cap-detail-section">
@@ -321,7 +220,7 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
                   <label className="cap-policy-choice">
                     <Checkbox
                       checked={draft.allowUse}
-                      disabled={busy || (capability.registered === false && !draft.allowUse)}
+                      disabled={busy}
                       onChange={(e) => setDraft({ ...draft, allowUse: e.target.checked })}
                     />
                     <span>
@@ -332,7 +231,7 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
                   <label className="cap-policy-choice">
                     <Checkbox
                       checked={draft.allowDelegation && draft.allowUse}
-                      disabled={busy || capability.registered === false || !draft.allowUse}
+                      disabled={busy || !draft.allowUse}
                       onChange={(e) => setDraft({ ...draft, allowDelegation: e.target.checked })}
                     />
                     <span>
@@ -343,12 +242,7 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
                   <label className="cap-policy-choice">
                     <Checkbox
                       checked={draft.allowPersistent && draft.allowUse && draft.allowDelegation}
-                      disabled={
-                        busy ||
-                        capability.registered === false ||
-                        !draft.allowUse ||
-                        !draft.allowDelegation
-                      }
+                      disabled={busy || !draft.allowUse || !draft.allowDelegation}
                       onChange={(e) => setDraft({ ...draft, allowPersistent: e.target.checked })}
                     />
                     <span>
@@ -371,12 +265,7 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
                 <Button type="text" disabled={busy} onClick={() => setDraft(undefined)}>
                   取消
                 </Button>
-                <Button
-                  type="primary"
-                  disabled={conflict || (capability.registered === false && draft.allowUse)}
-                  loading={busy}
-                  onClick={() => void save()}
-                >
+                <Button type="primary" loading={busy} onClick={() => void save()}>
                   保存策略
                 </Button>
               </div>

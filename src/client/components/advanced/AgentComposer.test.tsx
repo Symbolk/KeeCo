@@ -100,7 +100,7 @@ describe('AgentComposer', () => {
     // show half lines after the reflow.
     textarea.scrollTop = 17;
     act(() => {
-      window.dispatchEvent(new Event('keeco:themechange'));
+      window.dispatchEvent(new Event('tlaic:themechange'));
     });
     // The appearance change re-ran the sizer without touching the draft, and
     // snapped the stale scroll to the nearest whole row of the new metrics.

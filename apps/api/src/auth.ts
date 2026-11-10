@@ -314,45 +314,23 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   app.post('/api/v1/account/password/setup', credentialOperation('setup'));
   app.post('/api/v1/account/login-methods/feishu/unlink', credentialOperation('unlink'));
 
-  async function readLoginConfig(
-    request: FastifyRequest,
-    reply: FastifyReply
-  ): Promise<PublicLoginConfig | null> {
-    try {
-      if (options.publicLoginConfig) return await options.publicLoginConfig(request);
-      return {
-        hostId: 'local',
-        hostname: options.hostname,
-        displayName: 'KeeCo',
-        passwordEnabled: identity !== null,
-        emailOtpEnabled: false,
-        feishuEnabled: false,
-        feishuReady: false,
-        dingtalkEnabled: false,
-        dingtalkReady: false,
-        wecomEnabled: false,
-        wecomReady: false
-      };
-    } catch {
-      request.log.warn('Failed to read login host configuration');
-      flatError(reply, 503, 'login_config_unavailable', '暂时无法读取登录方式，请稍后重试。');
-      return null;
-    }
-  }
-
-  app.get(
-    '/api/public/v1/login-config',
-    async (request, reply) => (await readLoginConfig(request, reply)) ?? reply
+  app.get('/api/public/v1/login-config', async (request): Promise<PublicLoginConfig> =>
+    options.publicLoginConfig
+      ? options.publicLoginConfig(request)
+      : {
+          hostId: 'local',
+          hostname: options.hostname,
+          displayName: 'KeeCo',
+          passwordEnabled: identity !== null,
+          emailOtpEnabled: false,
+          feishuEnabled: false,
+          feishuReady: false,
+          dingtalkEnabled: false,
+          dingtalkReady: false,
+          wecomEnabled: false,
+          wecomReady: false
+        }
   );
-
-  // Both password entry points issue an account session, including registration.
-  async function allowPasswordSession(request: FastifyRequest, reply: FastifyReply) {
-    const config = await readLoginConfig(request, reply);
-    if (!config) return false;
-    if (config.passwordEnabled === true) return true;
-    flatError(reply, 403, 'password_login_disabled', '此域名未启用密码登录。');
-    return false;
-  }
 
   /**
    * D8 self-service registration (default ToC posture, no prerequisites):
@@ -378,7 +356,6 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         'Invalid registration request'
       );
     }
-    if (!(await allowPasswordSession(request, reply))) return reply;
     if (options.accounts) {
       try {
         const created = await options.accounts.register({
@@ -423,7 +400,6 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, 'Invalid login request');
     }
 
-    if (!(await allowPasswordSession(request, reply))) return reply;
     try {
       const account = await options.accounts?.login({
         ...parsed.data,

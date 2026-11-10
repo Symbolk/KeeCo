@@ -39,13 +39,13 @@ body,
 }
 
 body {
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
 }
 
 .self-theme {
   min-height: 100vh;
   --app-accent: var(--app-primary);
-  --app-on-primary: var(--keeco-color-on-primary, #ffffff);
+  --app-on-primary: var(--tlaic-color-on-primary, #ffffff);
   --app-surface-muted: var(--app-surface-soft);
   --app-text-secondary: var(--app-muted);
   --app-text-tertiary: var(--app-subtle);
@@ -54,7 +54,7 @@ body {
   --app-shell-gap: 16px;
   --app-left-rail-width: 200px;
   --app-right-rail-width: 276px;
-  background: var(--keeco-color-bg-container);
+  background: var(--tlaic-color-bg-container);
 }
 
 .self-header {

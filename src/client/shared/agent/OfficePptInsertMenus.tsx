@@ -204,8 +204,8 @@ export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
                     )?.focus();
                   }}
                 >
-                  <Button
-                    htmlType="button"
+                  <button
+                    type="button"
                     disabled
                     aria-label={interfaceCopy('{{v0}} 列 {{v1}} 行', {
                       v0: (index % 10) + 1,

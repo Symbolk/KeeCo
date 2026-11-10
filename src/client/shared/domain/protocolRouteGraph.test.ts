@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   PROTOCOL_ROUTE_PROTOCOLS,
   ensureProviderBaseApiVersion,
-  editedProtocolRouteGraph,
   defaultRejectProtocolRouteEdges,
   changedOpenProtocolRoutePairs,
   createCatalogProtocolSeedFromRouteEdges,
@@ -26,28 +25,6 @@ import {
 } from './protocolRouteGraph';
 
 describe('protocolRouteGraph helpers', () => {
-  it('creates only declared protocol pairs when editing an unconfigured graph', () => {
-    const chat = 'openai.chat';
-    const messages = 'anthropic.messages';
-    const first = editedProtocolRouteGraph({ modelId: 'm', protocols: [], edges: [] }, [
-      { ingressProtocol: chat, upstreamProtocol: chat, strategy: 'reject' }
-    ]);
-    expect(first.protocols).toEqual([chat]);
-    expect(first.edges).toHaveLength(1);
-    expect(validateProtocolRouteGraph(first.edges, first.protocols)).toEqual({ valid: true });
-    expect(validateProtocolRouteGraph(first.edges, []).valid).toBe(false);
-    const next = editedProtocolRouteGraph(first, [
-      ...first.edges,
-      { ingressProtocol: chat, upstreamProtocol: messages, strategy: 'pass' }
-    ]);
-    expect(next.protocols).toEqual([chat, messages]);
-    expect(next.edges).toHaveLength(4);
-    expect(next.edges.filter((edge) => edge.strategy !== 'reject')).toEqual([
-      { ingressProtocol: chat, upstreamProtocol: messages, strategy: 'pass' }
-    ]);
-    expect(validateProtocolRouteGraph(next.edges, next.protocols)).toEqual({ valid: true });
-  });
-
   it('labels verification deny marker without treating it as a strategy', () => {
     expect(protocolRouteVerifyMarkerLabel('deny')).toBe('Deny');
     expect(protocolRouteStrategyLabel('reject')).toBe('拒绝');
@@ -145,7 +122,7 @@ describe('protocolRouteGraph helpers', () => {
       upstreamProtocol: 'openai.chat',
       strategy: 'native'
     };
-    expect(validateProtocolRouteGraph(edges)).toEqual({ valid: true });
+    expect(validateProtocolRouteGraph(edges, 'model-1')).toEqual({ valid: true });
   });
 
   it('summarizes a route edge in Chinese', () => {

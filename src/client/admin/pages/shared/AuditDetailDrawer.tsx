@@ -1,75 +1,45 @@
-import { Button, CopyableText, Drawer } from '@keeco/components/basic';
-import type { AuditEntry } from '@keeco/shared/api';
+import { CopyableText, Descriptions, Drawer } from '@keeco/components/basic';
+import { type AuditEntry } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { buildAuditActivitySummary } from './auditDisplay';
+import { auditDetailText } from './auditDisplay';
 
+/** Detail drawer shared by the center and tenant audit pages. */
 export function AuditDetailDrawer({
   entry,
-  timezone,
-  onClose,
-  onAction,
-  onObject
+  onClose
 }: {
-  entry?: AuditEntry;
-  timezone: string;
+  entry: AuditEntry | undefined;
   onClose: () => void;
-  onAction: (action: string) => void;
-  onObject: (type: string, id: string) => void;
 }) {
   return (
     <Drawer
       open={Boolean(entry)}
       onClose={onClose}
-      title={entry ? buildAuditActivitySummary(entry).title : '审计详情'}
+      title="审计详情"
       overlaySize="standard"
       destroyOnHidden
-      footer={
-        entry && (
-          <div className="identity-audit-detail-footer">
-            <Button type="link" onClick={() => onAction(entry.action)}>
-              筛选此动作
-            </Button>
-            <Button
-              disabled={!entry.resourceId || !entry.resourceType}
-              onClick={() => {
-                if (entry.resourceType && entry.resourceId)
-                  onObject(entry.resourceType, entry.resourceId);
-              }}
-            >
-              按此对象筛选
-            </Button>
-          </div>
-        )
-      }
     >
       {entry && (
-        <div className="identity-audit-detail">
-          <div className="identity-audit-detail-meta">
-            <CopyableText value={entry.action} type="secondary" />
-            <span>
-              {formatFullDateTime(entry.createdAt)} · {timezone}
-            </span>
-          </div>
-          <dl>
-            {[
-              ['记录 ID', entry.id],
-              ['企业 ID', entry.tenantId],
-              ['操作主体 ID', entry.actorId],
-              ['对象类型', entry.resourceType],
-              ['对象 ID', entry.resourceId]
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>
-                  <CopyableText
-                    value={value}
-                    fallback={label === '企业 ID' ? '未关联企业' : '未记录'}
-                  />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        <Descriptions column={1} bordered size="small">
+          <Descriptions.Item label="ID">
+            <CopyableText value={entry.id} />
+          </Descriptions.Item>
+          <Descriptions.Item label="时间">{formatFullDateTime(entry.createdAt)}</Descriptions.Item>
+          <Descriptions.Item label="动作">{entry.action}</Descriptions.Item>
+          <Descriptions.Item label="操作人">
+            <CopyableText value={entry.actorEmail ?? entry.actorId} fallback="—" />
+          </Descriptions.Item>
+          <Descriptions.Item label="租户">
+            <CopyableText value={entry.tenantId} fallback="—" />
+          </Descriptions.Item>
+          <Descriptions.Item label="对象类型">{entry.resourceType ?? '—'}</Descriptions.Item>
+          <Descriptions.Item label="对象 ID">
+            <CopyableText value={entry.resourceId} fallback="—" />
+          </Descriptions.Item>
+          <Descriptions.Item label="详情">
+            <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{auditDetailText(entry)}</pre>
+          </Descriptions.Item>
+        </Descriptions>
       )}
     </Drawer>
   );

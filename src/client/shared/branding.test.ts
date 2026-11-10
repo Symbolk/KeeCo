@@ -1,99 +1,23 @@
-import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BrandingProvider,
-  brandingApi,
   defaultBrandingAsset,
   defaultBrandingProfile,
   profileToUpdateRequest,
   resolveBrandingAsset,
-  useBranding,
-  useManagedBrandingAsset
+  useBranding
 } from './branding';
-import { setManagementCredentialActive } from './api/credentialAudience';
 
 afterEach(() => {
   cleanup();
-  setManagementCredentialActive(false);
   vi.unstubAllGlobals();
   document.head.innerHTML = '';
-  document.documentElement.style.removeProperty('--keeco-brand-theme-color');
+  document.documentElement.style.removeProperty('--tlaic-brand-theme-color');
 });
 
 describe('branding helpers', () => {
-  it('uses the selected host and management credential for upload and preview; discards a stale read on switch', async () => {
-    setManagementCredentialActive(true);
-    const metadata = {
-      slot: 'logo' as const,
-      url: '/api/public/v1/branding/assets?slot=logo',
-      revision: 1,
-      contentType: 'image/png',
-      byteSize: 3
-    };
-    const uploaded = new File(['png'], 'test.png', { type: 'image/png' });
-    const previewResponse = () =>
-      new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } });
-    let finishDelayed!: (response: Response) => void;
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify(metadata)))
-      .mockResolvedValueOnce(previewResponse())
-      .mockImplementationOnce(
-        () =>
-          new Promise<Response>((resolve) => {
-            finishDelayed = resolve;
-          })
-      )
-      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
-      .mockResolvedValueOnce(previewResponse());
-    const createObjectURL = vi
-      .fn()
-      .mockReturnValueOnce('blob:first')
-      .mockReturnValueOnce('blob:last');
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static createObjectURL = createObjectURL;
-        static revokeObjectURL = revokeObjectURL;
-      }
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    await brandingApi.uploadAsset('logo', uploaded, 'first');
-    expect(fetchMock.mock.calls[0]).toMatchObject([
-      '/api/center/v1/branding/assets/upsert?hostId=first&slot=logo',
-      {
-        body: uploaded,
-        credentials: 'include',
-        headers: { 'X-KeeCo-Credential-Audience': 'management' }
-      }
-    ]);
-    const { result, rerender, unmount } = renderHook(
-      ({ hostId }) => useManagedBrandingAsset(hostId, 'logo', metadata),
-      { initialProps: { hostId: 'first' } }
-    );
-    await waitFor(() => expect(result.current.src).toBe('blob:first'));
-    expect(fetchMock.mock.calls[1]).toMatchObject([
-      '/api/center/v1/branding/assets?hostId=first&slot=logo',
-      { credentials: 'include', headers: { 'X-KeeCo-Credential-Audience': 'management' } }
-    ]);
-    rerender({ hostId: 'second' });
-    expect(result.current).toMatchObject({ loading: true, src: '' });
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:first');
-    await waitFor(() => expect(fetchMock.mock.calls[2]?.[0]).toContain('hostId=second'));
-    rerender({ hostId: 'last' });
-    await waitFor(() => expect(result.current.error).toBeTruthy());
-    await act(async () => finishDelayed(previewResponse()));
-    expect(result.current.src).toBe('');
-    act(() => result.current.retry());
-    await waitFor(() => expect(result.current.src).toBe('blob:last'));
-    expect(fetchMock.mock.calls[4]?.[0]).toContain('hostId=last');
-    unmount();
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:last');
-    expect(createObjectURL).toHaveBeenCalledTimes(2);
-  });
-
   it('keeps persisted update fields separate from runtime metadata', () => {
     const request = profileToUpdateRequest({
       ...defaultBrandingProfile,
@@ -178,7 +102,7 @@ describe('branding helpers', () => {
     expect(document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')?.href).toBe(
       'https://assets.example.com/touch.png'
     );
-    expect(document.documentElement.style.getPropertyValue('--keeco-brand-theme-color')).toBe(
+    expect(document.documentElement.style.getPropertyValue('--tlaic-brand-theme-color')).toBe(
       '#123456'
     );
   });

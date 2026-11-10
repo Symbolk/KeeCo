@@ -80,42 +80,6 @@ describe('Community Model Hub consumption', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
-  it('verifies publisher extensions on the wire and after cache reload', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'model-hub-extension-'));
-    const cfg = config(join(dir, 'catalog.json'));
-    const now = Date.now();
-    const extended = { ...payload, publisherExtension: { version: 1 } };
-    const revision = createHash('sha256').update(canonical(extended)).digest('hex');
-    const wireResponse = (version: number) =>
-      new Response(
-        JSON.stringify({
-          catalog: { ...extended, publisherExtension: { version }, revision },
-          meta: { state: 'live', checkedAt: new Date(now).toISOString() }
-        })
-      );
-    try {
-      const live = await new CommunityModelHub(
-        cfg,
-        async () => wireResponse(1),
-        () => now
-      ).read();
-      expect(live.catalog).toEqual({ ...payload, revision });
-      const restarted = new CommunityModelHub(
-        cfg,
-        async () => new Response(null, { status: 503 }),
-        () => now + 2000
-      );
-      expect((await restarted.read()).catalog).toEqual(live.catalog);
-      const tampered = new CommunityModelHub(
-        config(join(dir, 'other.json')),
-        async () => wireResponse(2),
-        () => now
-      );
-      await expect(tampered.read()).rejects.toThrow();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
   it('rejects malformed, oversized, corrupt and unauthenticated snapshots without inventing an empty live directory', async () => {
     for (const value of [
       {},

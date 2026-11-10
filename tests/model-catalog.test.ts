@@ -913,11 +913,11 @@ if (existsSync(databaseConfig)) {
       return new PgModelCatalogStore(db);
     },
     async () => {
-      // Include dependent tables explicitly to keep cleanup inside this test schema.
+      // Explicitly include the catalog-default FK introduced in migration 0260.
+      // Qualify every table with this run's schema; no CASCADE into other schemas.
       if (pool && migrated)
         await pool.query(
           `TRUNCATE ${[
-            'enterprise_speech_model_bindings',
             'model_catalog_defaults',
             'model_providers',
             'models',

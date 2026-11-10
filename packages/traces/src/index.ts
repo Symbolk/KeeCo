@@ -6,7 +6,7 @@ export {
   decodeTraceArchiveAsync
 } from './codec.js';
 export type { TraceArchiveEnvelope, EncodedTraceArchive } from './codec.js';
-export { PgTraceStore, TRACE_AGENT_ID_SQL } from './pg-store.js';
+export { PgTraceStore } from './pg-store.js';
 export type { TraceRow, TraceListQuery, TraceListPage } from './pg-store.js';
 export { createGatewayTraceSink, gatewayTraceToRow } from './writer.js';
 export { archiveDueTraces, archiveDueTraceTenants } from './archive.js';

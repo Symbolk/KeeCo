@@ -113,7 +113,7 @@ const denied = async (reply: FastifyReply): Promise<FastifyReply> =>
 
 export interface HarnessLifecycleStatusOptions {
   pool: Pool;
-  tenantIdOf: (request: FastifyRequest) => Promise<string | null> | string | null;
+  tenantIdOf: (request: FastifyRequest) => Promise<string> | string;
   /**
    * C12: sanitized host diagnostics — generation snapshots, metrics, and
    * pending-route/native-tool counts from the process's harness bootstrap.
@@ -165,12 +165,8 @@ export function registerHarnessLifecycleStatusRoutes(
   app: FastifyInstance,
   options: HarnessLifecycleStatusOptions
 ): void {
-  app.get('/api/v1/plugin-harness/lifecycle-status', async (request, reply) => {
+  app.get('/api/v1/plugin-harness/lifecycle-status', async (request, _reply) => {
     const tenantId = await options.tenantIdOf(request);
-    if (!tenantId)
-      return reply
-        .code(403)
-        .send({ error: { code: 'plugin_read_denied', message: '需要当前企业的插件读取权限。' } });
     const factsAsOf = new Date();
     const [installations, operations, associations, revisions, cleanups] = await Promise.all([
       options.pool.query<InstallationRow>(
@@ -225,9 +221,7 @@ export function registerHarnessLifecycleStatusRoutes(
     const latestRevision = new Map<string, RevisionRow>();
     for (const row of revisions.rows)
       if (!latestRevision.has(row.installation_id)) latestRevision.set(row.installation_id, row);
-    const associationOf = new Map<string, AssociationRow>();
-    for (const row of associations.rows)
-      if (!associationOf.has(row.installation_id)) associationOf.set(row.installation_id, row);
+    const associationOf = new Map(associations.rows.map((row) => [row.installation_id, row]));
     const unsettledOf = new Map<string, OperationRow[]>();
     for (const row of operations.rows) {
       if (row.settled_at !== null) continue;
@@ -237,17 +231,12 @@ export function registerHarnessLifecycleStatusRoutes(
     }
     const restartRequiredOf = new Map<string, OperationRow>();
     const failedOf = new Map<string, OperationRow>();
-    const settledInstallations = new Set<string>();
     for (const row of operations.rows) {
-      if (
-        row.settled_at === null ||
-        row.result_kind === 'rejected' ||
-        settledInstallations.has(row.installation_id)
-      )
-        continue;
-      settledInstallations.add(row.installation_id);
-      if (row.result_kind === 'restart-required') restartRequiredOf.set(row.installation_id, row);
-      if (row.result_kind === 'failed') failedOf.set(row.installation_id, row);
+      if (row.settled_at === null) continue;
+      if (row.result_kind === 'restart-required' && !restartRequiredOf.has(row.installation_id))
+        restartRequiredOf.set(row.installation_id, row);
+      if (row.result_kind === 'failed' && !failedOf.has(row.installation_id))
+        failedOf.set(row.installation_id, row);
     }
     // R10.3: runtime observation is THIS process's live generation set — a
     // durable association row alone never proves a live service backs it.
@@ -255,17 +244,10 @@ export function registerHarnessLifecycleStatusRoutes(
     // backs an association; a candidate or retiring generation on the same
     // process never does.
     const live = options.liveGenerations ? options.liveGenerations() : [];
-    const servingIds = new Set(
-      associations.rows.map((row) => JSON.stringify([row.installation_id, row.generation_id]))
-    );
     const liveGenerationIds = new Set(
       live
         .filter(
-          (generation) =>
-            generation.slot?.kind === 'installation' &&
-            servingIds.has(
-              JSON.stringify([generation.slot.installationId, generation.generationId])
-            )
+          (generation) => generation.slot === undefined || generation.slot.kind === 'installation'
         )
         .map((generation) => generation.generationId)
     );
@@ -276,7 +258,7 @@ export function registerHarnessLifecycleStatusRoutes(
         // Null = this deployment reports no live-generation observation and
         // every association below is a database fact only.
         observedAt: runtimeObservedAt,
-        liveGenerationCount: liveGenerationIds.size
+        liveGenerationCount: live.length
       },
       installations: installations.rows.map((row) => {
         const revision = latestRevision.get(row.id);

@@ -5,7 +5,7 @@
   min-width: 0;
   gap: 2px;
   color: var(--app-text, var(--admin-color-text-body, var(--ifm-font-color-base, #243244)));
-  font-family: var(--keeco-font-family, var(--ifm-font-family-base, sans-serif));
+  font-family: var(--tlaic-font-family, var(--ifm-font-family-base, sans-serif));
   white-space: nowrap;
 }
 

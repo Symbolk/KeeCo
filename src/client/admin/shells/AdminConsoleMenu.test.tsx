@@ -22,7 +22,7 @@ describe('AdminConsoleMenu', () => {
 
     const menu = screen.getByRole('menu', { name: '平台控制台菜单' });
     expect(menu.classList.contains('ant-menu-inline')).toBe(true);
-    expect(screen.getByRole('menuitem', { name: '企业' }).classList).toContain(
+    expect(screen.getByRole('menuitem', { name: '租户 / 工作区' }).classList).toContain(
       'ant-menu-item-selected'
     );
 
@@ -85,7 +85,7 @@ describe('AdminConsoleMenu', () => {
     expect(submenu.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('menuitem', { name: '供应商' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型' })).not.toBeNull();
-    expect(screen.getByRole('menuitem', { name: '模型请求' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '链路追踪' })).not.toBeNull();
   });
 
   it('keeps runtime monitoring in the sidebar without restoring execution history', () => {

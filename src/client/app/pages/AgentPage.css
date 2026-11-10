@@ -279,7 +279,7 @@
   background: var(--app-surface);
   border: 1px solid var(--app-border);
   border-radius: 14px;
-  box-shadow: var(--keeco-shadow-popup, var(--app-float-shadow));
+  box-shadow: var(--tlaic-shadow-popup, var(--app-float-shadow));
 }
 
 .agent-home-collaboration-search-bar {
@@ -1840,11 +1840,11 @@
   gap: 8px 12px;
   margin: 0 0 8px;
   padding: 8px 12px;
-  color: var(--keeco-color-warning-on-soft, #92400e);
+  color: var(--tlaic-color-warning-on-soft, #92400e);
   font-size: 13px;
   line-height: 1.5;
-  background: var(--keeco-color-warning-soft, #fffbeb);
-  border: 1px solid var(--keeco-color-warning-border, #fde68a);
+  background: var(--tlaic-color-warning-soft, #fffbeb);
+  border: 1px solid var(--tlaic-color-warning-border, #fde68a);
   border-radius: 10px;
 }
 

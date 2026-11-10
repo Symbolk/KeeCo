@@ -39,6 +39,7 @@
 }
 .repository-review-heading summary {
   cursor: pointer;
+  font-size: 12px;
 }
 .repository-review-heading code {
   font-size: 11px;

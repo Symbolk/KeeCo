@@ -77,7 +77,7 @@ describe('AdvancedSettings', () => {
     expect(within(nav).getByRole('button', { name: '外观' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '外观' }).querySelector('nav')).toBeNull();
     expect(
-      screen.getByRole('region', { name: '外观' }).closest('.keeco-advanced-settings-hosted-nav')
+      screen.getByRole('region', { name: '外观' }).closest('.tlaic-advanced-settings-hosted-nav')
     ).toBeTruthy();
     host.remove();
   });

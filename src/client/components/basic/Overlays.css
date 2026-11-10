@@ -139,24 +139,3 @@
     );
   }
 }
-
-/* Long form capacity shares the mobile full-page shell and a fixed action footer. */
-@media (max-width: 767px) {
-  .ant-modal-root .keeco-overlay-form.ant-modal {
-    --keeco-overlay-gutter: 0px;
-    top: 0;
-    width: 100%;
-    max-width: 100%;
-    padding: 0;
-  }
-  .keeco-overlay-form.ant-modal .ant-modal-container {
-    height: 100dvh;
-    max-height: 100dvh;
-    border-radius: 0;
-    padding: max(var(--keeco-space-4), env(safe-area-inset-top)) var(--keeco-space-4)
-      max(var(--keeco-space-4), env(safe-area-inset-bottom));
-  }
-  .keeco-overlay-form .ant-modal-body {
-    flex: 1;
-  }
-}

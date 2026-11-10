@@ -4,7 +4,7 @@ import { ConfigProvider, type ConfigProviderProps } from 'antd';
 import { themeForeground } from '@keeco/shared/theme';
 
 export interface ComponentsProviderProps extends ConfigProviderProps {
-  density?: 'comfortable' | 'compact' | 'management';
+  density?: 'comfortable' | 'compact';
 }
 /** Palette and typography come from the host; control states belong to this library. */
 export function ComponentsProvider({
@@ -22,7 +22,7 @@ export function ComponentsProvider({
     ? themeForeground(theme.token.colorPrimary)
     : undefined;
   const controls = {
-    controlHeight: (density === 'management' ? 40 : compact ? 32 : 36) + typeGrowth,
+    controlHeight: (compact ? 32 : 36) + typeGrowth,
     controlHeightSM: 28 + typeGrowth,
     controlHeightLG: 40 + typeGrowth,
     borderRadius: 8,
@@ -42,30 +42,6 @@ export function ComponentsProvider({
     <ConfigProvider
       {...props}
       button={{ ...button, color: 'default', variant: 'text' }}
-      input={{
-        ...props.input,
-        className: ['keeco-input', props.input?.className].filter(Boolean).join(' ')
-      }}
-      inputNumber={{
-        ...props.inputNumber,
-        className: ['keeco-input-number', props.inputNumber?.className].filter(Boolean).join(' ')
-      }}
-      select={{
-        ...props.select,
-        className: ['keeco-select', props.select?.className].filter(Boolean).join(' ')
-      }}
-      tabs={{
-        ...props.tabs,
-        className: ['keeco-tabs', props.tabs?.className].filter(Boolean).join(' ')
-      }}
-      checkbox={{
-        ...props.checkbox,
-        className: ['keeco-checkbox', props.checkbox?.className].filter(Boolean).join(' ')
-      }}
-      app={{
-        ...props.app,
-        className: ['keeco-app', props.app?.className].filter(Boolean).join(' ')
-      }}
       theme={{
         ...theme,
         token: {

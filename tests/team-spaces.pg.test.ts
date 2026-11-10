@@ -8,7 +8,6 @@ import { createPool, migrate } from '@keeco/storage';
 import { createTeamSpacesPlugin, TeamSpaceService } from '@keeco/identity';
 import { managementCookie } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
@@ -20,7 +19,7 @@ async function world() {
   const loaded = await loadConfig(databaseConfig);
   if (!loaded.database) throw new Error('Integration database is not configured');
   const schema = `team_spaces_${randomBytes(8).toString('hex')}`;
-  const database = boundedTestDatabase(loaded.database, schema);
+  const database = { ...loaded.database, schema };
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {

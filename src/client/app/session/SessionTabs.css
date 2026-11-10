@@ -37,7 +37,7 @@
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
 }
 .sess-tabs[hidden],
 .sess-tab-panel[hidden] {
@@ -94,21 +94,35 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 12px;
 }
-.sess-tab-start-grid > .keeco-button {
+.sess-tab-start-grid > .ant-btn {
   display: flex;
   justify-content: flex-start;
   align-items: center;
   width: 100%;
   min-width: 0;
   height: 46px;
+  padding: 0 14px;
   gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 400;
   text-align: left;
+  background: var(--ant-color-fill-quaternary);
 }
-.sess-tab-start-grid > .keeco-button > svg {
+.sess-tab-start-grid > .ant-btn:not(:disabled):hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.sess-tab-start-grid > .ant-btn:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.sess-tab-start-grid > .ant-btn > svg {
   flex-shrink: 0;
   color: var(--sess-muted);
 }
-.sess-tab-start-grid > .keeco-button:disabled > svg {
+.sess-tab-start-grid > .ant-btn:disabled > svg {
   color: inherit;
 }
 .sess-start-artifacts {
@@ -139,13 +153,21 @@
 .sess-start-artifact-grid > li {
   min-width: 0;
 }
-.sess-start-artifact.keeco-button {
+.sess-start-artifact.ant-btn {
   display: flex;
   width: 100%;
   height: auto;
   min-height: 76px;
+  padding: 14px 12px;
   gap: 12px;
   text-align: left;
+  border: 0;
+  box-shadow: none;
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+.sess-start-artifact.ant-btn:not(:disabled):hover {
+  background: var(--ant-color-fill-tertiary);
 }
 .sess-start-artifact-icon {
   display: flex;
@@ -226,8 +248,10 @@
   .sess-tab-start-grid {
     gap: 8px;
   }
-  .sess-tab-start-grid > .keeco-button {
+  .sess-tab-start-grid > .ant-btn {
+    padding: 0 10px;
     gap: 8px;
+    font-size: 13px;
   }
 }
 @container workspace (max-width: 300px) {
@@ -257,6 +281,9 @@
   flex: 0 1 auto;
   min-width: 112px;
   max-width: 220px;
+}
+.sess-tabs [data-preview='true'] [role='tab'] {
+  font-style: italic;
 }
 
 .sess-tab-workspace {

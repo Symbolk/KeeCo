@@ -1,5 +1,4 @@
-import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SkillService, SqliteSkillStore } from '@keeco/skills';
 import { SqliteRunStore } from '@keeco/agent-runtime';

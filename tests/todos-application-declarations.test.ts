@@ -215,7 +215,6 @@ it.each([false, true])(
         declarations.declare({ ...reference, writerFence: 'wrong' }, run, definition, args, offer)
       ).rejects.toThrow();
       expect(await declarations.list(owner.ownerId, 'builtin:assistant')).toEqual([]);
-      expect(await declarations.recordedRunScope(run, capability)).toBeNull();
       const bridgeReference = { ...reference, callId: 'tool:agenda-bridge' };
       const approve = createRunToolApprovalPolicyCore(
         store,
@@ -259,7 +258,6 @@ it.each([false, true])(
       const display = applicationDeclarationOf(bridgeReference);
       expect(display).toMatchObject({ capability, destination: '本机个人待办' });
       const saved = await declarations.declare(reference, run, definition, args, offer);
-      expect(await declarations.recordedRunScope(run, capability)).toEqual(saved.scope);
       expect(
         (await declarations.list(owner.ownerId, 'builtin:assistant')).some(
           (row) => row.id === display?.id

@@ -96,9 +96,6 @@ const english: Readonly<Record<string, string>> = {
   '发现新版本 {{v0}}': 'Version {{v0}} is available',
   '新版本 {{v0}} 已下载': 'Version {{v0}} has been downloaded',
   当前已是最新版本: 'You are up to date',
-  '请通过 TestFlight 或 App Store 更新此应用。':
-    'Update this app through TestFlight or the App Store.',
-  '此安装包未配置更新通道。': 'No update channel is configured for this installation.',
   开发环境使用工作区代码: 'The development environment uses workspace code',
   '正在下载 {{v0}}%': 'Downloading {{v0}}%',
   '正在检查更新，请稍后重试': 'Checking for updates. Try again shortly',

@@ -1,8 +1,8 @@
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Switch, Select, Alert, Modal, UnifiedSearchInput } from '@keeco/components/basic';
-
+import { Button, Switch, Select, Alert, Modal, Input } from '@keeco/components/basic';
+import { Search } from 'lucide-react';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import {
   CapabilityDirectory,
@@ -457,8 +457,8 @@ export default function CapabilityAuthorizationPage({
             />
           ) : (
             <div className="cap-tabs" role="tablist" aria-label={interfaceCopy('授权管理')}>
-              <Button
-                htmlType="button"
+              <button
+                type="button"
                 role="tab"
                 aria-selected={tab === 'catalog'}
                 aria-controls="cap-catalog-panel"
@@ -466,9 +466,9 @@ export default function CapabilityAuthorizationPage({
                 onClick={() => setTab('catalog')}
               >
                 {interfaceCopy('系统能力')}
-              </Button>
-              <Button
-                htmlType="button"
+              </button>
+              <button
+                type="button"
                 role="tab"
                 aria-selected={tab === 'grants'}
                 aria-controls="cap-grants-panel"
@@ -476,9 +476,9 @@ export default function CapabilityAuthorizationPage({
                 onClick={() => setTab('grants')}
               >
                 {interfaceCopy('我的授权')}
-              </Button>
-              <Button
-                htmlType="button"
+              </button>
+              <button
+                type="button"
                 role="tab"
                 aria-selected={tab === 'records'}
                 aria-controls="cap-records-panel"
@@ -486,17 +486,17 @@ export default function CapabilityAuthorizationPage({
                 onClick={() => setTab('records')}
               >
                 {interfaceCopy('调用记录')}
-              </Button>
+              </button>
             </div>
           )}
-          <UnifiedSearchInput
+          <Input
             className="cap-toolbar-search"
             allowClear
-
+            prefix={<Search size={17} aria-hidden />}
             aria-label={interfaceCopy('搜索系统能力')}
             placeholder={interfaceCopy('搜索能力名称或用途')}
             value={query}
-            onChange={(e) => setQuery(e)}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </div>
       )}

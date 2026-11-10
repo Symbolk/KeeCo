@@ -13,7 +13,6 @@ import {
   ReceiptText
 } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { readHostBridge } from '../../shared/host/hostBridge';
 import { marketplaceTabFromPath } from '../pages/marketRoutes';
 
 export const settingsGroups = [
@@ -76,7 +75,6 @@ export function translatedSettingsGroups(options?: {
   management?: boolean;
 }) {
   const local = options?.local || options?.native;
-  const desktopHost = Boolean(readHostBridge());
   return settingsGroups
     .map((group) => ({
       label: interfaceCopy(local && group.label === '账号与设备' ? '设备与连接' : group.label),
@@ -86,7 +84,6 @@ export function translatedSettingsGroups(options?: {
           ? [{ id: 'management', label: '管理后台', href: '/admin', Icon: PanelsTopLeft }]
           : [])
       ]
-        .filter((item) => !(desktopHost && item.id === 'downloads'))
         .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
           (item) =>

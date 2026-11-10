@@ -11,7 +11,7 @@ import {
 import { Button, ContentState, Select } from '@keeco/components/basic';
 import { ManagementScopeContext, ManagementToolbarContext } from './ManagementScopeContext';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
+import { hasPermission } from './rbac';
 import { AuthContext, type AuthUser } from './AuthContext';
 import { apiRequest } from '../api/client';
 import {
@@ -26,45 +26,18 @@ type Scope = ManagementScope;
 type Status = { scopes: Scope[]; active: Scope | null };
 const endpoint = '/api/v1/auth/management-session';
 
-type BoundaryProps = {
-  children: ReactNode;
-  scope?: 'tenant' | 'platform';
-  toolbarInShell?: boolean;
-  requestedTenant?: string;
-};
-
-function ScopedQueries({ children, tenantId }: { children: ReactNode; tenantId: string }) {
-  const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
-    const release = beginManagementCredentialSelection(tenantId);
-    setReady(true);
-    return release;
-  }, [tenantId]);
-  const parent = useContext(QueryClientContext);
-  const [client] = useState(
-    () => new QueryClient({ defaultOptions: parent?.getDefaultOptions() ?? {} })
-  );
-  useEffect(() => () => client.clear(), [client]);
-  return <QueryClientProvider client={client}>{ready && children}</QueryClientProvider>;
-}
-
-/** Remount immediately on account or deep-link change, including pending issuance. */
-export function ManagementCredentialBoundary(props: BoundaryProps) {
-  const auth = useContext(AuthContext);
-  return (
-    <ManagementEntry
-      key={JSON.stringify([auth?.user?.accountId, props.scope, props.requestedTenant])}
-      {...props}
-    />
-  );
-}
-
-function ManagementEntry({
+/** Only rendered inside the Web product boundary. Personal pages never mount it. */
+export function ManagementCredentialBoundary({
   children,
   scope,
   requestedTenant,
   toolbarInShell = false
-}: BoundaryProps) {
+}: {
+  children: ReactNode;
+  scope?: 'tenant' | 'platform';
+  toolbarInShell?: boolean;
+  requestedTenant?: string;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const auth = useContext(AuthContext);
@@ -83,9 +56,10 @@ function ManagementEntry({
     (item: Scope) => {
       if (scope === 'platform') return !item.tenantId;
       if (scope !== 'tenant') return true;
+      if (!requestedTenant) return Boolean(item.tenantId);
       return (
-        Boolean(item.tenantId) &&
-        (requestedTenant === undefined || item.tenantId === requestedTenant)
+        item.tenantId === requestedTenant ||
+        (!item.tenantId && hasPermission(item.roles as AuthUser['roles'], 'tenant.manage'))
       );
     },
     [scope, requestedTenant]
@@ -103,7 +77,6 @@ function ManagementEntry({
           if (!live || current !== generation) return;
           const scopes = result.scopes.filter(allowed);
           let active =
-            autoEnter.current &&
             result.active &&
             scopes.some(
               (item) =>
@@ -117,11 +90,6 @@ function ManagementEntry({
               body: { tenantId: scopes[0]!.tenantId }
             });
             if (!live || current !== generation) return;
-            if (
-              issued.active.tenantId !== scopes[0]!.tenantId ||
-              issued.active.userId !== scopes[0]!.userId
-            )
-              throw new Error('Issued scope differs from requested grant');
             active = issued.active;
           }
           setStatus({
@@ -144,7 +112,9 @@ function ManagementEntry({
     };
   }, [auth?.user?.accountId, allowed, foreground, retry]);
   const active = status?.active;
-
+  useLayoutEffect(() => {
+    if (active && foreground) return beginManagementCredentialSelection();
+  }, [active, foreground]);
   async function unlock() {
     if (selected === undefined || busy) return;
     setBusy(true);
@@ -154,13 +124,6 @@ function ManagementEntry({
         method: 'POST',
         body: { tenantId: selected }
       });
-      if (
-        result.active.tenantId !== selected ||
-        !status?.scopes.some(
-          (item) => item.tenantId === selected && item.userId === result.active.userId
-        )
-      )
-        throw new Error('Issued scope differs from selected grant');
       setStatus((current) => (current ? { ...current, active: result.active } : null));
     } catch {
       setError('暂时无法进入管理，请重试；若授权已变更，请联系企业管理员。');
@@ -182,7 +145,6 @@ function ManagementEntry({
       setBusy(false);
     }
   }
-  if (!foreground) return null;
   if (active && allowed(active) && auth?.user) {
     // Projection is restricted to the management subtree; the user's account
     // and ordinary use context are unchanged outside this boundary.
@@ -215,12 +177,7 @@ function ManagementEntry({
                 hasEnterprise: status.hasEnterprise
               }}
             >
-              <ScopedQueries
-                tenantId={active.tenantId}
-                key={JSON.stringify([active.userId, active.tenantId])}
-              >
-                <div className="management-credential-body">{children}</div>
-              </ScopedQueries>
+              <div className="management-credential-body">{children}</div>
             </ManagementScopeContext.Provider>
           </div>
         </ManagementToolbarContext.Provider>
@@ -261,14 +218,6 @@ function ManagementEntry({
           }
           actions={
             <>
-              {scope === 'tenant' && requestedTenant !== undefined && status.hasEnterprise && (
-                <Link to="/console" state={{ chooseManagementScope: true }}>
-                  {interfaceCopy('选择其他企业')}
-                </Link>
-              )}
-              {scope === 'tenant' && status.hasPlatform && (
-                <Link to="/platform">{interfaceCopy('返回平台管理')}</Link>
-              )}
               {returnLink}
               <Button type="text" onClick={() => setRetry((value) => value + 1)}>
                 {interfaceCopy('重新读取授权')}

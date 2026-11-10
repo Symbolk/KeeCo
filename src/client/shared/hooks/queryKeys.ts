@@ -282,6 +282,15 @@ export const queryKeys = {
   gatewaySecurity: {
     policy: ['tenant', 'gateway', 'securityPolicy'] as const
   },
+  agent: {
+    all: ['self', 'agent'] as const,
+    runtimeConfig: (params?: unknown) =>
+      ['self', 'agent', 'runtimeConfig', params ?? 'default'] as const,
+    conversations: (params?: unknown) =>
+      ['self', 'agent', 'conversations', params ?? 'all'] as const,
+    conversation: (id: string, agentID?: string) =>
+      ['self', 'agent', 'conversation', id, agentID ?? 'any'] as const
+  },
   usage: {
     platform: (params?: unknown) => ['usage', 'platform', params ?? 'current'] as const,
     tenant: (params?: unknown) => ['usage', 'tenant', params ?? 'current'] as const,

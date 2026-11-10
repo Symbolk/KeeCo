@@ -3,7 +3,7 @@ import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
-import { Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { Input, Modal, Select, Tabs } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { ArrowLeft, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
@@ -361,11 +361,11 @@ function RepositoryBrowser({
           </Button>
         </div>
       )}
-      <UnifiedSearchInput
+      <Input
         aria-label={interfaceCopy('筛选仓库')}
         placeholder={interfaceCopy('筛选已加载仓库，或输入 owner/repo')}
         value={query}
-        onChange={(event) => setQuery(event)}
+        onChange={(event) => setQuery(event.target.value)}
       />
       {connection?.status !== 'active' && connection && (
         <p role="alert">{interfaceCopy('此连接当前不可用，请重新授权。')}</p>

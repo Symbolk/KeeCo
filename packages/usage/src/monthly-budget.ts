@@ -279,7 +279,7 @@ export class MonthlyBudgetService {
   async refreshCurrentLimitsInTransaction(
     client: PoolClient,
     tenantId: string,
-    refresh: { tenant: boolean; members: boolean; memberIds?: readonly string[] }
+    refresh: { tenant: boolean; members: boolean }
   ): Promise<void> {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('monthly-budget'),hashtext($1))", [
       tenantId
@@ -306,8 +306,8 @@ export class MonthlyBudgetService {
     if (refresh.members) {
       const users = (
         await client.query(
-          `SELECT u.id FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked' WHERE u.tenant_id=$1 AND u.status='active' AND ($2::text[] IS NULL OR u.id=ANY($2))`,
-          [tenantId, refresh.memberIds ?? null]
+          `SELECT u.id FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked' WHERE u.tenant_id=$1 AND u.status='active'`,
+          [tenantId]
         )
       ).rows;
       for (const user of users) {

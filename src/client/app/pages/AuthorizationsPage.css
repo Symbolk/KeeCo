@@ -17,7 +17,7 @@
   margin: 0;
   font-size: var(--keeco-font-title);
 }
-.app-authorizations-page .keeco-tabs {
+.app-authorizations-page .ant-tabs {
   margin-inline: 40px;
   flex-shrink: 0;
 }
@@ -45,7 +45,7 @@
   .authorization-page-header {
     padding-inline: 18px;
   }
-  .app-authorizations-page .keeco-tabs {
+  .app-authorizations-page .ant-tabs {
     margin-inline: 18px;
   }
   .authorization-pending {

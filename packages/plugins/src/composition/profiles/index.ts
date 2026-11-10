@@ -116,7 +116,6 @@ export const workerCapabilityProfile = [
   platformProfile[1],
   ...apiProfile.filter((entry) =>
     [
-      'keeco-personal-todos',
       'keeco-benchmark-registry',
       'keeco-evaluation',
       'keeco-bench-skillsbench',

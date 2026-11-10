@@ -86,7 +86,6 @@ export class PgControlGate implements ControlGate {
     expectedControlVersion: number;
     idempotencyKey: string;
     intentDigest: string;
-    actorId?: string;
     targetVersion?: string;
   }): Promise<{ controlVersion: number; replayed?: ManagementOutcome }> {
     const client = await this.options.pool.connect();
@@ -205,7 +204,7 @@ export class PgControlGate implements ControlGate {
             input.installationId,
             input.kind,
             input.idempotencyKey,
-            input.actorId ?? this.options.actor,
+            this.options.actor,
             controlVersion,
             this.options.fence,
             input.intentDigest,

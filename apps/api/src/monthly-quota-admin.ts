@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import { tenantCostGovernance } from './cost-governance.js';
 import {
   billingPeriod,
   decimalToPicos,
@@ -144,78 +143,6 @@ async function subject(client: PoolClient, actor: Actor, body: Record<string, un
   return { type, id };
 }
 
-const quota = async (client: Pool | PoolClient, tenantId: string) => {
-  const row = (await client.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
-    .rows[0];
-  if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
-  return row;
-};
-/** Both management surfaces update the same ledger under the dispatch lock. */
-export async function updateTenantMonthlyQuota(
-  pool: Pool,
-  actor: Actor,
-  body: Record<string, unknown>,
-  platformConfirmation?: { reason: string; acknowledged: true }
-) {
-  return transaction(pool, actor, async (client) => {
-    const columns: Record<string, string> = {
-      maxUsers: 'max_users',
-      maxInstances: 'max_instances',
-      maxRunningInstances: 'max_running_instances',
-      billingCycleDay: 'billing_cycle_day',
-      monthlyTokenLimit: 'monthly_token_limit',
-      monthlyCostLimitCents: 'monthly_cost_limit_cents',
-      memberMonthlyTokenLimit: 'member_monthly_token_limit',
-      memberMonthlyCostLimitCents: 'member_monthly_cost_limit_cents'
-    };
-    const assignments: string[] = [];
-    const values: (number | string)[] = [actor.tenantId];
-    for (const [field, column] of Object.entries(columns)) {
-      if (body[field] === undefined) continue;
-      const n = integer(body[field]);
-      if (field === 'billingCycleDay' && (n < 1 || n > 31)) return fail();
-      if (['maxUsers', 'maxInstances', 'maxRunningInstances'].includes(field) && n > 2147483647)
-        return fail();
-      values.push(n);
-      assignments.push(`${column}=$${values.length}`);
-    }
-    if (!assignments.length) return fail();
-    if (platformConfirmation) {
-      const available = await client.query(
-        "SELECT id FROM identity_tenants WHERE id=$1 AND kind='organization' FOR KEY SHARE",
-        [actor.tenantId]
-      );
-      if (!available.rowCount) throw new MonthlyBudgetError('quota_subject_unavailable', 404);
-      await client.query('INSERT INTO tenant_quotas(tenant_id) VALUES($1) ON CONFLICT DO NOTHING', [
-        actor.tenantId
-      ]);
-    }
-    const previous = await quota(client, actor.tenantId);
-    await client.query(
-      `UPDATE tenant_quotas SET ${assignments.join(',')},updated_at=now() WHERE tenant_id=$1`,
-      values
-    );
-    const updated = await quota(client, actor.tenantId);
-    await new MonthlyBudgetService(pool).refreshCurrentLimitsInTransaction(client, actor.tenantId, {
-      tenant: body.monthlyTokenLimit !== undefined || body.monthlyCostLimitCents !== undefined,
-      members:
-        body.memberMonthlyTokenLimit !== undefined || body.memberMonthlyCostLimitCents !== undefined
-    });
-
-    const after = tenantView(updated);
-    await audit(
-      client,
-      actor,
-      'quota.tenant.update',
-      actor.tenantId,
-      platformConfirmation
-        ? { before: tenantView(previous), after, ...platformConfirmation }
-        : after
-    );
-    return updated;
-  });
-}
-
 /** Monthly administration shares the dispatch lock and ledger. Request-rate
  * policies are a separate concern and are never written by these endpoints. */
 export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRouteOptions): void {
@@ -235,6 +162,12 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
         throw error;
       }
     };
+  const quota = async (client: Pool | PoolClient, tenantId: string) => {
+    const row = (await client.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
+      .rows[0];
+    if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
+    return row;
+  };
   app.get(
     '/api/v1/quota/reconciliation',
     route('quota.manage', async (actor, request) => {
@@ -281,9 +214,50 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
   app.post(
     '/api/v1/quota/update',
     route('quota.manage', async (actor, request) =>
-      tenantView(
-        await updateTenantMonthlyQuota(pool, actor, (request.body ?? {}) as Record<string, unknown>)
-      )
+      transaction(pool, actor, async (client) => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const columns: Record<string, string> = {
+          maxUsers: 'max_users',
+          maxInstances: 'max_instances',
+          maxRunningInstances: 'max_running_instances',
+          billingCycleDay: 'billing_cycle_day',
+          monthlyTokenLimit: 'monthly_token_limit',
+          monthlyCostLimitCents: 'monthly_cost_limit_cents',
+          memberMonthlyTokenLimit: 'member_monthly_token_limit',
+          memberMonthlyCostLimitCents: 'member_monthly_cost_limit_cents'
+        };
+        const assignments: string[] = [];
+        const values: (number | string)[] = [actor.tenantId];
+        for (const [field, column] of Object.entries(columns)) {
+          if (body[field] === undefined) continue;
+          const n = integer(body[field]);
+          if (field === 'billingCycleDay' && (n < 1 || n > 31)) return fail();
+          if (['maxUsers', 'maxInstances', 'maxRunningInstances'].includes(field) && n > 2147483647)
+            return fail();
+          values.push(n);
+          assignments.push(`${column}=$${values.length}`);
+        }
+        if (!assignments.length) return fail();
+        await quota(client, actor.tenantId);
+        await client.query(
+          `UPDATE tenant_quotas SET ${assignments.join(',')},updated_at=now() WHERE tenant_id=$1`,
+          values
+        );
+        const updated = await quota(client, actor.tenantId);
+        await new MonthlyBudgetService(pool).refreshCurrentLimitsInTransaction(
+          client,
+          actor.tenantId,
+          {
+            tenant:
+              body.monthlyTokenLimit !== undefined || body.monthlyCostLimitCents !== undefined,
+            members:
+              body.memberMonthlyTokenLimit !== undefined ||
+              body.memberMonthlyCostLimitCents !== undefined
+          }
+        );
+        await audit(client, actor, 'quota.tenant.update', actor.tenantId, tenantView(updated));
+        return tenantView(updated);
+      })
     )
   );
   app.post(
@@ -516,62 +490,24 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
     })
   );
   app.get(
-    '/api/v1/billing/cost-governance',
-    route('usage.view_all', (actor, request) =>
-      tenantCostGovernance(pool, actor.tenantId, request.query as Record<string, unknown>)
-    )
-  );
-  app.get(
     '/api/v1/billing/exchange-rates',
     route('usage.view_all', async (_actor, request) => {
-      const query = request.query as { limit?: string; page?: string };
-      const limit = Number(query.limit ?? 100);
-      const page = Number(query.page ?? 1);
-      if (
-        !Number.isInteger(limit) ||
-        limit < 1 ||
-        limit > 1000 ||
-        !Number.isSafeInteger(page) ||
-        page < 1 ||
-        page > 2147483647
-      )
-        return fail();
-      // Read count and rows in one snapshot. A saved page beyond the last
-      // record resolves to the last available page, even after deletions.
-      const { rows } = await pool.query(
-        `WITH meta AS (
-           SELECT count(*)::bigint AS total FROM billing_currency_rates
-         ), bounds AS (
-           SELECT total, least($2::bigint, greatest(1,(total+$1::bigint-1)/$1)) AS current FROM meta
-         )
-         SELECT bounds.total,bounds.current,r.base_currency,r.quote_currency,
-                to_char(r.rate_date,'YYYY-MM-DD') AS rate_date,r.rate,r.source
-         FROM bounds LEFT JOIN LATERAL (
-           SELECT base_currency,quote_currency,rate_date,rate,source FROM billing_currency_rates
-           ORDER BY rate_date DESC,base_currency,quote_currency LIMIT $1 OFFSET ((bounds.current-1)*$1)
-         ) r ON true ORDER BY r.rate_date DESC,r.base_currency,r.quote_currency`,
-        [limit, page]
-      );
+      const raw = (request.query as { limit?: string }).limit;
+      const limit = raw === undefined ? 100 : Number(raw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return fail();
       return {
-        data: rows
-          .filter((r) => r.base_currency !== null)
-          .map((r) => ({
-            baseCurrency: r.base_currency,
-            quoteCurrency: r.quote_currency,
-            rateDate: r.rate_date,
-            rate: Number(r.rate),
-            source: r.source,
-            ...(query.page !== undefined ? { rateDecimal: r.rate } : {})
-          })),
-        ...(query.page !== undefined
-          ? {
-              pagination: {
-                current: Number(rows[0].current),
-                pageSize: limit,
-                total: Number(rows[0].total)
-              }
-            }
-          : {})
+        data: (
+          await pool.query(
+            'SELECT * FROM billing_currency_rates ORDER BY rate_date DESC,base_currency,quote_currency LIMIT $1',
+            [limit]
+          )
+        ).rows.map((r) => ({
+          baseCurrency: r.base_currency,
+          quoteCurrency: r.quote_currency,
+          rateDate: r.rate_date,
+          rate: Number(r.rate),
+          source: r.source
+        }))
       };
     })
   );

@@ -80,16 +80,16 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
       url: `/api/self/v1/matter-impact?matterId=matter_x&affectedKey=k1`,
       headers: authed
     });
-    expect(impact.statusCode).toBe(501);
-    expect(impact.json().error.code).toBe('business_operation_not_implemented');
+    expect(impact.statusCode).toBe(200);
+    expect(impact.json()).toEqual({ data: [] });
 
     const assignments = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/matter-message-assignments?collaborationId=${collaborationId}`,
       headers: authed
     });
-    expect(assignments.statusCode).toBe(501);
-    expect(assignments.json().error.code).toBe('business_operation_not_implemented');
+    expect(assignments.statusCode).toBe(200);
+    expect(assignments.json()).toEqual({ data: [] });
 
     const updateGet = await built.app.inject({
       method: 'GET',

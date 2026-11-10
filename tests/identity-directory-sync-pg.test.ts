@@ -25,7 +25,7 @@ import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
  * Coding sessions never run this file: it is skipped unless
  * .local/test-database.yaml exists, and that file only root provides. The
  * suite applies the real migrations/ baseline 0001..0050, then the round-23
- * backfill candidate (docs/verification/P01-directory-sync-backfill.sql —
+ * directory subject backfill (migration 0051 —
  * the future migrations/0051) by hand exactly like the integrator will, and
  * drives the real stacks: PgIdentityStore.createUser (the provisioning path
  * that now maintains the tenant anchor and the bindings in its own

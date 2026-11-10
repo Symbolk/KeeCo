@@ -144,8 +144,8 @@ export function PersonalWelcomeFlow({
     action: string,
     detail?: string
   ) => (
-    <Button
-      htmlType="button"
+    <button
+      type="button"
       aria-label={interfaceCopy(label)}
       aria-describedby={`welcome-${next}-description`}
       className="personal-welcome-choice"
@@ -166,7 +166,7 @@ export function PersonalWelcomeFlow({
         {interfaceCopy(action)}
         <ArrowRight size={20} aria-hidden />
       </span>
-    </Button>
+    </button>
   );
   const content = (
     <div className="personal-welcome" data-step={ready ? 'ready' : step} style={style}>

@@ -45,7 +45,7 @@ export interface AppearanceSettingsProps {
   customThemeColor?: string;
   onThemeModeChange: (mode: ThemeMode) => void;
   onThemePackageChange: (id: ThemeSelectionId) => void;
-  onCustomThemeColorChange?: (color: string) => boolean | void;
+  onCustomThemeColorChange?: (color: string) => void;
   fontId: AppearanceFontId;
   onFontIdChange: (id: AppearanceFontId) => void;
   fontSize: AppearanceFontSizeLevel;
@@ -117,16 +117,15 @@ export function AppearanceSettings({
     if (motionProp === undefined) setMotionLocal(value);
   };
 
-  const [customColorSaveFailed, setCustomColorSaveFailed] = useState(false);
   const applyCustomColor = (color: string) => {
     const normalized = normalizeCustomThemeColor(color);
     setCustomColorDraft(normalized);
-    setCustomColorSaveFailed(onCustomThemeColorChange?.(normalized) === false);
+    onCustomThemeColorChange?.(normalized);
     onThemePackageChange('custom');
   };
 
   return (
-    <SettingsSection className={`keeco-appearance ${className}`.trim()}>
+    <SettingsSection className={`tlaic-appearance ${className}`.trim()}>
       {show('language') ? (
         <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
           <Select
@@ -144,7 +143,7 @@ export function AppearanceSettings({
           id="settings-appearance"
           title={t('settings.appearance.themeMode')}
 
-          className="keeco-appearance-mode-panel"
+          className="tlaic-appearance-mode-panel"
         >
           {themeModeDisplay === 'select' ? (
             <Select
@@ -158,18 +157,18 @@ export function AppearanceSettings({
               {...appearanceSelectProps}
             />
           ) : (
-            <div className="keeco-appearance-choice-grid keeco-appearance-theme-choice-grid">
+            <div className="tlaic-appearance-choice-grid tlaic-appearance-theme-choice-grid">
               {themeOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
-                  className={`keeco-appearance-theme-card is-${option.value}${
-                    themeMode === option.value ? ' keeco-appearance-theme-card-selected' : ''
+                  className={`tlaic-appearance-theme-card is-${option.value}${
+                    themeMode === option.value ? ' tlaic-appearance-theme-card-selected' : ''
                   }`}
                   aria-pressed={themeMode === option.value}
                   onClick={() => onThemeModeChange(option.value)}
                 >
-                  <span className="keeco-appearance-theme-tone" aria-hidden="true">
+                  <span className="tlaic-appearance-theme-tone" aria-hidden="true">
                     {option.value === 'dark' ? (
                       <Moon size={20} />
                     ) : option.value === 'light' ? (
@@ -182,7 +181,7 @@ export function AppearanceSettings({
                     <strong>{t(option.labelKey)}</strong>
                   </span>
                   {themeMode === option.value ? (
-                    <span className="keeco-appearance-selected-check" aria-hidden="true">
+                    <span className="tlaic-appearance-selected-check" aria-hidden="true">
                       <Check size={12} strokeWidth={2.6} />
                     </span>
                   ) : null}
@@ -195,7 +194,7 @@ export function AppearanceSettings({
 
       {show('themePackage') ? (
         <AppearanceRow title={t('settings.appearance.themePackage')}>
-          <div className="keeco-appearance-color-controls">
+          <div className="tlaic-appearance-color-controls">
             <Select
               aria-label={t('settings.appearance.themePackage')}
               value={themePackageId}
@@ -204,7 +203,7 @@ export function AppearanceSettings({
                 ...listThemePackagesForMode(resolvedThemeMode).map((id) => ({
                   value: id,
                   label: (
-                    <span className="keeco-appearance-color-option">
+                    <span className="tlaic-appearance-color-option">
                       <span
                         aria-hidden="true"
                         style={{
@@ -222,7 +221,7 @@ export function AppearanceSettings({
               {...appearanceSelectProps}
             />
             {onCustomThemeColorChange && themePackageId === 'custom' ? (
-              <div className="keeco-appearance-theme-package-custom-controls">
+              <div className="tlaic-appearance-theme-package-custom-controls">
                 <ColorInput
                   aria-label={t('settings.appearance.customThemePicker')}
                   value={normalizeCustomThemeColor(customThemeColor)}
@@ -240,9 +239,6 @@ export function AppearanceSettings({
                   }}
                   onBlur={() => setCustomColorDraft(normalizeCustomThemeColor(customThemeColor))}
                 />
-                {customColorSaveFailed ? (
-                  <span role="status">{t('settings.appearance.customColorSaveFailed')}</span>
-                ) : null}
               </div>
             ) : null}
           </div>
@@ -325,7 +321,7 @@ export function AppearanceSettings({
 export const appearanceSelectProps = {
   virtual: false,
   variant: 'filled' as const,
-  className: 'keeco-appearance-select',
+  className: 'tlaic-appearance-select',
   getPopupContainer: () => document.body,
   styles: { popup: { root: { zIndex: 1800 } } }
 };
@@ -347,7 +343,7 @@ export function AppearanceRow({
   return (
     <section
       id={id}
-      className={`keeco-appearance-row-panel ${className}`.trim()}
+      className={`tlaic-appearance-row-panel ${className}`.trim()}
       aria-label={title}
       aria-describedby={description ? descriptionId : undefined}
     >

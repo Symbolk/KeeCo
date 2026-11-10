@@ -6,7 +6,7 @@
   min-width: 0;
   min-height: 0;
   padding: 18px 12px;
-  background: var(--keeco-color-bg-container, #ffffff);
+  background: var(--tlaic-color-bg-container, #ffffff);
   border-left: 1px solid color-mix(in srgb, var(--agent-line) 72%, transparent);
 }
 
@@ -86,7 +86,7 @@
 }
 
 .agent-workspace-item-active {
-  color: var(--keeco-color-primary-hover, #6d28d9);
+  color: var(--tlaic-color-primary-hover, #6d28d9);
   border-color: rgba(124, 58, 237, 0.34);
 }
 
@@ -178,7 +178,7 @@
   background: color-mix(
     in srgb,
     var(--agent-avatar-accent) 10%,
-    var(--keeco-color-bg-container, #ffffff)
+    var(--tlaic-color-bg-container, #ffffff)
   );
   border: 1px solid color-mix(in srgb, var(--agent-avatar-accent) 18%, transparent);
   border-radius: 50%;
@@ -225,7 +225,7 @@
     z-index: 5;
     width: min(278px, calc(100vw - 24px));
     padding: 14px 10px;
-    background: var(--keeco-color-bg-container, #ffffff);
+    background: var(--tlaic-color-bg-container, #ffffff);
     border: 1px solid var(--agent-line);
     border-radius: 18px;
     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14);

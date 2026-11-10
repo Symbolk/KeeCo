@@ -39,17 +39,17 @@ Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
 CLI 或服务端工具推荐用环境变量：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
-export KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
-export KEECO_MAAS_MODEL="<authorized-model-id>"
+export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
+export TONGMING_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
+export TONGMING_MAAS_MODEL="<authorized-model-id>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
-$env:KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
-$env:KEECO_MAAS_MODEL="<authorized-model-id>"
+$env:TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:TONGMING_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
+$env:TONGMING_MAAS_MODEL="<authorized-model-id>"
 ```
 
 ## 最小请求验证
@@ -57,15 +57,15 @@ $env:KEECO_MAAS_MODEL="<authorized-model-id>"
 先验证模型列表：
 
 ```bash
-curl "$KEECO_MAAS_BASE_URL/models" \
-  -H "Authorization: Bearer $KEECO_MAAS_API_KEY"
+curl "$TONGMING_MAAS_BASE_URL/models" \
+  -H "Authorization: Bearer $TONGMING_MAAS_API_KEY"
 ```
 
 再验证 Chat Completions：
 
 ```bash
-curl "$KEECO_MAAS_BASE_URL/chat/completions" \
-  -H "Authorization: Bearer $KEECO_MAAS_API_KEY" \
+curl "$TONGMING_MAAS_BASE_URL/chat/completions" \
+  -H "Authorization: Bearer $TONGMING_MAAS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "<authorized-model-id>",

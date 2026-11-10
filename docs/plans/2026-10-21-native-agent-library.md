@@ -48,4 +48,4 @@ WorkBuddy 通过 ACP `session/load` 与 `session/prompt` 续聊，原生进程�
 
 日常运行核验：4310 后端进程 cwd 为当前 KeeCo 工作区，配置来自 `~/.keeco-dev/config.yaml`；5173 为工作区前端，8080 返回 Vite 当前模块以及更新后的列表入口，`/health/ready` 返回 SQLite ready，未认证的目录 API 返回 401。未切换发布快照或写入日常测试实体。
 
-本轮 Cordis 收口及续聊实测的增量记录见 原生续聊验收（历史引用：`2026-10-21-native-agent-resume.md`，原文件不随当前仓库分发）。上述初始计数与测试数量为接入列表阶段记录。
+本轮 Cordis 收口及续聊实测的增量记录见 [原生续聊验收](../reviews/2026-10-21-native-agent-resume.md)。上述初始计数与测试数量为接入列表阶段记录。

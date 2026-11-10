@@ -1,6 +1,5 @@
 import Capacitor
 import UIKit
-import UserNotifications
 
 /**
  * KeeCo iOS application delegate.
@@ -29,12 +28,11 @@ import UserNotifications
  * refresh claim is invented on the iOS side.
  */
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate {
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    UNUserNotificationCenter.current().delegate = self
     #if KEECO_NATIVE_TEST_HOST
     // NativeTests build configuration ONLY (derived from Debug; see
     // project.pbxproj and the App scheme's TestAction). The isolated XCTest
@@ -60,13 +58,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     )
     configuration.delegateClass = SceneDelegate.self
     return configuration
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-    KeeTodoReminders.captureOpen(response); completionHandler()
-  }
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler(notification.request.identifier.hasPrefix("keeco.todo.") ? [.banner,.sound] : [])
   }
 
   func applicationWillTerminate(_ application: UIApplication) {

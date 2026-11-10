@@ -47,13 +47,13 @@
   min-width: 0;
   gap: 8px;
   padding: 8px 10px;
-  color: var(--keeco-color-primary-on-soft, var(--admin-color-primary-on-soft, #6d28d9));
-  background: var(--keeco-color-primary-soft, var(--admin-color-primary-soft));
+  color: var(--tlaic-color-primary-on-soft, var(--admin-color-primary-on-soft, #6d28d9));
+  background: var(--tlaic-color-primary-soft, var(--admin-color-primary-soft));
   border: 1px solid
     color-mix(
       in srgb,
-      var(--keeco-color-primary, var(--admin-color-primary, #3264d6)) 18%,
-      var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff))
+      var(--tlaic-color-primary, var(--admin-color-primary, #3264d6)) 18%,
+      var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
     );
   border-radius: 8px;
 }

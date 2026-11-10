@@ -248,50 +248,6 @@ describe('anonymous public asset surface', () => {
 });
 
 describe('manage surface (session seam + permission port)', () => {
-  it('reads the selected host asset even when the HTTP host resolves elsewhere', async () => {
-    const { app } = makeHarness();
-    const headers = { 'x-test-principal': PRINCIPAL, host: 'b.example.com' };
-    const upload = await app.inject({
-      method: 'POST',
-      url: '/api/center/v1/branding/assets/upsert?hostId=host-a&slot=logo',
-      headers: { ...headers, 'content-type': 'image/png' },
-      payload: Buffer.from(REAL_PNG)
-    });
-    expect(upload.statusCode).toBe(200);
-    for (const query of ['hostId=host-a&slot=logo', 'slot=logo']) {
-      const preview = await app.inject({ url: '/api/center/v1/branding/assets?' + query, headers });
-      expect(preview.statusCode).toBe(200);
-      expect(preview.headers).toMatchObject({
-        'content-type': 'image/png',
-        'content-length': String(REAL_PNG.length),
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff'
-      });
-      expect(preview.rawPayload).toEqual(Buffer.from(REAL_PNG));
-    }
-    for (const query of ['hostId=host-b&slot=logo', 'hostId=host-a&slot=favicon']) {
-      const missing = await app.inject({ url: '/api/center/v1/branding/assets?' + query, headers });
-      expect(missing.statusCode).toBe(404);
-      expect(missing.json().code).toBe('branding_asset_not_found');
-    }
-  });
-
-  it('checks management permission before disclosing even whether an asset exists', async () => {
-    const url = '/api/center/v1/branding/assets?hostId=host-a&slot=logo';
-    expect((await makeHarness().app.inject({ url })).statusCode).toBe(401);
-    for (const [permission, statusCode] of [
-      [denyPort, 403],
-      [brokenPort, 503]
-    ] as const) {
-      const denied = await makeHarness({ permission }).app.inject({
-        url,
-        headers: { 'x-test-principal': PRINCIPAL }
-      });
-      expect(denied.statusCode).toBe(statusCode);
-      expect(denied.headers['content-type']).toContain('application/json');
-    }
-  });
-
   it('rejects anonymous callers with the legacy problem envelope', async () => {
     const { app } = makeHarness();
     const response = await app.inject({ url: '/api/center/v1/branding' });

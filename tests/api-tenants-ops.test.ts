@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { createPool, migrate } from '@keeco/storage';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
 import { registerOpsRoutes } from '../apps/api/src/ops.js';
 
@@ -23,9 +23,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfig = resolve(
-  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
-);
+const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 async function makeApp(pool: Pool): Promise<FastifyInstance> {
@@ -33,8 +31,7 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
   const options = {
     pool,
     authorize: async () => true,
-    authorizePlatform: async () => true,
-    resolveActor: () => ({ tenantId: '', userId: 'usr-tenants-ops-test' })
+    resolveActor: () => ({ tenantId: 'local', userId: 'usr-tenants-ops-test' })
   };
   registerTenantRoutes(app, options);
   registerOpsRoutes(app, options);
@@ -47,7 +44,9 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
   it('serves the tenant lifecycle with governance and quota round-trips', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
 
@@ -75,9 +74,6 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
       payload: { name: `it-tenant-${runId}-renamed`, plan: 'enterprise' }
     });
     expect(updated.statusCode).toBe(200);
-    const projected = await app.inject({ url: '/api/center/v1/tenants?page=1&search=' + tenantId });
-    expect(projected.json().data[0].summary.latestActivity.action).toBe('enterprise.updated');
-
     expect(updated.json()).toMatchObject({
       name: `it-tenant-${runId}-renamed`,
       plan: 'enterprise'
@@ -123,33 +119,10 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
     const quota = await app.inject({ url: `/api/center/v1/tenants/quota?id=${tenantId}` });
     expect(quota.statusCode).toBe(200);
     expect(quota.json().tenantId).toBe(tenantId);
-    const quotaURL = `/api/center/v1/tenants/quota/update?id=${tenantId}`;
-    expect(
-      (await app.inject({ method: 'POST', url: quotaURL, payload: { maxUsers: 78 } })).statusCode
-    ).toBe(400);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: quotaURL,
-          payload: { billingCycleDay: 32, reason: '账期修正', acknowledged: true }
-        })
-      ).statusCode
-    ).toBe(400);
-    await pool.query(
-      'UPDATE tenant_quotas SET member_monthly_token_limit=7654321 WHERE tenant_id=$1',
-      [tenantId]
-    );
     const quotaUpdate = await app.inject({
       method: 'POST',
       url: `/api/center/v1/tenants/quota/update?id=${tenantId}`,
-      payload: {
-        maxUsers: 77,
-        maxInstances: 7,
-        monthlyTokenLimit: 123456789,
-        reason: '扩大成员容量',
-        acknowledged: true
-      }
+      payload: { maxUsers: 77, maxInstances: 7, monthlyTokenLimit: 123456789 }
     });
     expect(quotaUpdate.statusCode).toBe(200);
     expect(quotaUpdate.json()).toMatchObject({
@@ -158,37 +131,12 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
       monthlyTokenLimit: '123456789'
     });
     const quotaAfter = await app.inject({ url: `/api/center/v1/tenants/quota?id=${tenantId}` });
-    expect(quotaAfter.json()).toMatchObject({ maxUsers: 77, memberMonthlyTokenLimit: '7654321' });
-    const change = (
-      await pool.query(
-        "SELECT actor_user_id,payload FROM identity_audit_log WHERE tenant_id=$1 AND action='quota.tenant.update'",
-        [tenantId]
-      )
-    ).rows;
-    expect(change).toHaveLength(1);
-    expect(change[0]).toMatchObject({
-      actor_user_id: 'usr-tenants-ops-test',
-      payload: {
-        before: { maxUsers: 50 },
-        after: { maxUsers: 77 },
-        reason: '扩大成员容量',
-        acknowledged: true
-      }
-    });
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/center/v1/tenants/suspend',
-          payload: { id: tenantId }
-        })
-      ).statusCode
-    ).toBe(400);
+    expect(quotaAfter.json().maxUsers).toBe(77);
 
     const suspended = await app.inject({
       method: 'POST',
       url: '/api/center/v1/tenants/suspend',
-      payload: { id: tenantId, reason: '暂停合作', acknowledged: true }
+      payload: { id: tenantId }
     });
     expect(suspended.statusCode).toBe(200);
     expect(suspended.json()).toEqual({ id: tenantId, status: 'suspended' });
@@ -197,7 +145,9 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
   it('serves the ops projections and the action → audit-trail loop', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
 
@@ -207,13 +157,16 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
     expect(Array.isArray(instances.json().instances)).toBe(true);
 
     const capacity = await app.inject({ url: '/api/center/v1/ops/capacity-scheduling' });
-    expect(capacity.statusCode).toBe(501);
+    expect(capacity.statusCode).toBe(200);
+    expect(typeof capacity.json().capacity.totalSlots).toBe('number');
 
     const alerts = await app.inject({ url: '/api/center/v1/ops/observability-alerts' });
-    expect(alerts.statusCode).toBe(501);
+    expect(alerts.statusCode).toBe(200);
+    expect(typeof alerts.json().summary.totalAlerts).toBe('number');
 
     const events = await app.inject({ url: '/api/center/v1/ops/runtime-events' });
-    expect(events.statusCode).toBe(501);
+    expect(events.statusCode).toBe(200);
+    expect(Array.isArray(events.json().events)).toBe(true);
 
     const monitor = await app.inject({ url: '/api/center/v1/ops/service-monitor' });
     expect(monitor.statusCode).toBe(200);
@@ -231,7 +184,7 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
       payload: { action: 'it-capacity-probe', resourceId: `it-${runId}`, reason: 'integration' }
     });
     expect(capacityAction.statusCode).toBe(200);
-    expect(capacityAction.json().status).toBe('recorded');
+    expect(capacityAction.json().status).toBe('accepted');
     const eventsAction = await app.inject({
       method: 'POST',
       url: '/api/center/v1/ops/runtime-events/actions',

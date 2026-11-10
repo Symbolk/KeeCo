@@ -1,4 +1,3 @@
-import { formatDateTime } from '@keeco/shared/dateTime';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Children, type ReactNode } from 'react';
 import { CalendarDays } from 'lucide-react';
@@ -44,12 +43,14 @@ export function AgendaEventCard({
   const isMeeting = !!event.joinUrl || source?.provider !== 'keeco';
   const start = event.startsAt ? new Date(event.startsAt) : null;
   const end = event.endsAt ? new Date(event.endsAt) : null;
-  const clock = (value: Date) => formatDateTime(value.toISOString());
+  const sameDay = start && end && start.toDateString() === end.toDateString();
+  const clock = (value: Date) =>
+    value.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const minutes = start && end ? Math.round((end.getTime() - start.getTime()) / 60000) : 0;
   const clockLine = event.allDay
     ? '全天'
     : start
-      ? `${clock(start)}${end ? ` – ${clock(end)}` : ''}`
+      ? `${clock(start)}${sameDay && end ? ` – ${clock(end)}` : ''}`
       : '待定';
   const duration =
     !event.allDay && minutes > 0
@@ -135,7 +136,7 @@ export function AgendaEventCard({
         ) : (
           <h3>{title ?? event.title}</h3>
         )}
-        {(layout !== 'row' || event.allDay) && (
+        {(layout !== 'row' || !sameDay || event.allDay) && (
           <div className="meeting-agenda-time">
             <CalendarDays size={15} aria-hidden="true" />
             <span>{agendaTimeLabel(event)}</span>

@@ -66,7 +66,7 @@
   color: var(--sess-accent);
 }
 .sess-optimization-state[data-state='adopted'] {
-  color: var(--keeco-color-success, #38966b);
+  color: var(--tlaic-color-success, #38966b);
 }
 .sess-optimization-action {
   min-height: 36px;

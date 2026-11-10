@@ -37,16 +37,16 @@
     border-color 0.16s ease,
     background 0.16s ease,
     box-shadow 0.16s ease;
-  border-bottom: 2px solid var(--keeco-color-split);
+  border-bottom: 2px solid var(--tlaic-color-split);
 }
 
 .usage-insight-metric-card:hover {
   border-color: color-mix(
     in srgb,
     var(--usage-insight-metric-accent, #3264d6) 28%,
-    var(--keeco-color-split, #e2e8f0)
+    var(--tlaic-color-split, #e2e8f0)
   );
-  background: var(--keeco-color-bg-fill);
+  background: var(--tlaic-color-bg-fill);
 }
 
 .usage-insight-metric-card:focus-visible {
@@ -56,9 +56,9 @@
 }
 
 .usage-insight-metric-card-tokens {
-  --usage-insight-metric-accent: var(--keeco-color-primary);
-  --usage-insight-metric-accent-soft: var(--keeco-color-primary-soft);
-  --usage-insight-metric-accent-softer: var(--keeco-color-bg-fill);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
   --usage-insight-metric-accent-glow: transparent;
 }
 
@@ -67,22 +67,22 @@
 }
 
 .usage-insight-metric-card-cost {
-  --usage-insight-metric-accent: var(--keeco-color-primary);
-  --usage-insight-metric-accent-soft: var(--keeco-color-primary-soft);
-  --usage-insight-metric-accent-softer: var(--keeco-color-bg-fill);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
   --usage-insight-metric-accent-glow: transparent;
 }
 
 .usage-insight-metric-card-requests {
-  --usage-insight-metric-accent: var(--keeco-color-primary);
-  --usage-insight-metric-accent-soft: var(--keeco-color-primary-soft);
-  --usage-insight-metric-accent-softer: var(--keeco-color-bg-fill);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
   --usage-insight-metric-accent-glow: transparent;
 }
 
 .usage-insight-metric-card-active {
   background: transparent;
-  border-color: var(--keeco-color-primary);
+  border-color: var(--tlaic-color-primary);
   box-shadow: none;
 }
 
@@ -103,7 +103,7 @@
   width: 20px;
   height: 20px;
   place-items: center;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   background: transparent;
   border: 0;
   border-radius: 10px;
@@ -222,7 +222,7 @@
   color: color-mix(
     in srgb,
     var(--usage-insight-metric-accent) 72%,
-    var(--keeco-color-text-heading, #0f172a)
+    var(--tlaic-color-text-heading, #0f172a)
   );
   font-size: 12px;
   font-weight: 600;
@@ -645,7 +645,7 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
 
   .usage-insight-metric-card {
     padding: 12px 0 16px;
-    border-bottom: 2px solid var(--keeco-color-split);
+    border-bottom: 2px solid var(--tlaic-color-split);
   }
 
   .usage-insight-metric-value {

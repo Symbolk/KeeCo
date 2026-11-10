@@ -1,6 +1,6 @@
 .memory-document {
-  --memory-accent: var(--keeco-color-primary, #5e4bc8);
-  --memory-muted: var(--keeco-color-text-secondary, #737981);
+  --memory-accent: var(--tlaic-color-primary, #5e4bc8);
+  --memory-muted: var(--tlaic-color-text-secondary, #737981);
 }
 .memory-document .memory-heading {
   flex-wrap: wrap;
@@ -26,7 +26,7 @@
 .memory-document-body blockquote {
   margin-inline: 0;
   padding-left: 16px;
-  border-left: 3px solid var(--keeco-color-split);
+  border-left: 3px solid var(--tlaic-color-split);
   color: var(--memory-muted);
 }
 .memory-document-body a {
@@ -46,7 +46,7 @@
 .memory-document-body pre {
   overflow: auto;
   padding: 12px;
-  background: var(--sess-subtle, var(--keeco-color-fill-tertiary));
+  background: var(--sess-subtle, var(--tlaic-color-fill-tertiary));
   border-radius: 8px;
 }
 .memory-document-body table {
@@ -57,7 +57,7 @@
 .memory-document-body td,
 .memory-document-body th {
   padding: 6px 10px;
-  border: 1px solid var(--sess-border, var(--keeco-color-split));
+  border: 1px solid var(--sess-border, var(--tlaic-color-split));
 }
 .memory-document-body img {
   max-width: 100%;
@@ -74,7 +74,7 @@
 
 .memory-section {
   padding: 18px 0;
-  border-bottom: 1px solid var(--keeco-color-split);
+  border-bottom: 1px solid var(--tlaic-color-split);
 }
 .memory-heading {
   display: flex;
@@ -113,7 +113,7 @@
   font-size: 13px;
 }
 .memory-muted {
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: 12px;
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {

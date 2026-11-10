@@ -210,9 +210,9 @@ function ManagementContent({
           ) : (
             <div className="runtime-plugin-list">
               {query.data.entries.map((row) => (
-                <Button
+                <button
                   key={row.key}
-                  htmlType="button"
+                  type="button"
                   onClick={() => {
                     setConfirm(undefined);
                     setError('');
@@ -226,7 +226,7 @@ function ManagementContent({
                   <span>
                     {interfaceCopy(status[row.status])} · {row.version}
                   </span>
-                </Button>
+                </button>
               ))}
             </div>
           )}

@@ -90,7 +90,7 @@ button.keeco-conversation-content[data-content-kind='file'][data-compact]:hover 
   border: 1px solid var(--sess-border);
   border-radius: 16px;
   padding: 0 8px;
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--sess-muted);
   box-shadow:
     0 1px 2px #22252b0d,

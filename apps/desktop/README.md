@@ -399,7 +399,7 @@ Use the default `--distribution direct` for Mac DMG releases. Signed releases
 require Developer ID, notarization and actual installed-package acceptance.
 The retained `mas-dev`/`mas` options are research only: sandbox terminal job
 control and Ctrl+C did not pass acceptance, and no Mac TestFlight package was
-uploaded.
+uploaded. See [distribution evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
 
 `electron-builder.yml` consumes staged inputs produced by the release step:
 `staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
@@ -456,7 +456,7 @@ rules are in `MANUAL-ACCEPTANCE.md`; `manual` and `blocked` never count as passe
 
 | Component        | Version                                                     | Verification                                                                  |
 | ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Electron         | `44.9.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
+| Electron         | `44.5.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
 | electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                          |
 | Bundled Node     | official Node 24.x matching `.nvmrc`/`engines` (`>=24 <25`) | `node --version` on the bundled binary; `verify-package.mjs` refuses non-24   |
 | SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                  |

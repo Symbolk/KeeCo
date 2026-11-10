@@ -1,28 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  Bell,
-  CircleHelp,
-  LogOut,
-  Settings2,
-  UserRound,
-  Monitor,
-  Link2,
-  Menu,
-  Gauge,
-  ShieldCheck
-} from 'lucide-react';
+import { Bell, CircleHelp, LogOut, Settings2, UserRound, Monitor, Link2, Menu } from 'lucide-react';
 import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
-import { SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import './WorkspaceAccountMenu.css';
 
-export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
-  const Trigger = rail ? SidebarRailButton : Button;
+export function WorkspaceAccountMenu() {
   useInterfaceLanguage();
   const { user, status, logout } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -34,9 +20,6 @@ export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
   const id = useId();
   const signedIn = status === 'authenticated';
   const localOwner = user?.kind === 'local-owner';
-  const management = useManagementScopes(user);
-  const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
-  const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
   const menuLabel = localOwner ? interfaceCopy('应用菜单') : interfaceCopy('账户菜单');
   const hasNotifications = useHostFeature('notifications');
   const notifications = useAppNotifications(
@@ -110,28 +93,6 @@ export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
               <span>{interfaceCopy('连接')}</span>
             </Link>
           )}
-          {hasConsole && (
-            <Link to="/console" role="menuitem">
-              <Gauge size={18} />
-              <span>{interfaceCopy('控制台')}</span>
-            </Link>
-          )}
-          {hasPlatform && (
-            <Link to="/platform" role="menuitem">
-              <ShieldCheck size={18} />
-              <span>{interfaceCopy('平台管理')}</span>
-            </Link>
-          )}
-          {management.loading && (
-            <Button role="menuitem" loading disabled>
-              {interfaceCopy('读取管理权限')}
-            </Button>
-          )}
-          {management.error && (
-            <Button role="menuitem" onClick={management.reload}>
-              {interfaceCopy('重新读取管理权限')}
-            </Button>
-          )}
           <Link to="/notifications" role="menuitem" data-control="notifications">
             <Bell size={18} />
             <span>{interfaceCopy('通知')}</span>
@@ -139,10 +100,10 @@ export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </Link>
-          <Button href="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
+          <a href="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
             <CircleHelp size={18} />
             <span>{interfaceCopy('帮助')}</span>
-          </Button>
+          </a>
           {!localOwner &&
             (signedIn ? (
               <Button
@@ -179,7 +140,7 @@ export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
         </div>
       }
     >
-      <Trigger
+      <Button
         ref={trigger}
         type="text"
         className="workspace-account-trigger"
@@ -200,7 +161,7 @@ export function WorkspaceAccountMenu({ rail = false }: { rail?: boolean }) {
           <NameAvatar fullText={user?.name} fallbackText="K" size={32} />
         )}
         {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
-      </Trigger>
+      </Button>
     </Popover>
   );
 }

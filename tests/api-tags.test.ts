@@ -97,31 +97,6 @@ function makeHarness(depsOver: Partial<TagsServiceDeps> = {}): Harness {
 }
 
 describe('POST /api/v1/tags/list', () => {
-  it('returns the exact disabled edit target and reports write permission independently of list access', async () => {
-    const { app } = makeHarness({
-      permission: {
-        authorize: async (q) => (q.permission === 'workspace.access' ? 'allow' : 'deny')
-      }
-    });
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tags/list?id=bbbbbbbbbbbb&includePermissions=true',
-      headers: { 'x-test-principal': PRINCIPAL }
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({
-      canManage: false,
-      data: [{ id: 'bbbbbbbbbbbb', status: 'disabled' }]
-    });
-    const write = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tags/update?id=bbbbbbbbbbbb',
-      headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: 'changed' }
-    });
-    expect(write.statusCode).toBe(403);
-  });
-
   it('rejects anonymous callers with the problem envelope', async () => {
     const { app } = makeHarness();
     const response = await app.inject({

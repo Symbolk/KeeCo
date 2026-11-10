@@ -450,19 +450,6 @@ export interface TargetRequirements {
 }
 
 export interface ExecutionBinding {
-  /** A human choice narrowed to one native operation at an existing SessionGoal revision. */
-  readonly goalOperation?: {
-    goalId: string;
-    decisionRevision: number;
-    capability: 'agenda.events.update';
-    argumentsDigest: string;
-    arguments?: {
-      sourceId: string;
-      eventId: string;
-      expectedRevisionAt: string;
-      changes: { time: import('@keeco/contracts').SessionGoalCalendarChoice['time'] };
-    };
-  };
   readonly schemaVersion: typeof BINDING_SCHEMA_VERSION | typeof GRAPH_BINDING_SCHEMA_VERSION;
   readonly bindingId: string;
   readonly createdAt: string;
@@ -1021,27 +1008,7 @@ export function buildExecutionBinding(
       assertDigest(skill.entryContentDigest, 'skill.entryContentDigest');
   }
   const budget = runBudgetSchema.parse(source.budget);
-  if (
-    source.goalOperation &&
-    (!isEntityId(source.goalOperation.goalId) ||
-      !Number.isSafeInteger(source.goalOperation.decisionRevision) ||
-      source.goalOperation.decisionRevision < 1 ||
-      source.goalOperation.capability !== 'agenda.events.update' ||
-      (source.goalOperation.arguments !== undefined &&
-        executionValueDigest(source.goalOperation.arguments) !==
-          source.goalOperation.argumentsDigest) ||
-      !/^sha256:[a-f0-9]{64}$/.test(source.goalOperation.argumentsDigest) ||
-      source.tools.length !== 1 ||
-      source.tools[0]?.capability !== source.goalOperation.capability ||
-      source.graph ||
-      source.agent ||
-      source.agentDebug ||
-      source.skills.length ||
-      source.pluginComposition?.length)
-  )
-    throw new Error('invalid_goal_operation_binding');
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
-    ...(source.goalOperation ? { goalOperation: source.goalOperation } : {}),
     schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
     bindingId: source.bindingId ?? newBindingId(),
     createdAt: source.createdAt ?? new Date().toISOString(),
@@ -1131,7 +1098,7 @@ export function invocationOf(
     ...(model?.generationParameters
       ? { modelGenerationParameters: model.generationParameters }
       : {}),
-    ...(binding?.agent?.agentId ? { agentId: binding.agent.agentId } : {}),
+    ...(binding?.agent?.agentId ? {agentId:binding.agent.agentId} : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
     // B03: the sealed epoch rides at invocation top level so the pinned
     // dispatch in PluginExecutionTarget resolves it without re-reading the

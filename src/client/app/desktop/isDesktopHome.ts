@@ -13,18 +13,7 @@ export function isDesktopHome(location: {
     'newConversation' in location.state &&
     location.state.newConversation === true &&
     Object.keys(location.state).length === 1;
-  const homeFilters = new Set([
-    'homeStart',
-    'homeDay',
-    'homeTab',
-    'homeDone',
-    'homeDevice',
-    'homeDate',
-    'homeSpan',
-    'homeView',
-    'todoConnectionId',
-    'todoId'
-  ]);
+  const homeFilters = new Set(['homeStart', 'homeDay', 'homeTab', 'homeDone', 'homeDevice']);
   const hasSessionContext = [...new URLSearchParams(location.search).keys()].some(
     (key) => !homeFilters.has(key)
   );

@@ -3,6 +3,7 @@
 @import '../shared/auth/LoginPage.css';
 
 @import './shells/AppFoundation.css';
+@import './components/ModelApiName.css';
 @import './pages/CodingAgentPage.css';
 @import './shells/AppWorkspace.css';
 @import './pages/UsagePage.css';

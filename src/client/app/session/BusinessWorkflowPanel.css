@@ -47,6 +47,12 @@
 }
 .business-workflow-panel summary {
   cursor: pointer;
+  padding: 8px 0;
+}
+.business-workflow-panel select {
+  color: inherit;
+  background: transparent;
+  padding: 6px;
 }
 .business-workflow-result + .business-workflow-result {
   margin-top: 20px;

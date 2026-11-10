@@ -1,4 +1,3 @@
-import type { TrustedApplicationRegistry } from './trusted-application-registry.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store/portable';
 import {
@@ -27,7 +26,6 @@ export async function openTrustedDeviceApplication(input: {
   resolve: () => Promise<TrustedLocalOwnerView | null>;
   facility: TrustedDeviceExecutionFacility;
   active: () => boolean;
-  applications?: TrustedApplicationRegistry;
 }) {
   const catalog = await SqliteAppStoreCatalog.open(input.driver);
   const installations = await SqliteAppStoreInstallations.open(input.driver);
@@ -219,31 +217,21 @@ export async function openTrustedDeviceApplication(input: {
       destination: '本机设备操作'
     };
   }
-  const resolveScope = async (
-    run: Parameters<Parameters<typeof SqliteApplicationPermissionDeclarations.open>[2]>[0],
-    capability: string
-  ) => {
-    if (!capability.startsWith('computer.')) return null;
-    const scope = await current(capability);
-    return run.input.principal?.localOwnerAuthentication?.ownerId === scope.ownerId ? scope : null;
-  };
-  const refreshPolicies = input.applications?.register('computer', resolveScope, () => policies);
-  const declarations =
-    input.applications?.declarations ??
-    (await SqliteApplicationPermissionDeclarations.open(
-      input.driver,
-      input.runs,
-      resolveScope,
-      policies
-    ));
-  if (!input.applications) input.permissions.attachApplications(declarations);
-  const admitted = async (capability?: string) => {
-    const result = await current(capability);
-    refreshPolicies?.();
-    return result;
-  };
+  const declarations = await SqliteApplicationPermissionDeclarations.open(
+    input.driver,
+    input.runs,
+    async (run, capability) => {
+      if (!capability.startsWith('computer.')) return null;
+      const scope = await current(capability);
+      return run.input.principal?.localOwnerAuthentication?.ownerId === scope.ownerId
+        ? scope
+        : null;
+    },
+    policies
+  );
+  input.permissions.attachApplications(declarations);
   return {
-    current: admitted,
+    current,
     declarations,
     catalog,
     installations,

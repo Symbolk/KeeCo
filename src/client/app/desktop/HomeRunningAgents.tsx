@@ -1,4 +1,3 @@
-import { Button } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bot, ArrowUpRight, Info } from 'lucide-react';
@@ -97,9 +96,9 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
                 <ArrowUpRight size={14} aria-hidden />
               </Link>
             ) : (
-              <Button
+              <button
                 ref={index === 0 ? first : undefined}
-                htmlType="button"
+                type="button"
                 aria-busy={opening === session.nativeRef}
                 aria-disabled={!!opening}
                 onClick={() => void openNative(session.nativeRef!)}
@@ -109,7 +108,7 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
                   {interfaceCopy(opening === session.nativeRef ? '正在打开…' : '原应用')}
                 </span>
                 <ArrowUpRight size={14} aria-hidden />
-              </Button>
+              </button>
             )}
           </li>
         ))}
@@ -130,9 +129,9 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
       }}
       content={content}
     >
-      <Button
+      <button
         ref={trigger}
-        htmlType="button"
+        type="button"
         className="home-agent-tile"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -165,7 +164,7 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
           </span>
         </span>
         <span className="home-agent-name">{agent.name}</span>
-      </Button>
+      </button>
     </PickerPopover>
   );
 }
@@ -226,8 +225,8 @@ export function HomeRunningAgentScope({
         </div>
       }
     >
-      <Button
-        htmlType="button"
+      <button
+        type="button"
         className="home-agent-scope-button"
         aria-label={interfaceCopy('智能体状态来源')}
         aria-expanded={open}
@@ -236,7 +235,7 @@ export function HomeRunningAgentScope({
         }}
       >
         <Info size={15} aria-hidden />
-      </Button>
+      </button>
     </PickerPopover>
   );
 }

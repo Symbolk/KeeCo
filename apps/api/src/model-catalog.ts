@@ -1,8 +1,6 @@
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
-import { z, type ZodType } from 'zod';
-import type { Pool } from 'pg';
-import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS, CHAT_COMPAT_PROTOCOLS } from '@keeco/model-adapters';
+import type { ZodType } from 'zod';
 import type {
   CatalogActor,
   DiscoveredModel,
@@ -26,48 +24,8 @@ import {
   providerUpdateSchema
 } from '@keeco/model-gateway';
 
-const graphProtocol = z.enum(KNOWN_PROTOCOLS);
-const languageLanes = new Set<string>([...LANGUAGE_PROTOCOLS, ...CHAT_COMPAT_PROTOCOLS]);
-const graphBody = z
-  .object({
-    modelId: z.string().min(1),
-    protocols: z.array(graphProtocol).min(1).max(KNOWN_PROTOCOLS.length),
-    edges: z
-      .array(
-        z.object({
-          ingressProtocol: graphProtocol,
-          upstreamProtocol: graphProtocol,
-          strategy: z.enum(['native', 'pass', 'reject'])
-        })
-      )
-      .max(KNOWN_PROTOCOLS.length ** 2)
-  })
-  .refine(({ protocols, edges }) => {
-    const declared = new Set(protocols);
-    const pairs = new Set<string>();
-    return (
-      declared.size === protocols.length &&
-      edges.length === declared.size ** 2 &&
-      edges.every(({ ingressProtocol, upstreamProtocol, strategy }) => {
-        const pair = ingressProtocol + '/' + upstreamProtocol;
-        if (!declared.has(ingressProtocol) || !declared.has(upstreamProtocol) || pairs.has(pair))
-          return false;
-        pairs.add(pair);
-        return (
-          strategy === 'reject' ||
-          (strategy === 'native'
-            ? ingressProtocol === upstreamProtocol
-            : ingressProtocol !== upstreamProtocol &&
-              languageLanes.has(ingressProtocol) &&
-              languageLanes.has(upstreamProtocol))
-        );
-      })
-    );
-  });
-
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
-  graphPool?: Pool;
   sourceAuthor?: (
     request: FastifyRequest,
     actor: CatalogActor
@@ -603,51 +561,6 @@ export function registerModelCatalogRoutes(
 
   // ---- /api/v1/models (tenant admin, platform catalog) ----
 
-  if (options.graphPool) {
-    const pool = options.graphPool;
-    const readGraph =
-      (self: boolean): RouteHandlerMethod =>
-      async (request, reply) => {
-        const who = await actor(request);
-        if (!self && !requireAdmin(who, request, reply)) return reply;
-        const id = (request.query as QueryParams)[self ? 'modelId' : 'id'];
-        if (!id) return invalidQuery(request, reply, self ? 'modelId' : 'id');
-        return handle(request, reply, async () => {
-          const model = self
-            ? await service.getAvailableModel(who, id)
-            : await service.getModel({ ...who, managementScope: 'platform' }, id);
-          const row = (
-            await pool.query(
-              'SELECT protocol_route_graph AS graph FROM models WHERE id = $1 AND tenant_id = $2 AND NOT deleted',
-              [model.id, model.tenantId]
-            )
-          ).rows[0];
-          if (!row) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
-          return row.graph ?? { modelId: model.id, protocols: [], edges: [] };
-        });
-      };
-    app.get('/api/v1/models/protocol-route-graph', readGraph(false));
-    app.get('/api/self/v1/models/protocol-route-graph', readGraph(true));
-    app.post('/api/v1/models/protocol-route-graph/upsert', async (request, reply) => {
-      const who = await actor(request);
-      if (!requireAdmin(who, request, reply)) return reply;
-      const id = requireQueryId(request, reply, 'id');
-      if (!id) return reply;
-      const graph = parseBody(graphBody, request, reply);
-      if (!graph) return reply;
-      if (graph.modelId !== id) return invalidBody(request, reply);
-      return handle(request, reply, async () => {
-        const model = await service.getModel({ ...who, managementScope: 'platform' }, id);
-        const result = await pool.query(
-          'UPDATE models SET protocol_route_graph = $3::jsonb WHERE id = $1 AND tenant_id = $2 AND owner_user_id IS NULL AND NOT deleted',
-          [model.id, who.tenantId, JSON.stringify(graph)]
-        );
-        if (!result.rowCount) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
-        return graph;
-      });
-    });
-  }
-
   const onGETModels: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
     if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
@@ -657,49 +570,7 @@ export function registerModelCatalogRoutes(
         ...(query['providerId'] !== undefined ? { providerId: query['providerId'] } : {}),
         ...(query['status'] !== undefined ? { status: query['status'] } : {})
       });
-      const search = query['search']?.trim().toLowerCase() ?? '';
-      const source = query['modelSource'];
-      const providers = search ? await service.listProviders(who, who.managementScope) : [];
-      const providerIds = new Set(
-        providers
-          .filter((p) =>
-            [p.name, p.providerKey].some((value) => value.toLowerCase().includes(search))
-          )
-          .map((p) => p.id)
-      );
-      const filtered = rows.filter((model) => {
-        if (source && source !== (model.modelSource ?? 'unknown')) return false;
-        if (!search || providerIds.has(model.providerId)) return true;
-        return [
-          model.name,
-          model.modelId,
-          model.baseModelName,
-          model.upstreamModelId,
-          model.upstreamModelName,
-          ...model.legacyModelIds,
-          ...Object.values(model.i18n?.translations ?? {}).map((translation) => translation['name'])
-        ].some((value) => value?.toLowerCase().includes(search));
-      });
-      const sort = query['sort'];
-      if (
-        sort === 'displayName' ||
-        sort === 'modelId' ||
-        sort === 'contextLength' ||
-        sort === 'status'
-      ) {
-        const direction = query['order'] === 'desc' ? -1 : 1;
-        filtered.sort((a, b) => {
-          let comparison: number;
-          if (sort === 'contextLength')
-            comparison = (a.contextLength ?? 0) - (b.contextLength ?? 0);
-          else if (sort === 'displayName')
-            comparison = (a.name ?? a.modelId).localeCompare(b.name ?? b.modelId);
-          else comparison = a[sort].localeCompare(b[sort]);
-          return direction * comparison || a.id.localeCompare(b.id);
-        });
-      }
-      const current = query['current'] ?? query['page'];
-      return envelope(filtered, current ? { ...query, current } : query);
+      return envelope<ModelView>(rows, query);
     });
   };
   app.get('/api/v1/models', { preValidation: mapCatalogQuery() }, onGETModels);

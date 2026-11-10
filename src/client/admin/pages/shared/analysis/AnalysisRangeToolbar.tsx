@@ -1,15 +1,11 @@
-import { CalendarDays } from 'lucide-react';
-import { ManagementRangePreset } from '@keeco/components/advanced/ManagementShellButton';
 import { Button, DatePicker } from '@keeco/components/basic';
+import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import type { UsageBillingPeriod } from '@keeco/shared/api';
 import {
-  billingPeriodRange,
   type AnalysisRangeValue,
   type AnalysisTimePreset,
-  getRecentDays,
   getTimeDistance,
-  isRecentDays,
   matchTimePreset
 } from './analysisTimeRange';
 
@@ -28,71 +24,17 @@ export function AnalysisRangeToolbar({
   onRangeChange,
   billingPeriod,
   billingActive = false,
-  onBillingSelect,
-  presentation = 'default'
+  onBillingSelect
 }: {
   range: AnalysisRangeValue;
   onRangeChange: (range: AnalysisRangeValue) => void;
   billingPeriod?: UsageBillingPeriod;
   billingActive?: boolean;
   onBillingSelect?: (range: AnalysisRangeValue) => void;
-  presentation?: 'default' | 'home';
 }) {
   const { t, i18n } = useTranslation();
   const activePreset = billingActive ? null : matchTimePreset(range);
   const billingRange = billingPeriodRange(billingPeriod);
-
-  if (presentation === 'home') {
-    const recentActive = !billingActive && isRecentDays(range, 7);
-    const monthActive = !billingActive && !recentActive && activePreset === 'month';
-    return (
-      <div className="analysis-range-toolbar analysis-range-toolbar-home" key={i18n.language}>
-        <div className="analysis-range-presets">
-          <ManagementRangePreset
-            active={monthActive}
-            onClick={() => onRangeChange(getTimeDistance('month'))}
-          >
-            {t('common.dateRangeMonth')}
-          </ManagementRangePreset>
-          <ManagementRangePreset
-            active={recentActive}
-            onClick={() => onRangeChange(getRecentDays(7))}
-          >
-            {t('common.dateRangeRecent7')}
-          </ManagementRangePreset>
-          <ManagementRangePreset
-            active={billingActive}
-            disabled={!billingRange || !onBillingSelect}
-            title={
-              billingRange
-                ? `${billingRange[0].format('YYYY-MM-DD')} ～ ${billingRange[1].format('YYYY-MM-DD')}`
-                : undefined
-            }
-            onClick={() => {
-              if (billingRange && onBillingSelect) onBillingSelect(billingRange);
-            }}
-          >
-            {t('common.dateRangeBillingPeriod')}
-          </ManagementRangePreset>
-        </div>
-        <RangePicker
-          className="analysis-range-picker keeco-compact-range-picker"
-          prefix={<CalendarDays size={16} aria-hidden />}
-          suffixIcon={null}
-          value={range}
-          allowClear={false}
-          variant="borderless"
-          format="MM/DD"
-          separator=" — "
-          onChange={(values) => {
-            if (values?.[0] && values?.[1]) {
-              onRangeChange([values[0].startOf('day'), values[1].endOf('day')]);
-            }
-          }}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="analysis-range-toolbar" key={i18n.language}>
@@ -131,4 +73,14 @@ export function AnalysisRangeToolbar({
       />
     </div>
   );
+}
+
+function billingPeriodRange(period?: UsageBillingPeriod): AnalysisRangeValue | null {
+  const start = period?.start.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+  const end = period?.end.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+  if (!start || !end) return null;
+  const from = dayjs(start).startOf('day');
+  const to = dayjs(end).subtract(1, 'day').endOf('day');
+  if (!from.isValid() || !to.isValid() || to.isBefore(from)) return null;
+  return [from, to];
 }

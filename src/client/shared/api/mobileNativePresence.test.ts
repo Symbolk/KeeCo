@@ -122,27 +122,6 @@ describe('native /me login-presence projection', () => {
     }
   });
 
-  it('exposes the prepared calendar and notifications on the current native protocol', async () => {
-    installCarrier((call, key) =>
-      call.operation === 'owner.current'
-        ? resultEnvelope(key, ownerView)
-        : {
-            kind: 'result',
-            protocol: { major: 1, minor: 20 },
-            key,
-            result: {
-              protocol: { major: 1, minor: 20 },
-              capabilities: READY_CAPABILITIES,
-              platformLabel: 'android'
-            }
-          }
-    );
-    const response = await handleMobileNativeApiRequest('GET', '/api/v1/me');
-    const body = await response!.json();
-    expect(body.unavailableFeatures).not.toContain('notifications');
-    expect(body.unavailableFeatures).not.toContain('meetingAgenda');
-  });
-
   it('adds nothing on the web lane: without a carrier /me stays with the server', async () => {
     expect(hasMobileNativeCarrier()).toBe(false);
     expect(await handleMobileNativeApiRequest('GET', '/api/v1/me')).toBeNull();

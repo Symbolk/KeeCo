@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, UnifiedSearchInput } from '@keeco/components/basic';
+import { Input, Button } from '@keeco/components/basic';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import {
   Search,
@@ -246,15 +246,15 @@ export function CapabilityDirectory<T extends CapabilityItem>({
             </div>
           )}
           <nav aria-label={interfaceCopy('能力分类')}>
-            <Button
-              htmlType="button"
+            <button
+              type="button"
               aria-current={activeDomain === 'all' ? 'true' : undefined}
               onClick={() => setDomain('all')}
             >
               <LayoutGrid size={17} aria-hidden />
               <span>{interfaceCopy('全部能力')}</span>
               <small>{count(navigationItems)}</small>
-            </Button>
+            </button>
             {sections.map((section) => (
               <div
                 className="cap-nav-section"
@@ -264,8 +264,8 @@ export function CapabilityDirectory<T extends CapabilityItem>({
               >
                 <span className="cap-nav-section-title">{section.title}</span>
                 {section.domains.map((d) => (
-                  <Button
-                    htmlType="button"
+                  <button
+                    type="button"
                     key={d}
                     aria-current={activeDomain === d ? 'true' : undefined}
                     onClick={() => setDomain(d)}
@@ -273,7 +273,7 @@ export function CapabilityDirectory<T extends CapabilityItem>({
                     <CapabilityIcon domain={d} size={17} />
                     <span>{d?.trim() || interfaceCopy('其他能力')}</span>
                     <small>{count(navigationItems.filter((c) => c.domain === d))}</small>
-                  </Button>
+                  </button>
                 ))}
               </div>
             ))}
@@ -288,13 +288,13 @@ export function CapabilityDirectory<T extends CapabilityItem>({
           </span>
         ) : (
           <div className="cap-directory-search">
-            <UnifiedSearchInput
+            <Input
               allowClear
-
+              prefix={<Search size={17} aria-hidden />}
               aria-label={searchLabel}
               placeholder={interfaceCopy('搜索名称或用途')}
               value={query}
-              onChange={(e) => setQuery(e)}
+              onChange={(e) => setQuery(e.target.value)}
             />
             <span role="status">
               {filtered.length}
@@ -385,14 +385,14 @@ export function CapabilityRowInfo({
   return (
     <div className="cap-row-info">
       <div className="cap-row-heading">
-        <Button
-          htmlType="button"
+        <button
+          type="button"
           className="cap-row-name"
           onClick={onClick}
           aria-label={interfaceCopy('查看{{v0}}详情', { v0: text.name })}
         >
           {text.name}
-        </Button>
+        </button>
         <EnterpriseResourceMark
           enterprise={capability.enterpriseProvided === true}
           securityConfigured={securityConfigured}

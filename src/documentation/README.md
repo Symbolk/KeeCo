@@ -1,6 +1,6 @@
 # 文档站
 
-用户文档由 Docusaurus 构建，源码位于本目录。
+从原 `TongminLAIC-AI-Platform/frontend/docs` 及其 `docs` 内容目录恢复的独立 Docusaurus 站点。源码和图片均在当前仓库；构建及运行不依赖旧检出目录、旧 Go API 或旧容器。
 
 - `npm run build:docs`：构建到 `dist/documentation`，检查 Markdown 与站内链接；`npm run build` 和正式 Docker 镜像包含此步骤。
 - `npm run docs:verify -w @keeco/client`：检查三个导航分区的文档映射。

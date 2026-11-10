@@ -131,7 +131,7 @@ Per the latest 2026-10-29 user decision, iPhone/iPad use TestFlight and the full
 Mac desktop uses DMG. The iOS-on-Mac compatibility app is not the desktop
 product; Mac testing is disabled in the KeeCo Internal TestFlight group.
 Do not expose unsupported desktop capabilities by removing mobile availability
-flags.
+flags. See [Mac distribution decision](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
 
 iPad uses the shared wide navigation and compact navigation below the existing
 viewport breakpoint. The native host offers the same destinations at either

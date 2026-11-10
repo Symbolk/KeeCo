@@ -423,7 +423,6 @@ export function useUnifiedMeeting(
       record &&
       record.sessionId === sessionId &&
       record.sources.length > 0 &&
-      !record.finalized &&
       record.analysis === 'idle' &&
       !record.task &&
       analysisModel &&

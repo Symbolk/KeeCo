@@ -17,7 +17,7 @@
  * dist/client) is untouched: this script never writes outside dist-ui and
  * never changes the shared config file. After the build it FAILS if the
  * output HTML still references a remote font — the guarantee is checked, not
- * assumed. Runs on Node; requires the repo's installed Vite (8.3.3 via
+ * assumed. Runs on Node; requires the repo's installed Vite (8.0.16 via
  * @keeco/client), no new dependency is added.
  */
 import { readFile } from 'node:fs/promises';

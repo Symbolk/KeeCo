@@ -89,9 +89,9 @@ export function createTypographyCssVars(
   const fontSizePx = resolveAppearanceFontSizePx(level);
   const fontFamily = resolveAppearanceFontStack(fontId);
   return {
-    '--keeco-font-family': fontFamily,
-    '--keeco-font-size': `${fontSizePx}px`,
-    '--keeco-font-size-scale': String(fontSizePx / appearanceFontSizePxMap[2]),
+    '--tlaic-font-family': fontFamily,
+    '--tlaic-font-size': `${fontSizePx}px`,
+    '--tlaic-font-size-scale': String(fontSizePx / appearanceFontSizePxMap[2]),
     '--keeco-font-content': `${fontSizePx + 1}px`,
     '--keeco-leading-content': `${fontSizePx + 12}px`,
     '--keeco-font-control': `${fontSizePx}px`,

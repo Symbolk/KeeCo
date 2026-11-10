@@ -15,12 +15,11 @@ import { Code2, GitBranch, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api';
-import { useAgents, useAgentReleaseCatalog, useTenantAgentGrants } from '@keeco/shared/hooks';
+import { useAgents, useTenantAgentGrants } from '@keeco/shared/hooks';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { SandboxManifestGrantsTab } from './agents/components/SandboxManifestGrantsTab';
-import { AgentReleaseHistory } from './agents/components/ReleaseDrawer';
 import { AgentGrantCreatePanel } from './agents/components/AgentGrantCreatePanel';
 import {
   agentMatchesKeyword,
@@ -111,21 +110,7 @@ export default function AgentCenterPage() {
 
   const agentsQuery = useAgents();
   const grantsQuery = useTenantAgentGrants();
-  const releases = useAgentReleaseCatalog();
-  const latestReleases = useMemo(() => {
-    const latest = new Map<string, NonNullable<typeof releases.data>[number]>();
-    for (const release of releases.data ?? []) {
-      const previous = latest.get(release.agentId);
-      if (
-        release.status === 'published' &&
-        (!previous || release.publishedAt > previous.publishedAt)
-      )
-        latest.set(release.agentId, release);
-    }
-    return latest;
-  }, [releases.data]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [historyAgent, setHistoryAgent] = useState<Agent>();
   const [grantAgentId, setGrantAgentId] = useState<string>();
   const [keyword, setKeyword] = useState('');
 
@@ -187,11 +172,7 @@ export default function AgentCenterPage() {
         search: false,
         width: 140,
         render: (_dom, agent) => {
-          if (releases.isLoading || releases.error)
-            return <Text type="secondary">{releases.error ? '读取失败' : '加载中…'}</Text>;
-          const current = latestReleases.get(agent.id);
-          if (!current) return <Text type="secondary">暂无可用发布</Text>;
-          const status = presentAgentReleaseStatus(current.channel);
+          const status = presentAgentReleaseStatus(agent.releaseStatus);
           return <Tag color={status.color}>{status.label}</Tag>;
         }
       },
@@ -248,35 +229,17 @@ export default function AgentCenterPage() {
             onClick: () => navigate(tenantRoute(tenantId, 'traces', { agentId: agent.id }))
           });
           if (canPublishAgentFromLibrary(agent)) {
-            actions.push(
-              {
-                key: 'publish',
-                label: '发布',
-                onClick: () => openPublish(agent)
-              },
-              { key: 'history', label: '发布历史', onClick: () => setHistoryAgent(agent) }
-            );
+            actions.push({
+              key: 'publish',
+              label: '发布',
+              onClick: () => openPublish(agent)
+            });
           }
-          return (
-            <TableActionGroup
-              className="agent-directory-actions"
-              actions={actions}
-              maxVisible={3}
-            />
-          );
+          return <TableActionGroup className="agent-directory-actions" actions={actions} maxVisible={3} />;
         }
       }
     ],
-    [
-      grantsQuery.data,
-      grantsQuery.error,
-      grantsQuery.isLoading,
-      releases.isLoading,
-      releases.error,
-      latestReleases,
-      navigate,
-      tenantId
-    ]
+    [grantsQuery.data, navigate, tenantId]
   );
 
   return (
@@ -341,16 +304,6 @@ export default function AgentCenterPage() {
           )
         }}
       />
-
-      <Drawer
-        open={Boolean(historyAgent)}
-        title={`${historyAgent?.name || '智能体'} · 发布历史`}
-        overlaySize="standard"
-        onClose={() => setHistoryAgent(undefined)}
-        destroyOnHidden
-      >
-        {historyAgent && <AgentReleaseHistory agentId={historyAgent.id} />}
-      </Drawer>
 
       <Drawer
         open={Boolean(grantAgentId)}

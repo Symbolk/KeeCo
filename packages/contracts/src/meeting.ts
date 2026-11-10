@@ -180,23 +180,7 @@ export const meetingOrganizationRequestSchema = z.strictObject({
 });
 export type MeetingOrganizationRequest = z.infer<typeof meetingOrganizationRequestSchema>;
 
-export const meetingActionSelectionSchema = z.strictObject({
-  sessionId: z.uuidv7(),
-  meetingId: z.uuidv7(),
-  revision: z.number().int().positive(),
-  index: z.number().int().min(0).max(29)
-});
-export type MeetingActionSelection = z.infer<typeof meetingActionSelectionSchema>;
-
-/** Positions in a saved meeting digest, scoped by meeting ID. */
-export interface MeetingActionPosition {
-  revision: number;
-  index: number;
-}
-
 export interface SessionMeeting extends MeetingLiveDraft {
-  /** First observed positions carried through corrections and explicit merges. */
-  actionOrigins?: MeetingActionPosition[][];
   captureHeartbeatAt?: string;
   id: string;
   sessionId: string;

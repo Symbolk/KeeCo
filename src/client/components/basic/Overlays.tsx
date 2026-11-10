@@ -14,14 +14,13 @@ import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
 export type OverlaySize =
-  'compact' | 'standard' | 'form' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
+  'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
 const widths: Record<OverlaySize, string> = {
   square: '52rem',
   screen: '100%',
   navigation: '20rem',
   compact: '30rem',
   standard: '40rem',
-  form: 'var(--keeco-width-form)',
   wide: '60rem',
   full: '80rem'
 };
@@ -109,12 +108,10 @@ function drawerBackClosePath(
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
   bodyLayout?: 'scroll' | 'canvas' | 'fixed';
-  mobileFullscreen?: boolean;
   headerHidden?: boolean;
 }
 function ResponsiveModal({
   overlaySize = 'compact',
-  mobileFullscreen = overlaySize === 'form',
   bodyLayout = 'scroll',
   headerHidden = false,
   className,
@@ -168,7 +165,6 @@ function ResponsiveModal({
         'modal',
         [
           className,
-          mobileFullscreen && 'keeco-overlay-form',
           overlaySize === 'screen' && 'keeco-overlay-screen',
           overlaySize === 'square' && 'keeco-overlay-square',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',

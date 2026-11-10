@@ -112,7 +112,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     }
     const read = () =>
       app.inject(
-        '/api/self/v1/usage/statistics?period=billing&sections=totals,by_model,by_agent,by_user,trend_basic'
+        '/api/self/v1/usage/statistics?period=billing&sections=totals,by_model,by_agent,trend_basic'
       );
     it('reconciles refunds, cache tokens, missing attribution, Shanghai boundaries and quota in one response', async () => {
       await event('a', '0.005', 10);
@@ -147,36 +147,6 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           data.memberQuota.usedCostCents
       ).toBe(data.memberQuota.costLimitCents);
       expect(data.billingPeriod.start).toBe(period.start);
-      expect(data.activeUserCount).toBe(1);
-      const custom = await app.inject(
-        `/api/self/v1/usage/statistics?from=${encodeURIComponent(period.start)}&to=${encodeURIComponent(period.end)}&sections=totals,by_user`
-      );
-      expect(custom.statusCode).toBe(200);
-      expect(custom.json().activeUserCount).toBe(1);
-      expect(custom.json().billingPeriod.start).toBe(period.start);
-    });
-    it('groups trends by the Shanghai calendar hour, day and month', async () => {
-      await event('a', '0', 3, { at: '2026-10-31T16:01:00Z' });
-      await event('a', '0', 5, { at: '2026-10-31T16:59:59Z' });
-      await event('a', '0', 7, { at: '2026-10-31T17:00:00Z' });
-      async function trend(interval: string) {
-        const response = await app.inject(
-          '/api/v1/usage/statistics?sections=trend_basic&from=2026-10-31T16:00:00Z' +
-            `&to=2026-10-31T18:00:00Z&interval=${interval}`
-        );
-        expect(response.statusCode, response.body).toBe(200);
-        return response.json().trend;
-      }
-      expect(await trend('hour')).toMatchObject([
-        { bucket: '2026-11-01T00:00:00', requestCount: 2, totalTokens: 8 },
-        { bucket: '2026-11-01T01:00:00', requestCount: 1, totalTokens: 7 }
-      ]);
-      expect(await trend('day')).toMatchObject([
-        { bucket: '2026-11-01', requestCount: 3, totalTokens: 15 }
-      ]);
-      expect(await trend('month')).toMatchObject([
-        { bucket: '2026-11', requestCount: 3, totalTokens: 15 }
-      ]);
     });
     it('uses native cache buckets across totals, model details and trends without adding legacy copies', async () => {
       await event('native-openai', '0', 100);

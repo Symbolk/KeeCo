@@ -39,7 +39,6 @@ export type SessionAliasSourceKind =
 export type CurrentSessionAliasSourceKind = Exclude<SessionAliasSourceKind, 'assistant'>;
 
 export interface SessionRecord {
-  agentDraftTarget?: { agentId: string; version: number };
   importOrigin?: import('@keeco/contracts').SessionImportOrigin | null;
   conversationRecovery?: import('./recovery/model.js').ConversationRecovery;
   forkOrigin?: {

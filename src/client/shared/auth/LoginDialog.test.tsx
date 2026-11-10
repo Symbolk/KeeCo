@@ -68,8 +68,8 @@ describe('LoginDialog', () => {
     const css = readStyles(path.join(__dirname, 'LoginPage.css'));
     const dialogBlock = css.slice(css.indexOf('.tm-login-screen.tm-login-screen--dialog'));
 
-    expect(dialogBlock).toContain('--tm-login-primary: var(--keeco-color-primary');
-    expect(dialogBlock).toContain('--app-primary: var(--keeco-color-primary');
+    expect(dialogBlock).toContain('--tm-login-primary: var(--tlaic-color-primary');
+    expect(dialogBlock).toContain('--app-primary: var(--tlaic-color-primary');
     expect(dialogBlock).not.toContain('width: 24rem');
   });
 });

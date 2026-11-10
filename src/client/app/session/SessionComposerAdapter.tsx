@@ -539,12 +539,6 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: authSubjectId(user)
   });
-  const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
-  const draftModelUnavailable =
-    draftAdvice &&
-    (modelId === 'auto'
-      ? !defaultModel.data?.available
-      : !models.data?.some((model) => (model.modelCatalogId || model.modelId) === modelId));
   const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   useEffect(() => {
@@ -1256,7 +1250,7 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
-      if (preparingFresh || draftModelUnavailable) return;
+      if (preparingFresh) return;
       if (remoteSession) {
         if (locked || session.submitting || !valueRef.current.trim()) return;
         if (
@@ -1611,7 +1605,6 @@ export default function SessionComposerAdapter({
     },
     [
       preparingFresh,
-      draftModelUnavailable,
       creatorDeciding,
       contributions,
       onCreatorHumanInput,
@@ -1965,20 +1958,6 @@ export default function SessionComposerAdapter({
               ) : null}
             </div>
           ) : null}
-          {draftModelUnavailable ? (
-            <p className="sess-notice" role="status">
-              {interfaceCopy('请选择已授权的可用模型后发送。')}
-              <ControlButton
-                className="sess-text-button"
-                onClick={() => {
-                  void models.refetch();
-                  void defaultModel.refetch();
-                }}
-              >
-                {interfaceCopy('重新读取模型')}
-              </ControlButton>
-            </p>
-          ) : null}
           {notice ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
@@ -2168,7 +2147,7 @@ export default function SessionComposerAdapter({
             remote={Boolean(remoteSession)}
             remoteAttachments={remoteAttachmentsAllowed}
             features={{
-              ...(preparingFresh || draftAdvice
+              ...(preparingFresh
                 ? {
                     suggestions: false,
                     extensions: false,
@@ -2330,7 +2309,7 @@ export default function SessionComposerAdapter({
             onSelectPhotos={mobileMedia.selectPhotos}
             attachmentPickerBusy={mobileMedia.busy}
             onSelectFiles={mobileMedia.selectFile}
-            onFilesSelected={preparingFresh || draftAdvice ? undefined : handleFiles}
+            onFilesSelected={preparingFresh ? undefined : handleFiles}
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
@@ -2338,15 +2317,13 @@ export default function SessionComposerAdapter({
             placeholder={
               preparingFresh
                 ? interfaceCopy('正在准备新会话…')
-                : draftAdvice
-                  ? interfaceCopy('输入草稿修改要求…')
-                  : locked
-                    ? interfaceCopy('当前会话不可发送')
-                    : sendMode === 'steer'
-                      ? interfaceCopy('补充当前任务…')
-                      : compactViewport
-                        ? interfaceCopy('输入消息或任务…')
-                        : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
+                : locked
+                  ? interfaceCopy('当前会话不可发送')
+                  : sendMode === 'steer'
+                    ? interfaceCopy('补充当前任务…')
+                    : compactViewport
+                      ? interfaceCopy('输入消息或任务…')
+                      : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
             }
             submitLabel={
               busy || waitingToStart
@@ -2355,18 +2332,14 @@ export default function SessionComposerAdapter({
                   : interfaceCopy('排队')
                 : interfaceCopy('发送')
             }
-            commands={
-              draftAdvice
-                ? []
-                : [
-                    ...workspaceCommands,
-                    ...(commands ?? []).map((command) => ({
-                      ...displayCommand(command),
-                      searchText: assetSearchText(command),
-                      placement: 'leading' as const
-                    }))
-                  ]
-            }
+            commands={[
+              ...workspaceCommands,
+              ...(commands ?? []).map((command) => ({
+                ...displayCommand(command),
+                searchText: assetSearchText(command),
+                placement: 'leading' as const
+              }))
+            ]}
             compact={{
               pending: compaction.pending,
               disabledReason: !signedIn
@@ -2392,7 +2365,6 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
-              draftModelUnavailable ||
               skillLaunchBlocked ||
               (sendMode === 'advance' && skillCompositionChanged) ||
               compaction.pending ||
@@ -2425,24 +2397,18 @@ export default function SessionComposerAdapter({
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
             taskMode={{
-              value: session.state.session?.agentDraftTarget
-                ? 'ask'
-                : externalProvider
-                  ? 'execute'
-                  : (executionOptions.taskMode ?? 'execute'),
+              value: externalProvider ? 'execute' : (executionOptions.taskMode ?? 'execute'),
               unavailableModes: externalProvider
                 ? {
                     ask: interfaceCopy('所选本地智能体暂不支持问答模式'),
                     plan: interfaceCopy('所选本地智能体暂不支持计划模式')
                   }
                 : undefined,
-              disabledReason: session.state.session?.agentDraftTarget
-                ? interfaceCopy('草稿建议使用问答模式')
-                : session.submitting
-                  ? interfaceCopy('正在提交，请稍候')
-                  : sendMode === 'steer'
-                    ? interfaceCopy('当前追加内容沿用运行中的任务方式')
-                    : undefined,
+              disabledReason: session.submitting
+                ? interfaceCopy('正在提交，请稍候')
+                : sendMode === 'steer'
+                  ? interfaceCopy('当前追加内容沿用运行中的任务方式')
+                  : undefined,
               onChange: (taskMode) => {
                 if (externalProvider) return;
                 setGoalOptions(undefined);

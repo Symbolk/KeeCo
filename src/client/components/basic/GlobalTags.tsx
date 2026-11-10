@@ -67,7 +67,8 @@ const tagIconMap: Record<string, LucideIcon> = {
   'panel-top': PanelTop
 };
 
-const systemPrimaryColor = 'var(--keeco-color-primary)';
+const systemPrimaryColor =
+  'var(--global-color-primary, var(--admin-color-primary, var(--ant-color-primary, #3264d6)))';
 
 const tagThemeColor: Record<string, string> = {
   system: systemPrimaryColor,
@@ -328,7 +329,7 @@ function SelectedTag({ props, tag }: { props: SelectedTagProps; tag?: GlobalTagV
   );
 }
 
-export function tagAccent(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'>) {
+function tagAccent(tag: GlobalTagView) {
   return tag.colorHex || tagThemeColor[tag.colorTheme || 'system'] || systemPrimaryColor;
 }
 

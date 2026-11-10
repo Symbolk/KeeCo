@@ -1,4 +1,3 @@
-import { Button } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useEffect, useRef, useState } from 'react';
 import { BellOff, ListTodo } from 'lucide-react';
@@ -8,7 +7,7 @@ import { useCompanionSignals } from './useCompanionSignals';
 import { useCompanionMeetings, companionMeetingLabel } from './meetingActivity';
 import { CompanionAvatar } from './CompanionAvatar';
 import { useCompanionDrag } from './useCompanionDrag';
-import { readPersonalCompanionRoute } from '../session/personalCompanionApi';
+import { personalCompanionApi } from '../session/personalCompanionApi';
 import './CompanionWidget.css';
 
 export default function CompanionWidget() {
@@ -54,8 +53,8 @@ export default function CompanionWidget() {
     setOpening(true);
     setOpenError('');
     try {
-      const route = await readPersonalCompanionRoute();
-      await host.command({ action: 'open', route });
+      const { companion } = await personalCompanionApi.ensure();
+      await host.command({ action: 'open', route: `/session/${companion.sessionId}` });
     } catch {
       setOpenError('会话打开失败，点击KeeCo重试');
     } finally {
@@ -107,7 +106,7 @@ export default function CompanionWidget() {
           setKeyboardFocus(false);
         }}
       >
-        <Button
+        <button
           ref={trigger}
           className="companion-character"
           data-dragging={dragging}
@@ -161,13 +160,13 @@ export default function CompanionWidget() {
           {host.state?.quiet && (
             <BellOff className="companion-character-quiet" size={13} aria-hidden />
           )}
-        </Button>
+        </button>
         <div
           className="companion-signals"
           aria-label="KeeCo状态"
           hidden={!(hovered || keyboardFocus) || menuOpen || dragging}
         >
-          <Button
+          <button
             className="companion-signal companion-signal-running"
             data-active={working}
             aria-label={
@@ -201,8 +200,8 @@ export default function CompanionWidget() {
                         ? '读取执行状态…'
                         : '执行状态读取失败'}
             </span>
-          </Button>
-          <Button
+          </button>
+          <button
             className="companion-signal companion-signal-todos"
             data-active={signals.todoCount > 0}
             data-new={signals.newTodo}
@@ -227,12 +226,12 @@ export default function CompanionWidget() {
                         ? '读取待办…'
                         : '待办未连接'}
             </span>
-          </Button>
+          </button>
           {host.state?.quiet && <span className="companion-quiet-label">提醒已暂停</span>}
           {signals.unavailable && (
-            <Button className="companion-signal-retry" onClick={() => void signals.retry()}>
+            <button className="companion-signal-retry" onClick={() => void signals.retry()}>
               状态读取失败 · 重试
-            </Button>
+            </button>
           )}
         </div>
         {(host.error || openError) && (

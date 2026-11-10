@@ -89,10 +89,9 @@ it('loads saved content and keeps the draft and existing assets when the catalog
   expect(mocks.upload.mock.calls.map(([asset]) => asset.content)).toEqual([
     '这次编辑的正文',
     '{"type":"object"}',
+    '{"type":"object"}',
     '已有参考资料'
   ]);
-  expect(mocks.read).toHaveBeenCalledTimes(3);
-  expect(mocks.save.mock.calls[0][0].expectedLatestRevisionId).toBe('revision-1');
   expect(
     mocks.save.mock.calls[0][0].manifest.assets.map((asset: { path: string }) => asset.path)
   ).toContain('references/context.md');

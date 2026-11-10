@@ -10,7 +10,7 @@
 
 /* ---------- 左面板 ---------- */
 .instances-left {
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   display: flex;
@@ -81,7 +81,7 @@
 }
 
 .instances-right-empty {
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   min-height: 320px;

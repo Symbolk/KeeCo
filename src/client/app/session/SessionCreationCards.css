@@ -66,7 +66,7 @@
 .sess-creation-status[data-state='published'],
 .sess-creation-status[data-state='tested'],
 .sess-creation-test-heading span[data-passed='true'] {
-  color: var(--keeco-color-success, #38966b);
+  color: var(--tlaic-color-success, #38966b);
 }
 .sess-creation-resources {
   border-top: 1px solid var(--sess-border);
@@ -207,7 +207,7 @@
 .sess-creation-test-heading span[data-passed='false'],
 .sess-creation-status[data-state='failed'],
 .sess-creation-status[data-state='test_failed'] {
-  color: var(--keeco-color-error, #c44b4b);
+  color: var(--tlaic-color-error, #c44b4b);
   font-size: 13px;
 }
 @container (max-width: 560px) {

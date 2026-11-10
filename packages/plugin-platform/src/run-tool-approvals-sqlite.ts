@@ -102,7 +102,6 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
     readonly runId: string;
     readonly runtimeSessionId: string;
     readonly callId: string;
-    readonly oncePerRun?: true;
     readonly toolName: string;
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
@@ -126,7 +125,6 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
         )
       ).rows[0] as unknown as { mode: string; actor: string | null; status: string };
       const automatic =
-        !input.oncePerRun &&
         input.policyRevision !== undefined &&
         policy?.status === 'running' &&
         (policy.mode === 'full_access' ||
@@ -152,18 +150,6 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
         // decided (or cancelled by terminal-run convergence): replay the
         // verdict — the re-execution consumes it instead of re-asking.
         return { outcome: 'replay', record: toRecord(existing) };
-      }
-      if (input.oncePerRun && !policy) throw new Error('selected_approval_run_unavailable');
-      if (
-        input.oncePerRun &&
-        (
-          await this.database.query(
-            'SELECT 1 FROM agent_run_tool_approvals WHERE run_id=? AND tool_name=? LIMIT 1',
-            [input.runId, input.toolName]
-          )
-        ).rows.length
-      ) {
-        return { outcome: 'refused', reason: 'selection-already-used' };
       }
       const status = automatic ? 'approved' : 'pending';
       await this.database.query(

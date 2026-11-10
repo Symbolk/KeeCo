@@ -58,11 +58,7 @@ import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
-import {
-  selectedToolArgumentsSchema,
-  modelFacingToolSchema,
-  ReferenceMaterialChangedError
-} from '@keeco/agent-runtime';
+import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import { automationCreatorTools } from '@keeco/automation/creator';
 import { validateJsonSchemaValue } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
@@ -352,7 +348,6 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
-  readonly singleApprovalCapability?: string;
   readonly toolPreparation?: BridgeToolPreparation;
   readonly executionSeal?: { readonly generation: number; readonly bindingDigest: string };
   stopRenewal?: () => void;
@@ -618,9 +613,6 @@ export class AgentRunBridge {
     };
     let compactionPolicy = this.generation.internalContext().get('contextPolicy');
     const hold: LiveHold = {
-      ...(input.executionBinding?.goalOperation
-        ? { singleApprovalCapability: input.executionBinding.goalOperation.capability }
-        : {}),
       ...(input.toolPreparation ? { toolPreparation: input.toolPreparation } : {}),
       ownership,
       leaseMs,
@@ -767,9 +759,6 @@ export class AgentRunBridge {
             })
             .map((schema) => {
               const pin = scopedTools?.get(schema.name)?.executionPin;
-              const selected = input.executionBinding?.goalOperation;
-              if (selected?.arguments && pin?.capability === selected.capability)
-                return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
               // Fixed-operation tools have no operation argument to constrain.
               if (!pin || pin.operation !== undefined) return schema;
               const sealed = input.executionBinding!.tools.find(
@@ -2004,7 +1993,6 @@ export class BridgeApprovalService implements ApprovalService {
     const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
     const argumentsDigest = sha256Hex(argumentsJson ?? 'null');
     const recorded = await this.approvals.port.recordPendingApproval({
-      ...(hold.singleApprovalCapability === input.toolName ? { oncePerRun: true as const } : {}),
       runId: hold.ownership.runId,
       runtimeSessionId: hold.ownership.runtimeSessionId,
       callId: input.callId,
@@ -2019,9 +2007,7 @@ export class BridgeApprovalService implements ApprovalService {
       expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
     });
     if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
-    if (recorded.outcome === 'refused') {
-      return recorded.reason === 'selection-already-used' ? 'rejected' : 'unavailable';
-    }
+    if (recorded.outcome === 'refused') return 'unavailable';
     if (recorded.outcome === 'replay') {
       // The crash-window decision: a decided row applies verbatim to this
       // re-execution — the human verdict survives the holder that asked.

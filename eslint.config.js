@@ -4,6 +4,8 @@ import tseslint from 'typescript-eslint';
 export default tseslint.config(
   {
     ignores: [
+      // Projection variants are checked at their real paths in the exported tree.
+      'scripts/public-projection/overrides/**',
       '**/dist/**',
       // Generated Capacitor assets are rebuilt from the checked shared UI.
       'apps/mobile/dist-ui/**',

@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-  5A3000000000000000000091 /* KeeTodoReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000091; };
 		5A30000000000000000000F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */; };
 		5A30000000000000000000F1 /* KeeDeviceFacilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F1 /* KeeDeviceFacilities.swift */; };
 		5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F0 /* KeeCodeScanner.swift */; };
@@ -84,7 +83,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-  5A1000000000000000000091 /* KeeTodoReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeTodoReminders.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		5A10000000000000000000F1 /* KeeDeviceFacilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceFacilities.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F0 /* KeeCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCodeScanner.swift; sourceTree = "<group>"; };
@@ -209,7 +207,6 @@
 				5A10000000000000000000B /* KeeTrustedEngine.swift */,
 				5A10000000000000000000C /* KeeTrustedRuntime.swift */,
 				5A1000000000000000000010 /* KeeTrustedAbiEngine.swift */,
-        5A1000000000000000000091 /* KeeTodoReminders.swift */,
 			);
 			path = KeeCo;
 			sourceTree = "<group>";
@@ -372,7 +369,6 @@
 			files = (
 				5A3000000000000000000001 /* App.swift in Sources */,
 				5A3000000000000000000023 /* KeeTrustedAbiEngine.swift in Sources */,
-        5A3000000000000000000091 /* KeeTodoReminders.swift in Sources */,
 				5A300000000000000000000D /* SceneDelegate.swift in Sources */,
 				5A3000000000000000000002 /* KeeCoHostError.swift in Sources */,
 				5A3000000000000000000003 /* KeeCoAppHost.swift in Sources */,

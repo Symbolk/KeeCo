@@ -42,10 +42,7 @@ const sharedAliases = [
 }));
 
 export default defineConfig(() => {
-  // Direct browser development may use a separate Web backend while the
-  // desktop host continues to own config/local.yaml and its personal data.
   const configPath = [
-    path.join(repoRoot, 'config/web.local.yaml'),
     path.join(repoRoot, 'config/local.yaml'),
     path.join(repoRoot, 'config/example.yaml')
   ].find((candidate) => existsSync(candidate));
@@ -85,6 +82,35 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       pdfAssetsPlugin(),
+      {
+        name: 'keeco-ux-preview',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use((request, response, next) => {
+            const pathname = request.url?.split('?')[0];
+            if (
+              !['GET', 'HEAD'].includes(request.method ?? '') ||
+              ![
+                '/ux/enterprise-access',
+                '/ux/enterprise-access/',
+                '/ux/enterprise-access/index.html'
+              ].includes(pathname ?? '')
+            )
+              return next();
+            try {
+              const html = readFileSync(
+                path.join(repoRoot, 'docs/design/enterprise-access-ux/index.html'),
+                'utf8'
+              );
+              response.setHeader('Content-Type', 'text/html; charset=utf-8');
+              response.setHeader('Cache-Control', 'no-store');
+              response.end(request.method === 'HEAD' ? undefined : html);
+            } catch (error) {
+              next(error);
+            }
+          });
+        }
+      },
       {
         name: 'keeco-branding-assets',
         transformIndexHtml: {

@@ -236,6 +236,7 @@
 .sess-ix-diagnostics summary,
 .sess-ix-tools summary {
   cursor: pointer;
+  padding: 4px 0;
 }
 .sess-interaction-workspace .sess-ix-deliveries:has(.sess-ix-empty) {
   display: none;
@@ -264,6 +265,12 @@
 .sess-ix-launch input,
 .sess-ix-launch select,
 .sess-ix-address input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-color, #8885);
+  border-radius: 8px;
+  padding: 10px 12px;
   min-width: 0;
 }
 .sess-ix-address {
@@ -309,6 +316,12 @@
 .ix-browser-location input {
   width: 100%;
   min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--sess-text, #30323a);
+  line-height: 24px;
 }
 .ix-browser-location:focus-within {
   outline: 2px solid var(--sess-border-active, #9b8be0);
@@ -353,6 +366,18 @@
   max-height: 100%;
   max-width: 100%;
   border-radius: 8px;
+}
+.ix-surface-keyboard {
+  position: absolute;
+  left: 40%;
+  top: 35%;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  resize: none;
+  padding: 0;
+  border: 0;
 }
 .ix-surface-placeholder {
   margin: auto;
@@ -401,8 +426,14 @@
 }
 .ix-start-address input,
 .ix-app-search input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
   flex: 1;
   min-width: 0;
+  line-height: 32px;
 }
 .ix-computer-start {
   max-width: 680px;

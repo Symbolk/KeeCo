@@ -17,4 +17,3 @@
  * Platform parity is verified in tests/trusted-engine-vm.test.ts.
  */
 import 'core-js/modules/web.url.js';
-import 'core-js/modules/web.url.can-parse.js';

@@ -1,34 +1,38 @@
 import {
-  Alert,
   App,
   Button,
   Form,
   Image,
   Modal,
   Popconfirm,
-  InlineTabs,
-  Select,
-  QueryState
+  Space,
+  Tag,
+  Typography
 } from '@keeco/components/basic';
-import { ProForm, ProFormSelect, ProFormText } from '@keeco/components/advanced/ProControls';
+import {
+  FooterToolbar,
+  ProCard,
+  ProForm,
+  ProFormSelect,
+  ProFormText
+} from '@keeco/components/advanced/ProControls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Upload as UploadIcon } from 'lucide-react';
+import { Eye, RotateCcw, Save, Upload as UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useBlocker, useSearchParams } from 'react-router-dom';
+import { useBlocker, useSearchParams } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { ApiError } from '@keeco/shared/api';
 import {
   brandingApi,
   profileToUpdateRequest,
-  useManagedBrandingAsset,
+  resolveBrandingAsset,
   useBranding,
   type BrandingAssetSlot,
   type BrandingProfile,
   type UpdateBrandingProfileRequest
 } from '@keeco/shared/branding';
-import { useLoginHosts } from '@keeco/shared/hooks';
-import type { LoginHost } from '@keeco/shared/api';
+import { FormSection, QueryState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import {
   BrandingAssetCropUpload,
@@ -36,6 +40,8 @@ import {
   type BrandingCropLabels
 } from '@keeco/components/advanced/BrandingAssetCropUpload';
 import './BrandingPage.css';
+
+const { Text } = Typography;
 
 interface BrandingFormValues extends Omit<UpdateBrandingProfileRequest, 'loginStoryLines'> {
   loginStoryText: string;
@@ -51,87 +57,15 @@ interface AssetDefinition {
 
 export default function BrandingPage() {
   const { t } = useTranslation();
-  const hosts = useLoginHosts();
-  const [params, setParams] = useSearchParams();
-  const requested = params.get('hostId');
-  const list = hosts.data?.items ?? [];
-  const host = requested
-    ? list.find((item) => item.id === requested)
-    : (list.find((item) => item.isDefault) ?? list[0]);
-  const manage = <Link to="../login-hosts">{t('brandingPage.manageHosts')}</Link>;
-  return (
-    <ProPageContainer surface="admin" className="branding-page">
-      <QueryState
-        isLoading={hosts.isLoading}
-        error={hosts.data && canKeepDraft(hosts.error) ? null : hosts.error}
-        data={hosts.data}
-        isEmpty={(data) => !data.items.length}
-        onRetry={() => void hosts.refetch()}
-        emptyDescription={t('brandingPage.noHosts')}
-        emptyActions={manage}
-      >
-        {() => (
-          <>
-            {hosts.error && (
-              <Alert
-                type="warning"
-                title={t('loginHostsPage.loadError')}
-                action={
-                  <Button type="text" onClick={() => void hosts.refetch()}>
-                    {t('brandingPage.retry')}
-                  </Button>
-                }
-              />
-            )}
-            <div className="branding-host-bar">
-              <label htmlFor="branding-host">{t('brandingPage.editHost')}</label>
-              <Select
-                id="branding-host"
-                className="branding-host-select"
-                value={host?.id}
-                placeholder={t('brandingPage.chooseHost')}
-                options={list.map((item) => ({
-                  value: item.id,
-                  label:
-                    item.hostname + (item.isDefault ? ' · ' + t('loginHostsPage.defaultHost') : '')
-                }))}
-                onChange={(id) =>
-                  setParams((previous) => {
-                    const next = new URLSearchParams(previous);
-                    next.set('hostId', id);
-                    return next;
-                  })
-                }
-              />
-              {manage}
-            </div>
-            {host ? (
-              <HostBrandingEditor key={host.id} host={host} />
-            ) : (
-              <p role="alert">{t('brandingPage.hostMissing')}</p>
-            )}
-          </>
-        )}
-      </QueryState>
-    </ProPageContainer>
-  );
-}
-
-function HostBrandingEditor({ host }: { host: LoginHost }) {
-  const { t } = useTranslation();
   const { message } = App.useApp();
-  const hostId = host.id;
-  const [tab, setTab] = useState('basic');
+  const [searchParams] = useSearchParams();
+  const hostId = searchParams.get('hostId')?.trim() || undefined;
   const [form] = Form.useForm<BrandingFormValues>();
   const queryClient = useQueryClient();
   const { reload: reloadPublicBranding } = useBranding();
   const [busySlot, setBusySlot] = useState<BrandingAssetSlot | null>(null);
   const [dirty, setDirty] = useState(false);
   const themeColor = Form.useWatch('themeColor', form);
-  const shortName = Form.useWatch('productShortName', form);
-  const loginTitle = Form.useWatch('loginCardSubtitle', form);
-  const adminTitle = Form.useWatch('adminTitle', form);
-  const appTitle = Form.useWatch('appTitle', form);
   const brandingQueryKey = ['branding', 'management', hostId ?? 'default'] as const;
 
   const assetDefinitions: AssetDefinition[] = useMemo(
@@ -204,14 +138,7 @@ function HostBrandingEditor({ host }: { host: LoginHost }) {
       setDirty(false);
       message.success(t('brandingPage.saveSuccess'));
     } catch (reason) {
-      if (isFormValidationError(reason)) {
-        const name = reason.errorFields[0]?.name[0];
-        if (name) {
-          setTab(BASIC_FIELDS.includes(name) ? 'basic' : 'copy');
-          requestAnimationFrame(() => form.scrollToField(name, { focus: true }));
-        }
-        return;
-      }
+      if (isFormValidationError(reason)) return;
       message.error(brandingErrorMessage(reason, 'save', t));
     }
   };
@@ -263,12 +190,16 @@ function HostBrandingEditor({ host }: { host: LoginHost }) {
   };
 
   return (
-    <>
+    <ProPageContainer
+      workspace={query.isLoading || Boolean(query.error)}
+      surface="admin"
+      className="branding-page"
+    >
       <Modal
         open={blocker.state === 'blocked'}
         title={t('brandingPage.unsavedLeave')}
-        okText={t('brandingPage.discardLeave')}
-        cancelText={t('brandingPage.keepEditing')}
+        okText="放弃修改并离开"
+        cancelText="继续编辑"
         okButtonProps={{ danger: true }}
         onOk={() => {
           if (blocker.state === 'blocked') blocker.proceed();
@@ -280,7 +211,7 @@ function HostBrandingEditor({ host }: { host: LoginHost }) {
       <QueryState
         layout="fill"
         isLoading={query.isLoading}
-        error={query.data && canKeepDraft(query.error) ? null : query.error}
+        error={query.error}
         data={query.data}
         isEmpty={() => false}
         onRetry={() => void query.refetch()}
@@ -289,339 +220,218 @@ function HostBrandingEditor({ host }: { host: LoginHost }) {
       >
         {(profile) => (
           <>
-            <div className="branding-editor">
-              {query.error && (
-                <Alert
-                  type="warning"
-                  title={t('brandingPage.loadError')}
-                  action={
-                    <Button type="text" onClick={() => void query.refetch()}>
-                      {t('brandingPage.retry')}
-                    </Button>
-                  }
+            <ProForm<BrandingFormValues>
+              form={form}
+              submitter={false}
+              layout="vertical"
+              requiredMark="optional"
+              className="branding-form"
+              onValuesChange={() => setDirty(true)}
+            >
+              <FormSection columns={3}>
+                <ProFormText
+                  name="companyName"
+                  label={t('brandingPage.companyName')}
+                  rules={[{ required: true, message: t('brandingPage.companyNameRequired') }]}
+                  fieldProps={{ maxLength: 120 }}
                 />
-              )}
-              <ProForm<BrandingFormValues>
-                form={form}
-                submitter={false}
-                layout="vertical"
-                requiredMark
-                className="branding-form"
-                disabled={updateMutation.isPending}
-                onValuesChange={() => {
-                  const draft = form.getFieldsValue(true);
-                  const saved = profileToForm(profile);
-                  setDirty(
-                    Object.entries(saved).some(
-                      ([key, value]) => draft[key as keyof BrandingFormValues] !== value
-                    )
-                  );
-                }}
-              >
-                <InlineTabs
-                  activeKey={tab}
-                  onChange={setTab}
-                  items={[
+                <ProFormText
+                  name="companyShortName"
+                  label={t('brandingPage.companyShortName')}
+                  rules={[{ required: true, message: t('brandingPage.companyShortNameRequired') }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="productName"
+                  label={t('brandingPage.productName')}
+                  rules={[{ required: true, message: t('brandingPage.productNameRequired') }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="productShortName"
+                  label={t('brandingPage.productShortName')}
+                  rules={[{ required: true, message: t('brandingPage.productShortNameRequired') }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormSelect
+                  name="defaultLocale"
+                  label={t('brandingPage.defaultLocale')}
+                  rules={[{ required: true }]}
+                  options={LOCALE_OPTIONS}
+                  fieldProps={{ allowClear: false }}
+                />
+                <ProFormText
+                  name="themeColor"
+                  label={t('brandingPage.themeColor')}
+                  rules={[
+                    { required: true },
                     {
-                      key: 'basic',
-                      label: t('brandingPage.basicTab'),
-                      forceRender: true,
-                      children: (
-                        <div className="branding-basic">
-                          <div className="branding-fields branding-fields-basic">
-                            <ProFormText
-                              name="companyName"
-                              label={t('brandingPage.companyName')}
-                              rules={[
-                                { required: true, message: t('brandingPage.companyNameRequired') }
-                              ]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="companyShortName"
-                              label={t('brandingPage.companyShortName')}
-                              rules={[
-                                {
-                                  required: true,
-                                  message: t('brandingPage.companyShortNameRequired')
-                                }
-                              ]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="productName"
-                              label={t('brandingPage.productName')}
-                              rules={[
-                                { required: true, message: t('brandingPage.productNameRequired') }
-                              ]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="productShortName"
-                              label={t('brandingPage.productShortName')}
-                              rules={[
-                                {
-                                  required: true,
-                                  message: t('brandingPage.productShortNameRequired')
-                                }
-                              ]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormSelect
-                              name="defaultLocale"
-                              label={t('brandingPage.defaultLocale')}
-                              rules={[{ required: true }]}
-                              options={LOCALE_OPTIONS}
-                              fieldProps={{ allowClear: false }}
-                            />
-                            <ProFormText
-                              name="themeColor"
-                              label={t('brandingPage.themeColor')}
-                              rules={[
-                                { required: true },
-                                {
-                                  pattern: /^#[0-9A-Fa-f]{6}$/,
-                                  message: t('brandingPage.themeColorInvalid')
-                                }
-                              ]}
-                              fieldProps={{
-                                allowClear: false,
-                                placeholder: '#3264D6', // token-exempt: 主题色输入示例值，不是样式声明
-                                prefix: (
-                                  <span
-                                    aria-hidden="true"
-                                    className="branding-color-dot"
-                                    style={
-                                      /^#[0-9A-Fa-f]{6}$/.test(themeColor ?? '')
-                                        ? { background: themeColor }
-                                        : undefined
-                                    }
-                                  />
-                                )
-                              }}
-                            />
-                          </div>
-                          <section className="branding-preview-panel">
-                            <h3>{t('brandingPage.brandPreview')}</h3>
-                            <div className="branding-brand-line">
-                              <ManagedImage host={host} profile={profile} slot="logo_mark" />
-                              <strong>{shortName}</strong>
-                              <span>{t('brandingPage.platformAdmin')}</span>
-                            </div>
-                            <span>{t('brandingPage.themeColor')}</span>
-                            <div className="branding-color-preview">
-                              <i
-                                style={{
-                                  backgroundColor: /^#[0-9a-f]{6}$/i.test(themeColor ?? '')
-                                    ? themeColor
-                                    : undefined
-                                }}
-                              />
-                              {themeColor}
-                            </div>
-                            <small>
-                              {t(dirty ? 'brandingPage.draftPreview' : 'brandingPage.savedPreview')}
-                            </small>
-                          </section>
-                        </div>
-                      )
-                    },
-                    {
-                      key: 'copy',
-                      label: t('brandingPage.copyTab'),
-                      forceRender: true,
-                      children: (
-                        <>
-                          <div className="branding-fields branding-fields-copy">
-                            <ProFormText
-                              name="loginCardSubtitle"
-                              label={t('brandingPage.loginSubtitle')}
-                              rules={[
-                                { required: true, message: t('brandingPage.loginSubtitleRequired') }
-                              ]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="adminTitle"
-                              label={t('brandingPage.adminTitle')}
-                              rules={[{ required: true }]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="appTitle"
-                              label={t('brandingPage.appTitle')}
-                              rules={[{ required: true }]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-
-                            <ProFormText
-                              name="copyrightText"
-                              label={t('brandingPage.copyright')}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="icpNumber"
-                              label={t('brandingPage.icp')}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="supportEmail"
-                              label={t('brandingPage.supportEmail')}
-                              rules={[{ type: 'email' }]}
-                              fieldProps={{ allowClear: false, maxLength: 120 }}
-                            />
-                            <ProFormText
-                              name="supportUrl"
-                              label={t('brandingPage.supportUrl')}
-                              rules={urlRules(t)}
-                              fieldProps={{
-                                allowClear: false,
-                                placeholder: 'https://',
-                                maxLength: 300
-                              }}
-                            />
-                            <ProFormText
-                              name="privacyUrl"
-                              label={t('brandingPage.privacyUrl')}
-                              rules={urlRules(t)}
-                              fieldProps={{
-                                allowClear: false,
-                                placeholder: 'https://',
-                                maxLength: 300
-                              }}
-                            />
-                            <ProFormText
-                              name="termsUrl"
-                              label={t('brandingPage.termsUrl')}
-                              rules={urlRules(t)}
-                              fieldProps={{
-                                allowClear: false,
-                                placeholder: 'https://',
-                                maxLength: 300
-                              }}
-                            />
-                          </div>
-                          <p className="branding-copy-status">
-                            {t('brandingPage.copyPreview')} ·{' '}
-                            {t(dirty ? 'brandingPage.draftPreview' : 'brandingPage.savedPreview')}
-                          </p>
-                          <div className="branding-copy-previews">
-                            {[
-                              [t('brandingPage.loginPreview'), loginTitle],
-                              [t('brandingPage.adminPreview'), adminTitle],
-                              [t('brandingPage.appPreview'), appTitle]
-                            ].map(([label, title], index) => (
-                              <section key={label} className="branding-preview-panel">
-                                <h3>{label}</h3>
-                                <div className="branding-copy-line">
-                                  <ManagedImage
-                                    host={host}
-                                    profile={profile}
-                                    slot={index === 0 ? 'logo_mark' : 'favicon'}
-                                  />
-                                  {title}
-                                </div>
-                              </section>
-                            ))}
-                          </div>
-                        </>
-                      )
-                    },
-                    {
-                      key: 'assets',
-                      label: t('brandingPage.assetTab'),
-                      children: (
-                        <>
-                          <p>{t('brandingPage.assetScope', { hostname: host.hostname })}</p>
-                          <div className="branding-assets-grid">
-                            {assetDefinitions.map((definition) => {
-                              const customAsset = profile.assets[definition.slot];
-                              return (
-                                <section key={definition.slot} className="branding-asset-card">
-                                  <header>
-                                    <h3>{definition.title}</h3>
-                                    <span>
-                                      {t(
-                                        customAsset
-                                          ? 'brandingPage.customAsset'
-                                          : 'brandingPage.defaultAsset'
-                                      )}
-                                    </span>
-                                  </header>
-                                  <BrandAssetThumb
-                                    host={host}
-                                    profile={profile}
-                                    definition={definition}
-                                    customAsset={Boolean(customAsset)}
-                                    busy={busySlot === definition.slot}
-                                    disabled={busySlot !== null}
-                                    labels={{
-                                      title: t('brandingPage.cropTitle', {
-                                        title: definition.title
-                                      }),
-                                      ok: t('brandingPage.cropConfirm'),
-                                      cancel: t('brandingPage.cancel'),
-                                      reset: t('brandingPage.cropReset')
-                                    }}
-                                    onUpload={(file) => {
-                                      void uploadAsset(definition, file as File);
-                                      return false;
-                                    }}
-                                    resetAction={
-                                      customAsset ? (
-                                        <Popconfirm
-                                          title={t('brandingPage.resetConfirmTitle')}
-                                          description={t('brandingPage.resetConfirmDescription')}
-                                          okText={t('brandingPage.resetImage')}
-                                          cancelText={t('brandingPage.cancel')}
-                                          okButtonProps={{ danger: true }}
-                                          onConfirm={() => resetAsset(definition.slot)}
-                                        >
-                                          <Button
-                                            danger
-                                            type="text"
-                                            loading={busySlot === definition.slot}
-                                            disabled={busySlot !== null}
-                                          >
-                                            {t('brandingPage.resetImage')}
-                                          </Button>
-                                        </Popconfirm>
-                                      ) : null
-                                    }
-                                  />
-                                </section>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )
+                      pattern: /^#[0-9A-Fa-f]{6}$/,
+                      message: t('brandingPage.themeColorInvalid')
                     }
                   ]}
+                  fieldProps={{
+                    placeholder: '#3264D6',
+                    prefix: (
+                      <span
+                        aria-hidden="true"
+                        className="branding-color-dot"
+                        style={
+                          /^#[0-9A-Fa-f]{6}$/.test(themeColor ?? '')
+                            ? { background: themeColor }
+                            : undefined
+                        }
+                      />
+                    )
+                  }}
                 />
-              </ProForm>
-              <footer className="branding-footer">
-                <span role="status">{t(dirty ? 'brandingPage.dirty' : 'brandingPage.clean')}</span>
-                <Button
-                  variant="outlined"
-                  disabled={!dirty || updateMutation.isPending}
-                  onClick={restoreSaved}
-                >
+              </FormSection>
+
+              <FormSection columns={3}>
+                <ProFormText
+                  name="loginCardSubtitle"
+                  label={t('brandingPage.loginSubtitle')}
+                  rules={[{ required: true, message: t('brandingPage.loginSubtitleRequired') }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="adminTitle"
+                  label={t('brandingPage.adminTitle')}
+                  rules={[{ required: true }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="appTitle"
+                  label={t('brandingPage.appTitle')}
+                  rules={[{ required: true }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+              </FormSection>
+
+              <FormSection columns={3}>
+                <ProFormText
+                  name="copyrightText"
+                  label={t('brandingPage.copyright')}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="icpNumber"
+                  label={t('brandingPage.icp')}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="supportEmail"
+                  label={t('brandingPage.supportEmail')}
+                  rules={[{ type: 'email' }]}
+                  fieldProps={{ maxLength: 120 }}
+                />
+                <ProFormText
+                  name="supportUrl"
+                  label={t('brandingPage.supportUrl')}
+                  rules={urlRules(t)}
+                  fieldProps={{ placeholder: 'https://', maxLength: 300 }}
+                />
+                <ProFormText
+                  name="privacyUrl"
+                  label={t('brandingPage.privacyUrl')}
+                  rules={urlRules(t)}
+                  fieldProps={{ placeholder: 'https://', maxLength: 300 }}
+                />
+                <ProFormText
+                  name="termsUrl"
+                  label={t('brandingPage.termsUrl')}
+                  rules={urlRules(t)}
+                  fieldProps={{ placeholder: 'https://', maxLength: 300 }}
+                />
+              </FormSection>
+
+              <FormSection columns={1}>
+                <div className="branding-assets-grid">
+                  {assetDefinitions.map((definition) => {
+                    const customAsset = profile.assets[definition.slot];
+                    const previewURL = resolveBrandingAsset(profile, definition.slot);
+                    return (
+                      <ProCard
+                        key={definition.slot}
+                        className="branding-asset-card"
+                        variant="outlined"
+                        size="small"
+                        title={
+                          <Space wrap size={8}>
+                            <span>{definition.title}</span>
+                            <Tag color={customAsset ? 'blue' : 'default'}>
+                              {customAsset
+                                ? t('brandingPage.customAsset')
+                                : t('brandingPage.defaultAsset')}
+                            </Tag>
+                          </Space>
+                        }
+                      >
+                        <BrandAssetThumb
+                          definition={definition}
+                          previewURL={previewURL}
+                          customAsset={Boolean(customAsset)}
+                          busy={busySlot === definition.slot}
+                          disabled={busySlot !== null}
+                          labels={{
+                            title: t('brandingPage.cropTitle', { title: definition.title }),
+                            ok: t('brandingPage.cropConfirm'),
+                            cancel: t('brandingPage.cancel'),
+                            reset: t('brandingPage.cropReset')
+                          }}
+                          onUpload={(file) => {
+                            void uploadAsset(definition, file as File);
+                            return false;
+                          }}
+                        />
+                        <Text type="secondary" className="branding-asset-hint">
+                          {t(`brandingPage.${assetHintKey(definition.slot)}`)}
+                        </Text>
+                        {customAsset ? (
+                          <Popconfirm
+                            title={t('brandingPage.resetConfirmTitle')}
+                            description={t('brandingPage.resetConfirmDescription')}
+                            okText={t('brandingPage.resetImage')}
+                            cancelText={t('brandingPage.cancel')}
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => resetAsset(definition.slot)}
+                          >
+                            <Button
+                              danger
+                              icon={<RotateCcw size={15} />}
+                              loading={busySlot === definition.slot}
+                              disabled={busySlot !== null}
+                            >
+                              {t('brandingPage.resetImage')}
+                            </Button>
+                          </Popconfirm>
+                        ) : null}
+                      </ProCard>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            </ProForm>
+
+            {dirty ? (
+              <FooterToolbar>
+                <Button variant="outlined" icon={<RotateCcw size={16} />} onClick={restoreSaved}>
                   {t('brandingPage.restoreSaved')}
                 </Button>
                 <Button
                   type="primary"
+                  icon={<Save size={16} />}
                   loading={updateMutation.isPending}
-                  disabled={!dirty}
                   onClick={() => void saveProfile()}
                 >
                   {t('brandingPage.saveApply')}
                 </Button>
-              </footer>
-            </div>
+              </FooterToolbar>
+            ) : null}
           </>
         )}
       </QueryState>
-    </>
+    </ProPageContainer>
   );
 }
 
@@ -630,90 +440,40 @@ const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English' }
 ];
 
-function canKeepDraft(error: ApiError | null) {
-  return !error || error.status === 0 || error.status >= 500;
-}
-
-const BASIC_FIELDS = [
-  'companyName',
-  'companyShortName',
-  'productName',
-  'productShortName',
-  'themeColor',
-  'defaultLocale'
-];
-
-type ImageScope = { host: LoginHost; profile: BrandingProfile };
-
-function ManagedImage({ host, profile, slot }: ImageScope & { slot: BrandingAssetSlot }) {
-  const { src, error, retry } = useManagedBrandingAsset(host.id, slot, profile.assets[slot]);
-  const { t } = useTranslation();
-  return src ? (
-    <img alt="" src={src} />
-  ) : error ? (
-    <Button type="text" onClick={retry}>
-      {t('brandingPage.retryImage')}
-    </Button>
-  ) : null;
-}
-
 function BrandAssetThumb({
   definition,
-  host,
-  profile,
+  previewURL,
   customAsset,
   busy,
   disabled,
   labels,
-  onUpload,
-  resetAction
-}: ImageScope & {
+  onUpload
+}: {
   definition: AssetDefinition;
+  previewURL: string;
   customAsset: boolean;
   busy: boolean;
   disabled: boolean;
   labels: BrandingCropLabels;
   onUpload: NonNullable<BrandingAssetCropUploadProps['beforeUpload']>;
-  resetAction: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const { src, error, loading, retry } = useManagedBrandingAsset(
-    host.id,
-    definition.slot,
-    profile.assets[definition.slot]
-  );
+
   return (
-    <>
-      <div
-        className={`branding-asset-thumb${definition.darkPreview ? ' is-dark' : ''}`}
-        aria-busy={loading}
-        data-slot={definition.slot}
-      >
-        {src && (
-          <Image
-            src={src}
-            alt={t('brandingPage.previewAlt', { title: definition.title })}
-            preview={{ open: previewOpen, onOpenChange: setPreviewOpen, mask: null }}
-          />
-        )}
-        {error && <Button onClick={retry}>{t('brandingPage.retryImage')}</Button>}
-      </div>
-      <small>
-        {definition.slot === 'favicon'
-          ? 'PNG / ICO · ≤ 512 KB · ≤ 512 × 512 px'
-          : 'PNG / JPEG / WebP · ≤ 2 MB · ≤ 4096 × 4096 px'}
-      </small>
-      <div className="branding-asset-actions">
+    <div className={`branding-asset-thumb${definition.darkPreview ? ' is-dark' : ''}`}>
+      <Image
+        src={previewURL}
+        alt={t('brandingPage.previewAlt', { title: definition.title })}
+        preview={{ open: previewOpen, onOpenChange: setPreviewOpen, mask: null }}
+      />
+      <div className="branding-asset-thumb-mask">
         <Button
           type="text"
-          disabled={!src}
           icon={<Eye size={16} />}
+          aria-label={t('brandingPage.previewAlt', { title: definition.title })}
           onClick={() => setPreviewOpen(true)}
-        >
-          {t('brandingPage.assetHoverPreview')}
-        </Button>
-        {resetAction}
+        />
         <BrandingAssetCropUpload
           slot={definition.slot}
           accept={definition.accept}
@@ -721,18 +481,33 @@ function BrandAssetThumb({
           disabled={disabled}
           beforeUpload={onUpload}
         >
-          <Button
-            variant="outlined"
-            icon={<UploadIcon size={16} />}
-            loading={busy}
-            disabled={disabled}
-          >
-            {t(customAsset ? 'brandingPage.replace' : 'brandingPage.assetHoverUpload')}
+          <Button type="text" icon={<UploadIcon size={16} />} loading={busy} disabled={disabled}>
+            {customAsset ? t('brandingPage.assetHoverUpdate') : t('brandingPage.assetHoverUpload')}
           </Button>
         </BrandingAssetCropUpload>
       </div>
-    </>
+    </div>
   );
+}
+
+function assetHintKey(
+  slot: BrandingAssetSlot
+):
+  | 'assetLogoDescription'
+  | 'assetLogoDarkDescription'
+  | 'assetMarkDescription'
+  | 'assetFaviconDescription' {
+  switch (slot) {
+    case 'logo_dark':
+      return 'assetLogoDarkDescription';
+    case 'logo_mark':
+      return 'assetMarkDescription';
+    case 'favicon':
+      return 'assetFaviconDescription';
+    case 'logo':
+    default:
+      return 'assetLogoDescription';
+  }
 }
 
 function profileToForm(profile: BrandingProfile): BrandingFormValues {
@@ -766,13 +541,8 @@ function urlRules(t: TFunction) {
   ];
 }
 
-function isFormValidationError(reason: unknown): reason is { errorFields: { name: string[] }[] } {
-  return (
-    typeof reason === 'object' &&
-    reason !== null &&
-    'errorFields' in reason &&
-    Array.isArray(reason.errorFields)
-  );
+function isFormValidationError(reason: unknown): boolean {
+  return typeof reason === 'object' && reason !== null && 'errorFields' in reason;
 }
 
 function brandingErrorMessage(

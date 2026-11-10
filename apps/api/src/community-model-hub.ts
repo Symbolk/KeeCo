@@ -110,7 +110,7 @@ export const communityCatalogSchema = z.object({
 });
 export type CommunityCatalog = z.infer<typeof communityCatalogSchema>;
 type Config = NonNullable<AppConfig['modelHub']>;
-type Snapshot = { catalog: CommunityCatalog; wireCatalog: unknown; checkedAt: number };
+type Snapshot = { catalog: CommunityCatalog; checkedAt: number };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -122,13 +122,12 @@ function canonical(value: unknown): string {
       .join(',')}}`;
   return JSON.stringify(value);
 }
-function verifiedSnapshot(wireCatalog: unknown, checkedAt: number): Snapshot {
-  const catalog = communityCatalogSchema.parse(wireCatalog);
-  // The publisher hashes the full wire payload, including extensions. Expose only validated fields.
-  const { revision, ...payload } = wireCatalog as Record<string, unknown>;
+function verifiedCatalog(value: unknown): CommunityCatalog {
+  const catalog = communityCatalogSchema.parse(value);
+  const { revision, ...payload } = catalog;
   if (createHash('sha256').update(canonical(payload)).digest('hex') !== revision)
     throw new Error('Invalid catalog digest');
-  return { catalog, wireCatalog, checkedAt };
+  return catalog;
 }
 
 export class CommunityModelHub {
@@ -181,7 +180,7 @@ export class CommunityModelHub {
           Number.isFinite(saved.checkedAt) &&
           saved.checkedAt <= this.now()
         )
-          this.snapshot = verifiedSnapshot(saved.catalog, saved.checkedAt);
+          this.snapshot = { catalog: verifiedCatalog(saved.catalog), checkedAt: saved.checkedAt };
       } catch {
         /* Missing/corrupt disk cache: try authority. */
       }
@@ -214,6 +213,9 @@ export class CommunityModelHub {
           chunks.push(part.value);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const catalog = verifiedCatalog(body.catalog);
+        if (new Set(catalog.models.map((model) => model.id)).size !== catalog.models.length)
+          throw new Error('Duplicate asset identity');
         const remoteChecked = Date.parse(body.meta?.checkedAt);
         if (
           !['live', 'stale'].includes(body.meta?.state) ||
@@ -225,11 +227,7 @@ export class CommunityModelHub {
           body.meta.state === 'live' ? this.now() : Math.min(remoteChecked, this.now());
         if (this.now() - checkedAt > this.config.maxStaleMs)
           throw new Error('Expired upstream cache');
-        const snapshot = verifiedSnapshot(body.catalog, checkedAt);
-        const models = snapshot.catalog.models;
-        if (new Set(models.map((model) => model.id)).size !== models.length)
-          throw new Error('Duplicate asset identity');
-        this.snapshot = snapshot;
+        this.snapshot = { catalog, checkedAt };
         if (body.meta.state === 'stale') throw new Error('Upstream degraded');
       }
       this.failed = false;
@@ -239,11 +237,7 @@ export class CommunityModelHub {
         const temporary = `${this.config.cacheFile}.${process.pid}.tmp`;
         await writeFile(
           temporary,
-          JSON.stringify({
-            catalog: this.snapshot.wireCatalog,
-            checkedAt: this.snapshot.checkedAt,
-            origin: this.config.origin
-          }),
+          JSON.stringify({ ...this.snapshot, origin: this.config.origin }),
           { mode: 0o600 }
         );
         await rename(temporary, this.config.cacheFile);

@@ -24,8 +24,6 @@ import {
   KEECO_TRUSTED_MAX_PENDING_CALLS,
   isPlainTrustedJsonValue,
   validateTrustedSettlement,
-  type TrustedAsyncEvent,
-  type TrustedFacilities,
   type TrustedSettlement,
   type TrustedSqliteFacility
 } from '../apps/mobile/src/trusted-abi.js';
@@ -500,11 +498,8 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       expect(runInContext('typeof setTimeout', context)).toBe('undefined');
       expect(runInContext('typeof URLSearchParams', context)).toBe('function');
       const binding = new NodeSqliteBinding(path, new DatabaseSync(path));
-      let deliver: ((events: readonly TrustedAsyncEvent[]) => void) | undefined;
-      let nextTimer = 0;
-      const timers = new Map<number, ReturnType<typeof setTimeout>>();
-      const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
       try {
+        const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
         await host.engine.initialize({
           facilities: {
             crypto: cryptoFacility,
@@ -513,7 +508,9 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
             // Local owner initialization requires the same AAD-capable key
             // facility as the trusted host, even for a URL-only verification.
             secrets: mobileTestSecrets(path),
-            // Hosted services can schedule work during initialization and close.
+            // Inert standard-facility triple: their PRESENCE arms the lazy
+            // standard-surface install. No http job or timer
+            // ever actually runs in this test.
             http: {
               open: (): never => {
                 throw new Error('no http job runs in this test');
@@ -522,29 +519,13 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
               cancel: () => undefined
             },
             timers: {
-              start: (kind, delay) => {
-                const id = ++nextTimer;
-                const fire = () => {
-                  if (kind === 'timeout') timers.delete(id);
-                  deliver?.([{ kind: 'timer', id }]);
-                };
-                timers.set(
-                  id,
-                  kind === 'timeout' ? setTimeout(fire, delay) : setInterval(fire, delay)
-                );
-                return id;
+              start: (): never => {
+                throw new Error('no timer is armed in this test');
               },
-              clear: (id) => {
-                clearTimeout(timers.get(id));
-                timers.delete(id);
-              }
+              clear: () => undefined
             },
-            async: {
-              setSink: (sink) => {
-                deliver = sink;
-              }
-            }
-          } satisfies TrustedFacilities,
+            async: { setSink: () => undefined }
+          },
           settings: SETTINGS
         });
         expect(runInContext('typeof URL', context)).toBe('function');
@@ -630,12 +611,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
         expect(realmOutcome.params).toBe('?modelId=m-1&tenantId=t-9');
         expect(realmOutcome.invalid).toBe('refused');
       } finally {
-        try {
-          await host.engine.close();
-        } finally {
-          for (const timer of timers.values()) clearTimeout(timer);
-          binding.close();
-        }
+        binding.close();
       }
     } finally {
       await rm(directory, { recursive: true, force: true });

@@ -40,8 +40,8 @@ describe('tenant user management endpoints', () => {
     });
     const url = logicalPath(fetchMock.mock.calls[0][0]);
     expect(url).toContain('/api/v1/login-events');
-    expect(url).toContain('pageSize=20');
-    expect(url).toContain('page=3');
+    expect(url).toContain('limit=20');
+    expect(url).toContain('offset=40');
     expect(url).toContain('method=feishu');
     expect(url).toContain('result=success');
   });

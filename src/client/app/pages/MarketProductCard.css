@@ -28,7 +28,7 @@
   background: color-mix(
     in srgb,
     var(--app-runtime, #13c2c2) 12%,
-    var(--keeco-color-bg-container, #ffffff)
+    var(--tlaic-color-bg-container, #ffffff)
   );
 }
 

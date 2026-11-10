@@ -157,8 +157,7 @@ describe('workspace search', () => {
   });
 });
 
-const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
-
+const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('workspace search SQL (PostgreSQL)', () => {
@@ -182,7 +181,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
         payload: { query: '绝不会出现的检索词' }
       });
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ items: [], unavailable: ['capabilities'], hasMore: false });
+      expect(response.json()).toEqual({ items: [], unavailable: [], hasMore: false });
       await pool.query(
         `INSERT INTO skills(id,tenant_id,key,name,description,i18n,created_by)
          VALUES ('search-skill','tenant-a','search-skill','"搜索技能"','"原描述"',
@@ -199,7 +198,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
         });
         expect(result.json()).toMatchObject({
           items: [{ id: 'search-skill', title: query, excerpt: description }],
-          unavailable: ['capabilities']
+          unavailable: []
         });
       }
       await pool.query(

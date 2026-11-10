@@ -18,15 +18,12 @@ import { readResourceIdentity } from '@keeco/identity';
 import { directorySearchSchema } from '@keeco/plugins/builtin/directory/capabilities';
 import type { Pool } from 'pg';
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
-import { personalTodoToolSchemas } from '@keeco/plugins/builtin/personal-todos';
 import { applicationDomain, applicationPolicyCapability } from './application-permission-port.js';
 
 function webToolSchema(capability: string) {
   if (capability === 'project.files.write') return projectFileWriteSchema;
   if (capability === 'project.files.read') return projectFileReadSchema;
   if (capability === 'session.attachment.read') return sessionAttachmentReadSchema;
-  if (Object.hasOwn(personalTodoToolSchemas, capability))
-    return personalTodoToolSchemas[capability as keyof typeof personalTodoToolSchemas];
   return capability === 'organization.people.search' || capability === 'organization.teams.search'
     ? directorySearchSchema
     : workManagementSpecs.find(
@@ -39,17 +36,6 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
   if (!webToolSchema(capability)) return undefined;
   const auth = run.input.principal?.accountAuthentication;
   if (auth?.kind !== 'account-session') return 'deny';
-  if (Object.hasOwn(personalTodoToolSchemas, capability)) {
-    const pins = run.binding?.tools.find((t) => t.capability === capability)?.applicationSources;
-    if (pins?.length !== 1) return 'deny';
-    const saved = await pgExecutor(pool).query<{ mode: string | null; enabled: boolean }>(
-      'SELECT mode,enabled FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2 AND capability=$3',
-      [auth.accountId, 'application:' + pins[0]!.itemId, capability]
-    );
-    const row = saved.rows[0];
-    const mode = row?.mode ?? (row ? (row.enabled ? 'allow' : 'deny') : 'unset');
-    return mode === 'allow' || mode === 'deny' ? mode : 'ask';
-  }
   const required = [[applicationDomain(capability), applicationPolicyCapability(capability)]];
   if (capability === 'session.attachment.read')
     required.push(['documents', 'documents.read'], ['sessions', 'sessions.read']);

@@ -49,13 +49,6 @@ export interface WorkflowEffectRecord {
   error: { code?: string } | null;
   side_effect: string;
   resolved_outcome: string | null;
-  attestation: {
-    outcome: string;
-    reason: string;
-    receiptRef: string;
-    decidedBy: string;
-    decidedAt: string;
-  } | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -91,14 +84,12 @@ export interface WorkflowInteractionStore extends GraphWaitPersistence {
   resolution(
     tenantId: string,
     runId: string,
-    identity: { key: string } | { callId: string; generation: number },
-    evidenceOnly?: boolean
+    identity: { key: string } | { callId: string; generation: number }
   ): Promise<WorkflowEffectResolution | null>;
   /** Atomically verify live Run/Call generation, attempt, provider and unknown status. */
   insertResolution(
     expected: WorkflowEffectRecord,
-    resolution: WorkflowEffectResolution,
-    evidenceOnly?: boolean
+    resolution: WorkflowEffectResolution
   ): Promise<boolean>;
   /** Current unexpired human waits for owned executions, read in one bounded batch. */
   pendingHumanWaits(
@@ -166,16 +157,6 @@ export function workflowEffectRecord(
     result: json(raw.result, sqlite) ?? null,
     error: (json(raw.error, sqlite) ?? null) as WorkflowEffectRecord['error'],
     side_effect: String(raw.side_effect),
-    attestation:
-      raw.attested_outcome == null
-        ? null
-        : {
-            outcome: String(raw.attested_outcome),
-            reason: String(raw.attested_reason),
-            receiptRef: String(raw.attested_receipt),
-            decidedBy: String(raw.attested_by),
-            decidedAt: date(raw.attested_at).toISOString()
-          },
     resolved_outcome: raw.resolved_outcome == null ? null : String(raw.resolved_outcome),
     created_at: date(raw.created_at),
     updated_at: date(raw.updated_at)

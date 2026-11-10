@@ -1,5 +1,3 @@
-import { mobileNativePersonalResponse } from './mobileNativePersonal';
-import { mobileNativeTodoResponse } from './mobileNativeTodos';
 import { accountLinkViewSchema, type AccountLinkView } from '@keeco/contracts';
 import { createClientCorrelationToken } from './idempotency';
 import { mobileNativeControlResponse } from './mobileNativeControl';
@@ -97,8 +95,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * ABSENCE bypasses the cache entirely (the fetch path resumes), so nothing
  * needs explicit clearing on disappearance.
  */
-let readyCache:
-  { carrier: MobileNativeBridgeCarrier; ready: boolean; minor?: number; until: number } | undefined;
+let readyCache: { carrier: MobileNativeBridgeCarrier; ready: boolean; until: number } | undefined;
 
 function resetReadyCache(): void {
   readyCache = undefined;
@@ -135,8 +132,7 @@ async function describeTransport(
   carrier: MobileNativeBridgeCarrier,
   signal: AbortSignal | undefined
 ): Promise<
-  | { ready: true; bridge: MobileNativeBridge; minor: number }
-  | { ready: false; transportFailed: boolean }
+  { ready: true; bridge: MobileNativeBridge } | { ready: false; transportFailed: boolean }
 > {
   const bridge = createMobileNativeBridge({ carrier });
   try {
@@ -145,9 +141,7 @@ async function describeTransport(
       timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
     });
     const ready = handshake.description.capabilities['verified_mobile_runtime'] === true;
-    return ready
-      ? { ready: true, bridge, minor: handshake.description.protocol.minor }
-      : { ready: false, transportFailed: false };
+    return ready ? { ready: true, bridge } : { ready: false, transportFailed: false };
   } catch (error) {
     // A caller abort during the HANDSHAKE propagates like any other abort —
     // it is not a transport verdict about the host.
@@ -242,7 +236,7 @@ function readOwnerView(raw: unknown): NativeOwnerView | null {
   };
 }
 
-function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
+function meResponseFromOwner(view: NativeOwnerView): Response {
   return jsonResponse(200, {
     productSurface: 'application' as const,
     kind: view.kind,
@@ -257,8 +251,8 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
     // unavailable so the auth layer never opens a WebSocket from a container
     // document. Removed only when a trusted presence source actually exists.
     unavailableFeatures: [
-      ...(minor < 19 ? ['meetingAgenda', 'notifications'] : []),
       'mcpInputs',
+      'meetingAgenda',
       'loginPresence',
       'accountLoginMethods',
       'communityModelHub',
@@ -269,6 +263,7 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'sessionRecommendations',
       'personalCompanion',
       'knowledge',
+      'notifications',
       'matterHistory',
       'workflowCatalog',
       'enterpriseDeviceApproval'
@@ -786,12 +781,7 @@ export async function handleMobileNativeApiRequest(
         ? transportFailureResponse(path)
         : runtimeNotReadyResponse(path);
     }
-    readyCache = {
-      carrier,
-      ready: true,
-      minor: verdict.minor,
-      until: Date.now() + REPROBE_INTERVAL_MS
-    };
+    readyCache = { carrier, ready: true, until: Date.now() + REPROBE_INTERVAL_MS };
   } else if (!cached.ready) {
     return runtimeNotReadyResponse(path);
   }
@@ -814,24 +804,6 @@ export async function handleMobileNativeApiRequest(
       return bridgeFailureResponse(error, path);
     }
   }
-  const personalResponse = await mobileNativePersonalResponse(
-    bridge,
-    method,
-    barePath,
-    query,
-    body,
-    signal
-  );
-  if (personalResponse) return personalResponse;
-  const todoResponse = await mobileNativeTodoResponse(
-    bridge,
-    method,
-    barePath,
-    query,
-    body,
-    signal
-  );
-  if (todoResponse) return todoResponse;
   const controlResponse = await mobileNativeControlResponse(
     bridge,
     method,
@@ -958,7 +930,7 @@ export async function handleMobileNativeApiRequest(
       }
       const view = readOwnerView(result);
       if (view === null) return transportFailureResponse(path);
-      const me = meResponseFromOwner(view, readyCache?.minor ?? 0);
+      const me = meResponseFromOwner(view);
       return me ?? runtimeNotReadyResponse(path);
     }
     if (route === 'POST /api/v1/sessions') {

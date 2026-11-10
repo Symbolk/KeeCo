@@ -4,7 +4,7 @@ const ts = require('typescript');
 const postcss = require('postcss');
 const selectorParser = require('postcss-selector-parser');
 const controls =
-  /^(CanvasSelectionTarget|KeyboardCapture|PrimaryActionButton|TimelineNavigationButton|MessageActionButton|SidebarLink|SidebarIconButton|SidebarSectionButton|SidebarRow|Button|AnchoredPanel|ActionSurface|SplitHandle|ResizeHandle|OutlineButton|TreeRow|ChoiceCard|TextInput|MultilineInput|IconButton|CopyButton|SaveButton|ConfirmActionButton|HighImpactActionButton|Input|TextArea|Select|ChoiceInput|ColorInput|ColorSwatch|FilePicker|Radio|Checkbox|Switch|InputNumber|UnitInputNumber|UnifiedSearchInput|SearchAutocomplete|SearchInput|CatalogBrowseControls|CatalogViewControls|GlobalTagSelect|DatePicker|TimePicker|Slider|Segmented|Tree|TreeSelect|AutoComplete|Cascader|Dropdown|Menu|Pagination|Upload|ColorPicker|Rate|Transfer|Mentions|AgentInputComposer|AgentComposer|DesktopDock|ApplicationWindow|ApplicationTitlebar|WindowControls|Card|SystemCard|Table|List|Tabs|Tooltip|Popover|Alert|Badge|Steps|Collapse)$/;
+  /^(TimelineNavigationButton|MessageActionButton|SidebarLink|SidebarIconButton|SidebarSectionButton|SidebarRow|Button|AnchoredPanel|ActionSurface|SplitHandle|ResizeHandle|OutlineButton|TreeRow|ChoiceCard|TextInput|MultilineInput|IconButton|CopyButton|SaveButton|ConfirmActionButton|HighImpactActionButton|Input|TextArea|Select|ChoiceInput|ColorInput|ColorSwatch|FilePicker|Radio|Checkbox|Switch|InputNumber|UnitInputNumber|UnifiedSearchInput|SearchAutocomplete|SearchInput|CatalogBrowseControls|CatalogViewControls|GlobalTagSelect|DatePicker|TimePicker|Slider|Segmented|Tree|TreeSelect|AutoComplete|Cascader|Dropdown|Menu|Pagination|Upload|ColorPicker|Rate|Transfer|Mentions|AgentInputComposer|AgentComposer|DesktopDock|ApplicationWindow|ApplicationTitlebar|WindowControls|Card|SystemCard|Table|List|Tabs|Tooltip|Popover|Alert|Badge|Steps|Collapse)$/;
 const visual =
   /^(color|background.*|border.*|outline.*|box-shadow|padding.*|font.*|line-height|appearance|opacity|filter|--(?:tlaic|ant|app)-(?:color|surface|primary|border|text).*)$/;
 function walk(dir) {
@@ -19,16 +19,7 @@ function findControlOverrides(root, { includeCatalog = true } = {}) {
   // the basic controls either; changing a file's owner is not a UI migration.
   const presets = path.join(root, 'components/advanced/styles/presets');
   if (fs.existsSync(presets)) files.push(...walk(presets));
-  // Public root classes support host layout only, even when supplied by the provider
-  // rather than a JSX className. Appearance still belongs to the shared control.
-  const classes = new Set([
-    'keeco-button',
-    'keeco-input',
-    'keeco-input-number',
-    'keeco-select',
-    'keeco-tabs',
-    'keeco-checkbox'
-  ]);
+  const classes = new Set();
   const violations = [];
   for (const file of files.filter((f) => f.endsWith('.tsx') && !f.includes('.test.'))) {
     const sf = ts.createSourceFile(

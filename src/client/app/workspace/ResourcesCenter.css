@@ -5,8 +5,9 @@
   min-height: 0;
   min-width: 0;
 }
-.resources-center > .keeco-tabs {
+.resources-center > .ant-tabs {
   flex: none;
+  padding-inline: 16px;
 }
 .resources-center-content {
   flex: 1;
@@ -64,8 +65,14 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 16px;
   width: 100%;
+  padding: 16px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--app-border);
+  background: transparent;
+  color: inherit;
   text-align: start;
   cursor: pointer;
+  font: inherit;
 }
 .connected-data-row small {
   grid-column: 1 / -1;
@@ -73,4 +80,11 @@
 }
 .connected-data-row strong {
   overflow-wrap: anywhere;
+}
+.connected-data-row:hover {
+  background: var(--app-hover);
+}
+.connected-data-row:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
 }

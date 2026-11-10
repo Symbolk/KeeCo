@@ -41,7 +41,13 @@
   gap: 16px;
   width: 100%;
   min-height: 160px;
+  border: 0;
+  padding: 20px 12px;
+  background: transparent;
+  color: var(--app-text);
+  font: inherit;
   cursor: pointer;
+  border-radius: inherit;
 }
 .desktop-downloads-icon {
   font-size: 36px;
@@ -49,6 +55,7 @@
   height: 36px;
 }
 .desktop-downloads-card.is-open .desktop-downloads-face {
+  opacity: 0;
   pointer-events: none;
 }
 .desktop-downloads-options:not([hidden]) {
@@ -113,6 +120,12 @@
 .mobile-downloads-card a:focus-visible {
   outline: 2px solid var(--app-primary);
   outline-offset: 3px;
+}
+.desktop-downloads-face:focus-visible,
+.desktop-downloads-link:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 @media (max-width: 560px) {
   .desktop-downloads-list,

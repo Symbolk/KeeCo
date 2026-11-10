@@ -94,43 +94,11 @@ export function isValidProtocolRouteEdge(edge: ProtocolRouteEdge): boolean {
   }
 }
 
-/** Complete only the protocol pairs the user actually selected. New pairs are closed. */
-export function editedProtocolRouteGraph(
-  graph: ProtocolRouteGraph,
-  edits: ProtocolRouteEdge[]
-): ProtocolRouteGraph {
-  const protocols = [
-    ...new Set([
-      ...graph.protocols,
-      ...edits.flatMap((edge) => [edge.ingressProtocol, edge.upstreamProtocol])
-    ])
-  ];
-  const edges = [...edits];
-  const pairs = new Set(
-    edges.map((edge) => protocolRouteEdgePairKey(edge.ingressProtocol, edge.upstreamProtocol))
-  );
-  for (const ingressProtocol of protocols) {
-    for (const upstreamProtocol of protocols) {
-      if (!pairs.has(protocolRouteEdgePairKey(ingressProtocol, upstreamProtocol))) {
-        edges.push({ ingressProtocol, upstreamProtocol, strategy: 'reject' });
-      }
-    }
-  }
-  return { modelId: graph.modelId, protocols, edges };
-}
-
 export function validateProtocolRouteGraph(
   edges: ProtocolRouteEdge[],
-  protocols: readonly string[] = PROTOCOL_ROUTE_PROTOCOLS
+  modelId?: string
 ): { valid: true } | { valid: false; reason: string } {
-  if (!protocols.length) return { valid: false, reason: '请选择协议' };
-  if (
-    new Set(protocols).size !== protocols.length ||
-    protocols.some((p) => !isProtocolRouteProtocol(p))
-  ) {
-    return { valid: false, reason: '协议声明无效' };
-  }
-  const expected = protocols.length ** 2;
+  const expected = PROTOCOL_ROUTE_PROTOCOLS.length * PROTOCOL_ROUTE_PROTOCOLS.length;
   if (edges.length !== expected) {
     return { valid: false, reason: `协议路由图需包含 ${expected} 条边` };
   }
@@ -155,12 +123,15 @@ export function validateProtocolRouteGraph(
       };
     }
   }
-  for (const ingress of protocols) {
-    for (const upstream of protocols) {
+  for (const ingress of PROTOCOL_ROUTE_PROTOCOLS) {
+    for (const upstream of PROTOCOL_ROUTE_PROTOCOLS) {
       if (!seen.has(`${ingress}\0${upstream}`)) {
         return { valid: false, reason: '协议路由图不完整' };
       }
     }
+  }
+  if (modelId?.trim()) {
+    return { valid: true };
   }
   return { valid: true };
 }

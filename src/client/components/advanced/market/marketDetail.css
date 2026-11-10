@@ -230,7 +230,7 @@
   overflow-wrap: anywhere;
   margin: 0;
   color: var(--app-heading, #0f172a);
-  font-size: var(--keeco-page-title-size, 24px);
+  font-size: var(--tlaic-page-title-size, 24px);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.022em;
@@ -247,19 +247,19 @@
 }
 
 .market-skill-status-ready.ant-tag {
-  color: var(--keeco-color-success);
-  background: var(--keeco-color-success-soft);
+  color: var(--tlaic-color-success);
+  background: var(--tlaic-color-success-soft);
 }
 
 .market-skill-status-pending.ant-tag {
-  color: var(--keeco-color-warning);
-  background: var(--keeco-color-warning-soft);
+  color: var(--tlaic-color-warning);
+  background: var(--tlaic-color-warning-soft);
 }
 
 .market-skill-status-revoked.ant-tag,
 .market-skill-status-archived.ant-tag {
-  color: var(--keeco-color-error);
-  background: var(--keeco-color-error-soft);
+  color: var(--tlaic-color-error);
+  background: var(--tlaic-color-error-soft);
 }
 
 .market-skill-hero-description {

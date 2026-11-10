@@ -19,7 +19,6 @@ it('does not invite file selection or submission for unavailable source imports'
           element={<AgentImportStudioPage kind="source" />}
         />
         <Route path="/tenant/agent" element={<Destination />} />
-        <Route path="/tenant/agent/git-studio" element={<Destination />} />
       </Routes>
     </MemoryRouter>
   );
@@ -30,21 +29,4 @@ it('does not invite file selection or submission for unavailable source imports'
   expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回智能体管理' }));
   expect(screen.getByText('/tenant/agent?tid=tenant-a')).toBeTruthy();
-});
-
-it('provides a direct git import entry from the unavailable source state', () => {
-  render(
-    <MemoryRouter initialEntries={['/tenant/agent/source-studio?tid=tenant-a']}>
-      <Routes>
-        <Route
-          path="/tenant/agent/source-studio"
-          element={<AgentImportStudioPage kind="source" />}
-        />
-        <Route path="/tenant/agent/git-studio" element={<Destination />} />
-      </Routes>
-    </MemoryRouter>
-  );
-
-  fireEvent.click(screen.getByRole('button', { name: 'Git 仓库导入' }));
-  expect(screen.getByText('/tenant/agent/git-studio?tid=tenant-a')).toBeTruthy();
 });

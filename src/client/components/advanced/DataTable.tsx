@@ -39,7 +39,7 @@ export interface TableQueryFormProps<T extends object> {
 }
 
 const TABLE_PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
-const TABLE_PAGINATION_PLACEMENT: TablePaginationConfig['placement'] = ['bottomEnd'];
+const TABLE_PAGINATION_POSITION: TablePaginationConfig['position'] = ['bottomRight'];
 
 /** rc-pagination / Ant Design Pagination locale keys (snake_case). */
 export const TABLE_PAGINATION_LOCALE = {
@@ -156,7 +156,7 @@ export function DataTable<T extends object>({
     pagination === false
       ? false
       : {
-          placement: TABLE_PAGINATION_PLACEMENT,
+          position: TABLE_PAGINATION_POSITION,
           hideOnSinglePage: true,
           responsive: true,
           showLessItems: true,

@@ -1,4 +1,3 @@
-import { Button } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
@@ -7,8 +6,6 @@ import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { hasManagementSurface } from '../../shared/auth/productSurface';
-import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { workspaceEntriesForHost } from './workspaceNavEntries';
 
 /** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
@@ -23,7 +20,7 @@ export function WorkspaceMobileNav({
   const history = useSharedSessionLayout();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, status } = useAuth();
+  const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const native = hasMobileNativeCarrier();
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -34,14 +31,14 @@ export function WorkspaceMobileNav({
     <div className="mobile-menu-content">
       <header className="mobile-menu-heading">
         <strong>KeeCo</strong>
-        <Button
-          htmlType="button"
+        <button
+          type="button"
           aria-label={interfaceCopy('收起导航')}
           aria-expanded={history?.historyOpen}
           onClick={history?.toggleHistory}
         >
           <NavigationMenuIcon mirrored />
-        </Button>
+        </button>
       </header>
       <div className="mobile-menu-scroll">
         <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
@@ -81,9 +78,7 @@ export function WorkspaceMobileNav({
           <Plus size={22} aria-hidden />
           {interfaceCopy('新会话')}
         </Link>
-        {hasManagementSurface(user) ? (
-          <WorkspaceAccountMenu />
-        ) : status === 'authenticated' ? (
+        {status === 'authenticated' ? (
           <Link
             to="/settings"
             state={{ settingsReturnTo: location.pathname + location.search }}
@@ -93,15 +88,15 @@ export function WorkspaceMobileNav({
             <Settings size={23} aria-hidden />
           </Link>
         ) : (
-          <Button
-            htmlType="button"
+          <button
+            type="button"
             onClick={() => {
               history?.toggleHistory();
               requestLogin('manual');
             }}
           >
             {interfaceCopy('登录')}
-          </Button>
+          </button>
         )}
       </footer>
     </div>

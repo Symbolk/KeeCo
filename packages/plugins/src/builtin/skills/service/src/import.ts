@@ -5,7 +5,6 @@ import { sha256Digest, MAX_SKILL_ENTRY_BYTES } from './manifest.js';
 import { SkillError } from './types.js';
 
 export interface SkillImportRequest {
-  expectedSourceDigest?: string;
   market?: string;
   owner?: string;
   slug?: string;
@@ -76,11 +75,6 @@ export class SkillImportService {
   async import(tenantId: string, actor: string, input: SkillImportRequest) {
     const preview = await this.preview(tenantId, input);
     const { draft } = preview;
-    if (
-      input.expectedSourceDigest !== undefined &&
-      input.expectedSourceDigest !== draft.sourceDigest
-    )
-      throw new SkillError('skill_conflict', '来源内容已改变，请重新预览后注册。');
     let skill;
     let projectAction = preview.projectAction;
     try {

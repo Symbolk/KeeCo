@@ -1,12 +1,13 @@
-# KeeCo 文档
+# 文档目录
 
-- [入门与运行](../README.md)
-- [贡献与隔离测试](../CONTRIBUTING.md)
-- [用户文档源码](../src/documentation/)
-- [桌面开发与发行](../apps/desktop/README.md)
-- [设计规范](plans/README.md)
-- [运行时契约](../runtime/KEECO-CONTRACTS.md)
+公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
+当前设计入口为 [设计索引](plans/README.md)，实现状态以代码和可复现测试为准。
 
-实例配置、凭据及现场验收记录保存在各部署的受控存储中。通用配置示例见 [config/example.yaml](../config/example.yaml)。
+真实开发或生产环境的服务器、网络拓扑、个人路径、配置值、部署步骤与验收记录
+保存在 Git 忽略的 `.local/` 中。历史 `reviews/`、`archive/reviews/`、`releases/`、
+`verification/` 和 `runtime/evidence/` 已退出 Git 跟踪，工作区本地原件保留。
+这些记录不是干净克隆的构建输入，也不是公开可访问的完成证明。
 
-运行文档站时可通过 `KEECO_DOCS_ORIGIN` 设置发布地址。
+配置示例使用占位符和示例域名；实例配置、密码、密钥、日志、截图及生成报告不得提交。
+公开设计中的历史本地证据仅作来源标记，不能据此宣称能力已通过验收。
+运行 `npm run check:documentation` 检查文档边界；二进制与截图需额外人工内容审查。

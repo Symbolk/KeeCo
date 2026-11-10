@@ -319,7 +319,7 @@
 
 .artifact-preview-fallback.is-code {
   color: var(--app-border-soft);
-  background: var(--keeco-color-bg-container, #111827);
+  background: var(--tlaic-color-bg-container, #111827);
 }
 
 .artifact-preview-fallback.is-dataset {

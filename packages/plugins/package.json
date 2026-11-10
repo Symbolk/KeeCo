@@ -24,14 +24,6 @@
       "types": "./dist/edge/index.d.ts",
       "import": "./dist/edge/index.js"
     },
-    "./builtin/personal-todos/portable": {
-      "types": "./dist/builtin/personal-todos/repository.d.ts",
-      "import": "./dist/builtin/personal-todos/repository.js"
-    },
-    "./composition/todo-application": {
-      "types": "./dist/composition/todo-application.d.ts",
-      "import": "./dist/composition/todo-application.js"
-    },
     "./builtin/whiteboard/client": {
       "types": "./src/builtin/whiteboard/client/index.tsx",
       "browser": "./src/builtin/whiteboard/client/index.tsx",
@@ -133,30 +125,6 @@
     "./composition/device-application": {
       "types": "./dist/composition/device-application.d.ts",
       "import": "./dist/composition/device-application.js"
-    },
-    "./builtin/directory/personal-repository": {
-      "types": "./dist/builtin/directory/personal-repository.d.ts",
-      "default": "./dist/builtin/directory/personal-repository.js"
-    },
-    "./builtin/meeting-agenda/personal": {
-      "types": "./dist/builtin/meeting-agenda/personal.d.ts",
-      "default": "./dist/builtin/meeting-agenda/personal.js"
-    },
-    "./builtin/meeting-agenda/sqlite": {
-      "types": "./dist/builtin/meeting-agenda/sqlite.d.ts",
-      "default": "./dist/builtin/meeting-agenda/sqlite.js"
-    },
-    "./composition/app-store-native-core": {
-      "types": "./dist/composition/app-store-native-core.d.ts",
-      "default": "./dist/composition/app-store-native-core.js"
-    },
-    "./composition/personal-application-history": {
-      "types": "./dist/composition/personal-application-history.d.ts",
-      "default": "./dist/composition/personal-application-history.js"
-    },
-    "./builtin/personal-todos/remote": {
-      "types": "./dist/builtin/personal-todos/remote.d.ts",
-      "default": "./dist/builtin/personal-todos/remote.js"
     }
   },
   "files": [

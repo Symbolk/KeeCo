@@ -1,261 +1,308 @@
-import { Fragment, useContext } from 'react';
-import { Disclosure, Button, ContentState, CopyableText } from '@keeco/components/basic';
-import { formatFullDateTime } from '@keeco/shared/domain';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AuthContext } from '../../../shared/auth/AuthContext';
-import { ApiError } from '../../../shared/api/errors';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Space, Steps, Tag, Typography } from '@keeco/components/basic';
+import { CopyableText } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { RefreshCcw } from 'lucide-react';
 import { computerUseApi, type ComputerUseStatus } from '../../../shared/api/interactions';
-import { useActiveTenantScope } from '../../../shared/api/tenantScope';
-import DeviceConsolePage from './DeviceConsolePage';
 import './ComputerUseGuidePage.css';
 
-const permissionNames: Record<string, string> = {
-  accessibility: '辅助功能',
-  screen_capture: '屏幕录制',
-  input_monitoring: '输入监控',
-  notifications: '通知',
+/**
+ * Computer Use 权限引导页（2026-10-17 slice ①）。
+ *
+ * 数据全部来自 GET /api/v1/interactions/computer-use/status 的三层真话：
+ * - 驱动 pin：boot 时对 config 钉住的 binary 的 sha256 校验结论（操作员
+ *   修 YAML / 重装驱动，不是用户系统权限问题）；
+ * - 组合事实：插件是否真的挂上（附件/账号目录平面缺失是部署事实）；
+ * - macOS TCC：provider 经驱动本身的只读活探测（check_permissions，
+ *   5s 缓存）——Accessibility 与 Screen Recording 是否授予该 binary。
+ *
+ * 引导步骤只指向用户自己的系统设置；本页面与后端绝不代用户开启系统
+ * 权限（不代授权是既定边界）。请求失败时诚实呈现错误，绝不渲染
+ * “一切正常”的假状态。
+ */
+const { Text } = Typography;
+
+const PERMISSION_LABELS: Record<string, string> = {
+  accessibility: '辅助功能（Accessibility）',
+  screen_capture: '屏幕录制（Screen Recording）',
+  input_monitoring: '输入监控（Input Monitoring）',
+  notifications: '通知（Notifications）',
   filesystem_scoped: '受限文件访问',
-  other: '其他权限'
+  other: '其他'
 };
-const stateNames: Record<string, string> = {
+
+const STATE_COLORS: Record<string, string> = {
+  granted: 'success',
+  denied: 'error',
+  prompt: 'warning',
+  not_applicable: 'default',
+  unknown: 'default'
+};
+
+const STATE_LABELS: Record<string, string> = {
   granted: '已授予',
   denied: '已拒绝',
   prompt: '待授权',
   not_applicable: '不适用',
-  unknown: '未知'
+  unknown: '未知（探测失败）'
 };
-const capabilityNames: Record<string, string> = {
-  ax: '辅助功能树',
-  image: '屏幕图像',
-  dom: '网页结构',
-  activate: '激活',
-  set_text: '输入',
-  select: '选择',
-  scroll: '滚动',
-  key: '按键',
-  pointer: '指针',
-  drag: '拖动',
-  'native-window': '原生窗口',
-  macos: 'macOS',
-  windows: 'Windows',
-  linux: 'Linux',
-  ios: 'iOS',
-  android: 'Android'
-};
-const labels = (values: string[]) =>
-  values.map((value) => capabilityNames[value] ?? value).join('、') || '无';
 
-function ComputerStatus({
-  status,
-  refreshing,
-  refresh
-}: {
-  status: ComputerUseStatus;
-  refreshing: boolean;
-  refresh: () => void;
-}) {
-  const { driver, composed, probeError } = status;
-  const caps = driver?.verified && composed && !probeError ? status.capabilities : null;
-  const branded =
-    driver?.verified &&
-    status.permissionHost?.name === 'KeeComputerUse' &&
+export default function TenantComputerUseGuidePage() {
+  const [status, setStatus] = useState<ComputerUseStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setStatus(await computerUseApi.status());
+    } catch (cause) {
+      setStatus(null);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const driver = status?.driver ?? null;
+  const capabilities = status?.capabilities ?? null;
+  const binaryPath = driver?.binaryPath ?? '';
+  const brandedHost =
+    status?.permissionHost?.name === 'KeeComputerUse' &&
     status.permissionHost.settingsUrl === 'keeco-computer-use://permissions';
-  const mac = branded || caps?.platform.os === 'macos';
-  const device = mac ? '驱动所在的 Mac' : '驱动所在的设备';
-  const reported = new Map(caps?.permissionStates.map((row) => [row.permission, row.state]));
-  const permissions = [...new Set(['accessibility', 'screen_capture', ...reported.keys()])];
-  const pending = permissions.filter((key) =>
-    ['prompt', 'denied'].includes(reported.get(key) ?? '')
+  const permissionsConfirmed =
+    !!capabilities &&
+    !status?.probeError &&
+    ['accessibility', 'screen_capture'].every((permission) =>
+      capabilities.permissionStates.some(
+        (entry) => entry.permission === permission && entry.state === 'granted'
+      )
+    );
+  // TCC 引导只在有真实 binary 可授权时才有意义（未配置/未过校验时授了也
+  // 不会被这个部署使用——先修 pin 再谈权限）。
+  const tccGuideRelevant = driver !== null && driver.verified;
+  const pendingPermissions = (capabilities?.permissionStates ?? []).filter(
+    (entry) => entry.state !== 'granted' && entry.state !== 'not_applicable'
   );
-  const uncertain = permissions.some(
-    (key) => !reported.has(key) || reported.get(key) === 'unknown'
-  );
-  const target = branded ? 'KeeComputerUse' : driver?.binaryPath;
-  const pendingNames = pending.map((key) => permissionNames[key] ?? key).join('、');
-
-  let message = '',
-    detail = '';
-  if (!status.configured) {
-    message = '本部署未配置电脑操作';
-    detail = '请在服务端配置驱动路径、版本和 SHA-256 后重启服务。';
-  } else if (!driver?.verified) {
-    message = '驱动未通过校验';
-    detail = driver?.failure || '请核对驱动文件、版本和 SHA-256 后重启服务。';
-  } else if (!composed) {
-    message = '电脑操作能力尚未加载';
-    detail = status.composeBlockers?.join('；') || '请检查服务配置后重启。';
-  } else if (probeError || !caps) {
-    message = '能力探测失败';
-    detail = probeError || '尚未取得有效权限状态，请刷新复检。';
-  } else if (pending.length) {
-    message = `需要${pendingNames}权限`;
-    detail = `请在${device}上为 ${target} 开启${pendingNames}权限。`;
-  } else if (uncertain || !caps.available) {
-    message = uncertain ? '权限状态尚未确认' : '电脑操作暂不可用';
-    detail = `请在${device}上检查权限设置，然后刷新复检。`;
-  }
 
   return (
-    <div className="computer-guide">
-      <div className="computer-guide-meta">
-        <span>
-          执行设备 · {mac ? '驱动所在的 Mac' : caps ? labels([caps.platform.os]) : '未确认'}
-        </span>
-        {caps && status.probedAt && <span>探测于 {formatFullDateTime(status.probedAt)}</span>}
-      </div>
-      <dl className="computer-guide-facts">
-        <dt>驱动校验</dt>
-        <dd>{driver ? (driver.verified ? '已通过' : '未通过') : '未配置'}</dd>
-        <dt>能力加载</dt>
-        <dd>{composed ? '已加载' : '未加载'}</dd>
-        {permissions.map((key) => (
-          <Fragment key={key}>
-            <dt>{permissionNames[key] ?? key}</dt>
-            <dd>{stateNames[reported.get(key) ?? ''] ?? '未确认'}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      {message && (
-        <div className="computer-guide-notice" role="status">
-          <strong>{message}</strong>
-          <p>{detail}</p>
-        </div>
-      )}
-      {branded && (
-        <Button
-          className="computer-guide-action"
-          variant="outlined"
-          href="keeco-computer-use://permissions"
-        >
-          打开本机 KeeComputerUse 权限设置
-        </Button>
-      )}
-      {mac && driver?.verified && pending.length > 0 && (
-        <div>
-          {pending.map((key) => (
-            <div key={key}>
-              系统设置 → 隐私与安全性 → {permissionNames[key] ?? key} → {target}
+    <ProPageContainer surface="admin" className="tenant-computer-use-guide-page">
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space>
+          <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
+            刷新
+          </Button>
+        </Space>
+
+        {error ? (
+          <Alert type="error" showIcon message="无法加载 Computer Use 状态" description={error} />
+        ) : status ? (
+          <>
+            {!status.configured ? (
+              <Alert
+                type="info"
+                showIcon
+                message="本部署未配置 Computer Use"
+                description={
+                  <Space direction="vertical" size={4}>
+                    <span>
+                      在服务端 config/local.yaml 的 computerUse 段声明钉住的驱动（driverBinary、
+                      driverVersion、driverSha256 三项必填，sha256 为在盘 binary 的 sha256
+                      小写十六进制）。配置并重启后，本页才会出现驱动与 TCC 引导。
+                    </span>
+                  </Space>
+                }
+              />
+            ) : null}
+
+            {status.configured && driver && !driver.verified ? (
+              <Alert
+                type="error"
+                showIcon
+                message="驱动未通过校验，computer.* 家族未挂载"
+                description={`${driver.failure ?? '未知原因'}——请核对 config/local.yaml 中 computerUse.driverSha256 与在盘 binary 是否一致（重装驱动后需更新钉值）。修复前不进入 TCC 授权步骤。`}
+              />
+            ) : null}
+
+            {status.configured && driver?.verified && !status.composed ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="驱动已校验，但 computer.* 家族未完成组合"
+                description={
+                  (status.composeBlockers ?? ['附件或账号目录平面缺失']).join('；') +
+                  '；请修复配置后重启服务。'
+                }
+              />
+            ) : null}
+
+            {status.probeError ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="能力探测失败"
+                description={status.probeError}
+              />
+            ) : null}
+
+            <div className="cu-guide-grid">
+              <div className="cu-guide-card">
+                <Text strong>驱动安装（pin 校验）</Text>
+                <div className="cu-guide-lines">
+                  <span>
+                    状态：
+                    {driver ? (
+                      driver.verified ? (
+                        <Tag color="success">已校验</Tag>
+                      ) : (
+                        <Tag color="error">校验失败</Tag>
+                      )
+                    ) : (
+                      <Tag>未配置</Tag>
+                    )}
+                  </span>
+                  {driver ? (
+                    <>
+                      <span>
+                        版本：<Tag>{driver.version}</Tag>
+                      </span>
+                      <span>
+                        路径：
+                        <CopyableText value={binaryPath} code ellipsis />
+                      </span>
+                      <span>
+                        sha256：
+                        <CopyableText value={driver.sha256} code ellipsis />
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+              <div className="cu-guide-card">
+                <Text strong>macOS TCC 权限（活探测）</Text>
+                <div className="cu-guide-lines">
+                  {capabilities && capabilities.permissionStates.length > 0 ? (
+                    capabilities.permissionStates.map((entry) => (
+                      <span key={entry.permission} className="cu-guide-row">
+                        <span>{PERMISSION_LABELS[entry.permission] ?? entry.permission}</span>
+                        <Tag color={STATE_COLORS[entry.state] ?? 'default'}>
+                          {STATE_LABELS[entry.state] ?? entry.state}
+                        </Tag>
+                      </span>
+                    ))
+                  ) : (
+                    <Text type="secondary">
+                      {status.composed ? '该 provider 未申报宿主权限' : '未组合——无探测来源'}
+                    </Text>
+                  )}
+                  {capabilities && !capabilities.available ? (
+                    <Text type="warning">{capabilities.availabilityReason ?? '能力不可用'}</Text>
+                  ) : null}
+                </div>
+              </div>
+              <div className="cu-guide-card">
+                <Text strong>能力摘要</Text>
+                <div className="cu-guide-lines">
+                  {capabilities ? (
+                    <>
+                      <span>
+                        provider：<Tag>{capabilities.providerId}</Tag>
+                        <Tag>{capabilities.providerVersion}</Tag>
+                        <Tag>
+                          {capabilities.platform.os}/{capabilities.platform.arch}
+                        </Tag>
+                      </span>
+                      <span>
+                        可用性：
+                        {capabilities.available ? (
+                          <Tag color="success">available</Tag>
+                        ) : (
+                          <Tag color="error">unavailable</Tag>
+                        )}
+                      </span>
+                      <span>表面：{capabilities.surfaceKinds.join(' / ')}</span>
+                      <span>观察：{capabilities.observationModes.join(' / ')}</span>
+                      <span>动作：{capabilities.actions.join(' / ')}</span>
+                    </>
+                  ) : (
+                    <Text type="secondary">未组合——无能力申报</Text>
+                  )}
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
-      )}
-      {driver?.verified && (
-        <Button
-          className="computer-guide-action"
-          type="primary"
-          loading={refreshing}
-          onClick={refresh}
-        >
-          刷新复检
-        </Button>
-      )}
-      {driver && (
-        <section className="computer-guide-capabilities" aria-label="驱动与能力">
-          <h2>驱动与能力</h2>
-          <dl className="computer-guide-facts">
-            <dt>驱动 / 平台</dt>
-            <dd>
-              {branded ? 'KeeComputerUse' : (caps?.providerId ?? driver.binaryPath)}
-              {caps && ` · ${labels([caps.platform.os])} / ${caps.platform.arch}`}
-            </dd>
-            {caps && (
+
+            {tccGuideRelevant ? (
               <>
-                <dt>观察 / 动作</dt>
-                <dd>
-                  {labels(caps.observationModes)} / {labels(caps.actions)}
-                </dd>
+                {brandedHost ? (
+                  <Space direction="vertical" size={4}>
+                    <a href="keeco-computer-use://permissions">打开本机 KeeComputerUse 权限设置</a>
+                    <Text type="secondary">
+                      请在实际执行 Computer Use 的 Mac 上点击。KeeComputerUse
+                      会申请权限并打开系统设置，由您开启开关。 如果浏览器提示打开应用，请选择
+                      KeeComputerUse；宿主未安装时，请先完成安装。
+                    </Text>
+                  </Space>
+                ) : null}
+                <Steps
+                  direction="vertical"
+                  size="small"
+                  current={permissionsConfirmed ? 3 : 1}
+                  items={[
+                    {
+                      title: '打开系统设置',
+                      description: (
+                        <span>
+                          在运行 KeeCo 后端（驱动所在）的这台 macOS 机器上：系统设置 →
+                          隐私与安全性。
+                        </span>
+                      )
+                    },
+                    {
+                      title: '授予辅助功能（Accessibility）',
+                      description: (
+                        <span>
+                          在「辅助功能」列表添加并开启
+                          {brandedHost ? ' KeeComputerUse' : '驱动程序：'}
+                          {brandedHost ? null : <CopyableText value={binaryPath} code ellipsis />}
+                          （若列表已有同名条目，确认其开关为开启）
+                        </span>
+                      )
+                    },
+                    {
+                      title: '授予屏幕录制（Screen Recording）',
+                      description: (
+                        <span>
+                          在「屏幕录制」列表开启{brandedHost ? ' KeeComputerUse' : '同一驱动程序：'}
+                          {brandedHost ? null : <CopyableText value={binaryPath} code ellipsis />}
+                        </span>
+                      )
+                    },
+                    {
+                      title: '回到本页刷新复检',
+                      description: permissionsConfirmed
+                        ? '两项权限均已授予；工具是否可用还需确认上方组合与能力状态。'
+                        : !capabilities || status.probeError
+                          ? '尚未取得有效权限状态，请刷新复检。'
+                          : `待授权项：${pendingPermissions
+                              .map(
+                                (entry) => PERMISSION_LABELS[entry.permission] ?? entry.permission
+                              )
+                              .join('、')}，请在系统设置中开启。`
+                    }
+                  ]}
+                />
               </>
-            )}
-          </dl>
-          <Disclosure>
-            <Disclosure.Summary>驱动详情</Disclosure.Summary>
-            <dl className="computer-guide-facts">
-              <dt>配置版本</dt>
-              <dd>{driver.version}</dd>
-              <dt>驱动路径</dt>
-              <dd>
-                <CopyableText value={driver.binaryPath} />
-              </dd>
-              <dt>SHA-256</dt>
-              <dd>
-                <CopyableText value={driver.sha256} />
-              </dd>
-              {caps && (
-                <>
-                  <dt>能力提供方</dt>
-                  <dd>
-                    {caps.providerId} · {caps.providerVersion}
-                  </dd>
-                  <dt>支持的界面</dt>
-                  <dd>{labels(caps.surfaceKinds)}</dd>
-                  <dt>当前可用性</dt>
-                  <dd>
-                    {caps.available ? '可用' : '不可用'}
-                    {!caps.available && caps.availabilityReason && <p>{caps.availabilityReason}</p>}
-                  </dd>
-                </>
-              )}
-            </dl>
-          </Disclosure>
-        </section>
-      )}
-    </div>
+            ) : null}
+          </>
+        ) : loading ? (
+          <Text type="secondary">加载中…</Text>
+        ) : null}
+      </Space>
+    </ProPageContainer>
   );
 }
-
-export function TenantComputerUseGuidePage() {
-  const tenantId = useActiveTenantScope();
-  const user = useContext(AuthContext)?.user;
-  const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: ['ops', tenantId, 'computer-use-status', user?.accountId, user?.id],
-    queryFn: async ({ queryKey, signal }) => {
-      try {
-        return await computerUseApi.status(signal);
-      } catch (error) {
-        if (error instanceof ApiError && [401, 403].includes(error.status)) {
-          queryClient.setQueryData<ComputerUseStatus | null>(queryKey, null);
-        }
-        throw error;
-      }
-    },
-    retry: false,
-    refetchOnWindowFocus: false,
-    gcTime: 0
-  });
-  const refresh = () => {
-    void query.refetch();
-  };
-  return (
-    <DeviceConsolePage
-      title="Computer Use 授权"
-      active="computer"
-      onRefresh={refresh}
-      loading={query.isFetching}
-    >
-      {query.isPending && <ContentState title="正在加载电脑操作权限" busy />}
-      {query.error && (
-        <ContentState
-          title="无法加载电脑操作权限"
-          tone="error"
-          description={
-            <>
-              {query.error.message}
-              {query.data && '。下方显示上次读取的状态。'}
-            </>
-          }
-          actions={
-            <Button type="text" onClick={refresh} loading={query.isFetching}>
-              重试
-            </Button>
-          }
-        />
-      )}
-      {query.data && (
-        <ComputerStatus status={query.data} refreshing={query.isFetching} refresh={refresh} />
-      )}
-    </DeviceConsolePage>
-  );
-}
-
-export default TenantComputerUseGuidePage;

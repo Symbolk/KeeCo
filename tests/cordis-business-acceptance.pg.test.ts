@@ -7,7 +7,10 @@
  *
  * Skips silently unless .local/test-database.yaml exists (repo convention).
  */
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { managementCookie } from './helpers/account-world.js';
+import { SESSION_TITLE_INSTRUCTION } from '@keeco/execution-plane';
+import { DEFAULT_SESSION_TITLE } from '@keeco/plugins/builtin/sessions';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { createHash, randomBytes } from 'node:crypto';
@@ -69,11 +72,11 @@ async function world() {
   const loaded = await loadConfig(configPath);
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `assistant_e2e_${randomBytes(8).toString('hex')}`;
-  const database = { ...loaded.database, schema };
+  const database = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -297,6 +300,7 @@ describePg('authenticated Cordis business acceptance', () => {
     const observations: { tenantId: string; runId: string; name: string; observer?: boolean }[] =
       [];
     const requests: Record<string, unknown>[] = [];
+    let queueHeadAtProvider = false;
     let releaseQueue!: () => void;
     const queueGate = new Promise<void>((resolve) => {
       releaseQueue = resolve;
@@ -314,7 +318,16 @@ describePg('authenticated Cordis business acceptance', () => {
       requests.push(body);
       const inner = JSON.stringify(body.messages).includes('INNER_REQUEST');
       const lastUser = body.messages.findLastIndex((m: { role: string }) => m.role === 'user');
-      if (String(body.messages[lastUser]?.content).includes('QUEUE_HEAD')) await queueGate;
+      const titleRequest = body.messages.some(
+        (m: { role: string; content: string }) =>
+          m.role === 'system' && m.content.includes(SESSION_TITLE_INSTRUCTION)
+      );
+      // Title generation also carries the first input. Only the actual tool run
+      // may open this barrier, once it has passed the live context checks.
+      if (body.tools?.length && String(body.messages[lastUser]?.content).includes('QUEUE_HEAD')) {
+        queueHeadAtProvider = true;
+        await queueGate;
+      }
       const results = body.messages
         .slice(lastUser + 1)
         .filter((m: { role: string }) => m.role === 'tool');
@@ -388,7 +401,7 @@ describePg('authenticated Cordis business acceptance', () => {
                     }
                   ]
                 }
-              : finalMessage('NO_PLUGIN_SELECTED');
+              : finalMessage(titleRequest ? DEFAULT_SESSION_TITLE : 'NO_PLUGIN_SELECTED');
       res.end(
         JSON.stringify({
           choices: [
@@ -655,11 +668,7 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(queueFirst.statusCode, queueFirst.body).toBe(202);
     const queueSession = queueFirst.json().sessionId;
-    await expect
-      .poll(() => requests.some((r) => JSON.stringify(r.messages).includes('QUEUE_HEAD')), {
-        timeout: 5000
-      })
-      .toBe(true);
+    await expect.poll(() => queueHeadAtProvider, { timeout: 5000 }).toBe(true);
     const queueNext = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       sessionId: queueSession,
@@ -675,15 +684,18 @@ describePg('authenticated Cordis business acceptance', () => {
     releaseQueue();
     await expect
       .poll(
-        async () => {
-          const rows = (
-            await w.pool.query('SELECT status FROM agent_runs WHERE session_id=$1', [queueSession])
-          ).rows;
-          return rows.length === 2 && rows.every((row) => row.status === 'succeeded');
-        },
+        async () =>
+          (
+            await w.pool.query('SELECT status, failure FROM agent_runs WHERE session_id=$1', [
+              queueSession
+            ])
+          ).rows,
         { timeout: 15000 }
       )
-      .toBe(true);
+      .toEqual([
+        { status: 'succeeded', failure: null },
+        { status: 'succeeded', failure: null }
+      ]);
     const queueOutputs = (
       await w.pool.query('SELECT run_role,output FROM agent_runs WHERE session_id=$1', [
         queueSession

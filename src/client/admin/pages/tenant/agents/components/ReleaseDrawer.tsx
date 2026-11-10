@@ -70,6 +70,7 @@ export function ReleaseDrawer({
 }) {
   const { message } = App.useApp();
   const [form] = Form.useForm<ReleaseFormValues>();
+  const releases = useAgentReleases(agentId, { enabled: open });
   const revisions = useAgentRevisions(agentId, { enabled: open });
   const createRelease = useCreateAgentRelease();
   const selectedChannel = Form.useWatch('channel', form) ?? 'stable';
@@ -124,7 +125,7 @@ export function ReleaseDrawer({
       });
       form.resetFields();
       form.setFieldValue('revisionId', sortedRevisions[0]?.id);
-      message.success('智能体已发布');
+      message.success('工作流已发布');
     } catch (error) {
       if (isFormValidationError(error)) return;
       message.error('发布失败，请确认所选版本仍可用后重试');
@@ -136,7 +137,7 @@ export function ReleaseDrawer({
       open={open}
       onClose={onClose}
       overlaySize="standard"
-      title="发布智能体"
+      title="发布工作流"
       className="agent-workbench-release-drawer"
     >
       <section className="agent-workbench-release-form">
@@ -246,78 +247,56 @@ export function ReleaseDrawer({
           </PrimaryActionButton>
         </Form>
       </section>
-      {open && <AgentReleaseHistory agentId={agentId} showHeading />}
-    </Drawer>
-  );
-}
-
-export function AgentReleaseHistory({
-  agentId,
-  showHeading = false
-}: {
-  agentId: string;
-  showHeading?: boolean;
-}) {
-  const releases = useAgentReleases(agentId);
-  const records = (releases.data ?? []).filter((release) => release.audience !== 'personal');
-  return (
-    <section className="agent-workbench-release-list">
-      {showHeading && <Text strong>发布历史</Text>}
-      {releases.error ? (
-        <Alert
-          type="error"
-          showIcon
-          title="发布记录加载失败"
-          action={<Button onClick={() => void releases.refetch()}>重试</Button>}
-        />
-      ) : releases.isLoading ? (
-        <div className="agent-workbench-release-loading" role="status">
-          <Spin size="small" />
-          <Text type="secondary">正在加载发布历史…</Text>
-        </div>
-      ) : records.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有发布记录" />
-      ) : (
-        <div className="agent-workbench-release-items" role="list">
-          {records.map((release) => (
-            <article key={release.id} className="agent-workbench-release-item" role="listitem">
-              <GitCommitHorizontal size={18} />
-              <div>
-                <Space wrap>
-                  <Text strong>
-                    {localizedAssetField(release, 'releaseNotes', assetI18n.language) ||
-                      '未填写更新说明'}
-                  </Text>
-                  <Tag color={RELEASE_CHANNELS[release.channel].color}>
-                    {RELEASE_CHANNELS[release.channel].label}
-                  </Tag>
-                </Space>
+      <section className="agent-workbench-release-list">
+        <Text strong>发布历史</Text>
+        {releases.error ? (
+          <Alert
+            type="error"
+            showIcon
+            title="发布记录加载失败"
+            action={<Button onClick={() => void releases.refetch()}>重试</Button>}
+          />
+        ) : releases.isLoading ? (
+          <div className="agent-workbench-release-loading" role="status">
+            <Spin size="small" />
+            <Text type="secondary">正在加载发布历史…</Text>
+          </div>
+        ) : (releases.data ?? []).length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有发布记录" />
+        ) : (
+          <div className="agent-workbench-release-items" role="list">
+            {(releases.data ?? []).map((release) => (
+              <article key={release.id} className="agent-workbench-release-item" role="listitem">
+                <GitCommitHorizontal size={18} />
                 <div>
-                  <Text type="secondary">
-                    发布时间：
-                    <time dateTime={release.createdAt}>
-                      {formatFullDateTime(release.createdAt)}
-                    </time>
-                  </Text>
+                  <Space wrap>
+                    <Text strong>
+                      {localizedAssetField(release, 'releaseNotes', assetI18n.language) ||
+                        '未填写更新说明'}
+                    </Text>
+                    <Tag color={RELEASE_CHANNELS[release.channel].color}>
+                      {RELEASE_CHANNELS[release.channel].label}
+                    </Tag>
+                  </Space>
+                  {release.rolloutConstraints.length > 0 ? (
+                    <Text type="secondary">发布范围：{release.rolloutConstraints.join('、')}</Text>
+                  ) : null}
+                  <Disclosure className="agent-workbench-release-technical">
+                    <Disclosure.Summary>查看技术信息</Disclosure.Summary>
+                    <Text type="secondary" copyable={{ text: release.id }}>
+                      发布编号：{release.id}
+                    </Text>
+                    <Text type="secondary" copyable={{ text: release.revisionDigest }}>
+                      版本摘要：{release.revisionDigest}
+                    </Text>
+                  </Disclosure>
                 </div>
-                {release.rolloutConstraints.length > 0 ? (
-                  <Text type="secondary">发布范围：{release.rolloutConstraints.join('、')}</Text>
-                ) : null}
-                <Disclosure className="agent-workbench-release-technical">
-                  <Disclosure.Summary>查看技术信息</Disclosure.Summary>
-                  <Text type="secondary" copyable={{ text: release.id }}>
-                    发布编号：{release.id}
-                  </Text>
-                  <Text type="secondary" copyable={{ text: release.revisionDigest }}>
-                    版本摘要：{release.revisionDigest}
-                  </Text>
-                </Disclosure>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </Drawer>
   );
 }
 

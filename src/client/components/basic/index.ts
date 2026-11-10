@@ -6,7 +6,6 @@ import './optionControls.css';
 export * from 'antd';
 export { QRCode, type QRCodeProps } from './QRCode';
 export { Card, type CardProps } from './Card';
-export { ListItemButton } from './ListItemButton';
 export {
   HighImpactActionButton,
   HighImpactConfirmModal,
@@ -43,7 +42,7 @@ export type {
   PrimaryActionButtonProps
 } from './Controls';
 export { CopyableText, type CopyableTextProps } from './CopyableText';
-export { copyTextToClipboard, copyDeferredTextToClipboard } from './copyText';
+export { copyTextToClipboard } from './copyText';
 export { FieldActions } from './FieldActions';
 export {
   FormActions,
@@ -101,10 +100,5 @@ export { Disclosure } from './Disclosure';
 export { ResizeHandle, type ResizeHandleProps, type ResizeHandleCorner } from './ResizeHandle';
 export { SplitHandle, type SplitHandleProps } from './SplitHandle';
 export { ActionSurface, type ActionSurfaceProps } from './ActionSurface';
-export { CanvasSelectionTarget, KeyboardCapture } from './CanvasControls';
 export { AnchoredPanel, type AnchoredPanelProps } from './AnchoredPanel';
 export { UnitInputNumber, type UnitInputNumberProps } from './UnitInputNumber';
-
-export { InlineTabs } from './InlineTabs';
-
-export { DateTimePicker } from './DateTimePicker';

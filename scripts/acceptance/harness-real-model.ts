@@ -1,4 +1,3 @@
-import { acceptancePath } from './acceptance-location.mjs';
 /** Explicit real-model regression runner. No simulated provider or recorded response path. */
 import assert from 'node:assert/strict';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -97,10 +96,15 @@ function launch(s: RealScenario) {
   };
 }
 try {
-  provider = process.env.HARNESS_REAL_LOCAL_CONFIG
-    ? await openLocalHarnessGateway(process.env.HARNESS_REAL_LOCAL_CONFIG)
+  const isolatedConfig = process.env.HARNESS_REAL_LOCAL_CONFIG;
+  const connectedSource = process.env.ACCEPTANCE_MODEL_SOURCE;
+  if (!isolatedConfig && !connectedSource) {
+    throw new Error('Set HARNESS_REAL_LOCAL_CONFIG or ACCEPTANCE_MODEL_SOURCE.');
+  }
+  provider = isolatedConfig
+    ? await openLocalHarnessGateway(isolatedConfig)
     : await openConnectedCodingModel(
-        acceptancePath(),
+        connectedSource!,
         process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/qwen3.7-max'
       );
   report.model = provider.model;

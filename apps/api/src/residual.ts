@@ -1,4 +1,3 @@
-import { registerAgentReleaseGrantRoutes } from './agent-release-grants.js';
 import { registerWorkflowCatalogRoutes, type WorkflowCatalogOptions } from './workflow-catalog.js';
 import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/identity';
 import {
@@ -73,6 +72,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return actor;
   };
 
+  const empty = (reply: FastifyReply) => reply.send({ data: [] });
   const unavailable = (reply: FastifyReply) =>
     reply.code(501).send({
       error: {
@@ -342,19 +342,20 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
 
   // matter misc — literal registrations (loop-registered routes are
   // invisible to static discovery). The impact projection engine and the
-  // message-assignment store are not composed in this profile, so reads
-  // explicitly report unavailable. GET /api/self/v1/matter/update lives in matter.ts as an
+  // message-assignment store are not composed in this profile, so both
+  // reads answer an empty list (no rows exist to project), never invented
+  // entries. GET /api/self/v1/matter/update lives in matter.ts as an
   // explicit 405 — the update contract speaks POST only.
   app.get('/api/self/v1/matter-impact', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return empty(reply);
   });
 
   app.get('/api/self/v1/matter-message-assignments', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return empty(reply);
   });
   app.post('/api/self/v1/matter-message-assignments', async (request, reply) => {
     await auth(request, reply);
@@ -367,10 +368,23 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return unavailable(reply);
   });
 
+  // self models
+  app.get('/api/self/v1/models/protocol-route-graph', async (request, reply) => {
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT graph FROM protocol_route_graphs WHERE tenant_id = $1`,
+        [actor.tenantId]
+      )
+    ).rows[0];
+    return reply.send(row?.['graph'] ?? { nodes: [], edges: [] });
+  });
+
   app.get('/api/self/v1/models/revisions', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return empty(reply);
   });
 
   // misc
@@ -445,9 +459,18 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/v1/agent-center/agents', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
+    return empty(reply);
+  });
+  app.get('/api/v1/agent-center/releases', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return empty(reply);
+  });
+  app.post('/api/v1/agent-center/releases/grants', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
     return unavailable(reply);
   });
-  registerAgentReleaseGrantRoutes(app, pool, permitted);
 
   // ==================== identity governance ====================
   app.get('/api/v1/identity/sso-governance', async (request, reply) => {
@@ -514,7 +537,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/v1/settings/default-initial-password', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return reply.send({ configured: false });
   });
   app.post('/api/v1/settings/default-initial-password/upsert', async (request, reply) => {
     await auth(request, reply);
@@ -524,7 +547,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/v1/settings/email-domains', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return reply.send({ domains: [] });
   });
   app.post('/api/v1/settings/email-domains/upsert', async (request, reply) => {
     await auth(request, reply);
@@ -549,9 +572,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       );
     } catch (error) {
       if (error instanceof SkillError)
-        return reply
-          .code(error.code === 'skill_conflict' ? 409 : 400)
-          .send({ error: { code: error.code, message: error.message } });
+        return reply.code(400).send({ error: { code: error.code, message: error.message } });
       return reply.code(503).send({
         error: {
           code: 'skill_source_unavailable',
@@ -632,20 +653,26 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/v1/workflow-materials/security', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return reply.send({ policies: [] });
   });
 
   // ==================== center misc ====================
   app.get('/api/center/v1/integrations/feishu/events', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return empty(reply);
   });
 
   app.get('/api/center/v1/observability/summary', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return unavailable(reply);
+    return reply.send({
+      scope: 'platform',
+      totalAlerts: 0,
+      critical: 0,
+      warning: 0,
+      notificationChannels: []
+    });
   });
   app.post('/api/center/v1/observability/alerts/actions', async (request, reply) => {
     await auth(request, reply);
@@ -656,5 +683,11 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     await auth(request, reply);
     if (reply.sent) return reply;
     return unavailable(reply);
+  });
+
+  app.get('/api/center/v1/usage/statistics', async (request, reply) => {
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    return reply.send({ currentPeriod: {}, previousPeriod: {}, trend: [] });
   });
 }

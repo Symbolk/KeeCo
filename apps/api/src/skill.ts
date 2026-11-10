@@ -1,5 +1,3 @@
-import type { ArtifactService } from '@keeco/artifacts';
-import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
 import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
@@ -8,10 +6,6 @@ import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-p
 import {
   SkillError,
   validateNativeSkill,
-  validSkillMediaType,
-  MAX_SKILL_ASSET_BYTES,
-  sha256Digest,
-  type SkillManifest,
   type SkillAssetMetaRecord,
   type SkillDraftRecord,
   type SkillRecord,
@@ -36,7 +30,6 @@ export interface SkillRouteOptions {
   prepareCatalog?: (tenantId: string) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: SkillService | null;
-  artifacts?: ArtifactService | null;
   publications?: SkillPublicationService | null;
   standard?: StandardPluginService | null;
   standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
@@ -190,24 +183,6 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     !skill.createdBy.startsWith('system:') &&
     (await authorize(actor, WRITE));
 
-  const catalogMetadata = async (
-    actor: { tenantId: string; userId: string },
-    skill: SkillRecord
-  ) => {
-    let origin = 'unrecorded';
-    if (skill.createdBy.startsWith('system:')) origin = 'builtin';
-    else if (skill.creation) origin = 'authored';
-    else if (skill.latestRevisionId) {
-      try {
-        const latest = await requireService().getRevision(actor.tenantId, skill.latestRevisionId);
-        if (latest.externalSource) origin = 'imported';
-      } catch (error) {
-        if (!(error instanceof SkillError) || error.code !== 'revision_not_found') throw error;
-      }
-    }
-    return { origin, createdByCurrentUser: skill.createdBy === actor.userId };
-  };
-
   const requireManage = async (actor: { tenantId: string; userId: string }, id: string) => {
     const skill = await requireService().getSkill(actor.tenantId, { id });
     if (!(await canManage(actor, skill)))
@@ -254,7 +229,6 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         data: await Promise.all(
           data.map(async (item, index) => ({
             ...item,
-            ...(await catalogMetadata(actor, skills[index]!)),
             enterpriseProvided,
             canManage: await canManage(actor, skills[index]!)
           }))
@@ -403,25 +377,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (!skill) return fail(reply, 'skill_not_found', 'Skill not found.', 404);
       return reply.send({
         ...skillWire(skill),
-        ...(await catalogMetadata(actor, skill)),
         canManage: await canManage(actor, skill),
         enterpriseProvided: (await options.enterpriseSource?.(skill.tenantId)) === true
-      });
-    } catch (error) {
-      return sendError(error, reply);
-    }
-  };
-
-  const onRevisionList = async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
-      const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (!id) return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
-      const skill = await requireService().getSkill(actor.tenantId, { id });
-      const revisions = await requireService().listRevisions(actor.tenantId, skill.id);
-      return reply.send({
-        data: revisions.map(({ id, revisionNumber }) => ({ id, revisionNumber }))
       });
     } catch (error) {
       return sendError(error, reply);
@@ -444,32 +401,13 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     try {
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
-      const query = request.query as { digest?: string; format?: string; revisionId?: string };
-      const digest = (query.digest ?? '').trim();
+      const digest = ((request.query as { digest?: string }).digest ?? '').trim();
       if (digest === '') return fail(reply, 'invalid_asset', 'Asset digest is required.', 400);
-      if (query.format === 'content' || query.format === 'edit') {
-        const editing = query.format === 'edit';
-        if (editing || !query.revisionId) {
-          const editor = await requireActor(request, WRITE);
-          if (!editor) throw new SkillError('skill_forbidden', '需要技能管理权限。');
-          if (editing) {
-            if (!query.revisionId) throw new SkillError('invalid_revision', '缺少技能版本。');
-            const revision = await requireService().getRevision(editor.tenantId, query.revisionId);
-            await requireManage(editor, revision.skillId);
-          }
-        }
-        const content = await readSkillAssetContent(
-          requireService(),
-          options.artifacts,
-          actor.tenantId,
-          digest,
-          query.revisionId,
-          editing
-        );
-        return reply.send({ content });
-      }
       const meta = await requireService().getAssetMeta(actor.tenantId, digest);
       if (!meta) return fail(reply, 'skill_not_found', 'Asset not found.', 404);
+      // Metadata is authoritative; the byte plane belongs to P13 artifacts.
+      // Until that adapter is composed the read answers the honest metadata
+      // envelope rather than fabricating content bytes.
       return reply.send(assetWire(meta));
     } catch (error) {
       return sendError(error, reply);
@@ -544,37 +482,15 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const id = ((request.query as { id?: string }).id ?? '').trim();
       if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
       const body = (request.body ?? {}) as {
-        expectedLatestRevisionId?: string | null;
         manifest?: unknown;
         sourceDigest?: string;
       };
       await requireManage(actor, id);
       const principal = authoringPrincipal(request);
-      const manifest = body.manifest as SkillManifest;
-      if (manifest?.entry) {
-        if (!options.artifacts) throw new SkillError('skill_unavailable', '技能资产存储不可用。');
-        for (const digest of new Set([manifest.inputSchemaDigest, manifest.outputSchemaDigest])) {
-          if (digest === sha256Digest('{}')) continue;
-          const schema = await readSkillAssetContent(
-            requireService(),
-            options.artifacts,
-            actor.tenantId,
-            digest
-          );
-          try {
-            JSON.parse(schema);
-          } catch {
-            throw new SkillError('invalid_manifest', 'Schema 必须是合法 JSON。');
-          }
-        }
-      }
       const input = {
         tenantId: actor.tenantId,
         skillId: id,
-        manifest,
-        ...(body.expectedLatestRevisionId !== undefined
-          ? { expectedLatestRevisionId: body.expectedLatestRevisionId, replayCommittedEdit: true }
-          : {}),
+        manifest: body.manifest as never,
         ...(typeof body.sourceDigest === 'string' ? { sourceDigest: body.sourceDigest } : {}),
         actor: actor.userId
       };
@@ -626,31 +542,23 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const actor = await requireActor(request, WRITE);
       if (!actor)
         return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
-      const transport = String(request.headers['content-type'] ?? '')
-        .split(';')[0]!
+      const mediaType = String(request.headers['content-type'] ?? '')
+        .split(';', 2)[0]!
         .trim();
-      const mediaType =
-        transport === 'application/octet-stream'
-          ? (request.query as { mediaType?: string }).mediaType
-          : transport;
-      if (!mediaType || !validSkillMediaType(mediaType))
-        return fail(reply, 'invalid_asset', 'Unsupported skill asset media type.', 400);
-      const bytes = request.body;
-      if (
-        !Buffer.isBuffer(bytes) ||
-        !bytes.length ||
-        !bytes.equals(Buffer.from(bytes.toString('utf8')))
-      )
-        return fail(reply, 'invalid_asset', 'A nonempty UTF-8 asset is required.', 400);
-      if (!options.artifacts) throw new SkillError('skill_unavailable', '技能资产存储不可用。');
-      const meta = await storeSkillAsset(
-        options.artifacts,
-        requireService(),
-        actor,
-        bytes,
+      if (mediaType === '') return fail(reply, 'invalid_asset', 'Content-Type is required.', 400);
+      const raw = request.body;
+      const content =
+        typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : '';
+      if (content === '') return fail(reply, 'invalid_asset', 'Asset body is required.', 400);
+      const { createHash } = await import('node:crypto');
+      const contentDigest = `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}`;
+      const { meta } = await requireService().registerAssetMeta({
+        tenantId: actor.tenantId,
         mediaType,
-        (request.query as { expectedDigest?: string }).expectedDigest
-      );
+        sizeBytes: Buffer.byteLength(content, 'utf8'),
+        contentDigest,
+        actor: actor.userId
+      });
       return reply.code(201).send(assetWire(meta));
     } catch (error) {
       return sendError(error, reply);
@@ -735,7 +643,6 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     }
   });
   app.post('/api/v1/skill/delete', onDelete);
-  app.get('/api/v1/skill/revisions', onRevisionList);
   app.post('/api/v1/skill/revisions', onRevisionCreate);
   app.get('/api/v1/skill/revisions/detail', onRevisionDetail);
   app.post('/api/v1/skill/revisions/revocations', onRevisionRevoke);
@@ -771,16 +678,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       }
     }
   );
-  void app.register(async (uploads) => {
-    // Scope raw parsing to this single route, including legacy JSON asset uploads.
-    uploads.removeAllContentTypeParsers();
-    uploads.addContentTypeParser(
-      '*',
-      { parseAs: 'buffer', bodyLimit: MAX_SKILL_ASSET_BYTES },
-      (_req, body, done) => done(null, body)
-    );
-    uploads.post('/api/v1/skill/assets', { bodyLimit: MAX_SKILL_ASSET_BYTES }, onAssetUpload);
-  });
+  app.post('/api/v1/skill/assets', onAssetUpload);
   app.get('/api/v1/skill/assets/detail', onAssetDetail);
   app.get('/api/v1/skill/draft', onDraftGet);
   app.post('/api/v1/skill/draft', onDraftPut);

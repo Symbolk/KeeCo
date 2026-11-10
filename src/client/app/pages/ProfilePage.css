@@ -551,11 +551,11 @@
 .profile-quota-balances > div {
   display: grid;
   gap: var(--keeco-space-1);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 .profile-quota-balances strong {
-  color: var(--keeco-color-text-heading);
+  color: var(--tlaic-color-text-heading);
   font-size: var(--keeco-font-label);
 }
 .profile-quota-line {
@@ -904,7 +904,7 @@
 .profile-section-intro h1 {
   margin: 0;
   color: var(--app-heading);
-  font-size: var(--keeco-page-title-size, 24px);
+  font-size: var(--tlaic-page-title-size, 24px);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.35;
@@ -1081,7 +1081,7 @@
     padding-bottom: 12px;
   }
   .profile-section-intro h1 {
-    font-size: var(--keeco-page-title-size, 24px);
+    font-size: var(--tlaic-page-title-size, 24px);
     font-weight: 600;
     line-height: 1.35;
     letter-spacing: -0.025em;
@@ -1427,7 +1427,7 @@ team path and personal quota in one card. */
 .profile-center-page.profile-center-page-embedded {
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
-  padding: var(--keeco-page-padding, 24px);
+  padding: var(--tlaic-page-padding, 24px);
 }
 
 @container app-content (min-width: 1101px) {

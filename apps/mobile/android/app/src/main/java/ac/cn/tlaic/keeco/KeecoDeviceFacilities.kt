@@ -34,17 +34,6 @@ class KeecoDeviceFacilities {
         private var permissionResult: ((Boolean) -> Unit)? = null
         private var pickResult: ((Uri?) -> Unit)? = null
         private var uiOwner: Job? = null
-        @JvmStatic fun requestNotifications(result:(Boolean)->Unit) {
-            main.post {
-                val host=activity.get()
-                if(host==null || permissionResult!=null || uiOwner!=null){result(false);return@post}
-                if(Build.VERSION.SDK_INT<33 || host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED){result(true);return@post}
-                val launcher=permissionLauncher
-                if(launcher==null){result(false);return@post}
-                permissionResult=result
-                launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
         @JvmStatic fun attach(host: MainActivity) {
             activity = WeakReference(host)
             systemPicker = host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->

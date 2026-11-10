@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, Input, Modal } from '@keeco/components/basic';
 import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react';
 import { readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import './OpenDocumentDialog.css';
@@ -123,13 +123,13 @@ export function OpenDocumentDialog({
             </span>
           ))}
         </nav>
-        <UnifiedSearchInput
+        <Input
           autoFocus
           aria-label={interfaceCopy('筛选当前文件夹')}
           placeholder={interfaceCopy('按名称筛选当前文件夹')}
           value={query}
           disabled={opening}
-          onChange={(event) => setQuery(event)}
+          onChange={(event) => setQuery(event.target.value)}
           allowClear
         />
         {error ? (

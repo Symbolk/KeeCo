@@ -136,8 +136,6 @@ it('uses the real local owner and original HTTP authorization for scoped secret 
     const installationId = committed.json().installation.id;
     const owner = { kind: 'local-owner' as const, id: (await host.owners.current())!.ownerId };
     const httpHost = host.runtime.context.appStore.httpHost!;
-    // Background preparation backs off to one second between polls, before doing any work.
-    const preparationWait = { timeout: 5000 };
     await expect
       .poll(async () => {
         try {
@@ -146,7 +144,7 @@ it('uses the real local owner and original HTTP authorization for scoped secret 
         } catch {
           return false;
         }
-      }, preparationWait)
+      })
       .toBe(true);
     const original = await httpHost.binding(owner, installationId);
     expect(original.credential.connectionId).toBe(choices.options[0]!.externalAuthorizationId);
@@ -258,7 +256,7 @@ it('uses the real local owner and original HTTP authorization for scoped secret 
         } catch {
           return original.binding.revisionId;
         }
-      }, preparationWait)
+      })
       .not.toBe(original.binding.revisionId);
     const newBinding = await httpHost.binding(owner, installationId);
     expect(newBinding.credential).toMatchObject({

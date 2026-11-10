@@ -26,7 +26,7 @@
   gap: var(--keeco-space-2);
 }
 .generic-connection-field-help {
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 
@@ -47,6 +47,6 @@
 .generic-connection-scopes {
   margin: 0;
   font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   overflow-wrap: anywhere;
 }

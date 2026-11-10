@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import { managementRequestContext } from './management-credentials.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import {
   DocumentError,
@@ -22,7 +21,6 @@ import {
 
 export interface AgentAttachmentRouteOptions {
   attachments: DocumentAttachments | null;
-  authorizeReceipt?: (actor: DocumentActor) => Promise<boolean>;
   publication?: (
     request: FastifyRequest,
     actor: DocumentActor,
@@ -438,27 +436,6 @@ export function registerAgentAttachmentRoutes(
 
   const uploadOptions = { bodyLimit: documentByteBudget() + 65536 };
   app.post('/api/v1/agent-attachments', uploadOptions, authorized('files.import', upload));
-  if (options.authorizeReceipt)
-    app.post(
-      '/api/v1/observability/workflow-receipts',
-      uploadOptions,
-      async function (request, reply) {
-        const scope = managementRequestContext.getStore()?.scope,
-          actor = resolveActor(request);
-        if (
-          !actor ||
-          !scope?.tenantId ||
-          actor.tenantId !== scope.tenantId ||
-          actor.userId !== scope.userId ||
-          !(await options.authorizeReceipt!(actor))
-        )
-          return fail(reply, request, 403, 'forbidden', '需要企业智能体管理权限。');
-        const query = request.query as Record<string, unknown>;
-        if (Object.keys(query).some((k) => !['tenantId', '__tenant', 'tid'].includes(k)))
-          return fail(reply, request, 400, 'invalid_request', '回执上传参数无效。');
-        return authorized('files.import', upload).call(this, request, reply);
-      }
-    );
   app.post('/api/self/v1/agent-attachments', uploadOptions, authorized('files.import', upload));
   app.get('/api/v1/agent-attachments/detail', authorized('files.read', detail));
   app.get('/api/self/v1/agent-attachments/detail', authorized('files.read', detail));

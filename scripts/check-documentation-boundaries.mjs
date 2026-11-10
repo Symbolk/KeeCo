@@ -36,14 +36,6 @@ const rules = [
 ];
 const violations = [];
 const entries = git(['ls-files', '--stage', '-z']).split('\0').filter(Boolean);
-if (!staged) {
-  for (const file of git(['ls-files', '--others', '--exclude-standard', '-z'])
-    .split('\0')
-    .filter(Boolean)) {
-    const mode = lstatSync(file).isSymbolicLink() ? '120000' : '100644';
-    entries.push(`${mode} ${'0'.repeat(40)} 0\t${file}`);
-  }
-}
 const modes = new Map(
   entries.map((entry) => [entry.slice(entry.indexOf('\t') + 1), entry.slice(0, 6)])
 );
@@ -105,18 +97,6 @@ for (const entry of entries) {
       const line = body.slice(0, found.index).split('\n').length;
       // Never print the matched value: reports must not duplicate private material.
       violations.push(`${file}:${line}: ${name}`);
-    }
-  }
-  if (file.startsWith('docs/plans/') && extname(file) === '.md') {
-    const prose = body.replace(/```[\s\S]*?```/g, '');
-    for (const link of prose.matchAll(/\]\(([^)]+)\)/g)) {
-      const href = link[1].split('#')[0].replace(/^<|>$/g, '');
-      if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/')) continue;
-      const target = posix.normalize(posix.join(dirname(file), href));
-      const publicTarget =
-        modes.has(target) || [...modes.keys()].some((name) => name.startsWith(`${target}/`));
-      if (!publicTarget || isPrivate(target))
-        violations.push(`${file}: unresolved-public-design-link (${href})`);
     }
   }
 }

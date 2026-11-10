@@ -4,13 +4,13 @@ import { loadConfig } from '@keeco/config';
 import type { ExecutionCommand } from '@keeco/contracts';
 import { HarnessBootstrap, createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import { PluginPlatformService, archiveFromEntries } from '@keeco/plugin-platform';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
-import { createHash } from 'node:crypto';
+import { createPool, migrate } from '@keeco/storage';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   nativeExecutorResolver,
   nativePluginKey,
@@ -50,14 +50,16 @@ const source = `export default { name: 'math', inject: ['tools'], apply(ctx, con
 } };`;
 
 suite('generic Cordis installation business and management closure', () => {
-  let pool: Awaited<ReturnType<typeof openMigratedTestPool>>;
-  beforeEach(async () => {
+  async function setup() {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('Test PostgreSQL required');
-    pool = await openMigratedTestPool(config.database, cleanup);
-  }, 60_000);
-
-  async function setup() {
+    const schema = `cordis_completion_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    cleanup.push(async () => {
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pool.end();
+    });
+    await migrate(pool, 'migrations', schema);
     const root = await mkdtemp(join(tmpdir(), 'cordis-completion-'));
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'completion' });

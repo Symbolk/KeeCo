@@ -12,7 +12,6 @@ import { createPool, migrate } from '@keeco/storage';
 import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
 import { managementCookie } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -29,7 +28,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `account_context_${randomBytes(8).toString('hex')}`;
-    const database = boundedTestDatabase(loaded.database, schema);
+    const database = { ...loaded.database, schema };
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
     try {

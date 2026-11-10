@@ -162,28 +162,19 @@ it('separates folder waiting from saving and blocks duplicate creation and dismi
 it('preserves failed submissions and reuses the command key until the draft is edited', async () => {
   api.createFolder.mockRejectedValue(new Error('保存失败'));
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
-  const addFolder = await screen.findByRole('button', { name: '添加' });
-  await act(async () => {
-    fireEvent.click(addFolder);
-  });
+  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
   await screen.findByText('/code/project');
   expect(screen.queryByText('项目说明（可选）')).toBeNull();
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
   await screen.findByRole('alert');
   const first = api.createFolder.mock.calls[0]![0];
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
   await waitFor(() => expect(api.createFolder).toHaveBeenCalledTimes(2));
   expect(api.createFolder.mock.calls[1]![0]).toEqual(first);
   expect(first).toMatchObject({ description: '' });
   expect(screen.getByText('/code/project')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '修改名称' } });
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
   await waitFor(() => expect(api.createFolder).toHaveBeenCalledTimes(3));
   expect(api.createFolder.mock.calls[2]![0].commandKey).not.toBe(first.commandKey);
 });

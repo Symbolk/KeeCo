@@ -428,9 +428,9 @@ describe('AgentMessageContent', () => {
     render(<AgentMessageContent content={'```mermaid\nflowchart LR\nA --> B\n```'} />);
     await screen.findByRole('img', { name: 'MERMAID 图表' });
     const root = document.documentElement;
-    root.style.setProperty('--keeco-font-family', 'Songti SC');
-    root.style.setProperty('--keeco-font-size', '18px');
-    root.style.setProperty('--keeco-color-primary', '#15803d');
+    root.style.setProperty('--tlaic-font-family', 'Songti SC');
+    root.style.setProperty('--tlaic-font-size', '18px');
+    root.style.setProperty('--tlaic-color-primary', '#15803d');
     window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
     await waitFor(() =>
       expect(mermaid.default.initialize).toHaveBeenLastCalledWith(

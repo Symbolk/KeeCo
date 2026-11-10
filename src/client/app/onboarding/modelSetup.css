@@ -4,7 +4,7 @@
 }
 .model-setup-note {
   font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   margin: var(--keeco-space-3) 0 0;
   text-align: center;
   line-height: 1.6;
@@ -51,8 +51,8 @@
 .model-setup-optional {
   margin-left: var(--keeco-space-2);
   padding: 0 var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  background: var(--keeco-color-bg-fill);
+  color: var(--tlaic-color-text-secondary);
+  background: var(--tlaic-color-bg-fill);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
 }
@@ -75,7 +75,7 @@
   min-width: 0;
   padding: var(--keeco-space-5);
   border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-bg-fill);
+  background: var(--tlaic-color-bg-fill);
 }
 .default-model-selection h2 {
   margin: 0;
@@ -85,11 +85,11 @@
 .default-model-selection p {
   margin: 0;
   font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
 }
 .default-model-empty {
   border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-bg-fill);
+  background: var(--tlaic-color-bg-fill);
 }
 .default-model-actions,
 .default-model-links {
@@ -100,7 +100,7 @@
   gap: var(--keeco-space-3);
 }
 .default-model-links {
-  border-top: 1px solid var(--keeco-color-split);
+  border-top: 1px solid var(--tlaic-color-split);
   padding-top: var(--keeco-space-4);
   font-size: var(--keeco-font-label);
 }

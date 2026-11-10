@@ -1,6 +1,5 @@
 import { App } from '@keeco/components/basic';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import EnterpriseAccessSettings from './EnterpriseAccessSettings';
 
@@ -49,9 +48,7 @@ beforeEach(() => {
 const mount = () =>
   render(
     <App>
-      <MemoryRouter>
-        <EnterpriseAccessSettings tenantId="enterprise" canManage />
-      </MemoryRouter>
+      <EnterpriseAccessSettings tenantId="enterprise" canManage />
     </App>
   );
 
@@ -60,19 +57,18 @@ it('requires explicit revoke confirmation and preserves the grant on failure for
     .mockRejectedValueOnce(Error('企业服务暂不可用'))
     .mockResolvedValueOnce({ id: 'grant' });
   mount();
-  fireEvent.click(screen.getByRole('button', { name: '张三' }));
-  fireEvent.click(screen.getByRole('button', { name: '撤销此项授权' }));
+  fireEvent.click(screen.getByRole('button', { name: '撤销张三的企业模型权限' }));
   expect(mock.remove).not.toHaveBeenCalled();
   expect(screen.getByText(/如仍有成员、团队或全企业授权/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
   expect(await screen.findByText('企业服务暂不可用')).toBeTruthy();
   expect(screen.getByRole('dialog')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '确认撤销' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '撤销张三的企业模型权限' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
   await waitFor(() => expect(mock.remove).toHaveBeenCalledTimes(2));
   expect(mock.remove).toHaveBeenLastCalledWith('grant');
 });
-it('does not create permissions when the assignment form is canceled', () => {
+it('does not create permissions when the assignment drawer is canceled', () => {
   mount();
   fireEvent.click(screen.getByRole('button', { name: '分配权限' }));
   expect(screen.getByRole('button', { name: '保存授权' }).hasAttribute('disabled')).toBe(true);
@@ -86,15 +82,4 @@ it('does not present a failed permission read as an empty list or allow blind wr
   expect(screen.getByText('权限信息读取失败')).toBeTruthy();
   expect(screen.queryByText('还未分配模型权限')).toBeNull();
   expect(screen.getByRole('button', { name: '分配权限' }).hasAttribute('disabled')).toBe(true);
-});
-
-it('applies search on submit and restores the grant list when cleared', () => {
-  mount();
-  const search = screen.getByRole('textbox', { name: '授权对象或模型' });
-  fireEvent.change(search, { target: { value: '不存在' } });
-  expect(screen.getByRole('button', { name: '张三' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '查询' }));
-  expect(screen.getByText('没有匹配的授权')).toBeTruthy();
-  fireEvent.change(search, { target: { value: '' } });
-  expect(screen.getByRole('button', { name: '张三' })).toBeTruthy();
 });

@@ -49,7 +49,6 @@ export interface EnterpriseDeviceStore {
    * tenant (an inactive device is "not found" to the admin face, so a
    * repeated revoke cannot hide a typo). */
   revoke(input: {
-    registrationId?: string;
     tenantId: string;
     nodeId: string;
     now?: string;
@@ -112,14 +111,12 @@ export class InMemoryEnterpriseDeviceStore implements EnterpriseDeviceStore {
   }
 
   async revoke(input: {
-    registrationId?: string;
     tenantId: string;
     nodeId: string;
     now?: string;
   }): Promise<EnterpriseDeviceRecord | null> {
     const row = [...this.rows.values()].find(
       (candidate) =>
-        (input.registrationId === undefined || input.registrationId === candidate.id) &&
         candidate.tenantId === input.tenantId &&
         candidate.nodeId === input.nodeId &&
         candidate.revokedAt === null
@@ -181,7 +178,6 @@ export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
   }
 
   async revoke(input: {
-    registrationId?: string;
     tenantId: string;
     nodeId: string;
     now?: string;
@@ -189,9 +185,9 @@ export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
     const result = await this.pool.query<DeviceRow>(
       `UPDATE interaction_enterprise_devices
        SET revoked_at = COALESCE($3::timestamptz, now())
-       WHERE tenant_id=$1 AND node_id=$2 AND revoked_at IS NULL AND ($4::text IS NULL OR id=$4)
+       WHERE tenant_id=$1 AND node_id=$2 AND revoked_at IS NULL
        RETURNING ${columns}`,
-      [input.tenantId, input.nodeId, input.now ?? null, input.registrationId ?? null]
+      [input.tenantId, input.nodeId, input.now ?? null]
     );
     const row = result.rows[0];
     return row ? mapRecord(row) : null;

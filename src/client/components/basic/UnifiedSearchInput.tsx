@@ -9,7 +9,6 @@ export interface UnifiedSearchInputProps extends Omit<
   InputProps,
   'onChange' | 'prefix' | 'suffix' | 'value'
 > {
-  presentation?: 'default' | 'navigation';
   value?: string;
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
@@ -23,7 +22,6 @@ export const UnifiedSearchInputActionContext = createContext(true);
 
 /** One Ant field owns its border, validation, disabled and focus states. */
 export function UnifiedSearchInput({
-  presentation = 'default',
   defaultValue = '',
   value = String(defaultValue),
   onChange,
@@ -51,24 +49,17 @@ export function UnifiedSearchInput({
   return (
     <Input
       {...inputProps}
-      variant={presentation === 'navigation' ? 'filled' : inputProps.variant}
       ref={(instance) => {
         assignRef(ref, instance);
         assignRef(inputRef, instance?.input ?? null);
       }}
-      className={[
-        'tm-search-input',
-        presentation === 'navigation' && 'tm-search-input-navigation',
-        className
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={['tm-search-input', className].filter(Boolean).join(' ')}
       disabled={disabled}
       placeholder={placeholder}
       aria-label={inputProps['aria-label'] ?? placeholder}
       allowClear={allowClear}
       value={editable.value}
-      prefix={<Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />}
+      prefix={<Search size={15} aria-hidden />}
       suffix={
         hasAction ? (
           <Button

@@ -57,10 +57,10 @@
   grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr);
   gap: 16px;
   padding-block: 12px;
-  border-bottom: 1px solid var(--keeco-color-split);
+  border-bottom: 1px solid var(--tlaic-color-split);
 }
 .plugin-connection-facts dt {
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
 }
 .plugin-connection-facts dd {
   margin: 0;

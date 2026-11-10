@@ -12,7 +12,7 @@
   height: 100dvh;
   overflow: hidden;
   color: var(--app-text, #1b2044);
-  background: var(--keeco-color-bg-layout, #f4f6fa);
+  background: var(--tlaic-color-bg-layout, #f4f6fa);
 }
 .desktop-workspace-home {
   height: 100%;
@@ -1202,7 +1202,7 @@ html.theme-dark .desktop-workspace-switchbar {
   background: transparent;
 }
 .desktop-workspace.has-active-window .os-desktop {
-  background-color: var(--keeco-color-bg-layout);
+  background-color: var(--tlaic-color-bg-layout);
 }
 .desktop-workspace.has-active-window .os-desktop::before {
   opacity: 0.35;

@@ -25,7 +25,7 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.decision-settings-row .keeco-select {
+.decision-settings-row .ant-select {
   flex: 0 0 180px;
 }
 @media (max-width: 600px) {
@@ -34,7 +34,7 @@
     flex-direction: column;
     gap: 12px;
   }
-  .decision-settings-row .keeco-select {
+  .decision-settings-row .ant-select {
     flex-basis: auto;
     width: 100%;
   }

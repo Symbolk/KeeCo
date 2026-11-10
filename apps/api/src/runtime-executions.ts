@@ -15,7 +15,6 @@ import { registerWorkflowInstallationRoutes } from './workflow-installations.js'
 export interface RuntimeExecRouteOptions extends AgentExecutionRoutesOptions {
   workflowRuntime?: NonNullable<WorkflowExecutionRouteOptions['workflowRuntime']> | null;
   wakeWorkflow?: () => void;
-  receiptMetadata?: NonNullable<WorkflowExecutionRouteOptions['receiptMetadata']>;
   authorize: WorkflowExecutionRouteOptions['authorize'];
 }
 
@@ -37,22 +36,6 @@ export function registerRuntimeExecRoutes(
     executions: new PgWorkflowExecutionStore(options.pool),
     platform,
     resolveInstallation: installations.resolveInstallation,
-    async pendingAttestations(actor, ids) {
-      if (!ids.length) return new Map();
-      const { rows } = await options.pool.query<{ id: string; count: number }>(
-        `SELECT e.id,count(*)::int AS count FROM workflow_executions e
-        JOIN agent_runs r ON r.id=e.agent_run_id AND r.tenant_id=e.tenant_id
-        JOIN agent_calls c ON c.run_id=r.id AND c.generation=r.lease_generation
-        WHERE e.tenant_id=$1 AND e.created_by=$2 AND e.id=ANY($3::text[]) AND c.status='unknown'
-        AND c.side_effect<>'none' AND r.status IN ('running','failed','canceled')
-        AND EXISTS (SELECT 1 FROM agent_attempts a WHERE a.call_id=c.id AND a.target_id<>'')
-        AND NOT EXISTS(SELECT 1 FROM workflow_effect_attestations v WHERE v.call_id=c.id AND v.generation=c.generation)
-        AND NOT EXISTS(SELECT 1 FROM workflow_effect_resolutions v WHERE v.call_id=c.id AND v.generation=c.generation)
-        GROUP BY e.id`,
-        [actor.tenantId, actor.userId, ids]
-      );
-      return new Map(rows.map((row) => [row.id, row.count]));
-    },
     async sessionId(actor, execution) {
       if (!execution.agentRunId) return null;
       const result = await options.pool.query<{ id: string }>(

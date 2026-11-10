@@ -63,32 +63,3 @@ describe('copyTextToClipboard', () => {
     expect(input.selectionEnd).toBe(7);
   });
 });
-
-it('starts deferred clipboard writing during the gesture and returns failure for cancelled data', async () => {
-  const { copyDeferredTextToClipboard } = await import('./copyText');
-  class Item {
-    constructor(readonly data: Record<string, Promise<Blob>>) {}
-  }
-  const write = vi.fn(async (items: Item[]) => {
-    await items[0]!.data['text/plain'];
-  });
-  vi.stubGlobal('ClipboardItem', Item);
-  vi.stubGlobal('navigator', { clipboard: { write } });
-  let resolve!: (value: string) => void;
-  const content = new Promise<string>((done) => {
-    resolve = done;
-  });
-  const controller = new AbortController();
-  const result = copyDeferredTextToClipboard(content, controller.signal);
-  expect(write).toHaveBeenCalledTimes(1);
-  controller.abort();
-  resolve('discarded selection');
-  await expect(result).resolves.toBe(false);
-  await expect(
-    copyDeferredTextToClipboard(Promise.resolve('copied'), new AbortController().signal)
-  ).resolves.toBe(true);
-  write.mockRejectedValueOnce(new Error('NotAllowedError'));
-  await expect(
-    copyDeferredTextToClipboard(Promise.resolve('denied'), new AbortController().signal)
-  ).resolves.toBe(false);
-});

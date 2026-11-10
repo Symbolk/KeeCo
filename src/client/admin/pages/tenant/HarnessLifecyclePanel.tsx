@@ -1,212 +1,153 @@
-import { useState } from 'react';
-import { formatFullDateTime } from '@keeco/shared/domain';
-import { useQuery } from '@tanstack/react-query';
-import { z } from 'zod';
-import {
-  Alert,
-  Button,
-  Descriptions,
-  Drawer,
-  Empty,
-  Grid,
-  Space,
-  Spin,
-  Table
-} from '@keeco/components/basic';
-import { apiGet } from '../../../shared/api/client';
-import { ApiError } from '../../../shared/api/errors';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-const statusSchema = z.object({
-  installations: z.array(
-    z.object({
-      installationId: z.string(),
-      packageKey: z.string(),
-      packageVersion: z.string(),
-      observedState: z.string(),
-      updatedAt: z.string(),
-      pendingOperations: z.array(z.object({ kind: z.string() })),
-      generation: z.object({ state: z.string() }).optional(),
-      configuration: z
-        .object({
-          effective: z.boolean(),
-          differs: z.boolean(),
-          desiredAt: z.string().nullish(),
-          effectiveAt: z.string().nullish()
-        })
-        .optional()
-    })
-  ),
-  cleanupTasks: z.array(z.object({ installationId: z.string().nullish() })),
-  restartRequired: z.array(z.object({ installationId: z.string() }))
-});
+/**
+ * B09: unified harness lifecycle panel (handoff C12/B09). Read-only display
+ * of desired/observed state, pending operations, generation runtime states,
+ * release-failure cleanup tasks, restart-required outcomes, and the
+ * desired-vs-effective configuration difference — the API route projects
+ * them from the durable 0146 tables; this surface activates nothing.
+ */
 
-type Installation = z.infer<typeof statusSchema>['installations'][number];
-const observedLabels: Record<string, string> = {
-  active: '运行中',
-  installed_disabled: '已停用',
-  activating: '启动中',
-  releasing: '排空中',
-  failed: '异常',
-  tombstoned: '已卸载'
-};
-const operationLabels: Record<string, string> = {
-  enable: '启用',
-  disable: '停用',
-  configure: '应用配置',
-  upgrade: '升级',
-  uninstall: '卸载',
-  recover: '恢复'
-};
+interface HarnessLifecycleStatus {
+  installations: readonly {
+    installationId: string;
+    packageKey: string;
+    packageVersion: string;
+    desiredState: string;
+    observedState: string;
+    controlVersion: number;
+    updatedAt: string;
+    pendingOperations: readonly {
+      operationId: string;
+      kind: string;
+      phase: string;
+      startedAt: string;
+    }[];
+    generation?: {
+      publicationId: string;
+      generationId: string | null;
+      state: string;
+      ownerFence: string;
+    };
+    configuration?: { revisionId: string; desired: boolean; effective: boolean; differs: boolean };
+  }[];
+  cleanupTasks: readonly { resource_key: string; stage: string; last_error: string | null }[];
+  restartRequired: readonly { operationId: string; installationId: string; outcome: unknown }[];
+}
 
 export function HarnessLifecyclePanel({ tenantId }: { tenantId: string }) {
-  const compact = Grid.useBreakpoint().md === false;
-  const [selectedId, setSelectedId] = useState<string>();
-  const query = useQuery({
-    queryKey: ['pluginLifecycle', tenantId],
-    queryFn: async ({ signal }) =>
-      statusSchema.parse(
-        await apiGet('/api/v1/plugin-harness/lifecycle-status', {
-          signal,
-          inheritTenantScope: false,
-          query: { tenantId }
-        })
-      ),
-    enabled: Boolean(tenantId),
-    retry: false,
-    refetchInterval: 10_000
-  });
-  if (!tenantId) return <Alert type="warning" title="请先进入企业管理" />;
-  if (query.error) {
-    const status = query.error instanceof ApiError ? query.error.status : undefined;
-    const title =
-      status === 404
-        ? '当前服务未提供插件状态接口'
-        : status === 403
-          ? '当前管理授权无法读取插件运行状态'
-          : '当前无法读取插件运行状态';
-    return (
-      <Alert
-        type="error"
-        showIcon
-        title={title}
-        action={<Button onClick={() => void query.refetch()}>重试</Button>}
-      />
-    );
-  }
-  if (!query.data) return <Spin aria-label="正在读取插件运行状态" />;
-  const { installations, cleanupTasks, restartRequired } = query.data;
-  const restarting = new Set(restartRequired.map((row) => row.installationId));
-  const selected = installations.find((row) => row.installationId === selectedId);
-  const runState = (row: Installation) => {
-    if (row.generation?.state === 'draining' || row.generation?.state === 'releasing')
-      return '排空中';
-    if (restarting.has(row.installationId)) return '等待重启';
-    return observedLabels[row.observedState] ?? '未知';
-  };
-  const configState = (row: Installation) =>
-    row.configuration?.differs ? '已保存未生效' : row.configuration?.effective ? '已生效' : '—';
-  const pending = (row: Installation) =>
-    row.pendingOperations.map((op) => operationLabels[op.kind] ?? '处理中').join('、') || '—';
-  return (
-    <section>
-      {cleanupTasks.length > 0 && (
-        <Alert type="warning" showIcon title={`${cleanupTasks.length} 项插件资源释放失败`} />
-      )}
-      {restarting.size > 0 && (
-        <Alert type="warning" showIcon title={`${restarting.size} 个插件等待重启后生效`} />
-      )}
-      <Button type="text" onClick={() => void query.refetch()} loading={query.isFetching}>
-        刷新
-      </Button>
-      <Table<Installation>
-        rowKey="installationId"
-        onRow={(row) => ({ onClick: () => setSelectedId(row.installationId) })}
-        pagination={false}
-        showHeader={!compact}
-        scroll={compact ? {} : { x: 'max-content' }}
-        dataSource={installations}
-        locale={{
-          emptyText: (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前企业暂无插件安装记录" />
-          )
-        }}
-        columns={
-          compact
-            ? [
-                {
-                  title: '插件',
-                  render: (_, row) => (
-                    <Space orientation="vertical" size="small">
-                      <Button type="link" onClick={() => setSelectedId(row.installationId)}>
-                        {row.packageKey} · <span>{row.packageVersion}</span>
-                      </Button>
-                      <span>{runState(row)}</span>
-                      {row.configuration && <span>{configState(row)}</span>}
-                      {row.pendingOperations.length > 0 && <span>等待操作：{pending(row)}</span>}
-                    </Space>
-                  )
-                }
-              ]
-            : [
-                {
-                  title: '插件',
-                  render: (_, row) => (
-                    <Button type="link" onClick={() => setSelectedId(row.installationId)}>
-                      {row.packageKey}
-                    </Button>
-                  )
-                },
-                { title: '版本', dataIndex: 'packageVersion' },
-                { title: '运行状态', render: (_, row) => runState(row) },
-                { title: '配置', render: (_, row) => configState(row) },
-                { title: '等待操作', render: (_, row) => pending(row) }
-              ]
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<HarnessLifecycleStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!tenantId) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const response = await fetch('/api/v1/plugin-harness/lifecycle-status', {
+          credentials: 'same-origin'
+        });
+        if (!response.ok) throw new Error(String(response.status));
+        const body = (await response.json()) as HarnessLifecycleStatus;
+        // A 200 body without the projected 0146 fields (older backend, gateway
+        // rewrite) must degrade to the unavailable state, never crash the page.
+        if (
+          !body ||
+          !Array.isArray(body.installations) ||
+          !Array.isArray(body.cleanupTasks) ||
+          !Array.isArray(body.restartRequired)
+        ) {
+          if (!cancelled) setFailed(true);
+          return;
         }
-      />
-      <Drawer
-        open={Boolean(selected)}
-        title={selected?.packageKey}
-        overlaySize="standard"
-        onClose={() => setSelectedId(undefined)}
-      >
-        {selected && (
-          <Descriptions
-            column={1}
-            items={[
-              { key: 'version', label: '版本', children: selected.packageVersion },
-              { key: 'run', label: '运行状态', children: runState(selected) },
-              { key: 'config', label: '配置', children: configState(selected) },
-              { key: 'pending', label: '等待操作', children: pending(selected) },
-              ...(selected.configuration?.desiredAt
-                ? [
-                    {
-                      key: 'saved',
-                      label: '配置保存时间',
-                      children: formatFullDateTime(selected.configuration.desiredAt)
-                    }
-                  ]
-                : []),
-              ...(selected.configuration?.effectiveAt
-                ? [
-                    {
-                      key: 'effective',
-                      label: '配置生效时间',
-                      children: formatFullDateTime(selected.configuration.effectiveAt)
-                    }
-                  ]
-                : []),
-              {
-                key: 'updated',
-                label: '状态更新时间',
-                children: formatFullDateTime(selected.updatedAt)
-              }
-            ]}
-          />
-        )}
-        {selected && cleanupTasks.some((task) => task.installationId === selectedId) && (
-          <Alert type="warning" title="插件资源释放失败" showIcon />
-        )}
-      </Drawer>
+        if (!cancelled) setStatus(body);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    };
+    void load();
+    const timer = setInterval(load, 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [tenantId]);
+  if (failed)
+    return (
+      <section className="harness-lifecycle-panel">
+        <h3>{t('pluginHarness.panel.title', { defaultValue: '运行宿主生命周期' })}</h3>
+        <p>
+          {t('pluginHarness.panel.unavailable', {
+            defaultValue: '当前无法读取运行状态。'
+          })}
+        </p>
+      </section>
+    );
+  if (!status) return null;
+  return (
+    <section className="harness-lifecycle-panel">
+      <h3>{t('pluginHarness.panel.title', { defaultValue: '运行宿主生命周期' })}</h3>
+      {status.cleanupTasks.length > 0 && (
+        <p className="harness-cleanup-warning">
+          {t('pluginHarness.panel.cleanup', {
+            defaultValue: `有 ${status.cleanupTasks.length} 个未完成的资源清理（释放失败或中断），对应资源仍被持有。`
+          })}
+        </p>
+      )}
+      {status.restartRequired.length > 0 && (
+        <p className="harness-restart-warning">
+          {t('pluginHarness.panel.restart', {
+            defaultValue: `${status.restartRequired.length} 个操作等待重启生效；当前版本继续运行。`
+          })}
+        </p>
+      )}
+      <table className="harness-lifecycle-table">
+        <thead>
+          <tr>
+            <th>{t('pluginHarness.table.package', { defaultValue: '插件' })}</th>
+            <th>{t('pluginHarness.table.desired', { defaultValue: '期望' })}</th>
+            <th>{t('pluginHarness.table.observed', { defaultValue: '观察' })}</th>
+            <th>{t('pluginHarness.table.pending', { defaultValue: '进行中' })}</th>
+            <th>{t('pluginHarness.table.generation', { defaultValue: '运行代次' })}</th>
+            <th>{t('pluginHarness.table.config', { defaultValue: '配置' })}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {status.installations.map((row) => (
+            <tr key={row.installationId}>
+              <td>
+                {row.packageKey}@{row.packageVersion}
+              </td>
+              <td>{row.desiredState}</td>
+              <td>{row.observedState}</td>
+              <td>
+                {row.pendingOperations.length > 0
+                  ? row.pendingOperations
+                      .map((operation) => `${operation.kind}:${operation.phase}`)
+                      .join(', ')
+                  : '—'}
+              </td>
+              <td>
+                {row.generation
+                  ? `${row.generation.state}${
+                      row.generation.state === 'draining' || row.generation.state === 'releasing'
+                        ? t('pluginHarness.table.draining', { defaultValue: '（排空中）' })
+                        : ''
+                    }`
+                  : '—'}
+              </td>
+              <td>
+                {row.configuration
+                  ? row.configuration.differs
+                    ? t('pluginHarness.table.configDiffers', { defaultValue: '已保存未生效' })
+                    : t('pluginHarness.table.configEffective', { defaultValue: '已生效' })
+                  : '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }

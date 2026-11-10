@@ -1,24 +1,5 @@
-import { enterpriseAuthoringOperation } from '@keeco/contracts';
+import { agentManagementOperation } from '@keeco/contracts';
 import { readHostBridge } from '../host/hostBridge';
-
-import { createClientCorrelationToken } from './idempotency';
-
-let tabSelector: string | undefined;
-let selectedTenant: string | undefined;
-export function managementRequestHeaders(path: string, audience: string, enterpriseId: unknown) {
-  const headers: Record<string, string> = {};
-  if (path.split('?')[0] === '/api/v1/auth/management-session' || audience === 'management') {
-    // In memory so even a duplicated tab has its own HttpOnly credential.
-    tabSelector ??= createClientCorrelationToken().slice('client:'.length);
-    headers['X-KeeCo-Management-Tab'] = tabSelector;
-    if (audience === 'management') {
-      const tenant = typeof enterpriseId === 'string' ? enterpriseId : selectedTenant;
-      headers['X-KeeCo-Management-Scope'] =
-        tenant === undefined ? 'unselected' : tenant ? `tenant/${tenant}` : 'platform';
-    }
-  }
-  return headers;
-}
 
 let managementActive = false;
 let selectionGeneration = 0;
@@ -26,18 +7,13 @@ export const MANAGEMENT_SESSION_EXPIRED = 'keeco:management-session-expired';
 export function setManagementCredentialActive(active: boolean): void {
   selectionGeneration++;
   managementActive = active;
-  selectedTenant = undefined;
 }
 /** A background window's cleanup cannot clear a newer foreground selection. */
-export function beginManagementCredentialSelection(tenantId?: string): () => void {
+export function beginManagementCredentialSelection(): () => void {
   const generation = ++selectionGeneration;
   managementActive = true;
-  selectedTenant = tenantId;
   return () => {
-    if (generation === selectionGeneration) {
-      managementActive = false;
-      selectedTenant = undefined;
-    }
+    if (generation === selectionGeneration) managementActive = false;
   };
 }
 /** Selects a separate HttpOnly cookie; this flag grants no server authority. */
@@ -45,10 +21,9 @@ export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'us
   if (!managementActive || readHostBridge()) return 'use';
   if (/^\/api\/(?:center\/)?v1\/(?:auth|me)(?:\/|$)/.test(path)) return 'use';
   if (/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path)) return 'use';
-  if (enterpriseId && enterpriseAuthoringOperation(path)) return 'management';
+  if (enterpriseId && agentManagementOperation(path)) return 'management';
   return path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
-    path === '/api/v1/plugin-harness/lifecycle-status' ||
     /^\/api\/v1\/enterprise-codes(?:\/revoke)?$/.test(path.split('?')[0]!) ||
     /^\/api\/v1\/(?:workflows\/authorization-mode|mcp\/(?:approvals|input-requests|endpoint-addresses)|imports\/ecosystem)(?:\/|$)/.test(
       path

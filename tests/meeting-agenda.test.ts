@@ -16,10 +16,7 @@ import {
   meetingJoinUrl
 } from '@keeco/plugins/builtin/meeting-agenda';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
-import {
-  groupAgendaOccurrences,
-  linkedAgendaOverlaps
-} from '../packages/plugins/src/builtin/meeting-agenda/occurrences.js';
+import { groupAgendaOccurrences } from '../packages/plugins/src/builtin/meeting-agenda/occurrences.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -665,55 +662,4 @@ it('does not create a source when the requested calendar time range is invalid',
   expect(
     (await w.service.snapshot(w.owner)).sources.some((source) => source.provider === 'keeco')
   ).toBe(false);
-});
-
-it('compares confirmed linked time slots across days without counting adjacent, withdrawn or duplicate observations', async () => {
-  const w = await world();
-  const original = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
-  const overlap = await w.service.ingest(
-    w.owner,
-    w.source.id,
-    observation({
-      externalId: 'budget',
-      title: '预算交付',
-      startsAt: '2026-10-22T12:30:00+08:00',
-      endsAt: '2026-10-22T13:30:00+08:00'
-    }),
-    'manual'
-  );
-  await w.service.ingest(
-    w.owner,
-    w.source.id,
-    observation({
-      externalId: 'adjacent',
-      startsAt: '2026-10-22T13:00:00+08:00',
-      endsAt: '2026-10-22T14:00:00+08:00'
-    }),
-    'manual'
-  );
-  const second = await w.service.createSource(w.owner, {
-    provider: 'tencent-meeting',
-    label: '第二日历'
-  });
-  const copy = await w.service.ingest(w.owner, second.id, observation(), 'manual');
-  const check = async () => linkedAgendaOverlaps(await w.service.snapshot(w.owner), [original.id]);
-  expect((await check()).overlaps.map((event) => event.id)).toEqual([overlap.id]);
-  w.time('2026-10-22T05:01:00Z');
-  await w.service.ingest(
-    w.owner,
-    w.source.id,
-    observation({
-      externalId: 'budget',
-      title: '预算交付',
-      revisionAt: '2026-10-22T05:00:00Z',
-      startsAt: '2026-10-23T12:30:00+08:00',
-      endsAt: '2026-10-23T13:30:00+08:00'
-    }),
-    'manual'
-  );
-  expect((await check()).overlaps).toEqual([]);
-  await w.service.setEnabled(w.owner, w.source.id, false);
-  const snapshot = await w.service.snapshot(w.owner);
-  expect(linkedAgendaOverlaps(snapshot, [original.id]).matchedIds).toEqual([]);
-  expect(linkedAgendaOverlaps(snapshot, [copy.id]).overlaps).toEqual([]);
 });

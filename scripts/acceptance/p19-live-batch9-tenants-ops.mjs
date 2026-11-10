@@ -148,13 +148,7 @@ const quotaUpdate = await call(
   'POST',
   `/api/center/v1/tenants/quota/update?id=${tenantId}`,
   cookie,
-  {
-    maxUsers: 77,
-    maxInstances: 7,
-    monthlyTokenLimit: 123456789,
-    reason: '扩大成员容量',
-    acknowledged: true
-  }
+  { maxUsers: 77, maxInstances: 7, monthlyTokenLimit: 123456789 }
 );
 if (
   quotaUpdate.status !== 200 ||
@@ -169,11 +163,7 @@ if (quotaAfter.status !== 200 || quotaAfter.json['maxUsers'] !== 77) {
   fail(`quota read-back: ${quotaAfter.status}`);
 }
 
-const suspended = await call('POST', '/api/center/v1/tenants/suspend', cookie, {
-  id: tenantId,
-  reason: '暂停合作',
-  acknowledged: true
-});
+const suspended = await call('POST', '/api/center/v1/tenants/suspend', cookie, { id: tenantId });
 if (suspended.status !== 200 || suspended.json['status'] !== 'suspended') {
   fail(`tenants suspend: ${suspended.status}`);
 }

@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('legacy application and Coding tokens in the assembled API', () => {
@@ -15,7 +14,7 @@ describePg('legacy application and Coding tokens in the assembled API', () => {
     if (!loaded.database) throw Error('Test database required');
     const schema = `legacy_keys_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-legacy-keys-'));
-    const database = boundedTestDatabase(loaded.database, schema);
+    const database = { ...loaded.database, schema };
     const pool = createPool(database, () => {});
     const pepper = randomBytes(32).toString('base64');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;

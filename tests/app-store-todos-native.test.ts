@@ -1,11 +1,7 @@
-import { installedTodoSource } from '../apps/api/src/local-todos-authority.js';
-import { localAppStoreSourceBindings } from '../apps/api/src/app-store-source-bindings.js';
-import { buildExecutionBinding, SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
@@ -183,7 +179,7 @@ it.each(['withdraw', 'revoke'] as const)(
   }
 );
 
-it('retains the original desktop Run across an update and rechecks host, revision revocation and disable', async () => {
+it('keeps the exact desktop .1 binding with a .2 source head and refuses reusing it for mobile', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-todos-compatible-')),
     db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   let desktop: AppStoreBuiltinHost | undefined, mobile: AppStoreBuiltinHost | undefined;
@@ -230,8 +226,8 @@ it('retains the original desktop Run across an update and rechecks host, revisio
     const committed = await installations.commit(owner, plan.id, 'desktop-fixed-one');
     await source.initialize(owner);
     const current = (await findNativeTodosApplication(catalog, owner))!;
-    expect(current.source!.revision).toBe(todosHostDefinition.revision);
-    expect(current.source!.predecessor).toBe('2026.11.05.1');
+    expect(current.source!.revision).toBe('2026.11.01.2');
+    expect(current.source!.predecessor).toBe('2026.11.01.1');
     const service = await PersonalTodos.sqlite(db);
     const probe = async () => ({ ...todosHostDefinition.abi, ...(await service.probe()) });
     desktop = new AppStoreBuiltinHost(
@@ -270,131 +266,6 @@ it('retains the original desktop Run across an update and rechecks host, revisio
     expect((await catalog.getSource(owner, reserved.item.id, reserved.version.id))?.artifact).toBe(
       definition.artifact
     );
-    const capability = 'todos.create';
-    const store = await SqliteRunStore.open(db);
-    const ceiling = await (
-      await SqliteAuthorityCeilingSource.open(db)
-    ).ceiling({
-      subject: { kind: 'local-owner', ownerId: owner.id },
-      workspaceId: 'personal'
-    });
-    if (!ceiling.ok || !ceiling.facts.localOwnerAuthentication) throw new Error('owner required');
-    const principal = {
-      tenantId: identity.tenantId,
-      workspaceId: 'personal',
-      localOwnerAuthentication: ceiling.facts.localOwnerAuthentication,
-      subject: { kind: 'user' as const, id: identity.userId },
-      source: 'trusted-local' as const,
-      delegatedBy: null
-    };
-    const todoSources = installedTodoSource(
-      reserved.item.id,
-      () => desktop,
-      async () => null
-    );
-    const bindings = localAppStoreSourceBindings({
-      installations,
-      adapters: () => [todoSources.source],
-      owner: async () => owner,
-      withOwnerCommitGuard: (_principal, action) => action()
-    });
-    const submit = async () => {
-      const tool = { capability, capabilityVersion: '1.0.0', plugin: null, operations: [] };
-      const pin = (await bindings.resolve(principal, tool))!;
-      expect(pin).toHaveLength(1);
-      const budget = { maxCalls: 3, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 };
-      const binding = buildExecutionBinding({
-        principal,
-        agent: null,
-        model: null,
-        skills: [],
-        budget,
-        tools: [{ ...tool, applicationSources: pin }],
-        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
-        compilerVersion: 'execution-binding-compiler/v1'
-      });
-      const runId = newEntityId();
-      await store.submitRun({
-        runId,
-        taskId: newEntityId(),
-        tenantId: identity.tenantId,
-        workspaceId: 'personal',
-        authority: 'isolated',
-        idempotencyKey: runId,
-        idempotencyDigest: runId,
-        prompt: '',
-        tools: [capability],
-        budget,
-        binding,
-        principal,
-        history: null,
-        executionKind: 'harness',
-        approvalMode: 'full_access',
-        now: new Date()
-      });
-      return (await store.getRun(runId))!;
-    };
-    const original = await submit();
-    const update = await desktop.planUpdate(
-      owner,
-      current.item.id,
-      current.source!.versionId,
-      ready.installation.controlRevision
-    );
-    await desktop.commitUpdate(owner, current.item.id, update.id, 'explicit-todo-update');
-    const fresh = await submit();
-    const originalTool = original.binding!.tools[0]!,
-      newTool = fresh.binding!.tools[0]!;
-    expect(originalTool.applicationSources![0]!.versionId).toBe(reserved.version.id);
-    expect(newTool.applicationSources![0]!.versionId).toBe(current.source!.versionId);
-    // Disable publication discovery only; explicit revocation remains the real installation authority.
-    const sourceRead = vi
-      .spyOn(catalog, 'findSource')
-      .mockRejectedValue(new Error('catalog_offline'));
-    const versionRead = vi
-      .spyOn(catalog, 'getVersion')
-      .mockRejectedValue(new Error('catalog_offline'));
-    try {
-      expect((await todoSources.forRun(original, capability))!.revision.id).toBe(ready.revision.id);
-      expect((await todoSources.forRun(fresh, capability))!.revision.id).toBe(
-        newTool.applicationSources![0]!.revisionId
-      );
-      await expect(
-        bindings.withCommitGuard(principal, [originalTool], () =>
-          service.create(owner.id, { title: '旧运行', commandKey: 'retained-todo' })
-        )
-      ).resolves.toMatchObject({ title: '旧运行' });
-      await expect(
-        bindings.withCommitGuard(principal, [originalTool], async () => {}, { newAdmission: true })
-      ).rejects.toThrow();
-      expect(
-        await desktop.admittedTodos('todos.delete', ready.installation.id, ready.revision.id)
-      ).toBeNull();
-      expect(await desktop.admittedTodos('todos.delete')).not.toBeNull();
-      expect(sourceRead).not.toHaveBeenCalled();
-      expect(versionRead).not.toHaveBeenCalled();
-    } finally {
-      sourceRead.mockRestore();
-      versionRead.mockRestore();
-    }
-    await catalog.revokeVersion(
-      owner,
-      current.item.id,
-      reserved.version.id,
-      current.item.head.revision
-    );
-    expect(await todoSources.forRun(original, capability)).toBeNull();
-    await expect(
-      bindings.withCommitGuard(principal, [originalTool], async () => {})
-    ).rejects.toThrow();
-    expect(await todoSources.forRun(fresh, capability)).not.toBeNull();
-    const active = (await installations.get(owner, ready.installation.id))!;
-    await installations.control(owner, active.id, {
-      action: 'disable',
-      expectedRevision: active.controlRevision,
-      idempotencyKey: newEntityId()
-    });
-    expect(await todoSources.forRun(fresh, capability)).toBeNull();
   } finally {
     await desktop?.dispose();
     await mobile?.dispose();

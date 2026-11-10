@@ -190,9 +190,7 @@ export {
   findNativeWhiteboardApplication,
   findNativeAgendaApplication,
   findNativeNotificationsApplication,
-  findNativeTodosApplication,
-  AppStoreBuiltinHost,
-  webTodosHostDefinition
+  findNativeTodosApplication
 } from './app-store-agenda-host.js';
 
 export * from './app-store-external-skill.js';
@@ -210,4 +208,3 @@ export {
 } from './app-store-feishu-host.js';
 export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
 export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';
-export { WebTodoInstallations, isAccountTodoTool } from './web-todo-installation.js';

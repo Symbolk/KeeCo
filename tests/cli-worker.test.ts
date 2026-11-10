@@ -79,7 +79,7 @@ async function submitRun(
 ) {
   // Direct ledger submission (trusted-local profile: no binding): the run a
   // Gateway process accepted and this worker must pick up purely from PG.
-  const pool = createPool(config.database!, () => {}, config.runtime.authority);
+  const pool = createPool(config.database!, () => {});
   try {
     const tenantId = options.tenantId ?? config.runtime.tenantId;
     const workspaceId = options.workspaceId ?? config.runtime.workspaceId;

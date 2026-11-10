@@ -1,4 +1,3 @@
-import type { TrustedApplicationRegistry } from './trusted-application-registry.js';
 import { z } from 'zod';
 import { DeviceQueryClient } from './device-query-client.js';
 import { DeviceWindowRenewal } from './device-window-renewal.js';
@@ -35,7 +34,6 @@ const actInput = mobileDeviceExecutionPayloads['device.execution.act'];
 /** Trusted ABI entries: caller supplies intent, never owner/run/fence/grant fields. */
 export async function openTrustedDeviceExecution(input: {
   driver: SqliteDriverPort;
-  applications?: TrustedApplicationRegistry;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   permissions: Pick<CapabilityPermissions, 'attachApplications' | 'assertApplicationPolicy'>;
   resolve: () => Promise<TrustedLocalOwnerView | null>;

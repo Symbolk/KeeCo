@@ -1,10 +1,10 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
-import type { SqliteDriverPort } from '@keeco/storage/driver';
+import type { SqliteDatabase } from '@keeco/storage/local';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { agendaWriteConflict, assertAgendaWriteIdentity, type AgendaStore } from './store.js';
 
-export async function createSqliteAgendaStore(db: SqliteDriverPort): Promise<AgendaStore> {
+export async function createSqliteAgendaStore(db: SqliteDatabase): Promise<AgendaStore> {
   await applyDomainMigrations(db, 'meeting-agenda', [
     {
       version: 1,
@@ -75,21 +75,6 @@ export async function createSqliteAgendaStore(db: SqliteDriverPort): Promise<Age
         [source.id, ownerId, JSON.stringify(source)]
       );
       if (saved.rows.length !== 1) throw agendaWriteConflict();
-    },
-    async personalEventPair(ownerId, ids) {
-      const { rows } = await db.query(
-        `SELECT e.body AS event,s.body AS source FROM meeting_agenda_events e JOIN meeting_agenda_sources s
-           ON s.owner_id=e.owner_id AND s.id=e.source_id WHERE e.owner_id=? AND e.id IN (?,?)
-           AND json_extract(s.body,'$.provider')='keeco'`,
-        [ownerId, ...ids]
-      );
-      const sources = new Map<string, AgendaSource>();
-      const events = rows.map((row) => {
-        const source = JSON.parse(String(row.source)) as AgendaSource;
-        sources.set(source.id, source);
-        return JSON.parse(String(row.event)) as AgendaEvent;
-      });
-      return { events, sources: [...sources.values()] };
     },
     async events(ownerId) {
       return (

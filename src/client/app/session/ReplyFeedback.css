@@ -1,4 +1,7 @@
 @import '@keeco/components/advanced/styles/presets/app/session/ReplyFeedback.css';
+.sess-feedback-action.keeco-message-action.ant-btn[aria-pressed='true'] {
+  color: var(--ant-color-primary);
+}
 .sess-feedback-rating {
   color: var(--ant-color-text-secondary, #777);
   margin: 8px 0 20px;

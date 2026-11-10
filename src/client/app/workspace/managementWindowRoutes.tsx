@@ -4,7 +4,7 @@ import { lazy } from 'react';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
-import { centerPageRoutes, copyAdminRoutes, tenantPageRoutes } from '../../admin/routes';
+import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
 import ManagementAppShell from './ManagementAppShell';
 import { ManagementSurfaceBoundary } from '../../shared/auth/productSurface';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -55,21 +55,13 @@ function ModelAccessRedirect() {
 }
 
 /**
- * 桌面宿主窗口内的管理端路由：平台管理 /platform（兼容 /center）、
- * 控制台 /console（兼容 /tenant）与个人中心 /profile 作为桌面窗口打开，页面表与
- * Web 管理站共用，外壳换成 ManagementAppShell、守卫保持一致；/forbidden 在窗口内渲染。
+ * 桌面宿主窗口内的管理端路由（2026-09-30 设计方案 §8.3）：平台管理 /center、
+ * 控制台 /tenant 与个人中心 /profile 作为桌面窗口打开，页面表与旧管理站
+ * （admin/routes.tsx）完全共用，只有外壳换成 ManagementAppShell、守卫保持
+ * 一致；/forbidden 兜底在窗口内渲染。
  */
 export const managementWindowRoutes: RouteObject[] = [
   { path: '/forbidden', element: <ForbiddenPage /> },
-  {
-    path: '/platform',
-    element: (
-      <BrandingProvider app="admin">
-        <ManagementWindowGate scope="platform" />
-      </BrandingProvider>
-    ),
-    children: copyAdminRoutes(centerPageRoutes)
-  },
   {
     path: '/center',
     element: (
@@ -77,16 +69,7 @@ export const managementWindowRoutes: RouteObject[] = [
         <ManagementWindowGate scope="platform" />
       </BrandingProvider>
     ),
-    children: copyAdminRoutes(centerPageRoutes)
-  },
-  {
-    path: '/console',
-    element: (
-      <BrandingProvider app="admin">
-        <ManagementWindowGate scope="tenant" />
-      </BrandingProvider>
-    ),
-    children: copyAdminRoutes(tenantPageRoutes)
+    children: centerPageRoutes
   },
   {
     path: '/tenant',
@@ -95,7 +78,7 @@ export const managementWindowRoutes: RouteObject[] = [
         <ManagementWindowGate scope="tenant" />
       </BrandingProvider>
     ),
-    children: copyAdminRoutes(tenantPageRoutes)
+    children: tenantPageRoutes
   },
   {
     path: '/profile',

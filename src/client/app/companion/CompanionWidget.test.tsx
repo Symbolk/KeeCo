@@ -6,12 +6,11 @@ const mock = vi.hoisted(() => ({
   command: vi.fn(),
   quiet: false,
   showMenu: vi.fn(),
-  read: vi.fn(),
+  ensure: vi.fn(),
   runningIds: [] as string[]
 }));
-vi.mock('@keeco/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
-  apiGet: mock.read
+vi.mock('../session/personalCompanionApi', () => ({
+  personalCompanionApi: { ensure: mock.ensure }
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
@@ -42,7 +41,7 @@ vi.mock('./useCompanionSignals', () => ({
 beforeEach(() => {
   mock.command.mockResolvedValue(true);
   mock.showMenu.mockResolvedValue(null);
-  mock.read.mockResolvedValue({ companion: { sessionId: 'existing-session' } });
+  mock.ensure.mockResolvedValue({ companion: { sessionId: 'existing-session' } });
   mock.runningIds = [];
   mock.quiet = false;
 });
@@ -54,7 +53,7 @@ afterEach(() => {
 it('opens the main companion session directly without a second composer or passive command', async () => {
   const { container } = render(<CompanionWidget />);
   expect(mock.command).not.toHaveBeenCalled();
-  expect(mock.read).not.toHaveBeenCalled();
+  expect(mock.ensure).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledExactlyOnceWith({
@@ -65,16 +64,6 @@ it('opens the main companion session directly without a second composer or passi
   expect(container.querySelector('textarea')).toBeNull();
   expect(container.querySelector('.companion-widget-panel')).toBeNull();
 });
-it('opens an ordinary new conversation when the legacy alias is absent', async () => {
-  mock.read.mockResolvedValueOnce({ companion: null, handoffs: [] });
-  render(<CompanionWidget />);
-  fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
-  await waitFor(() =>
-    expect(mock.command).toHaveBeenCalledExactlyOnceWith({ action: 'open', route: '/session' })
-  );
-  expect(mock.read).toHaveBeenCalledExactlyOnceWith('/api/v1/personal-companion');
-});
-
 it('opens the single running session from its status and keeps keyboard movement', () => {
   mock.runningIds = ['owned-session'];
   render(<CompanionWidget />);
@@ -97,7 +86,7 @@ it('opens the existing main todo view', async () => {
 });
 
 it('allows retry after a failed session lookup without navigating to a broken route', async () => {
-  mock.read.mockRejectedValueOnce(new Error('offline'));
+  mock.ensure.mockRejectedValueOnce(new Error('offline'));
   render(<CompanionWidget />);
   fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await screen.findByRole('alert');
@@ -134,7 +123,7 @@ it('opens the same account settings from the native menu', async () => {
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/settings/companion' })
   );
-  expect(mock.read).not.toHaveBeenCalled();
+  expect(mock.ensure).not.toHaveBeenCalled();
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
@@ -172,7 +161,7 @@ it('shows the resident meeting through Koala and opens its original session', as
       action: 'open',
       route: '/session/original-meeting?meeting=1'
     });
-    expect(mock.read).not.toHaveBeenCalled();
+    expect(mock.ensure).not.toHaveBeenCalled();
     expect(container.querySelector('.companion-character')?.getAttribute('data-working')).toBe(
       'true'
     );

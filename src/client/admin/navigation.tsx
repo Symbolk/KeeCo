@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '@keeco/shared/auth';
-import { canonicalAdminPathname, tenantRoute } from './routing';
+import { tenantRoute } from './routing';
 import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
 
 function restoredNavigation(
@@ -170,7 +170,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       group: 'operations',
       icon: Globe2,
       i18nKey: 'nav.tenant.interactionOps',
-      fallbackLabel: '浏览器与桌面',
+      fallbackLabel: '交互资源运维',
       to: path('interaction-ops'),
       requiredAnyPermissions: ['sandbox.read']
     },
@@ -182,7 +182,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       group: 'operations',
       icon: Globe2,
       i18nKey: 'nav.tenant.computerUseGuide',
-      fallbackLabel: '电脑操作权限',
+      fallbackLabel: 'Computer Use 引导',
       to: path('computer-use-guide'),
       requiredAnyPermissions: ['sandbox.read']
     },
@@ -382,7 +382,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       group: 'ai-resources',
       icon: Route,
       i18nKey: 'nav.tenant.traces',
-      fallbackLabel: '模型请求',
+      fallbackLabel: '链路追踪',
       to: path('traces')
     },
     {
@@ -392,8 +392,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: AudioLines,
       i18nKey: 'nav.tenant.speechRecognition',
       fallbackLabel: '语音识别',
-      to: path('speech-recognition'),
-      requiredAnyPermissions: ['model.manage']
+      to: path('speech-recognition')
     },
     {
       key: 'usage',
@@ -402,7 +401,6 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: WalletCards,
       i18nKey: 'nav.tenant.usage',
       fallbackLabel: '用量分析',
-      requiredAnyPermissions: ['usage.viewAll'],
       to: path('usage')
     },
     {
@@ -412,7 +410,6 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: RefreshCcw,
       i18nKey: 'nav.tenant.exchangeRates',
       fallbackLabel: '汇率管理',
-      requiredAnyPermissions: ['usage.viewAll'],
       to: path('exchange-rates')
     },
     {
@@ -443,7 +440,6 @@ export function resolveAdminActiveKey(
   items: AdminNavigationItemDefinition[],
   fallbackKey: string
 ): string {
-  pathname = canonicalAdminPathname(pathname);
   if (pathname.includes('/teams/')) return 'teams';
 
   // Keep the workflow list and editor under one active navigation item.

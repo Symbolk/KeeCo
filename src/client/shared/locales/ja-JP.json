@@ -57,7 +57,6 @@
     }
   },
   "auth": {
-    "termsOfService": "利用規約",
     "accountNotFound": "アカウントが見つかりません。入力内容を確認してください",
     "accountSessionConflict": "このアプリでは別のアカウントがログイン中です。先にログアウトしてください",
     "passwordIncorrect": "パスワードが正しくありません。もう一度入力してください",

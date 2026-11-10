@@ -55,7 +55,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window?.rootViewController = KeeCoViewportController()
     #endif
     window?.makeKeyAndVisible()
-    if let response = connectionOptions.notificationResponse { KeeTodoReminders.captureOpen(response) }
   }
 
   // MARK: - Real lifecycle forwarding (scene-based, phase 3D)

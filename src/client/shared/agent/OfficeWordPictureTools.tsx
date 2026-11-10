@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Button as TextButton, FilePicker } from '@keeco/components/basic';
+import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ImagePlus, Link2, Trash2, X } from 'lucide-react';
 import type { DocxBlock, OfficeCommand } from '../api/office';
@@ -83,9 +83,9 @@ export function OfficeWordInsertPicture({
         <ImagePlus size={14} aria-hidden />
         {interfaceCopy('图片')}
       </TextButton>
-      <FilePicker
+      <input
         ref={input}
-
+        type="file"
         accept="image/png,image/jpeg"
         aria-label={interfaceCopy('选择要插入的图片')}
         hidden
@@ -235,9 +235,9 @@ export function OfficeWordPictureTools({
       <TextButton type="text" disabled={disabled} onClick={() => input.current?.click()}>
         {interfaceCopy('替换图片')}
       </TextButton>
-      <FilePicker
+      <input
         ref={input}
-
+        type="file"
         accept="image/png,image/jpeg"
         hidden
         aria-label={interfaceCopy('选择替换图片')}

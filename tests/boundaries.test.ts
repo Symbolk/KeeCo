@@ -637,7 +637,7 @@ describe('boundary guard regressions', () => {
     const fresh = result.violations.filter(result.isNew);
     expect(fresh).toEqual([]);
     expect(result.stats.graphFiles).toBeGreaterThan(0);
-  }, 60_000);
+  });
 });
 
 afterAll(async () => {

@@ -4,7 +4,7 @@ import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLayoutEffect, useRef } from 'react';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { NameAvatar, Button } from '@keeco/components/basic';
+import { NameAvatar } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { translatedSettingsGroups } from '../settings/settingsNavigation';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
@@ -58,10 +58,10 @@ export function MobileSettingsIndex() {
           ) : status === 'loading' ? (
             <p role="status">{interfaceCopy('正在读取…')}</p>
           ) : (
-            <Button htmlType="button" onClick={() => requestLogin('manual')}>
+            <button type="button" onClick={() => requestLogin('manual')}>
               <NameAvatar fallbackText="K" size={72} />
               <strong>{interfaceCopy('登录 KeeCo')}</strong>
-            </Button>
+            </button>
           )}
         </header>
       )}

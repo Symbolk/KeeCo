@@ -22,8 +22,8 @@ async function loadMermaid(appearance: MessageAppearance) {
   const mermaid = await mermaidModule;
   const style = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  const fontFamily = read('--keeco-font-family', 'sans-serif');
-  const fontSize = parseFloat(read('--keeco-font-size', '14px'));
+  const fontFamily = read('--tlaic-font-family', 'sans-serif');
+  const fontSize = parseFloat(read('--tlaic-font-size', '14px'));
   const dark = appearance === 'dark';
   mermaid.initialize({
     startOnLoad: false,
@@ -35,10 +35,10 @@ async function loadMermaid(appearance: MessageAppearance) {
       darkMode: dark,
       fontFamily,
       fontSize: `${fontSize}px`,
-      primaryColor: read('--keeco-color-bg-container', dark ? '#171717' : '#ffffff'),
-      primaryTextColor: read('--keeco-color-text-body', dark ? '#ededed' : '#171717'),
-      primaryBorderColor: read('--keeco-color-primary', '#3264d6'),
-      lineColor: read('--keeco-color-primary', '#3264d6')
+      primaryColor: read('--tlaic-color-bg-container', dark ? '#171717' : '#ffffff'),
+      primaryTextColor: read('--tlaic-color-text-body', dark ? '#ededed' : '#171717'),
+      primaryBorderColor: read('--tlaic-color-primary', '#3264d6'),
+      lineColor: read('--tlaic-color-primary', '#3264d6')
     },
     flowchart: {
       htmlLabels: true,

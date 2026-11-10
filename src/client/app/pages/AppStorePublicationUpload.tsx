@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { appStoreExternalPublicationInputSchema } from '@keeco/contracts';
-import { Button, Form, Input, Select, FilePicker } from '@keeco/components/basic';
+import { Button, Form, Input, Select } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -282,11 +282,10 @@ export function AppStorePublicationUpload({
             }}
           />
         </Form.Item>
-        <Form.Item label={copy('文件')} htmlFor={`${fieldId}-files`}>
-          <FilePicker
+        <Form.Item label={copy('选择文件')} htmlFor={`${fieldId}-files`}>
+          <input
             id={`${fieldId}-files`}
-            aria-label={copy('文件')}
-
+            type="file"
             multiple
             disabled={disabled}
             onChange={(event) => {
@@ -295,11 +294,10 @@ export function AppStorePublicationUpload({
             }}
           />
         </Form.Item>
-        <Form.Item label={copy('目录')} htmlFor={`${fieldId}-directory`}>
-          <FilePicker
+        <Form.Item label={copy('选择目录')} htmlFor={`${fieldId}-directory`}>
+          <input
             id={`${fieldId}-directory`}
-            aria-label={copy('目录')}
-
+            type="file"
             multiple
             {...{ webkitdirectory: '' }}
             disabled={disabled}

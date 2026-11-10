@@ -6,4 +6,3 @@
  * shape.
  */
 declare module 'core-js/modules/web.url.js';
-declare module 'core-js/modules/web.url.can-parse.js';

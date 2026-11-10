@@ -582,9 +582,6 @@ export class SqliteCapabilityPermissionStorage
       : undefined;
     const id = existing ? String(existing.id) : newEntityId();
     const statements: SqliteStatement[] = [];
-    // The offer revision comes from the application's policy when present,
-    // while the task delegation remains bound to its actual executor/tool.
-    const settingsTarget = input.settingsTarget(tool, args);
     if (taskOnly)
       statements.push(
         {
@@ -608,8 +605,8 @@ export class SqliteCapabilityPermissionStorage
           sql: `SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=?`,
           params: [
             identity.ownerId,
-            settingsTarget.executorKey ?? offer.executorKey,
-            settingsTarget.capability,
+            offer.executorKey,
+            offer.capability,
             offer.settingsRevision ?? 0
           ],
           expectRows: 1

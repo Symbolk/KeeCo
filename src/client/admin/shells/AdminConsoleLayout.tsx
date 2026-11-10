@@ -1,22 +1,18 @@
-import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BrandLoading, PageErrorBoundary } from '@keeco/components/basic';
+import { BrandLoading, Drawer, PageErrorBoundary } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { buildAdminDocsHref, resolveAdminDocsHref } from '../docsNavigation';
-import { rebaseAdminHref } from '../routing';
 import type { AdminNavigationGroupKey, AdminNavigationItemDefinition } from '../navigation';
-import type { AdminBreadcrumbItem } from './AdminConsoleHeader';
 import {
   AdminConsoleMenu,
   getAdminMenuLayout,
   findAdminMenuItem,
   findAdminMenuParent
 } from './AdminConsoleMenu';
-import { AdminConsoleHeader, ManagementScopeControl } from './AdminConsoleHeader';
+import { AdminConsoleHeader } from './AdminConsoleHeader';
 import type { SidebarAccountMenu } from './SidebarAccountMenu';
 import { AdminPageTabs } from './AdminPageTabs';
 import './AdminConsoleLayout.css';
@@ -29,7 +25,6 @@ export interface AdminConsoleLayoutProps {
   ariaLabel: string;
   pageLabel: string;
   detailTitle?: string;
-  localView?: { label: string; parentHref: string };
   excludedGroups?: AdminNavigationGroupKey[];
   returnLink?: {
     label: string;
@@ -42,17 +37,7 @@ export interface AdminConsoleLayoutProps {
   children: ReactNode;
 }
 
-export function AdminConsoleLayout(props: AdminConsoleLayoutProps) {
-  const location = useLocation();
-  const scope = JSON.stringify([
-    props.surface,
-    props.account.user?.accountId,
-    new URLSearchParams(location.search).get('tid') ?? props.account.user?.tenantId
-  ]);
-  return <ScopedAdminConsoleLayout key={scope} {...props} />;
-}
-
-function ScopedAdminConsoleLayout({
+export function AdminConsoleLayout({
   surface,
   activeKey,
   items,
@@ -60,8 +45,8 @@ function ScopedAdminConsoleLayout({
   ariaLabel,
   pageLabel,
   detailTitle,
-  localView,
   excludedGroups = [],
+  returnLink,
   account,
   children
 }: AdminConsoleLayoutProps) {
@@ -72,12 +57,7 @@ function ScopedAdminConsoleLayout({
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [listLocations, setListLocations] = useState<ReadonlyMap<string, string>>(new Map());
-  const navigationRef = useRef<HTMLButtonElement>(null);
-  const compactNavOpen = compact && drawerOpen;
   const searchRef = useRef<HTMLInputElement>(null);
-  const collapseRef = useRef<HTMLButtonElement>(null);
-  const focusCollapse = useRef(false);
   const [focusRequest, setFocusRequest] = useState(0);
   const visible = items.filter((item) => !excludedGroups.includes(item.group));
   const layout = getAdminMenuLayout(surface === 'platform' ? 'center' : 'tenant');
@@ -103,13 +83,6 @@ function ScopedAdminConsoleLayout({
       ].some((value) => value?.toLowerCase().includes(term))
   );
   const active = visible.find((item) => item.key === activeKey);
-  const menuMatches = matches.map((item) => {
-    const saved = listLocations.get(item.key);
-    const target = rebaseAdminHref(item.to, location.pathname);
-    return saved && saved.split(/[?#]/, 1)[0] === target.split(/[?#]/, 1)[0]
-      ? { ...item, to: saved }
-      : item;
-  });
   const docsHref =
     resolveAdminDocsHref(location.pathname, active) ??
     (active
@@ -117,7 +90,8 @@ function ScopedAdminConsoleLayout({
       : surface === 'platform'
         ? '/docs/platform/'
         : '/docs/admin/');
-  const title = localView?.label ?? detailTitle ?? labels.get(activeKey) ?? pageLabel;
+  const title = detailTitle ?? labels.get(activeKey) ?? pageLabel;
+  const expanded = compact ? drawerOpen : !collapsed;
   useEffect(() => {
     const focusNavigation = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
@@ -132,95 +106,38 @@ function ScopedAdminConsoleLayout({
   useEffect(() => {
     if (focusRequest) searchRef.current?.focus();
   }, [focusRequest]);
-  useEffect(() => {
-    if (!focusCollapse.current) return;
-    focusCollapse.current = false;
-    collapseRef.current?.focus();
-  }, [collapsed]);
-  useEffect(() => {
-    if (compactNavOpen) searchRef.current?.focus();
-    if (!compact) setDrawerOpen(false);
-  }, [compact, compactNavOpen]);
-  function closeCompactNavigation() {
-    setDrawerOpen(false);
-    navigationRef.current?.focus();
-  }
   function finishNavigation() {
     setSearch('');
-    if (compactNavOpen) closeCompactNavigation();
+    setDrawerOpen(false);
   }
-  const shortcutLabel =
-    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
-      ? '⌘K'
-      : 'Ctrl K';
-  function toggleCollapsed() {
-    focusCollapse.current = true;
-    setCollapsed((value) => !value);
-  }
-  const homeItem = visible.find((item) => item.key === 'overview');
-  const homeLabel = labels.get('overview') ?? '首页';
-  const homeHref = rebaseAdminHref(homeItem?.to ?? overviewFallback(surface), location.pathname);
-  const currentLabel = labels.get(activeKey) ?? pageLabel;
-  const breadcrumbs: AdminBreadcrumbItem[] = buildBreadcrumbs({
-    homeLabel,
-    homeHref,
-    currentLabel,
-    currentHref:
-      localView?.parentHref ?? (active ? rebaseAdminHref(active.to, location.pathname) : undefined),
-    detail: localView?.label ?? detailTitle,
-    atHome: !active || active.key === 'overview'
-  });
   const navigation = (
     <nav className="console-navigation" aria-label={ariaLabel}>
-      {collapsed && !compact ? (
-        <Button
-          htmlType="button"
-          className="console-search-icon"
+      <div className="console-navigation-search">
+        <UnifiedSearchInput
+          value={search}
+          onChange={setSearch}
+          allowClear
+          inputRef={searchRef}
           aria-label="搜索管理页面"
-          onClick={() => {
-            setCollapsed(false);
-            setFocusRequest((n) => n + 1);
+          placeholder="搜索管理页面"
+          onPressEnter={() => {
+            if (term && matches[0]) {
+              navigate(matches[0].to);
+              finishNavigation();
+            }
           }}
-        >
-          <Search size={18} aria-hidden />
-        </Button>
-      ) : (
-        <div className="console-navigation-search">
-          <UnifiedSearchInput
-            presentation="navigation"
-            value={search}
-            onChange={setSearch}
-            allowClear
-            inputRef={searchRef}
-            aria-label="搜索管理页面"
-            placeholder="搜索管理页面"
-            onPressEnter={() => {
-              if (term && menuMatches[0]) {
-                navigate(rebaseAdminHref(menuMatches[0].to, location.pathname));
-                finishNavigation();
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && search) {
-                e.stopPropagation();
-                setSearch('');
-              }
-            }}
-          />
-          {!term && (
-            <kbd className="console-search-kbd" aria-hidden>
-              {shortcutLabel}
-            </kbd>
-          )}
-        </div>
-      )}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSearch('');
+          }}
+        />
+      </div>
       <div className="console-menu-scroll">
         {matches.length ? (
           <AdminConsoleMenu
-            collapsed={collapsed && !compact}
+            collapsed={false}
             ariaLabel={ariaLabel}
             activeKey={activeKey}
-            items={menuMatches}
+            items={matches}
             searching={Boolean(term)}
             onNavigate={finishNavigation}
           />
@@ -233,73 +150,47 @@ function ScopedAdminConsoleLayout({
   return (
     <div
       className="admin-console-shell console-frame"
-      onKeyDown={(event) => {
-        if (compactNavOpen && event.key === 'Escape') {
-          event.preventDefault();
-          closeCompactNavigation();
-        }
-      }}
-      data-sidebar={compact ? 'hidden' : collapsed ? 'collapsed' : 'open'}
+      data-sidebar={compact || collapsed ? 'hidden' : 'open'}
     >
       <AdminConsoleHeader
         rootLabel={rootLabel}
         surface={surface}
         account={account}
+        returnLink={returnLink}
         docsHref={docsHref}
-        overviewHref={homeHref}
-        compact={compact}
-        navigationRef={navigationRef}
-        navigationOpen={compactNavOpen}
-        toggleNavigation={() => (compactNavOpen ? closeCompactNavigation() : setDrawerOpen(true))}
-        breadcrumbs={breadcrumbs}
+        overviewHref={visible.find((item) => item.key === 'overview')?.to ?? '/admin'}
+        expanded={expanded}
+        toggleNavigation={() => (compact ? setDrawerOpen(!drawerOpen) : setCollapsed(!collapsed))}
       />
 
-      {!compact && (
-        <aside className="console-sidebar" data-collapsed={collapsed ? 'true' : 'false'}>
-          {navigation}
-          <Button
-            ref={collapseRef}
-            type="text"
-            htmlType="button"
-            className="console-sidebar-collapse"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? '展开菜单' : '收起菜单'}
-            onClick={toggleCollapsed}
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={18} aria-hidden />
-            ) : (
-              <PanelLeftClose size={18} aria-hidden />
-            )}
-            {!collapsed && <span>收起菜单</span>}
-          </Button>
-        </aside>
-      )}
+      {!compact && !collapsed && <aside className="console-sidebar">{navigation}</aside>}
       {compact && (
-        <aside className="console-sidebar console-compact-navigation" hidden={!compactNavOpen}>
+        <Drawer
+          placement="left"
+          title={ariaLabel}
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          afterOpenChange={(open) => {
+            if (open) searchRef.current?.focus();
+          }}
+          overlaySize="compact"
+        >
           {navigation}
-          <Button
-            type="text"
-            htmlType="button"
-            className="console-sidebar-collapse"
-            onClick={closeCompactNavigation}
-          >
-            <PanelLeftClose size={18} aria-hidden />
-            关闭导航
-          </Button>
-        </aside>
+        </Drawer>
       )}
-      <section className="console-workspace" aria-label="管理工作区" hidden={compactNavOpen}>
+      <section className="console-workspace" aria-label="管理工作区">
         <AdminPageTabs
-          onListLocationsChange={setListLocations}
+          key={JSON.stringify([
+            surface,
+            account.user?.accountId,
+            new URLSearchParams(location.search).get('tid') ?? account.user?.tenantId
+          ])}
           activeKey={activeKey}
           labels={labels}
           detail={detailTitle}
-          homeHref={homeHref}
         />
         <main aria-label={title} className="console-page-scroll" key={location.pathname}>
           <div className="admin-pro-layout-content">
-            {compact && surface === 'admin' && <ManagementScopeControl />}
             <PageErrorBoundary pageLabel={title}>
               <Suspense fallback={<BrandLoading />}>{children}</Suspense>
             </PageErrorBoundary>
@@ -308,38 +199,4 @@ function ScopedAdminConsoleLayout({
       </section>
     </div>
   );
-}
-
-function overviewFallback(surface: 'admin' | 'platform') {
-  return surface === 'platform' ? '/center' : '/tenant';
-}
-
-function buildBreadcrumbs({
-  homeLabel,
-  homeHref,
-  currentLabel,
-  currentHref,
-  detail,
-  atHome
-}: {
-  homeLabel: string;
-  homeHref: string;
-  currentLabel: string;
-  currentHref?: string;
-  detail?: string;
-  atHome: boolean;
-}): AdminBreadcrumbItem[] {
-  if (atHome) {
-    return detail && detail !== homeLabel
-      ? [{ label: homeLabel, to: homeHref }, { label: detail }]
-      : [{ label: homeLabel }];
-  }
-  if (detail && detail !== currentLabel) {
-    return [
-      { label: homeLabel, to: homeHref },
-      { label: currentLabel, to: currentHref },
-      { label: detail }
-    ];
-  }
-  return [{ label: homeLabel, to: homeHref }, { label: currentLabel }];
 }

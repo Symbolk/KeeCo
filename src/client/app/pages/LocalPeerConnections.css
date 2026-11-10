@@ -64,11 +64,11 @@
 .local-peer-form p {
   margin: 0;
 }
-.local-peer-form .keeco-select,
-.local-peer-form .keeco-input-number {
+.local-peer-form .ant-select,
+.local-peer-form .ant-input-number {
   width: 100%;
 }
-.local-peer-form > .keeco-button {
+.local-peer-form > .ant-btn {
   justify-self: start;
 }
 

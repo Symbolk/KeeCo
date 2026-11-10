@@ -118,7 +118,6 @@ async function main() {
 
 main().catch((error: unknown) => {
   if (error instanceof RuntimeAdmissionError) console.error(error.code);
-  console.error('KeeCo could not start:', error);
   console.error(
     'KeeCo could not start. Check YAML configuration, dependencies and port availability.'
   );

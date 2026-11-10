@@ -87,6 +87,10 @@
 .workspace-home a {
   text-decoration: none;
 }
+.workspace-home :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
 .home-date-header {
   color: var(--sess-muted);
   font-size: 14px;
@@ -111,6 +115,9 @@
   align-items: center;
   margin-left: auto;
 }
+.home-week-actions button:first-child {
+  color: var(--sess-accent);
+}
 .home-week-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -123,7 +130,16 @@
   align-items: center;
   gap: 3px;
   min-width: 0;
+  padding: 6px 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sess-text);
+  font: inherit;
   cursor: pointer;
+  border-radius: 8px;
+}
+.home-week-days > button:hover {
+  background: var(--sess-hover);
 }
 .home-week-weekday {
   font-size: 11px;
@@ -147,6 +163,9 @@
 }
 .home-week-days > .is-today :is(.home-week-weekday, .home-week-number) {
   color: var(--sess-accent);
+}
+.home-week-days > button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
 }
 .home-week-days > button[aria-pressed='true'] .home-week-number {
   color: var(--sess-accent);
@@ -185,7 +204,7 @@
   gap: var(--keeco-space-2);
   padding-block: var(--keeco-space-3);
   font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   overflow-wrap: anywhere;
 }
 .home-source-issues > div {
@@ -198,7 +217,7 @@
   display: flex;
   align-items: center;
   min-height: var(--keeco-space-8);
-  color: var(--keeco-color-primary-on-soft);
+  color: var(--tlaic-color-primary-on-soft);
 }
 .home-running-preview {
   margin-top: var(--keeco-space-4);
@@ -219,6 +238,44 @@
 }
 .home-agenda-timeline {
   margin: 2px 0 0;
+}
+.home-agenda-timeline .ant-timeline-item-header:empty,
+.home-agenda-timeline .ant-steps-item-title:empty {
+  display: none;
+}
+.home-agenda-timeline.ant-steps .ant-steps-item {
+  padding-bottom: 14px;
+}
+.home-agenda-timeline.ant-steps .ant-steps-item:last-child {
+  padding-bottom: 0;
+}
+.home-agenda-timeline .ant-steps-item.is-ended {
+  background: transparent;
+  --ant-cmp-steps-item-icon-dot-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-dot-bg-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-dot-border-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-custom-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-solid-line-color: color-mix(
+    in srgb,
+    var(--sess-muted, #8c8c8c) 42%,
+    var(--sess-border, #e6e6e6)
+  );
+}
+.home-agenda-timeline .ant-steps-item.is-ended .ant-steps-item-content {
+  margin: -6px 0 0 -8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sess-muted, #8a8a8a) 10%, var(--sess-surface, #fff));
+}
+.home-agenda-timeline .ant-timeline-item-content,
+.home-agenda-timeline .ant-steps-item-content {
+  min-width: 0;
+}
+.home-agenda-timeline .ant-steps-item-section,
+.home-agenda-timeline .ant-timeline-item-section {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .home-day-heading {
   display: flex;
@@ -293,7 +350,7 @@
   align-items: flex-start;
   gap: var(--keeco-space-2);
   padding: var(--keeco-space-4) 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--tlaic-color-text-secondary);
   text-align: start;
 }
 .home-empty p {
@@ -341,7 +398,7 @@
 }
 .home-attention-count {
   margin-left: var(--keeco-space-2);
-  color: var(--keeco-color-primary-on-soft);
+  color: var(--tlaic-color-primary-on-soft);
   font-variant-numeric: tabular-nums;
 }
 .home-attention-scroll {
@@ -389,6 +446,16 @@
 .home-pending-source svg {
   display: inline;
   vertical-align: middle;
+}
+.home-todo-form {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 16px 0;
+}
+.home-todo-form > input {
+  min-width: 0;
+  flex: 1;
 }
 .home-todo-row {
   display: flex;
@@ -489,7 +556,7 @@
     border-left: 0;
     padding-left: 0;
     padding-top: var(--keeco-space-4);
-    border-top: 1px solid var(--keeco-color-split);
+    border-top: 1px solid var(--tlaic-color-split);
   }
   .workspace-home-scroll {
     flex: none;
@@ -530,9 +597,19 @@
   flex-direction: row;
   align-items: center;
   gap: 10px;
+  padding: 8px;
   min-width: 92px;
   max-width: 144px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sess-text);
   cursor: pointer;
+  font: inherit;
+}
+.home-agent-tile:hover,
+.home-agent-tile[aria-expanded='true'] {
+  background: var(--sess-hover);
 }
 .home-agent-avatar {
   position: relative;
@@ -597,12 +674,25 @@
 }
 .home-agent-session-list :is(a, button) {
   width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
   text-align: start;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 12px 8px;
+  border-radius: 6px;
+  color: inherit;
   text-decoration: none;
+}
+.home-agent-session-list :is(a, button):hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.home-agent-session-list :is(a, button):focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
 }
 .home-agent-session-list :is(a, button) > span:first-child {
   flex: 1;
@@ -619,7 +709,15 @@
   justify-content: center;
   min-width: 36px;
   min-height: 36px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sess-muted);
+  font: inherit;
   cursor: pointer;
+}
+.home-agent-scope-button:hover {
+  color: var(--sess-accent);
 }
 
 .home-attention-card {
@@ -693,6 +791,12 @@
   align-items: center;
   gap: 4px;
 }
+.home-week-strip > button {
+  padding-inline: 2px;
+}
+.home-week-days > .is-today {
+  background: color-mix(in srgb, var(--sess-accent) 6%, transparent);
+}
 
 /* The phone owns one scroll area above its persistent shared composer. */
 .workspace-home-compact .workspace-home-content {
@@ -717,9 +821,9 @@
 .home-attention-card.home-attention-approval {
   display: block;
   padding: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-bg-container);
+  background: var(--tlaic-color-bg-container);
 }
 .home-approval-destination {
   font-size: 13px;

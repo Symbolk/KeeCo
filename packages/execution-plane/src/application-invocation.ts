@@ -1,4 +1,3 @@
-import { goalOperationGuards } from './goal-operation-guard.js';
 import { meetingApplicationLaneGuards } from './meeting-application-lane.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { createHash } from 'node:crypto';
@@ -19,8 +18,7 @@ export class SqliteApplicationInvocation {
     private readonly runs: SqliteRunStore,
     private readonly permissions: CapabilityPermissions,
     private readonly principalOf: (runId: string) => Promise<Principal | null>,
-    private readonly withBindingCommitGuard?: AgentBindingUseGuard,
-    private readonly withGoalOperation?: <T>(run: RunRecord, action: () => Promise<T>) => Promise<T>
+    private readonly withBindingCommitGuard?: AgentBindingUseGuard
   ) {}
   async evaluate(request: AuthorizationRequest, run: RunRecord): Promise<boolean> {
     const context = request.context,
@@ -36,13 +34,6 @@ export class SqliteApplicationInvocation {
       context.attemptId !== reference.attemptId ||
       context.generation !== run.leaseGeneration ||
       request.resource.id !== run.input.principal?.localOwnerAuthentication?.ownerId
-    )
-      return false;
-    const operation = run.binding?.goalOperation;
-    if (
-      operation &&
-      (context.capabilityId !== operation.capability ||
-        context.argumentsDigest !== operation.argumentsDigest)
     )
       return false;
     const observed = await this.runs.readNativeToolDispatch(reference);
@@ -120,14 +111,6 @@ export class SqliteApplicationInvocation {
               ? (live) => meetingApplicationLaneGuards(this.db, live, capability)
               : undefined
           );
-          guards.push(
-            ...goalOperationGuards(
-              run,
-              capability,
-              context.argumentsDigest,
-              reference.callId.slice(5)
-            )
-          );
           // Capture the original authority's settings, task decisions and approval rows.
           // Revalidation below occurs inside these guards; a revoke during collection cannot authorize.
           const queries = [
@@ -172,19 +155,13 @@ export class SqliteApplicationInvocation {
             if (!live || !(await this.evaluate(request, live)))
               throw new Error('application_dispatch_invalid');
             const definition = this.permissions.definition(capability, live);
-            const execute = () =>
-              withAgentBindingUse(
-                live.binding,
-                this.withBindingCommitGuard,
-                action,
-                definition && 'sideEffect' in definition
-                  ? definition.sideEffect
-                  : 'external-unknown',
-                capability
-              );
-            if (!live.binding?.goalOperation) return execute();
-            if (!this.withGoalOperation) throw new Error('goal_operation_not_authorized');
-            return this.withGoalOperation(live, execute);
+            return withAgentBindingUse(
+              live.binding,
+              this.withBindingCommitGuard,
+              action,
+              definition && 'sideEffect' in definition ? definition.sideEffect : 'external-unknown',
+              capability
+            );
           });
         }
       }

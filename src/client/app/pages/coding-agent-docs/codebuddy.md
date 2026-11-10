@@ -44,13 +44,13 @@ codebuddy --version
 真实 Key 不要写进 `models.json`。先放到环境变量里：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
 ```
 
 ## 配置 models.json
@@ -71,7 +71,7 @@ $EDITOR ~/.codebuddy/models.json
       "id": "<authorized-model-id>",
       "name": "{{PRODUCT_NAME}} <authorized-model-id>",
       "vendor": "{{PRODUCT_NAME}}",
-      "apiKey": "${KEECO_MAAS_API_KEY}",
+      "apiKey": "${TONGMING_MAAS_API_KEY}",
       "url": "{{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions",
       "maxInputTokens": 128000,
       "maxOutputTokens": 8192,
@@ -128,13 +128,13 @@ codebuddy
 确认启动 CodeBuddy 的终端里能读到环境变量：
 
 ```bash
-echo $KEECO_MAAS_API_KEY
+echo $TONGMING_MAAS_API_KEY
 ```
 
 Windows：
 
 ```powershell
-echo $env:KEECO_MAAS_API_KEY
+echo $env:TONGMING_MAAS_API_KEY
 ```
 
 ### URL 配置错误

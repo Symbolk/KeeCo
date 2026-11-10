@@ -179,7 +179,7 @@ function DocumentsTab({
             {record.status === 'failed' && record.error ? (
               <Typography.Text
                 type="danger"
-                style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}
+                style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}
               >
                 {record.error}
               </Typography.Text>

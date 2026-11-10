@@ -412,13 +412,6 @@ export interface CapabilityPermissionStorage {
     principal: ExecutionPrincipal;
     offerDigest: string;
     taskOnly: boolean;
-    settingsTarget: (
-      tool: string,
-      args: Record<string, unknown>
-    ) => {
-      executorKey: string | undefined;
-      capability: string;
-    };
     offer: (
       run: RunRecord,
       tool: string,
@@ -2790,10 +2783,6 @@ export class CapabilityPermissions {
         principal,
         offerDigest,
         taskOnly,
-        settingsTarget: (tool, args) => ({
-          executorKey: this.applicationPolicyKey(tool),
-          capability: this.applicationPolicyCapability(tool, args)
-        }),
         offer: (current, tool, args) => this.offer(current, tool, args)
       });
     }

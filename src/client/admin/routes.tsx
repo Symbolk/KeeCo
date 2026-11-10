@@ -21,8 +21,6 @@ const TenantsPage = lazy(() => import('./pages/center/TenantsPage'));
 
 const BrandingPage = lazy(() => import('./pages/center/BrandingPage'));
 const LoginHostsPage = lazy(() => import('./pages/center/LoginHostsPage'));
-const InstancesRuntimePage = lazy(() => import('./pages/center/InstancesRuntimePage'));
-const PlatformUsagePage = lazy(() => import('./pages/center/PlatformUsagePage'));
 const ModelSpecsPage = lazy(() => import('./pages/center/ModelSpecsPage'));
 
 // Workspace
@@ -45,10 +43,7 @@ const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
 const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
 const WebSearchPolicyPage = lazy(() => import('./pages/tenant/WebSearchPolicyPage'));
 
-const IdentityAuditPage = lazy(() => import('./pages/shared/IdentityAuditPage'));
-const ExchangeRatesPage = lazy(() => import('./pages/tenant/ExchangeRatesPage'));
 const UsagePage = lazy(() => import('./pages/tenant/UsagePage'));
-const QuotasPage = lazy(() => import('./pages/tenant/QuotasPage'));
 
 const GatewayRequestTracesPage = lazy(() => import('./pages/tenant/GatewayRequestTracesPage'));
 const TraceDetailPage = lazy(() => import('./pages/tenant/TraceDetailPage'));
@@ -106,11 +101,7 @@ export const centerPageRoutes: RouteObject[] = [
   },
   {
     path: 'instances',
-    element: (
-      <RequirePermission perm="tenant.manage">
-        <InstancesRuntimePage />
-      </RequirePermission>
-    )
+    element: <RestoredManagementCapabilityPage scope="platform" path="instances" />
   },
   {
     path: 'sandboxes',
@@ -130,17 +121,13 @@ export const centerPageRoutes: RouteObject[] = [
   },
   {
     path: 'usage',
-    element: (
-      <RequirePermission perm="tenant.manage">
-        <PlatformUsagePage />
-      </RequirePermission>
-    )
+    element: <RestoredManagementCapabilityPage scope="platform" path="usage" />
   },
   {
     path: 'audit',
     element: (
       <RequirePermission perm="platform.audit.view">
-        <IdentityAuditPage scope="platform" />
+        <EnterpriseCapabilityPendingPage capability="platform-audit" />
       </RequirePermission>
     )
   },
@@ -193,14 +180,7 @@ export const tenantPageRoutes: RouteObject[] = [
       </RequirePermission>
     )
   },
-  {
-    path: 'speech-recognition',
-    element: (
-      <RequirePermission perm="model.manage">
-        <SpeechRecognitionPage />
-      </RequirePermission>
-    )
-  },
+  { path: 'speech-recognition', element: <SpeechRecognitionPage /> },
   // The old tenant Settings page was dissolved; its sections became
   // dedicated routes. Keep the redirect for stale links.
   { path: 'settings', element: <TenantSettingsRedirect /> },
@@ -273,24 +253,13 @@ export const tenantPageRoutes: RouteObject[] = [
     path: 'capacity',
     element: <RestoredManagementCapabilityPage scope="tenant" path="capacity" />
   },
-  {
-    path: 'usage',
-    element: (
-      <RequirePermission perm="usage.viewAll">
-        <UsagePage />
-      </RequirePermission>
-    )
-  },
+  { path: 'usage', element: <UsagePage /> },
   {
     path: 'exchange-rates',
-    element: (
-      <RequirePermission perm="usage.viewAll">
-        <ExchangeRatesPage />
-      </RequirePermission>
-    )
+    element: <EnterpriseCapabilityPendingPage capability="exchange-rates" />
   },
   { path: 'traces', element: <GatewayRequestTracesPage /> },
-  { path: 'traces/span', handle: { adminPageTitle: '步骤详情' }, element: <SpanDetailPage /> },
+  { path: 'traces/span', handle: { adminPageTitle: 'Span 详情' }, element: <SpanDetailPage /> },
   { path: 'traces/detail', handle: { adminPageTitle: '请求详情' }, element: <TraceDetailPage /> },
   { path: 'gateway-requests', element: <GatewayRequestsRedirect /> },
   {
@@ -301,14 +270,7 @@ export const tenantPageRoutes: RouteObject[] = [
       </RequirePermission>
     )
   },
-  {
-    path: 'quotas',
-    element: (
-      <RequirePermission perm="quota.manage">
-        <QuotasPage />
-      </RequirePermission>
-    )
-  },
+  { path: 'quotas', element: <RestoredManagementCapabilityPage scope="tenant" path="quotas" /> },
   {
     path: 'observability',
     element: <RestoredManagementCapabilityPage scope="tenant" path="observability" />
@@ -340,33 +302,15 @@ export const tenantPageRoutes: RouteObject[] = [
     path: 'audit',
     element: (
       <RequirePermission perm="audit.view">
-        <IdentityAuditPage scope="tenant" />
+        <EnterpriseCapabilityPendingPage capability="tenant-audit" />
       </RequirePermission>
     )
   }
 ];
 
-/** Distinct route objects so two prefixes can share one page table in one router. */
-export function copyAdminRoutes(routes: RouteObject[]): RouteObject[] {
-  return routes.map((route) =>
-    route.children ? { ...route, children: copyAdminRoutes(route.children) } : { ...route }
-  );
-}
-
 /** Permission-gated management routes mounted directly by the unified app router. */
 export const adminRouteChildren: RouteObject[] = [
   { path: '/forbidden', element: <ForbiddenPage /> },
-  {
-    path: '/platform',
-    element: (
-      <RequireAnyPermission
-        perms={['tenant.manage', 'platform.catalog.manage', 'platform.audit.view']}
-      >
-        <CenterLayout />
-      </RequireAnyPermission>
-    ),
-    children: copyAdminRoutes(centerPageRoutes)
-  },
   {
     path: '/center',
     element: (
@@ -378,16 +322,7 @@ export const adminRouteChildren: RouteObject[] = [
         <CenterLayout />
       </RequireAnyPermission>
     ),
-    children: copyAdminRoutes(centerPageRoutes)
-  },
-  {
-    path: '/console',
-    element: (
-      <RequirePermission perm="workspace.access">
-        <TenantLayout />
-      </RequirePermission>
-    ),
-    children: copyAdminRoutes(tenantPageRoutes)
+    children: centerPageRoutes
   },
   {
     path: '/tenant',
@@ -396,7 +331,7 @@ export const adminRouteChildren: RouteObject[] = [
         <TenantLayout />
       </RequirePermission>
     ),
-    children: copyAdminRoutes(tenantPageRoutes)
+    children: tenantPageRoutes
   }
 ];
 

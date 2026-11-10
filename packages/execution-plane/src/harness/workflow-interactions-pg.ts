@@ -14,10 +14,8 @@ import {
 
 const effects = `SELECT c.*,r.tenant_id,r.status AS run_status,r.lease_generation,
  (SELECT a.target_id FROM agent_attempts a WHERE a.call_id=c.id ORDER BY a.dispatched_at DESC,a.id DESC LIMIT 1) AS provider_ref,
- x.outcome AS resolved_outcome,v.outcome AS attested_outcome,v.reason AS attested_reason,v.receipt_ref AS attested_receipt,
- v.resolved_by AS attested_by,v.created_at AS attested_at FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
- LEFT JOIN workflow_effect_resolutions x ON x.call_id=c.id AND x.generation=c.generation AND x.tenant_id=r.tenant_id
- LEFT JOIN workflow_effect_attestations v ON v.call_id=c.id AND v.generation=c.generation AND v.tenant_id=r.tenant_id`;
+ x.outcome AS resolved_outcome FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+ LEFT JOIN workflow_effect_resolutions x ON x.call_id=c.id AND x.generation=c.generation AND x.tenant_id=r.tenant_id`;
 
 export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
   constructor(private readonly pool: Pool) {}
@@ -151,12 +149,11 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
   async resolution(
     tenantId: string,
     runId: string,
-    identity: { key: string } | { callId: string; generation: number },
-    evidenceOnly = false
+    identity: { key: string } | { callId: string; generation: number }
   ) {
     const row = (
       await this.pool.query(
-        `SELECT * FROM ${evidenceOnly ? 'workflow_effect_attestations' : 'workflow_effect_resolutions'} WHERE tenant_id=$1 AND run_id=$2 AND ${'key' in identity ? 'resolution_key=$3' : 'call_id=$3 AND generation=$4'}`,
+        `SELECT * FROM workflow_effect_resolutions WHERE tenant_id=$1 AND run_id=$2 AND ${'key' in identity ? 'resolution_key=$3' : 'call_id=$3 AND generation=$4'}`,
         [
           tenantId,
           runId,
@@ -166,11 +163,7 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
     ).rows[0];
     return row ? workflowEffectResolution(row) : null;
   }
-  async insertResolution(
-    expected: WorkflowEffectRecord,
-    resolution: WorkflowEffectResolution,
-    evidenceOnly = false
-  ) {
+  async insertResolution(expected: WorkflowEffectRecord, resolution: WorkflowEffectResolution) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -182,22 +175,13 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
       ).rows[0];
       const call = (
         await client.query(
-          `SELECT c.*,(SELECT a.target_id FROM agent_attempts a WHERE a.call_id=c.id ORDER BY a.dispatched_at DESC,a.id DESC LIMIT 1) AS provider_ref FROM agent_calls c WHERE id=$1 AND run_id=$2 AND input=$3::jsonb FOR UPDATE`,
-          [expected.id, expected.run_id, JSON.stringify(expected.input)]
+          `SELECT c.*,(SELECT a.target_id FROM agent_attempts a WHERE a.call_id=c.id ORDER BY a.dispatched_at DESC,a.id DESC LIMIT 1) AS provider_ref FROM agent_calls c WHERE id=$1 AND run_id=$2 FOR UPDATE`,
+          [expected.id, expected.run_id]
         )
       ).rows[0];
       if (
         !call ||
-        (evidenceOnly &&
-          (
-            await client.query(
-              'SELECT 1 FROM workflow_effect_resolutions WHERE call_id=$1 AND generation=$2',
-              [expected.id, expected.generation]
-            )
-          ).rowCount !== 0) ||
-        !(evidenceOnly
-          ? ['running', 'failed', 'canceled'].includes(run?.status)
-          : run?.status === 'running') ||
+        run?.status !== 'running' ||
         Number(run.lease_generation) !== expected.generation ||
         call.status !== 'unknown' ||
         Number(call.generation) !== expected.generation ||
@@ -209,8 +193,8 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
       }
       const r = resolution;
       const inserted = await client.query(
-        `INSERT INTO ${evidenceOnly ? 'workflow_effect_attestations' : 'workflow_effect_resolutions'}(tenant_id,run_id,call_id,generation,resolution_key,intent_digest,outcome,request_digest,provider_ref,receipt_ref,receipt_digest,${evidenceOnly ? '' : 'result,'}reason,resolved_by,created_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,${evidenceOnly ? '$12,$13,$14' : '$12::jsonb,$13,$14,$15'}) ON CONFLICT DO NOTHING RETURNING call_id`,
+        `INSERT INTO workflow_effect_resolutions(tenant_id,run_id,call_id,generation,resolution_key,intent_digest,outcome,request_digest,provider_ref,receipt_ref,receipt_digest,result,reason,resolved_by,created_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15) ON CONFLICT DO NOTHING RETURNING call_id`,
         [
           r.tenant_id,
           r.run_id,
@@ -223,7 +207,7 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
           r.provider_ref,
           r.receipt_ref,
           r.receipt_digest,
-          ...(evidenceOnly ? [] : [JSON.stringify(r.result)]),
+          JSON.stringify(r.result),
           r.reason,
           r.resolved_by,
           r.created_at

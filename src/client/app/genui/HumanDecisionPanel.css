@@ -33,3 +33,7 @@
   flex-wrap: wrap;
   margin-top: 10px;
 }
+.human-decision-actions button {
+  background: transparent;
+  border: 0;
+}

@@ -13,11 +13,11 @@ describe('ProductSurfaceNavigation', () => {
     expect(within(navigation).getByRole('link', { name: '个人中心' }).getAttribute('href')).toBe(
       '/profile'
     );
-    expect(within(navigation).getByRole('link', { name: '控制台' }).getAttribute('href')).toBe(
-      '/console'
+    expect(within(navigation).getByRole('link', { name: '租户控制台' }).getAttribute('href')).toBe(
+      '/tenant'
     );
     expect(within(navigation).getByRole('link', { name: '平台管理' }).getAttribute('href')).toBe(
-      '/platform'
+      '/center'
     );
     expect(within(navigation).getByRole('link', { name: '文档中心' }).getAttribute('href')).toBe(
       '/docs/'

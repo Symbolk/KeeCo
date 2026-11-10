@@ -14,7 +14,7 @@
 }
 .matters-page-heading h1 {
   margin: 9px 0 8px;
-  font-size: var(--keeco-page-title-size, 24px);
+  font-size: var(--tlaic-page-title-size, 24px);
   line-height: 1.35;
   letter-spacing: -0.025em;
   font-weight: 600;
@@ -105,20 +105,20 @@
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 5px;
-  background: var(--keeco-color-bg-fill);
+  background: var(--tlaic-color-bg-fill);
   color: var(--app-muted);
 }
 .matter-list-state[data-state='active'] {
-  color: var(--keeco-color-info);
-  background: var(--keeco-color-info-soft);
+  color: var(--tlaic-color-info);
+  background: var(--tlaic-color-info-soft);
 }
 .matter-list-state[data-state='blocked'] {
-  color: var(--keeco-color-warning);
-  background: var(--keeco-color-warning-soft);
+  color: var(--tlaic-color-warning);
+  background: var(--tlaic-color-warning-soft);
 }
 .matter-list-state[data-state='completed'] {
-  color: var(--keeco-color-success);
-  background: var(--keeco-color-success-soft);
+  color: var(--tlaic-color-success);
+  background: var(--tlaic-color-success-soft);
 }
 .matter-list-description {
   display: -webkit-box;
@@ -189,7 +189,7 @@
     align-items: flex-start;
   }
   .matters-page-heading h1 {
-    font-size: var(--keeco-page-title-size, 24px);
+    font-size: var(--tlaic-page-title-size, 24px);
     font-weight: 600;
     line-height: 1.35;
     letter-spacing: -0.025em;

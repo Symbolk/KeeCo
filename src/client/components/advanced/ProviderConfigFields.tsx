@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Form, Input, InputNumber, Select } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
-import { FormFull, FormHelpText, FormSection } from '../basic/FormLayout';
+import { FormSection } from '../basic/FormLayout';
 
 export interface ProviderFormValues {
   providerKey: string;
@@ -30,8 +30,6 @@ export interface ProviderConfigFieldsProps {
   namePlaceholder?: string;
   baseUrlPlaceholder?: string;
   apiKeyPlaceholder?: string;
-  /** Override the API Key field label (e.g. "API Key · 已配置" in edit mode). */
-  apiKeyLabel?: ReactNode;
   apiKeyExtra?: ReactNode;
   prefixFields?: ReactNode;
   suffixFields?: ReactNode;
@@ -91,7 +89,6 @@ export function ProviderConfigFields({
   namePlaceholder = '智谱官方',
   baseUrlPlaceholder = 'https://api.example.com/v1',
   apiKeyPlaceholder,
-  apiKeyLabel,
   apiKeyExtra,
   prefixFields,
   suffixFields
@@ -102,8 +99,7 @@ export function ProviderConfigFields({
     <>
       {prefixFields}
 
-      {/*供应商标识 |显示名称 */}
-      <FormSection>
+      <FormSection title={interfaceCopy('基础信息')}>
         <Form.Item
           label={interfaceCopy('供应商标识')}
           name="providerKey"
@@ -125,90 +121,81 @@ export function ProviderConfigFields({
         >
           <Input placeholder={namePlaceholder} />
         </Form.Item>
-      </FormSection>
-
-      {/* 连接地址 / API Key — full-width each */}
-      <FormSection>
-        <FormFull>
+        {showStatus ? (
           <Form.Item
-            label={interfaceCopy('连接地址')}
-            name="baseUrl"
-            extra={interfaceCopy('包含 API 版本路径；变更后需重新检测。')}
-            rules={[
-              { required: true, message: '请输入连接地址' },
-              {
-                validator: async (_, value) => {
-                  if (!isHttpOrHttpsUrl(String(value ?? ''))) {
-                    throw new Error('请输入以http:// 或 https:// 开头的有效地址');
-                  }
-                }
-              }
-            ]}
+            label={interfaceCopy('状态')}
+            name="status"
+            rules={[{ required: true, message: '请选择状态' }]}
           >
-            <Input placeholder={baseUrlPlaceholder} spellCheck={false} />
-          </Form.Item>
-        </FormFull>
-        <FormFull>
-          <Form.Item
-            label={apiKeyLabel ?? 'API Key'}
-            name="apiKey"
-            rules={
-              requireApiKey ? [{ required: true, whitespace: true, message: '请输入 API Key' }] : []
-            }
-            extra={apiKeyExtra}
-          >
-            <Input.Password
-              placeholder={
-                apiKeyPlaceholder ?? (editing ? interfaceCopy('留空保持不变') : 'sk-...')
-              }
-              autoComplete="new-password"
+            <Select
+              options={[
+                { label: interfaceCopy('启用'), value: 'active' },
+                { label: interfaceCopy('停用'), value: 'disabled' }
+              ]}
             />
           </Form.Item>
-        </FormFull>
-      </FormSection>
-
-      {/* RPM | TPM — two columns, with note below */}
-      <FormSection>
-        <Form.Item
-          label={interfaceCopy('每分钟请求上限（RPM）')}
-          name="rpmLimit"
-          rules={limitsOptional ? [] : [{ required: true, message: '请输入 RPM' }]}
-        >
-          <InputNumber min={limitsOptional ? 0 : 1} precision={0} style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item
-          label={interfaceCopy('每分钟 Token 上限（TPM）')}
-          name="tpmLimit"
-          rules={limitsOptional ? [] : [{ required: true, message: '请输入 TPM' }]}
-        >
-          <InputNumber min={limitsOptional ? 0 : 1} precision={0} style={{ width: '100%' }} />
-        </Form.Item>
-        {limitsOptional ? (
-          <FormFull>
-            <FormHelpText>0 表示不限。</FormHelpText>
-          </FormFull>
         ) : null}
       </FormSection>
 
-      {/* 状态 — full-width, shown in edit mode */}
-      {showStatus ? (
-        <FormSection>
-          <FormFull>
-            <Form.Item
-              label={interfaceCopy('状态')}
-              name="status"
-              rules={[{ required: true, message: '请选择状态' }]}
-            >
-              <Select
-                options={[
-                  { label: interfaceCopy('启用'), value: 'active' },
-                  { label: interfaceCopy('停用'), value: 'disabled' }
-                ]}
-              />
-            </Form.Item>
-          </FormFull>
-        </FormSection>
-      ) : null}
+      <FormSection title={interfaceCopy('连接与凭据')}>
+        <Form.Item
+          label={interfaceCopy('连接地址')}
+          name="baseUrl"
+          extra={interfaceCopy('请包含 API 版本路径，例如 https://api.example.com/v1 或 …/v1beta')}
+          rules={[
+            { required: true, message: '请输入连接地址' },
+            {
+              validator: async (_, value) => {
+                if (!isHttpOrHttpsUrl(String(value ?? ''))) {
+                  throw new Error('请输入以 http:// 或 https:// 开头的有效地址');
+                }
+              }
+            }
+          ]}
+        >
+          <Input placeholder={baseUrlPlaceholder} spellCheck={false} />
+        </Form.Item>
+        <Form.Item
+          label="API Key"
+          name="apiKey"
+          rules={
+            requireApiKey ? [{ required: true, whitespace: true, message: '请输入 API Key' }] : []
+          }
+          extra={apiKeyExtra}
+        >
+          <Input.Password
+            placeholder={apiKeyPlaceholder ?? (editing ? interfaceCopy('留空保持不变') : 'sk-...')}
+            autoComplete="new-password"
+          />
+        </Form.Item>
+      </FormSection>
+
+      <FormSection title={interfaceCopy('限流')}>
+        <Form.Item
+          label={interfaceCopy('每分钟请求上限')}
+          name="rpmLimit"
+          rules={limitsOptional ? [] : [{ required: true, message: '请输入 RPM' }]}
+        >
+          <InputNumber
+            min={limitsOptional ? 0 : 1}
+            precision={0}
+            style={{ width: '100%' }}
+            placeholder={limitsOptional ? interfaceCopy('0 表示不限') : undefined}
+          />
+        </Form.Item>
+        <Form.Item
+          label={interfaceCopy('每分钟用量上限（Token）')}
+          name="tpmLimit"
+          rules={limitsOptional ? [] : [{ required: true, message: '请输入 TPM' }]}
+        >
+          <InputNumber
+            min={limitsOptional ? 0 : 1}
+            precision={0}
+            style={{ width: '100%' }}
+            placeholder={limitsOptional ? interfaceCopy('0 表示不限') : undefined}
+          />
+        </Form.Item>
+      </FormSection>
 
       {suffixFields}
     </>

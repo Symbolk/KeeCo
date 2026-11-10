@@ -10,7 +10,7 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Dropdown, KeyboardCapture } from '@keeco/components/basic';
+import { Dropdown } from '@keeco/components/basic';
 import { MoreHorizontal, Globe, ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
 import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays';
 import {
@@ -825,7 +825,7 @@ export function InteractionView({
                   if (controllerToken) keyboardInput.current?.focus({ preventScroll: true });
                 }}
               />
-              <KeyboardCapture
+              <textarea
                 ref={keyboardInput}
                 className="ix-surface-keyboard"
                 aria-label={interfaceCopy('页面键盘输入')}

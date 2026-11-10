@@ -145,7 +145,16 @@ const result = cp.spawnSync(${JSON.stringify(gitPath)}, ['-c', 'protocol.file.al
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-  return { root, work, remote, git, input, open, commit, commands };
+  const waitForHelper = () =>
+    vi.waitFor(
+      async () => {
+        const pid = Number(await readFile(join(root, 'helper.pid'), 'utf8'));
+        expect(pid).toBeGreaterThan(0);
+        return pid;
+      },
+      { timeout: 5000 }
+    );
+  return { root, work, remote, git, input, open, commit, commands, waitForHelper };
 }
 
 it('uses a clean Git context and real isolated remote while ignoring source URL rewrites, helpers and hooks', async () => {
@@ -265,12 +274,8 @@ it('stops the real process group on cancellation, times out and bounds captured 
     () => null,
     (error: unknown) => error
   );
-  await vi.waitFor(async () => expect(await f.commands()).toHaveLength(1));
-  let helperPid = 0;
-  await vi.waitFor(async () => {
-    helperPid = Number(await readFile(join(f.root, 'helper.pid'), 'utf8'));
-    expect(helperPid).toBeGreaterThan(0);
-  });
+  const helperPid = await f.waitForHelper();
+  expect(await f.commands()).toHaveLength(1);
   controller.abort();
   expect(await settled).toMatchObject({ message: expect.stringMatching(/已停止/) });
   await vi.waitFor(() => expect(() => process.kill(helperPid, 0)).toThrow());
@@ -320,11 +325,7 @@ it('stops transport helpers when the owning host disconnects', async () => {
     capture: true,
     timeoutMs: 10000
   });
-  let helperPid = 0;
-  await vi.waitFor(async () => {
-    helperPid = Number(await readFile(join(f.root, 'helper.pid'), 'utf8'));
-    expect(helperPid).toBeGreaterThan(0);
-  });
+  const helperPid = await f.waitForHelper();
   worker.disconnect();
   await closed;
   await vi.waitFor(() => expect(() => process.kill(helperPid, 0)).toThrow());

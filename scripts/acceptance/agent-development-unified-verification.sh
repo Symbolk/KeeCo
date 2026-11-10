@@ -69,7 +69,7 @@ step 01-tsc-build npx tsc -b apps/api
 step 02-client-typecheck npm run typecheck -w @keeco/client
 # 3. §11 five-file matrix (unchanged from the plan).
 step 03-matrix-11 npx vitest run tests/agent-session-debug.test.ts \
-  tests/execution-binding \
+  tests/execution-binding-authority.test.ts \
   tests/execution-binding.test.ts \
   tests/graph-execution-binding.test.ts \
   tests/unified-session-admission.test.ts \

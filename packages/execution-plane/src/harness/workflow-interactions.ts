@@ -7,7 +7,6 @@ import type {
   WorkflowExecutionAttention,
   WorkflowWaitRecord,
   WorkflowWaitUpdate,
-  WorkflowEffectRecord,
   WorkflowEffectResolution
 } from './workflow-interaction-store.js';
 import type { CallRecord, RunRecord } from '@keeco/agent-runtime';
@@ -260,31 +259,14 @@ export class StoredWorkflowInteractions {
     }
     return refused('workflow_interaction_conflict', 'Task changed during decision');
   }
-  private canAttest(call: WorkflowEffectRecord) {
-    return (
-      call.status === 'unknown' &&
-      call.side_effect !== 'none' &&
-      Boolean(call.provider_ref) &&
-      !call.resolved_outcome &&
-      !call.attestation &&
-      call.generation === call.lease_generation &&
-      ['running', 'failed', 'canceled'].includes(call.run_status)
-    );
-  }
   async effectCandidate(
     tenantId: string,
     executionId: string,
-    callId: string,
-    evidenceOnly = false
+    callId: string
   ): Promise<Record<string, unknown>> {
     const execution = await this.execution(tenantId, executionId),
       call = await this.store.effect(tenantId, execution.runId, callId);
-    if (
-      !call ||
-      call.status !== 'unknown' ||
-      call.resolved_outcome ||
-      (evidenceOnly && !this.canAttest(call))
-    )
+    if (!call || call.status !== 'unknown')
       return refused('workflow_interaction_not_found', 'Unknown effect not found');
     return {
       effectId: call.id,
@@ -304,37 +286,6 @@ export class StoredWorkflowInteractions {
     userId: string,
     body: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    return this.saveEffectEvidence(tenantId, executionId, userId, body, false);
-  }
-  async attestation(tenantId: string, executionId: string, callId: string) {
-    const execution = await this.execution(tenantId, executionId);
-    const call = await this.store.effect(tenantId, execution.runId, callId);
-    const receipt =
-      call &&
-      (await this.store.resolution(
-        tenantId,
-        execution.runId,
-        { callId, generation: call.generation },
-        true
-      ));
-    if (!receipt) return refused('workflow_interaction_not_found', 'Attestation not found');
-    return this.resolutionView(receipt, false, true);
-  }
-  async recordAttestation(
-    tenantId: string,
-    executionId: string,
-    userId: string,
-    body: Record<string, unknown>
-  ) {
-    return this.saveEffectEvidence(tenantId, executionId, userId, body, true);
-  }
-  private async saveEffectEvidence(
-    tenantId: string,
-    executionId: string,
-    userId: string,
-    body: Record<string, unknown>,
-    evidenceOnly: boolean
-  ) {
     const execution = await this.execution(tenantId, executionId),
       callId = requireText(body.effectKey, 'effectKey'),
       key = requireText(body.resolutionKey, 'resolutionKey');
@@ -346,7 +297,6 @@ export class StoredWorkflowInteractions {
       result = body.result ?? null,
       receiptDigest = requireText(body.receiptDigest, 'receiptDigest');
     if (
-      !evidenceOnly &&
       outcome === 'confirmed_applied' &&
       (result === null || workflowDigest(result) !== receiptDigest)
     )
@@ -354,38 +304,30 @@ export class StoredWorkflowInteractions {
         'workflow_interaction_invalid',
         'Applied resolution needs result bytes matching receiptDigest'
       );
-    if (evidenceOnly && body.result !== undefined)
-      return refused(
-        'workflow_interaction_invalid',
-        'An attestation cannot supply an execution result'
-      );
-    const intentDigest = workflowDigest(evidenceOnly ? { userId, body } : body);
+    const intentDigest = workflowDigest(body);
     for (let attempt = 0; attempt < 2; attempt++) {
-      const replay = await this.store.resolution(tenantId, execution.runId, { key }, evidenceOnly);
+      const replay = await this.store.resolution(tenantId, execution.runId, { key });
       if (replay) {
         if (replay.intent_digest !== intentDigest)
           return refused('workflow_interaction_conflict', 'Resolution key conflicts');
-        return this.resolutionView(replay, false, evidenceOnly);
+        return this.resolutionView(replay, false);
       }
       const call = await this.store.effect(tenantId, execution.runId, callId);
       if (
         !call ||
         !call.provider_ref ||
         call.status !== 'unknown' ||
-        (evidenceOnly ? !this.canAttest(call) : call.run_status !== 'running') ||
+        call.run_status !== 'running' ||
         call.lease_generation !== call.generation ||
         call.attempt_count !== body.expectedVersion ||
         call.generation !== body.expectedFenceToken ||
         workflowDigest(call.input) !== body.expectedRequestDigest ||
         call.provider_ref !== body.expectedProviderRef
-      ) {
-        // A concurrent writer may have committed this same key after our first lookup.
-        if (attempt === 0) continue;
+      )
         return refused(
           'workflow_interaction_conflict',
           'Effect identity, version or fence changed'
         );
-      }
       const resolution: WorkflowEffectResolution = {
         tenant_id: tenantId,
         run_id: execution.runId,
@@ -403,17 +345,18 @@ export class StoredWorkflowInteractions {
         resolved_by: userId,
         created_at: this.now()
       };
-      if (await this.store.insertResolution(call, resolution, evidenceOnly))
-        return this.resolutionView(resolution, true, evidenceOnly);
+      if (await this.store.insertResolution(call, resolution))
+        return this.resolutionView(resolution, true);
     }
     return refused('workflow_interaction_conflict', 'Resolution identity or effect changed');
   }
-  private resolutionView(row: WorkflowEffectResolution, created: boolean, evidenceOnly: boolean) {
+  private resolutionView(row: WorkflowEffectResolution, created: boolean): Record<string, unknown> {
     return {
       created,
       effect: {
         effectKey: row.call_id,
-        ...(evidenceOnly ? {} : { status: row.outcome, version: 1 }),
+        status: row.outcome,
+        version: 1,
         fenceToken: row.generation,
         requestDigest: row.request_digest,
         providerRef: row.provider_ref
@@ -421,7 +364,7 @@ export class StoredWorkflowInteractions {
       resolution: {
         resolutionKey: row.resolution_key,
         outcome: row.outcome,
-        ...(evidenceOnly ? {} : { effectVersion: 1 }),
+        effectVersion: 1,
         receiptRef: row.receipt_ref,
         receiptDigest: row.receipt_digest,
         resolvedByUserId: row.resolved_by,
@@ -487,9 +430,7 @@ export class StoredWorkflowInteractions {
         nodeRunId: row.id,
         effectKey: row.id,
         class: row.side_effect,
-        canAttest: this.canAttest(row),
         status: row.resolved_outcome ?? row.status,
-        ...(row.attestation ? { attestation: row.attestation } : {}),
         requestDigest: workflowDigest(row.input),
         hasResult: row.result !== null,
         attemptNumber: row.attempt_count,

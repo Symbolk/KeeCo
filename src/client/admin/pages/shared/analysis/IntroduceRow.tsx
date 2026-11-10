@@ -57,7 +57,7 @@ export function IntroduceRow({
   const { token } = theme.useToken();
   const rate = successRate(trend);
   const healthPct = healthProgress(health);
-  const primary = token.colorPrimary;
+  const primary = token.colorPrimary || '#3264d6';
   const isPlatform = scope === 'platform';
   const periodLabel = analysisPeriodLabel(range, period);
   const averageLabel = analysisAverageLabel(range, period);
@@ -206,7 +206,7 @@ export function IntroduceRow({
           <Progress
             percent={healthPct}
             showInfo={false}
-            strokeColor={token.colorPrimary}
+            strokeColor={{ from: '#108ee9', to: '#87d068' }}
             status={health.tone === 'red' ? 'exception' : 'active'}
           />
         </AnalysisChartCard>

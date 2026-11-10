@@ -5,7 +5,7 @@ import { ProPageContainer } from '@keeco/components/advanced';
 import { DataProDetail } from '@keeco/components/advanced/DataProDetail';
 import { TraceDetail } from './GatewayRequestTracesPage';
 import { gatewayRequestTracesPath, spanDetailPath } from './gatewayRequestNavigation';
-import { rebaseAdminHref, useAdminRouteQuery } from '../../routing';
+import { useAdminRouteQuery } from '../../routing';
 
 const { Text } = Typography;
 
@@ -18,14 +18,6 @@ export default function TraceDetailPage() {
     typeof location.state?.traceListSearch === 'string' ? location.state.traceListSearch : ''
   );
   back.set('tid', tenantId);
-  const monitorParams = new URLSearchParams(
-    typeof location.state?.sessionMonitorSearch === 'string'
-      ? location.state.sessionMonitorSearch
-      : ''
-  );
-  monitorParams.set('tid', tenantId);
-  if (location.state?.sessionMonitor)
-    monitorParams.set('session', String(location.state.sessionMonitor));
   const selectedSpanId = searchParams.get('spanId')?.trim() || undefined;
 
   const requestTraceQuery = useGatewayRequestTrace(requestId, {
@@ -55,18 +47,17 @@ export default function TraceDetailPage() {
     >
       <Text type="secondary" className="gateway-trace-detail-back">
         <Link
-          state={
-            location.state?.monitorRunList
-              ? { monitorRunList: location.state.monitorRunList }
-              : undefined
-          }
           to={
             location.state?.sessionMonitor
-              ? rebaseAdminHref('/tenant/session-monitor?' + monitorParams, location.pathname)
+              ? '/tenant/session-monitor?' +
+                new URLSearchParams({
+                  tid: tenantId,
+                  session: String(location.state.sessionMonitor)
+                })
               : gatewayRequestTracesPath(tenantId).split('?')[0] + '?' + back
           }
         >
-          {location.state?.sessionMonitor ? '返回会话执行过程' : '返回请求列表'}
+          {location.state?.sessionMonitor ? '返回会话执行过程' : '返回链路列表'}
         </Link>
       </Text>
 
@@ -84,7 +75,7 @@ export default function TraceDetailPage() {
       >
         {(trace) => (
           <>
-            {sessionId && sessionId !== location.state?.sessionMonitor && (
+            {sessionId && (
               <Link
                 to={
                   '/tenant/session-monitor?' +
@@ -95,7 +86,6 @@ export default function TraceDetailPage() {
               </Link>
             )}
             <TraceDetail
-              fromMonitor={Boolean(location.state?.sessionMonitor)}
               tenantId={tenantId}
               trace={trace}
               selectedSpanId={selectedSpanId}

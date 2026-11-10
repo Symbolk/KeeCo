@@ -1,0 +1,28 @@
+/* Copyable model api name chip shared by MaaS model lists and preference panels. */
+.model-api-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  justify-self: start;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.model-api-name-label {
+  flex: 0 0 auto;
+}
+
+.model-api-name code {
+  overflow: hidden;
+  min-width: 0;
+  padding: 1px 7px;
+  color: var(--app-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--app-surface-soft);
+  border: 1px solid var(--app-border-soft);
+  border-radius: 6px;
+}

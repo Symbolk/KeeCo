@@ -35,10 +35,8 @@ it('retains a manual draft and request key after a failed save, then saves throu
   render(<Page embedded assertActive={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '新建日程' }));
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '设计评审' } });
-  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01 10:00:23' } });
-  fireEvent.keyDown(screen.getByLabelText('开始时间'), { key: 'Enter', code: 'Enter' });
-  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01 11:00:47' } });
-  fireEvent.keyDown(screen.getByLabelText('结束时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T10:00' } });
+  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T11:00' } });
   fireEvent.change(screen.getByLabelText('时区（UTC 偏移）'), { target: { value: '+08:00' } });
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await screen.findByText('保存失败');
@@ -50,8 +48,8 @@ it('retains a manual draft and request key after a failed save, then saves throu
     action: 'create-personal-event',
     event: {
       title: '设计评审',
-      startsAt: '2026-12-01T10:00:23+08:00',
-      endsAt: '2026-12-01T11:00:47+08:00'
+      startsAt: '2026-12-01T10:00:00+08:00',
+      endsAt: '2026-12-01T11:00:00+08:00'
     }
   });
 });
@@ -66,10 +64,8 @@ it('retains edited fields when retrying an uncertain committed command conflicts
   render(<Page embedded assertActive={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '新建日程' }));
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '原日程' } });
-  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01 10:00:23' } });
-  fireEvent.keyDown(screen.getByLabelText('开始时间'), { key: 'Enter', code: 'Enter' });
-  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01 11:00:47' } });
-  fireEvent.keyDown(screen.getByLabelText('结束时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T10:00' } });
+  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T11:00' } });
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await screen.findByText('响应丢失');
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '编辑后的日程' } });

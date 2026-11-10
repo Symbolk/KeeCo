@@ -1,6 +1,6 @@
 {
-  "release": "keeco-06dbcfe406f5",
-  "sourceDigest": "06dbcfe406f546d806beac4f886550dc972d58eedc3d1e7256b0e09d797d11de",
+  "release": "keeco-78f2dac7416a",
+  "sourceDigest": "78f2dac7416ae4caea58883d262069949807571f070e6e68c45f5e44e8a77be4",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -3984,7 +3984,7 @@
     },
     {
       "file": "packages/agent-runtime/src/execution/binding.ts",
-      "sha256": "bc2ad5947f11db37775475f0ba70de83289bf4c3d0ea5285cb802f53f1e705ff"
+      "sha256": "70d502dcdf2e8e143d98bf67d3d93cd341ccf1ee8e38fb60a73f74fd463b625a"
     },
     {
       "file": "packages/agent-runtime/src/execution/direct-external.ts",
@@ -14508,11 +14508,11 @@
     },
     {
       "file": "src/client/admin/pages/tenant/AgentCenterPage.tsx",
-      "sha256": "227908bdbb7309ff16adeb26f23ed5828434e1e887d25c965548d5bfad6809d9"
+      "sha256": "36f8007f56e9d663a04dbf95b46a24916b50af176485d7a93a37cd9b592a57b6"
     },
     {
       "file": "src/client/admin/pages/tenant/AgentGovernancePages.css",
-      "sha256": "ae4400282320a72ad179fb89d35b78fc11105598117e668b7bd12ce39fac6eca"
+      "sha256": "78881a58cf91337047e4cfe492388a99158a06414979c4a6aae06fdf29e1db6a"
     },
     {
       "file": "src/client/admin/pages/tenant/AuditPage.tsx",
@@ -14604,7 +14604,7 @@
     },
     {
       "file": "src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx",
-      "sha256": "83b2909f130f60aee1b4af02d69a0be6334533a2aae6eaaaf90122ae8a2fdfa2"
+      "sha256": "79bf4ee650ae83db51e18fd8635487abbf087bf178bdbcbacbba5be2ee7f29ed"
     },
     {
       "file": "src/client/admin/pages/tenant/GatewayRequestsRedirect.tsx",
@@ -15996,7 +15996,7 @@
     },
     {
       "file": "src/client/app/pages/CodingAgentPage.test.tsx",
-      "sha256": "68ca19bb2a5a5b3cbe4afd78aa912d4767117eb19d2a5ae91660808953425f28"
+      "sha256": "4861cc14bdbb7d2e8730d3e92005fab04ef0b655fb9bfa4c7d7fff34d875b5cf"
     },
     {
       "file": "src/client/app/pages/CodingAgentPage.tsx",
@@ -16796,7 +16796,7 @@
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/claude-code.md",
-      "sha256": "fcdd7f16eeb8f6e67f325b64df371558804eb9537b855ac00a81367b25531e88"
+      "sha256": "5329cc778d4537938c00b4359ac21daa1f9c78510215ea93a95fd53231769b24"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/cline.md",
@@ -16804,11 +16804,11 @@
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/codebuddy.md",
-      "sha256": "8ed9dec9b0feb55f2dd444413d78776691e84f0ca64ff7ce0ea5bc9753f9c437"
+      "sha256": "002648da798c9d9ddb418f793807411275d1d207a0210965167bd496daead4cc"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/codex.md",
-      "sha256": "44186bdf634459f0c82d60588133592270f2ae4bc1aefa1442adb59e03f93347"
+      "sha256": "f62846a435799c24589ed1da40282cea00e922e506fec87f55cdbb5e8639592d"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/cursor.md",
@@ -16816,15 +16816,15 @@
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/openclaw.md",
-      "sha256": "c52ab3fab04b07064b3981a1433cca3f0271530e723f933c33aeb9cc86de6e8f"
+      "sha256": "4532a947c37f2ea0f9bc136beb06d35dc53e437f13f34e1ed5b03a3548b059d9"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/opencode.md",
-      "sha256": "74baae7ac0f9ad3a65e851e3fec6523929b8e1be5e08da4ea0c4862ef0e5dee9"
+      "sha256": "5f82720e90df3c7988761fb749f321dd3c43598289b15ed8761bd6cfe378d05c"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/other.md",
-      "sha256": "260a7b695d2a943908177b6ca14854b7694f1b344289081ce5f04085a6e5f379"
+      "sha256": "16e44da36e211d2ad6d2ab4c8929d52665fa20d59d98fe083d15e1a2a3b30477"
     },
     {
       "file": "src/client/app/pages/coding-agent-docs/qoder.md",
@@ -24356,7 +24356,7 @@
     },
     {
       "file": "src/documentation/content/app/coding-agent/claude-code.md",
-      "sha256": "d3ff2f217ce48648ff78336423264d9934313c01130253bf4aab9f59fdc79126"
+      "sha256": "ada7ed17689331d5baa56f0e70f323d873e0ac3c259f667f3b14bc7cd98e75f7"
     },
     {
       "file": "src/documentation/content/app/coding-agent/cline.md",
@@ -24364,11 +24364,11 @@
     },
     {
       "file": "src/documentation/content/app/coding-agent/codebuddy.md",
-      "sha256": "b86d6afff4d2a85eae5615f912d81e290532b10b138d8777ab5bb8ecd5de8751"
+      "sha256": "1bebdb7ff20fe30ea01d38db1385b7f600343b0312e71da781f2b05245bf8965"
     },
     {
       "file": "src/documentation/content/app/coding-agent/codex.md",
-      "sha256": "5e148910469cba9bdc38a176df3454a8dc121b1b38461fd63c59e9fdaa4f1524"
+      "sha256": "fe3738342a5bc308e9d91377db1bb4ee31a1e0418d89bb2830cb06fa5559a53e"
     },
     {
       "file": "src/documentation/content/app/coding-agent/cursor.md",
@@ -24380,15 +24380,15 @@
     },
     {
       "file": "src/documentation/content/app/coding-agent/openclaw.md",
-      "sha256": "1d39a005ff5e9db001d78fbe84ae14aa8956accdd86624efb492c03751776824"
+      "sha256": "9b1a4d9ae383b800a4f716662816fdf1be54d7d78ae4fbb7d6827f3860a80b28"
     },
     {
       "file": "src/documentation/content/app/coding-agent/opencode.md",
-      "sha256": "bf51d35e54a00b611888adb4fc3b5fa4bb7f884487f3112a2ca9011dd4db0a1a"
+      "sha256": "6fdef3755f2ae06dde5cce6a5ff275d37882aaba1648360adfa45a909fd0af58"
     },
     {
       "file": "src/documentation/content/app/coding-agent/other.md",
-      "sha256": "ac002248de31d525f4b45b15ce38ee87ea7dd2550e4aec3b9d0305c0f2d8cb8c"
+      "sha256": "2bfbe37420f77cd50b20ce3c6d757427bd6db3cf6262befb6589819a025ca366"
     },
     {
       "file": "src/documentation/content/app/coding-agent/qoder.md",

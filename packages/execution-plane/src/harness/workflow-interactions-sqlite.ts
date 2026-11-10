@@ -13,8 +13,10 @@ import {
 
 const effects = `SELECT c.*,r.tenant_id,r.status AS run_status,r.lease_generation,
  (SELECT a.target_id FROM agent_attempts a WHERE a.call_id=c.id ORDER BY a.dispatched_at DESC,a.id DESC LIMIT 1) AS provider_ref,
- x.outcome AS resolved_outcome FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
- LEFT JOIN workflow_effect_resolutions x ON x.call_id=c.id AND x.generation=c.generation AND x.tenant_id=r.tenant_id`;
+ x.outcome AS resolved_outcome,v.outcome AS attested_outcome,v.reason AS attested_reason,v.receipt_ref AS attested_receipt,
+ v.resolved_by AS attested_by,v.created_at AS attested_at FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+ LEFT JOIN workflow_effect_resolutions x ON x.call_id=c.id AND x.generation=c.generation AND x.tenant_id=r.tenant_id
+ LEFT JOIN workflow_effect_attestations v ON v.call_id=c.id AND v.generation=c.generation AND v.tenant_id=r.tenant_id`;
 
 /** Uses the existing native graph waits table; no second local interaction ledger. */
 export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore {
@@ -44,24 +46,40 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
           }
         ]);
       }
-      await this.db.migrate('graph-waits', 2, [
-        { sql: 'ALTER TABLE native_graph_waits ADD COLUMN signal_key TEXT' },
-        { sql: 'ALTER TABLE native_graph_waits ADD COLUMN signal_digest TEXT' },
-        { sql: "ALTER TABLE native_graph_waits ADD COLUMN decisions TEXT NOT NULL DEFAULT '[]'" },
-        { sql: 'ALTER TABLE native_graph_waits ADD COLUMN decided_by TEXT' },
-        {
-          sql: `CREATE TABLE workflow_effect_resolutions(
+      if (previous <= 2)
+        await this.db.migrate('graph-waits', 2, [
+          { sql: 'ALTER TABLE native_graph_waits ADD COLUMN signal_key TEXT' },
+          { sql: 'ALTER TABLE native_graph_waits ADD COLUMN signal_digest TEXT' },
+          { sql: "ALTER TABLE native_graph_waits ADD COLUMN decisions TEXT NOT NULL DEFAULT '[]'" },
+          { sql: 'ALTER TABLE native_graph_waits ADD COLUMN decided_by TEXT' },
+          {
+            sql: `CREATE TABLE workflow_effect_resolutions(
         tenant_id TEXT NOT NULL,run_id TEXT NOT NULL REFERENCES agent_runs(id),call_id TEXT NOT NULL REFERENCES agent_calls(id),
         generation INTEGER NOT NULL,resolution_key TEXT NOT NULL,intent_digest TEXT NOT NULL,
         outcome TEXT NOT NULL CHECK(outcome IN ('confirmed_applied','confirmed_not_applied')),
         request_digest TEXT NOT NULL,provider_ref TEXT NOT NULL,receipt_ref TEXT NOT NULL,receipt_digest TEXT NOT NULL,
         result TEXT,reason TEXT NOT NULL,resolved_by TEXT NOT NULL,created_at INTEGER NOT NULL,
         PRIMARY KEY(call_id,generation),UNIQUE(tenant_id,run_id,resolution_key))`
-        },
+          },
+          {
+            sql: "CREATE INDEX native_graph_waits_pending ON native_graph_waits(tenant_id,run_id) WHERE status='pending'"
+          }
+        ]);
+      // Keep the execution domain readable by v2 hosts. Preserve the original
+      // checksum on databases already upgraded by the early v3 implementation.
+      const receiptMigration = [
         {
-          sql: "CREATE INDEX native_graph_waits_pending ON native_graph_waits(tenant_id,run_id) WHERE status='pending'"
+          sql: `CREATE TABLE workflow_effect_attestations(
+        tenant_id TEXT NOT NULL,run_id TEXT NOT NULL REFERENCES agent_runs(id),call_id TEXT NOT NULL REFERENCES agent_calls(id),
+        generation INTEGER NOT NULL,resolution_key TEXT NOT NULL,intent_digest TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK(outcome IN ('confirmed_applied','confirmed_not_applied')),
+        request_digest TEXT NOT NULL,provider_ref TEXT NOT NULL,receipt_ref TEXT NOT NULL,receipt_digest TEXT NOT NULL,
+        reason TEXT NOT NULL,resolved_by TEXT NOT NULL,created_at INTEGER NOT NULL,
+        PRIMARY KEY(call_id,generation), UNIQUE(tenant_id,run_id,resolution_key))`
         }
-      ]);
+      ];
+      if (previous >= 3) await this.db.migrate('graph-waits', 3, receiptMigration);
+      else await this.db.migrate('workflow-effect-attestations', 1, receiptMigration);
     });
   }
   async ensureAndPoll(facts: GraphWaitFacts, now: Date): Promise<GraphWaitState> {
@@ -190,12 +208,13 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
   async resolution(
     tenantId: string,
     runId: string,
-    identity: { key: string } | { callId: string; generation: number }
+    identity: { key: string } | { callId: string; generation: number },
+    evidenceOnly = false
   ) {
     await this.initialize();
     const row = (
       await this.db.query(
-        `SELECT * FROM workflow_effect_resolutions WHERE tenant_id=? AND run_id=? AND ${'key' in identity ? 'resolution_key=?' : 'call_id=? AND generation=?'}`,
+        `SELECT * FROM ${evidenceOnly ? 'workflow_effect_attestations' : 'workflow_effect_resolutions'} WHERE tenant_id=? AND run_id=? AND ${'key' in identity ? 'resolution_key=?' : 'call_id=? AND generation=?'}`,
         [
           tenantId,
           runId,
@@ -205,14 +224,19 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
     ).rows[0];
     return row ? workflowEffectResolution(row, true) : null;
   }
-  async insertResolution(expected: WorkflowEffectRecord, r: WorkflowEffectResolution) {
+  async insertResolution(
+    expected: WorkflowEffectRecord,
+    r: WorkflowEffectResolution,
+    evidenceOnly = false
+  ) {
     await this.initialize();
     const result = await this.db.transaction([
       {
-        sql: `INSERT INTO workflow_effect_resolutions(tenant_id,run_id,call_id,generation,resolution_key,intent_digest,outcome,request_digest,provider_ref,receipt_ref,receipt_digest,result,reason,resolved_by,created_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
-      WHERE r.id=? AND r.tenant_id=? AND r.status='running' AND r.lease_generation=?
-      AND c.id=? AND c.status='unknown' AND c.generation=? AND c.attempt_count=?
+        sql: `INSERT INTO ${evidenceOnly ? 'workflow_effect_attestations' : 'workflow_effect_resolutions'}(tenant_id,run_id,call_id,generation,resolution_key,intent_digest,outcome,request_digest,provider_ref,receipt_ref,receipt_digest,${evidenceOnly ? '' : 'result,'}reason,resolved_by,created_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,${evidenceOnly ? '' : '?,'}?,?,? FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+      WHERE r.id=? AND r.tenant_id=? AND ${evidenceOnly ? "r.status IN ('running','failed','canceled')" : "r.status='running'"} AND r.lease_generation=?
+      AND c.id=? AND c.status='unknown' AND c.generation=? AND c.attempt_count=? AND c.input=?
+      ${evidenceOnly ? 'AND NOT EXISTS(SELECT 1 FROM workflow_effect_resolutions x WHERE x.call_id=c.id AND x.generation=c.generation)' : ''}
       AND (SELECT a.target_id FROM agent_attempts a WHERE a.call_id=c.id ORDER BY a.dispatched_at DESC,a.id DESC LIMIT 1)=?
       ON CONFLICT DO NOTHING RETURNING call_id`,
         params: [
@@ -227,7 +251,7 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
           r.provider_ref,
           r.receipt_ref,
           r.receipt_digest,
-          JSON.stringify(r.result),
+          ...(evidenceOnly ? [] : [JSON.stringify(r.result)]),
           r.reason,
           r.resolved_by,
           r.created_at.getTime(),
@@ -237,6 +261,7 @@ export class SqliteWorkflowInteractionStore implements WorkflowInteractionStore 
           expected.id,
           expected.generation,
           expected.attempt_count,
+          JSON.stringify(expected.input),
           expected.provider_ref
         ]
       }

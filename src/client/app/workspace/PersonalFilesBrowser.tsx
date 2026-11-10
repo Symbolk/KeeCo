@@ -1,4 +1,5 @@
-import { Select } from '@keeco/components/basic';
+import { useAuth } from '@keeco/shared/auth';
+import { UnifiedSearchInput, Select } from '@keeco/components/basic';
 import { NewDocumentButton } from './NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -32,6 +33,7 @@ export function PersonalFilesBrowser({
   onCompactViewChange?: (view: Partial<PersonalFilesView>) => void;
 }) {
   useInterfaceLanguage();
+  const { user } = useAuth();
   const openInWorkspace = useFileOpen();
   const catalogOperation = useFileCatalogOperation();
   const [routeParams, setRouteParams] = useSearchParams();
@@ -67,7 +69,11 @@ export function PersonalFilesBrowser({
   const folderId = params.get('folderId') ?? '';
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
-  const layout = params.get('layout') === 'list' ? 'list' : 'grid';
+  const keyword = params.get('q') ?? '';
+  const layout =
+    params.get('layout') === 'grid' || (compact && params.get('layout') !== 'list')
+      ? 'grid'
+      : 'list';
   const [offset, setOffset] = useState(0);
   const [directory, setDirectory] = useState<FileList>();
   const [loading, setLoading] = useState(true);
@@ -97,12 +103,12 @@ export function PersonalFilesBrowser({
     setOffset(0);
     setDirectory(undefined);
     setLoading(true);
-  }, [folderId, type]);
+  }, [folderId, type, keyword]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    void readFileDirectory(folderId, offset, controller.signal, type)
+    void readFileDirectory(folderId, offset, controller.signal, type, keyword)
       .then((data) => {
         if (!controller.signal.aborted)
           setDirectory((current) =>
@@ -119,7 +125,7 @@ export function PersonalFilesBrowser({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [folderId, offset, revision, type]);
+  }, [folderId, offset, revision, type, keyword]);
   useEffect(() => {
     setOpened(undefined);
     if (!fileId || (fileKind !== 'attachment' && fileKind !== 'document')) return;
@@ -154,6 +160,7 @@ export function PersonalFilesBrowser({
     const next = new URLSearchParams(params);
     next.delete('fileId');
     next.delete('fileKind');
+    if (!compact) next.set('section', 'self');
     if (id) next.set('folderId', id);
     else next.delete('folderId');
     setParams(next);
@@ -197,18 +204,49 @@ export function PersonalFilesBrowser({
     entry,
     icon: <FileEntryArtwork entry={entry} />,
     modified: entry.updatedAt
-      ? new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())
+      ? new Date(entry.updatedAt).toLocaleString(interfaceLocale(), {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
       : '—',
-    type: entry.kind === 'document' ? interfaceCopy('文档') : interfaceCopy('附件'),
-    size: entry.sizeBytes === undefined ? '—' : formatFileSize(entry.sizeBytes)
+    source: interfaceCopy(user?.kind === 'local-owner' ? '本机' : '我的文件'),
+    type:
+      entry.kind === 'folder'
+        ? interfaceCopy('文件夹')
+        : (entry.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ??
+          interfaceCopy(entry.kind === 'document' ? '文档' : '附件')),
+    size:
+      entry.kind === 'folder' || entry.sizeBytes === undefined
+        ? '—'
+        : formatFileSize(entry.sizeBytes)
   }));
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
       <FileSystemExplorer
         label={interfaceCopy(type === 'document' ? '文档' : '我的文件')}
+        browse={!compact}
+        emptyText={keyword ? interfaceCopy('没有匹配的文件') : undefined}
         toolbar={
           <>
+            {!compact && (
+              <UnifiedSearchInput
+                type="search"
+                aria-label={interfaceCopy('搜索文件')}
+                placeholder={interfaceCopy('搜索文件')}
+                allowClear
+                value={keyword}
+                onChange={(q) => {
+                  const next = new URLSearchParams(params);
+                  if (q) next.set('q', q);
+                  else next.delete('q');
+                  setOffset(0);
+                  setRouteParams(next, { replace: true });
+                }}
+              />
+            )}
             <Select
               aria-label={interfaceCopy('文件类型')}
               value={type}
@@ -227,7 +265,8 @@ export function PersonalFilesBrowser({
                 setParams(next);
               }}
             />
-            {type === 'document' && (
+            {(type === 'document' ||
+              (!compact && type === 'all' && !folderId && directory?.access?.manage)) && (
               <NewDocumentButton
                 onOpen={async (entry) => {
                   if (!(await canLeave())) return false;

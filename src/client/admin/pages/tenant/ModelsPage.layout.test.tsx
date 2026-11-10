@@ -13,6 +13,7 @@ const {
   refetch,
   updateCatalogMutation,
   setDefaultMutation,
+  grantsState,
   viewport
 } = vi.hoisted(() => ({
   catalogRows: [] as Array<Record<string, unknown>>,
@@ -30,6 +31,11 @@ const {
     mutateAsync: vi.fn(async (): Promise<void> => {
       return;
     })
+  },
+  grantsState: {
+    data: [] as Array<Record<string, unknown>>,
+    isLoading: false,
+    error: null as unknown
   },
   viewport: { width: 375 }
 }));
@@ -60,7 +66,11 @@ vi.mock('@keeco/shared/hooks', () => ({
   useDeleteCatalog: () => mutation,
   useDeleteGrant: () => mutation,
   useDeleteProviderRoute: () => mutation,
-  useGrants: () => ({ data: [], isLoading: false, error: null }),
+  useGrants: () => ({
+    data: grantsState.data,
+    isLoading: grantsState.isLoading,
+    error: grantsState.error
+  }),
   useModelSpecs: () => ({ data: modelSpecRows, isLoading: false, error: null }),
   useProtocolSpecs: () => ({ data: [], isLoading: false, error: null }),
   useProviderProtocolChecks: () => ({ data: [], isLoading: false, error: null }),
@@ -115,16 +125,6 @@ function getColumnHeader(name: string): HTMLTableCellElement {
   return header;
 }
 
-function getSwitch(name: string): HTMLButtonElement {
-  const element = document.querySelector<HTMLButtonElement>(
-    `button[role="switch"][aria-label="${name}"]`
-  );
-  if (!element) {
-    throw new Error(`Switch not found: ${name}`);
-  }
-  return element;
-}
-
 function queryDialog(title: string): HTMLElement | null {
   const normalizedTitle = normalizeText(title);
   const titleElement = Array.from(document.querySelectorAll<HTMLElement>('.ant-modal-title')).find(
@@ -151,6 +151,9 @@ describe('ModelsPage layout', () => {
     catalogRows.length = 0;
     modelSpecRows.length = 0;
     providerRows.length = 0;
+    grantsState.data = [];
+    grantsState.isLoading = false;
+    grantsState.error = null;
     viewport.width = 375;
     vi.stubGlobal(
       'matchMedia',
@@ -230,7 +233,7 @@ describe('ModelsPage layout', () => {
     const model = catalogFixture();
     catalogRows.push(model);
     renderModelsPage();
-    fireEvent.click(getButton('更多操作'));
+    fireEvent.click(getButton('更多'));
     fireEvent.click(await screen.findByText('设为默认'));
     await waitFor(() => expect(setDefaultMutation).toHaveBeenCalledWith(model.id));
   });
@@ -250,7 +253,7 @@ describe('ModelsPage layout', () => {
     expect(document.querySelector('.tenant-models-page')).toBeTruthy();
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
     expect(document.querySelector('.ant-pro-table')).toBeTruthy();
-    expect(getButton('添加模型')).toBeTruthy();
+    expect(getButton('新增模型')).toBeTruthy();
     expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
     expect(queryColumnHeader('协议验证')).toBeNull();
     expect(screen.queryByText('模型总数')).toBeNull();
@@ -263,59 +266,49 @@ describe('ModelsPage layout', () => {
     renderModelsPage();
 
     expect(getColumnHeader('状态')).toBeTruthy();
-    expect(getColumnHeader('来源')).toBeTruthy();
+    expect(getColumnHeader('企业全员')).toBeTruthy();
+    expect(queryColumnHeader('来源')).toBeNull();
     expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
-    expect(screen.getByText('闭源')).toBeTruthy();
 
-    const widths = Array.from(
-      document.querySelectorAll<HTMLElement>('.tenant-models-table .ant-table-header colgroup col')
-    ).map((column) => column.style.width);
-    expect(widths).toEqual(['20%', '11%', '16%', '13%', '8%', '6%', '8%', '18%']);
-
-    for (const action of ['编辑', '查看模型 GLM-5 的网关请求', '删除']) {
-      expect(getButton(action)).toBeTruthy();
-    }
+    expect(getButton('编辑')).toBeTruthy();
+    expect(queryButton('查看模型 GLM-5 的网关请求')).toBeNull();
     expect(queryButton('协议探测')).toBeNull();
     expect(queryButton('候选路由')).toBeNull();
-    expect(getButton('更多操作')).toBeTruthy();
+    expect(getButton('更多')).toBeTruthy();
   });
 
   it.each([
     {
       width: 390,
-      visible: ['模型', '状态', '来源', '操作'],
-      hidden: ['供应商', '能力与上下文', '定价 /1M', '全员可用'],
+      visible: ['模型', '状态', '操作'],
+      hidden: ['供应商', '能力', '上下文', 'Token 价格', '企业全员', '来源'],
       visibleActions: ['编辑'],
-      overflowActions: ['查看模型 GLM-5 的网关请求', '删除'],
-      expectMoreActions: true
+      overflowActions: ['查看模型 GLM-5 的网关请求', '删除']
     },
     {
       width: 768,
-      visible: ['模型', '供应商', '定价 /1M', '状态', '来源', '操作'],
-      hidden: ['能力与上下文', '全员可用'],
-      visibleActions: ['编辑', '查看模型 GLM-5 的网关请求'],
-      overflowActions: ['删除'],
-      expectMoreActions: true
+      visible: ['模型', '供应商', '能力', '上下文', 'Token 价格', '状态', '企业全员', '操作'],
+      hidden: ['来源'],
+      visibleActions: ['编辑'],
+      overflowActions: ['查看模型 GLM-5 的网关请求', '删除']
     },
     {
       width: 1024,
-      visible: ['模型', '供应商', '能力与上下文', '定价 /1M', '状态', '来源', '全员可用', '操作'],
-      hidden: [] as string[],
-      visibleActions: ['编辑', '查看模型 GLM-5 的网关请求', '删除'],
-      overflowActions: [] as string[],
-      expectMoreActions: true
+      visible: ['模型', '供应商', '能力', '上下文', 'Token 价格', '状态', '企业全员', '操作'],
+      hidden: ['来源'],
+      visibleActions: ['编辑'],
+      overflowActions: ['查看模型 GLM-5 的网关请求', '删除']
     },
     {
       width: 1440,
-      visible: ['模型', '供应商', '能力与上下文', '定价 /1M', '状态', '来源', '全员可用', '操作'],
-      hidden: [] as string[],
-      visibleActions: ['编辑', '查看模型 GLM-5 的网关请求', '删除'],
-      overflowActions: [] as string[],
-      expectMoreActions: true
+      visible: ['模型', '供应商', '能力', '上下文', 'Token 价格', '状态', '企业全员', '操作'],
+      hidden: ['来源'],
+      visibleActions: ['编辑'],
+      overflowActions: ['查看模型 GLM-5 的网关请求', '删除']
     }
   ])(
     'keeps overflow inside ProTable at $width px',
-    ({ width, visible, hidden, visibleActions, overflowActions, expectMoreActions }) => {
+    ({ width, visible, hidden, visibleActions, overflowActions }) => {
       viewport.width = width;
       catalogRows.push(catalogFixture());
       renderModelsPage();
@@ -332,10 +325,9 @@ describe('ModelsPage layout', () => {
       for (const action of overflowActions) {
         expect(queryButton(action)).toBeNull();
       }
-      if (expectMoreActions) {
-        expect(getButton('更多操作')).toBeTruthy();
-      } else {
-        expect(getButton('更多操作')).toBeTruthy();
+      expect(getButton('更多')).toBeTruthy();
+      if (width < 768) {
+        expect(document.querySelector('.model-row-facts')).toBeTruthy();
       }
 
       const tableScroller = document.querySelector<HTMLElement>(
@@ -385,7 +377,7 @@ describe('ModelsPage layout', () => {
 
     expect(screen.getByText('输入')).toBeTruthy();
     expect(screen.getByText('输出')).toBeTruthy();
-    expect(getSwitch('价格单位')).toBeTruthy();
+    expect(getButton('切换为千 Token')).toBeTruthy();
     const detailButton = getButton('价格详情');
     fireEvent.click(detailButton);
 
@@ -400,18 +392,18 @@ describe('ModelsPage layout', () => {
     catalogRows.push(catalogFixture());
     renderModelsPage();
 
-    const statusSwitch = getSwitch('GLM-5，当前已启用，点击停用');
-    expect(statusSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(statusText('GLM-5').textContent).toBe('启用');
 
-    fireEvent.click(statusSwitch);
+    fireEvent.click(getButton('更多'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '停用' }));
     const dialog = await findDialog('停用模型 GLM-5?');
     expect(updateCatalogMutation.mutateAsync).not.toHaveBeenCalled();
-    expect(statusSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(statusText('GLM-5').textContent).toBe('启用');
 
     fireEvent.click(getButton('取消', dialog));
     await waitFor(() => expect(queryDialog('停用模型 GLM-5?')).toBeNull());
     expect(updateCatalogMutation.mutateAsync).not.toHaveBeenCalled();
-    expect(statusSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(statusText('GLM-5').textContent).toBe('启用');
   });
 
   it.each([
@@ -431,15 +423,15 @@ describe('ModelsPage layout', () => {
     }
   ] as const)(
     'confirms $action before sending status $nextStatus',
-    async ({ status, currentLabel, action, nextStatus, checked }) => {
+    async ({ status, action, nextStatus }) => {
       viewport.width = 1440;
       catalogRows.push(catalogFixture({ status }));
       renderModelsPage();
 
-      const statusSwitch = getSwitch(`GLM-5，当前${currentLabel}，点击${action}`);
-      expect(statusSwitch.getAttribute('aria-checked')).toBe(checked);
+      expect(statusText('GLM-5').textContent).toBe(status === 'enabled' ? '启用' : '停用');
 
-      fireEvent.click(statusSwitch);
+      fireEvent.click(getButton('更多'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: action }));
       const dialog = await findDialog(`${action}模型 GLM-5?`);
       expect(updateCatalogMutation.mutateAsync).not.toHaveBeenCalled();
 
@@ -452,7 +444,7 @@ describe('ModelsPage layout', () => {
           })
         )
       );
-      expect(statusSwitch.getAttribute('aria-checked')).toBe(checked);
+      expect(statusText('GLM-5').textContent).toBe(status === 'enabled' ? '启用' : '停用');
     }
   );
 
@@ -462,13 +454,13 @@ describe('ModelsPage layout', () => {
     updateCatalogMutation.mutateAsync.mockRejectedValueOnce(new Error('状态接口失败'));
     renderModelsPage();
 
-    const statusSwitch = getSwitch('GLM-5，当前已启用，点击停用');
-    fireEvent.click(statusSwitch);
+    fireEvent.click(getButton('更多'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '停用' }));
     const dialog = await findDialog('停用模型 GLM-5?');
     fireEvent.click(getButton('确认停用', dialog));
 
     expect(await screen.findByText('状态接口失败')).toBeTruthy();
-    expect(statusSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(statusText('GLM-5').textContent).toBe('启用');
   });
 
   it('shows status loading only on the model being updated', async () => {
@@ -491,19 +483,18 @@ describe('ModelsPage layout', () => {
     );
     renderModelsPage();
 
-    const updatedSwitch = getSwitch('GLM-5，当前已启用，点击停用');
-    const untouchedSwitch = getSwitch('GLM-4，当前已停用，点击启用');
-    fireEvent.click(updatedSwitch);
+    fireEvent.click(getButton('更多'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '停用' }));
     const dialog = await findDialog('停用模型 GLM-5?');
     fireEvent.click(getButton('确认停用', dialog));
 
-    await waitFor(() => expect(updatedSwitch.classList.contains('ant-switch-loading')).toBe(true));
-    expect(untouchedSwitch.classList.contains('ant-switch-loading')).toBe(false);
+    await waitFor(() => expect(statusText('GLM-5').getAttribute('aria-busy')).toBe('true'));
+    expect(statusText('GLM-4').getAttribute('aria-busy')).toBe('false');
 
     await act(async () => {
       releaseUpdate?.();
     });
-    await waitFor(() => expect(updatedSwitch.classList.contains('ant-switch-loading')).toBe(false));
+    await waitFor(() => expect(statusText('GLM-5').getAttribute('aria-busy')).toBe('false'));
   });
 
   it('prioritizes essential columns and actions on narrow screens', () => {
@@ -515,12 +506,13 @@ describe('ModelsPage layout', () => {
     expect(getColumnHeader('模型')).toBeTruthy();
     expect(getColumnHeader('状态')).toBeTruthy();
     expect(getColumnHeader('操作')).toBeTruthy();
-    expect(queryColumnHeader('能力与上下文')).toBeNull();
+    expect(queryColumnHeader('能力')).toBeNull();
     expect(queryColumnHeader('协议验证')).toBeNull();
-    expect(document.querySelector('button[role="switch"][aria-label="价格单位"]')).toBeNull();
-    expect(getButton('更多页面操作')).toBeTruthy();
+    expect(document.querySelector('.model-row-facts')).toBeTruthy();
+    expect(getButton('切换为千 Token')).toBeTruthy();
+    expect(queryButton('更多页面操作')).toBeNull();
     expect(getButton('编辑')).toBeTruthy();
-    expect(getButton('更多操作')).toBeTruthy();
+    expect(getButton('更多')).toBeTruthy();
     expect(queryButton('候选路由')).toBeNull();
   });
 
@@ -532,16 +524,16 @@ describe('ModelsPage layout', () => {
     expect(document.querySelector('.ant-table-cell-fix-left')).toBeNull();
     expect(document.querySelector('.ant-table-cell-fix-right')).toBeNull();
     expect(getColumnHeader('供应商')).toBeTruthy();
-    expect(getColumnHeader('定价 /1M')).toBeTruthy();
-    expect(queryColumnHeader('能力与上下文')).toBeNull();
+    expect(getColumnHeader('Token 价格')).toBeTruthy();
+    expect(getColumnHeader('能力')).toBeTruthy();
+    expect(getColumnHeader('企业全员')).toBeTruthy();
     expect(queryColumnHeader('协议验证')).toBeNull();
-    expect(queryColumnHeader('全员可用')).toBeNull();
-    expect(getSwitch('价格单位')).toBeTruthy();
+    expect(getButton('切换为千 Token')).toBeTruthy();
     expect(queryButton('更多页面操作')).toBeNull();
     expect(getButton('编辑')).toBeTruthy();
-    expect(getButton('查看模型 GLM-5 的网关请求')).toBeTruthy();
+    expect(queryButton('查看模型 GLM-5 的网关请求')).toBeNull();
     expect(queryButton('候选路由')).toBeNull();
-    expect(getButton('更多操作')).toBeTruthy();
+    expect(getButton('更多')).toBeTruthy();
   });
 
   it('opens model detail in a new tab when a row is clicked', () => {
@@ -560,13 +552,22 @@ describe('ModelsPage layout', () => {
     );
   });
 
-  it('submits search policy and existing media pricing from the list editor', async () => {
+  it('preserves mixed currencies, unconfigured rates and media pricing in the list editor', async () => {
     const pricing = {
       'openai.images.generations': { unit: 'image', pricePerUnit: '0.02', reserveTokens: 1024 }
     };
     catalogRows.push(
       catalogFixture({
         name: 'GLM-5',
+        priceCurrency: 'USD',
+        inputPriceCurrency: 'USD',
+        outputPriceCurrency: 'CNY',
+        cachePriceCurrency: 'USD',
+        contextLength: null,
+        priceTiers: [
+          { minInputTokens: 0, maxInputTokens: 32000, implicitCacheHitPricePer1k: 0 },
+          { minInputTokens: 32000, outputPricePer1k: 0.035 }
+        ],
         i18n: {
           defaultLocale: 'zh-CN',
           translations: {
@@ -605,8 +606,9 @@ describe('ModelsPage layout', () => {
       document.querySelector('[id$="_inferencePricing_openai.images.generations_unit"]')
     ).toBeTruthy();
     fireEvent.click(policy);
-    expect(screen.getByLabelText('名称')).toHaveProperty('value', 'GLM-5');
+    expect(screen.getByLabelText('显示名称', { exact: true })).toHaveProperty('value', 'GLM-5');
     expect(screen.getByLabelText('显示名称 · 简体中文')).toHaveProperty('value', '中文模型');
+    fireEvent.click(screen.getByRole('tab', { name: 'English' }));
     expect(screen.getByLabelText('显示名称 · English')).toHaveProperty(
       'value',
       'Original English model'
@@ -629,12 +631,44 @@ describe('ModelsPage layout', () => {
             }
           },
           webSearchEnabled: true,
-          inferencePricing: pricing
+          contextLength: undefined,
+          pricing: expect.objectContaining({
+            inferencePricing: pricing,
+            inputCurrency: 'USD',
+            outputCurrency: 'CNY',
+            cacheCurrency: 'USD',
+            priceTiers: [
+              expect.objectContaining({ implicitCacheHitPricePer1k: 0 }),
+              expect.objectContaining({
+                outputPricePer1k: 0.035,
+                reasoningOutputPricePer1k: undefined
+              })
+            ]
+          })
         })
       })
     );
   });
+
+  it('shows读取失败 in the企业全员 column when the grants query fails', () => {
+    viewport.width = 1024;
+    grantsState.data = [];
+    grantsState.isLoading = false;
+    grantsState.error = new Error('权限接口不可用');
+    catalogRows.push(catalogFixture());
+    renderModelsPage();
+
+    expect(getColumnHeader('企业全员')).toBeTruthy();
+    expect(document.querySelector('button[role="switch"]')).toBeNull();
+    expect(screen.getAllByText('读取失败').length).toBeGreaterThan(0);
+  });
 });
+
+function statusText(name: string) {
+  const status = document.querySelector<HTMLElement>(`[aria-label="${name} 状态"]`);
+  if (!status) throw new Error(`Status not found: ${name}`);
+  return status;
+}
 
 function catalogFixture(overrides: Record<string, unknown> = {}) {
   return {

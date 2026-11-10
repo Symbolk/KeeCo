@@ -161,11 +161,32 @@ it('marks only sub-tasks that run side by side as parallel', () => {
     new Set(['delegation:a', 'delegation:b'])
   );
   expect(parallelDelegations([delegation('a'), delegation('b', ['a']), delegation('c')])).toEqual(
-    new Set(['delegation:a', 'delegation:b', 'delegation:c'])
+    new Set(['delegation:a', 'delegation:c'])
   );
   expect(parallelDelegations([delegation('a', [], 1), delegation('b', [], 2)])).toEqual(new Set());
   expect(parallelDelegations([delegation('a'), delegation('b', [], 1, 'delegation:x')])).toEqual(
     new Set()
+  );
+});
+
+it('keeps sequential returns on the mainline and groups overlapping siblings', () => {
+  const branch = (id: string, start: number, end: number) => {
+    const row = delegation(id);
+    return {
+      ...row,
+      payload: {
+        ...row.payload,
+        parentRunId: 'parent',
+        status: 'settled',
+        createdAt: new Date(start).toISOString(),
+        updatedAt: new Date(end).toISOString()
+      }
+    };
+  };
+  const a = branch('a', 10, 20);
+  expect(parallelDelegations([a, branch('b', 20, 25)])).toEqual(new Set());
+  expect(parallelDelegations([a, branch('b', 19, 25)])).toEqual(
+    new Set(['delegation:a', 'delegation:b'])
   );
 });
 

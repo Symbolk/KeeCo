@@ -318,6 +318,75 @@ describe('asr service', () => {
     expect(view.providerConfig.model).toBe('m2');
   });
 
+  it('updateSettings preserves omitted fields of the same provider and clears an explicit empty optional value', async () => {
+    const { service, ids } = make();
+    await service.updateSettings(ids.tenantId, {
+      enabled: true,
+      provider: 'openai_compatible',
+      providerConfig: {
+        baseUrl: 'wss://example.test',
+        apiKey: 'first-secret',
+        language: 'zh',
+        model: 'old'
+      }
+    });
+    await service.updateSettings(ids.tenantId, {
+      enabled: false,
+      provider: 'openai_compatible',
+      providerConfig: { model: '', apiKey: 'replacement' }
+    });
+    const read = await service.getSettingsView(ids.tenantId);
+    expect(read.providerConfig).toEqual({
+      baseUrl: 'wss://example.test',
+      language: 'zh',
+      apiKey: { configured: true, last4: 'ment' }
+    });
+    await expect(
+      service.updateSettings(ids.tenantId, {
+        enabled: false,
+        provider: 'aliyun_dashscope',
+        providerConfig: {}
+      })
+    ).rejects.toMatchObject({ code: 'asr_invalid' });
+    expect(await service.getSettingsView(ids.tenantId)).toEqual(read);
+  });
+
+  it('updateSettings rejects incompatible WebSocket addresses before storing the provider', async () => {
+    const { service, ids } = make();
+    for (const baseUrl of ['https://example.test', 'wss://user:secret@example.test']) {
+      await expect(
+        service.updateSettings(ids.tenantId, {
+          enabled: true,
+          provider: 'openai_compatible',
+          providerConfig: { baseUrl, apiKey: 'test' }
+        })
+      ).rejects.toMatchObject({ code: 'asr_invalid' });
+    }
+    expect((await service.getSettingsView(ids.tenantId)).provider).toBe('');
+  });
+
+  it('getSettingsView surfaces a credential read error instead of an unconfigured form', async () => {
+    const { ids } = make();
+    const store = new MemoryAsrStore({
+      seal: cipher.seal,
+      open: () => {
+        throw new Error('decrypt failed');
+      }
+    });
+    await store.upsertSettings(ids.tenantId, {
+      tenantId: ids.tenantId,
+      enabled: true,
+      provider: 'aliyun_dashscope',
+      config: { apiKey: 'secret' },
+      updatedAt: null
+    });
+    const service = new AsrService(store);
+    await expect(service.getSettingsView(ids.tenantId)).rejects.toMatchObject({
+      code: 'asr_settings_read',
+      message: '无法读取语音识别配置。'
+    });
+  });
+
   it('updateSettings rejects unknown providers and invalid configs with legacy messages', async () => {
     const { service, ids } = make();
     await expect(

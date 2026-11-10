@@ -23,7 +23,7 @@
 .agent-access-card-icon {
   display: grid;
   place-items: center;
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 .agent-access-card-main {
@@ -55,7 +55,7 @@
 
 .agent-table-name-main > strong {
   overflow: hidden;
-  color: var(--tlaic-color-text);
+  color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-strong);
   line-height: 1.3;
@@ -67,34 +67,44 @@
   display: grid;
   gap: var(--keeco-space-1);
   font-size: var(--keeco-font-label);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
-.agent-directory-toolbar,
-.agent-directory-toolbar > div {
+.agent-directory-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--keeco-space-2);
+  gap: var(--keeco-space-3);
 }
-.agent-directory-toolbar {
-  justify-content: space-between;
+.agent-directory-toolbar > :first-child {
+  flex: 1 1 16rem;
+  min-width: 12rem;
+  max-width: 20rem;
 }
-.agent-directory-toolbar h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
+.agent-catalog-filter {
+  width: 10rem;
 }
-.agent-directory-toolbar > div {
-  max-width: 100%;
-  min-width: 0;
+.agent-catalog-filter-release {
+  width: 11rem;
 }
-.agent-directory-toolbar > div > :first-child {
-  flex: 1 1 14ch;
-  min-width: 12ch;
+.agent-directory-toolbar-gap {
+  flex: 1 1 auto;
 }
 .agent-directory-toolbar button {
   flex: none;
   white-space: nowrap;
+}
+.agent-catalog-identity,
+.agent-catalog-stack {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+}
+.agent-catalog-meta,
+.agent-catalog-stack > :last-child {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: 22px;
 }
 
 .agent-directory-actions button {

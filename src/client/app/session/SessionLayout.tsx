@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -244,7 +245,7 @@ function SessionLayoutHost({
   useEffect(() => {
     const request = ++historyRequest.current;
     let cancelled = false;
-    if (status !== 'authenticated') return;
+    if (status !== 'authenticated' || !historyAvailable) return;
     setLoading(true);
     setError(undefined);
     void (async () => {
@@ -271,7 +272,7 @@ function SessionLayoutHost({
       cancelled = true;
       historyRequest.current += 1;
     };
-  }, [activeId, identity, status, reload]);
+  }, [activeId, identity, status, reload, historyAvailable]);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
@@ -556,7 +557,7 @@ function SessionLayoutHost({
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
-        mobileSidebarHistory: mobile ? historyContent : undefined
+        mobileSidebarHistory: mobile && historyAvailable ? historyContent : undefined
       }}
     >
       <div
@@ -586,7 +587,7 @@ function SessionLayoutHost({
             aria-hidden={!historyVisible}
           >
             {navigation}
-            {!navigation && (
+            {!navigation && historyAvailable && (
               <nav
                 className="sess-history sess-history-sheet"
                 aria-label={interfaceCopy('会话历史')}
@@ -626,8 +627,8 @@ function SessionLayoutHost({
         >
           {mobile && navigation && !mobileHome && (
             <header className="mobile-page-header">
-              <button
-                type="button"
+              <Button
+                htmlType="button"
                 aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
                 className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
                 aria-expanded={settingsDetail ? undefined : historyVisible}
@@ -642,14 +643,14 @@ function SessionLayoutHost({
                 ) : (
                   <NavigationMenuIcon />
                 )}
-              </button>
+              </Button>
               <h1>
                 {settingsSurface
                   ? settingsPageTitle(location.pathname, location.search, location.hash)
                   : 'KeeCo'}
               </h1>
-              <button
-                type="button"
+              <Button
+                htmlType="button"
                 aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
                 onClick={() => {
                   if (settingsSurface) {
@@ -660,13 +661,13 @@ function SessionLayoutHost({
                 }}
               >
                 <X size={22} />
-              </button>
+              </Button>
             </header>
           )}
           {children ?? <Outlet context={context} />}
         </main>
         {mobile && historyVisible && (
-          <button
+          <Button
             className="mobile-navigation-dismiss"
             aria-label={interfaceCopy('收起导航')}
             onClick={() => closeHistory()}

@@ -28,6 +28,8 @@ export function adminAuthoringNavigation(tenantId: string): AgentWorkflowAuthori
     agentLibraryHref: agentLibraryPath(tenantId),
     workflowLibraryHref: workflowListPath(tenantId),
     agentImportEditorHref: (kind, agentId) => agentImportStudioPath(tenantId, kind, { agentId }),
+    modelRequestsHref: (agentId) => tenantRoute(tenantId, 'traces', { agentId }),
+    grantHref: (agentId) => tenantRoute(tenantId, 'agent', { grant: agentId }),
     resourceLibraryHrefs: {
       models: tenantRoute(tenantId, 'models'),
       agents: agentLibraryPath(tenantId),

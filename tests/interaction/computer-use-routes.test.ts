@@ -59,6 +59,9 @@ interface ServerOptions {
   driverFailure?: string | null;
   plugin?: ComputerUseStatusPlugin | null;
   composeBlockers?: string[];
+  keecoAuthorization?: (
+    accountId: string
+  ) => Promise<'granted' | 'denied' | 'revoked' | 'unset' | 'unknown'>;
 }
 
 async function makeServer(options: ServerOptions = {}): Promise<{
@@ -84,7 +87,8 @@ async function makeServer(options: ServerOptions = {}): Promise<{
     authorize: async (user) => {
       authorized.push(user);
       return options.allow !== false;
-    }
+    },
+    ...(options.keecoAuthorization ? { keecoAuthorization: options.keecoAuthorization } : {})
   });
   await server.ready();
   return { server, authorized };
@@ -127,16 +131,24 @@ describe('computer-use status route (slice ① guidance face)', () => {
       permissionHost: null,
       composed: false,
       capabilities: null,
-      probeError: null
+      probedAt: null,
+      probeError: null,
+      gates: {
+        driver: 'unconfigured',
+        reachability: 'unknown',
+        keecoAuthorization: 'unknown',
+        osAuthorization: 'unknown'
+      }
     });
     await server.close();
   });
 
   it('200 with the verified driver facts and the LIVE capability probe', async () => {
-    const describe = vi.fn(async () => capabilities);
+    const probedAt = Date.parse('2026-11-06T06:32:18Z');
+    const describeSnapshot = vi.fn(async () => ({ at: probedAt, value: capabilities }));
     const { server } = await makeServer({
       computerUse: DRIVER,
-      plugin: { describe } as unknown as ComputerUseStatusPlugin
+      plugin: { describeSnapshot }
     });
     const response = await server.inject({
       method: 'GET',
@@ -158,8 +170,52 @@ describe('computer-use status route (slice ① guidance face)', () => {
     expect(body.capabilities.available).toBe(false);
     expect(body.capabilities.availabilityReason).toBe('cua-driver TCC gate: Accessibility=prompt');
     expect(body.probeError).toBeNull();
-    expect(describe).toHaveBeenCalledOnce();
+    expect(body.probedAt).toBe(new Date(probedAt).toISOString());
+    expect(describeSnapshot).toHaveBeenCalledOnce();
+    expect(body.gates).toEqual({
+      driver: 'verified',
+      reachability: 'reachable',
+      keecoAuthorization: 'unknown',
+      osAuthorization: 'pending'
+    });
     await server.close();
+  });
+
+  it('keeps KeeCo denial, revocation and an unreachable device as separate facts', async () => {
+    const describeSnapshot = vi.fn(async () => {
+      throw new Error('driver transport failure');
+    });
+    const { server } = await makeServer({
+      computerUse: DRIVER,
+      plugin: { describeSnapshot },
+      keecoAuthorization: async () => 'denied'
+    });
+    const denied = await server.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/computer-use/status'
+    });
+    expect(denied.json().gates).toEqual({
+      driver: 'verified',
+      reachability: 'unreachable',
+      keecoAuthorization: 'denied',
+      osAuthorization: 'unknown'
+    });
+    expect(denied.json().capabilities).toBeNull();
+    await server.close();
+
+    const revoked = await makeServer({
+      computerUse: DRIVER,
+      plugin: { describeSnapshot: async () => ({ at: Date.now(), value: capabilities }) },
+      keecoAuthorization: async () => 'revoked'
+    });
+    const response = await revoked.server.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/computer-use/status'
+    });
+    expect(response.json().gates.keecoAuthorization).toBe('revoked');
+    expect(response.json().gates.reachability).toBe('reachable');
+    expect(response.json().gates.osAuthorization).toBe('pending');
+    await revoked.server.close();
   });
 
   it('200 with the driver failure and compose blockers when the family stayed absent', async () => {
@@ -187,12 +243,12 @@ describe('computer-use status route (slice ① guidance face)', () => {
   });
 
   it('200 with probeError (never a fake capability list) when describe() throws', async () => {
-    const describe = vi.fn(async () => {
+    const describeSnapshot = vi.fn(async () => {
       throw new Error('driver transport failure');
     });
     const { server } = await makeServer({
       computerUse: DRIVER,
-      plugin: { describe } as unknown as ComputerUseStatusPlugin
+      plugin: { describeSnapshot }
     });
     const response = await server.inject({
       method: 'GET',
@@ -202,6 +258,7 @@ describe('computer-use status route (slice ① guidance face)', () => {
     const body = response.json();
     expect(body.capabilities).toBeNull();
     expect(body.probeError).toBe('driver transport failure');
+    expect(body.probedAt).toBeNull();
     await server.close();
   });
 });

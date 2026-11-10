@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import type {
   WorkflowRuntime,
@@ -7,6 +7,8 @@ import type {
   WorkflowExecutionAttention
 } from '@keeco/execution-plane';
 import { z } from 'zod';
+import { isEntityId } from '@keeco/ids';
+import { managementRequestContext } from './management-credentials.js';
 
 type Actor = { tenantId: string; userId: string };
 export interface WorkflowExecutionRouteOptions {
@@ -14,6 +16,11 @@ export interface WorkflowExecutionRouteOptions {
   platform: AgentPlatformStore;
   workflowRuntime?: WorkflowRuntime | null;
   wakeWorkflow?: () => void;
+  pendingAttestations?: (actor: Actor, executionIds: string[]) => Promise<Map<string, number>>;
+  receiptMetadata?: (
+    actor: Actor,
+    id: string
+  ) => Promise<{ digest: string; name?: string; sizeBytes?: number }>;
   authorize(actor: Actor, permission: string): Promise<boolean>;
   resolveActor(request: FastifyRequest): Actor | null | Promise<Actor | null>;
   /** Resolve the account-owned installation and recheck its current resource authority. */
@@ -136,6 +143,12 @@ export function registerWorkflowExecutionRoutes(
 ): void {
   const { executions, platform, authorize, resolveActor, workflowRuntime } = options;
 
+  const managedBase = '/api/v1/observability/workflows';
+  const isManaged = (request: FastifyRequest) => request.routeOptions.url?.startsWith(managedBase);
+  const observedGet = (suffix: string, handler: RouteHandlerMethod) => {
+    app.get('/api/runtime/v1/executions' + suffix, handler);
+    app.get(managedBase + suffix, handler);
+  };
   const requirePermission = async (
     request: FastifyRequest,
     permission: string,
@@ -147,6 +160,14 @@ export function registerWorkflowExecutionRoutes(
         error: { code: 'authentication_required', message: 'Authentication is required.' }
       });
       return null;
+    }
+    if (isManaged(request)) {
+      const scope = managementRequestContext.getStore()?.scope;
+      if (!scope?.tenantId || actor.tenantId !== scope.tenantId || actor.userId !== scope.userId) {
+        reply.code(403).send({ error: { code: 'management_scope_mismatch' } });
+        return null;
+      }
+      permission = 'agent.manage';
     }
     if (!(await authorize(actor, permission))) {
       reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
@@ -193,7 +214,7 @@ export function registerWorkflowExecutionRoutes(
   };
 
   // ==================== workflow executions ====================
-  app.get('/api/runtime/v1/executions', async (request, reply) => {
+  observedGet('', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
     const parsed = executionListQuery.safeParse(request.query);
@@ -213,8 +234,20 @@ export function registerWorkflowExecutionRoutes(
       actor.userId,
       items.map((row) => row.id)
     );
+    const pending =
+      isManaged(request) && options.pendingAttestations
+        ? await options.pendingAttestations(
+            actor,
+            items.map((r) => r.id)
+          )
+        : null;
     return reply.send({
-      items: await Promise.all(items.map((row) => wire(actor, row, attention?.get(row.id)))),
+      items: await Promise.all(
+        items.map(async (row) => ({
+          ...(await wire(actor, row, attention?.get(row.id))),
+          ...(pending ? { pendingAttestations: pending.get(row.id) ?? 0 } : {})
+        }))
+      ),
       nextCursor: rows.length > limit ? items.at(-1)!.id : null
     });
   });
@@ -349,7 +382,7 @@ export function registerWorkflowExecutionRoutes(
     return reply.send(await wire(actor, row));
   });
 
-  app.get('/api/runtime/v1/executions/observation', async (request, reply) => {
+  observedGet('/observation', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
     if (!workflowRuntime)
@@ -474,7 +507,7 @@ export function registerWorkflowExecutionRoutes(
       return reply;
     try {
       const result = await action(workflowRuntime, actor);
-      options.wakeWorkflow?.();
+      if (request.method !== 'GET' && !isManaged(request)) options.wakeWorkflow?.();
       return reply.send(result);
     } catch (error) {
       const code = String((error as { code?: string }).code ?? '');
@@ -511,6 +544,81 @@ export function registerWorkflowExecutionRoutes(
         bodyOf(request)
       )
     )
+  );
+  app.get(managedBase + '/evidence-candidate', (request, reply) =>
+    interaction(request, reply, 'agent.manage', (runtime, actor) =>
+      runtime.graph.interactions.effectCandidate(
+        actor.tenantId,
+        executionId(request),
+        String((request.query as { effectID?: string }).effectID ?? ''),
+        true
+      )
+    )
+  );
+  app.get(managedBase + '/attestation', (request, reply) =>
+    interaction(request, reply, 'agent.manage', async (runtime, actor) => {
+      const record = await runtime.graph.interactions.attestation(
+        actor.tenantId,
+        executionId(request),
+        String((request.query as { effectID?: string }).effectID ?? '')
+      );
+      const ref = record.resolution.receiptRef;
+      let file: { name: string; sizeBytes?: number } | undefined;
+      if (options.receiptMetadata && ref.startsWith('agent-attachment:')) {
+        try {
+          const metadata = await options.receiptMetadata(
+            actor,
+            ref.slice('agent-attachment:'.length)
+          );
+          if (metadata.name && metadata.digest === record.resolution.receiptDigest)
+            file = {
+              name: metadata.name,
+              ...(metadata.sizeBytes !== undefined ? { sizeBytes: metadata.sizeBytes } : {})
+            };
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'document_not_found') throw error;
+        }
+      }
+      return { ...record, file };
+    })
+  );
+  app.post(managedBase + '/attestations', (request, reply) =>
+    interaction(request, reply, 'agent.manage', async (runtime, actor) => {
+      const body = bodyOf(request);
+      const receiptId =
+        typeof body.receiptRef === 'string' && body.receiptRef.startsWith('agent-attachment:')
+          ? body.receiptRef.slice('agent-attachment:'.length)
+          : '';
+      if (
+        !isEntityId(receiptId) ||
+        body.result !== undefined ||
+        typeof body.receiptDigest !== 'string'
+      )
+        throw Object.assign(new Error('请选择回执文件。'), {
+          code: 'workflow_interaction_invalid'
+        });
+      if (!options.receiptMetadata)
+        throw Object.assign(new Error('回执存储不可用。'), { statusCode: 503 });
+      let metadata: { digest: string };
+      try {
+        metadata = await options.receiptMetadata(actor, receiptId);
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'document_not_found') throw error;
+        throw Object.assign(new Error('无法读取此回执。'), {
+          code: 'workflow_interaction_not_found'
+        });
+      }
+      if (metadata.digest !== body.receiptDigest)
+        throw Object.assign(new Error('回执摘要与保存内容不符。'), {
+          code: 'workflow_interaction_conflict'
+        });
+      return runtime.graph.interactions.recordAttestation(
+        actor.tenantId,
+        executionId(request),
+        actor.userId,
+        body
+      );
+    })
   );
   app.post('/api/runtime/v1/executions/signals', (request, reply) =>
     interaction(request, reply, 'workspace.access', (runtime, actor) =>

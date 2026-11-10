@@ -1,4 +1,4 @@
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { billingPeriod, decimalToPicos, MonthlyBudgetError } from '@keeco/usage';
 
 const number = (value: unknown): number => {
@@ -10,14 +10,18 @@ const cents = (value: unknown) =>
   number((decimalToPicos(String(value ?? 0)) + 5_000_000_000n) / 10_000_000_000n);
 
 /** Directory projections never create identities, memberships or billing rows. */
-export async function listOrganizationTeams(pool: Pool, tenantId: string) {
+export async function listOrganizationTeams(
+  pool: Pool | PoolClient,
+  tenantId: string,
+  teamId?: string
+) {
   const rows = await pool.query<QueryResultRow>(
     `SELECT t.*, count(u.id)::int AS member_count,
       count(u.id) FILTER (WHERE u.status='active')::int AS active_count
      FROM teams t LEFT JOIN team_members m ON m.team_id=t.id
      LEFT JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=t.tenant_id AND u.status<>'deleted'
-     WHERE t.tenant_id=$1 AND NOT t.deleted GROUP BY t.id ORDER BY t.created_at,t.id`,
-    [tenantId]
+     WHERE t.tenant_id=$1 AND NOT t.deleted AND ($2::text IS NULL OR t.id=$2) GROUP BY t.id ORDER BY t.created_at,t.id`,
+    [tenantId, teamId ?? null]
   );
   return rows.rows.map((r) => ({
     id: r.id,
@@ -46,6 +50,10 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string, asOf
       m.primary_team_id,m.primary_team_name,
       COALESCE(q.token_limit,CASE WHEN p.status='active' AND p.token_limit>0 THEN p.token_limit+p.temporary_allowance_tokens END,inherited.tokens,$3::bigint) AS quota_tokens,
       COALESCE(q.cost_limit,CASE WHEN p.status='active' AND p.cost_limit>0 THEN p.cost_limit+p.temporary_allowance_cost END,inherited.cost,$4::numeric) AS quota_cost,
+      CASE WHEN q.token_limit IS DISTINCT FROM COALESCE(CASE WHEN p.status='active' AND p.token_limit>0 THEN p.token_limit+p.temporary_allowance_tokens END,inherited.tokens,$3::bigint)
+          AND q.subject_id IS NOT NULL THEN 'period' WHEN p.status='active' AND p.token_limit>0 THEN 'custom' WHEN inherited.tokens IS NOT NULL THEN 'team' ELSE 'tenant' END AS token_source,
+      CASE WHEN q.cost_limit IS DISTINCT FROM COALESCE(CASE WHEN p.status='active' AND p.cost_limit>0 THEN p.cost_limit+p.temporary_allowance_cost END,inherited.cost,$4::numeric)
+          AND q.subject_id IS NOT NULL THEN 'period' WHEN p.status='active' AND p.cost_limit>0 THEN 'custom' WHEN inherited.cost IS NOT NULL THEN 'team' ELSE 'tenant' END AS cost_source,
       COALESCE(q.used_tokens,0) AS used_tokens,COALESCE(q.used_cost,0) AS used_cost,
       CASE WHEN p.status='active' THEN p.warning_thresholds END AS warning_thresholds,CASE WHEN p.status='active' THEN p.overage_policy END AS overage_policy,COALESCE(p.policy_conflict,false) AS quota_conflict,
       (SELECT count(*)::int FROM gateway_api_keys k WHERE k.tenant_id=u.tenant_id AND k.user_id=u.id
@@ -112,6 +120,7 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string, asOf
       quotaCostLimitYuan: Number(r.quota_cost),
       quotaWarningThresholds: r.warning_thresholds ?? [],
       quotaOveragePolicy: r.overage_policy ?? 'block',
+      quotaSource: r.token_source === r.cost_source ? r.token_source : 'mixed',
       quotaStatus: r.quota_conflict ? 'unavailable' : 'active',
       apiKeyCount: r.api_key_count,
       risks: [],

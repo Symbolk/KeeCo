@@ -36,6 +36,7 @@ html
     .resource-document .tabs__item--active
   ) {
   --keeco-tab-decoration: underline;
+  color: var(--keeco-color-primary-on-soft);
 }
 html
   :is(
@@ -54,7 +55,7 @@ html
   )
   span:not([aria-hidden]):not(.ant-btn-icon):not(.ant-tabs-tab-icon) {
   text-decoration-line: var(--keeco-tab-decoration, none);
-  text-decoration-color: var(--ant-color-primary, var(--app-primary, #3264d6));
+  text-decoration-color: currentColor;
   text-decoration-thickness: 2px;
   text-underline-offset: 6px;
   text-decoration-skip-ink: none;
@@ -63,7 +64,7 @@ html
   :is(button[role='tab'], .agent-home-collaboration-header-tab, .management-shell-link):not(
     :disabled
   ):not([aria-disabled='true']):hover {
-  color: var(--ant-color-primary, var(--app-primary, #3264d6));
+  color: var(--keeco-color-primary-on-soft);
 }
 html
   :is(

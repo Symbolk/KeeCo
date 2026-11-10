@@ -162,6 +162,7 @@ export {
   type ProtocolRouteEdgeVerifyView,
   type ProtocolRouteGraphViewProps
 } from './ProtocolRouteGraphView';
+export { ProtocolRouteTableEditor, type ProtocolRouteVerifyRow } from './ProtocolRouteTableEditor';
 export {
   ProviderConfigFields,
   buildProviderMutation,
@@ -271,6 +272,7 @@ export { EditorActionBar, EditorActionGroup } from './EditorActionBar';
 export {
   SidebarLink,
   SidebarIconButton,
+  SidebarRailButton,
   SidebarSectionButton,
   SidebarRow
 } from './SidebarNavigation';

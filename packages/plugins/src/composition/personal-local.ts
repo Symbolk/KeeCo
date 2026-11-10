@@ -358,8 +358,7 @@ export function personalLocalRegistrations(
                       : {}),
                     ...(options.harnessExecution
                       ? {
-                          defaultExecutionKind: ({ binding }) =>
-                            binding?.graph ? ('legacy' as const) : ('harness' as const)
+                          defaultExecutionKind: () => 'harness' as const
                         }
                       : {}),
                     authority: 'personal-local',

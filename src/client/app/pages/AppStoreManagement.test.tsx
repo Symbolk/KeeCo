@@ -312,7 +312,7 @@ it('opens the actual server publication after uploading from management', async 
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(screen.getByRole('button', { name: '上传来源' }));
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# demo'], 'SKILL.md')] }
   });
   fireEvent.change(screen.getByLabelText('文件路径 1'), {
@@ -440,7 +440,7 @@ it('blocks new version submission after source read failure and preserves the dr
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: existing.components[0]!.entryPath }));
   fireEvent.click(await screen.findByRole('button', { name: '上传新版本' }));
-  fireEvent.change(screen.getByLabelText('选择文件'), {
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# New revision'], 'SKILL.md')] }
   });
   for (const [label, value] of [

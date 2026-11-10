@@ -77,6 +77,34 @@ describe('development API restart boundary', () => {
     gate.dispose();
   });
 
+  it('keeps the same host during keychain authorization and catches up once', () => {
+    const restart = vi.fn();
+    const gate = new DevelopmentBuildGate(restart);
+    gate.compilerLine('Found 0 errors. Watching for file changes.');
+    vi.runAllTimers();
+    gate.holdHostStartup();
+    for (let edit = 0; edit < 3; edit++) {
+      gate.compilerLine('Found 0 errors. Watching for file changes.');
+      vi.advanceTimersByTime(60_000);
+    }
+    expect(restart).toHaveBeenCalledTimes(1);
+    gate.finishHostStartup();
+    vi.runAllTimers();
+    expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds a restart timer already armed when a replacement host starts', () => {
+    const restart = vi.fn();
+    const gate = new DevelopmentBuildGate(restart);
+    gate.compilerLine('Found 0 errors. Watching for file changes.');
+    gate.holdHostStartup();
+    vi.runAllTimers();
+    expect(restart).not.toHaveBeenCalled();
+    gate.finishHostStartup();
+    vi.runAllTimers();
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
   it('does not restart during supervisor shutdown', () => {
     const restart = vi.fn();
     const gate = new DevelopmentBuildGate(restart);

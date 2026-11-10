@@ -23,6 +23,7 @@ import SessionLayout from '../session/SessionLayout';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { MaterialsNavigation, MaterialHistory, materialSection } from './MaterialsNavigation';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -171,7 +172,34 @@ function SurfacePanel({
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const compactViewport = useCompactViewport();
   const home = surface.id === 'home';
-  const resources = ['files', 'highlights'].includes(surface.id);
+  const resources = ['files', 'highlights', 'knowledge', 'memory'].includes(surface.id);
+  const content = (
+    <>
+      {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
+      <div className="unified-surface-content">
+        <PageErrorBoundary
+          resetKey={surface.location.key}
+          pageLabel={
+            home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
+          }
+        >
+          <Suspense
+            fallback={
+              <p className="unified-loading" role="status">
+                {interfaceCopy('正在打开…')}
+              </p>
+            }
+          >
+            {home ? (
+              <DesktopHome unified />
+            ) : (
+              <RouteContent routes={routes} location={surface.location} />
+            )}
+          </Suspense>
+        </PageErrorBoundary>
+      </div>
+    </>
+  );
   return (
     <section
       className="unified-surface"
@@ -195,43 +223,18 @@ function SurfacePanel({
                 applicationForLocation({ pathname, search }).id !== surface.id)
           }}
         >
-          {resources && (
-            <nav className="unified-resource-nav" aria-label={interfaceCopy('资料分类')}>
-              {[
-                ['files', '/files', interfaceCopy('文件与资料')],
-                ['highlights', '/highlights', interfaceCopy('收藏夹')]
-              ].map(([id, href, label]) => (
-                <Link key={id} to={href} aria-current={surface.id === id ? 'page' : undefined}>
-                  {label}
-                </Link>
-              ))}
-            </nav>
+          {resources ? (
+            <MaterialHistory>
+              <div className="materials-shell">
+                <MaterialsNavigation
+                  current={materialSection(surface.location.pathname, surface.location.search)}
+                />
+                <div className="materials-shell-main">{content}</div>
+              </div>
+            </MaterialHistory>
+          ) : (
+            content
           )}
-          {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
-          <div className="unified-surface-content">
-            <PageErrorBoundary
-              resetKey={surface.location.key}
-              pageLabel={
-                home
-                  ? interfaceCopy('会话')
-                  : (surface.application?.name ?? interfaceCopy('当前页面'))
-              }
-            >
-              <Suspense
-                fallback={
-                  <p className="unified-loading" role="status">
-                    {interfaceCopy('正在打开…')}
-                  </p>
-                }
-              >
-                {home ? (
-                  <DesktopHome unified />
-                ) : (
-                  <RouteContent routes={routes} location={surface.location} />
-                )}
-              </Suspense>
-            </PageErrorBoundary>
-          </div>
         </DesktopWindowProvider>
       </Activity>
     </section>

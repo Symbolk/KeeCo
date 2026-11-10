@@ -8,12 +8,14 @@ import { AssetLocalizationFields } from './AssetLocalizationFields';
 /** Apply to the owning draft; its existing save/publish transaction remains authoritative. */
 export function AssetLocalizationEditor({
   value,
-  onApply
+  onApply,
+  triggerLabel
 }: {
   value: import('@keeco/contracts').AssetPresentation & {
     name: import('@keeco/contracts').AssetText;
   };
   onApply: (value: AssetLocalization) => void;
+  triggerLabel?: string;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -31,7 +33,7 @@ export function AssetLocalizationEditor({
           setOpen(true);
         }}
       >
-        {en ? 'Names and descriptions' : interfaceCopy('名称与描述')}
+        {triggerLabel ?? (en ? 'Names and descriptions' : interfaceCopy('名称与描述'))}
       </Button>
       <Modal
         open={open}

@@ -14,15 +14,26 @@ export default function CenterLayout() {
       item.requiredAnyPermissions.some((permission) => hasPermission(roles, permission))
   );
   const activeKey = resolveAdminActiveKey(location.pathname, navItems, navItems[0]?.key ?? '');
+  const query = new URLSearchParams(location.search);
+  const inTenantAnalysis = activeKey === 'tenants' && query.get('view') === 'analysis';
+  query.delete('view');
 
   return (
     <AdminConsoleLayout
       surface="platform"
       activeKey={activeKey}
+      localView={
+        inTenantAnalysis
+          ? {
+              label: '用量分析',
+              parentHref: location.pathname + (query.size ? '?' + query.toString() : '')
+            }
+          : undefined
+      }
       items={navItems}
-      rootLabel="平台控制台"
-      ariaLabel="平台控制台导航"
-      pageLabel="平台控制台"
+      rootLabel="平台管理"
+      ariaLabel="平台管理导航"
+      pageLabel="平台管理"
       account={{
         user,
         onLogout: logout

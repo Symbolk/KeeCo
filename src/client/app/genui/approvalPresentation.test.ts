@@ -536,6 +536,7 @@ describe('durable authorization results', () => {
     });
     expect(describeApprovalResult(decided, [])).toEqual({
       status,
+      submittedBy: 'human',
       title: '创建文档 · 技术全景.pptx',
       result
     });

@@ -59,6 +59,54 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it('filters and sorts the catalog before paging the matching models', async () => {
+    const app = await server();
+    try {
+      const provider = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers',
+        headers: admin,
+        payload: {
+          providerKey: 'group',
+          name: 'Test provider',
+          baseUrl: 'https://example.invalid/v1'
+        }
+      });
+      expect(provider.statusCode).toBe(201);
+      for (const [modelId, modelSource] of [
+        ['alpha-3', 'open'],
+        ['alpha-1', 'open'],
+        ['alpha-2', 'closed'],
+        ['beta', 'open']
+      ]) {
+        const created = await app.inject({
+          method: 'POST',
+          url: '/api/v1/models',
+          headers: admin,
+          payload: {
+            providerId: provider.json().data.id,
+            name: modelId,
+            modelId,
+            upstreamModelId: modelId,
+            modelSource
+          }
+        });
+        expect(created.statusCode).toBe(201);
+      }
+      const list = await app.inject({
+        url: '/api/v1/models?search=alpha&modelSource=open&sort=modelId&order=asc&page=2&pageSize=1',
+        headers: admin
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.json()).toMatchObject({
+        data: [{ modelId: 'alpha-3' }],
+        pagination: { current: 2, pageSize: 1, total: 2 }
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it.each(['platform', 'own'])(
     'returns stored pricing to management, user and documentation views (%s)',
     async (scope) => {
@@ -446,6 +494,63 @@ describe('model catalog API', () => {
     expect((update.json() as { data: { apiKeyPreview: string } }).data.apiKeyPreview).toBe(
       'sk***34'
     );
+    await app.close();
+  });
+
+  it('reads, saves and re-reads a model grant, and refuses a caller without grant authority', async () => {
+    const app = await server();
+    const provider = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers',
+      headers: admin,
+      payload: {
+        providerKey: 'grant-provider',
+        name: 'Grant provider',
+        baseUrl: 'https://example.invalid/v1'
+      }
+    });
+    expect(provider.statusCode).toBe(201);
+    const model = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      headers: admin,
+      payload: {
+        providerId: provider.json().data.id,
+        modelId: 'grant-model',
+        upstreamModelId: 'grant-model',
+        name: '推理模型'
+      }
+    });
+    expect(model.statusCode).toBe(201);
+    const modelCatalogId = model.json().data.id;
+    const deniedList = await app.inject({ url: '/api/v1/model-grants', headers: userA });
+    expect(deniedList.statusCode).toBe(403);
+    expect(deniedList.json().error.code).toBe('modelhub_unauthorized');
+    const deniedCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: userA,
+      payload: { modelCatalogId, scope: 'user', subjectId: 'member' }
+    });
+    expect(deniedCreate.statusCode).toBe(403);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: admin,
+      payload: { modelCatalogId, scope: 'user', subjectId: 'member' }
+    });
+    expect(created.statusCode).toBe(201);
+    const reread = await app.inject({ url: '/api/v1/model-grants', headers: admin });
+    expect(reread.statusCode).toBe(200);
+    expect(reread.json().data).toEqual([
+      expect.objectContaining({
+        id: created.json().data.id,
+        modelCatalogId,
+        scope: 'user',
+        subjectId: 'member',
+        status: 'active'
+      })
+    ]);
     await app.close();
   });
 

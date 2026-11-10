@@ -205,7 +205,9 @@ it('does not let an old upload completion navigate the new target after confirme
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: '上传来源' }));
   const file = new File(['# Skill'], 'SKILL.md');
-  fireEvent.change(screen.getByLabelText('选择文件'), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
+    target: { files: [file] }
+  });
   fireEvent.change(screen.getByLabelText('文件路径 1'), {
     target: { value: 'skills/test/SKILL.md' }
   });

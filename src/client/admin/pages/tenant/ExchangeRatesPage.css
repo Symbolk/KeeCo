@@ -1,0 +1,48 @@
+.keeco-exchange-rates {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.keeco-exchange-rates .keeco-page-header,
+.keeco-exchange-rates p,
+.keeco-exchange-records,
+.keeco-exchange-records dl,
+.keeco-exchange-records dd {
+  margin: 0;
+}
+.keeco-exchange-rates p,
+.keeco-exchange-records dt {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-exchange-table th,
+.keeco-exchange-table td {
+  overflow-wrap: anywhere;
+}
+.keeco-exchange-rates .keeco-exchange-table thead > tr > th,
+.keeco-exchange-rates .keeco-exchange-table tbody > tr > td {
+  padding-inline: var(--keeco-space-3);
+}
+.keeco-exchange-rates .keeco-exchange-table tbody > tr > td {
+  height: calc(var(--keeco-space-12) + var(--keeco-space-5));
+}
+.keeco-exchange-records {
+  padding: 0;
+  list-style: none;
+}
+.keeco-exchange-records li {
+  padding-block: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.keeco-exchange-records dl {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.keeco-exchange-records dl > div {
+  display: grid;
+  gap: var(--keeco-space-3);
+  grid-template-columns: 1fr 2fr;
+}
+.keeco-exchange-records dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

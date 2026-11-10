@@ -7,20 +7,24 @@ import type { RegisterFileGuard } from './ProjectFileEditor';
 import { FileTabActions } from '../../shared/agent/FileTabActions';
 import { FileDownloadButton } from './FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 
 /** Non-editable files share the exact renderer used by the Files application. */
 export function FilePreviewTab({
   entry,
   onClose,
+  onReturn,
   actionsContainer,
   registerGuard
 }: {
   entry: FileEntry;
   onClose: () => void;
+  onReturn?: () => void;
   actionsContainer: HTMLElement | null;
   registerGuard?: RegisterFileGuard;
 }) {
   useInterfaceLanguage();
+  const readOnly = useFileReadOnlyPresentation();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const presentation = filePreviewPresentation(entry);
@@ -31,24 +35,30 @@ export function FilePreviewTab({
   );
   return (
     <>
-      {!presentation.office && (
+      {readOnly && !presentation.office && (
+        <p className="file-preview-mode">{interfaceCopy('只读')}</p>
+      )}
+      {!presentation.office && !failure && (
         <FileTabActions container={actionsContainer} more={<FileDownloadButton entry={entry} />} />
       )}
       {failure ? (
-        <div>
+        <div className="file-preview-failure">
+          {readOnly ? <p>{interfaceCopy('只读')}</p> : null}
           <p role="alert" className="sess-muted">
-            {entry.name}：{failure}
+            {failure}
           </p>
-          {presentation.kind !== 'other' && (
-            <Button
-              onClick={() => {
-                setFailure('');
-                setAttempt((value) => value + 1);
-              }}
-            >
-              {interfaceCopy('重试文件预览')}
-            </Button>
-          )}
+          <Button onClick={onReturn ?? onClose}>{interfaceCopy('返回文件列表')}</Button>
+          {!failure.startsWith(interfaceCopy('访问权限已撤销')) &&
+            presentation.kind !== 'other' && (
+              <Button
+                onClick={() => {
+                  setFailure('');
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                {interfaceCopy('重试文件预览')}
+              </Button>
+            )}
         </div>
       ) : (
         <FilePreviewContent

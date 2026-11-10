@@ -447,7 +447,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
         )}
         {show('about') && (
           <section
-            className="app-settings-section tlaic-appearance"
+            className="app-settings-section keeco-appearance"
             aria-label={interfaceCopy('应用信息')}
           >
             <AboutSettingsPanel />

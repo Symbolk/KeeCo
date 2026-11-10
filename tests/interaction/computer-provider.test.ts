@@ -190,7 +190,13 @@ describe('WP08 cua provider — capability probe', () => {
   it('reports available when both TCC grants stand, with the pinned identity', async () => {
     const client = new ScriptedClient();
     client.responses.set('check_permissions', GRANTED);
-    const capabilities: ProviderCapabilities = await providerOf(client).describe();
+    const provider = providerOf(client);
+    const capabilities: ProviderCapabilities = await provider.describe();
+    const probe = await provider.describeSnapshot();
+    expect(probe.value).toBe(capabilities);
+    expect(probe.at).toBeGreaterThan(0);
+    expect((await provider.describeSnapshot()).at).toBe(probe.at);
+    expect(client.calls.filter(({ tool }) => tool === 'check_permissions')).toHaveLength(1);
     expect(capabilities.available).toBe(true);
     expect(capabilities.providerId).toBe('cua');
     expect(capabilities.providerVersion).toBe('0.34.1');

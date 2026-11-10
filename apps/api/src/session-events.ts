@@ -865,14 +865,15 @@ export function registerSessionEventRoutes(
         frame.itemId,
         frame.attemptId,
         frame.streamEpoch,
-        frame.contentKind
+        frame.chunkIndex
       ]);
       const bytes = Buffer.byteLength(JSON.stringify(frame));
       previewBytes += bytes - (pendingPreviews.get(key)?.bytes ?? 0);
       pendingPreviews.set(key, { frame, bytes });
-      // Preview is disposable; retain the newest frame per item while access
-      // is pending. Durable facts continue to resume only through their cursor.
-      if (pendingPreviews.size > 32 || previewBytes > 256 * 1024) {
+      // Deltas are incremental: replacing a queued frame loses text. Keep each
+      // chunk until checked; bound the queue and reconnect on overload so the
+      // durable snapshot can repair genuinely missed previews.
+      if (pendingPreviews.size > 512 || previewBytes > 256 * 1024) {
         close();
         return;
       }

@@ -165,7 +165,8 @@ it.each(['unconfirmed', 'downloaded', 'published'] as const)(
       expect(await readFile(file, 'utf8')).toBe('export const retainedUserEdit = true;\n');
       expect(second.messages.some((message) => message.type === 'download-started')).toBe(false);
       second.child.send({ type: 'close' });
-      expect((await second.exit).code).toBe(0);
+      const { code } = await second.exit;
+      expect(code, second.messages.find((message) => message.type === 'failed')?.message).toBe(0);
     } finally {
       await Promise.all(children.map(kill));
       await rm(root, { recursive: true, force: true });

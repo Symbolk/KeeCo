@@ -72,7 +72,9 @@ describe('Agent debug Session adapter', () => {
     );
     expect(conversation.mock.lastCall?.[0].unavailableReason).toContain('请先保存');
     rerender(<AgentDebugSession agentId="agent" tenantId="tenant" spec={spec} models={[]} />);
-    expect(conversation.mock.lastCall?.[0].unavailableReason).toContain('选择默认模型');
+    expect(conversation.mock.lastCall?.[0].unavailableReason).toContain(
+      '没有可用于调试的已授权模型'
+    );
   });
   it('sends execution requirements to the server without downgrading to a prompt', () => {
     const sandbox = {

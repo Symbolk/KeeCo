@@ -29,6 +29,7 @@ export interface FileSystemItem {
   icon?: ReactNode;
   modified?: string;
   type?: string;
+  source?: string;
   size?: string;
 }
 export type FileSystemAction =
@@ -53,9 +54,12 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   error?: string;
   footer?: ReactNode;
   toolbar?: ReactNode;
+  leading?: ReactNode;
   children?: ReactNode;
   compact?: boolean;
   showItemCount?: boolean;
+  browse?: boolean;
+  emptyText?: string;
 }
 
 /** Shared desktop file interactions; adapters own persistence and authorization. */
@@ -74,14 +78,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   error,
   footer,
   toolbar,
+  leading,
   children,
   compact = false,
+  browse = false,
+  emptyText,
   showItemCount = !compact
 }: FileSystemExplorerProps<T>) {
   useInterfaceLanguage();
   const readOnly = useFileReadOnlyPresentation();
   const onOperation = readOnly ? undefined : requestedOperation;
-  const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
+  const [localLayout, setLocalLayout] = useState<'grid' | 'list'>(browse ? 'list' : 'grid');
   const layout = controlledLayout ?? localLayout;
   const [selected, setSelected] = useState<string[]>([]);
   const [clipboard, setClipboard] = useState<{ items: T[]; cut: boolean }>();
@@ -95,6 +102,28 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     setSelected([]);
     setNotice('');
   }, [location]);
+  useEffect(() => {
+    const node = surface.current;
+    if (!node) return;
+    const key = `keeco.materials.scroll:${label}:${location}`;
+    const saved = (() => {
+      try {
+        return Number(sessionStorage.getItem(key));
+      } catch {
+        return 0;
+      }
+    })();
+    if (Number.isFinite(saved) && saved > 0) node.scrollTop = saved;
+    const remember = () => {
+      try {
+        sessionStorage.setItem(key, String(node.scrollTop));
+      } catch {
+        /* The open list stays usable when storage is blocked. */
+      }
+    };
+    node.addEventListener('scroll', remember, { passive: true });
+    return () => node.removeEventListener('scroll', remember);
+  }, [label, location]);
   const selection = items.filter((item) => selected.includes(item.id));
   function view(next: 'grid' | 'list') {
     setLocalLayout(next);
@@ -293,32 +322,33 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   return (
     <div className={`file-system-explorer${compact ? ' is-compact' : ''}`}>
-      <WindowToolbar disabled={compact} className="file-system-toolbar">
-        {(!compact || path.length > 0) && (
-          <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
-            <ControlButton
-              htmlType="button"
-              onClick={() => onNavigate?.('')}
-              aria-current={!path.length ? 'page' : undefined}
-            >
-              <Home size={16} />
-              <span>{label}</span>
-            </ControlButton>
-            {path.map((part, index) => (
-              <span className="file-system-crumb" key={part.id}>
-                <ChevronRight size={14} />
-                <ControlButton
-                  htmlType="button"
-                  onClick={() => onNavigate?.(part.id)}
-                  aria-current={index === path.length - 1 ? 'page' : undefined}
-                  title={part.name}
-                >
-                  {part.name}
-                </ControlButton>
-              </span>
-            ))}
-          </nav>
-        )}
+      <WindowToolbar disabled={compact || browse} className="file-system-toolbar">
+        {leading ??
+          (onNavigate && (!compact || path.length > 0) && (
+            <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
+              <ControlButton
+                htmlType="button"
+                onClick={() => onNavigate?.('')}
+                aria-current={!path.length ? 'page' : undefined}
+              >
+                <Home size={16} />
+                <span>{label}</span>
+              </ControlButton>
+              {path.map((part, index) => (
+                <span className="file-system-crumb" key={part.id}>
+                  <ChevronRight size={14} />
+                  <ControlButton
+                    htmlType="button"
+                    onClick={() => onNavigate?.(part.id)}
+                    aria-current={index === path.length - 1 ? 'page' : undefined}
+                    title={part.name}
+                  >
+                    {part.name}
+                  </ControlButton>
+                </span>
+              ))}
+            </nav>
+          ))}
         <div className="file-system-tools" role="group" aria-label={interfaceCopy('文件显示方式')}>
           <ControlButton
             htmlType="button"
@@ -406,7 +436,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 event.preventDefault();
                 ask('delete', selection);
               }
-              if (key === 'enter' && selection.length === 1) {
+              if (
+                key === 'enter' &&
+                selection.length === 1 &&
+                !(event.target as HTMLElement).closest('button')
+              ) {
                 event.preventDefault();
                 onOpen(selection[0]!);
               }
@@ -426,8 +460,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               {layout === 'list' && (
                 <div className="file-system-columns" aria-hidden>
                   <span>{interfaceCopy('名称')}</span>
-                  <span>{interfaceCopy('修改日期')}</span>
-                  <span>{interfaceCopy('类型')}</span>
+                  <span>{interfaceCopy('来源')}</span>
+                  <span>{interfaceCopy('修改时间')}</span>
                   <span>{interfaceCopy('大小')}</span>
                 </div>
               )}
@@ -464,19 +498,31 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                               ? current.filter((id) => id !== item.id)
                               : [...current, item.id]
                           );
-                        else setSelected([item.id]);
+                        else {
+                          setSelected([item.id]);
+                          if (browse || readOnly) onOpen(item);
+                        }
                       }}
-                      onDoubleClick={() => onOpen(item)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !browse && !readOnly) {
+                          event.preventDefault();
+                          onOpen(item);
+                        }
+                      }}
+                      onDoubleClick={browse || readOnly ? undefined : () => onOpen(item)}
                     >
                       <span className="file-system-artwork">
                         {item.icon ?? <Folder size={36} />}
                       </span>
-                      <span className="file-system-name">{item.name}</span>
+                      <span className="file-system-name">
+                        {item.name}
+                        {item.type && (compact || (browse && layout === 'list')) && (
+                          <small className="file-system-type">{item.type}</small>
+                        )}
+                      </span>
+                      <small className="file-system-source">{item.source || '—'}</small>
                       <time>{item.modified || '—'}</time>
-                      <small>
-                        {item.folder ? interfaceCopy('文件夹') : item.type || interfaceCopy('文件')}
-                      </small>
-                      <small>{item.folder ? '—' : item.size || '—'}</small>
+                      <small>{item.size || '—'}</small>
                     </ControlButton>
                   </div>
                 </Dropdown>
@@ -487,8 +533,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 {interfaceCopy('正在加载文件…')}
               </p>
             )}
-            {!loading && !items.length && (
-              <p className="file-system-empty">{interfaceCopy('这里还没有文件')}</p>
+            {!error && !loading && !items.length && (
+              <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
             )}
           </div>
         </Dropdown>

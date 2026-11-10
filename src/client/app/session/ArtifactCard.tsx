@@ -39,7 +39,11 @@ export function ArtifactCard({
     state?: string;
   };
   const { resourceId, versionRef } = payload;
-  const { description, failed } = useResourceDescription(item.sessionId, resourceId, versionRef);
+  const { description, failed, retry } = useResourceDescription(
+    item.sessionId,
+    resourceId,
+    versionRef
+  );
   const kind = artifactKind(description?.name, description?.mediaType);
   const visual =
     !!description &&
@@ -73,7 +77,9 @@ export function ArtifactCard({
           <span className="sess-file-name">{name}</span>
           {meta ? <span className="sess-file-meta">{meta}</span> : null}
         </span>
-        {onOpen ? <ChevronRight size={15} className="sess-file-chevron" aria-hidden /> : null}
+        {onOpen && !failed ? (
+          <ChevronRight size={15} className="sess-file-chevron" aria-hidden />
+        ) : null}
       </span>
     </>
   );
@@ -85,6 +91,11 @@ export function ArtifactCard({
         data-visual={url ? true : undefined}
       >
         {content}
+        {failed && resourceId && versionRef && (
+          <ControlButton type="text" onClick={retry}>
+            {interfaceCopy('重试')}
+          </ControlButton>
+        )}
       </ConversationFileSurface>
     );
   return (

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
-import { hashPassword, newSessionToken } from './password.js';
+import { hashPassword, newSessionToken, parsePasswordRecord } from './password.js';
 import { normalizeEmail } from './store.js';
 
 /**
@@ -95,13 +95,7 @@ function quoteIdent(name: string): string {
 
 /** Structural check: parseable PBKDF2 record with sane bounds. */
 export function isPbkdf2Record(hash: string): boolean {
-  const parts = hash.split('$');
-  if (parts.length !== 5 || parts[1] !== 'pbkdf2-sha256') return false;
-  const iterations = Number(parts[2]);
-  if (!Number.isInteger(iterations) || iterations < 100_000 || iterations > 5_000_000) return false;
-  const salt = Buffer.from(parts[3]!, 'base64url');
-  const key = Buffer.from(parts[4]!, 'base64url');
-  return salt.length >= 8 && key.length >= 16;
+  return parsePasswordRecord(hash) !== null;
 }
 
 const makeId = (_prefix: string) => newEntityId();
@@ -440,7 +434,6 @@ export async function migrateLegacyIdentity(
 
 const LEGACY_HEX_HASH = /^[0-9a-f]{64}$/;
 
-// Historical verification digest used by restoration reports.
 export const LEGACY_PASSWORD_SEED_ANCHOR =
   'b044acc111d10d646ddeece86b4afd652709beddb7ca3172512eabde6c1bcf4e';
 

@@ -6,7 +6,9 @@ export function isDebugExecutionLocationUpdate(
   if (current.pathname !== next.pathname || current.hash !== next.hash) return false;
   const before = new URLSearchParams(current.search);
   const after = new URLSearchParams(next.search);
-  before.delete('execution');
-  after.delete('execution');
+  for (const key of ['execution', 'view', 'node']) {
+    before.delete(key);
+    after.delete(key);
+  }
   return before.toString() === after.toString();
 }

@@ -1,20 +1,20 @@
 /* Gateway request trace workspace */
 .gateway-request-page,
 .gateway-trace-drawer {
-  --gateway-surface: var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff));
-  --gateway-soft: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill, #f5f5f5));
-  --gateway-line: var(--tlaic-color-border, var(--admin-color-border, #f0f0f0));
+  --gateway-surface: var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff));
+  --gateway-soft: var(--keeco-color-bg-fill, var(--admin-color-bg-fill, #f5f5f5));
+  --gateway-line: var(--keeco-color-border, var(--admin-color-border, #f0f0f0));
   --gateway-heading: var(
-    --tlaic-color-text-heading,
+    --keeco-color-text-heading,
     var(--admin-color-text-heading, rgba(0, 0, 0, 0.88))
   );
   --gateway-muted: var(
-    --tlaic-color-text-secondary,
+    --keeco-color-text-secondary,
     var(--admin-color-text-secondary, rgba(0, 0, 0, 0.45))
   );
-  --gateway-blue: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
-  --gateway-green: var(--tlaic-color-success, var(--admin-color-success, #52c41a));
-  --gateway-amber: var(--tlaic-color-warning, var(--admin-color-warning, #faad14));
+  --gateway-blue: var(--keeco-color-primary, var(--admin-color-primary, #3264d6));
+  --gateway-green: var(--keeco-color-success, var(--admin-color-success, #52c41a));
+  --gateway-amber: var(--keeco-color-warning, var(--admin-color-warning, #faad14));
   --gateway-code-fg: var(--ant-color-text, var(--gateway-heading));
   --gateway-code-bg: var(--ant-color-fill-alter, var(--gateway-soft));
 }
@@ -491,4 +491,14 @@
     grid-template-columns: minmax(96px, 38%) minmax(160px, 1fr);
     min-width: 320px;
   }
+}
+
+.gateway-monitor-record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--keeco-width-side)), 1fr));
+  gap: var(--keeco-space-5);
+  overflow-wrap: anywhere;
+}
+.gateway-monitor-record > * {
+  min-width: 0;
 }

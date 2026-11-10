@@ -184,7 +184,16 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
       authority.admission!(
         current,
         'mutateEvent',
-        [owner.ownerId, sourceId, newEntityId(), {}],
+        [
+          owner.ownerId,
+          sourceId,
+          newEntityId(),
+          {
+            kind: 'delete',
+            commandKey: 'unauthorized-delete',
+            expectedRevisionAt: new Date().toISOString()
+          }
+        ],
         action
       )
     ).rejects.toMatchObject({ statusCode: 503 });

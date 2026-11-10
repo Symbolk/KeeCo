@@ -24,10 +24,11 @@ export function readFileDirectory(
   parentId: string,
   offset: number,
   signal: AbortSignal,
-  type: 'all' | 'document' | 'attachment' = 'all'
+  type: 'all' | 'document' | 'attachment' = 'all',
+  query = ''
 ) {
   return apiQuery<FileList>('/api/v1/files', {
-    query: { parentId: parentId || undefined, offset, type },
+    query: { parentId: parentId || undefined, offset, type, query },
     signal
   });
 }

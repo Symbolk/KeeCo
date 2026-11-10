@@ -122,6 +122,35 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       tenantId
     );
     expect(receipt.store.item.owner).toEqual({ kind: 'enterprise', id: tenantId });
+    const releases = '/api/v1/agent-center/releases';
+    const catalog = await world.app.inject({ url: releases, headers: creator.headers });
+    expect(catalog.json().data).toContainEqual(
+      expect.objectContaining({ releaseId: receipt.id, publishedAt: receipt.createdAt })
+    );
+    const grantInput = { visibility: { scope: 'users', userIds: [administrator.userId] } };
+    const grant = await world.app.inject({
+      method: 'POST',
+      url: releases + '/grants?releaseId=' + receipt.id,
+      headers: creator.headers,
+      payload: grantInput
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const listForMember = (headers: typeof creator.headers) =>
+      world.app.inject({
+        url: '/api/self/v1/agent-center/grants',
+        headers: { cookie: headers.cookie.split('; ')[0]! }
+      });
+    expect((await listForMember(creator.headers)).json().data).toEqual([]);
+    expect((await listForMember(administrator.headers)).json().data).toContainEqual(
+      expect.objectContaining({
+        grant: expect.objectContaining({
+          grantId: grant.json().grantId,
+          currentReleaseId: receipt.id,
+          ...grantInput
+        })
+      })
+    );
+
     const exportPersonal = await world.app.inject({
       method: 'POST',
       url: url.replace(`&enterpriseId=${tenantId}`, ''),

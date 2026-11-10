@@ -5,16 +5,13 @@ import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { officeDocumentName, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
 import { toolIcon } from './tool-presentation/ToolSummaryRow';
-
-const TAIL_LINES = 12;
-const TAIL_LINE_WIDTH = 240;
 
 function draftView(
   state: SessionViewState,
@@ -42,26 +39,11 @@ export function ToolDraftCard({
   void interfaceLanguage;
   const view = draftView(state, itemId, items);
   const Icon = toolIcon(view.category);
-  const tail = useMemo(
-    () =>
-      view.body
-        ?.split('\n')
-        .slice(-TAIL_LINES)
-        .map((line) =>
-          line.length > TAIL_LINE_WIDTH ? `${line.slice(0, TAIL_LINE_WIDTH)}…` : line
-        )
-        .join('\n'),
-    [view.body]
-  );
   return (
-    <section
-      className="sess-draft"
-      aria-label={`${view.headline}${view.target ? ` ${view.target}` : ''}`}
-    >
+    <section className="sess-draft" aria-label={view.headline}>
       <div className="sess-draft-head">
         <Icon size={16} aria-hidden />
         <span className="sess-draft-headline">{view.headline}</span>
-        {view.target ? <span className="sess-tool-subject">{view.target}</span> : null}
         {view.size ? (
           <span className="sess-draft-meta">
             {view.size} · {view.lines}
@@ -69,11 +51,6 @@ export function ToolDraftCard({
           </span>
         ) : null}
       </div>
-      {tail !== undefined ? (
-        <pre className="sess-draft-body" aria-hidden>
-          <code>{tail}</code>
-        </pre>
-      ) : null}
     </section>
   );
 }

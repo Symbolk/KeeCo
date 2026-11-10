@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ApiError } from '../../../shared/api/errors';
 import InteractionOpsPage from './InteractionOpsPage';
 import type { InteractionOpsStatus } from '../../../shared/api/interactions';
 
@@ -8,10 +11,11 @@ import type { InteractionOpsStatus } from '../../../shared/api/interactions';
  * 来自 GET /ops/status；请求失败时诚实呈现错误，绝不渲染“一切正常”。
  */
 
-const statusApi = vi.hoisted(() => ({ status: vi.fn() }));
+const statusApi = vi.hoisted(() => ({ status: vi.fn(), gates: vi.fn() }));
 
 vi.mock('../../../shared/api/interactions', () => ({
-  interactionOpsApi: { status: (...args: unknown[]) => statusApi.status(...args) }
+  interactionOpsApi: { status: (...args: unknown[]) => statusApi.status(...args) },
+  computerUseApi: { status: (...args: unknown[]) => statusApi.gates(...args) }
 }));
 
 const healthyStatus: InteractionOpsStatus = {
@@ -67,36 +71,106 @@ const healthyStatus: InteractionOpsStatus = {
   ]
 };
 
+const grantedGates = {
+  configured: true,
+  driver: {
+    binaryPath: '/opt/keeco/cua-driver',
+    version: '1',
+    sha256: 'a'.repeat(64),
+    verified: true,
+    failure: null
+  },
+  composed: true,
+  capabilities: {
+    providerId: 'cua',
+    providerVersion: '1',
+    surfaceKinds: ['native-window'],
+    observationModes: ['image'],
+    actions: ['pointer'],
+    platform: { os: 'macos', arch: 'arm64' },
+    permissionStates: [
+      { permission: 'accessibility', state: 'granted' },
+      { permission: 'screen_capture', state: 'granted' }
+    ],
+    available: true
+  },
+  probeError: null,
+  gates: {
+    driver: 'verified' as const,
+    reachability: 'reachable' as const,
+    keecoAuthorization: 'granted' as const,
+    osAuthorization: 'granted' as const
+  }
+};
+
+function openPage() {
+  statusApi.gates.mockResolvedValue(grantedGates);
+  const client = new QueryClient();
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <InteractionOpsPage />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
 describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
   afterEach(() => {
     cleanup();
     statusApi.status.mockReset();
+    statusApi.gates.mockReset();
   });
 
   it('renders the live 权限归属 row with its quarantine reason, capacity and sweep facts', async () => {
     statusApi.status.mockResolvedValue(healthyStatus);
-    render(<InteractionOpsPage />);
-    await waitFor(() => expect(screen.getByText('browser')).toBeDefined());
+    openPage();
+    await waitFor(() => expect(screen.getByText('浏览器')).toBeDefined());
+    await screen.findByText('已授权');
     // 归属渲染：隔离原因可见（A20 —— 残留不视为释放）。
     expect(screen.getByText(/cleanup-leftovers:process p-2/)).toBeDefined();
     // 容量与收割事实。
-    expect(screen.getByText(/存活 2 \/ 上限 8/)).toBeDefined();
+    expect(screen.getByText(/节点容量 · 2 \/ 8/)).toBeDefined();
+    expect(screen.getByText('已通过')).toBeDefined();
+    expect(screen.getByText('可达')).toBeDefined();
+    expect(screen.getByText('已授权')).toBeDefined();
+    expect(screen.getByText('已授予')).toBeDefined();
+    fireEvent.click(screen.getByText(/每 60 秒/));
+    expect(screen.getByText('就绪 1 · 隔离 1')).toBeDefined();
     expect(screen.getByText(/候选 3 · 回收 2 ·/)).toBeDefined();
-    expect(screen.getByText('resource.reaped')).toBeDefined();
+    expect(screen.getByTitle('resource.reaped')).toBeDefined();
   });
 
   it('shows the failure state honestly — never a fake all-normal view', async () => {
     statusApi.status.mockRejectedValue(new Error('permission denied'));
-    render(<InteractionOpsPage />);
-    await waitFor(() => expect(screen.getByText('无法加载交互运维状态')).toBeDefined());
+    openPage();
+    await waitFor(() => expect(screen.getByText('无法加载浏览器与桌面')).toBeDefined());
     expect(screen.getByRole('alert')).toBeDefined();
     expect(screen.queryByText(/permission denied/)).toBeNull();
     // 数据面完全缺席：没有任何“正常”字样。
     expect(screen.queryByText(/存活 \d+ \/ 上限 \d+/)).toBeNull();
     statusApi.status.mockResolvedValue(healthyStatus);
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByText('browser');
-    expect(screen.queryByText('无法加载交互运维状态')).toBeNull();
+    await screen.findByText('浏览器');
+    expect(screen.queryByText('无法加载浏览器与桌面')).toBeNull();
+  });
+
+  it('retains the last result on outage but conceals it when permission is withdrawn', async () => {
+    statusApi.status.mockResolvedValueOnce(healthyStatus);
+    openPage();
+    await screen.findByText('浏览器');
+    statusApi.status.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await screen.findByText('刷新失败，已保留上次结果');
+    expect(screen.getByText('浏览器')).toBeDefined();
+    statusApi.status.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('无权查看交互运行状态');
+    expect(screen.queryByText('浏览器')).toBeNull();
+    statusApi.status.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('无法加载浏览器与桌面');
+    expect(screen.queryByText('浏览器')).toBeNull();
   });
 
   it('renders the honest not-yet-swept zero state', async () => {
@@ -110,7 +184,7 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
         lastReapAt: null
       }
     });
-    render(<InteractionOpsPage />);
+    openPage();
     await waitFor(() => expect(screen.getByText(/本进程尚未清扫/)).toBeDefined());
   });
 });

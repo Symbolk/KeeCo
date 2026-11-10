@@ -29,7 +29,7 @@
 .office-zoom-control > svg {
   display: none;
 }
-.office-zoom-control > .ant-select {
+.office-zoom-control > .keeco-select {
   width: 112px;
 }
 .office-word-block[data-list-label] {
@@ -587,11 +587,10 @@
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
   background: var(--app-surface, #fff);
 }
-.office-pdf-reading-bar .ant-btn {
+.office-pdf-reading-bar .keeco-button {
   width: 26px;
   min-width: 26px;
   height: 28px;
-  padding: 3px;
 }
 .office-pdf-page-navigation,
 .office-pdf-page-navigation form,
@@ -610,9 +609,7 @@
 .office-pdf-page-navigation input {
   width: 36px;
   min-width: 0;
-  padding-inline: 2px;
   text-align: center;
-  font-size: 12px;
 }
 .office-pdf-reading-zoom {
   margin-inline-start: auto;
@@ -715,7 +712,7 @@
   flex: 0 0 auto;
   max-width: none;
 }
-.office-document-editor .office-preview-actions > .ant-btn {
+.office-document-editor .office-preview-actions > .keeco-button {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -728,16 +725,13 @@
   min-width: 0;
   overflow: visible;
 }
-.office-word-format-actions > .office-edit-toolbar-group > .ant-input {
+.office-word-format-actions > .office-edit-toolbar-group > .keeco-input {
   width: 54px;
   flex: 0 0 54px;
 }
-.office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+.office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
   width: 96px;
   min-width: 76px;
-}
-.office-word-format-actions > .office-edit-toolbar-group > :is(.ant-input, .ant-select):hover {
-  background: var(--ant-color-fill-tertiary);
 }
 .office-word-more-panel {
   max-width: min(360px, calc(100vw - 48px));
@@ -757,7 +751,6 @@
 @container workspace (max-width: 560px) {
   .office-word-navigation .office-toolbar-menu-trigger {
     gap: 4px;
-    padding-inline: 4px;
   }
   .office-word-navigation .office-toolbar-command-label {
     display: none;
@@ -766,18 +759,18 @@
     gap: 2px;
     padding-inline: 4px;
   }
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
     width: 78px;
     min-width: 64px;
   }
 }
 
 @container workspace (max-width: 480px) {
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
     width: 64px;
     min-width: 64px;
   }
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-input {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-input {
     width: 44px;
     flex-basis: 44px;
   }
@@ -820,20 +813,16 @@
   padding-inline: 4px;
   border-inline: 1px solid var(--app-border-soft, #edf0f4);
 }
-.office-sheet-font-actions > .ant-select {
+.office-sheet-font-actions > .keeco-select {
   width: 96px;
   min-width: 64px;
 }
-.office-sheet-font-actions > .ant-input {
+.office-sheet-font-actions > .keeco-input {
   width: 48px;
 }
-.office-sheet-font-actions > :is(.ant-select, .ant-input):hover {
-  background: var(--ant-color-fill-tertiary);
-}
-.office-sheet-font-actions > .ant-btn {
+.office-sheet-font-actions > .keeco-button {
   width: 28px;
   min-width: 28px;
-  padding-inline: 0;
 }
 .office-sheet-format-panel {
   display: grid;
@@ -842,7 +831,7 @@
   width: min(300px, calc(100vw - 48px));
   padding: 4px;
 }
-.office-sheet-format-panel > .ant-select {
+.office-sheet-format-panel > .keeco-select {
   width: 100%;
 }
 .office-sheet-format-color {
@@ -852,7 +841,7 @@
   font-size: 12px;
 }
 @container workspace (max-width: 560px) {
-  .office-sheet-font-actions > .ant-select {
+  .office-sheet-font-actions > .keeco-select {
     width: 72px;
   }
   .office-sheet-range-actions {
@@ -888,7 +877,7 @@
   padding: 0;
   border: 0;
 }
-.office-word-text-options > .ant-select {
+.office-word-text-options > .keeco-select {
   flex: 1 1 130px;
   min-width: 0;
 }
@@ -896,7 +885,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.office-word-paragraph-options > .ant-select {
+.office-word-paragraph-options > .keeco-select {
   width: 100%;
   min-width: 0;
 }
@@ -904,14 +893,8 @@
   width: 100%;
   justify-content: flex-start;
 }
-.office-word-format-actions > .ant-btn[data-control='font-bold'] {
+.office-word-format-actions > .keeco-button[data-control='font-bold'] {
   min-width: 28px;
-  padding-inline: 6px;
-}
-.office-word-format-actions .ant-btn[aria-pressed='mixed'],
-.office-word-format-section .ant-btn[aria-pressed='mixed'] {
-  color: var(--app-primary, #3264d6);
-  background: var(--ant-color-fill-tertiary);
 }
 
 @container workspace (min-width: 521px) and (max-width: 700px) {
@@ -920,13 +903,9 @@
   }
   .office-word-navigation .office-toolbar-menu-trigger {
     gap: 4px;
-    padding-inline: 4px;
   }
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
     width: 78px;
-  }
-  .office-word-format-actions > .ant-btn {
-    padding-inline: 6px;
   }
 }
 @container workspace (max-width: 520px) {
@@ -939,12 +918,12 @@
     width: 100%;
     gap: 6px;
   }
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
     flex: 1 1 0;
     width: auto;
     min-width: 0;
   }
-  .office-word-format-actions > .office-edit-toolbar-group > .ant-input {
+  .office-word-format-actions > .office-edit-toolbar-group > .keeco-input {
     flex: 0 0 60px;
     width: 60px;
   }
@@ -960,6 +939,6 @@
   align-items: center;
   gap: 4px;
 }
-.office-word-format-footer > .ant-btn {
+.office-word-format-footer > .keeco-button {
   white-space: nowrap;
 }

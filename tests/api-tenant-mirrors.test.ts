@@ -2,9 +2,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { registerTenantMirrorRoutes } from '../apps/api/src/tenant-mirrors.js';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 
@@ -22,16 +21,16 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
   it('serves the ops mirrors, observability pair and sandbox boundaries', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
 
     const app: FastifyInstance = Fastify({ logger: false });
     registerTenantMirrorRoutes(app, {
@@ -47,20 +46,17 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
     await app.ready();
 
     const instances = await app.inject({ url: '/api/v1/ops/instances-runtime' });
-    expect(instances.statusCode).toBe(200);
-    expect(instances.json().scope).toBe('tenant');
+    expect(instances.statusCode).toBe(501);
+    expect(instances.json().error.code).toBe('business_operation_not_implemented');
 
     const capacity = await app.inject({ url: '/api/v1/ops/capacity-scheduling' });
-    expect(capacity.statusCode).toBe(200);
-    expect(typeof capacity.json().capacity.totalSlots).toBe('number');
+    expect(capacity.statusCode).toBe(501);
 
     const alerts = await app.inject({ url: '/api/v1/ops/observability-alerts' });
-    expect(alerts.statusCode).toBe(200);
-    expect(typeof alerts.json().summary.totalAlerts).toBe('number');
+    expect(alerts.statusCode).toBe(501);
 
     const events = await app.inject({ url: '/api/v1/ops/runtime-events' });
-    expect(events.statusCode).toBe(200);
-    expect(Array.isArray(events.json().events)).toBe(true);
+    expect(events.statusCode).toBe(501);
 
     const monitor = await app.inject({ url: '/api/v1/ops/service-monitor' });
     expect(monitor.statusCode).toBe(200);
@@ -81,8 +77,8 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
 
     for (const path of ['/api/v1/observability/summary', '/api/center/v1/observability/summary']) {
       const response = await app.inject({ url: path });
-      expect(response.statusCode).toBe(200);
-      expect(typeof response.json().totalAlerts).toBe('number');
+      expect(response.statusCode).toBe(501);
+      expect(response.json().error.code).toBe('business_operation_not_implemented');
     }
     for (const path of [
       '/api/v1/observability/alerts/actions',
@@ -96,12 +92,11 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
     }
 
     const sandboxes = await app.inject({ url: '/api/v1/sandboxes' });
-    expect(sandboxes.statusCode).toBe(200);
-    expect(Array.isArray(sandboxes.json().sandboxes)).toBe(true);
+    expect(sandboxes.statusCode).toBe(503);
 
     const detail = await app.inject({ url: '/api/v1/sandboxes/detail?id=sb_it' });
-    expect(detail.statusCode).toBe(404);
-    expect(detail.json().error.code).toBe('sandbox_not_found');
+    expect(detail.statusCode).toBe(503);
+    expect(detail.json().error.code).toBe('sandbox_fleet_unavailable');
 
     for (const path of [
       '/api/v1/sandboxes/diagnose',

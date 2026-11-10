@@ -1,24 +1,116 @@
-/* WP12 步骤 5 交互运维页 —— 卡片栅格与行块排版。 */
-.tenant-interaction-ops-page .ix-ops-grid {
+.device-ops-meta,
+.device-ops-events > li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2) var(--keeco-space-6);
+}
+.device-ops-meta,
+.device-ops-facts dt,
+.device-ops-records dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.device-ops-capacity {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 12px;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-inline-start: 2px solid var(--keeco-color-primary);
 }
-
-.tenant-interaction-ops-page .ix-ops-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--admin-color-border, rgba(5, 5, 5, 0.09));
-  border-radius: 8px;
-  background: var(--admin-color-bg-container, #fff);
+.device-ops-capacity[data-full='true'] {
+  border-inline-start-color: var(--keeco-color-warning);
 }
-
-.tenant-interaction-ops-page .ix-ops-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--admin-color-text, rgba(5, 5, 5, 0.88));
+.device-ops-capacity strong,
+.device-ops-facts dd {
+  font-weight: var(--keeco-weight-medium);
+}
+.device-ops-capacity span {
+  color: var(--keeco-color-text-secondary);
+}
+.device-ops-facts,
+.device-ops-gates {
+  margin: 0;
+}
+.device-ops-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-4);
+}
+.device-ops-gates {
+  display: grid;
+  grid-template-columns: minmax(0, min(35%, calc(var(--keeco-space-8) * 5))) minmax(0, 1fr);
+  gap: var(--keeco-space-4) var(--keeco-space-2);
+}
+.device-ops-gates dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.device-ops-gates dd {
+  margin: 0;
+  font-weight: var(--keeco-weight-medium);
+}
+.device-ops-facts dd,
+.device-ops-records dd,
+.device-ops-records dl {
+  margin: 0;
+}
+.device-ops-facts dt {
+  margin-block-end: var(--keeco-space-2);
+}
+.device-ops-facts summary {
+  cursor: pointer;
+}
+.device-ops-sweep,
+.device-ops-cell {
+  display: grid;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+}
+.device-ops-sweep {
+  margin-top: var(--keeco-space-2);
+  font-weight: var(--keeco-weight-regular);
+}
+.device-ops-section {
+  display: grid;
+  gap: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+  padding-top: var(--keeco-space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-ops-section h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.device-ops-section p,
+.device-ops-records,
+.device-ops-events {
+  margin: 0;
+}
+.device-ops-events,
+.device-ops-records {
+  padding: 0;
+  list-style: none;
+}
+.device-ops-events > li {
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-1);
+}
+.device-ops-records > li {
+  padding-block: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.device-ops-records dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-1);
+}
+@container admin-content (max-width: 767px) {
+  .device-ops-facts {
+    grid-template-columns: 1fr;
+  }
 }

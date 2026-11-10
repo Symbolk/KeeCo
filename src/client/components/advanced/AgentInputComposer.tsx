@@ -12,6 +12,7 @@ import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AlertCircle,
   ArrowUp,
   AtSign,
   Blocks,
@@ -37,6 +38,7 @@ import {
   ListTodo,
   LoaderCircle,
   Mic,
+  Monitor,
   Paperclip,
   Pause,
   Pencil,
@@ -535,6 +537,13 @@ export interface AgentInputComposerProps {
   execution?: AgentInputComposerExecution;
   /** Keep the collaboration composer on one send/interrupt control. */
   actionLayout?: 'full' | 'single';
+  /** Independent recovery shown above the input panel. The draft stays in the field. */
+  alert?: {
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+    onDismiss?: () => void;
+  };
   submitLabel?: string;
   submitPending?: boolean;
   submitDisabled?: boolean;
@@ -625,6 +634,7 @@ export function AgentInputComposer({
   selectedParticipants = [],
   speed = 'balanced',
   suggestions = [],
+  alert,
   submitLabel = interfaceCopy('发送消息'),
   submitDisabled,
   submitPending = false,
@@ -638,6 +648,7 @@ export function AgentInputComposer({
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useCompactViewport();
   const [mobileEditing, setMobileEditing] = useState(false);
+  const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
     setMobileEditing(false);
   }, [mobile]);
@@ -1222,7 +1233,27 @@ export function AgentInputComposer({
       interfaceCopy('附件'),
       'file'
     );
-  const visibleExtensionActions = extensionActions.filter((action) =>
+  const pluginCapability = capabilities.find(
+    (group) => group.id === pluginControl?.capabilityGroupId
+  );
+  const menuActions = [...extensionActions];
+  if (
+    !mobile &&
+    actionLayout === 'single' &&
+    pluginControl &&
+    !pluginCapability &&
+    pluginControl.onOpen
+  ) {
+    menuActions.push({
+      id: 'session-plugins',
+      label: pluginControl.label ?? interfaceCopy('插件'),
+      description: interfaceCopy('已选择 {{v0}} 项', { v0: pluginControl.count }),
+      icon: Blocks,
+      disabled: inputDisabled || pluginControl.disabled,
+      onSelect: pluginControl.onOpen
+    });
+  }
+  const visibleExtensionActions = menuActions.filter((action) =>
     matchesComposerQuery(normalizedTriggerQuery, action.label, action.description)
   );
   const orchestrationModeSuggestions = (
@@ -1341,9 +1372,6 @@ export function AgentInputComposer({
     // their selection in onValueChange before this reconciliation runs.
   }, [inlineSelectionKey, value]);
   const capabilitiesRef = useRef(capabilities);
-  const pluginCapability = capabilities.find(
-    (group) => group.id === pluginControl?.capabilityGroupId
-  );
   capabilitiesRef.current = capabilities;
   const browsingCapabilities = composerPaletteKind === 'slash' || composerPaletteKind === 'plus';
   useEffect(() => {
@@ -1844,7 +1872,8 @@ export function AgentInputComposer({
         submitPending ||
         inputDisabled ||
         !hasComposerContent ||
-        attachments.some((item) => item.state === 'uploading')
+        attachments.some((item) => item.state === 'uploading') ||
+        (actionLayout === 'single' && attachments.some((item) => item.state === 'error'))
       );
   const singleActionDisabled = interruptAction
     ? !execution?.stop ||
@@ -1966,7 +1995,7 @@ export function AgentInputComposer({
 
   const composerStartControls = (
     <>
-      {!mobile ? plusControl : null}
+      {!mobile || actionLayout === 'single' ? plusControl : null}
       {mobile && taskMode && (taskMode.goal?.active || taskMode.value === 'plan') ? (
         <button
           type="button"
@@ -2130,7 +2159,7 @@ export function AgentInputComposer({
   const composerSettingsControls = (
     <>
       {usageMeter}
-      {pluginControl ? (
+      {pluginControl && (actionLayout !== 'single' || pluginCapability || !enabled.extensions) ? (
         <Popover
           open={Boolean(pluginCapability) && pluginMenuOpen}
           onOpenChange={(open) => {
@@ -2592,7 +2621,7 @@ export function AgentInputComposer({
             title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
           >
             <span className="agent-home-model-config-icon" aria-hidden>
-              <Sparkles size={16} />
+              {actionLayout === 'single' ? <Monitor size={16} /> : <Sparkles size={16} />}
             </span>
             <ModelOriginMark
               origin={
@@ -2840,19 +2869,27 @@ export function AgentInputComposer({
       className="agent-home-send"
       type="button"
       data-action-state={singleActionDisabled ? 'disabled' : interruptAction ? 'interrupt' : 'send'}
-      aria-label={interruptAction ? interfaceCopy('中断执行') : submitLabel}
+      aria-label={
+        interruptAction
+          ? execution?.stop?.pending
+            ? (execution.stop.pendingLabel ?? interfaceCopy('正在停止'))
+            : interfaceCopy('中断执行')
+          : submitLabel
+      }
       disabled={singleActionDisabled}
       onClick={() => {
         if (interruptAction) execution?.stop?.onAction();
         else void onSubmit();
       }}
     >
-      {interruptAction ? (
+      {interruptAction && execution?.stop?.pending ? (
+        <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
+      ) : interruptAction ? (
         <Square size={16} fill="currentColor" aria-hidden />
       ) : submitPending ? (
         <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
       ) : (
-        <ArrowUp size={21} aria-hidden />
+        <ArrowUp size={20} aria-hidden />
       )}
     </button>
   ) : null;
@@ -2905,6 +2942,72 @@ export function AgentInputComposer({
       </>
     ) : null;
 
+  const failedAttachment = attachments.find((item) => item.state === 'error');
+  const surfaceAlert =
+    actionLayout === 'single'
+      ? alert
+        ? { key: `parent:${alert.message}`, ...alert }
+        : failedAttachment
+          ? {
+              key: `attachment:${failedAttachment.localId}:${failedAttachment.error ?? ''}`,
+              message:
+                failedAttachment.error ||
+                interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name })
+            }
+          : modelUnavailableReason
+            ? {
+                key: `unavailable:${modelUnavailableReason}`,
+                message: modelUnavailableReason,
+                actionLabel: onModelsConfigure ? interfaceCopy('更换模型') : undefined,
+                onAction: onModelsConfigure
+              }
+            : modelsError
+              ? {
+                  key: `models:${modelsError}`,
+                  message: modelsError,
+                  actionLabel: onModelsReload
+                    ? interfaceCopy('重试')
+                    : onModelsConfigure
+                      ? interfaceCopy('更换模型')
+                      : undefined,
+                  onAction: onModelsReload ?? onModelsConfigure
+                }
+              : unavailableCommand
+                ? {
+                    key: 'command-unavailable',
+                    message: interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')
+                  }
+                : unresolvedAgentMention
+                  ? {
+                      key: 'agent-unresolved',
+                      message:
+                        leadingMentionAgents.length > 1
+                          ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
+                          : interfaceCopy('请确认这次请求的执行智能体。'),
+                      actionLabel:
+                        leadingMentionAgents.length === 1
+                          ? leadingMentionAgents[0]!.disabled
+                            ? (leadingMentionAgents[0]!.actionLabel ??
+                              interfaceCopy('查看启用条件'))
+                            : interfaceCopy('使用 {{v0}}', { v0: leadingMentionAgents[0]!.name })
+                          : undefined,
+                      onAction:
+                        leadingMentionAgents.length === 1
+                          ? () => {
+                              const agent = leadingMentionAgents[0]!;
+                              if (agent.disabled) agent.onUnavailable?.();
+                              else
+                                onSelectedParticipantsChange?.([
+                                  { id: agent.id, kind: 'agent', name: agent.name }
+                                ]);
+                            }
+                          : undefined
+                    }
+                  : undefined
+      : undefined;
+  const visibleAlert =
+    surfaceAlert && surfaceAlert.key !== dismissedAlertKey ? surfaceAlert : undefined;
+
   const mobileExpanded =
     mobile &&
     Boolean(
@@ -2922,7 +3025,7 @@ export function AgentInputComposer({
   return (
     <div
       data-mobile={mobile || undefined}
-      data-mobile-expanded={mobileExpanded || undefined}
+      data-mobile-expanded={(actionLayout !== 'single' && mobileExpanded) || undefined}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMobileEditing(false);
       }}
@@ -2956,6 +3059,10 @@ export function AgentInputComposer({
         )
           event.preventDefault();
       }}
+      data-layout={actionLayout}
+      data-readonly={inputDisabled || undefined}
+      data-submitting={submitPending || undefined}
+      data-stopping={execution?.stop?.pending || undefined}
       className={`agent-input-composer${className ? ` ${className}` : ''}${
         fileDropActive ? ' is-dropping-files' : ''
       }`}
@@ -3115,6 +3222,17 @@ export function AgentInputComposer({
         </div>
       ) : null}
       {attachedTop ? <div className="agent-input-composer-attached">{attachedTop}</div> : null}
+      {visibleAlert ? (
+        <ComposerAlertBar
+          message={visibleAlert.message}
+          actionLabel={visibleAlert.actionLabel}
+          onAction={visibleAlert.onAction}
+          onDismiss={() => {
+            if (visibleAlert.onDismiss) visibleAlert.onDismiss();
+            else setDismissedAlertKey(visibleAlert.key);
+          }}
+        />
+      ) : null}
       <AgentComposer
         ariaLabel={ariaLabel}
         className={`agent-home-composer-host${attachedTop ? ' is-attached' : ''}`}
@@ -3387,6 +3505,7 @@ export function AgentInputComposer({
                       {attachments.length ? (
                         <ComposerAttachmentList
                           attachments={attachments}
+                          variant={actionLayout === 'single' ? 'reference' : 'tile'}
                           onAttachmentPreview={onAttachmentPreview}
                           onAttachmentRemove={onAttachmentRemove}
                         />
@@ -3650,7 +3769,7 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
-            {unavailableCommand && (
+            {actionLayout !== 'single' && unavailableCommand && (
               <div className="agent-home-model-error" role="status">
                 {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}
               </div>
@@ -3659,7 +3778,7 @@ export function AgentInputComposer({
               <div className="agent-home-model-error" role="status">
                 {interfaceCopy('正在加载智能体，请稍候…')}
               </div>
-            ) : unresolvedAgentMention ? (
+            ) : actionLayout !== 'single' && unresolvedAgentMention ? (
               <div className="agent-home-model-error" role="alert">
                 {leadingMentionAgents.length > 1
                   ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
@@ -3686,7 +3805,7 @@ export function AgentInputComposer({
                 ) : null}
               </div>
             ) : null}
-            {mobileExpanded && hasMobileOptions ? (
+            {mobile && actionLayout !== 'single' && mobileExpanded && hasMobileOptions ? (
               <div
                 className="agent-home-mobile-options"
                 role="group"
@@ -3700,7 +3819,7 @@ export function AgentInputComposer({
             <AgentComposerToolbar
               className="agent-home-composer-actions"
               start={
-                mobile ? (
+                mobile && actionLayout !== 'single' ? (
                   plusControl
                 ) : (
                   <>
@@ -3725,9 +3844,13 @@ export function AgentInputComposer({
                         interfaceCopy('查看 {{v0}} 状态', { v0: unavailableSelectedAgent.name })}
                     </Button>
                   )}
-                  {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
+                  {(mobile && actionLayout !== 'single') || settingsPlacement === 'start'
+                    ? null
+                    : composerSettingsControls}
                   {composerVoiceControl}
-                  {mobile ? mobileSubmitControl : composerSubmitControls}
+                  {mobile && actionLayout !== 'single'
+                    ? mobileSubmitControl
+                    : composerSubmitControls}
                 </>
               }
             />
@@ -4251,12 +4374,43 @@ function messageReferencePreview(content: string): string {
   return characters.length > 28 ? `${characters.slice(0, 28).join('')}…` : normalized;
 }
 
+function ComposerAlertBar({
+  message,
+  actionLabel,
+  onAction,
+  onDismiss
+}: {
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <div className="keeco-composer-alert" role="alert">
+      <AlertCircle size={18} aria-hidden />
+      <p>{message}</p>
+      {actionLabel && onAction ? (
+        <button type="button" onClick={onAction}>
+          {actionLabel}
+        </button>
+      ) : null}
+      {onDismiss ? (
+        <button type="button" aria-label={interfaceCopy('关闭错误提示')} onClick={onDismiss}>
+          <X size={20} aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function ComposerAttachmentList({
   attachments,
+  variant = 'tile',
   onAttachmentPreview,
   onAttachmentRemove
 }: {
   attachments: AgentInputComposerAttachment[];
+  variant?: 'tile' | 'reference';
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
   onAttachmentRemove?: (localId: string) => void;
 }) {
@@ -4291,6 +4445,40 @@ function ComposerAttachmentList({
           const Icon = composerAttachmentIcon(kind);
           const canPreview =
             Boolean(imagePreview) || (item.state === 'ready' && Boolean(item.attachment));
+          const referenceLabel =
+            item.state === 'uploading'
+              ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
+              : item.name;
+          if (variant === 'reference') {
+            return (
+              <div
+                key={item.localId}
+                className={`agent-home-attachment is-reference is-${item.state}`}
+                title={item.error || item.name}
+              >
+                <Icon size={16} aria-hidden />
+                {canPreview ? (
+                  <button
+                    type="button"
+                    className="agent-home-attachment-name"
+                    onClick={() => openAttachment(item)}
+                  >
+                    {referenceLabel}
+                  </button>
+                ) : (
+                  <span className="agent-home-attachment-name">{referenceLabel}</span>
+                )}
+                <button
+                  type="button"
+                  className="agent-home-attachment-remove"
+                  aria-label={interfaceCopy('移除附件 {{v0}}', { v0: item.name })}
+                  onClick={() => onAttachmentRemove?.(item.localId)}
+                >
+                  <X size={16} aria-hidden />
+                </button>
+              </div>
+            );
+          }
           return (
             <div
               key={item.localId}

@@ -469,6 +469,7 @@ export type AgentReleaseChannel = 'stable' | 'beta' | 'canary';
 export type AgentReleaseAudience = 'personal' | 'store';
 
 export interface AgentRelease {
+  createdAt: string;
   id: string;
   agentId: string;
   revisionId: string;

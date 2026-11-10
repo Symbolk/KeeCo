@@ -417,6 +417,10 @@ class DesktopHost {
       platform
     });
     await this.refreshVault();
+    if (platform === 'darwin' && this.vaultSnapshot.reason === 'os_keychain_unavailable') {
+      // A denied Keychain prompt must not start another reader in the managed backend.
+      throw new Error('host_key_unavailable');
+    }
 
     const templatePath = app.isPackaged
       ? join(process.resourcesPath, 'config.desktop.yaml')
@@ -876,7 +880,14 @@ class DesktopHost {
             : state?.phase === 'idle'
               ? desktopText('当前已是最新版本', this.language)
               : state?.phase === 'disabled'
-                ? desktopText('开发环境使用工作区代码', this.language)
+                ? desktopText(
+                    state.error === 'update_managed_by_apple'
+                      ? '请通过 TestFlight 或 App Store 更新此应用。'
+                      : state.error === 'update_development_build'
+                        ? '开发环境使用工作区代码'
+                        : '此安装包未配置更新通道。',
+                    this.language
+                  )
                 : state?.phase === 'downloading'
                   ? desktopText('正在下载 {{v0}}%', this.language, {
                       v0: Math.floor(state.percent)

@@ -10,7 +10,7 @@
 
 /* ---------- 左面板 ---------- */
 .instances-left {
-  background: var(--tlaic-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   display: flex;
@@ -81,7 +81,7 @@
 }
 
 .instances-right-empty {
-  background: var(--tlaic-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   min-height: 320px;
@@ -182,8 +182,17 @@
 }
 
 .services-timerange {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
   width: 100%;
   justify-content: space-between;
+}
+
+.services-timerange-presets {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* ---------- 放大弹窗时间说明 ---------- */
@@ -225,21 +234,66 @@
   margin-left: 4px;
 }
 
-/* ---------- 图表区滚动（9 张 3x3 超出可视高度时网格内滚动，只作用于服务监控页） ---------- */
-.ops-services-monitor-page .instances-monitor-grid {
-  max-height: min(640px, calc(100vh - 400px));
-  overflow-y: auto;
-  padding-right: 6px;
-  scrollbar-width: thin;
+/* ---------- 页头工具行 ---------- */
+.ops-services-toolbar {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.ops-services-monitor-page .instances-monitor-grid::-webkit-scrollbar {
-  width: 6px;
+.ops-services-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.ops-services-monitor-page .instances-monitor-grid::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.22);
-  border-radius: 3px;
+/* ---------- 指标分区头 ---------- */
+.ops-services-metrics {
+  gap: 12px;
+}
+
+.ops-services-metrics-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ops-services-metrics-title {
+  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  color: var(--ant-color-text);
+}
+
+/* ---------- 指标卡均值说明 / 弹窗最新采样 ---------- */
+.instances-monitor-sub {
+  font-size: var(--keeco-font-caption);
+  color: var(--ant-color-text-tertiary);
+  margin-bottom: 4px;
+}
+
+.instances-monitor-modal-value {
+  font-size: var(--keeco-font-display);
+  font-weight: 600;
+  color: var(--ant-color-text);
+  margin-top: 12px;
+}
+
+/* ---------- 元数据卡状态 ---------- */
+.services-meta-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--keeco-font-caption);
+  color: var(--ant-color-text-secondary);
+}
+
+/* ---------- 时间范围时区标注 ---------- */
+.services-timerange-tz {
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
 }
 
 /* ---------- 本机部署服务 Tag 列表（host 元数据卡） ---------- */

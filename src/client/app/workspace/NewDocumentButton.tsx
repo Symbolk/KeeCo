@@ -20,8 +20,10 @@ const formatLabels: Record<string, string> = {
   code: '代码'
 };
 export function NewDocumentButton({
-  onOpen
+  onOpen,
+  subtle = false
 }: {
+  subtle?: boolean;
   onOpen(entry: FileEntry): boolean | Promise<boolean>;
 }) {
   const readOnly = useFileReadOnlyPresentation();
@@ -114,13 +116,13 @@ export function NewDocumentButton({
   return (
     <>
       <Button
-        type="primary"
+        type={subtle ? 'text' : 'primary'}
         onClick={() => {
           setOpen(true);
           void load();
         }}
       >
-        {interfaceCopy('新建文档')}
+        {interfaceCopy(subtle ? '＋ 创建' : '新建文档')}
       </Button>
       <Modal
         open={open}

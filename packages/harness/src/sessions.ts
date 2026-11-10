@@ -749,6 +749,8 @@ export interface RunToolApprovalPort {
     readonly runId: string;
     readonly runtimeSessionId: string;
     readonly callId: string;
+    /** One explicit selection permits one ask. Recovery may replay that same call. */
+    readonly oncePerRun?: true;
     readonly toolName: string;
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
@@ -825,7 +827,7 @@ export type BridgedApprovalRecordOutcome =
   | { readonly outcome: 'recorded'; readonly record: BridgedToolApprovalRecord }
   | { readonly outcome: 'resumed'; readonly record: BridgedToolApprovalRecord }
   | { readonly outcome: 'replay'; readonly record: BridgedToolApprovalRecord }
-  | { readonly outcome: 'refused'; readonly reason: 'digest-mismatch' };
+  | { readonly outcome: 'refused'; readonly reason: 'digest-mismatch' | 'selection-already-used' };
 
 /**
  * Disposition of one session when its owner goes away or the process

@@ -31,7 +31,7 @@
 }
 .file-system-entries[data-layout='list'] .file-system-entry > button {
   display: grid;
-  grid-template-columns: 24px minmax(110px, 1fr) 130px 80px 70px;
+  grid-template-columns: 24px minmax(110px, 1fr) 160px 140px 88px;
   align-items: center;
   text-align: left;
   gap: 12px;

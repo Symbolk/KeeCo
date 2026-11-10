@@ -27,21 +27,30 @@ describe('admin theme packages', () => {
       for (const mode of ['light', 'dark'] as const) {
         const accent = getThemeHalf(id, mode).semanticBases.primary;
         expect(themePackagePalette(id, mode).primary).toBe(accent);
-        expect(createThemePackageCssVars(id, mode)['--tlaic-color-primary']).toBe(accent);
+        expect(createThemePackageCssVars(id, mode)['--keeco-color-primary']).toBe(accent);
         expect(createThemePackageCssVars(id, mode)['--admin-color-primary']).toBe(accent);
       }
     }
   });
 
+  it('uses a saved website theme color as the default accent', () => {
+    const saved = createThemePackageCssVars('default', 'light', '#aa3311');
+    const unchanged = createThemePackageCssVars('default', 'light', '#3264D6');
+
+    expect(saved['--keeco-color-primary']).toBe('#aa3311');
+    expect(saved['--keeco-color-info']).toBe('#aa3311');
+    expect(unchanged['--keeco-color-primary']).toBe('#3264d6');
+  });
+
   it('keeps the default accent colored and its foreground readable in both modes', () => {
     for (const mode of ['light', 'dark'] as const) {
       const vars = createThemePackageCssVars('default', mode);
-      const accent = vars['--tlaic-color-primary'];
+      const accent = vars['--keeco-color-primary'];
       expect(new Set(hexRgb(accent)).size).toBeGreaterThan(1);
-      expect(contrastRatio(accent, vars['--tlaic-color-on-primary'])).toBeGreaterThanOrEqual(4.5);
-      expect(vars['--tlaic-color-model']).toBe(accent);
-      expect(vars['--tlaic-color-runtime']).toBe(accent);
-      expect(new Set(hexRgb(vars['--tlaic-color-bg-container'])).size).toBe(1);
+      expect(contrastRatio(accent, vars['--keeco-color-on-primary'])).toBeGreaterThanOrEqual(4.5);
+      expect(vars['--keeco-color-model']).toBe(accent);
+      expect(vars['--keeco-color-runtime']).toBe(accent);
+      expect(new Set(hexRgb(vars['--keeco-color-bg-container'])).size).toBe(1);
     }
   });
 
@@ -50,8 +59,8 @@ describe('admin theme packages', () => {
       const vars = createThemePackageCssVars(packageId, 'dark');
 
       for (const role of semanticRoles) {
-        const foreground = resolveColorMix(vars[`--tlaic-color-${role}-on-soft`]);
-        const background = resolveColorMix(vars[`--tlaic-color-${role}-soft`]);
+        const foreground = resolveColorMix(vars[`--keeco-color-${role}-on-soft`]);
+        const background = resolveColorMix(vars[`--keeco-color-${role}-soft`]);
 
         expect(
           contrastRatio(foreground, background),
@@ -66,7 +75,7 @@ describe('admin theme packages', () => {
       const vars = createThemePackageCssVars(packageId, 'dark');
 
       for (const role of semanticRoles) {
-        expect(vars[`--admin-color-${role}-on-soft`]).toBe(vars[`--tlaic-color-${role}-on-soft`]);
+        expect(vars[`--admin-color-${role}-on-soft`]).toBe(vars[`--keeco-color-${role}-on-soft`]);
       }
     }
   });

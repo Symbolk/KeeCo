@@ -1,4 +1,5 @@
-import { Badge, Button, Popover } from '@keeco/components/basic';
+import { Badge, Popover } from '@keeco/components/basic';
+import { SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Sparkles } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -117,9 +118,8 @@ export function WorkspaceCapabilityMenu({
         </div>
       }
     >
-      <Button
+      <SidebarRailButton
         ref={trigger}
-        type="text"
         aria-label={interfaceCopy('能力')}
         aria-current={active ? 'page' : undefined}
         aria-haspopup="menu"
@@ -156,7 +156,7 @@ export function WorkspaceCapabilityMenu({
           <Sparkles size={22} aria-hidden />
         </Badge>
         <span>{interfaceCopy('能力')}</span>
-      </Button>
+      </SidebarRailButton>
     </Popover>
   );
 }

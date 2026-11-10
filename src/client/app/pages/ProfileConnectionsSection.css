@@ -80,7 +80,7 @@
   background: color-mix(in srgb, var(--connection-accent) 9%, transparent);
   color: var(--connection-accent);
 }
-.connection-source > button.ant-btn {
+.connection-source > button.keeco-button {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -233,13 +233,6 @@
 }
 .account-connection summary {
   cursor: pointer;
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-  padding-block: 8px;
-}
-.account-connection summary:focus-visible {
-  outline: 2px solid var(--app-primary, #217567);
-  outline-offset: 2px;
 }
 .connection-history-toggle {
   margin-top: 14px;
@@ -309,7 +302,7 @@
     align-self: center;
     margin-left: 0;
   }
-  .connection-source > button.ant-btn {
+  .connection-source > button.keeco-button {
     grid-column: 3;
     justify-self: end;
   }

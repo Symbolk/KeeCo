@@ -3,4 +3,24 @@
   max-width: none;
 }
 
-/* Toolbar 1K/1M unit switch — same Switch language as row status toggles */
+.model-row-facts,
+.model-price-unit-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+}
+
+.model-row-facts {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.model-status-text.is-enabled {
+  color: var(--keeco-color-primary);
+}
+
+.model-grant-text.is-failed {
+  color: var(--keeco-color-error);
+}

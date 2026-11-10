@@ -1,3 +1,4 @@
+import { ModelEvidence, BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -9,6 +10,7 @@ import { useState, type JSX } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { SessionItemView } from './types';
 import {
+  callFamily,
   presentCall,
   officeTargetName,
   formatCallValue,
@@ -26,6 +28,7 @@ import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import './tool-presentation/tool.css';
 
 interface RunTreeProps {
+  executionRelation?: boolean;
   item: SessionItemView;
   children?: readonly SessionItemView[];
   descendants?: readonly SessionItemView[];
@@ -35,6 +38,26 @@ interface RunTreeProps {
 }
 
 export default function RunTree(props: RunTreeProps): JSX.Element {
+  const payload = record(props.item.payload);
+  if (props.executionRelation && presentCall(payload).category === 'model')
+    return <ModelEvidence item={props.item} items={props.descendants ?? []} />;
+  if (props.executionRelation && typeof payload?.delegationId === 'string') {
+    const descendants = props.descendants ?? [];
+    return (
+      <BranchEvidence item={props.item} calls={callFamily(props.children ?? [], descendants)}>
+        {props.children?.map((child) => (
+          <RunTree
+            {...props}
+            key={child.itemId}
+            item={child}
+            children={descendants.filter(
+              (row) => row.kind === 'call' && row.parentItemId === child.itemId
+            )}
+          />
+        ))}
+      </BranchEvidence>
+    );
+  }
   return (
     <>
       <ApprovalResult item={props.item} items={props.descendants ?? []} />
@@ -48,6 +71,7 @@ function ToolCallTree({
   children = [],
   descendants = [],
   parallel,
+  executionRelation,
   onOpenArtifact
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
@@ -55,8 +79,20 @@ function ToolCallTree({
   const view = presentCall(item.payload, i18n.language);
   const applicationDeclaration = record(record(view.technical)?.applicationDeclaration);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
-  const file = callFile(item, descendants);
-  const subject = file?.name ?? view.subject ?? officeTargetName(item, descendants);
+  const linkedFile = callFile(item, descendants);
+  const summaryOnly = executionRelation === true;
+  const file =
+    linkedFile &&
+    (!summaryOnly ||
+      linkedFile.reportId ||
+      linkedFile.documentId ||
+      (linkedFile.resourceId && linkedFile.versionRef))
+      ? linkedFile
+      : undefined;
+  const subject =
+    linkedFile?.name ??
+    (view.activity || !summaryOnly ? view.subject : undefined) ??
+    officeTargetName(item, descendants);
   if (view.role === 'internal') return null;
   if (
     view.role === 'skill-context' ||
@@ -151,18 +187,34 @@ function ToolCallTree({
   const payload = record(item.payload) ?? {};
   const pending = hasPendingApproval(item.payload);
   const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
-  const errorText =
-    view.error === null || view.error === undefined ? undefined : formatCallValue(view.error);
-  const outputText = view.hasOutput ? callOutputText(view.output) : undefined;
+  const activity = view.activity;
+  const errorText = summaryOnly
+    ? view.error == null
+      ? undefined
+      : (view.activity?.result ??
+        (view.identity === 'session.office' && record(view.technical)?.error === 'invalid_request'
+          ? interfaceCopy('文档调用参数不符合工具要求。')
+          : interfaceCopy('工具调用未完成，请检查操作后重试。')))
+    : view.error == null
+      ? undefined
+      : formatCallValue(view.error);
+  const outputText = summaryOnly
+    ? activity?.result
+    : view.hasOutput
+      ? callOutputText(view.output)
+      : undefined;
   const inputFields = record(view.input);
   const command =
-    view.category === 'command'
+    !summaryOnly && view.category === 'command'
       ? (inputFields?.command ?? inputFields?.cmd ?? inputFields?.script)
       : undefined;
   const hasInput =
     view.input !== undefined && (!inputFields || Object.keys(inputFields).length > 0);
-  const inputText =
-    typeof command === 'string'
+  const inputText = summaryOnly
+    ? (activity?.target ??
+      activity?.query ??
+      localizedAssetField(activity, 'description', i18n.language))
+    : typeof command === 'string'
       ? command
       : hasInput
         ? formatCallValue(view.inputPresentation)
@@ -187,8 +239,18 @@ function ToolCallTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={exceptional || view.status === 'completed' ? statusLabel : undefined}
-        fileLink={file ? <ToolFileLink file={file} onOpenArtifact={onOpenArtifact} /> : undefined}
+        status={
+          executionRelation || exceptional || view.status === 'completed' ? statusLabel : undefined
+        }
+        fileLink={
+          file ? (
+            <ToolFileLink
+              file={file}
+              allowInlineContent={!summaryOnly}
+              onOpenArtifact={onOpenArtifact}
+            />
+          ) : undefined
+        }
       >
         {operationLabel}
         {!file && subject ? <span className="sess-tool-subject"> {subject}</span> : null}
@@ -244,7 +306,7 @@ function ToolCallTree({
                   ))}
                 </section>
               ) : null}
-              {view.documentText ? (
+              {!summaryOnly && view.documentText ? (
                 <ToolResult text={view.documentText} label={interfaceCopy('文档内容')} />
               ) : null}
               {outputText !== undefined ? <ToolResult text={outputText} /> : null}
@@ -260,13 +322,14 @@ function ToolCallTree({
                   ))}
                 </section>
               ) : null}
-              {view.surfaceStreams?.map((jsonl, index) => (
-                <section key={index} aria-label={interfaceCopy('界面内容预览')}>
-                  <div inert>
-                    <A2uiSurface jsonl={jsonl} onAction={() => undefined} />
-                  </div>
-                </section>
-              ))}
+              {!summaryOnly &&
+                view.surfaceStreams?.map((jsonl, index) => (
+                  <section key={index} aria-label={interfaceCopy('界面内容预览')}>
+                    <div inert>
+                      <A2uiSurface jsonl={jsonl} onAction={() => undefined} />
+                    </div>
+                  </section>
+                ))}
               {outputText === undefined &&
               errorText === undefined &&
               !view.documentFacts &&
@@ -275,7 +338,7 @@ function ToolCallTree({
                   {pending
                     ? interfaceCopy('等待你在输入框上方确认')
                     : view.status === 'succeeded'
-                      ? interfaceCopy('执行完成，无输出')
+                      ? interfaceCopy(summaryOnly ? '已完成' : '执行完成，无输出')
                       : statusLabel}
                 </p>
               ) : null}
@@ -302,6 +365,7 @@ function ToolCallTree({
                 (candidate) => candidate.kind === 'call' && candidate.parentItemId === child.itemId
               )}
               descendants={descendants}
+              executionRelation={executionRelation}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}
             />

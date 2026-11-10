@@ -1,6 +1,7 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
-import { interfaceCopy } from '../interfaceCopy';
+import { ApiError } from '../api/errors';
 import { invokeOffice, isSourceDocumentFormat, type OfficeDocument } from '../api/office';
 import { createClientCorrelationToken } from '../api/idempotency';
 import { FileTextPreview, FileVisualPreview } from '../../app/workspace/FileVisualPreview';
@@ -102,14 +103,21 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       baseline.current = { version: view.version, digest: view.digest };
       if (active) setDocument(view);
     })().catch((cause: unknown) => {
-      if (active)
-        setError(cause instanceof Error ? cause.message : interfaceCopy('文档暂时无法读取'));
+      if (!active) return;
+      const denied = cause instanceof ApiError && (cause.status === 401 || cause.status === 403);
+      const message = denied
+        ? interfaceCopy('访问权限已撤销')
+        : cause instanceof Error
+          ? cause.message
+          : interfaceCopy('文件暂时无法读取');
+      setError(message);
+      onLoadFailure?.(message);
     });
     return () => {
       active = false;
       controller.abort();
     };
-  }, [documentId, attachmentId, requestKey, attempt, offset, foreground]);
+  }, [documentId, attachmentId, requestKey, attempt, offset, foreground, onLoadFailure]);
   const restored = useOfficeScrollRestore(
     container,
     reading.scroll,

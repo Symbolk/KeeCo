@@ -2,12 +2,12 @@
 /* Session workspace: neutral surface, 14px controls, 12px supporting text.
    The composer owns its own appearance; this sheet never styles its internals. */
 .sess-root {
-  --sess-text: var(--tlaic-color-text-body, #22252b);
-  --sess-muted: var(--tlaic-color-text-secondary, #737981);
-  --sess-border: var(--tlaic-color-split, #e8eaed);
-  --sess-surface: var(--tlaic-color-bg-container, #fff);
-  --sess-subtle: var(--tlaic-color-bg-fill, #f7f8fa);
-  --sess-accent: var(--tlaic-color-primary, #5e4bc8);
+  --sess-text: var(--keeco-color-text-body, #22252b);
+  --sess-muted: var(--keeco-color-text-secondary, #737981);
+  --sess-border: var(--keeco-color-split, #e8eaed);
+  --sess-surface: var(--keeco-color-bg-container, #fff);
+  --sess-subtle: var(--keeco-color-bg-fill, #f7f8fa);
+  --sess-accent: var(--keeco-color-primary, #5e4bc8);
   --sess-column: calc(
     var(--keeco-conversation-width, 880px) + 2 * var(--keeco-conversation-gutter, 24px)
   );
@@ -179,12 +179,8 @@
 }
 .sess-contribution-action {
   gap: 10px;
-  font-weight: 500;
 }
 @media (max-width: 950px) {
-  .sess-contribution-action {
-    font-size: 12px;
-  }
 }
 .sess-header-actions {
   display: flex;
@@ -538,7 +534,7 @@
 }
 .sess-failure-heading > svg {
   flex-shrink: 0;
-  color: var(--tlaic-color-warning, #b77a35);
+  color: var(--keeco-color-warning, #b77a35);
 }
 .sess-failure-description,
 .sess-failure-hint {
@@ -552,14 +548,11 @@
 .sess-failure-hint {
   margin-top: 2px;
 }
-.sess-failure-copy.ant-btn {
+.sess-failure-copy.keeco-button {
   margin: 12px 0 0 17px;
-  padding-inline: 7px;
   min-height: 32px;
-  color: var(--sess-muted);
-  font-size: 12px;
 }
-.sess-failure-copy.ant-btn svg {
+.sess-failure-copy.keeco-button svg {
   width: 13px;
   height: 13px;
 }
@@ -1125,8 +1118,8 @@
   color: var(--sess-accent);
 }
 .sess-dock-page[data-kind='question'] .sess-dock-icon {
-  background: var(--tlaic-color-warning-soft);
-  color: var(--tlaic-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-warning-on-soft);
 }
 .sess-dock-title {
   display: flex;
@@ -1378,7 +1371,7 @@
   margin-top: 4px;
   border: 1.5px solid var(--sess-border);
   border-radius: 50%;
-  color: var(--tlaic-color-on-primary);
+  color: var(--keeco-color-on-primary);
 }
 .sess-plan-steps li[data-status='completed'] {
   color: var(--sess-muted);
@@ -1700,7 +1693,7 @@
   max-height: 220px;
   padding: 12px;
   overflow: hidden;
-  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--tlaic-color-bg-container, #fff) 0% 50%)
+  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--keeco-color-bg-container, #fff) 0% 50%)
     0 0 / 16px 16px;
   border-bottom: 1px solid var(--sess-border);
 }
@@ -1989,7 +1982,7 @@
   width: 100%;
   min-height: 0;
   border: 0;
-  background: var(--tlaic-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container, #fff);
 }
 .sess-artifact-canvas {
   display: flex;
@@ -1999,7 +1992,7 @@
   min-height: 0;
   padding: 16px;
   overflow: auto;
-  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--tlaic-color-bg-container, #fff) 0% 50%)
+  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--keeco-color-bg-container, #fff) 0% 50%)
     0 0 / 16px 16px;
 }
 .sess-artifact-canvas img {
@@ -2077,12 +2070,12 @@
   border: 0;
   border-radius: 8px;
   background: var(--sess-accent);
-  color: var(--tlaic-color-on-primary);
+  color: var(--keeco-color-on-primary);
   font-size: 13px;
   cursor: pointer;
 }
 .sess-artifact-primary:hover {
-  background: var(--tlaic-color-primary-hover);
+  background: var(--keeco-color-primary-hover);
 }
 .sess-goal-pane {
   line-height: 1.6;
@@ -2312,9 +2305,6 @@
   font-size: 11px;
   padding: 0 2px 6px;
 }
-.sess-document-reference-summary > button {
-  font-size: 11px;
-}
 .sess-document-reference-rows {
   display: grid;
   gap: 4px;
@@ -2340,11 +2330,6 @@
   gap: 4px;
   min-height: 24px;
   height: 24px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--sess-subtle);
-  color: var(--sess-text);
-  font-size: 11px;
 }
 .sess-document-source-chip[data-format='docx'] svg {
   color: #4b78b8;
@@ -2380,18 +2365,13 @@
   flex: 0 0 auto;
   min-height: 24px;
   height: 24px;
-  padding: 0 3px;
   gap: 2px;
-  color: var(--sess-muted);
-  font-size: 11px;
 }
 .sess-document-reference-row .sess-document-reference-remove {
   flex: 0 0 24px;
   min-height: 24px;
   width: 24px;
   height: 24px;
-  padding: 0;
-  color: var(--sess-muted);
 }
 .sess-document-source-preview,
 .sess-document-reference-options {
@@ -2416,12 +2396,6 @@
 }
 .sess-document-reference-options select {
   min-height: 32px;
-  border: 1px solid var(--app-border-soft, #e8eaf0);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  padding: 4px 8px;
 }
 .sess-document-reference-options > button {
   justify-self: start;
@@ -2433,6 +2407,24 @@
 
 .sess-dock-option[aria-pressed='true'] {
   text-underline-offset: 6px;
+}
+
+.keeco-agent-draft-brief {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.keeco-agent-draft-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  padding-inline: var(--keeco-space-4);
+}
+
+.sess-debug-column .sess-conversation[data-start] {
+  justify-content: flex-end;
 }
 
 /* Embedded authoring uses the same Session surface and spacing. T8 调试历史:
@@ -2507,7 +2499,7 @@
   padding: 16px;
   border: 1px solid var(--sess-border);
   border-radius: 18px;
-  background: var(--tlaic-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b12;
 }
 .sess-changes-card > header,
@@ -2669,9 +2661,6 @@
   .sess-header[data-mobile-detail] .sess-project-session-trigger {
     flex: 1 1 100%;
     justify-content: flex-start;
-    padding-inline: 4px;
-    font-size: 16px;
-    font-weight: 600;
   }
   .sess-header[data-mobile-detail] .sess-project-breadcrumb-separator {
     display: none;
@@ -2713,12 +2702,7 @@
 }
 .sess-memory-event > summary {
   cursor: pointer;
-  padding: 8px 0;
   min-height: 36px;
-}
-.sess-memory-event > summary:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
-  outline-offset: 2px;
 }
 .sess-memory-event section {
   margin: 8px 0;

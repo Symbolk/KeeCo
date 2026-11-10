@@ -26,6 +26,12 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { ProviderCapabilities } from '@keeco/interaction-contracts';
+import {
+  classifyDriver,
+  classifyOsAuthorization,
+  classifyReachability,
+  type KeeCoComputerGrant
+} from './interaction-availability.js';
 
 /** The config-pinned driver facts; no secret material, only digests/paths. */
 export interface ComputerUseDriverConfig {
@@ -37,11 +43,11 @@ export interface ComputerUseDriverConfig {
 
 /**
  * Structural slice of the computer-use plugin bundle
- * (`@keeco/plugins/builtin/computer`) the route consumes — describe() is
+ * (`@keeco/plugins/builtin/computer`) the route consumes — describeSnapshot() is
  * the LIVE capability probe; tests inject a stub without composing a plugin.
  */
 export interface ComputerUseStatusPlugin {
-  describe(): Promise<ProviderCapabilities>;
+  describeSnapshot(): Promise<{ at: number; value: ProviderCapabilities }>;
 }
 
 export interface InteractionComputerUseStatusOptions {
@@ -55,6 +61,11 @@ export interface InteractionComputerUseStatusOptions {
   readonly composeBlockers: readonly string[];
   /** Directory authorization — composition binds `sandbox.read`. */
   readonly authorize: (user: { id: string; tenantId: string }) => Promise<boolean>;
+  /**
+   * Account KeeCo grant for computer use. Absent or a thrown read is unknown,
+   * never an implied grant.
+   */
+  readonly keecoAuthorization?: (accountId: string) => Promise<KeeCoComputerGrant>;
 }
 
 export function registerInteractionComputerUseStatusRoute(
@@ -78,16 +89,27 @@ export function registerInteractionComputerUseStatusRoute(
         }
       });
 
-    // LIVE probe: describe() runs the driver's read-only check_permissions
+    // LIVE probe: describeSnapshot() runs the driver's read-only check_permissions
     // (the provider caches 5s). A probe failure is an honest field, never a
     // fake capability list — the same posture the provider itself encodes.
     let capabilities: ProviderCapabilities | null = null;
+    let probedAt: string | null = null;
     let probeError: string | null = null;
     if (options.plugin) {
       try {
-        capabilities = await options.plugin.describe();
+        const snapshot = await options.plugin.describeSnapshot();
+        probedAt = new Date(snapshot.at).toISOString();
+        capabilities = snapshot.value;
       } catch (error) {
         probeError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    let keecoAuthorization: KeeCoComputerGrant = 'unknown';
+    if (options.keecoAuthorization) {
+      try {
+        keecoAuthorization = await options.keecoAuthorization(principal.accountId);
+      } catch {
+        keecoAuthorization = 'unknown';
       }
     }
     return reply.code(200).send({
@@ -111,7 +133,25 @@ export function registerInteractionComputerUseStatusRoute(
         ? { composeBlockers: [...options.composeBlockers] }
         : {}),
       capabilities,
-      probeError
+      probedAt,
+      probeError,
+      gates: {
+        driver: classifyDriver({
+          configured: options.computerUse !== null,
+          verified: options.computerUse !== null && options.driverFailure === null
+        }),
+        reachability: classifyReachability({
+          probeError,
+          capabilities:
+            options.driverFailure === null && options.plugin !== null ? capabilities : null
+        }),
+        keecoAuthorization,
+        osAuthorization: classifyOsAuthorization(
+          options.driverFailure === null && options.plugin !== null && !probeError
+            ? capabilities?.permissionStates
+            : null
+        )
+      }
     });
   });
 }

@@ -3,7 +3,7 @@
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: var(--tlaic-color-primary-on-soft, var(--ant-color-primary));
+  color: var(--keeco-color-primary-on-soft, var(--ant-color-primary));
 }
 .ant-picker-dropdown .ant-picker-ok .ant-btn:hover:not(:disabled) {
   background: var(--ant-color-primary-bg);
@@ -117,5 +117,27 @@
   }
   .ant-picker-dropdown .ant-picker-panel-container {
     max-height: calc(100dvh - 24px);
+  }
+}
+
+/* Short date ranges retain a single line even on touch screens. */
+.ant-picker-range.keeco-compact-range-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.ant-picker-range.keeco-compact-range-picker .ant-picker-range-separator {
+  padding: 0;
+  transform: none;
+}
+.ant-picker-range.keeco-compact-range-picker .ant-picker-input > input {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .ant-picker-range.keeco-compact-range-picker {
+    padding: 0;
+    min-height: var(--keeco-space-8);
   }
 }

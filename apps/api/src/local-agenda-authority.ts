@@ -1,3 +1,4 @@
+import { agendaEventMutationSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAppStoreLegacyInventory } from '@keeco/app-store';
 import { findNativeAgendaApplication, type AppStoreServices } from '@keeco/plugins/composition';
@@ -103,10 +104,19 @@ export async function localAgendaAuthority(options: {
         });
         if (decision.effect !== 'allow')
           throw failure(403, '日程访问未获授权。', 'agenda_permission_denied');
-        const writeCapability =
-          operation === 'mutateEvent' && invocation.kind === 'agent'
-            ? invocation.context.capabilityId
-            : undefined;
+        const mutation =
+          operation === 'mutateEvent' ? agendaEventMutationSchema.safeParse(args[3]) : null;
+        if (mutation && !mutation.success)
+          throw failure(400, '日程修改参数无效。', 'agenda_input_invalid');
+        const writeCapability = mutation?.success
+          ? `agenda.events.${mutation.data.kind}`
+          : undefined;
+        const personalWrite =
+          mutation?.success &&
+          typeof args[1] === 'string' &&
+          (await options.store.sources(owner.ownerId)).some(
+            (source) => source.id === args[1] && source.provider === 'keeco'
+          );
         const admitted = await options.appStore.agendaHost?.admitted(writeCapability);
         if (admitted) {
           const installedSync =
@@ -132,6 +142,8 @@ export async function localAgendaAuthority(options: {
           if (
             ![
               'snapshot',
+              'sessionMeeting',
+              'personalEventPair',
               'available',
               'project',
               'createPersonalEvent',
@@ -143,7 +155,8 @@ export async function localAgendaAuthority(options: {
             ].includes(operation) &&
             !installedSync &&
             !installedBatch &&
-            !installedWrite
+            !installedWrite &&
+            !personalWrite
           )
             throw failure(503, '此日程能力尚未接通应用授权。', 'agenda_operation_unavailable');
           const guard = options.appStore.installations.withUseCommitGuard;
@@ -171,8 +184,9 @@ export async function localAgendaAuthority(options: {
                     )
                   : consume();
               };
-              const permission =
-                installedWrite && invocation.kind === 'agent'
+              const permission = personalWrite
+                ? writeCapability!
+                : installedWrite && invocation.kind === 'agent'
                   ? invocation.context.capabilityId!
                   : ['createPersonalEvent', 'dismiss', 'saveInvitation'].includes(operation)
                     ? 'agenda.events.create'

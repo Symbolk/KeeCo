@@ -39,9 +39,8 @@
   gap: 2px;
   background: var(--app-surface, #fff);
 }
-.office-word-compact-quick-actions > .ant-btn {
+.office-word-compact-quick-actions > .keeco-button {
   width: 28px;
-  padding-inline: 4px;
 }
 .office-word-overflow-selectors {
   padding-bottom: 8px;
@@ -55,7 +54,7 @@
   padding: 0;
   border: 0;
 }
-.office-word-overflow-selectors .ant-select {
+.office-word-overflow-selectors .keeco-select {
   flex: 1 1 100px;
   min-width: 0;
 }
@@ -77,13 +76,10 @@
   order: 0;
   gap: 2px;
 }
-.office-word-chrome .office-word-navigation .ant-btn {
+.office-word-chrome .office-word-navigation .keeco-button {
   flex-shrink: 0;
   min-width: 28px;
   height: 30px;
-  padding-inline: 5px;
-  border: 0;
-  box-shadow: none;
 }
 .office-word-chrome .office-word-navigation .office-toolbar-command-label {
   display: inline;
@@ -104,12 +100,12 @@
   border-left: 1px solid var(--app-border-soft, #e3e7ed);
   padding-left: 5px;
 }
-.office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+.office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
   width: 88px;
   flex: 0 0 88px;
   min-width: 0;
 }
-.office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .ant-input {
+.office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .keeco-input {
   width: 46px;
   flex-basis: 46px;
 }
@@ -121,7 +117,7 @@
   display: none;
 }
 @container workspace (max-width: 700px) {
-  .office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .ant-select {
+  .office-word-chrome .office-word-format-actions > .office-edit-toolbar-group > .keeco-select {
     width: 72px;
     flex-basis: 72px;
   }
@@ -158,10 +154,9 @@
   gap: 2px;
   background: var(--app-surface, #fff);
 }
-.office-word-ribbon-quick-actions > .ant-btn {
+.office-word-ribbon-quick-actions > .keeco-button {
   width: 30px;
   height: 30px;
-  padding: 4px;
 }
 .office-word-full-toolbar .office-command-panel {
   min-height: 88px;
@@ -178,7 +173,7 @@
 .office-word-ribbon-command {
   flex: 0 0 auto;
 }
-.office-word-ribbon-command .ant-btn {
+.office-word-ribbon-command .keeco-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -210,19 +205,21 @@
 .office-word-full-toolbar .office-word-paragraph-options {
   display: flex;
 }
-.office-word-full-toolbar .office-word-paragraph-options > .ant-select {
+.office-word-full-toolbar .office-word-paragraph-options > .keeco-select {
   width: 96px;
   min-width: 96px;
   flex: 0 0 96px;
 }
-.office-word-full-toolbar .office-word-text-options > .ant-select {
+.office-word-full-toolbar .office-word-text-options > .keeco-select {
   width: 100px;
   flex: 0 0 100px;
 }
-.office-word-full-toolbar .office-word-format-actions > .ant-btn[data-control='font-size-increase'],
 .office-word-full-toolbar
   .office-word-format-actions
-  > .ant-btn[data-control='font-size-decrease'] {
+  > .keeco-button[data-control='font-size-increase'],
+.office-word-full-toolbar
+  .office-word-format-actions
+  > .keeco-button[data-control='font-size-decrease'] {
   display: none;
 }
 .office-word-table-popover {
@@ -252,18 +249,14 @@
   border-radius: 2px;
 }
 
-.office-word-ribbon-command.has-icon > .ant-btn,
-.office-word-ribbon-command.has-icon > span > .ant-btn {
+.office-word-ribbon-command.has-icon > .keeco-button,
+.office-word-ribbon-command.has-icon > span > .keeco-button {
   position: relative;
   flex-direction: column;
   justify-content: center;
   min-width: 58px;
   height: 64px;
-  padding: 6px 8px;
   gap: 7px;
-  font-size: 12px;
-  border: 0;
-  box-shadow: none;
 }
 .office-word-ribbon-command.has-icon .office-ribbon-dropdown-arrow {
   position: absolute;
@@ -274,9 +267,6 @@
   border-left: 1px solid var(--app-border-soft, #e3e7ed);
   margin-left: 5px;
   padding-left: 8px;
-}
-.office-word-ribbon-command.has-icon .ant-btn:disabled {
-  color: var(--ant-color-text-tertiary, #8b919b);
 }
 .office-word-full-toolbar .office-word-paragraph-options {
   max-width: 310px;
@@ -313,10 +303,6 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
-.office-word-style-samples .ant-btn {
-  font-family: serif;
-  font-size: 12px;
-}
 .office-word-hidden-toolbar {
   display: flex;
   justify-content: flex-end;
@@ -337,12 +323,6 @@
   min-width: 52px;
   width: 52px;
   flex: 0 0 52px;
-  padding-inline: 4px;
-}
-.office-word-chrome
-  .office-word-format-actions
-  input[data-control='font-size']::-webkit-inner-spin-button {
-  appearance: none;
 }
 .office-word-compact-font-tools,
 .office-word-compact-list-tools,
@@ -360,11 +340,10 @@
   flex-wrap: wrap;
   max-width: 320px;
 }
-.office-word-compact-font-tools .ant-btn,
-.office-word-compact-list-tools .ant-btn,
-.office-word-compact-font-more .ant-btn {
+.office-word-compact-font-tools .keeco-button,
+.office-word-compact-list-tools .keeco-button,
+.office-word-compact-font-more .keeco-button {
   min-width: 26px;
-  padding-inline: 4px;
 }
 
 .office-word-compact-overflow {
@@ -386,17 +365,9 @@
   padding-top: 5px;
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
 }
-.office-word-overflow-row .ant-btn {
+.office-word-overflow-row .keeco-button {
   min-width: 28px;
   height: 30px;
-  padding-inline: 5px;
-  border: 0;
-  box-shadow: none;
-}
-.office-word-overflow-row .ant-btn[aria-pressed='true'],
-.office-word-overflow-row .ant-btn[aria-pressed='mixed'] {
-  background: var(--ant-color-fill-tertiary);
-  color: var(--app-primary, #3264d6);
 }
 .office-word-overflow-print {
   padding-left: 6px;
@@ -408,16 +379,6 @@
   max-height: min(280px, calc(100dvh - 32px));
   overflow-y: auto;
 }
-.office-word-compact-option-menu .ant-dropdown-menu-item {
-  justify-content: center;
-  text-align: center;
-  min-height: 30px;
-}
-.office-word-compact-option-menu .ant-dropdown-menu-title-content > span {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
 
 .office-word-split-command {
   display: inline-flex;
@@ -425,10 +386,9 @@
   gap: 0;
   flex: 0 0 auto;
 }
-.office-word-split-command .ant-btn.office-word-split-arrow {
+.office-word-split-command .keeco-button.office-word-split-arrow {
   min-width: 16px;
   width: 16px;
-  padding-inline: 2px;
 }
 .office-word-split-command:hover {
   background: var(--ant-color-fill-quaternary);
@@ -441,16 +401,11 @@
   max-height: min(280px, calc(100dvh - 40px));
   overflow-y: auto;
 }
-.office-word-underline-options > span > .ant-btn {
+.office-word-underline-options > span > .keeco-button {
   min-height: 30px;
   display: flex;
   width: 100%;
   height: 30px;
-  padding: 0 10px;
-  border: 0;
-}
-.office-word-underline-options .ant-btn[aria-pressed='true'] {
-  background: var(--ant-color-fill-tertiary);
 }
 .office-word-list-options {
   max-height: min(440px, calc(100dvh - 80px));
@@ -463,18 +418,12 @@
   grid-template-columns: repeat(3, 72px);
   gap: 8px;
 }
-.office-word-list-gallery > span > .ant-btn {
+.office-word-list-gallery > span > .keeco-button {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 72px;
   height: 82px;
-  padding: 0;
-  border: 0;
-}
-.office-word-list-gallery .ant-btn:disabled,
-.office-word-underline-options .ant-btn:disabled {
-  color: var(--ant-color-text-tertiary, #8b919b);
 }
 .office-word-list-gallery > span:hover,
 .office-word-underline-options > span:hover {
@@ -519,18 +468,17 @@
   display: block;
   margin-bottom: 6px;
 }
-.office-word-color-reset > .ant-btn {
+.office-word-color-reset > .keeco-button {
   width: 100%;
   min-height: 24px;
   height: 24px;
-  font-size: 12px;
 }
 .office-word-color-grid {
   display: grid;
   grid-template-columns: repeat(10, 21px);
   gap: 2px;
 }
-.office-word-color-grid > .ant-btn {
+.office-word-color-grid > .keeco-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -538,22 +486,16 @@
   min-height: 21px;
   width: 21px;
   height: 21px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 15%);
 }
-.office-word-color-grid > .ant-btn > svg {
+.office-word-color-grid > .keeco-button > svg {
   color: white;
   mix-blend-mode: difference;
 }
-.office-word-color-grid > .ant-btn:hover,
-.office-word-color-grid > .ant-btn:focus-visible {
-  outline: 2px solid var(--app-primary, #3264d6);
-  outline-offset: 1px;
+.office-word-color-grid > .keeco-button:hover,
+.office-word-color-grid > .keeco-button:focus-visible {
   z-index: 1;
 }
-.office-word-color-grid > .ant-btn:nth-child(-n + 10) {
+.office-word-color-grid > .keeco-button:nth-child(-n + 10) {
   margin-bottom: 3px;
 }
 .office-word-color-label {
@@ -578,13 +520,12 @@
   margin-top: 10px;
   padding-top: 5px;
 }
-.office-word-custom-color .ant-btn {
+.office-word-custom-color .keeco-button {
   width: 100%;
   justify-content: flex-start;
   gap: 8px;
-  font-size: 12px;
 }
-.office-word-custom-color .ant-btn > svg:last-child {
+.office-word-custom-color .keeco-button > svg:last-child {
   margin-left: auto;
 }
 .office-word-color-wheel {

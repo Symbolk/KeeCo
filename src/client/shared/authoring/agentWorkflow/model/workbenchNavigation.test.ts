@@ -26,4 +26,10 @@ it('keeps execution-reference updates inside the same editor without bypassing r
   expect(
     isDebugExecutionLocationUpdate(current, { ...current, pathname: '/market/workflows' })
   ).toBe(false);
+  expect(
+    isDebugExecutionLocationUpdate(current, {
+      ...current,
+      search: '?id=one&tab=graph&view=debug&node=start'
+    })
+  ).toBe(true);
 });

@@ -1,0 +1,54 @@
+.keeco-list-item-button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-weight: var(--keeco-weight-regular);
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: var(--keeco-space-2) 0;
+  border-radius: var(--keeco-radius-sm);
+}
+.keeco-list-item-button:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-list-item-button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: var(--keeco-space-1);
+}
+.keeco-list-item-button:disabled {
+  cursor: default;
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-list-item-button[data-variant='card'] {
+  gap: var(--keeco-space-1);
+  padding: var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+}
+.keeco-list-item-button[data-variant='card'][aria-pressed='true'] {
+  border-color: var(--keeco-color-primary);
+}
+.keeco-list-item-button[data-variant='navigation'] {
+  width: 100%;
+  padding: var(--keeco-space-3);
+  border-radius: 0;
+  line-height: var(--keeco-leading-body);
+}
+.keeco-list-item-button[data-variant='navigation'][aria-current='true'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-list-item-button[data-variant='cell'] {
+  gap: 0;
+  padding: 0;
+}

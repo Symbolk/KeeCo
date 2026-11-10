@@ -16,6 +16,7 @@ import {
   pinnedPlaywrightVersion
 } from '@keeco/browser-use-playwright';
 import type { AppConfig } from '@keeco/config';
+import { pairingCodeFromCarrier } from '@keeco/contracts';
 
 /**
  * Remote interaction node process (WP10/WP11 remote-provider slice, design
@@ -85,8 +86,10 @@ async function pairCommand(args: string[], config: AppConfig): Promise<void> {
   const codeIndex = args.indexOf('--code');
   if (codeIndex === -1 || args.lastIndexOf('--code') !== codeIndex)
     throw new Error('Specify --code exactly once (the pairing code the account side issued)');
-  const code = args[codeIndex + 1];
-  if (!code || code.startsWith('--')) throw new Error('--code requires the pairing code value');
+  const presented = args[codeIndex + 1];
+  if (!presented || presented.startsWith('--'))
+    throw new Error('--code requires the pairing code value');
+  const code = pairingCodeFromCarrier(presented);
   // A fresh node identity per pairing (re-pairing a device mints a new node);
   // the control plane binds it to the pairing's reused device identity.
   const nodeId = newEntityId();

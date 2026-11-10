@@ -5,9 +5,9 @@ html .agent-home-composer-palette.is-mobile-add {
   margin: 0;
   padding: var(--keeco-space-3);
   gap: 0;
-  color: var(--tlaic-color-text-body);
-  background: var(--tlaic-color-bg-container);
-  border: 1px solid var(--tlaic-color-split);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-composer-menu-radius);
   box-shadow: var(--keeco-shadow-popup);
   overflow-y: auto;
@@ -39,22 +39,22 @@ html .agent-home-composer-palette.is-mobile-add {
 }
 
 .keeco-composer-add-actions > button:focus-visible {
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .keeco-composer-add-actions > button:hover:not(:disabled) {
-    background: var(--tlaic-color-bg-fill);
+    background: var(--keeco-color-bg-fill);
   }
 }
 
 .keeco-composer-add-actions > button:focus-visible {
-  outline: 2px solid var(--tlaic-color-primary);
+  outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
 }
 
 .keeco-composer-add-actions > button:disabled {
-  color: var(--tlaic-color-text-tertiary);
+  color: var(--keeco-color-text-tertiary);
   cursor: not-allowed;
 }
 
@@ -65,7 +65,7 @@ html .agent-home-composer-palette.is-mobile-add {
   width: calc(var(--keeco-space-8) + var(--keeco-space-1));
   height: calc(var(--keeco-space-8) + var(--keeco-space-1));
   border-radius: var(--keeco-radius-round);
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 
 .keeco-composer-add-icon svg,

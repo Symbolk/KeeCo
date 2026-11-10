@@ -236,3 +236,74 @@ it('distinguishes an agent completion report from human confirmation and exposes
   await screen.findByText('用户已确认目标完成。');
   expect(screen.queryByText('智能体报告完成')).toBeNull();
 });
+
+it('only delegates the two calendar associations explicitly selected by the session owner', async () => {
+  const http = await import('@keeco/shared/api');
+  const read = vi.spyOn(http, 'apiGet');
+  const ids = [
+    '01a1bc6a-15dc-758e-a6ca-60c17cc3a321',
+    '01a1bc6a-15dc-758e-a6ca-60c17cc3a322',
+    '01a1bc6a-15dc-758e-a6ca-60c17cc3a323',
+    '01a1bc6a-15dc-758e-a6ca-60c17cc3a324'
+  ];
+  read.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({
+    todos: ['设计', '预算'].map((title, i) => ({
+      id: ids[i],
+      title,
+      meetingAction: { sessionId: props.sessionId },
+      details: { links: [{ kind: 'calendar', target: ids[i + 2], label: title + '评审' }] }
+    }))
+  });
+  api.listSessionGoals.mockResolvedValue({ goals: [], calendarWatchAvailable: true });
+  try {
+    render(<GoalPane {...props} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '跟进会议待办的日程冲突' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^重试$/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: '设计 · 设计评审' }));
+    expect(screen.getByRole('button', { name: '开启目标' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: '预算 · 预算评审' }));
+    fireEvent.click(screen.getByRole('button', { name: '开启目标' }));
+    await waitFor(() =>
+      expect(api.createSessionGoal).toHaveBeenCalledWith(
+        props.sessionId,
+        expect.objectContaining({
+          calendarWatch: [
+            { todoId: ids[0], eventId: ids[2] },
+            { todoId: ids[1], eventId: ids[3] }
+          ]
+        })
+      )
+    );
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it('shows an admitted calendar change as waiting for its receipt until the original goal records it', async () => {
+  const calendarGoal = {
+    ...goal,
+    nextWake: '2026-12-01T08:00:00Z',
+    authorization: {
+      ...goal.authorization,
+      calendarDecision: { phase: 'admitted' }
+    }
+  };
+  api.listSessionGoals.mockResolvedValue({ goals: [calendarGoal] });
+  render(<GoalPane {...props} />);
+  await screen.findByText('改期正在执行，等候执行回执。');
+  expect(screen.queryByText(/下次检查/)).toBeNull();
+  expect(screen.queryByText('所选日程已改期。')).toBeNull();
+  api.listSessionGoals.mockResolvedValue({
+    goals: [
+      {
+        ...calendarGoal,
+        authorization: {
+          ...calendarGoal.authorization,
+          calendarDecision: { phase: 'applied' }
+        }
+      }
+    ]
+  });
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
+  await screen.findByText('所选日程已改期。');
+});

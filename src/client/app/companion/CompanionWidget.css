@@ -34,10 +34,6 @@ html.companion-widget-document,
   bottom: 12px;
   width: 132px;
   height: 132px;
-  border-radius: 30px;
-  border: 0;
-  padding: 0;
-  background: transparent;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -97,22 +93,13 @@ html.companion-widget-document,
   display: flex;
   align-items: center;
   gap: 7px;
-  border: 0;
-  border-radius: 6px;
-  padding: 4px 2px;
-  background: transparent;
-  color: var(--ant-color-text-secondary, #63677b);
   text-align: left;
   cursor: pointer;
-  font: 500 12px/1.4 system-ui;
   -webkit-app-region: no-drag;
 }
 .companion-signal > svg,
 .companion-status-light {
   flex-shrink: 0;
-}
-.companion-signal:hover {
-  background: var(--ant-color-fill-tertiary, #8172c312);
 }
 .companion-signal-copy {
   min-width: 0;
@@ -126,9 +113,6 @@ html.companion-widget-document,
   font-size: 12px;
   font-weight: 500;
   color: var(--ant-color-text, #26312e);
-}
-.companion-signal-running[data-active='true'] {
-  color: var(--ant-color-primary, #6148f2);
 }
 .companion-status-light {
   width: 9px;
@@ -145,9 +129,6 @@ html.companion-widget-document,
 .companion-signal-agenda[data-active='true'] > svg {
   color: #bd7b16;
 }
-.companion-signal-todos[data-new='true'] {
-  color: var(--ant-color-primary, #7952bf);
-}
 .companion-signal-todos[data-pulse='true'] > svg {
   animation: companion-notice 1.4s ease-in-out 5;
 }
@@ -158,12 +139,7 @@ html.companion-widget-document,
   color: var(--ant-color-text-secondary, #63677b);
 }
 .companion-signal-retry {
-  border: 0;
-  background: transparent;
-  color: var(--ant-color-error, #b33d3d);
-  padding: 2px;
   cursor: pointer;
-  font-size: 11px;
 }
 .companion-mini-error {
   position: absolute;
@@ -196,10 +172,6 @@ html.companion-widget-document,
 .companion-character[data-dragging='true'] .companion-avatar {
   animation: none;
   transform: translateY(-5px) rotate(-6deg);
-}
-.companion-widget button:focus-visible {
-  outline: 2px solid var(--ant-color-primary, #6148f2);
-  outline-offset: -2px;
 }
 @keyframes companion-breathe {
   0%,

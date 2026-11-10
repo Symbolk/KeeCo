@@ -548,3 +548,89 @@ it.each(['missing', 'tampered'] as const)(
   },
   60000
 );
+
+it('round trips the console department, monthly limits and primary member without rewriting unrelated records', async () => {
+  const w = await world();
+  const post = (url: string, payload: Record<string, unknown> = {}) =>
+    w.app.inject({ method: 'POST', url, headers: w.headers, payload });
+  await w.pool.query(
+    'INSERT INTO tenant_quotas(tenant_id,member_monthly_token_limit,member_monthly_cost_limit) VALUES($1,50,1) ON CONFLICT DO NOTHING',
+    [w.tenantId]
+  );
+  let response = await post('/api/v1/teams', { name: '研发', parentTeamId: w.foreignTeamId });
+  expect(response.statusCode, response.body).toBe(404);
+  response = await post('/api/v1/teams', {
+    name: '研发',
+    parentTeamId: w.teamId,
+    monthlyTokenLimit: 9000,
+    monthlyCostLimitCents: 10005,
+    memberMonthlyTokenLimit: 500,
+    memberMonthlyCostLimitCents: 1050
+  });
+  expect(response.statusCode, response.body).toBe(201);
+  const teamId = response.json().id;
+  expect(response.json()).toMatchObject({
+    name: '研发',
+    parentTeamId: w.teamId,
+    monthlyTokenLimit: 9000,
+    monthlyCostLimitCents: 10005,
+    memberMonthlyTokenLimit: 500,
+    memberMonthlyCostLimitCents: 1050
+  });
+  response = await post('/api/v1/teams', { name: '研发', parentTeamId: w.teamId });
+  expect(response.statusCode, response.body).toBe(409);
+  response = await post('/api/v1/teams/update?teamId=' + w.teamId, { parentTeamId: teamId });
+  expect(response.statusCode, response.body).toBe(400);
+  response = await post('/api/v1/teams/delete?teamId=' + w.teamId);
+  expect(response.statusCode, response.body).toBe(409);
+  await w.pool.query('INSERT INTO team_members(team_id,user_id,is_primary) VALUES($1,$2,true)', [
+    w.teamId,
+    w.actor.id
+  ]);
+  response = await post('/api/v1/teams/members?teamId=' + teamId, {
+    userIds: [w.actor.id, w.foreignUserId]
+  });
+  expect(response.statusCode, response.body).toBe(404);
+  expect(
+    (
+      await w.pool.query('SELECT team_id,is_primary FROM team_members WHERE user_id=$1', [
+        w.actor.id
+      ])
+    ).rows
+  ).toEqual([{ team_id: w.teamId, is_primary: true }]);
+  response = await post('/api/v1/teams/members?teamId=' + teamId, { userIds: [w.actor.id] });
+  expect(response.statusCode, response.body).toBe(201);
+  response = await post('/api/v1/teams/update?teamId=' + teamId, {
+    name: '平台',
+    memberMonthlyTokenLimit: 1500
+  });
+  expect(response.statusCode, response.body).toBe(200);
+  expect(response.json()).toMatchObject({
+    name: '平台',
+    monthlyTokenLimit: 9000,
+    monthlyCostLimitCents: 10005,
+    memberMonthlyTokenLimit: 1500
+  });
+  response = await w.app.inject({ url: '/api/v1/identity/members-governance', headers: w.headers });
+  expect(response.statusCode, response.body).toBe(200);
+  expect(
+    response.json().members.find((row: { id: string }) => row.id === w.actor.id)
+  ).toMatchObject({
+    primaryTeamId: teamId,
+    quotaSource: 'team',
+    quotaTokenLimit: 1500,
+    quotaCostLimitYuan: 10.5
+  });
+  response = await post('/api/v1/teams/delete?teamId=' + teamId);
+  expect(response.statusCode, response.body).toBe(409);
+  response = await post('/api/v1/teams/members/delete?teamId=' + teamId + '&userId=' + w.actor.id);
+  expect(response.statusCode, response.body).toBe(200);
+  response = await post('/api/v1/teams/delete?teamId=' + teamId);
+  expect(response.statusCode, response.body).toBe(200);
+  expect(
+    (await w.pool.query('SELECT deleted FROM teams WHERE id=$1', [teamId])).rows[0]
+  ).toMatchObject({ deleted: true });
+  response = await post('/api/v1/teams', { name: '平台', parentTeamId: w.teamId });
+  expect(response.statusCode, response.body).toBe(201);
+  expect(response.json().id).not.toBe(teamId);
+}, 60000);

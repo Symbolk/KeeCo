@@ -3,41 +3,43 @@ import {
   Button,
   Modal,
   Segmented,
+  Select,
   Space,
   Tag,
   Tooltip,
   Typography
 } from '@keeco/components/basic';
 import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { FileUp, Pencil, Plus } from 'lucide-react';
+import { FileUp, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api';
-import { formatFullDateTime } from '@keeco/shared/domain';
+import { formatActivityDateTime } from '@keeco/shared/format';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import {
-  useMembersGovernance,
+  useUsers,
   useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
   useWorkflows
 } from '@keeco/shared/hooks';
 import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
-import { TableActionGroup } from '@keeco/components';
 import { workflowEditorPath } from './agentRoutes';
 import {
   presentWorkflowActor,
-  presentWorkflowAttention,
   presentWorkflowDescription,
-  presentWorkflowGraph,
+  presentWorkflowDraft,
+  presentWorkflowGraphLines,
   presentWorkflowReleaseStatus,
-  presentWorkflowUsage,
-  workflowMatchesKeyword,
-  workflowUsersById
+  presentWorkflowUpdatedLine,
+  workflowMatchesDirectory,
+  workflowUsersById,
+  type WorkflowAttentionFilter,
+  type WorkflowReleaseFilter
 } from '@keeco/shared/authoring/agentWorkflow/model/workflowListPresentation';
 import { ExternalWorkflowImportForm } from './workflowImport';
 import '@keeco/shared/authoring/agentWorkflow/agentWorkflowAuthoring.css';
-import { useAdminRouteQuery } from '../../../routing';
+import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 
 const { Text } = Typography;
 
@@ -67,23 +69,24 @@ export function WorkflowIdentityCell({ workflow }: { workflow: Workflow }) {
   );
 }
 
-function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
-  const graph = presentWorkflowGraph(workflow.graph);
-  if (graph.nodeCount === 0) {
-    return <Text type="secondary">草稿尚未写入节点</Text>;
-  }
+export function WorkflowDraftCell({ workflow }: { workflow: Workflow }) {
+  const draft = presentWorkflowDraft(workflow);
   return (
-    <div className="agent-workflow-graph-cell">
-      <strong>{graph.empty ? '尚未编排节点' : `${graph.nodeCount} 个节点`}</strong>
-      <div className="agent-workflow-graph-chips">
-        {graph.chips.map((chip) => (
-          <Tag key={chip.kind}>
-            {chip.label}
-            {chip.count > 1 ? ` ×${chip.count}` : ''}
-          </Tag>
-        ))}
-      </div>
-    </div>
+    <Space size={2} orientation="vertical">
+      {draft.lines.map((line) => (
+        <Text key={line}>{line}</Text>
+      ))}
+    </Space>
+  );
+}
+
+function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
+  const graph = presentWorkflowGraphLines(workflow.graph);
+  return (
+    <Space size={2} orientation="vertical">
+      {graph.count ? <Text>{graph.count}</Text> : null}
+      <Text type="secondary">{graph.detail}</Text>
+    </Space>
   );
 }
 
@@ -95,21 +98,34 @@ export default function WorkflowListPage() {
   const workflowsQuery = useWorkflows();
   const authorizationModeQuery = useWorkflowAuthorizationMode({ staleTime: 10_000 });
   const updateAuthorizationMode = useUpdateWorkflowAuthorizationMode();
-  const membersQuery = useMembersGovernance({ staleTime: 60_000 });
+  const canReadMembers = useCan('user.create');
+  const membersQuery = useUsers({
+    enabled: canReadMembers && Boolean(workflowsQuery.data?.length),
+    staleTime: 60_000
+  });
   const currentUser = useCurrentUser();
   const canManageAuthorizationMode = useCan('agent.manage');
   const workflows = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : [];
   const usersById = useMemo(
-    () => workflowUsersById(membersQuery.data?.members, currentUser),
-    [currentUser, membersQuery.data?.members]
+    () => workflowUsersById(canReadMembers ? membersQuery.data : undefined, currentUser),
+    [canReadMembers, currentUser, membersQuery.data]
   );
   const [importOpen, setImportOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [releaseFilter, setReleaseFilter] = useState<WorkflowReleaseFilter>('all');
+  const [attentionFilter, setAttentionFilter] = useState<WorkflowAttentionFilter>('all');
   const queryFormRef = useRef<ProFormInstance<WorkflowQueryForm> | undefined>(undefined);
 
   const filteredWorkflows = useMemo(
-    () => workflows.filter((workflow) => workflowMatchesKeyword(workflow, keyword, usersById)),
-    [keyword, usersById, workflows]
+    () =>
+      workflows.filter((workflow) =>
+        workflowMatchesDirectory(
+          workflow,
+          { keyword, release: releaseFilter, attention: attentionFilter },
+          usersById
+        )
+      ),
+    [attentionFilter, keyword, releaseFilter, usersById, workflows]
   );
 
   async function changeAuthorizationMode(mode: WorkflowAuthorizationMode) {
@@ -133,7 +149,7 @@ export default function WorkflowListPage() {
         hideInTable: true,
         fieldProps: {
           allowClear: true,
-          placeholder: '搜索名称、发布状态、关注项或节点'
+          placeholder: '名称、目标或节点'
         }
       },
       {
@@ -157,101 +173,56 @@ export default function WorkflowListPage() {
         }
       },
       {
-        title: '关注',
+        title: '草稿',
         dataIndex: 'attention',
         key: 'attention',
         search: false,
-        width: 120,
-        render: (_dom, workflow) => {
-          const status = presentWorkflowAttention(workflow);
-          return <Tag color={status.color}>{status.label}</Tag>;
-        }
+        width: 150,
+        render: (_dom, workflow) => <WorkflowDraftCell workflow={workflow} />
       },
       {
         title: '节点',
         key: 'graph',
         search: false,
-        width: 280,
+        width: 220,
         render: (_dom, workflow) => <WorkflowGraphCell workflow={workflow} />
       },
       {
-        title: '使用',
-        key: 'usage',
-        search: false,
-        width: 120,
-        render: (_dom, workflow) => {
-          const usage = presentWorkflowUsage(workflow.usage);
-          return (
-            <Space size={2} orientation="vertical">
-              <Text>{usage.label}</Text>
-              {usage.detail ? <Text type="secondary">{usage.detail}</Text> : null}
-            </Space>
-          );
-        }
-      },
-      {
-        title: '版本',
-        dataIndex: 'version',
-        key: 'version',
-        search: false,
-        width: 80,
-        render: (_dom, workflow) => <Tag variant="filled">v{workflow.version}</Tag>
-      },
-      {
-        title: '更新',
+        title: '最近更新',
         dataIndex: 'updatedAt',
         key: 'updatedAt',
         search: false,
-        width: 168,
-        render: (_dom, workflow) => {
-          const actor = presentWorkflowActor(workflow.updatedBy, usersById);
-          return (
-            <Space size={2} orientation="vertical">
-              <Text ellipsis={{ tooltip: actor.detail ?? actor.label }}>{actor.label}</Text>
-              <Text type="secondary">{formatFullDateTime(workflow.updatedAt)}</Text>
-            </Space>
-          );
-        }
-      },
-      {
-        title: '创建人',
-        dataIndex: 'createdBy',
-        key: 'createdBy',
-        search: false,
         width: 180,
         render: (_dom, workflow) => {
-          const actor = presentWorkflowActor(workflow.createdBy, usersById);
-          return (
-            <Space size={2} orientation="vertical">
-              <Text ellipsis={{ tooltip: actor.label }}>{actor.label}</Text>
-              {actor.detail ? (
-                <Text type="secondary" ellipsis={{ tooltip: actor.detail }}>
-                  {actor.detail}
-                </Text>
-              ) : null}
-            </Space>
-          );
+          const actor = presentWorkflowActor(workflow.updatedBy, usersById);
+          const time = formatActivityDateTime(workflow.updatedAt);
+          return <Text>{presentWorkflowUpdatedLine(actor.label, time)}</Text>;
         }
       },
       {
         title: '操作',
         key: 'actions',
         valueType: 'option',
-        width: 120,
+        width: 140,
         fixed: 'right',
         disable: true,
         render: (_dom, workflow) => (
-          <TableActionGroup
-            actions={[
-              {
-                key: 'edit',
-                label: '编辑',
-                icon: <Pencil size={14} />,
-                onClick: () => navigate(workflowEditorPath(tenantId, workflow.id))
+          <Space size={4}>
+            <Button
+              type="text"
+              onClick={() => navigate(workflowEditorPath(tenantId, workflow.id, { view: 'debug' }))}
+            >
+              调试
+            </Button>
+            <Button
+              type="text"
+              onClick={() =>
+                navigate(workflowEditorPath(tenantId, workflow.id, { view: 'release' }))
               }
-            ]}
-            maxVisible={1}
-          />
+            >
+              版本
+            </Button>
+          </Space>
         )
       }
     ],
@@ -281,6 +252,34 @@ export default function WorkflowListPage() {
       >
         <ExternalWorkflowImportForm tenantId={tenantId} />
       </Modal>
+      <div className="workflow-console-auth-line">
+        <Text>
+          全局授权 · {authorizationModeQuery.data?.mode === 'enforce' ? '强制执行' : '观察'}
+        </Text>
+        <Tooltip
+          title={
+            authorizationModeQuery.data?.mode === 'enforce'
+              ? '强制执行：拒绝、待确认或授权服务不可用时，能力节点不会调用 Provider。'
+              : '观察模式：记录授权结论，但不会阻止能力节点继续执行。'
+          }
+        >
+          <Segmented
+            aria-label="全局授权"
+            value={authorizationModeQuery.data?.mode ?? 'observe'}
+            disabled={
+              authorizationModeQuery.isLoading ||
+              updateAuthorizationMode.isPending ||
+              !canManageAuthorizationMode
+            }
+            options={[
+              { label: '观察', value: 'observe' },
+              { label: '强制执行', value: 'enforce' }
+            ]}
+            onChange={(value) => void changeAuthorizationMode(value as WorkflowAuthorizationMode)}
+          />
+        </Tooltip>
+        <Link to={tenantRoute(tenantId, 'capability-policies')}>查看授权策略</Link>
+      </div>
       <DataProTable<Workflow, WorkflowQueryForm>
         rowKey="id"
         className="agent-lifecycle-workflow-table"
@@ -288,16 +287,16 @@ export default function WorkflowListPage() {
         columns={columns}
         dataSource={workflowsQuery.error ? [] : filteredWorkflows}
         loading={workflowsQuery.isLoading}
-        listTitle="工作流"
-        total={filteredWorkflows.length}
-        totalUnit="个"
-        columnsStateKey="tenant-workflow-list-v3"
+        headerTitle={false}
+        columnsStateKey="tenant-workflow-list-v4"
         scroll={{ x: 'max-content' }}
         pagination={{ defaultPageSize: 20 }}
         onSubmit={(values) => setKeyword(values.keyword?.trim() ?? '')}
         onReset={() => {
           queryFormRef.current?.setFieldsValue({ keyword: undefined });
           setKeyword('');
+          setReleaseFilter('all');
+          setAttentionFilter('all');
         }}
         loadError={
           workflowsQuery.error
@@ -309,40 +308,41 @@ export default function WorkflowListPage() {
         }
         options={{ reload: () => void workflowsQuery.refetch() }}
         toolBarRender={() => [
-          <Tooltip
-            key="workflow-authorization-mode"
-            title={
-              authorizationModeQuery.data?.mode === 'enforce'
-                ? '强制执行：拒绝、待确认或授权服务不可用时，能力节点不会调用 Provider。'
-                : '观察模式：记录授权结论，但不会阻止能力节点继续执行。'
-            }
-          >
-            <Space size={8} className="workflow-authorization-mode-control">
-              <Text strong>全局授权</Text>
-              <Segmented
-                value={authorizationModeQuery.data?.mode ?? 'observe'}
-                disabled={
-                  authorizationModeQuery.isLoading ||
-                  updateAuthorizationMode.isPending ||
-                  !canManageAuthorizationMode
-                }
-                options={[
-                  { label: '观察', value: 'observe' },
-                  { label: '强制执行', value: 'enforce' }
-                ]}
-                onChange={(value) =>
-                  void changeAuthorizationMode(value as WorkflowAuthorizationMode)
-                }
-              />
-            </Space>
-          </Tooltip>,
+          <Select<WorkflowReleaseFilter>
+            key="release-filter"
+            aria-label="全部发布状态"
+            value={releaseFilter}
+            onChange={setReleaseFilter}
+            options={[
+              { value: 'all', label: '全部发布状态' },
+              { value: 'not_released', label: '未发布' },
+              { value: 'stable', label: '正式版已发布' },
+              { value: 'beta', label: '测试版已发布' },
+              { value: 'canary', label: '灰度版已发布' },
+              { value: 'revoked', label: '已撤销' }
+            ]}
+          />,
+          <Select<WorkflowAttentionFilter>
+            key="attention-filter"
+            aria-label="全部关注项"
+            value={attentionFilter}
+            onChange={setAttentionFilter}
+            options={[
+              { value: 'all', label: '全部关注项' },
+              { value: 'unchecked', label: '尚未检查' },
+              { value: 'issues', label: '待处理' },
+              { value: 'ready', label: '检查通过' },
+              { value: 'blocked', label: '草稿异常' },
+              { value: 'empty', label: '尚未编排' }
+            ]}
+          />,
           <Button
             key="import-workflow"
             variant="outlined"
             icon={<FileUp size={15} />}
             onClick={() => setImportOpen(true)}
           >
-            导入工作流
+            导入
           </Button>,
           <Button
             key="create-workflow"

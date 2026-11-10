@@ -111,10 +111,21 @@ export class AsrService {
     } catch (cause) {
       throw new AsrError('asr_settings_read', '无法读取语音识别配置。', { cause });
     }
+    const allowed = asrAllowedFields(provider);
+    if (
+      Object.entries(input.providerConfig).some(
+        ([name, value]) => !allowed.includes(name) || typeof value !== 'string'
+      )
+    ) {
+      throw invalid('供应商配置缺少必填字段或包含未知字段。');
+    }
     const merged: Record<string, string> = {};
-    for (const field of asrAllowedFields(provider)) {
-      let value = input.providerConfig[field] ?? '';
-      if (isAsrSensitiveField(field) && value === '') {
+    for (const field of allowed) {
+      let value =
+        input.providerConfig[field] ??
+        (current.provider === provider ? current.config[field] : '') ??
+        '';
+      if (current.provider === provider && isAsrSensitiveField(field) && value === '') {
         value = current.config[field] ?? '';
       }
       if (value !== '') {
@@ -125,6 +136,17 @@ export class AsrService {
       validateAsrProviderConfig(provider, merged);
     } catch {
       throw invalid('供应商配置缺少必填字段或包含未知字段。');
+    }
+    if (provider === 'openai_compatible') {
+      const target = URL.parse(merged.baseUrl!);
+      if (
+        !target ||
+        !['ws:', 'wss:'].includes(target.protocol) ||
+        target.username ||
+        target.password
+      ) {
+        throw invalid('服务地址须使用 ws:// 或 wss:// 且不能包含用户名或密码。');
+      }
     }
     const settings: AsrSettings = {
       tenantId,
@@ -138,7 +160,12 @@ export class AsrService {
     } catch (cause) {
       throw new AsrError('asr_settings_write', '无法保存语音识别配置。', { cause });
     }
-    return this.getSettingsView(tenantId);
+    return {
+      enabled: settings.enabled,
+      provider: settings.provider,
+      providerConfig: maskAsrConfig(settings.config),
+      configured: asrSettingsConfigured(settings)
+    };
   }
 
   /** Legacy GetPreferenceView. */

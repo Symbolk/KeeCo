@@ -11,17 +11,20 @@ const languages = [
 export function AssetFallbackLocaleField({
   translationPath = ['i18n'],
   label = '回退语言',
-  disabled
+  disabled,
+  required
 }: {
   translationPath?: (string | number)[];
   label?: string;
   disabled?: boolean | undefined;
+  required?: boolean;
 }) {
   const form = Form.useFormInstance();
   return (
     <Form.Item
       name={translationPath}
       label={label}
+      required={required}
       initialValue={
         form.getFieldValue(translationPath) === undefined
           ? { defaultLocale: 'zh-CN', translations: {} }

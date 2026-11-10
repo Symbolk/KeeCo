@@ -110,6 +110,17 @@ suite('independent file catalog over existing document and attachment identities
       payload: { kind: 'attachment', id: 'attachment-one', parentId: childId }
     });
     expect(placed.statusCode).toBe(200);
+    const library = await server.inject({ url: '/api/v1/files?view=library&query=notes.txt' });
+    expect(library.statusCode).toBe(200);
+    expect(library.json().data.map((entry: { id: string }) => entry.id)).toEqual([
+      'attachment-one'
+    ]);
+    const otherOwner = await server.inject({
+      url: '/api/v1/files?view=library&query=notes.txt',
+      headers: { 'x-test-user': 'user-b' }
+    });
+    expect(otherOwner.json().data).toEqual([]);
+
     const reopened = await new PgFileCatalog(pool, testDocumentContent(pool)).list(actor, {
       parentId: childId,
       type: 'all',

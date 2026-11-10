@@ -535,5 +535,156 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         }
       }
     );
+    it('enforces the saved rule for an authorized member and a restricted member', async () => {
+      const w = await world();
+      const accounts = new AccountIdentityService(w.pool, {
+        sessionTtlMs: 600_000,
+        rememberMeTtlMs: 600_000,
+        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+      });
+      const denied = Fastify();
+      try {
+        const { login } = await accounts.register({
+          email: 'restricted-policy@example.test',
+          password: 'Isolated-Policy-2026!',
+          ip: null,
+          userAgent: null
+        });
+        const restricted = login.principal.authentication;
+        const restrictedMember = newEntityId();
+        await w.pool.query(
+          `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+          VALUES($1,$2,'restricted-member@example.test','Restricted member','active','[]','',now(),now())`,
+          [restrictedMember, w.tenantId]
+        );
+        await w.pool.query(
+          'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+          [restrictedMember, restricted.accountId, w.tenantId]
+        );
+        await w.pool.query(
+          "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",
+          [restrictedMember]
+        );
+        denied.addHook('onRequest', async (request) => {
+          request.accountPrincipal = { authentication: restricted } as never;
+        });
+        registerCapabilityPermissionRoutes(denied, w.permissions, async (user, permission) => {
+          const decision = await w.authorization.authorize({
+            subjectId: user.id,
+            scope: { kind: 'tenant', tenantId: user.tenantId },
+            permission
+          });
+          return decision.allowed;
+        });
+        const read = await denied.inject({
+          method: 'GET',
+          url: `/api/v1/capability-permission-policies?tenantId=${w.tenantId}`
+        });
+        const write = await denied.inject({
+          method: 'POST',
+          url: `/api/v1/capability-permission-policies?tenantId=${w.tenantId}`,
+          payload: w.command
+        });
+        expect(read.statusCode, read.body).toBe(403);
+        expect(write.statusCode, write.body).toBe(403);
+        expect(
+          (await w.pool.query('SELECT * FROM capability_enterprise_policies')).rows
+        ).toHaveLength(0);
+        const offer = (contextId: string) => ({
+          capability: w.command.capability,
+          title: 'Search',
+          executorKey: 'builtin:assistant',
+          scope: {
+            kind: 'resources' as const,
+            contextIds: [contextId],
+            definitionDigest: permissionDigest({ type: 'object' })
+          },
+          scopeLabel: '',
+          canRemember: true
+        });
+        const personal = (await w.permissions.identity(w.auth)).contexts.find(
+          (context) => context.kind === 'personal'
+        )!;
+        const restrictedPersonal = (await w.permissions.identity(restricted)).contexts.find(
+          (context) => context.kind === 'personal'
+        )!;
+        const issued = await w.permissions.setEnterprisePolicy(w.auth, w.command);
+        await w.permissions.setEnabled(w.auth, w.command.capability, true, 0);
+        await w.permissions.setEnabled(restricted, w.command.capability, true, 0);
+        expect(
+          (await w.permissions.contexts(w.auth, w.command.capability)).authorizationScope
+            ?.contextIds
+        ).toEqual([personal.id, w.memberId].sort());
+        expect(
+          (await w.permissions.contexts(restricted, w.command.capability)).authorizationScope
+            ?.contextIds
+        ).toEqual([restrictedPersonal.id, restrictedMember].sort());
+        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(true);
+        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
+        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(true);
+        expect(await w.permissions.allows(restricted, offer(w.memberId))).toBe(false);
+        const confirmed = await w.permissions.setEnterprisePolicy(w.auth, {
+          ...w.command,
+          requireConfirmation: true,
+          revision: issued.revision
+        });
+        const authorized = await w.permissions.contexts(w.auth, w.command.capability);
+        const limited = await w.permissions.contexts(restricted, w.command.capability);
+        expect(authorized.contexts.find((context) => context.id === w.memberId)).toMatchObject({
+          requiresConfirmation: true,
+          canRemember: true
+        });
+        expect(authorized.contexts.find((context) => context.id === personal.id)).toMatchObject({
+          requiresConfirmation: false,
+          canRemember: true
+        });
+        expect(limited.contexts.find((context) => context.id === restrictedMember)).toMatchObject({
+          requiresConfirmation: true,
+          canRemember: true
+        });
+        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(true);
+        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(true);
+        const persistent = await w.permissions.setEnterprisePolicy(w.auth, {
+          ...w.command,
+          allowPersistent: false,
+          requireConfirmation: true,
+          revision: confirmed.revision
+        });
+        expect(
+          (await w.permissions.contexts(w.auth, w.command.capability)).contexts.find(
+            (context) => context.id === w.memberId
+          )
+        ).toMatchObject({ canRemember: false, requiresConfirmation: true });
+        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(false);
+        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(false);
+        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
+        expect(await w.permissions.allows(restricted, offer(restrictedPersonal.id))).toBe(true);
+        await w.permissions.setEnterprisePolicy(w.auth, {
+          ...w.command,
+          allowUse: false,
+          allowDelegation: false,
+          allowPersistent: false,
+          revision: persistent.revision
+        });
+        expect(
+          (await w.permissions.contexts(w.auth, w.command.capability)).contexts.some(
+            (context) => context.id === w.memberId
+          )
+        ).toBe(false);
+        expect(
+          (await w.permissions.contexts(restricted, w.command.capability)).contexts.some(
+            (context) => context.id === restrictedMember
+          )
+        ).toBe(false);
+        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(false);
+        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(false);
+        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
+      } finally {
+        await denied.close();
+        accounts.close();
+        await accounts.drain();
+        await w.close();
+      }
+    });
   }
 );

@@ -92,6 +92,35 @@ describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL
     expect((await port.recordPendingApproval(input)).outcome).toBe('replay');
   });
 
+  it('serializes approval for one selected operation across clients and replays the original ask', async () => {
+    const runId = newEntityId();
+    await pool.query(
+      `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at)
+      VALUES($1,$2,$3,'test',$1,$1,'running','{}','{}','{}',1,'null','null',now(),now())`,
+      [runId, newEntityId(), newEntityId()]
+    );
+    const requests = await Promise.all(
+      [newEntityId(), newEntityId()].map((callId) =>
+        port.recordPendingApproval({
+          ...recordInput(runId, callId, digestOf('selected')),
+          oncePerRun: true
+        })
+      )
+    );
+    expect(requests.map((r) => r.outcome).sort()).toEqual(['recorded', 'refused']);
+    const recorded = requests.find((r) => r.outcome === 'recorded');
+    if (recorded?.outcome !== 'recorded') throw Error('selected approval missing');
+    expect(
+      (
+        await port.recordPendingApproval({
+          ...recordInput(runId, recorded.record.callId, digestOf('selected')),
+          oncePerRun: true
+        })
+      ).outcome
+    ).toBe('resumed');
+    expect(await port.listApprovals(runId)).toHaveLength(1);
+  });
+
   it('records idempotently: fresh → recorded, same digest → resumed, changed digest → refused', async () => {
     const digest = digestOf('a');
     const fresh = await port.recordPendingApproval(recordInput('run-p11a', 'call-a1', digest));

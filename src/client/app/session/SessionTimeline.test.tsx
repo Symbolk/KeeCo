@@ -204,7 +204,7 @@ describe('SessionTimeline', () => {
       );
     const messageNode = view.container.querySelector('[data-process-item-id="message"]');
     const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
-    expect(thinking.open).toBe(true);
+    expect(thinking).toBeNull();
     expect(stepIds()).toEqual(['message']);
     const saved = item('message', 'agent_message', {
       runId: 'r1',
@@ -216,7 +216,7 @@ describe('SessionTimeline', () => {
     expect(stepIds()).toEqual(['message', 'read']);
     expect(view.container.querySelector('[data-process-item-id="message"]')).toBe(messageNode);
     expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
-    expect(thinking.open).toBe(true);
+    expect(thinking).toBeNull();
     const toolNode = view.container.querySelector('[data-process-item-id="read"]');
     const failed = item('read', 'call', {
       runId: 'r1',
@@ -254,7 +254,7 @@ describe('SessionTimeline', () => {
     view.rerender(<SessionTimeline {...props} state={finalPreview} />);
     const finalNode = view.container.querySelector('[data-process-item-id="final"]');
     const finalReasoning = finalNode!.querySelector('.sess-reasoning') as HTMLDetailsElement;
-    expect(finalReasoning.open).toBe(true);
+    expect(finalReasoning).toBeNull();
     const finished = stateWith([
       { ...model, payload: { runId: 'r1', tool: 'model.generate', status: 'succeeded' } },
       saved,
@@ -272,7 +272,7 @@ describe('SessionTimeline', () => {
     expect(stepIds()).toEqual(['message', 'read', 'recovery', 'final']);
     expect(view.container.querySelector('[data-process-item-id="final"]')).toBe(finalNode);
     expect(finalNode!.querySelector('.sess-reasoning')).toBe(finalReasoning);
-    expect(finalReasoning.open).toBe(true);
+    expect(finalReasoning).toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(toggle);
     view.rerender(<SessionTimeline {...props} state={finished} />);
@@ -934,7 +934,7 @@ describe('SessionTimeline', () => {
       expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
     }
   );
-  it('preserves a specific unknown failure message and a recorded stop beside partial output', () => {
+  it('keeps partial output and the recorded stop while hiding unknown diagnostic text', () => {
     const state = stateWith([
       item('message:r1:c1', 'agent_message', { runId: 'r1', callId: 'c1', text: '原有部分内容' }),
       item('run:r1', 'agent_message', {
@@ -951,7 +951,8 @@ describe('SessionTimeline', () => {
       })
     ]);
     render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
-    expect(screen.getByText('实际文件读取被拒绝')).toBeTruthy();
+    expect(screen.queryByText('实际文件读取被拒绝')).toBeNull();
+    expect(screen.getByText('本次执行未完成，请检查运行记录后重新发送。')).toBeTruthy();
     expect(screen.getByText('原有部分内容')).toBeTruthy();
     expect(screen.getByText('停止前正文')).toBeTruthy();
     expect(screen.getByText('已停止。')).toBeTruthy();
@@ -1286,7 +1287,7 @@ describe('SessionTimeline', () => {
       <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
     );
     const card = screen.getByRole('region', { name: /正在写入/ });
-    expect(card.querySelector('code')?.textContent).toContain('<h1>上海三日游');
+    expect(card.textContent).not.toContain('<h1>上海三日游');
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
@@ -1305,6 +1306,52 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
   });
+  it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
+    const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
+    const state = stateWith([model], { liveRun: { id: 'r1' } });
+    state.previews = {
+      message: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunks: { 0: 'Checking the request.' },
+        chunkKinds: { 0: 'reasoning' }
+      }
+    };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
+    expect(thinking).toBeNull();
+    const answering = {
+      ...state,
+      previews: {
+        message: {
+          ...state.previews.message!,
+          chunks: { 0: 'Checking the request.', 1: '你好！' },
+          chunkKinds: { 0: 'reasoning' as const, 1: 'text' as const }
+        }
+      }
+    };
+    view.rerender(<SessionTimeline {...props} state={answering} />);
+    expect(await screen.findByText('你好！')).toBeTruthy();
+    expect(thinking).toBeNull();
+    expect(screen.queryByText('Checking the request.')).toBeNull();
+    const finished = stateWith([
+      item('message', 'agent_message', {
+        runId: 'r1',
+        text: '你好！',
+        reasoning: 'Checking the request.'
+      })
+    ]);
+    view.rerender(<SessionTimeline {...props} state={finished} />);
+    expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
+    expect(thinking).toBeNull();
+    view.unmount();
+    const reload = render(<SessionTimeline {...props} state={finished} />);
+    expect(reload.container.querySelector('.sess-reasoning')).toBeNull();
+    expect(screen.getByText('你好！')).toBeTruthy();
+  });
   it('never manufactures activity, reasoning or artifacts from assistant prose', () => {
     render(
       <SessionTimeline
@@ -1318,7 +1365,7 @@ describe('SessionTimeline', () => {
     expect(screen.queryByRole('region', { name: '处理过程' })).toBeNull();
     expect(screen.queryByRole('region', { name: '产物版本' })).toBeNull();
   });
-  it('renders retained reasoning and intermediate Markdown without a duplicate model result card', () => {
+  it('renders protocol-designated summaries and intermediate Markdown without a duplicate model result card', () => {
     render(
       <SessionTimeline
         state={stateWith([
@@ -1333,6 +1380,7 @@ describe('SessionTimeline', () => {
             runId: 'r',
             callId: 'm',
             text: '先**读取**资料',
+            externalActivity: { provider: 'codex', evidence: 'external-agent-reported' },
             reasoning: '需要核对来源。'
           }),
           item('tool', 'call', { runId: 'r', tool: 'files.read', status: 'running' })
@@ -1374,7 +1422,8 @@ describe('SessionTimeline', () => {
     );
     expect(screen.queryByRole('region', { name: '结果' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /规范化文本/ }));
-    expect(screen.getByRole('region', { name: '结果' }).textContent).toContain('hello');
+    expect(screen.getByRole('region', { name: '执行输出' }).textContent).toContain('已完成');
+    expect(screen.queryByText('hello')).toBeNull();
   });
 
   it('renders semantic items in natural alternation from the one store', () => {

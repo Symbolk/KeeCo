@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
 import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react';
 import { readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import './OpenDocumentDialog.css';
@@ -19,7 +19,7 @@ export function OpenDocumentDialog({
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState<FileList>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; entry?: FileEntry }>();
   const [retry, setRetry] = useState(0);
   const [opening, setOpening] = useState(false);
   const openingRef = useRef(false);
@@ -33,7 +33,7 @@ export function OpenDocumentDialog({
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setError('');
+    setError(undefined);
     void readFileDirectory(folderId, offset, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted)
@@ -43,7 +43,9 @@ export function OpenDocumentDialog({
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : interfaceCopy('文件暂时无法加载'));
+          setError({
+            message: cause instanceof Error ? cause.message : interfaceCopy('文件暂时无法加载')
+          });
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -64,14 +66,18 @@ export function OpenDocumentDialog({
     }
     openingRef.current = true;
     setOpening(true);
-    setError('');
+    setError(undefined);
     try {
       if (await onOpen(entry)) {
         if (mounted.current) onClose();
-      } else if (mounted.current) setError(interfaceCopy('文档未打开，请重试或选择其他文档。'));
+      } else if (mounted.current)
+        setError({ entry, message: interfaceCopy('文档未打开，请重试或选择其他文档。') });
     } catch (cause) {
       if (mounted.current)
-        setError(cause instanceof Error ? cause.message : interfaceCopy('文档未打开，请重试。'));
+        setError({
+          entry,
+          message: cause instanceof Error ? cause.message : interfaceCopy('文档未打开，请重试。')
+        });
     } finally {
       openingRef.current = false;
       if (mounted.current) setOpening(false);
@@ -106,7 +112,12 @@ export function OpenDocumentDialog({
               <ArrowLeft size={16} />
             </Button>
           ) : null}
-          <Button type="text" disabled={opening} onClick={() => navigate('')}>
+          <Button
+            type="text"
+            disabled={opening || !folderId}
+            aria-current={!folderId ? 'location' : undefined}
+            onClick={() => navigate('')}
+          >
             {interfaceCopy('我的文件')}
           </Button>
           {ancestors.map((part, index) => (
@@ -114,7 +125,7 @@ export function OpenDocumentDialog({
               <ChevronRight size={12} aria-hidden />
               <Button
                 type="text"
-                disabled={opening}
+                disabled={opening || part.id === folderId}
                 aria-current={index === ancestors.length - 1 ? 'location' : undefined}
                 onClick={() => navigate(part.id)}
               >
@@ -123,20 +134,25 @@ export function OpenDocumentDialog({
             </span>
           ))}
         </nav>
-        <Input
+        <UnifiedSearchInput
           autoFocus
           aria-label={interfaceCopy('筛选当前文件夹')}
           placeholder={interfaceCopy('按名称筛选当前文件夹')}
           value={query}
           disabled={opening}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           allowClear
         />
         {error ? (
           <div role="alert" className="open-document-notice">
-            {error}
+            {error.message}
             {!opening ? (
-              <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+              <Button
+                type="text"
+                onClick={() =>
+                  error.entry ? void open(error.entry) : setRetry((value) => value + 1)
+                }
+              >
                 {interfaceCopy('重试')}
               </Button>
             ) : null}
@@ -180,7 +196,7 @@ export function OpenDocumentDialog({
         {directory?.hasMore ? (
           <Button
             type="text"
-            disabled={loading || opening}
+            disabled={loading || opening || Boolean(error && !error.entry)}
             onClick={() => setOffset((value) => value + 100)}
           >
             {interfaceCopy('加载更多文件')}

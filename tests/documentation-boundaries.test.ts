@@ -29,6 +29,24 @@ afterEach(() => {
 });
 
 describe('public documentation boundary', () => {
+  it('requires design links to resolve to public sources, including archive moves', () => {
+    const repo = repository();
+    repo.write('docs/plans/README.md', '[Design](../archive/plans/design.md)');
+    expect(repo.check().stderr).toContain('unresolved-public-design-link');
+    repo.write('docs/archive/plans/design.md', '# Historical design');
+    expect(repo.check().status).toBe(0);
+    repo.write('docs/plans/README.md', '[Evidence](../reviews/private.md)');
+    repo.write('docs/reviews/private.md', '# Private evidence');
+    expect(repo.check().stderr).toContain('unresolved-public-design-link');
+  });
+  it('checks new public documents before staging while ignoring private local records', () => {
+    const repo = repository();
+    repo.write('.local/private.md', 'http://10.23.45.67/service');
+    expect(repo.check().status).toBe(0);
+    repo.write('SECURITY.md', 'http://10.23.45.67/service');
+    expect(repo.check().stderr).toContain('SECURITY.md:1: private-network-address');
+    expect(repo.check('--staged').status).toBe(0);
+  });
   it('checks document symlink content and rejects links into private directories', () => {
     const repo = repository();
     repo.write('payload.json', 'http://10.23.45.67/service');

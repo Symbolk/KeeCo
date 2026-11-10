@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { isEntityId } from '@keeco/ids';
 
 /**
@@ -83,7 +84,7 @@ export function validateCreateNotification(input: CreateNotification): CreateNot
     throw new NotificationError('notification_invalid', 'notifications: body is too long');
   const actionLabel = input.actionLabel.trim();
   const actionRoute = input.actionRoute.trim();
-  if (runeLength(actionLabel) > 40 || Buffer.byteLength(actionRoute, 'utf8') > 512)
+  if (runeLength(actionLabel) > 40 || utf8ByteLength(actionRoute) > 512)
     throw new NotificationError('notification_invalid', 'notifications: action is invalid');
   return { ...input, title, body, level, actionLabel, actionRoute };
 }

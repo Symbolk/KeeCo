@@ -4,8 +4,8 @@
    font size; colors and floating shadows come from theme.ts. */
 :root {
   /* QR symbols retain scan contrast in both light and dark themes. */
-  --tlaic-color-qr-ink: #171717;
-  --tlaic-color-qr-paper: #ffffff;
+  --keeco-color-qr-ink: #171717;
+  --keeco-color-qr-paper: #ffffff;
   --keeco-font-caption: 12px;
   --keeco-leading-caption: 18px;
   --keeco-font-label: 13px;
@@ -40,6 +40,7 @@
   --keeco-space-12: 48px;
 
   --keeco-radius-sm: 6px;
+  --keeco-radius-checkbox: 4px;
   --keeco-radius-md: 8px;
   --keeco-radius-lg: 12px;
   --keeco-radius-xl: 20px;
@@ -59,25 +60,24 @@
   /* Touch attachment menu shape, aligned to the supplied mobile design. */
   --keeco-composer-menu-radius: 48px;
   --keeco-composer-shadow:
-    0 0 0 1px var(--tlaic-color-split, #e5e5e5),
-    0 4px 16px color-mix(in srgb, var(--tlaic-color-text-body, #171717) 5%, transparent);
+    0 0 0 1px var(--keeco-color-split, #e5e5e5),
+    0 4px 16px color-mix(in srgb, var(--keeco-color-text-body, #171717) 5%, transparent);
   --keeco-shadow-composer: var(--keeco-composer-shadow);
 
-  /* Legacy names; migrate to --keeco-* (title sizes change with the shared components batch). */
-  --tlaic-page-padding: var(--keeco-page-padding);
-  --tlaic-section-gap: 20px;
-  --tlaic-page-title-size: var(--keeco-font-title);
-  --tlaic-section-title-size: var(--keeco-font-section);
-  --tlaic-body-size: 14px;
-  --tlaic-label-size: 13px;
-  --tlaic-caption-size: 12px;
-  --tlaic-content-width: var(--keeco-width-page);
+  /* Page rhythm and typography aliases used by shared layout components. */
+  --keeco-section-gap: 20px;
+  --keeco-page-title-size: var(--keeco-font-title);
+  --keeco-section-title-size: var(--keeco-font-section);
+  --keeco-body-size: 14px;
+  --keeco-label-size: 13px;
+  --keeco-caption-size: 12px;
+  --keeco-content-width: var(--keeco-width-page);
 }
 
 @media (max-width: 767px) {
   :root {
     --keeco-page-padding: 16px;
-    --tlaic-section-gap: 16px;
+    --keeco-section-gap: 16px;
 
     --keeco-conversation-gutter: 20px;
   }
@@ -85,8 +85,8 @@
 
 /* Native controls and portals outside the application wrapper share its typography. */
 body {
-  font-family: var(--tlaic-font-family, sans-serif);
-  font-size: var(--tlaic-font-size, 14px);
+  font-family: var(--keeco-font-family, sans-serif);
+  font-size: var(--keeco-font-size, 14px);
 }
 button,
 input,
@@ -110,6 +110,6 @@ textarea {
       [contenteditable='true'],
       [contenteditable='plaintext-only']
     ) {
-    font-size: max(16px, calc(16px * var(--tlaic-font-size-scale, 1))) !important;
+    font-size: max(16px, calc(16px * var(--keeco-font-size-scale, 1))) !important;
   }
 }

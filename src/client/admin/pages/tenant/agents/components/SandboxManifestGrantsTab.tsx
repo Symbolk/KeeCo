@@ -29,6 +29,7 @@ export function SandboxManifestGrantsTab({
   const [upgradeReleaseId, setUpgradeReleaseId] = useState<string>();
 
   const grant = grantEntry?.grant;
+  const [choosingMembers, setChoosingMembers] = useState(false);
   const userOptions = useMemo(
     () =>
       (usersQuery.data ?? []).map((user) => ({
@@ -40,13 +41,13 @@ export function SandboxManifestGrantsTab({
   const releaseOptions = useMemo(() => {
     const rows = releasesQuery.data ?? [];
     return rows
-      .filter((release) => !packageKey || release.key === packageKey)
+      .filter((release) => release.agentId === grant?.agentId && release.status === 'published')
       .filter((release) => release.releaseId !== grant?.currentReleaseId)
       .map((release) => ({
         value: release.releaseId,
         label: `${release.name} · ${release.channel} · ${release.releaseId.slice(0, 8)}`
       }));
-  }, [grant?.currentReleaseId, packageKey, releasesQuery.data]);
+  }, [grant?.currentReleaseId, grant?.agentId, releasesQuery.data]);
 
   if (!grant) {
     return (
@@ -125,20 +126,16 @@ export function SandboxManifestGrantsTab({
             <Form.Item label="可见范围">
               <Select
                 aria-label="可见范围"
-                value={activeGrant.visibility.scope}
+                value={choosingMembers ? 'users' : activeGrant.visibility.scope}
                 options={VISIBILITY_SCOPE_OPTIONS}
-                onChange={(scope) =>
-                  void persist({
-                    visibility: {
-                      scope,
-                      userIds: scope === 'users' ? activeGrant.visibility.userIds : []
-                    }
-                  })
-                }
+                onChange={(scope) => {
+                  setChoosingMembers(scope === 'users');
+                  if (scope !== 'users') void persist({ visibility: { scope, userIds: [] } });
+                }}
               />
             </Form.Item>
           </Col>
-          {activeGrant.visibility.scope === 'users' ? (
+          {choosingMembers || activeGrant.visibility.scope === 'users' ? (
             <Col xs={24}>
               <Form.Item label="可见成员">
                 <Select
@@ -183,11 +180,11 @@ export function SandboxManifestGrantsTab({
           </Col>
         </Row>
       </Form>
-      {grantEntry?.release.sandbox ? (
+      {grantEntry?.release.sandbox && activeGrant.installationId ? (
         <>
           <Divider>运行参数</Divider>
           <SandboxInstallationConfigurationPanel
-            installationId={activeGrant.grantId}
+            installationId={activeGrant.installationId}
             disabled={disabled}
           />
         </>

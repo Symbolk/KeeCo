@@ -26,8 +26,17 @@ export function agentImportStudioPath(
   });
 }
 
-export function workflowEditorPath(tenantId: string, workflowId?: string) {
-  return tenantRoute(tenantId, 'workflow', { id: workflowId });
+export function workflowEditorPath(
+  tenantId: string,
+  workflowId?: string,
+  options?: { view?: 'debug' | 'release'; execution?: string; node?: string }
+) {
+  return tenantRoute(tenantId, 'workflow', {
+    id: workflowId,
+    view: options?.view,
+    execution: options?.execution,
+    node: options?.node
+  });
 }
 
 export function workflowListPath(tenantId: string) {

@@ -1,177 +1,119 @@
 /**
- * 服务监控页 —— 对 deploy/compose 部署的容器做监控（双面板）。
- * 左：服务清单（后端 NODE_SERVICES 环境变量驱动，当前节点部署的服务）
- * 右：上部「服务元数据卡」（随左侧选中的服务动态变化：容器/宿主/进程元数据）
- *     + 时间范围条（自定义起止在左 + 15秒~24小时快捷档在右）+ 选中服务监控图（点击放大）
- *
- * 数据：
- *  - 服务清单 + 元数据：POST /api/{center|tenant}/v1/ops/service-monitor
- *  - 监控指标：直连同源 /prometheus/api/v1/query_range
+ * 平台「实例与运行时 · 服务监控」页（设计 57:735 族）。
+ * 左：服务清单（真实采集状态）｜右：服务元数据（宿主/容器/进程/未知）+
+ * 时间范围 + 主要/更多指标曲线（真实采样；均值与最新采样区分；刷新失败保留原结果）。
+ * 只读监控：不提供重启或部署操作。
  */
-import { Alert, Card, Descriptions, Skeleton, Tag } from '@keeco/components/basic';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiQuery, type ObservabilityScope } from '@keeco/shared/api';
-import { CopyableText } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { ServiceCharts } from './ServiceCharts';
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { rebaseAdminHref } from '../../../routing';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ServiceListPanel,
-  serviceTypeColor,
-  TYPE_LABELS,
-  type ServiceItem
-} from './ServiceListPanel';
-import { DEFAULT_MONITOR_RANGE, TimeRangeBar, type MonitorTimeRange } from './TimeRangeBar';
+  Alert,
+  Button,
+  Card,
+  ContentState,
+  CopyableText,
+  Descriptions,
+  Empty,
+  Skeleton,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import {
+  usePlatformServiceMonitor,
+  useServiceMetricsRange,
+  type ContainerMeta,
+  type DatabaseMeta,
+  type HostMeta,
+  type ProcessMeta,
+  type OpsService
+} from '@keeco/shared/hooks/platformServiceMonitor';
+import { ChartModal, MetricCardGroup } from './ServiceCharts';
+import { ServiceListPanel, STATUS_COLORS, STATUS_LABELS, TYPE_LABELS } from './ServiceListPanel';
+import {
+  DEFAULT_MONITOR_RANGE,
+  MONITOR_RANGES,
+  TimeRangeBar,
+  type MonitorTimeRange
+} from './TimeRangeBar';
 import './ServicesRuntimePage.css';
 
-interface ServiceMonitorResponse {
-  generatedAt: string;
-  node: { name: string; host?: string };
-  services: ServiceItem[];
-  monitoring?: { available: boolean; reason?: string };
-}
-
-function useServiceMonitor(scope: ObservabilityScope) {
-  const [state, setState] = useState<{
-    data: ServiceMonitorResponse | null;
-    loading: boolean;
-    error: string | null;
-  }>({ data: null, loading: true, error: null });
-
-  useEffect(() => {
-    let cancelled = false;
-    const base = scope === 'platform' ? '/api/center/v1/ops' : '/api/v1/ops';
-    apiQuery<ServiceMonitorResponse>(`${base}/service-monitor`)
-      .then((data) => {
-        if (!cancelled) setState({ data, loading: false, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) {
-          setState({
-            data: null,
-            loading: false,
-            error: cause instanceof Error ? cause.message : '加载失败'
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [scope]);
-
-  return state;
-}
-
 function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '-';
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(0)} GB`;
   return `${(bytes / 1048576).toFixed(0)} MB`;
 }
 
 function formatDuration(seconds?: number): string {
-  if (seconds === undefined || seconds === null || !Number.isFinite(seconds)) return '-';
-  const s = Math.max(0, Math.floor(seconds));
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d} 天 ${h} 小时`;
-  if (h > 0) return `${h} 小时 ${m} 分钟`;
-  return `${m} 分钟`;
+  if (seconds === undefined || seconds === null || !Number.isFinite(seconds)) return '—';
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
+  return `${minutes} 分钟`;
 }
 
-function formatDateTime(iso?: string): string {
-  if (!iso) return '-';
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '-';
-  const pad = (n: number) => String(n).padStart(2, '0');
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function formatClock(iso?: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (value: number) => String(value).padStart(2, '0');
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-interface PortItem {
-  ip?: string;
-  privatePort: number;
-  publicPort?: number;
-  type: string;
-}
-
-function formatPorts(ports?: PortItem[]): string {
-  if (!ports || ports.length === 0) return '-';
+function formatPorts(ports: ContainerMeta['ports']): string {
+  if (ports.length === 0) return '—';
   return ports
-    .map((p) => {
-      const target = p.publicPort ? `${p.publicPort}:` : '';
-      return `${target}${p.privatePort}/${p.type}`;
-    })
+    .map(
+      (port) => `${port.publicPort ? `${port.publicPort}:` : ''}${port.privatePort}/${port.type}`
+    )
     .join('，');
 }
 
-/** 服务元数据卡：内容随左侧选中的服务动态变化（container / host / process / unknown）。 */
-function ServiceMetaCard({
-  service,
-  node,
-  onSelectService
-}: {
-  service: ServiceItem;
-  node: { name: string; host?: string };
-  onSelectService?: (name: string) => void;
-}) {
+/** 服务元数据卡：随选中服务变化（host / container / database / process / unknown）。 */
+function ServiceMetaCard({ service }: { service: OpsService }) {
   const meta = service.meta;
   let body: ReactNode;
-
   if (!meta || meta.kind === 'unknown') {
     body = (
-      <Descriptions column={2} size="small">
+      <Descriptions column={{ xs: 1, md: 2 }} size="small">
         <Descriptions.Item label="服务">{service.name}</Descriptions.Item>
         <Descriptions.Item label="类型">
           {TYPE_LABELS[service.type] ?? service.type}
         </Descriptions.Item>
-        <Descriptions.Item label="说明" span={2}>
-          <span className="services-meta-muted">
-            该服务未匹配到容器或进程元数据（宿主进程/未部署容器，或 Docker 不可达）
-          </span>
+        <Descriptions.Item label="说明" span="filled">
+          <span className="services-meta-muted">未获取到容器、宿主或进程信息。</span>
         </Descriptions.Item>
-      </Descriptions>
-    );
-  } else if (meta.kind === 'container') {
-    body = (
-      <Descriptions column={2} size="small">
-        <Descriptions.Item label="容器名">
-          {meta.containerName ? <CopyableText value={meta.containerName} fallback="-" /> : '-'}
-        </Descriptions.Item>
-        <Descriptions.Item label="状态">
-          <Tag color={meta.state === 'running' ? 'green' : 'red'}>{meta.status || meta.state}</Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="镜像">{meta.image || '-'}</Descriptions.Item>
-        <Descriptions.Item label="重启次数">{meta.restartCount}</Descriptions.Item>
-        <Descriptions.Item label="创建时间">{formatDateTime(meta.created)}</Descriptions.Item>
-        <Descriptions.Item label="端口映射">{formatPorts(meta.ports)}</Descriptions.Item>
       </Descriptions>
     );
   } else if (meta.kind === 'host') {
+    const host = meta as HostMeta;
     body = (
-      <Descriptions column={2} size="small">
-        <Descriptions.Item label="主机名">{meta.hostname || '-'}</Descriptions.Item>
-        <Descriptions.Item label="系统">{meta.os || '-'}</Descriptions.Item>
-        <Descriptions.Item label="内核">{meta.kernel || '-'}</Descriptions.Item>
-        <Descriptions.Item label="CPU 核数">{meta.cpuCount || '-'}</Descriptions.Item>
-        <Descriptions.Item label="内存总量">{formatBytes(meta.memTotal)}</Descriptions.Item>
-        <Descriptions.Item label="开机时长">{formatDuration(meta.uptime)}</Descriptions.Item>
-        <Descriptions.Item label="本机部署服务" span={2}>
-          {meta.deployedServices && meta.deployedServices.length > 0 ? (
+      <Descriptions column={{ xs: 1, md: 2 }} size="small">
+        <Descriptions.Item label="主机名">
+          <CopyableText value={host.hostname} fallback="—" />
+        </Descriptions.Item>
+        <Descriptions.Item label="系统">{`${host.os} · ${host.kernel}`}</Descriptions.Item>
+        <Descriptions.Item label="CPU / 内存">
+          {`${host.cpuCount} 核 / ${formatBytes(host.memTotal)}`}
+        </Descriptions.Item>
+        <Descriptions.Item label="开机时长">{formatDuration(host.uptime)}</Descriptions.Item>
+        <Descriptions.Item label="部署服务" span="filled">
+          {host.deployedServices && host.deployedServices.length > 0 ? (
             <span className="services-meta-deployed">
-              {meta.deployedServices.map((name) => (
-                <Tag
-                  key={name}
-                  className={onSelectService ? 'services-meta-deployed-tag' : undefined}
-                  onClick={
-                    onSelectService
-                      ? (e) => {
-                          e.stopPropagation();
-                          onSelectService(name);
-                        }
-                      : undefined
-                  }
-                >
-                  {name}
-                </Tag>
+              {host.deployedServices.map((name) => (
+                <Tag key={name}>{name}</Tag>
               ))}
             </span>
           ) : (
@@ -180,129 +122,349 @@ function ServiceMetaCard({
         </Descriptions.Item>
       </Descriptions>
     );
-  } else {
+  } else if (meta.kind === 'container') {
+    const container = meta as ContainerMeta;
     body = (
-      <Descriptions column={2} size="small">
-        <Descriptions.Item label="PID">{meta.pid}</Descriptions.Item>
+      <Descriptions column={{ xs: 1, md: 2 }} size="small">
+        <Descriptions.Item label="容器名">
+          <CopyableText value={container.containerName} fallback="—" />
+        </Descriptions.Item>
+        <Descriptions.Item label="状态">
+          <Tag color={container.state === 'running' ? 'green' : 'red'}>
+            {container.state === 'running' ? '运行中' : container.status || container.state}
+          </Tag>
+        </Descriptions.Item>
+        <Descriptions.Item label="镜像">{container.image || '—'}</Descriptions.Item>
+        <Descriptions.Item label="重启次数">{container.restartCount}</Descriptions.Item>
+        <Descriptions.Item label="端口映射">{formatPorts(container.ports)}</Descriptions.Item>
+        <Descriptions.Item label="创建于">{formatDateTime(container.created)}</Descriptions.Item>
+        {container.dbVersion && (
+          <Descriptions.Item label="数据库版本">{container.dbVersion}</Descriptions.Item>
+        )}
+        {container.dbStartedAt && (
+          <Descriptions.Item label="数据库启动时间">
+            {formatDateTime(container.dbStartedAt)}
+          </Descriptions.Item>
+        )}
+      </Descriptions>
+    );
+  } else if (meta.kind === 'database') {
+    const database = meta as DatabaseMeta;
+    body = (
+      <Descriptions column={{ xs: 1, md: 2 }} size="small">
+        <Descriptions.Item label="数据库版本">{database.version ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="数据库启动时间">
+          {formatDateTime(database.startedAt)}
+        </Descriptions.Item>
+        <Descriptions.Item label="说明" span="filled">
+          <span className="services-meta-muted">
+            当前节点未发现该数据库的容器，以数据库连接信息为准。
+          </span>
+        </Descriptions.Item>
+      </Descriptions>
+    );
+  } else {
+    const process = meta as ProcessMeta;
+    body = (
+      <Descriptions column={{ xs: 1, md: 2 }} size="small">
+        <Descriptions.Item label="PID">{process.pid}</Descriptions.Item>
         <Descriptions.Item label="运行时长">
           {formatDuration(
-            meta.startedAt ? (Date.now() - new Date(meta.startedAt).getTime()) / 1000 : undefined
+            process.startedAt
+              ? (Date.now() - new Date(process.startedAt).getTime()) / 1000
+              : undefined
           )}
         </Descriptions.Item>
-        <Descriptions.Item label="内存 RSS">{formatBytes(meta.rss)}</Descriptions.Item>
-        <Descriptions.Item label="启动命令" span={2}>
-          <span className="services-meta-cmd">{meta.cmdline || '-'}</span>
+        <Descriptions.Item label="内存 RSS">{formatBytes(process.rss)}</Descriptions.Item>
+        <Descriptions.Item label="启动命令" span="filled">
+          <span className="services-meta-cmd">{process.cmdline || '—'}</span>
         </Descriptions.Item>
       </Descriptions>
     );
   }
-
   return (
     <Card
       size="small"
       className="instances-card services-meta-card"
-      title={<span className="services-meta-title">服务元数据 · {service.name}</span>}
+      title={
+        <span className="services-meta-title">
+          {service.name} · {TYPE_LABELS[service.type] ?? service.type}
+        </span>
+      }
       extra={
-        <Tag color={serviceTypeColor(service.type)}>
-          {TYPE_LABELS[service.type] ?? service.type}
-        </Tag>
+        <span className="services-meta-status">
+          <span
+            className="instances-left-item-dot"
+            style={{ background: STATUS_COLORS[service.status] }}
+          />
+          {STATUS_LABELS[service.status]}
+        </span>
       }
     >
       {body}
-      <div className="services-meta-footer">
-        节点：{node.name ?? '—'}
-        {node.host ? <span className="services-meta-node-host"> · {node.host}</span> : null}
-      </div>
     </Card>
   );
 }
 
-export function ServicesRuntimePage({ scope }: { scope: ObservabilityScope }) {
-  const { data, loading, error } = useServiceMonitor(scope);
-  const [selectedName, setSelectedName] = useState<string | null>(null);
-  const [range, setRange] = useState<MonitorTimeRange>(DEFAULT_MONITOR_RANGE);
-
+export function ServicesRuntimePage(): ReactElement {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const monitor = usePlatformServiceMonitor({ refetchInterval: 30_000 });
+  const denied = monitor.error?.status === 401 || monitor.error?.status === 403;
+  const data = monitor.data;
   const services = useMemo(() => data?.services ?? [], [data]);
-  const selected = useMemo(
-    () => services.find((item) => item.name === selectedName) ?? null,
-    [services, selectedName]
+
+  // 默认选中首个可见服务；新到数据不抢走用户已选择的服务
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [removedNotice, setRemovedNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedId === null && services.length > 0) setSelectedId(services[0]!.id);
+  }, [services, selectedId]);
+  useEffect(() => {
+    if (selectedId !== null && services.length > 0 && !services.some((s) => s.id === selectedId)) {
+      setRemovedNotice(`所选服务 ${selectedId} 已不在当前清单中，已切换为首个服务。`);
+      setSelectedId(services[0]!.id);
+    }
+  }, [services, selectedId]);
+  const selected = services.find((service) => service.id === selectedId) ?? null;
+
+  const [range, setRange] = useState<MonitorTimeRange>(DEFAULT_MONITOR_RANGE);
+  const option = MONITOR_RANGES[range.key] ?? MONITOR_RANGES[DEFAULT_MONITOR_RANGE.key]!;
+  const seconds = range.from !== null && range.to !== null ? range.to - range.from : option.seconds;
+  // 刷新节奏按窗口自适应：≤1 分钟 15s / ≤5 分钟 30s / 其余 60s
+  const refetchMs = seconds <= 60 ? 15_000 : seconds <= 300 ? 30_000 : 60_000;
+  const metrics = useServiceMetricsRange(
+    denied ? null : (selected?.id ?? null),
+    { seconds, from: range.from, to: range.to },
+    { refetchInterval: refetchMs }
   );
 
-  // 清单加载完成后默认选中第一个（小白友好：进来即有内容）
-  useEffect(() => {
-    if (selectedName === null && services.length > 0) {
-      setSelectedName(services[0].name);
-    }
-  }, [services, selectedName]);
+  const [enlarged, setEnlarged] = useState<string | null>(null);
+  const enlargedMetric = selected?.metrics.find((metric) => metric.key === enlarged) ?? null;
+  const rangeLabel =
+    range.from !== null && range.to !== null
+      ? `${formatDateTime(new Date(range.from * 1000).toISOString())} — ${formatDateTime(
+          new Date(range.to * 1000).toISOString()
+        )}`
+      : `过去 ${option.label}`;
+
+  const mainMetrics = selected?.metrics.filter((metric) => metric.group === 'main') ?? [];
+  const moreMetrics = selected?.metrics.filter((metric) => metric.group === 'more') ?? [];
+  const metricsDenied = metrics.error?.status === 401 || metrics.error?.status === 403;
+  const series = metricsDenied ? undefined : metrics.data?.series;
+  const hasAnySample =
+    series !== undefined && Object.values(series).some((points) => points.length > 0);
+  // 刷新失败但已有数据：保留原曲线并说明上次成功采样
+  const metricsStale = Boolean(metrics.error && metrics.data);
+  const monitorStale = Boolean(monitor.error && monitor.data);
+  const refreshAll = () => {
+    void monitor.refetch();
+    if (selected) void metrics.refetch();
+  };
+
+  if (denied) {
+    return (
+      <ProPageContainer surface="admin">
+        <ContentState
+          layout="fill"
+          title="无权查看"
+          description="你没有查看此页面的权限。"
+          actions={
+            <Button type="text" onClick={() => navigate(rebaseAdminHref('/center', pathname))}>
+              返回首页
+            </Button>
+          }
+        />
+      </ProPageContainer>
+    );
+  }
 
   return (
     <ProPageContainer surface="admin" className="ops-services-monitor-page">
-      {error ? (
-        <Alert
-          type="error"
-          showIcon
-          message="服务清单加载失败"
-          description={`${error}（检查后端服务与 NODE_SERVICES 配置）`}
+      {monitor.isPending && <Skeleton active paragraph={{ rows: 8 }} />}
+      {monitor.error && !data && (
+        <ContentState
+          layout="fill"
+          tone="error"
+          title="服务清单加载失败"
+          description="当前无法获取服务信息。请稍后重试。"
+          actions={
+            <Button type="text" onClick={() => void monitor.refetch()}>
+              重试
+            </Button>
+          }
         />
-      ) : loading ? (
-        <Skeleton active paragraph={{ rows: 6 }} />
-      ) : (
-        <>
-          {data?.monitoring && !data.monitoring.available ? (
+      )}
+      {data && (
+        <div className="keeco-resource-stack">
+          <div className="keeco-resource-toolbar ops-services-toolbar">
+            <strong>节点 {data.node.name}</strong>
+            <div className="ops-services-toolbar-right">
+              <Typography.Text type="secondary">
+                服务清单更新于 {formatClock(data.generatedAt)}
+              </Typography.Text>
+              <Button loading={monitor.isFetching} onClick={refreshAll}>
+                刷新
+              </Button>
+            </div>
+          </div>
+
+          {monitorStale && (
+            <Alert
+              type="error"
+              showIcon
+              title="刷新失败，已保留上次服务清单"
+              description={monitor.error instanceof Error ? monitor.error.message : undefined}
+            />
+          )}
+          {!data.monitoring.available && (
             <Alert
               type="warning"
               showIcon
-              message="监控服务未安装"
-              description={
-                data.monitoring.reason ||
-                '请联系服务管理员安装监控服务（docker-compose.option.sys-monitor.yml）'
-              }
+              title="监控尚未接入"
+              description="当前无法获取指标。服务信息仍可查看，请联系服务管理员配置监控采集。"
             />
-          ) : null}
+          )}
+
           <div className="instances-master">
-            <ServiceListPanel
-              services={services}
-              selectedName={selectedName}
-              onSelect={(service) => setSelectedName(service.name)}
-            />
+            {services.length === 0 ? (
+              <div className="instances-left">
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无服务" />
+              </div>
+            ) : (
+              <ServiceListPanel
+                services={services}
+                selectedId={selected?.id ?? null}
+                onSelect={(service) => {
+                  setRemovedNotice(null);
+                  setSelectedId(service.id);
+                }}
+              />
+            )}
             <div className="services-right">
+              {removedNotice && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={removedNotice}
+                  closable
+                  onClose={() => setRemovedNotice(null)}
+                />
+              )}
               {!selected ? (
                 <div className="instances-right instances-right-empty">
-                  <Alert
-                    type="info"
-                    showIcon
-                    message="暂无服务"
-                    description="在部署环境变量 NODE_SERVICES 中配置需要监控的服务（如 node,gateway-a,gateway-b,api,redis,postgres）"
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description="当前节点未返回可监控的服务。"
                   />
                 </div>
               ) : (
                 <>
-                  {/* 上部：服务元数据卡（随选中服务动态变化） */}
-                  <ServiceMetaCard
-                    service={selected}
-                    node={data?.node ?? { name: '' }}
-                    onSelectService={(name) => setSelectedName(name)}
-                  />
+                  <ServiceMetaCard service={selected} />
 
-                  {/* 时间范围条：自定义起止（左）+ 固定时间间隔（右） */}
                   <Card size="small" className="instances-card services-range-card">
                     <TimeRangeBar value={range} onChange={setRange} />
                   </Card>
 
-                  {/* 选中服务监控图（每类 9 张，3x3） */}
-                  <Card size="small" className="instances-card" title={`${selected.name} · 监控`}>
-                    <ServiceCharts
-                      serviceType={selected.type}
-                      serviceName={selected.name}
-                      range={range}
+                  {selected.status === 'error' && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      title="监控采集未成功；这不一定表示服务已经停止。服务运行状态以可用元数据为准。"
+                      description={selected.statusReason}
                     />
-                  </Card>
+                  )}
+
+                  {metricsDenied ? (
+                    <ContentState title="无权查看服务指标" />
+                  ) : metrics.error && !metrics.data ? (
+                    <Card size="small" className="instances-card">
+                      <ContentState
+                        tone="error"
+                        title="指标加载失败"
+                        description={metrics.error.message}
+                        actions={
+                          <Button type="text" onClick={() => void metrics.refetch()}>
+                            重试
+                          </Button>
+                        }
+                      />
+                    </Card>
+                  ) : selected.metrics.length === 0 ? (
+                    <Card size="small" className="instances-card">
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description="该服务暂无可用指标。"
+                      />
+                    </Card>
+                  ) : (
+                    <div className="keeco-resource-stack ops-services-metrics">
+                      <div className="ops-services-metrics-head">
+                        <span className="ops-services-metrics-title">主要指标</span>
+                        <Typography.Text type="secondary">
+                          采样至{' '}
+                          {formatClock(metrics.data?.lastSampleAt ?? data.monitoring.lastSampleAt)}
+                        </Typography.Text>
+                      </div>
+                      <MetricCardGroup
+                        metrics={mainMetrics}
+                        series={series}
+                        loading={metrics.isFetching}
+                        onEnlarge={(metric) => setEnlarged(metric.key)}
+                      />
+                      {moreMetrics.length > 0 && (
+                        <>
+                          <div className="ops-services-metrics-head">
+                            <span className="ops-services-metrics-title">更多指标</span>
+                          </div>
+                          <MetricCardGroup
+                            metrics={moreMetrics}
+                            series={series}
+                            loading={metrics.isFetching}
+                            onEnlarge={(metric) => setEnlarged(metric.key)}
+                          />
+                        </>
+                      )}
+                      {!metrics.isFetching && !hasAnySample && (
+                        <ContentState
+                          title="所选时间范围内没有采样"
+                          description={
+                            range.from !== null
+                              ? '监控采样仅保留最近一段时间；可改用较短的时间范围。'
+                              : '可调整时间范围或稍后刷新。'
+                          }
+                          actions={
+                            range.from !== null ? (
+                              <Button type="text" onClick={() => setRange(DEFAULT_MONITOR_RANGE)}>
+                                调整时间范围
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                      )}
+                      {metricsStale && (
+                        <Alert
+                          type="error"
+                          showIcon
+                          title="刷新失败，保留原曲线。"
+                          description={`上次成功采样 ${formatClock(metrics.data?.lastSampleAt ?? null)}`}
+                        />
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </div>
           </div>
-        </>
+        </div>
       )}
+      <ChartModal
+        open={enlarged !== null && !metricsDenied}
+        metric={enlargedMetric}
+        points={enlargedMetric ? series?.[enlargedMetric.key] : undefined}
+        rangeLabel={rangeLabel}
+        onClose={() => setEnlarged(null)}
+      />
     </ProPageContainer>
   );
 }

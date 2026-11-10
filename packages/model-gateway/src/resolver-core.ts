@@ -195,7 +195,7 @@ async function resourcePrincipalOf(
     : { tenantId: subject.tenantId, userId: subject.userId };
 }
 
-async function resolveModelRoute(
+export async function resolveModelRoute(
   store: ModelCatalogStore,
   model: ModelRecord,
   protocol?: string,

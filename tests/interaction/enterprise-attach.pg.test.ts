@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { dropTestSchema } from '../helpers/bounded-test-database.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -31,6 +32,7 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 const hex = randomBytes(5).toString('hex');
+const schema = `ent_attach_${hex}`;
 const ORG_A = `ent-org-a-${hex}`;
 const ORG_B = `ent-org-b-${hex}`;
 const HOME = `ent-home-${hex}`;
@@ -56,7 +58,6 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
   beforeAll(async () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
-    const schema = `ent_attach_${hex}`;
     pool = createPool({ ...loaded.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
 
@@ -132,7 +133,13 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
 
   afterAll(async () => {
     await server?.close().catch(() => undefined);
-    await pool?.end().catch(() => undefined);
+    if (pool) {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    }
   });
 
   it('live enterprise contexts: organization memberships only, never the personal tenant', async () => {
@@ -309,6 +316,31 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
     expect(
       (afterRevoke.json().endpoints as Array<{ id: string }>).some((row) => row.id === endpoint.id)
     ).toBe(false);
+  });
+
+  it('rejects registration for a different enterprise and revocation of its endpoint', async () => {
+    const url = '/api/v1/interactions/enterprise-attach-endpoints';
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
+    expect((await server.inject({ method: 'GET', url })).json().manageableTenantId).toBe(ORG_A);
+    const body = { ref: 'foreign-test', url: 'ws://127.0.0.1:9222' };
+    expect(
+      (await server.inject({ method: 'POST', url, payload: { ...body, expectedTenantId: ORG_B } }))
+        .statusCode
+    ).toBe(403);
+    const foreign = await store.register({
+      ...body,
+      tenantId: ORG_B,
+      createdByAccountId: adminAccount
+    });
+    if (!foreign.registered) throw new Error('foreign registration missing');
+    expect(
+      (await server.inject({ method: 'DELETE', url: url + '/' + foreign.record.id })).statusCode
+    ).toBe(404);
+    expect((await store.listActive([ORG_B])).some((row) => row.id === foreign.record.id)).toBe(
+      true
+    );
+    principal = asPrincipal({ id: ORG_MEMBER_ID, tenantId: ORG_A }, memberAccount);
+    expect((await server.inject({ method: 'GET', url })).json().manageableTenantId).toBeNull();
   });
 
   it('A23: leaving the organization drops the enterprise endpoint from the next resolution', async () => {

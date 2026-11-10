@@ -23,6 +23,7 @@ import {
   type SessionService,
   type SessionExecutionPort,
   type SessionResourceStore,
+  type GoalCalendarObserver,
   type SessionGoalStore
 } from '@keeco/plugins/builtin/sessions';
 import {
@@ -55,6 +56,7 @@ export async function openLocalSessionCapabilities(options: {
   delegations: SessionDelegationStore;
   resourceStore: SessionResourceStore & SessionDeliveryStore;
   sessions: SessionService;
+  observeCalendar?: GoalCalendarObserver;
   execution: SessionExecutionPort;
   artifacts: ArtifactService;
   documents?: DocumentStore;
@@ -134,6 +136,7 @@ export async function openLocalSessionCapabilities(options: {
   const goals = new SessionGoalContinuation({
     store,
     goals: store,
+    ...(options.observeCalendar ? { observeCalendar: options.observeCalendar } : {}),
     sessions: options.sessions,
     capturePolicy: (scope, actor, sessionId) =>
       context.h2h.execution.captureGoal({ tenantId: scope.tenantId, userId: actor.id }, sessionId)
@@ -310,6 +313,7 @@ export async function openLocalSessionCapabilities(options: {
   registerSessionSurfaceRoutes(app, { resources, delivery, workspaceId, resolveActor });
   registerSessionGoalRoutes(app, {
     goals,
+    calendarWatchAvailable: Boolean(options.observeCalendar),
     authorityCeiling: options.authorityCeiling,
     ...(options.budgetReservations ? { budgetReservations: options.budgetReservations } : {}),
     admission: options.admission,

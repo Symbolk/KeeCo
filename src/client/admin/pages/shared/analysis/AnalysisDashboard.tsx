@@ -29,7 +29,8 @@ export function AnalysisDashboard({
   usageLoading,
   usage,
   summary,
-  health
+  health,
+  layout = 'full'
 }: {
   scope: AnalysisScope;
   range: AnalysisRangeValue;
@@ -40,6 +41,7 @@ export function AnalysisDashboard({
   usage?: UsageSummary;
   summary?: ObservabilitySummary;
   health: ObservabilityHealthScore;
+  layout?: 'full' | 'home';
 }) {
   const navigate = useNavigate();
   const [metric, setMetric] = useState<AnalysisTrendMetric>('requests');
@@ -48,9 +50,11 @@ export function AnalysisDashboard({
   const riskCount = summary?.riskTodos.length ?? 0;
   const trendChartMode = resolveTrendChartMode(chartTypes);
 
+  const home = layout === 'home';
+
   return (
     <div className="analysis-dashboard">
-      {riskCount > 0 ? (
+      {!home && riskCount > 0 ? (
         <Alert
           className="analysis-risk-banner"
           showIcon
@@ -102,7 +106,7 @@ export function AnalysisDashboard({
         metric={metric}
       />
 
-      <BreakdownInsightRow loading={usageLoading} usage={usage} metric={metric} />
+      {!home ? <BreakdownInsightRow loading={usageLoading} usage={usage} metric={metric} /> : null}
     </div>
   );
 }

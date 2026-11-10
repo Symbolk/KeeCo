@@ -74,6 +74,8 @@ export interface HarnessInstallationPortOptions {
 
 /** One enable/disable request against an installation (handoff §15.1). */
 export interface InstallationLifecycleRequest {
+  /** Set by the trusted caller after checking the management credential. */
+  readonly actorId?: string;
   readonly installationId: string;
   readonly tenantId: string;
   readonly expectedControlVersion: number;
@@ -551,6 +553,7 @@ export class HarnessInstallationService {
         retryable: false
       });
     const management: ManagementRequest = {
+      ...(request.actorId ? { actorId: request.actorId } : {}),
       installationId: request.installationId,
       kind: 'enable',
       expectedControlVersion: request.expectedControlVersion,
@@ -780,6 +783,7 @@ export class HarnessInstallationService {
       });
     const asset = request.configurationAsset;
     const management: ManagementRequest = {
+      ...(request.actorId ? { actorId: request.actorId } : {}),
       installationId: request.installationId,
       kind: 'configure',
       expectedControlVersion: request.expectedControlVersion,
@@ -909,6 +913,7 @@ export class HarnessInstallationService {
    */
   async disable(request: InstallationLifecycleRequest): Promise<ManagementOutcome> {
     const management: ManagementRequest = {
+      ...(request.actorId ? { actorId: request.actorId } : {}),
       installationId: request.installationId,
       kind: 'disable',
       expectedControlVersion: request.expectedControlVersion,

@@ -263,7 +263,6 @@ declare global {
 }
 
 declare namespace globalThis {
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   export let __schemastery_index__: number;
   export let __schemastery_refs__: Record<number, Schema> | undefined;
 }
@@ -339,7 +338,6 @@ const Schema = function (options: Schema) {
   Object.assign(schema, options);
   if (typeof schema.callback === 'string') {
     try {
-      // eslint-disable-next-line no-new-func
       schema.callback = new Function('return ' + schema.callback)();
     } catch {}
   }

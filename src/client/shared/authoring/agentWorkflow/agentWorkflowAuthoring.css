@@ -4,11 +4,12 @@
   min-width: 0;
 }
 
-/* Canvas authoring is a viewport workspace, not a document page. */
-
-/* Conversational studio: viewport workspace (same fill chain as canvas).
- * Bare % height through PageContainer collapses to 0 unless the Pro layout
- * content is also a flex column with a definite height from the 100dvh shell. */
+/* Both console editors fill their workspace through the same containing block. */
+.admin-pro-layout-content:has(.agent-workbench-page--canvas, .agent-studio-page) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 
 .agent-studio {
   display: flex;
@@ -666,6 +667,19 @@
   min-height: 0;
   overflow: auto;
   padding: 16px;
+}
+
+.keeco-workflow-debug-evidence {
+  margin-block-end: var(--keeco-space-3);
+}
+
+.keeco-workflow-debug-evidence li {
+  margin-block: var(--keeco-space-1);
+}
+
+.keeco-workflow-debug-evidence pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .agent-workbench-debug-panel-footer {
@@ -1463,10 +1477,10 @@
 }
 
 .theme-dark .agent-workbench-design-canvas-editor-host {
-  --g-editor-background: var(--tlaic-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5));
+  --g-editor-background: var(--keeco-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5));
   --g-editor-background: color-mix(
     in srgb,
-    var(--tlaic-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5)) 78%,
+    var(--keeco-color-bg-layout, var(--ant-color-bg-layout, #f2f3f5)) 78%,
     #ffffff 22%
   );
 }
@@ -2567,10 +2581,6 @@
   background: var(--ant-color-fill-quaternary);
 }
 
-.agent-flow-node-interactive .agent-flow-node-expression.has-validation-error,
-.agent-flow-node-interactive .agent-flow-node-prompt-editor.has-validation-error {
-}
-
 .agent-flow-node-interactive .agent-flow-node-expression-primary {
   display: grid;
   min-width: 0;
@@ -2585,9 +2595,6 @@
   .gedit-m-variable-selector-tree-select {
   width: 100%;
   min-width: 0;
-}
-
-.agent-flow-node-interactive .agent-flow-node-expression .agent-flow-node-json-editor {
 }
 
 .agent-flow-node-interactive .agent-flow-node-list {
@@ -3352,7 +3359,7 @@
 @media (max-width: 767px) {
   .agent-workbench-layout--design-canvas.is-debug-open {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
   }
 
   .agent-workbench-layout--design-canvas.is-debug-open .agent-workbench-debug-panel {
@@ -3571,7 +3578,257 @@
   }
 }
 
-.agent-studio-identity-avatar > .ant-btn {
+.agent-studio-identity-avatar > .keeco-button {
   white-space: nowrap;
-  padding-inline: 8px;
+}
+
+.agent-console-header,
+.agent-console-actions,
+.agent-console-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+
+.agent-console-header {
+  justify-content: space-between;
+}
+
+.agent-console-heading {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+}
+
+.agent-console-heading p,
+.agent-console-note,
+.agent-console-meta,
+.agent-console-empty,
+.agent-console-side p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+
+.agent-console-tab-content {
+  display: none;
+}
+
+.agent-console-side,
+.agent-console-evidence {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin-top: var(--keeco-space-4);
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+}
+
+.agent-console-side h2,
+.agent-console-evidence h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.agent-console-table {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.agent-console-table-head,
+.agent-console-table-row,
+.agent-console-capabilities {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--keeco-space-3);
+  align-items: center;
+}
+
+.agent-console-table-head {
+  color: var(--keeco-color-text-secondary);
+}
+
+.agent-console-debug-page:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.agent-console-debug-page .sess-root--embedded {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workflow-console-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+}
+
+.workflow-console-editor-bar,
+.workflow-console-editor-actions,
+.workflow-console-canvas-commands,
+.workflow-console-auth-line,
+.workflow-console-debug-rerun {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.workflow-console-editor-bar h1 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-console-editor-actions {
+  margin-left: auto;
+}
+
+.workflow-console-editor-meta,
+.workflow-console-note,
+.workflow-console-auth-line {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.workflow-console-editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+
+.workflow-console-editor-body,
+.workflow-console-debug-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workflow-console-editor-body > .agent-workbench-canvas-column {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workflow-console-settings,
+.workflow-console-debug-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  overflow: auto;
+}
+
+.workflow-console-settings {
+  flex: 0 0 var(--keeco-width-side);
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+}
+
+.workflow-console-settings h2,
+.workflow-console-debug h1 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.workflow-console-field,
+.workflow-console-debug-timeline,
+.workflow-console-debug-history {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: 0;
+}
+
+.workflow-console-canvas-frame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workflow-console-canvas-frame > .agent-workbench-design-canvas-shell {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.workflow-console-canvas-commands {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
+.workflow-console-debug {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workflow-console-debug-nodes {
+  display: flex;
+  flex: 0 0 var(--keeco-width-side);
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding: var(--keeco-space-3);
+  overflow: auto;
+  background: var(--keeco-color-bg-layout);
+  border-radius: var(--keeco-radius-md);
+}
+
+.workflow-console-debug-evidence {
+  flex: 1 1 auto;
+}
+
+.workflow-console-debug-failure {
+  margin: 0;
+  color: var(--keeco-color-error);
+}
+
+.workflow-console-auth-line {
+  margin-bottom: var(--keeco-space-3);
+}
+
+@media (max-width: 960px) {
+  .workflow-console-editor-body,
+  .workflow-console-debug-body {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .workflow-console-editor-body > .agent-workbench-canvas-column {
+    flex: 0 0 var(--keeco-width-side);
+    height: auto;
+  }
+
+  .workflow-console-settings,
+  .workflow-console-debug-nodes,
+  .workflow-console-debug-evidence {
+    flex: none;
+    width: 100%;
+    overflow: visible;
+  }
 }

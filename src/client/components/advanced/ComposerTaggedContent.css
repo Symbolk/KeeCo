@@ -30,7 +30,7 @@
   color: color-mix(
     in srgb,
     var(--app-primary, #3264d6) 70%,
-    var(--tlaic-color-text-heading, #0f172a)
+    var(--keeco-color-text-heading, #0f172a)
   );
   background: color-mix(in srgb, var(--app-primary, #3264d6) 22%, var(--app-surface, #ffffff));
 }
@@ -40,6 +40,6 @@
   background: color-mix(
     in srgb,
     var(--app-primary, #3264d6) 18%,
-    var(--tlaic-color-bg-container, #ffffff)
+    var(--keeco-color-bg-container, #ffffff)
   );
 }

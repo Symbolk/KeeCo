@@ -4,8 +4,11 @@ import { i18n } from '@keeco/shared/i18n';
 import {
   ASTFactory,
   createEffectFromVariableProvider,
+  type FlowNodeEntity,
   type FlowNodeMeta,
   type FlowNodeRegistry,
+  type FlowNodeScope,
+  type Scope,
   ValidateTrigger,
   type WorkflowNodeRegistry
 } from '@flowgram.ai/free-layout-editor';
@@ -104,12 +107,15 @@ const provideFlowgramLoopLocals = createEffectFromVariableProvider({
 });
 
 /** Add Loop private scopes to the dependency list of body nodes only. */
-export function transformFlowgramLoopLocals(scopes: any[], { scope }: { scope: any }): any[] {
+export function transformFlowgramLoopLocals(
+  scopes: Scope[],
+  { scope }: { scope: FlowNodeScope }
+): Scope[] {
   const currentNode = scope.meta?.node;
   if (!currentNode) return scopes;
   const result = [...scopes];
   const pending = [currentNode];
-  const visited = new Set<any>();
+  const visited = new Set<FlowNodeEntity>();
   while (pending.length) {
     const node = pending.pop();
     if (!node || visited.has(node)) continue;

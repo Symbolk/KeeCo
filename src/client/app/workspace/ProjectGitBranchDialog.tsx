@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Input, Modal } from '@keeco/components/basic';
+import { Modal, UnifiedSearchInput } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { Check, GitBranch, Plus } from 'lucide-react';
 import {
@@ -112,7 +112,7 @@ export function ProjectGitBranchDialog({
         if (!busy) onClose();
       }}
     >
-      <Input
+      <UnifiedSearchInput
         autoFocus
         aria-label={allowCreate ? interfaceCopy('搜索或创建分支') : interfaceCopy('搜索分支')}
         placeholder={
@@ -120,7 +120,7 @@ export function ProjectGitBranchDialog({
         }
         value={query}
         disabled={busy}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => setQuery(event)}
       />
       {review && (
         <p className="workspace-file-notice">

@@ -187,3 +187,150 @@ it('shows selected plugin operations as one removable chip while retaining the o
   expect(onToggle).toHaveBeenCalledWith(items[0], false);
   expect(onToggle).toHaveBeenCalledWith(items[1], false);
 });
+
+it('places the error bar above the input and keeps the draft after dismiss or retry', () => {
+  const onAction = vi.fn();
+  const onDismiss = vi.fn();
+  const onSubmit = vi.fn();
+  const { container } = render(
+    composer({
+      value: '未发出的草稿',
+      onSubmit,
+      alert: {
+        message: '发送失败，草稿已保留',
+        actionLabel: '重试',
+        onAction,
+        onDismiss
+      }
+    })
+  );
+  const bar = screen.getByRole('alert');
+  const panel = container.querySelector('.agent-home-composer');
+  expect(panel).toBeTruthy();
+  expect(panel!.contains(bar)).toBe(false);
+  expect(bar.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(bar.textContent).toContain('发送失败，草稿已保留');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(onAction).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '关闭错误提示' }));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '未发出的草稿'
+  );
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a submitting draft and shows one pending send control', () => {
+  const onSubmit = vi.fn();
+  const { container } = render(composer({ value: '正在提交', onSubmit, submitPending: true }));
+  const send = screen.getByRole('button', { name: '发送消息' });
+  expect(send.hasAttribute('disabled')).toBe(true);
+  expect(container.querySelector('.agent-home-spin')).toBeTruthy();
+  expect(container.querySelector('[data-submitting]')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '正在提交'
+  );
+});
+
+it('waits on the interrupt receipt with a disabled spinner and the draft intact', () => {
+  const stop = vi.fn();
+  const { container } = render(
+    composer({
+      value: '尚未获准的消息',
+      submitPending: true,
+      execution: { busy: true, stop: { onAction: stop, pending: true } }
+    })
+  );
+  const stopping = screen.getByRole('button', { name: '正在停止' });
+  expect(stopping.hasAttribute('disabled')).toBe(true);
+  expect(container.querySelector('.agent-home-send .agent-home-spin')).toBeTruthy();
+  expect(container.querySelector('[data-stopping]')).toBeTruthy();
+  fireEvent.click(stopping);
+  expect(stop).not.toHaveBeenCalled();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '尚未获准的消息'
+  );
+});
+
+it('shows an attachment reference and blocks send when that upload failed', () => {
+  const onSubmit = vi.fn();
+  render(
+    composer({
+      value: '带失败附件',
+      onSubmit,
+      attachments: [
+        {
+          localId: 'broken',
+          name: '说明.pdf',
+          mediaType: 'application/pdf',
+          sizeBytes: 12,
+          state: 'error',
+          error: '说明.pdf 上传失败'
+        }
+      ]
+    })
+  );
+  expect(screen.getByText('说明.pdf')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('说明.pdf 上传失败');
+  const send = screen.getByRole('button', { name: '发送消息' });
+  expect(send.hasAttribute('disabled')).toBe(true);
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('offers model replacement from the bar when the selected model is unavailable', () => {
+  const onModelsConfigure = vi.fn();
+  const { container } = render(
+    composer({
+      value: '换模型再发',
+      modelUnavailableReason: '当前模型不可用',
+      onModelsConfigure
+    })
+  );
+  const bar = screen.getByRole('alert');
+  expect(container.querySelector('.agent-home-composer')!.contains(bar)).toBe(false);
+  expect(bar.textContent).toContain('当前模型不可用');
+  fireEvent.click(screen.getByRole('button', { name: '更换模型' }));
+  expect(onModelsConfigure).toHaveBeenCalledTimes(1);
+});
+
+it('keeps selectors on the shared toolbar and omits the plugin control', () => {
+  const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
+  const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  expect(model.querySelector('.agent-home-model-config-name')?.textContent).toBe('跟随默认模型');
+  expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('帮我批准');
+  expect(container.querySelector('[data-layout="single"]')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /插件/ })).toBeNull();
+});
+
+it('keeps the narrow session composer on the same toolbar', () => {
+  const listeners: Array<() => void> = [];
+  const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    const matches = query === '(max-width: 767px)';
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.push(listener);
+      },
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+      addListener: () => undefined,
+      removeListener: () => undefined
+    } as unknown as MediaQueryList;
+  });
+  try {
+    const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
+    expect(container.querySelector('[data-mobile][data-layout="single"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
+    expect(container.querySelector('.agent-home-mobile-options')).toBeNull();
+    expect(screen.queryByRole('button', { name: /插件/ })).toBeNull();
+  } finally {
+    matchMedia.mockRestore();
+  }
+});

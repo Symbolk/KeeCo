@@ -7,12 +7,14 @@ export function InteractionResult({
   kind,
   title,
   result,
+  submittedBy,
   status,
   label
 }: {
   kind: 'question' | 'approval';
   title: ReactNode;
   result: ReactNode;
+  submittedBy?: string;
   status: string;
   label: string;
 }) {
@@ -32,6 +34,7 @@ export function InteractionResult({
       {result != null && (
         <p className={`sess-interaction-result-answer sess-${kind}-receipt-answer`}>{result}</p>
       )}
+      {submittedBy && <small>{interfaceCopy('提交人：{{v0}}', { v0: submittedBy })}</small>}
     </section>
   );
 }

@@ -154,7 +154,8 @@ describe('createComputerToolInvoker', () => {
     const invoker = createComputerToolInvoker({
       invoke,
       activeResources: active,
-      directory: directoryOf(['user-9'])
+      directory: directoryOf(['user-9']),
+      keecoGrant: async () => 'granted'
     });
     const run = runRecord({ principal: principalOf('user-9') });
 
@@ -210,6 +211,7 @@ describe('createComputerToolInvoker', () => {
       invoke,
       activeResources: new ActiveBrowserResources(),
       directory: directoryOf(['user-9']),
+      keecoGrant: async () => 'granted',
       recordSessionResource: async (input) => {
         if (failRecording) throw new Error('index down');
         recorded.push(input);
@@ -249,6 +251,37 @@ describe('createComputerToolInvoker', () => {
     );
     expect((stillOpened as { opened: boolean }).opened).toBe(true);
     expect(recorded).toHaveLength(1);
+  });
+
+  it('does not call the driver after KeeCo authorization is denied or revoked', async () => {
+    const seen: string[] = [];
+    const invoke = async (id: string) => {
+      seen.push(id);
+      return { opened: true, resourceId: 'res-1' };
+    };
+    for (const grant of ['denied', 'revoked', 'unset', 'unknown'] as const) {
+      const invoker = createComputerToolInvoker({
+        invoke,
+        activeResources: new ActiveBrowserResources(),
+        directory: directoryOf(['user-9']),
+        keecoGrant: async () => grant
+      });
+      await expect(
+        invoker('computer.open', {}, runRecord({ principal: principalOf('user-9') }))
+      ).rejects.toThrow(/keeco_authorization_/);
+      await expect(
+        invoker('computer.act', {}, runRecord({ principal: principalOf('user-9') }))
+      ).rejects.toThrow(/keeco_authorization_/);
+    }
+    const missing = createComputerToolInvoker({
+      invoke,
+      activeResources: new ActiveBrowserResources(),
+      directory: directoryOf(['user-9'])
+    });
+    await expect(
+      missing('computer.observe', {}, runRecord({ principal: principalOf('user-9') }))
+    ).rejects.toThrow('keeco_authorization_required');
+    expect(seen).toEqual([]);
   });
 });
 

@@ -770,6 +770,68 @@ export function formatWorkflowNodeLatency(latencyMillis: number): string {
   return `${(normalized / 60_000).toFixed(1)} 分钟`;
 }
 
+export interface WorkflowDebugNodeTrailItem {
+  nodeId: string;
+  runId?: string;
+  label: string;
+  statusLabel: string;
+  failed: boolean;
+  ran: boolean;
+}
+
+export function presentWorkflowDebugNodes(input: {
+  nodes: readonly { id: string; label: string }[];
+  runs: readonly WorkflowNodeRunView[];
+  latencyMillisByNodeId?: ReadonlyMap<string, number>;
+}): WorkflowDebugNodeTrailItem[] {
+  const latest = latestWorkflowNodeRuns(input.runs);
+  return input.nodes.map((node) => {
+    const run = latest.get(node.id);
+    if (!run) {
+      return {
+        nodeId: node.id,
+        label: node.label,
+        statusLabel: '未运行',
+        failed: false,
+        ran: false
+      };
+    }
+    const timeout = run.status === 'timed_out' || /timeout|timed_out/i.test(run.failureCode ?? '');
+    const latency = input.latencyMillisByNodeId?.get(node.id);
+    const statusLabel =
+      run.status === 'succeeded' && latency != null
+        ? formatWorkflowNodeLatency(latency)
+        : timeout
+          ? '超时'
+          : workflowNodeRuntimePresentation(run.status).label;
+    return {
+      nodeId: node.id,
+      runId: run.id,
+      label: node.label,
+      statusLabel,
+      failed: run.status === 'failed' || timeout,
+      ran: true
+    };
+  });
+}
+
+export function presentWorkflowDebugSummary(input: {
+  draftVersion?: number;
+  nodes: readonly WorkflowDebugNodeTrailItem[];
+  failureTitle?: string;
+}): string {
+  const failedIndex = input.nodes.findIndex((node) => node.failed);
+  const laterUnrun =
+    failedIndex >= 0 && input.nodes.slice(failedIndex + 1).some((node) => !node.ran);
+  return [
+    input.draftVersion != null ? `本轮基于草稿修订 ${input.draftVersion}` : undefined,
+    input.failureTitle,
+    laterUnrun ? '后续节点未运行' : undefined
+  ]
+    .filter((part) => part)
+    .join(' · ');
+}
+
 function latestWorkflowNodeRuns(
   runs: readonly WorkflowNodeRunView[]
 ): ReadonlyMap<string, WorkflowNodeRunView> {

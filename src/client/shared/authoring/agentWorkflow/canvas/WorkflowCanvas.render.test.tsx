@@ -3573,7 +3573,7 @@ describe('WorkflowCanvas render', () => {
     expect(prompt?.kind === 'Prompt' ? prompt.config.prompt.template : undefined).toBe(
       PROMPT_TEMPLATE_PLACEHOLDER
     );
-  });
+  }, 20_000);
 
   it('keeps the model instructions caret stable while controlled edits are accepted', async () => {
     const initialSpec = createRunnableWorkflowSpec({

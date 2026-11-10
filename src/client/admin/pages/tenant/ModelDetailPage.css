@@ -3,3 +3,129 @@
   min-width: 0;
   max-width: 100%;
 }
+
+.model-detail-heading,
+.model-detail-call-id,
+.model-detail-route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  min-width: 0;
+}
+
+.model-detail-title {
+  font-size: var(--keeco-font-section);
+}
+
+.model-detail-status.is-enabled {
+  color: var(--keeco-color-primary);
+}
+
+.model-detail-read-failed {
+  color: var(--keeco-color-error);
+}
+
+.model-detail-route-actions {
+  justify-content: flex-end;
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.model-detail-route-draft {
+  margin-right: auto;
+}
+
+.model-detail-tabs {
+  margin-bottom: var(--keeco-space-4);
+}
+
+.model-detail-price-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  margin-bottom: var(--keeco-space-4);
+}
+
+.model-detail-price-controls h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}
+
+.model-detail-price-controls label {
+  margin-inline-start: auto;
+  color: var(--keeco-color-text-secondary);
+}
+
+.model-detail-price-unit-select {
+  min-width: max-content;
+}
+
+.model-detail-price-note {
+  display: block;
+  margin-top: var(--keeco-space-2);
+  font-size: var(--keeco-font-caption);
+}
+
+/* Desktop: show table, hide cards */
+.price-tier-table {
+  display: block;
+}
+
+.price-tier-cards {
+  display: none;
+}
+
+/* Narrow: hide table, show cards */
+@media (max-width: 991px) {
+  .model-detail-price-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--keeco-space-3);
+  }
+
+  .model-detail-price-controls label {
+    margin: 0;
+  }
+
+  .model-detail-price-controls button {
+    justify-self: start;
+  }
+
+  .price-tier-table {
+    display: none;
+  }
+
+  .price-tier-cards {
+    display: block;
+  }
+
+  .price-tier-card {
+    border-top: 1px solid var(--keeco-color-split);
+    padding-block: var(--keeco-space-4);
+  }
+
+  .price-tier-card-title {
+    display: block;
+    padding-bottom: var(--keeco-space-2);
+    margin-bottom: var(--keeco-space-2);
+  }
+
+  .price-tier-card-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: var(--keeco-space-2) 0;
+  }
+
+  .price-tier-card-label {
+    color: var(--keeco-color-text-secondary);
+    flex-shrink: 0;
+    margin-right: var(--keeco-space-4);
+  }
+
+  .price-tier-card-value {
+    text-align: right;
+  }
+}

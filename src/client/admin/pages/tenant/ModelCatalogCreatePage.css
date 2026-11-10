@@ -6,22 +6,41 @@
 .model-catalog-create-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--keeco-space-3);
   width: 100%;
+}
+
+.model-catalog-create-title {
+  font-size: var(--keeco-font-section);
+}
+
+.model-catalog-create-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3) var(--keeco-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-catalog-create-steps li {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.model-catalog-create-steps li[aria-current='step'] {
+  color: var(--keeco-color-primary);
 }
 
 .model-catalog-create-content {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--keeco-space-6);
   width: 100%;
-  max-width: 840px;
-}
-
-.model-catalog-create-content.is-route-step {
-  max-width: 1080px;
+  max-width: none;
+  min-width: 0;
 }
 
 .model-catalog-create-form {
@@ -31,7 +50,15 @@
 
 .model-catalog-create-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   width: 100%;
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.model-catalog-create-step-name {
+  margin-right: auto;
 }

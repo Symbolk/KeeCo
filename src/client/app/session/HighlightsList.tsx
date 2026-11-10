@@ -10,6 +10,7 @@ import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Input, Modal, Select, Tag, Tabs } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import { useNavigate } from 'react-router-dom';
 import {
   configureHighlightsDiscovery,
@@ -61,6 +62,8 @@ export function HighlightsList({
   origin?: 'all' | 'mine' | 'system';
   onOpenSource?: (view: HighlightView) => void;
 }) {
+  const phone = useFileReadOnlyPresentation();
+  const readOnly = phone && scope.kind === 'personal';
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const navigate = useNavigate(),
@@ -373,76 +376,80 @@ export function HighlightsList({
                 </span>
               )}
             </div>
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'pin',
-                    label: view.pinnedForMe ? interfaceCopy('取消置顶') : interfaceCopy('为我置顶'),
-                    onClick: () => void run(() => setHighlightPinned(view.id, !view.pinnedForMe))
-                  },
-                  {
-                    key: 'hide',
-                    label: view.hiddenForMe
-                      ? interfaceCopy('恢复显示')
-                      : interfaceCopy('仅对我隐藏'),
-                    onClick: () => void run(() => setHighlightHidden(view.id, !view.hiddenForMe))
-                  },
-                  ...(view.canFeature
-                    ? [
-                        {
-                          key: 'feature',
-                          label: view.featured
-                            ? interfaceCopy('取消项目精选')
-                            : interfaceCopy('设为项目精选'),
-                          onClick: () =>
-                            void run(() => setHighlightFeatured(view.id, !view.featured))
-                        }
-                      ]
-                    : []),
-                  ...(view.canEdit
-                    ? [
-                        {
-                          key: 'edit',
-                          label: interfaceCopy('编辑标题与备注'),
-                          onClick: () => {
-                            setSelected(view);
-                            setTitle(view.title);
-                            setNote(view.note ?? '');
-                            setEditing(true);
+            {!readOnly && (
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    {
+                      key: 'pin',
+                      label: view.pinnedForMe
+                        ? interfaceCopy('取消置顶')
+                        : interfaceCopy('为我置顶'),
+                      onClick: () => void run(() => setHighlightPinned(view.id, !view.pinnedForMe))
+                    },
+                    {
+                      key: 'hide',
+                      label: view.hiddenForMe
+                        ? interfaceCopy('恢复显示')
+                        : interfaceCopy('仅对我隐藏'),
+                      onClick: () => void run(() => setHighlightHidden(view.id, !view.hiddenForMe))
+                    },
+                    ...(view.canFeature
+                      ? [
+                          {
+                            key: 'feature',
+                            label: view.featured
+                              ? interfaceCopy('取消项目精选')
+                              : interfaceCopy('设为项目精选'),
+                            onClick: () =>
+                              void run(() => setHighlightFeatured(view.id, !view.featured))
                           }
-                        }
-                      ]
-                    : []),
-                  ...(view.canDismiss
-                    ? [
-                        {
-                          key: 'dismiss',
-                          label:
-                            view.status === 'dismissed'
-                              ? interfaceCopy('恢复收藏')
-                              : interfaceCopy('取消收藏'),
-                          onClick: () =>
-                            void run(() =>
+                        ]
+                      : []),
+                    ...(view.canEdit
+                      ? [
+                          {
+                            key: 'edit',
+                            label: interfaceCopy('编辑标题与备注'),
+                            onClick: () => {
+                              setSelected(view);
+                              setTitle(view.title);
+                              setNote(view.note ?? '');
+                              setEditing(true);
+                            }
+                          }
+                        ]
+                      : []),
+                    ...(view.canDismiss
+                      ? [
+                          {
+                            key: 'dismiss',
+                            label:
                               view.status === 'dismissed'
-                                ? restoreHighlight(view.id)
-                                : dismissHighlight(view.id)
-                            )
-                        }
-                      ]
-                    : [])
-                ]
-              }}
-            >
-              <ControlButton
-                className="sess-hl-more"
-                disabled={busy}
-                aria-label={interfaceCopy('收藏操作：{{v0}}', { v0: view.title })}
+                                ? interfaceCopy('恢复收藏')
+                                : interfaceCopy('取消收藏'),
+                            onClick: () =>
+                              void run(() =>
+                                view.status === 'dismissed'
+                                  ? restoreHighlight(view.id)
+                                  : dismissHighlight(view.id)
+                              )
+                          }
+                        ]
+                      : [])
+                  ]
+                }}
               >
-                <MoreHorizontal size={17} />
-              </ControlButton>
-            </Dropdown>
+                <ControlButton
+                  className="sess-hl-more"
+                  disabled={busy}
+                  aria-label={interfaceCopy('收藏操作：{{v0}}', { v0: view.title })}
+                >
+                  <MoreHorizontal size={17} />
+                </ControlButton>
+              </Dropdown>
+            )}
           </footer>
         </article>
       ))}
@@ -467,7 +474,7 @@ export function HighlightsList({
         footer={null}
       >
         {selected &&
-          (editing ? (
+          (editing && !readOnly ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();

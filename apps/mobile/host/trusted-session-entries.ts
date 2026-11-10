@@ -74,6 +74,7 @@ import {
 } from '@keeco/agent-protocol/platform-facilities';
 import {
   SqliteSessionStore,
+  SqliteSessionDelegationStore,
   SqliteProjects,
   SqliteSessionAdmission,
   SqliteAdmissionRunPort,
@@ -182,8 +183,10 @@ export async function openTrustedSessionStores(
     projects
   );
   const ledger = new SqliteRunLedgerPort(driver);
+  const questions = new SqliteSessionDelegationStore(driver);
   const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
     hydrateSessionItems(scope, items, {
+      questions,
       runs,
       ledger,
       admission,

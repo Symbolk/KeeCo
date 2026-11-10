@@ -13,6 +13,8 @@ export { InMemorySkillStore } from './memory.js';
 export { PgSkillStore } from './pg.js';
 export { SkillImportService } from './import.js';
 export type { SkillImportRequest } from './import.js';
+export { readSkillImportedSource, skillImportedSourceSchema } from './imported-source.js';
+export type { SkillImportedSource } from './imported-source.js';
 export * from './publication.js';
 export * from './hub-contracts.js';
 export {

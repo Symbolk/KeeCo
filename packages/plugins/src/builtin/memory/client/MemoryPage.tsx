@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -17,6 +18,7 @@ function ScopedDocument({ scope }: { scope: MemoryScopeView }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { kind, id } = scope;
+  const readOnly = useFileReadOnlyPresentation();
   const read = useCallback(() => scopedMemoryApi.read({ kind, id }), [kind, id, scopedMemoryApi]);
   const write = useCallback(
     (input: SaveProjectMemory & { private: boolean }) =>
@@ -29,7 +31,8 @@ function ScopedDocument({ scope }: { scope: MemoryScopeView }) {
       labelVisible={false}
       actions={<MemoryRecallPreview scopes={[scope]} />}
       label={scopedMemorySections.find((item) => item.value === kind)!.label}
-      active={scope.writable}
+      readOnlyPresentation={readOnly}
+      active={scope.writable && !readOnly}
       scope={scope}
       read={read}
       write={write}

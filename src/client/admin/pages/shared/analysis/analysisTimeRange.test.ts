@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
 import {
   analysisAverageLabel,
+  billingPeriodRange,
   analysisBucketGrainLabel,
   analysisPeriodLabel,
   analysisTrendInterval,
@@ -15,6 +16,16 @@ describe('analysisTimeRange', () => {
   it('defaults to the current month', () => {
     const range = createDefaultAnalysisRange();
     expect(matchTimePreset(range)).toBe('month');
+  });
+
+  it('displays the inclusive Shanghai calendar days for a short billing month', () => {
+    const range = billingPeriodRange({
+      cycleDay: 31,
+      key: '2026-02',
+      start: '2026-02-27T16:00:00.000Z',
+      end: '2026-03-30T16:00:00.000Z'
+    });
+    expect(range?.map((day) => day.format('YYYY-MM-DD'))).toEqual(['2026-02-28', '2026-03-30']);
   });
 
   it('maps presets to trend intervals', () => {

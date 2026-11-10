@@ -9,19 +9,24 @@ function setup() {
     store = new InMemoryInteractionStore();
   const provider = new DeterministicProvider();
   const directory = {
-    kind: 'account',
-    subjectOfAuthentication: vi.fn(async () => accountId),
+    kind: 'account' as const,
+    subjectOfAuthentication: vi.fn(async (): Promise<string | null> => accountId),
+    subjectOfUser: async () => null,
     ownerContextOfSubject: vi.fn(async () => ({ tenantId: newEntityId(), userId: newEntityId() }))
   };
-  const principal = { accountId, accountAuthentication: { kind: 'test-session' } };
+  const principal = {
+    accountId,
+    accountAuthentication: { kind: 'account-session' as const, accountId, sessionId: newEntityId() }
+  };
   const input = {
     store,
     directory,
     workspaceId: newEntityId(),
     browser: null,
-    computer: { provider, nodeId: newEntityId(), maxLive: 1 }
+    computer: { provider, nodeId: newEntityId(), maxLive: 1 },
+    keecoGrant: async () => 'granted' as const
   };
-  const launch = createHumanInteractionLauncher(input as never);
+  const launch = createHumanInteractionLauncher(input);
   return { accountId, store, provider, directory, principal, launch, input };
 }
 describe('explicit human resource launch', () => {
@@ -85,9 +90,7 @@ describe('explicit human resource launch', () => {
   });
   it('closes the allocated application if session proof is revoked during opening', async () => {
     const f = setup();
-    f.directory.subjectOfAuthentication
-      .mockResolvedValueOnce(f.accountId)
-      .mockResolvedValue(null as never);
+    f.directory.subjectOfAuthentication.mockResolvedValueOnce(f.accountId).mockResolvedValue(null);
     await expect(
       f.launch(f.principal as never, { kind: 'computer', appRef: 'com.apple.calculator' })
     ).rejects.toMatchObject({ code: 'resource_use_forbidden' });
@@ -110,6 +113,51 @@ describe('explicit human resource launch', () => {
     expect(await f.store.countResourcesByNode(f.input.computer.nodeId, ['ready', 'active'])).toBe(
       0
     );
+  });
+  it('does not launch when KeeCo authorization is denied, revoked, or missing', async () => {
+    for (const grant of ['denied', 'revoked', 'unset'] as const) {
+      const f = setup();
+      const launch = createHumanInteractionLauncher({
+        ...f.input,
+        keecoGrant: async () => grant
+      });
+      await expect(
+        launch(f.principal as never, { kind: 'computer', appRef: 'com.apple.calculator' })
+      ).rejects.toMatchObject({ code: 'resource_use_forbidden' });
+      expect(f.provider.openCalls).toBe(0);
+    }
+    const missing = setup();
+    const { keecoGrant: _grant, ...withoutGrant } = missing.input;
+    const launch = createHumanInteractionLauncher(withoutGrant);
+    await expect(
+      launch(missing.principal as never, { kind: 'computer', appRef: 'com.apple.calculator' })
+    ).rejects.toThrow('尚未获得 KeeCo 授权');
+    expect(missing.provider.openCalls).toBe(0);
+  });
+  it('does not launch when the device is unreachable or OS authorization is denied', async () => {
+    const unreachable = setup();
+    unreachable.provider.describe = async () => {
+      throw new Error('driver transport failure');
+    };
+    await expect(
+      unreachable.launch(unreachable.principal as never, {
+        kind: 'computer',
+        appRef: 'com.apple.calculator'
+      })
+    ).rejects.toThrow('执行设备当前不可达');
+    expect(unreachable.provider.openCalls).toBe(0);
+
+    const denied = setup();
+    const described = await denied.provider.describe();
+    denied.provider.describe = async () => ({
+      ...described,
+      available: false,
+      permissionStates: [{ permission: 'screen_capture', state: 'denied' }]
+    });
+    await expect(
+      denied.launch(denied.principal as never, { kind: 'computer', appRef: 'com.apple.calculator' })
+    ).rejects.toThrow('系统权限设置');
+    expect(denied.provider.openCalls).toBe(0);
   });
   it('honors host capacity and unavailable provider', async () => {
     const f = setup();

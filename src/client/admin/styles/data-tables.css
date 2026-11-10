@@ -1,11 +1,11 @@
 .app-data-table {
-  --table-header-bg: var(--tlaic-color-bg-fill);
-  --table-cell-bg: var(--tlaic-color-bg-container);
-  --table-cell-bg-alt: var(--tlaic-color-bg-container);
-  --table-cell-bg-hover: var(--tlaic-color-bg-fill);
-  --table-row-alt: var(--tlaic-color-bg-fill);
-  --table-row-hover: var(--tlaic-color-bg-fill);
-  --table-grid: var(--tlaic-color-split);
+  --table-header-bg: var(--keeco-color-bg-fill);
+  --table-cell-bg: var(--keeco-color-bg-container);
+  --table-cell-bg-alt: var(--keeco-color-bg-container);
+  --table-cell-bg-hover: var(--keeco-color-bg-fill);
+  --table-row-alt: var(--keeco-color-bg-fill);
+  --table-row-hover: var(--keeco-color-bg-fill);
+  --table-grid: var(--keeco-color-split);
 }
 
 .app-data-table-shell {

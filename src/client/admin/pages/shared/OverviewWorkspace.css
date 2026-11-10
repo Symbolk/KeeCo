@@ -52,9 +52,9 @@
   gap: 5px;
   min-width: 0;
   padding: 4px 8px;
-  color: var(--admin-ui-blue);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--keeco-color-primary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
   background: transparent;
   border: 0;
   border-radius: 6px;
@@ -63,7 +63,7 @@
 
 .tenant-card-more-button:hover,
 .tenant-card-more-button:focus-visible {
-  background: color-mix(in srgb, var(--admin-ui-blue) 8%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-primary) 8%, transparent);
   outline: 0;
 }
 
@@ -72,7 +72,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid var(--admin-color-split, #e2e8f0);
+  border-top: 1px solid var(--keeco-color-split);
 }
 
 .tenant-risk-summary-footer span {
@@ -80,8 +80,8 @@
   min-width: 0;
   gap: 3px;
   padding: 10px 12px;
-  background: var(--admin-color-fill-tertiary, #f8fbff);
-  border: 1px solid var(--admin-color-border-secondary, #edf2fa);
+  background: var(--keeco-color-bg-fill);
+  border: 1px solid var(--keeco-color-border);
   border-radius: 8px;
 }
 
@@ -94,15 +94,15 @@
 }
 
 .tenant-risk-summary-footer strong {
-  color: var(--admin-ui-heading);
-  font-size: 16px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .tenant-risk-summary-footer small {
-  color: var(--admin-ui-muted);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-overview-bottom-grid {
@@ -134,13 +134,13 @@
   min-width: 0;
   gap: 10px;
   padding-left: 22px;
-  border-left: 1px solid var(--admin-color-border, #dfe8f6);
+  border-left: 1px solid var(--keeco-color-border);
 }
 
 .center-health-status-copy strong {
-  color: var(--admin-ui-heading);
-  font-size: 18px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-health-status-dot {
@@ -160,18 +160,18 @@
 }
 
 .center-health-status-green {
-  color: var(--admin-ui-green);
-  background: color-mix(in srgb, var(--admin-ui-green) 14%, var(--admin-color-bg-container));
+  color: var(--keeco-color-success);
+  background: color-mix(in srgb, var(--keeco-color-success) 14%, var(--keeco-color-bg-container));
 }
 
 .center-health-status-orange {
-  color: var(--admin-ui-orange);
-  background: color-mix(in srgb, var(--admin-ui-orange) 14%, var(--admin-color-bg-container));
+  color: var(--keeco-color-warning);
+  background: color-mix(in srgb, var(--keeco-color-warning) 14%, var(--keeco-color-bg-container));
 }
 
 .center-health-status-red {
-  color: var(--admin-ui-red);
-  background: color-mix(in srgb, var(--admin-ui-red) 14%, var(--admin-color-bg-container));
+  color: var(--keeco-color-error);
+  background: color-mix(in srgb, var(--keeco-color-error) 14%, var(--keeco-color-bg-container));
 }
 
 .center-health-domains {
@@ -192,20 +192,14 @@
   max-width: 100%;
   padding: 5px 8px;
   overflow: hidden;
-  color: #34445f;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: rgba(248, 251, 255, 0.88);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 999px;
-}
-
-.theme-dark .tenant-health-reasons span {
-  color: var(--tlaic-color-text-body, #cbd5e1);
-  background: rgba(21, 24, 41, 0.92);
-  border-color: rgba(92, 110, 146, 0.34);
+  background: var(--keeco-color-bg-fill);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-pill);
 }
 
 .center-health-mini-trend {
@@ -223,34 +217,34 @@
 .center-sparkline-axis,
 .center-sparkline-guide {
   fill: none;
-  stroke: var(--admin-color-border, #dfe8f6);
+  stroke: var(--keeco-color-border);
   stroke-dasharray: 3 3;
   stroke-width: 1;
 }
 
 .center-sparkline-line {
   fill: none;
-  stroke: var(--admin-ui-green);
+  stroke: var(--keeco-color-success);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 2.6;
 }
 
 .center-health-mini-trend circle {
-  fill: var(--admin-ui-green);
+  fill: var(--keeco-color-success);
 }
 
 .center-health-mini-trend text {
-  fill: var(--admin-ui-muted);
-  font-size: 9px;
-  font-weight: 700;
+  fill: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-health-score h3 {
   margin: 4px 0 8px;
-  color: var(--admin-ui-heading);
-  font-size: 24px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-display);
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.12;
 }
 
@@ -267,7 +261,7 @@
   padding: 12px;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--admin-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   border-radius: 0;
 }
 
@@ -277,16 +271,16 @@
 }
 
 .center-health-source-grid svg {
-  color: var(--admin-ui-blue);
+  color: var(--keeco-color-primary);
 }
 
 .center-health-source-grid small,
 .tenant-drawer-facts small,
 .tenant-drawer-resource-grid small {
   min-width: 0;
-  color: var(--admin-color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-health-source-grid strong,
@@ -295,9 +289,9 @@
   grid-column: 1 / -1;
   min-width: 0;
   overflow: hidden;
-  color: var(--admin-ui-heading);
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -336,13 +330,13 @@
   width: 22px;
   height: 1px;
   content: '';
-  background: var(--admin-color-border, #dfe8f6);
+  background: var(--keeco-color-border);
 }
 
 .center-lifecycle-rail .center-lifecycle-item > span {
   width: 42px;
   height: 42px;
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
 }
 
 .center-lifecycle-rail .tenant-lifecycle-badge {
@@ -352,9 +346,9 @@
 }
 
 .tenant-lifecycle-badge em {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-lifecycle-rail .center-lifecycle-item svg {
@@ -376,27 +370,27 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  color: var(--admin-ui-tone, var(--admin-ui-blue));
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--workspace-tone, var(--keeco-color-primary));
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
   background: color-mix(
     in srgb,
-    var(--admin-ui-tone, var(--admin-ui-blue)) 12%,
-    var(--admin-color-bg-container)
+    var(--workspace-tone, var(--keeco-color-primary)) 12%,
+    var(--keeco-color-bg-container)
   );
   border-radius: 999px;
 }
 
 .center-lifecycle-done {
-  --admin-ui-tone: var(--admin-ui-green);
+  --workspace-tone: var(--keeco-color-success);
 }
 
 .center-lifecycle-active {
-  --admin-ui-tone: var(--admin-ui-blue);
+  --workspace-tone: var(--keeco-color-primary);
 }
 
 .center-lifecycle-warning {
-  --admin-ui-tone: var(--admin-ui-orange);
+  --workspace-tone: var(--keeco-color-warning);
 }
 
 .center-lifecycle-item strong,
@@ -414,21 +408,21 @@
 .center-lifecycle-item strong,
 .center-risk-list strong,
 .center-governance-list strong {
-  color: var(--admin-ui-heading);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-lifecycle-item small,
 .center-risk-list small,
 .center-governance-list small {
-  color: var(--admin-color-text-secondary);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-governance-list svg {
-  color: var(--admin-ui-green);
+  color: var(--keeco-color-success);
 }
 
 .center-risk-dot {
@@ -438,15 +432,15 @@
 }
 
 .center-risk-critical {
-  background: var(--admin-ui-red);
+  background: var(--keeco-color-error);
 }
 
 .center-risk-warning {
-  background: var(--admin-ui-orange);
+  background: var(--keeco-color-warning);
 }
 
 .center-risk-info {
-  background: var(--admin-ui-blue);
+  background: var(--keeco-color-primary);
 }
 
 .center-empty-state {
@@ -454,25 +448,25 @@
   min-height: 126px;
   place-items: center;
   gap: 8px;
-  color: var(--admin-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   text-align: center;
 }
 
 .center-activity-list svg {
   grid-row: span 2;
-  color: var(--admin-ui-blue);
+  color: var(--keeco-color-primary);
 }
 
 .center-activity-list strong {
-  color: var(--admin-ui-heading);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .center-activity-list small {
-  color: var(--admin-color-text-secondary);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .tenant-audit-activity-list {
@@ -488,30 +482,29 @@
   width: 100%;
   gap: 10px;
   padding: 10px 12px;
-  color: var(--admin-color-text-body);
+  color: var(--keeco-color-text-body);
   text-align: left;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--admin-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   border-radius: 0;
   cursor: pointer;
 }
 
 .tenant-audit-activity-item:hover,
 .tenant-audit-activity-item:focus-visible {
-  color: var(--admin-color-text-body);
+  color: var(--keeco-color-text-body);
   background: color-mix(
     in srgb,
-    var(--admin-ui-tone, var(--admin-ui-blue)) 6%,
-    var(--admin-color-bg-container)
+    var(--workspace-tone, var(--keeco-color-primary)) 6%,
+    var(--keeco-color-bg-container)
   );
-  border-color: color-mix(in srgb, var(--admin-ui-tone, var(--admin-ui-blue)) 24%, #d9e6f8);
-  outline: 0;
+  border-color: var(--keeco-color-border);
 }
 
 .tenant-audit-activity-item:focus-visible {
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--admin-ui-tone, var(--admin-ui-blue)) 16%, transparent);
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
 }
 
 .tenant-audit-activity-icon {
@@ -519,11 +512,11 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  color: var(--admin-ui-tone, var(--admin-ui-blue));
+  color: var(--workspace-tone, var(--keeco-color-primary));
   background: color-mix(
     in srgb,
-    var(--admin-ui-tone, var(--admin-ui-blue)) 10%,
-    var(--admin-color-bg-container)
+    var(--workspace-tone, var(--keeco-color-primary)) 10%,
+    var(--keeco-color-bg-container)
   );
   border-radius: 8px;
 }
@@ -544,9 +537,9 @@
 .tenant-audit-activity-title strong {
   min-width: 0;
   overflow: hidden;
-  color: var(--admin-ui-heading);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -554,9 +547,9 @@
 .tenant-audit-activity-main small {
   min-width: 0;
   overflow: hidden;
-  color: var(--admin-color-text-secondary);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -578,45 +571,13 @@
 }
 
 .tenant-audit-activity-meta strong {
-  color: #34445f;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .tenant-audit-activity-meta time {
-  color: var(--admin-color-text-tertiary);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.theme-dark .tenant-risk-summary-footer {
-  border-top-color: rgba(92, 110, 146, 0.34);
-}
-
-.theme-dark .tenant-risk-summary-footer span,
-.theme-dark .tenant-audit-activity-item {
-  color: var(--tlaic-color-text-body, #cbd5e1);
-  background: rgba(21, 24, 41, 0.92);
-  border-color: rgba(92, 110, 146, 0.34);
-}
-
-.theme-dark .tenant-audit-activity-item:hover,
-.theme-dark .tenant-audit-activity-item:focus-visible {
-  color: var(--tlaic-color-text-body, #e2e8f0);
-  background: color-mix(in srgb, var(--admin-ui-tone, #528bff) 12%, #171c2e);
-  border-color: color-mix(in srgb, var(--admin-ui-tone, #528bff) 30%, #2f3b57);
-}
-
-.theme-dark .tenant-audit-activity-icon {
-  background: color-mix(in srgb, var(--admin-ui-tone, #528bff) 18%, #171c2e);
-}
-
-.theme-dark .tenant-audit-activity-main small,
-.theme-dark .tenant-audit-activity-meta time,
-.theme-dark .tenant-risk-summary-footer small {
-  color: var(--tlaic-color-text-tertiary, #94a3b8);
-}
-
-.theme-dark .tenant-audit-activity-meta strong {
-  color: var(--tlaic-color-text-body, #cbd5e1);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
 }

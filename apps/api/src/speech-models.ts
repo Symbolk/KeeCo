@@ -1,3 +1,4 @@
+import type { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import type { AssetText } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { guardSpeechStream } from '@keeco/asr/portable';
@@ -15,6 +16,7 @@ import {
 
 export const REALTIME_ASR_PROTOCOL = 'dashscope.asr.realtime';
 export interface SpeechModelView {
+  enterpriseBinding?: string;
   modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   modelId: string;
@@ -25,7 +27,7 @@ export interface SpeechModelView {
 }
 export interface SpeechModelResources {
   list(actor: ModelPrincipal): Promise<SpeechModelView[]>;
-  open(actor: ModelPrincipal, modelId: string): Promise<AsrStreamClient>;
+  open(actor: ModelPrincipal, modelId: string, enterpriseBound?: boolean): Promise<AsrStreamClient>;
 }
 const unavailable = () =>
   new AsrError('asr_unavailable', '转写模型不可用或授权已失效，请重新选择。');
@@ -36,6 +38,7 @@ export { guardSpeechStream } from '@keeco/asr/portable';
 export class CatalogSpeechModels implements SpeechModelResources {
   constructor(
     private readonly deps: {
+      enterpriseBinding?: Pick<EnterpriseSpeechBinding, 'current'>;
       store: ModelCatalogStore;
       policy: ModelAccessPolicy;
       credentials: ProviderCredentialResolver;
@@ -49,6 +52,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
     const subjects = (await this.deps.policy.subjects?.(actor)) ?? [actor];
     const result: SpeechModelView[] = [];
     for (const tenantId of new Set(subjects.map((subject) => subject.tenantId))) {
+      const configured = await this.deps.enterpriseBinding?.current(tenantId);
       for (const model of await this.deps.store.listModels(tenantId, {})) {
         try {
           const binding = await resolveAuthorizedModel(
@@ -62,6 +66,11 @@ export class CatalogSpeechModels implements SpeechModelResources {
           const enterpriseProvided =
             (await this.deps.policy.isEnterpriseResource?.(model)) === true;
           result.push({
+            ...(enterpriseProvided &&
+            binding.provider.ownerUserId === null &&
+            configured?.model_catalog_id === model.id
+              ? { enterpriseBinding: configured.name }
+              : {}),
             modelOrigin: enterpriseProvided
               ? 'cloud-enterprise'
               : this.deps.policy.personalModelOrigin,
@@ -79,7 +88,11 @@ export class CatalogSpeechModels implements SpeechModelResources {
     }
     return result;
   }
-  async open(actor: ModelPrincipal, modelId: string): Promise<AsrStreamClient> {
+  async open(
+    actor: ModelPrincipal,
+    modelId: string,
+    enterpriseBound?: boolean
+  ): Promise<AsrStreamClient> {
     const { store, policy, credentials } = this.deps;
     const binding = await resolveAuthorizedModel(
       store,
@@ -88,6 +101,18 @@ export class CatalogSpeechModels implements SpeechModelResources {
       modelId,
       REALTIME_ASR_PROTOCOL
     );
+    const checkBinding = async () => {
+      if (!enterpriseBound) return;
+      if (
+        binding.model.id !== modelId ||
+        binding.model.ownerUserId !== null ||
+        binding.provider.ownerUserId !== null ||
+        (await this.deps.enterpriseBinding?.current(binding.model.tenantId))?.model_catalog_id !==
+          modelId
+      )
+        throw unavailable();
+    };
+    await checkBinding();
     // Audio time is not token usage. Refuse incompatible capped routes rather than bypassing their bounds.
     const enforceBounds = (provider: typeof binding.provider) => {
       if (provider.tpmLimit || provider.spendLimitMicros)
@@ -116,6 +141,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
     if (/8k/i.test(binding.route.upstreamModelId))
       throw new AsrError('asr_invalid', '当前转写输入为 16kHz，请选择兼容的实时模型。');
     const validate = async () => {
+      await checkBinding();
       if ((await readModelContentPolicy(store, binding.model.tenantId)).dlpEnabled)
         throw new AsrError(
           'asr_invalid',
@@ -152,6 +178,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
     let bytes = 0;
     let complete = false;
     let failed = false;
+    let upstreamUnavailable = false;
     const trace: GatewayTraceRecord = {
       requestId,
       traceId: requestId,
@@ -190,7 +217,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
         this.deps.traceSink?.write({
           ...trace,
           status: failed ? 'failed' : complete ? 'succeeded' : 'cancelled',
-          errorReason: 'audio_cost_unavailable',
+          errorReason: upstreamUnavailable ? 'asr_upstream_unavailable' : 'audio_cost_unavailable',
           responseSummary: { audioBytes: bytes, audioSeconds: bytes / 32000, costAvailable: false },
           latencyMs: Date.now() - startedAt.getTime(),
           completedAt: new Date()
@@ -201,7 +228,10 @@ export class CatalogSpeechModels implements SpeechModelResources {
           const client = await (this.deps.dial ?? dialAliyunDashScopeAt)(
             { apiKey: credentials.resolve(binding.provider), model: binding.route.upstreamModelId },
             endpoint.href
-          );
+          ).catch(() => {
+            upstreamUnavailable = true;
+            throw new AsrError('asr_upstream_unavailable', '语音识别上游连接失败。');
+          });
           return {
             async sendAudio(pcm) {
               await client.sendAudio(pcm);

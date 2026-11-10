@@ -32,7 +32,11 @@ export interface CreateSessionInput {
   /** Trusted domain import; independent identity and immutable source context only. */
   importOrigin?: import('@keeco/contracts').SessionImportOrigin;
   /** Trusted management invocation; deduplicates creation and binds project atomically. */
-  management?: { commandKey: string; projectId?: string };
+  management?: {
+    commandKey: string;
+    projectId?: string;
+    agentDraftTarget?: SessionRecord['agentDraftTarget'];
+  };
   sessionId: string;
   tenantId: string;
   workspaceId: string;

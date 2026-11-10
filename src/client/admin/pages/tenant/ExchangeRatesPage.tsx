@@ -1,90 +1,148 @@
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { App, Button, Card, Space, Typography } from '@keeco/components/basic';
-import { RefreshCcw } from 'lucide-react';
-import { DataTable } from '@keeco/components';
-import { type ExchangeRate } from '@keeco/shared/api';
-import { useExchangeRates, useSyncExchangeRate } from '@keeco/shared/hooks';
-import '../shared/UsageQuotaPages.css';
+import { useSearchParams } from 'react-router-dom';
+import { Button, ContentState, Grid } from '@keeco/components/basic';
+import { DataTable, PageHeader, ProPageContainer } from '@keeco/components/advanced';
+import { ManagementList } from '@keeco/components/advanced/ManagementList';
+import { useAdminRouteQuery } from '../../routing';
+import {
+  displayRate,
+  useExchangeRateRecords,
+  type ExchangeRateRecord
+} from './exchangeRateRecords';
+import './ExchangeRatesPage.css';
 
-const { Text } = Typography;
+const columns = [
+  { title: '日期', key: 'rateDate', weight: 280 },
+  { title: '基准币种', key: 'baseCurrency', weight: 256 },
+  { title: '目标币种', key: 'quoteCurrency', weight: 192 },
+  { title: '汇率', key: 'rateDecimal', weight: 240 },
+  { title: '来源', key: 'source', weight: 184 }
+] as const;
+const recordKey = (row: ExchangeRateRecord) =>
+  [row.baseCurrency, row.quoteCurrency, row.rateDate].join(':');
+const valueOf = (row: ExchangeRateRecord, key: (typeof columns)[number]['key']) =>
+  key === 'rateDecimal' ? displayRate(row.rateDecimal) : row[key];
 
 export default function ExchangeRatesPage() {
-  const { message } = App.useApp();
-  const exchangeRatesQuery = useExchangeRates(20);
-  const syncExchangeRate = useSyncExchangeRate({
-    onSuccess: (rate) => message.success(`美元汇率已同步：1 USD = ${rate.rate.toFixed(4)} CNY`),
-    onError: (err) => message.error(err.message || '汇率同步失败')
-  });
-  const latestExchangeRate = exchangeRatesQuery.data?.[0];
-
+  const { tid } = useAdminRouteQuery();
+  const [params, setParams] = useSearchParams();
+  const requested = Number(params.get('page') || 1);
+  const page =
+    Number.isSafeInteger(requested) && requested > 0 && requested <= 2147483647 ? requested : 1;
+  const query = useExchangeRateRecords(tid, page);
+  const compact = Grid.useBreakpoint().md === false;
+  const { data: rows, pagination } = query.data ?? {};
+  const changePage = (next: number) => {
+    const updated = new URLSearchParams(params);
+    if (next > 1) updated.set('page', String(next));
+    else updated.delete('page');
+    setParams(updated);
+  };
+  const refresh = () => void query.refetch();
   return (
-    <Space
-      className="usage-quota-page admin-ui-page exchange-rates-page"
-      orientation="vertical"
-      size="middle"
-      style={{ width: '100%' }}
-    >
-      <Card
-        className="panel"
-        title="美元汇率"
-        extra={
-          <Button
-            type="primary"
-            icon={<RefreshCcw size={15} />}
-            loading={syncExchangeRate.isPending}
-            onClick={() => void syncExchangeRate.mutateAsync(undefined)}
-          >
-            同步今日汇率
-          </Button>
-        }
-      >
-        <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-          <Text type="secondary">
-            {latestExchangeRate
-              ? `当前：1 USD = ${latestExchangeRate.rate.toFixed(4)} CNY（${formatDateTime(
-                  latestExchangeRate.fetchedAt
-                )}）`
-              : '暂无汇率记录，可先同步今日汇率。'}
-          </Text>
-          <DataTable<ExchangeRate>
-            rowKey="id"
-            size="small"
-            loading={exchangeRatesQuery.isLoading}
-            pagination={false}
-            dataSource={exchangeRatesQuery.data ?? []}
-            columns={[
-              {
-                title: '日期',
-                dataIndex: 'rateDate',
-                render: (value: string) => shortDate(value)
-              },
-              {
-                title: '汇率',
-                dataIndex: 'rate',
-                align: 'right' as const,
-                render: (value: number) => value.toFixed(4)
-              },
-              { title: '来源', dataIndex: 'source' },
-              {
-                title: '同步时间',
-                dataIndex: 'fetchedAt',
-                render: (value: string) => formatDateTime(value)
-              }
-            ]}
+    <ProPageContainer surface="admin">
+      <ManagementList>
+        <div className="keeco-exchange-rates">
+          <PageHeader
+            title="汇率管理"
+            actions={
+              <Button
+                color="primary"
+                type="text"
+                onClick={refresh}
+                loading={query.isFetching}
+                disabled={!tid}
+              >
+                刷新
+              </Button>
+            }
           />
-        </Space>
-      </Card>
-    </Space>
+          {!tid ? (
+            <ContentState tone="warning" title="未选择企业" />
+          ) : query.error && !rows ? (
+            <ContentState
+              tone="error"
+              title="汇率加载失败"
+              description={query.error.message}
+              actions={
+                <Button onClick={refresh} loading={query.isFetching}>
+                  重试
+                </Button>
+              }
+            />
+          ) : !rows ? (
+            <ContentState busy title="正在读取汇率" />
+          ) : (
+            <>
+              {query.error && (
+                <ContentState
+                  tone="error"
+                  title="刷新失败，当前显示上次读取的记录"
+                  description={query.error.message}
+                  actions={
+                    <Button onClick={refresh} loading={query.isFetching}>
+                      重试
+                    </Button>
+                  }
+                />
+              )}
+              {compact && rows.length ? (
+                <ul className="keeco-exchange-records" aria-label="汇率记录">
+                  {rows.map((row) => (
+                    <li key={recordKey(row)}>
+                      <dl>
+                        {columns.map((col) => (
+                          <div key={col.key}>
+                            <dt>{col.title}</dt>
+                            <dd>{valueOf(row, col.key)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <DataTable<ExchangeRateRecord>
+                  className="keeco-management-list-table keeco-exchange-table"
+                  rowKey={recordKey}
+                  dataSource={rows}
+                  pagination={false}
+                  tableLayout="fixed"
+                  locale={{ emptyText: '暂无汇率记录' }}
+                  columns={columns.map((col) => ({
+                    title: col.title,
+                    key: col.key,
+                    width: (col.weight / 1152) * 100 + '%',
+                    render: (_, row) => valueOf(row, col.key)
+                  }))}
+                />
+              )}
+              <p>1 单位基准币种 = 汇率 × 目标币种。此处查看已记录汇率。</p>
+              {pagination && (
+                <nav className="keeco-management-list-pagination" aria-label="汇率记录分页">
+                  <span>共 {pagination.total} 条</span>
+                  <span className="keeco-management-list-toolbar-spacer" />
+                  <Button
+                    type="text"
+                    color="primary"
+                    disabled={pagination.current <= 1}
+                    onClick={() => changePage(pagination.current - 1)}
+                  >
+                    上一页
+                  </Button>
+                  <Button
+                    type="text"
+                    color="primary"
+                    disabled={pagination.current * pagination.pageSize >= pagination.total}
+                    onClick={() => changePage(pagination.current + 1)}
+                  >
+                    下一页
+                  </Button>
+                </nav>
+              )}
+            </>
+          )}
+        </div>
+      </ManagementList>
+    </ProPageContainer>
   );
-}
-
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString(interfaceLocale(), { hour12: false });
-}
-
-function shortDate(value: string) {
-  return new Date(value).toLocaleDateString(interfaceLocale(), {
-    month: '2-digit',
-    day: '2-digit'
-  });
 }

@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { App, Button, Drawer, Typography } from '@keeco/components/basic';
+import { App, Button, Disclosure, Drawer, Typography } from '@keeco/components/basic';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -37,9 +37,13 @@ import {
 } from '@keeco/shared/hooks';
 import { AgentInputComposer } from '@keeco/components/advanced';
 import {
+  buildWorkflowNodeDisplayLabels,
   buildWorkflowRuntimeSnapshot,
+  buildWorkflowNodeRunDisplayLabels,
+  workflowNodeRuntimePresentation,
   type WorkflowRuntimeSnapshot
 } from '../model/workflowExecutionPresentation';
+import { WorkflowDebugPage, workflowDebugTraceHref } from './WorkflowDebugPage';
 import {
   buildWorkflowDebugConversationPayload,
   resolveWorkflowDebugConversationContract,
@@ -51,7 +55,8 @@ const { Text } = Typography;
 
 interface DebugDrawerProps {
   open: boolean;
-  presentation?: 'drawer' | 'panel';
+  presentation?: 'drawer' | 'panel' | 'page';
+  workflowName?: string;
   workflowId: string;
   resumeExecutionId?: string;
   onExecutionChange?: (executionId: string | undefined) => void;
@@ -62,7 +67,12 @@ interface DebugDrawerProps {
   schemas?: NamedSchema[];
   pending?: boolean;
   onClose: () => void;
-  onCreateSnapshot: () => Promise<WorkflowAuthoringSnapshot & { candidateId?: string }>;
+  onBack?: () => void;
+  onLocateNode?: (nodeId: string) => void;
+  onOptimize?: (summary: string) => void;
+  onCreateSnapshot: () => Promise<
+    WorkflowAuthoringSnapshot & { candidateId?: string; draftVersion?: number }
+  >;
   onRuntimeSnapshotChange?: (snapshot: WorkflowRuntimeSnapshot | undefined) => void;
 }
 
@@ -178,6 +188,10 @@ export function DebugDrawer({
   schemas = EMPTY_SCHEMAS,
   pending,
   onClose,
+  onBack,
+  onLocateNode,
+  onOptimize,
+  workflowName,
   onCreateSnapshot,
   onRuntimeSnapshotChange
 }: DebugDrawerProps) {
@@ -190,7 +204,9 @@ export function DebugDrawer({
   const pendingConversationTurnRef = useRef<string | undefined>(undefined);
   const terminalObservationSyncRef = useRef<string | undefined>(undefined);
   const conversationEndRef = useRef<HTMLSpanElement | null>(null);
-  const [revision, setRevision] = useState<WorkflowDebugRuntimeRevision>();
+  const [revision, setRevision] = useState<
+    WorkflowDebugRuntimeRevision & { draftVersion?: number }
+  >();
   const [compiledAuthoringRevision, setCompiledAuthoringRevision] = useState<number>();
   const [compiledNodesKey, setCompiledNodesKey] = useState<string>();
   const [execution, setExecution] = useState<
@@ -201,6 +217,8 @@ export function DebugDrawer({
   const [executionNodes, setExecutionNodes] = useState<WorkflowNodeSpec[]>();
   const [stage, setStage] = useState<DebugStage>('idle');
   const [conversationInput, setConversationInput] = useState('');
+  const [launchError, setLaunchError] = useState<string>();
+  const [submittedInput, setSubmittedInput] = useState('');
   const [conversationTurns, setConversationTurns] = useState<DebugConversationTurn[]>([]);
 
   const inputContract = useMemo(
@@ -259,6 +277,10 @@ export function DebugDrawer({
     }
   );
   const executionObservation = executionObservationQuery.data;
+  const observedNodeLabels = useMemo(
+    () => buildWorkflowNodeRunDisplayLabels(executionObservation?.nodeRuns ?? []).byRunId,
+    [executionObservation?.nodeRuns]
+  );
   const hasPendingRuntimeActions = Boolean(
     executionObservation?.waits.some(({ status }) => status === 'pending') ||
     executionObservation?.humanTasks.some(({ status }) => status === 'pending')
@@ -372,7 +394,7 @@ export function DebugDrawer({
                 ...turn,
                 content: answer ?? '',
                 platformStatus,
-                status: answer ? 'succeeded' : 'failed'
+                status: executionResult ? 'succeeded' : 'failed'
               }
             : turn
         )
@@ -390,7 +412,7 @@ export function DebugDrawer({
       const platformStatus: DebugPlatformStatus = {
         method: 'runtime.executions.get',
         status: executionStatus,
-        code: failureCode,
+        code: failureCode && /^[a-z0-9_]+$/i.test(failureCode) ? failureCode : undefined,
         childFailureCode
       };
       setConversationTurns((current) =>
@@ -446,6 +468,8 @@ export function DebugDrawer({
     setStage('idle');
     setConversationInput('');
     setConversationTurns([]);
+    setSubmittedInput('');
+    setLaunchError(undefined);
     pendingConversationTurnRef.current = undefined;
     launchInFlightRef.current = false;
     onRuntimeSnapshotChange?.(undefined);
@@ -485,6 +509,7 @@ export function DebugDrawer({
             ...(snapshot.candidateId ? { candidateId: snapshot.candidateId } : {})
           }
         });
+        nextRevision = { ...nextRevision, draftVersion: snapshot.draftVersion };
         setRevision(nextRevision);
         setCompiledAuthoringRevision(authoringRevision);
         setCompiledNodesKey(nodesKey);
@@ -508,7 +533,7 @@ export function DebugDrawer({
     }
   }
 
-  async function sendConversationMessage() {
+  async function sendConversationMessage(options?: { retainInput?: boolean }) {
     const prompt = conversationInput.trim();
     if (!prompt || !conversationContract || executionActive || busy) return;
 
@@ -533,7 +558,7 @@ export function DebugDrawer({
       { id: userTurnId, role: 'user', content: prompt },
       { id: agentTurnId, role: 'agent', content: '', status: 'running' }
     ]);
-    setConversationInput('');
+    if (!options?.retainInput) setConversationInput('');
 
     try {
       const nextExecution = await startWorkflowExecution(payload);
@@ -542,6 +567,13 @@ export function DebugDrawer({
       const platformStatus = workflowDebugPlatformFailure(
         error instanceof WorkflowDebugStageError ? error.cause : error,
         error instanceof WorkflowDebugStageError ? error.stage : 'starting'
+      );
+      setLaunchError(
+        error instanceof WorkflowDebugStageError &&
+          error.cause instanceof Error &&
+          !(error.cause instanceof ApiError)
+          ? error.cause.message
+          : workflowDebugPlatformCopy(platformStatus)
       );
       pendingConversationTurnRef.current = undefined;
       setStage('idle');
@@ -553,6 +585,43 @@ export function DebugDrawer({
         )
       );
     }
+  }
+
+  async function rerunDebug() {
+    const prompt = conversationInput.trim();
+    if (executionActive || busy) return;
+    setLaunchError(undefined);
+    if (conversationContract) {
+      if (!prompt) return;
+      setSubmittedInput(prompt);
+      await sendConversationMessage({ retainInput: true });
+      return;
+    }
+    let payload: unknown = basePayload;
+    if (prompt) {
+      try {
+        payload = JSON.parse(prompt) as unknown;
+      } catch {
+        setLaunchError('请输入符合工作流输入的 JSON');
+        return;
+      }
+    }
+    try {
+      const admitted = await startWorkflowExecution(payload);
+      if (admitted) setSubmittedInput(prompt || JSON.stringify(payload, null, 2));
+    } catch (error) {
+      setLaunchError((error as Error).message || '调试没有开始，请稍后重试');
+    }
+  }
+
+  function resumeDebugExecution(executionId: string) {
+    if (executionActive || busy) return;
+    setLaunchError(undefined);
+    restoredInitialized.current = undefined;
+    setRestoredExecution(true);
+    setExecution({ executionId });
+    setSubmittedInput('');
+    onExecutionChange?.(executionId);
   }
 
   async function stopWorkflow() {
@@ -587,6 +656,92 @@ export function DebugDrawer({
     terminalObservationSyncRef.current = undefined;
     pendingConversationTurnRef.current = undefined;
     onRuntimeSnapshotChange?.(undefined);
+  }
+
+  if (presentation === 'page') {
+    const labels = restoredExecution
+      ? buildWorkflowNodeRunDisplayLabels(executionObservation?.nodeRuns ?? []).byNodeId
+      : buildWorkflowNodeDisplayLabels(runtimeNodes);
+    const latencyMillisByNodeId = new Map<string, number>();
+    for (const item of executionObservation?.overlay ?? []) {
+      if (item.latencyMillis != null) latencyMillisByNodeId.set(item.nodeId, item.latencyMillis);
+    }
+    const pageError = runtimeExecutionQuery.isError
+      ? '无法读取执行记录，请重试。'
+      : restoredScopeMismatch
+        ? '此记录不是当前工作流的调试执行。'
+        : execution && executionObservationQuery.isError
+          ? '无法读取本轮执行记录'
+          : executionResultQuery.isError && restoredScopeMatches && executionStatus === 'succeeded'
+            ? '无法读取本轮输出'
+            : launchError;
+    return (
+      <WorkflowDebugPage
+        workflowId={workflowId}
+        workflowName={workflowName?.trim() || '工作流'}
+        draftVersion={execution && !restoredExecution ? revision?.draftVersion : undefined}
+        executionStatus={executionStatus}
+        hasExecution={Boolean(execution && restoredScopeMatches)}
+        nodes={[...labels].map(([id, label]) => ({ id, label }))}
+        canvasNodeIds={nodes.map((node) => node.id)}
+        runs={restoredScopeMatches ? (executionObservation?.nodeRuns ?? []) : []}
+        latencyMillisByNodeId={latencyMillisByNodeId}
+        nodeIO={executionObservation?.nodeIO ?? []}
+        outputs={
+          restoredScopeMatches && executionResult?.executionId === execution?.executionId
+            ? (executionResult?.outputs ?? [])
+            : []
+        }
+        timeline={executionObservation?.timeline ?? []}
+        effects={executionObservation?.effects ?? []}
+        failureCode={restoredScopeMatches ? runtimeExecution?.failureCode || undefined : undefined}
+        inputText={conversationInput}
+        submittedInput={submittedInput}
+        onInputText={setConversationInput}
+        onRerun={() => void rerunDebug()}
+        rerunPending={busy}
+        rerunDisabled={
+          busy || executionActive || Boolean(conversationContract && !conversationInput.trim())
+        }
+        onStop={() => void stopWorkflow()}
+        stopPending={cancelExecution.isPending}
+        executionActive={executionActive}
+        onClose={onClose}
+        onBack={onBack ?? onClose}
+        onLocate={(nodeId) => onLocateNode?.(nodeId)}
+        onOptimize={(summary) => onOptimize?.(summary)}
+        onResume={resumeDebugExecution}
+        traceHref={
+          restoredScopeMatches ? workflowDebugTraceHref(runtimeExecution?.sessionId) : undefined
+        }
+        error={pageError}
+        onRetryError={
+          runtimeExecutionQuery.isError
+            ? () => void runtimeExecutionQuery.refetch()
+            : executionObservationQuery.isError
+              ? () => void executionObservationQuery.refetch()
+              : executionResultQuery.isError && executionStatus === 'succeeded'
+                ? () => void executionResultQuery.refetch()
+                : undefined
+        }
+        pendingActions={
+          execution && executionObservation && hasPendingRuntimeActions && restoredScopeMatches ? (
+            <WorkflowPendingActions
+              executionId={execution.executionId}
+              nodeRuns={executionObservation.nodeRuns}
+              waits={executionObservation.waits}
+              humanTasks={executionObservation.humanTasks}
+              onActionSettled={async () => {
+                await Promise.all([
+                  runtimeExecutionQuery.refetch(),
+                  executionObservationQuery.refetch()
+                ]);
+              }}
+            />
+          ) : null
+        }
+      />
+    );
   }
 
   const toolbar =
@@ -696,6 +851,41 @@ export function DebugDrawer({
           />
         </div>
       ) : null}
+      {restoredScopeMatches && execution && executionObservationQuery.isError ? (
+        <div role="alert">
+          {interfaceCopy('无法读取本轮执行记录')}
+          <Button type="link" onClick={() => void executionObservationQuery.refetch()}>
+            {interfaceCopy('重试')}
+          </Button>
+        </div>
+      ) : null}
+      {execution &&
+      executionObservation?.execution?.id === execution.executionId &&
+      restoredScopeMatches ? (
+        <Disclosure className="keeco-workflow-debug-evidence" key={execution.executionId}>
+          <Disclosure.Summary>{interfaceCopy('本轮执行')}</Disclosure.Summary>
+          <ol>
+            {executionObservation.nodeRuns.map((run) => (
+              <li key={run.id}>
+                {observedNodeLabels.get(run.id)} ·{' '}
+                {interfaceCopy(
+                  run.failureCode === 'workflow_approval_rejected'
+                    ? '审批已拒绝'
+                    : workflowNodeRuntimePresentation(run.status).label
+                )}
+              </li>
+            ))}
+          </ol>
+          {executionResult?.executionId === execution.executionId &&
+          !workflowDebugConversationAnswer(executionResult.outputs)
+            ? executionResult.outputs.map((output) => (
+                <pre key={output.nodeId} aria-label={interfaceCopy('最终输出')}>
+                  {JSON.stringify(output.payload, null, 2)}
+                </pre>
+              ))
+            : null}
+        </Disclosure>
+      ) : null}
       <section
         className="agent-workbench-debug-conversation"
         aria-label={interfaceCopy('调试对话')}
@@ -764,7 +954,7 @@ function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatu
       aria-label={interfaceCopy('平台调试状态')}
       style={{
         color: 'var(--ant-color-text-tertiary)',
-        fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))',
+        fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))',
         paddingBlock: 8
       }}
     >

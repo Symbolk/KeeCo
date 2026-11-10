@@ -1,12 +1,12 @@
 /* Shared by the work surfaces and their body-mounted Ant Design portals.
    Accent aliases follow the app chrome; do not introduce a second palette. */
 .collaboration-theme {
-  --coll-accent: var(--app-primary, var(--tlaic-color-primary));
-  --coll-ink: var(--app-heading, var(--tlaic-color-text-heading));
-  --coll-text: var(--app-text, var(--tlaic-color-text-body));
-  --coll-muted: var(--app-muted, var(--tlaic-color-text-secondary));
-  --coll-border: var(--app-border, var(--tlaic-color-border));
-  --coll-soft: var(--app-primary-soft, var(--tlaic-color-primary-soft));
+  --coll-accent: var(--app-primary, var(--keeco-color-primary));
+  --coll-ink: var(--app-heading, var(--keeco-color-text-heading));
+  --coll-text: var(--app-text, var(--keeco-color-text-body));
+  --coll-muted: var(--app-muted, var(--keeco-color-text-secondary));
+  --coll-border: var(--app-border, var(--keeco-color-border));
+  --coll-soft: var(--app-primary-soft, var(--keeco-color-primary-soft));
 }
 
 .collaboration-theme.ant-modal-root .ant-modal-mask,
@@ -18,7 +18,7 @@
 .collaboration-theme.ant-modal-root .ant-modal-container {
   border: 1px solid var(--app-border);
   border-radius: 20px;
-  box-shadow: var(--tlaic-shadow-modal, var(--app-float-shadow));
+  box-shadow: var(--keeco-shadow-modal, var(--app-float-shadow));
 }
 
 .collaboration-theme.ant-modal-root .ant-modal-header {
@@ -39,7 +39,7 @@
 
 .collaboration-theme.ant-drawer .ant-drawer-container {
   border-inline-start: 1px solid var(--app-border);
-  box-shadow: var(--tlaic-shadow-popup, var(--app-float-shadow));
+  box-shadow: var(--keeco-shadow-popup, var(--app-float-shadow));
 }
 
 .collaboration-theme.ant-drawer .ant-drawer-header {
@@ -51,7 +51,7 @@
 .collaboration-theme.ant-dropdown .ant-dropdown-menu {
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  box-shadow: var(--tlaic-shadow-popup, var(--app-float-shadow));
+  box-shadow: var(--keeco-shadow-popup, var(--app-float-shadow));
 }
 
 .collaboration-theme .ant-input-affix-wrapper > .ant-input,

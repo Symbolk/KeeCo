@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { SqliteDatabase } from '@keeco/storage';
-import { isEntityId } from '@keeco/ids';
+import { isAccountReferenceIncludingLegacy, isEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import {
   companionSettingsSchema,
@@ -108,7 +108,11 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
   }
 
   private account(subjectId: string) {
-    if (!isEntityId(subjectId)) throw new CompanionSettingsError('authentication_required', 401);
+    const valid =
+      this.ownership === 'account'
+        ? isAccountReferenceIncludingLegacy(subjectId)
+        : isEntityId(subjectId);
+    if (!valid) throw new CompanionSettingsError('authentication_required', 401);
   }
 
   private decode(subjectId: string, row: Record<string, unknown>): CompanionSettingsRecord {
@@ -191,8 +195,9 @@ export function registerCompanionSettingsRoutes(
       reply.header('cache-control', 'private, no-store');
       try {
         const subjectId = await options.subjectId(request);
-        if (!subjectId || !isEntityId(subjectId))
-          throw new CompanionSettingsError('authentication_required', 401);
+        // The authenticated adapter supplies the identity; the store validates
+        // account compatibility separately from local-owner UUID v7 references.
+        if (!subjectId) throw new CompanionSettingsError('authentication_required', 401);
         return {
           ...((await work(subjectId, request)) as object),
           cloudGoalHosting: options.cloudGoalHosting ?? false

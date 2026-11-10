@@ -31,7 +31,7 @@
   gap: 4px 12px;
 }
 .sess-benchmark-failure {
-  color: var(--tlaic-color-error, #b42318);
+  color: var(--keeco-color-error, #b42318);
 }
 .sess-benchmark-failure small {
   display: block;
@@ -51,7 +51,7 @@
   white-space: normal;
 }
 .sess-benchmark-muted {
-  color: var(--tlaic-text-secondary, #666);
+  color: var(--keeco-text-secondary, #666);
 }
 .sess-benchmark-receipt h3 {
   margin-block: 8px 20px;
@@ -83,16 +83,16 @@
   flex-wrap: wrap;
   gap: 12px;
   padding-block: 12px;
-  border-bottom: 1px solid var(--tlaic-border-color, #eee);
+  border-bottom: 1px solid var(--keeco-border-color, #eee);
 }
 .sess-benchmark-tasks li > :first-child {
   flex: 1;
 }
 .sess-benchmark-tasks [data-passed='true'] {
-  color: var(--tlaic-color-success, #36834a);
+  color: var(--keeco-color-success, #36834a);
 }
 .sess-benchmark-tasks [data-passed='false'] {
-  color: var(--tlaic-color-error, #b42318);
+  color: var(--keeco-color-error, #b42318);
 }
 .sess-benchmark-technical {
   margin-block-start: 24px;
@@ -105,6 +105,6 @@
 .sess-benchmark-comparison th,
 .sess-benchmark-comparison td {
   padding: 8px 4px;
-  border-bottom: 1px solid var(--tlaic-border-color, #eee);
+  border-bottom: 1px solid var(--keeco-border-color, #eee);
   text-align: start;
 }

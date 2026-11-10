@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { CollaborationReferenceItem } from '../pages/collaborationSideItems';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 
-type Entry = FileSystemItem & { source?: CollaborationReferenceItem; folderPath?: string };
+type Entry = FileSystemItem & { reference?: CollaborationReferenceItem; folderPath?: string };
 /** Compatibility catalogs are read-only. Opening always opens the actual resource. */
 export function ReferenceFilesBrowser({
   label,
@@ -57,7 +57,7 @@ export function ReferenceFilesBrowser({
     files.push({
       id: item.id,
       name: item.title,
-      source: item,
+      reference: item,
       icon: <FileText size={34} />,
       modified: item.updatedAt
         ? new Date(item.updatedAt).toLocaleDateString(interfaceLocale())
@@ -73,10 +73,10 @@ export function ReferenceFilesBrowser({
       path={parts.map((name, index) => ({ id: parts.slice(0, index + 1).join('/'), name }))}
       onNavigate={setFolder}
       onOpen={(item) =>
-        item.folder ? setFolder(item.folderPath!) : item.source && onOpen(item.source)
+        item.folder ? setFolder(item.folderPath!) : item.reference && onOpen(item.reference)
       }
       onRefresh={onRefresh}
-      onDownload={onDownload ? (item) => item.source && onDownload(item.source) : undefined}
+      onDownload={onDownload ? (item) => item.reference && onDownload(item.reference) : undefined}
       toolbar={
         <UnifiedSearchInput
           type="search"

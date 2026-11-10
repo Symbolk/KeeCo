@@ -3,11 +3,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionEndpointsPage from './InteractionEndpointsPage';
 import type { EnterpriseAttachEndpoint } from '../../../shared/api/interactions';
 
-/**
- * 企业浏览器 attach 端点配置页（slice ②）—— 渲染契约：成员发现列表、
- * 注册表单（trim + 成功后刷新）、模态确认撤销（sweep 结果如实分级）、
- * 加载/写失败诚实呈现错误。写权限由服务端 tenant_admin 门，页面不预判。
- */
+import { MemoryRouter } from 'react-router-dom';
+import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
+
+const managed = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8391';
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ManagementScopeContext.Provider value={{ tenantId: managed }}>
+        <InteractionEndpointsPage />
+      </ManagementScopeContext.Provider>
+    </MemoryRouter>
+  );
+}
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -42,29 +50,30 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
   });
 
   it('renders the member-discovery rows with tenant attribution', async () => {
-    api.list.mockResolvedValue({ endpoints: [endpoint()] });
-    render(<InteractionEndpointsPage />);
+    api.list.mockResolvedValue({ manageableTenantId: managed, endpoints: [endpoint()] });
+    renderPage();
     await waitFor(() => expect(screen.getByText('team-browser')).toBeDefined());
     expect(screen.getByText('示例组织')).toBeDefined();
-    expect(screen.getByText('组织')).toBeDefined();
+    expect(screen.getByTitle('组织')).toBeDefined();
   });
 
   it('registers with trimmed values, then refreshes and confirms', async () => {
-    api.list.mockResolvedValue({ endpoints: [] });
+    api.list.mockResolvedValue({ manageableTenantId: managed, endpoints: [] });
     api.register.mockResolvedValue({
       endpoint: { id: 'x', ref: 'team-browser', tenantId: 't', createdAt: '2026-10-17T04:00:00Z' }
     });
-    render(<InteractionEndpointsPage />);
-    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: '注册端点' }));
     fireEvent.change(screen.getByRole('textbox', { name: '引用名称' }), {
       target: { value: ' team-browser ' }
     });
     fireEvent.change(screen.getByPlaceholderText('http(s)/ws(s) 端点 URL'), {
       target: { value: ' http://127.0.0.1:9222 ' }
     });
-    fireEvent.click(screen.getByText('注册端点'));
+    fireEvent.click(screen.getByRole('button', { name: '注册' }));
     await waitFor(() =>
       expect(api.register).toHaveBeenCalledWith({
+        expectedTenantId: managed,
         ref: 'team-browser',
         url: 'http://127.0.0.1:9222'
       })
@@ -74,27 +83,34 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
   });
 
   it('shows the honest 403 when a non-admin attempts to register', async () => {
-    api.list.mockResolvedValue({ endpoints: [] });
-    api.register.mockRejectedValue(new Error('只有企业管理员可注册企业端点。'));
-    render(<InteractionEndpointsPage />);
-    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    api.list.mockResolvedValue({ manageableTenantId: managed, endpoints: [] });
+    api.register
+      .mockRejectedValueOnce(new Error('只有企业管理员可注册企业端点。'))
+      .mockResolvedValueOnce({});
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: '注册端点' }));
     fireEvent.change(screen.getByRole('textbox', { name: '引用名称' }), {
       target: { value: 'team-browser' }
     });
     fireEvent.change(screen.getByPlaceholderText('http(s)/ws(s) 端点 URL'), {
       target: { value: 'http://127.0.0.1:9222' }
     });
-    fireEvent.click(screen.getByText('注册端点'));
+    fireEvent.click(screen.getByRole('button', { name: '注册' }));
     await waitFor(() => expect(screen.getByText(/只有企业管理员可注册企业端点/)).toBeDefined());
+    expect((screen.getByRole('textbox', { name: '引用名称' }) as HTMLInputElement).value).toBe(
+      'team-browser'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '注册' }));
+    expect(await screen.findByText(/已注册生效/)).toBeDefined();
   });
 
   it('revokes through the confirm modal and reports a failed sweep as a warning', async () => {
-    api.list.mockResolvedValue({ endpoints: [endpoint()] });
+    api.list.mockResolvedValue({ manageableTenantId: managed, endpoints: [endpoint()] });
     api.revoke.mockResolvedValue({
       endpoint: { id: endpoint().id, ref: 'team-browser', revokedAt: '2026-10-17T05:00:00Z' },
       sweep: 'failed'
     });
-    render(<InteractionEndpointsPage />);
+    renderPage();
     await waitFor(() => expect(screen.getByText('team-browser')).toBeDefined());
     fireEvent.click(screen.getByText('撤销'));
     await waitFor(() => expect(screen.getByText('撤销端点 team-browser？')).toBeDefined());
@@ -108,8 +124,8 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
 
   it('shows the load failure honestly — never a fake list', async () => {
     api.list.mockRejectedValue(new Error('account_resolution_required'));
-    render(<InteractionEndpointsPage />);
-    await waitFor(() => expect(screen.getByText('无法加载企业 attach 端点')).toBeDefined());
+    renderPage();
+    await waitFor(() => expect(screen.getByText('无法加载企业端点')).toBeDefined());
     expect(screen.getByText(/account_resolution_required/)).toBeDefined();
     expect(screen.queryByText('team-browser')).toBeNull();
     expect(screen.queryByText('你的企业尚无生效的浏览器端点')).toBeNull();

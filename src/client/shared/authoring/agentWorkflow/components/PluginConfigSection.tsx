@@ -50,7 +50,7 @@ export interface PluginConfigSectionProps {
   /** Omit legacy composition management on the conversational studio. */
   simple?: boolean;
   /** Compact tiles for wide pages; rows stay the workbench sidebar layout. */
-  layout?: 'rows' | 'tiles' | 'compact';
+  layout?: 'rows' | 'tiles' | 'compact' | 'declaration';
   /** Limit the embedded section to specific source types. */
   sources?: PluginSource[];
   onPluginCatalogRequest: (source: PluginSource) => void;
@@ -530,11 +530,35 @@ export function PluginConfigSection({
     );
   }
 
+  function removeBinding(kind: BindingSource, selectionId: string) {
+    if (kind === 'skill') {
+      onChange(
+        applySkillSelection(
+          spec,
+          skillIds.filter((id) => id !== selectionId),
+          skillProjects
+        )
+      );
+      return;
+    }
+    onChange(
+      applyPluginSelection(
+        spec,
+        kind,
+        (kind === 'mcp' ? selectedMcpIds : selectedPackagePluginIds).filter(
+          (id) => id !== selectionId
+        ),
+        [...pluginProjects, ...mcpProjects]
+      )
+    );
+  }
+
   function renderSelected(
     kind: BindingSource,
     projects: PluginCatalogResource[],
     options?: { empty?: boolean; emptyLabel?: string }
   ) {
+    if (layout === 'declaration') return null;
     if (kind === 'skill') {
       const dependencies = spec.dependencyRequirements.filter((item) => item.kind === 'skill');
       if (dependencies.length === 0) {
@@ -700,6 +724,71 @@ export function PluginConfigSection({
     );
   }
 
+  function versionStrategy(kind: BindingSource, id: string, project?: PluginCatalogResource) {
+    const dependency = spec.dependencyRequirements.find(
+      (item) =>
+        item.kind === (kind === 'skill' ? 'skill' : 'plugin') &&
+        item.id === (project?.projectId ?? id)
+    );
+    return dependency?.revisionDigest ? '固定已安装版本' : '跟随当前安装版本';
+  }
+
+  function declarationRows() {
+    const pluginRows = selectedPackagePluginIds.map((id) => {
+      const project = projectByDependencyId(pluginProjects, id);
+      return {
+        key: `plugin:${id}`,
+        name: pluginDisplayName('plugin', id, project),
+        source: `已安装插件 · ${versionStrategy('plugin', id, project)}`,
+        scope: project?.operations.length ? project.operations.join('、') : '随应用权限声明',
+        configure: () => openPicker('plugin', 'owned'),
+        remove: () => removeBinding('plugin', id)
+      };
+    });
+    const skillRows = skillIds.map((id) => {
+      const project = projectByDependencyId(skillProjects, id);
+      return {
+        key: `skill:${id}`,
+        name: pluginDisplayName('skill', id, project),
+        source: `技能 · ${versionStrategy('skill', id, project)}`,
+        scope: project?.operations.length ? project.operations.join('、') : '随应用权限声明',
+        configure: () => openPicker('skill', 'owned'),
+        remove: () => removeBinding('skill', id)
+      };
+    });
+    const mcpRows = selectedMcpIds.map((id) => {
+      const project = projectByDependencyId(mcpProjects, id);
+      return {
+        key: `mcp:${id}`,
+        name: pluginDisplayName('mcp', id, project),
+        source: `MCP · ${versionStrategy('mcp', id, project)}`,
+        scope: project?.operations.length ? project.operations.join('、') : '随应用权限声明',
+        configure: () => openPicker('plugin', 'owned'),
+        remove: () => removeBinding('mcp', id)
+      };
+    });
+    const workflow = selectedWorkflowId
+      ? [
+          {
+            key: `workflow:${selectedWorkflowId}`,
+            name: (() => {
+              const workflow = workflowsQuery.data?.find((item) => item.id === selectedWorkflowId);
+              return workflow
+                ? assetDisplayView(workflow).name.trim() || '已绑定工作流'
+                : '已绑定工作流';
+            })(),
+            source: '工作流 · 跟随当前安装版本',
+            scope: '随工作流定义',
+            configure: () => setWorkflowPickerOpen(true),
+            remove: clearWorkflow
+          }
+        ]
+      : [];
+    return [...pluginRows, ...skillRows, ...mcpRows, ...workflow];
+  }
+
+  const configuredCapabilities = layout === 'declaration' ? declarationRows() : [];
+
   return (
     <section
       className={
@@ -716,6 +805,40 @@ export function PluginConfigSection({
           <Text strong>{interfaceCopy('能力绑定')}</Text>
         </header>
       )}
+
+      {layout === 'declaration' ? (
+        <div className="agent-console-table" role="table" aria-label={interfaceCopy('已配置能力')}>
+          <div className="agent-console-table-head agent-console-capabilities" role="row">
+            <span role="columnheader">能力</span>
+            <span role="columnheader">来源 / 版本策略</span>
+            <span role="columnheader">声明范围</span>
+            <span role="columnheader">配置</span>
+          </div>
+          {configuredCapabilities.length === 0 ? (
+            <p className="agent-console-empty">尚未配置能力</p>
+          ) : (
+            configuredCapabilities.map((row) => (
+              <div
+                className="agent-console-table-row agent-console-capabilities"
+                role="row"
+                key={row.key}
+              >
+                <span role="cell">{row.name}</span>
+                <span role="cell">{row.source}</span>
+                <span role="cell">{row.scope}</span>
+                <span role="cell" className="agent-console-row-actions">
+                  <Button type="text" disabled={disabled} onClick={row.configure}>
+                    配置
+                  </Button>
+                  <Button type="text" disabled={disabled} onClick={row.remove}>
+                    移除
+                  </Button>
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
 
       {sources.map((kind) => renderPluginSource(kind))}
 

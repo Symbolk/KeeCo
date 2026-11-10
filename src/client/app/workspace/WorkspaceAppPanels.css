@@ -145,12 +145,12 @@
   }
 }
 .workspace-app-page {
-  --os-ink: var(--tlaic-color-text-heading);
-  --os-muted: var(--tlaic-color-text-secondary);
-  --os-accent: var(--tlaic-color-primary);
-  --os-line: var(--tlaic-color-split);
-  --os-surface: var(--tlaic-color-bg-container);
-  --os-inner: var(--tlaic-color-bg-container);
+  --os-ink: var(--keeco-color-text-heading);
+  --os-muted: var(--keeco-color-text-secondary);
+  --os-accent: var(--keeco-color-primary);
+  --os-line: var(--keeco-color-split);
+  --os-surface: var(--keeco-color-bg-container);
+  --os-inner: var(--keeco-color-bg-container);
   color: var(--os-ink);
   background: var(--os-surface);
   width: 100%;
@@ -195,12 +195,12 @@
   min-width: 0;
 }
 html.theme-dark .workspace-app-page {
-  --os-ink: var(--tlaic-color-text-heading);
-  --os-muted: var(--tlaic-color-text-secondary);
-  --os-accent: var(--tlaic-color-primary);
-  --os-line: var(--tlaic-color-split);
-  --os-surface: var(--tlaic-color-bg-container);
-  --os-inner: var(--tlaic-color-bg-container);
+  --os-ink: var(--keeco-color-text-heading);
+  --os-muted: var(--keeco-color-text-secondary);
+  --os-accent: var(--keeco-color-primary);
+  --os-line: var(--keeco-color-split);
+  --os-surface: var(--keeco-color-bg-container);
+  --os-inner: var(--keeco-color-bg-container);
 }
 @media (max-width: 640px) {
   .workspace-market-page {

@@ -288,8 +288,8 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       expect(converted.json().totals.costCents).toBe(712);
       expect(converted.json().totals.costByCurrency).toEqual(
         expect.arrayContaining([
-          { currency: 'CNY', cost: 0.02, costCents: 2 },
-          { currency: 'USD', cost: 1, costCents: 100 }
+          { currency: 'CNY', cost: 0.02, costCents: 2, costDecimal: '0.020000000000' },
+          { currency: 'USD', cost: 1, costCents: 100, costDecimal: '1.000000000000' }
         ])
       );
       expect(

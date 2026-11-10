@@ -1,7 +1,7 @@
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
-import type { UsageQueryParams } from '@keeco/shared/api';
+import type { UsageBillingPeriod, UsageQueryParams } from '@keeco/shared/api';
 
 dayjs.extend(isoWeek);
 
@@ -29,6 +29,19 @@ export function getTimeDistance(type: AnalysisTimePreset): AnalysisRangeValue {
 
 export function createDefaultAnalysisRange(): AnalysisRangeValue {
   return getTimeDistance('month');
+}
+
+/** Inclusive rolling window ending today. Seven days is today and the six days before it. */
+export function getRecentDays(days: number): AnalysisRangeValue {
+  const now = dayjs();
+  const span = Math.max(1, Math.floor(days));
+  return [now.subtract(span - 1, 'day').startOf('day'), now.endOf('day')];
+}
+
+export function isRecentDays(range: AnalysisRangeValue | null | undefined, days: number): boolean {
+  if (!range?.[0] || !range?.[1]) return false;
+  const [start, end] = getRecentDays(days);
+  return range[0].isSame(start, 'day') && range[1].isSame(end, 'day');
 }
 
 export function matchTimePreset(
@@ -91,6 +104,7 @@ export function analysisPeriodLabel(
   period?: AnalysisSpecialPeriod
 ): string {
   if (period === 'billing') return '结算周期';
+  if (matchTimePreset(range) == null && isRecentDays(range, 7)) return '最近 7 天';
   switch (matchTimePreset(range)) {
     case 'today':
       return '今日';
@@ -134,4 +148,24 @@ export function analysisBucketGrainLabel(
     default:
       return '按天';
   }
+}
+
+// Billing periods are service-owned Shanghai calendar dates. The wire sends UTC
+// instants and an exclusive end; the date picker displays inclusive civil days.
+export function billingPeriodRange(period?: UsageBillingPeriod): AnalysisRangeValue | null {
+  if (!period) return null;
+  const start = Date.parse(period.start);
+  const end = Date.parse(period.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const calendarDate = (instant: number) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(instant);
+    const part = (kind: string) => parts.find((value) => value.type === kind)?.value;
+    return dayjs(`${part('year')}-${part('month')}-${part('day')}`);
+  };
+  return [calendarDate(start).startOf('day'), calendarDate(end - 1).endOf('day')];
 }

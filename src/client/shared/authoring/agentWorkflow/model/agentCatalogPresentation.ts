@@ -47,12 +47,6 @@ const GRANT_STATUS_LABELS = {
   suspended: { label: '已暂停', color: 'warning' }
 } as const;
 
-const VISIBILITY_LABELS = {
-  tenant: '全员可见',
-  private: '仅所有者',
-  users: '指定成员'
-} as const;
-
 export function presentAgentSourceKind(kind: Agent['sourceKind']): string {
   if (!kind) return '平台原生';
   return SOURCE_LABELS[kind] ?? kind;
@@ -88,6 +82,14 @@ export function findAgentGrant(
   return (grants ?? []).find((entry) => entry.grant.agentId === agentId);
 }
 
+export function presentGrantVisibility(
+  visibility: AvailableAgentGrant['grant']['visibility']
+): string {
+  if (visibility.scope === 'users') return `指定成员 · ${visibility.userIds.length} 人`;
+  if (visibility.scope === 'private') return '仅所有者';
+  return '全员';
+}
+
 export function presentAgentAuthorization(
   agentId: string,
   grants: AvailableAgentGrant[] | undefined
@@ -99,11 +101,60 @@ export function presentAgentAuthorization(
   const status = GRANT_STATUS_LABELS[grant.grant.status] ?? {
     label: grant.grant.status
   };
-  const visibility = VISIBILITY_LABELS[grant.grant.visibility.scope];
   return {
     ...status,
-    detail: visibility
+    detail: presentGrantVisibility(grant.grant.visibility)
   };
+}
+
+export function presentCatalogRelease(status: Agent['releaseStatus']): string {
+  if (status === 'stable') return '正式版已发布';
+  if (status === 'beta') return '测试版已发布';
+  if (status === 'canary') return '灰度版已发布';
+  return '未发布';
+}
+
+export function presentReleaseChannel(status: Agent['releaseStatus']): string {
+  if (status === 'stable') return '正式版';
+  if (status === 'beta') return '测试版';
+  if (status === 'canary') return '灰度版';
+  return '尚未发布';
+}
+
+/** Catalog identity keeps the editing draft distinct from a published channel. */
+export function presentCatalogSourceLine(agent: Agent): string {
+  const source = presentAgentSourceKind(agent.sourceKind);
+  if (agent.sourceKind === 'git') return `${source} · 固定提交`;
+  if (agent.sourceKind === 'source') return `${source} · 导入尚未开放`;
+  if (agent.sourceKind === 'oci') return source;
+  if (!agent.releaseStatus || agent.releaseStatus === 'not_released') return `${source} · 草稿`;
+  return `${source} · ${presentReleaseChannel(agent.releaseStatus)}`;
+}
+
+export function presentEditingStatus(input: {
+  sourceLabel: string;
+  draftVersion?: number;
+  dirty?: boolean;
+  publishedLabel: string;
+}): string {
+  return [
+    input.sourceLabel,
+    input.draftVersion ? `草稿修订 ${input.draftVersion}` : '新草稿',
+    input.dirty ? '有未保存修改' : undefined,
+    `当前正式版 ${input.publishedLabel}`
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function agentMatchesCatalog(
+  agent: Agent,
+  filter: { keyword: string; source: string; release: string }
+): boolean {
+  if (filter.source !== 'all' && (agent.sourceKind ?? 'native') !== filter.source) return false;
+  if (filter.release !== 'all' && (agent.releaseStatus ?? 'not_released') !== filter.release)
+    return false;
+  return agentMatchesKeyword(agent, filter.keyword);
 }
 
 export function agentMatchesKeyword(agent: Agent, keyword: string): boolean {

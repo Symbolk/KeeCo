@@ -9,13 +9,14 @@ import { newEntityId } from '@keeco/ids';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import { Context } from '@keeco/cordis';
 import { createMeetingPlugin, createSqliteMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { PersonalTodos, registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { mountSessionMeetings } from '../apps/api/src/session-meetings.js';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of closes.splice(0).reverse()) await close();
 });
-async function world() {
+async function world(withTodos = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-test-'));
   closes.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -72,6 +73,12 @@ async function world() {
       () => root.meeting,
       () => actor
     );
+    if (withTodos)
+      registerPersonalTodoRoutes(app, {
+        service: await PersonalTodos.sqlite(db),
+        subjectId: () => actor.ownerId,
+        withMeetingAction: owner.withAction
+      });
     return owner;
   };
   let owner = await boot();
@@ -79,6 +86,12 @@ async function world() {
   const path = `/api/v1/sessions/${sessionId}/meeting`;
   return {
     actor,
+    todos: (payload?: object, suffix = '') =>
+      app.inject({
+        method: payload ? 'POST' : 'GET',
+        url: '/api/v1/personal-todos' + suffix,
+        ...(payload ? { payload } : {})
+      }),
     allowAudio: (id: string) => audio.add(id),
     sessionId,
     unload: () => unload(),
@@ -507,6 +520,9 @@ it('bounds large transcript pages and finalizes only through all saved sources',
     digest: JSON.parse(digest('全部'))
   });
   expect((await w.get()).json().meeting.finalized).toBe(true);
+  const reopen = await w.post({ action: 'analyze', modelId: 'test-model' });
+  expect(reopen.json().meeting.finalized).toBe(true);
+  expect(w.tasks.submit).not.toHaveBeenCalled();
 });
 
 it('cancels a pending transcript wait and rechecks access while waiting', async () => {
@@ -694,4 +710,96 @@ it('projects actual results and only replaces a failed paid run on explicit retr
   expect(w.tasks.research).toHaveBeenCalledTimes(2);
   await w.post({ action: 'start' });
   expect((await w.poll()).json().meeting.research.status).toBe('stale');
+});
+
+it('confirms two distinct meeting actions, reschedules one across days, and rejects stale or unauthorized deliveries', async () => {
+  const w = await world(true);
+  const meeting = (await w.post({ action: 'start' })).json().meeting;
+  await w.post({
+    action: 'append',
+    position: 1,
+    elapsedMs: 1000,
+    text: '周一要评审设计，也要交付预算。'
+  });
+  const base = { owner: '我', due: '周一', sources: [1] };
+  const actions = [
+    { ...base, text: '评审设计' },
+    { ...base, text: '交付预算' }
+  ];
+  const snapshot = { ...JSON.parse(digest('两项交付')), actions };
+  await w.update({ expectedRevision: 0, through: 1, digest: snapshot });
+  expect((await w.todos()).json().todos).toHaveLength(0);
+  const select = (revision: number, index: number) => ({
+    fromMeeting: { meetingId: meeting.id, sessionId: w.sessionId, revision, index }
+  });
+  const [first, replay] = await Promise.all([w.todos(select(1, 0)), w.todos(select(1, 0))]);
+  expect(first.statusCode, first.body).toBe(200);
+  const a = first.json().todo;
+  expect(replay.json().todo.id).toBe(a.id);
+  expect(a.details).toMatchObject({
+    people: [],
+    due: null,
+    links: [{ target: w.sessionId }]
+  });
+  expect(a.meetingAction).toMatchObject({
+    meetingId: meeting.id,
+    originRevision: 1,
+    originIndex: 0
+  });
+  expect(
+    (await w.todos({ title: a.title, commandKey: 'forged-origin', meetingAction: a.meetingAction }))
+      .statusCode
+  ).toBe(400);
+  const b = (await w.todos(select(1, 1))).json().todo;
+  expect(b.id).not.toBe(a.id);
+  await w.restart();
+  expect((await w.todos(select(1, 0))).json().todo.id).toBe(a.id);
+  const schedule = (item: typeof a, day: string) =>
+    w.todos(
+      {
+        title: item.title,
+        completed: false,
+        expectedRevision: item.revision,
+        details: {
+          ...item.details,
+          start: { kind: 'instant', value: day + 'T09:00:00+08:00' },
+          due: { kind: 'instant', value: day + 'T10:00:00+08:00' }
+        }
+      },
+      '/' + item.id
+    );
+  const original = (await schedule(a, '2026-11-09')).json().todo;
+  const other = (await schedule(b, '2026-11-09')).json().todo;
+  const moved = (await schedule(original, '2026-11-10')).json().todo;
+  expect(moved.id).toBe(a.id);
+  expect((await schedule(original, '2026-11-11')).statusCode).toBe(409);
+  const stopped = await w.todos(
+    {
+      title: moved.title,
+      completed: false,
+      expectedRevision: moved.revision,
+      details: { ...moved.details, links: [], status: 'cancelled' }
+    },
+    '/' + a.id
+  );
+  expect(stopped.json().todo.details.status).toBe('cancelled');
+  await w.update({
+    expectedRevision: 1,
+    through: 1,
+    digest: { ...snapshot, actions: [...actions].reverse() }
+  });
+  expect((await w.todos(select(1, 0))).statusCode).toBe(409);
+  expect((await w.get()).json().meeting.actionOrigins).toEqual([
+    [{ revision: 1, index: 1 }],
+    [{ revision: 1, index: 0 }]
+  ]);
+  expect((await w.todos(select(2, 1))).json().todo).toMatchObject({
+    id: a.id,
+    details: { status: 'cancelled' }
+  });
+  w.role('');
+  expect((await w.todos(select(2, 0))).statusCode).toBe(403);
+  const linked = (await w.todos(undefined, '/links/session/' + w.sessionId)).json().todos;
+  expect(linked).toHaveLength(2);
+  expect(linked.find((item: typeof b) => item.id === b.id)).toEqual(other);
 });

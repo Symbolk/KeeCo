@@ -9,10 +9,10 @@
   justify-content: space-between;
   gap: var(--keeco-space-3);
   padding: var(--keeco-space-3) var(--keeco-space-3);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
-  background: var(--tlaic-color-bg-fill);
-  border: 1px solid var(--tlaic-color-split);
+  background: var(--keeco-color-bg-fill);
+  border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
 }
 .plugin-configuration-status > span:first-child {
@@ -23,17 +23,17 @@
 .plugin-configuration-status i {
   width: 6px;
   height: 6px;
-  background: var(--tlaic-color-warning);
+  background: var(--keeco-color-warning);
   border-radius: var(--keeco-radius-round);
 }
 .plugin-configuration-status[data-status='active'] i {
-  background: var(--tlaic-color-success);
+  background: var(--keeco-color-success);
 }
 .plugin-configuration-status[data-status='active'] {
-  color: var(--tlaic-color-success);
+  color: var(--keeco-color-success);
 }
 .plugin-configuration-version {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
@@ -52,10 +52,10 @@
 }
 .plugin-configuration-field-note {
   padding: var(--keeco-space-1) var(--keeco-space-1);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   border-radius: var(--keeco-radius-sm);
 }
 .plugin-configuration-actions {
@@ -67,8 +67,8 @@
   justify-content: space-between;
   gap: var(--keeco-space-3);
   padding: var(--keeco-space-4) 0 var(--keeco-space-1);
-  background: var(--tlaic-color-bg-container);
-  border-top: 1px solid var(--tlaic-color-split);
+  background: var(--keeco-color-bg-container);
+  border-top: 1px solid var(--keeco-color-split);
   z-index: 1;
 }
 .plugin-configuration-lifecycle {

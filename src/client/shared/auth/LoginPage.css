@@ -27,7 +27,7 @@
   min-height: 100dvh;
   overflow-x: hidden;
   color: #f0ecff;
-  font-family: var(--tlaic-font-family, sans-serif);
+  font-family: var(--keeco-font-family, sans-serif);
   background-color: #070310;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricprecision;
@@ -193,17 +193,23 @@
 .tm-login-hero-title em {
   font: inherit;
   font-style: normal;
-  color: var(--tlaic-color-primary);
+  color: var(--keeco-color-primary);
 }
 
-.tm-login-showcase-footer {
-  position: absolute;
-  z-index: 2;
-  bottom: 28px;
-  left: clamp(20px, 3.5vw, 56px);
-  color: #6b6088;
-  font-size: 12px;
-  letter-spacing: 0.04em;
+.keeco-login-branding-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin-block-start: var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  overflow-wrap: anywhere;
+}
+
+.keeco-login-branding-footer a {
+  color: var(--keeco-brand-theme-color, var(--keeco-color-primary));
 }
 
 .tm-login-panel {
@@ -482,17 +488,13 @@
 .tm-login-screen--light .tm-login-hero-title em {
   background: linear-gradient(
     100deg,
-    var(--tlaic-color-primary, #3264d6) 0%,
+    var(--keeco-color-primary, #3264d6) 0%,
     #c026d3 48%,
     #0891b2 110%
   );
   background-clip: text;
   -webkit-background-clip: text;
   filter: none;
-}
-
-.tm-login-screen--light .tm-login-showcase-footer {
-  color: #8d84a6;
 }
 
 .tm-login-screen--light .tm-login-card {
@@ -805,40 +807,40 @@
 }
 
 .tm-transition-screen {
-  --tm-transition-primary: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
+  --tm-transition-primary: var(--keeco-color-primary, var(--admin-color-primary, #3264d6));
   --tm-transition-primary-hover: var(
-    --tlaic-color-primary-hover,
+    --keeco-color-primary-hover,
     var(--admin-color-primary-hover, #6d28d9)
   );
   --tm-transition-primary-soft: var(
-    --tlaic-color-primary-soft,
+    --keeco-color-primary-soft,
     var(--admin-color-primary-soft, #f3e8ff)
   );
-  --tm-transition-success: var(--tlaic-color-success, var(--admin-color-success, #22c55e));
-  --tm-transition-layout: var(--tlaic-color-bg-layout, var(--admin-color-bg-layout, #f7f4fb));
+  --tm-transition-success: var(--keeco-color-success, var(--admin-color-success, #22c55e));
+  --tm-transition-layout: var(--keeco-color-bg-layout, var(--admin-color-bg-layout, #f7f4fb));
   --tm-transition-surface: var(
-    --tlaic-color-bg-container,
+    --keeco-color-bg-container,
     var(--admin-color-bg-container, #ffffff)
   );
-  --tm-transition-fill: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill, #f8fafc));
+  --tm-transition-fill: var(--keeco-color-bg-fill, var(--admin-color-bg-fill, #f8fafc));
   --tm-transition-heading: var(
-    --tlaic-color-text-heading,
+    --keeco-color-text-heading,
     var(--admin-color-text-heading, #0f172a)
   );
-  --tm-transition-body: var(--tlaic-color-text-body, var(--admin-color-text-body, #334155));
+  --tm-transition-body: var(--keeco-color-text-body, var(--admin-color-text-body, #334155));
   --tm-transition-muted: var(
-    --tlaic-color-text-secondary,
+    --keeco-color-text-secondary,
     var(--admin-color-text-secondary, #64748b)
   );
-  --tm-transition-border: var(--tlaic-color-border, var(--admin-color-border, #cbd5e1));
-  --tm-transition-split: var(--tlaic-color-split, var(--admin-color-split, #e2e8f0));
+  --tm-transition-border: var(--keeco-color-border, var(--admin-color-border, #cbd5e1));
+  --tm-transition-split: var(--keeco-color-split, var(--admin-color-split, #e2e8f0));
   position: relative;
   display: grid;
   grid-template-rows: auto 1fr;
   min-height: 100dvh;
   overflow-x: hidden;
   color: var(--tm-transition-body);
-  font-family: var(--tlaic-font-family, sans-serif);
+  font-family: var(--keeco-font-family, sans-serif);
   background: var(--tm-transition-layout);
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricprecision;
@@ -907,11 +909,11 @@
 .tm-transition-error {
   padding: 10px 12px;
   margin-bottom: 18px;
-  color: var(--tlaic-color-error, var(--admin-color-error, #b42318));
+  color: var(--keeco-color-error, var(--admin-color-error, #b42318));
   font-size: 14px;
   font-weight: 560;
-  background: var(--tlaic-color-error-soft, var(--admin-color-error-soft, #fff4f4));
-  border: 1px solid var(--tlaic-color-error-border, #ffd6d6);
+  background: var(--keeco-color-error-soft, var(--admin-color-error-soft, #fff4f4));
+  border: 1px solid var(--keeco-color-error-border, #ffd6d6);
   border-radius: 8px;
 }
 
@@ -954,7 +956,7 @@
 
 .tm-transition-panel-title h1 {
   margin: 0;
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
@@ -1147,10 +1149,6 @@
     left: 0;
   }
 
-  .tm-login-showcase-footer {
-    left: 0;
-  }
-
   .tm-login-panel {
     align-items: center;
     min-height: 100svh;
@@ -1220,11 +1218,6 @@
     margin-inline-start: 0.8em;
   }
 
-  .tm-login-showcase-footer {
-    bottom: 20px;
-    left: 20px;
-  }
-
   .tm-login-panel {
     min-height: auto;
     padding: 28px 16px 40px;
@@ -1278,25 +1271,25 @@
 }
 
 .tm-login-screen.tm-login-screen--dialog {
-  --tm-login-primary: var(--tlaic-color-primary, var(--app-primary, #3264d6));
-  --tm-login-primary-hover: var(--tlaic-color-primary-hover, var(--app-primary-hover, #6d28d9));
+  --tm-login-primary: var(--keeco-color-primary, var(--app-primary, #3264d6));
+  --tm-login-primary-hover: var(--keeco-color-primary-hover, var(--app-primary-hover, #6d28d9));
   --tm-login-accent-line: var(
-    --tlaic-color-primary-border,
+    --keeco-color-primary-border,
     color-mix(in srgb, var(--tm-login-primary) 36%, transparent)
   );
   --tm-login-accent-wash: var(
-    --tlaic-color-primary-soft,
+    --keeco-color-primary-soft,
     var(--app-primary-soft, color-mix(in srgb, var(--tm-login-primary) 12%, transparent))
   );
-  --tm-login-card-heading: var(--tlaic-color-text-heading, var(--app-heading, #0f172a));
-  --tm-login-card-body: var(--tlaic-color-text-body, var(--app-text, #334155));
-  --tm-login-card-muted: var(--tlaic-color-text-secondary, var(--app-muted, #64748b));
-  --tm-login-card-border: var(--tlaic-color-border, var(--app-border, #d8dee8));
-  --tm-login-card-split: var(--tlaic-color-split, var(--app-border-soft, #e8edf3));
-  --app-primary: var(--tlaic-color-primary, #3264d6);
-  --app-primary-hover: var(--tlaic-color-primary-hover, #6d28d9);
-  --app-border: var(--tlaic-color-border, #d8dee8);
-  --app-border-soft: var(--tlaic-color-split, #e8edf3);
+  --tm-login-card-heading: var(--keeco-color-text-heading, var(--app-heading, #0f172a));
+  --tm-login-card-body: var(--keeco-color-text-body, var(--app-text, #334155));
+  --tm-login-card-muted: var(--keeco-color-text-secondary, var(--app-muted, #64748b));
+  --tm-login-card-border: var(--keeco-color-border, var(--app-border, #d8dee8));
+  --tm-login-card-split: var(--keeco-color-split, var(--app-border-soft, #e8edf3));
+  --app-primary: var(--keeco-color-primary, #3264d6);
+  --app-primary-hover: var(--keeco-color-primary-hover, #6d28d9);
+  --app-border: var(--keeco-color-border, #d8dee8);
+  --app-border-soft: var(--keeco-color-split, #e8edf3);
   min-height: 0;
   height: auto;
   overflow: visible;
@@ -1321,11 +1314,11 @@
 }
 
 .tm-login-screen--dialog .tm-login-card {
-  --tm-login-card-heading: var(--tlaic-color-text-heading, var(--app-heading, #0f172a));
-  --tm-login-card-body: var(--tlaic-color-text-body, var(--app-text, #334155));
-  --tm-login-card-muted: var(--tlaic-color-text-secondary, var(--app-muted, #64748b));
-  --tm-login-card-border: var(--tlaic-color-border, var(--app-border, #d8dee8));
-  --tm-login-card-split: var(--tlaic-color-split, var(--app-border-soft, #e8edf3));
+  --tm-login-card-heading: var(--keeco-color-text-heading, var(--app-heading, #0f172a));
+  --tm-login-card-body: var(--keeco-color-text-body, var(--app-text, #334155));
+  --tm-login-card-muted: var(--keeco-color-text-secondary, var(--app-muted, #64748b));
+  --tm-login-card-border: var(--keeco-color-border, var(--app-border, #d8dee8));
+  --tm-login-card-split: var(--keeco-color-split, var(--app-border-soft, #e8edf3));
   width: 100%;
   padding: 0;
   border: 0;

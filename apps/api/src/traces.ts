@@ -27,6 +27,10 @@ export interface TraceRouteOptions {
   readonly pool: Pool;
   readonly store: ObjectStore;
   readonly tenantId: string;
+  readonly authorize: (
+    user: { id: string; tenantId: string },
+    permission: string
+  ) => Promise<boolean>;
   /** null → archiving disabled (no object storage configured). */
   readonly archive: boolean;
   readonly hotRetentionDays: number;
@@ -62,6 +66,7 @@ function listQuery(request: FastifyRequest): TraceListQuery {
     ...(query['gatewayRevision'] ? { gatewayRevision: query['gatewayRevision'] } : {}),
     ...(query['gatewayInstance'] ? { gatewayInstance: query['gatewayInstance'] } : {}),
     ...(query['agentId'] ? { agentId: query['agentId'] } : {}),
+    ...(query['model'] ? { model: query['model'] } : {}),
     ...(parseDate(query['from']) ? { from: parseDate(query['from']) } : {}),
     ...(parseDate(query['to']) ? { to: parseDate(query['to']) } : {}),
     page,
@@ -79,14 +84,25 @@ const LLM_UNAVAILABLE = {
 
 export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOptions): void {
   const store = new PgTraceStore(options.pool);
+  const tenantTraces = {
+    preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+      const principal = request.sessionPrincipal;
+      if (!principal) return unauthenticated(request, reply);
+      if (!(await options.authorize(principal.user, 'usage.view_all'))) {
+        return reply.code(403).send({
+          error: { code: 'forbidden', message: '缺少查看企业用量的权限。' }
+        });
+      }
+    }
+  };
 
-  app.get('/api/v1/usage/request-traces', async (request, reply) => {
+  app.get('/api/v1/usage/request-traces', tenantTraces, async (request, reply) => {
     const principal = request.sessionPrincipal;
     if (!principal) return unauthenticated(request, reply);
     return reply.send(await store.listTraces(principal.user.tenantId, listQuery(request)));
   });
 
-  app.get('/api/v1/usage/request-traces/statistics', async (request, reply) => {
+  app.get('/api/v1/usage/request-traces/statistics', tenantTraces, async (request, reply) => {
     const principal = request.sessionPrincipal;
     if (!principal) return unauthenticated(request, reply);
     const query = request.query as Record<string, string | undefined>;
@@ -126,10 +142,10 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
       }
       return reply.send(trace);
     };
-  app.get('/api/v1/usage/request-traces/detail', detail('tenant'));
+  app.get('/api/v1/usage/request-traces/detail', tenantTraces, detail('tenant'));
   app.get('/api/self/v1/usage/request-traces/detail', detail('self'));
 
-  app.get('/api/v1/usage/request-traces/llm-context', async (request, reply) => {
+  app.get('/api/v1/usage/request-traces/llm-context', tenantTraces, async (request, reply) => {
     const principal = request.sessionPrincipal;
     if (!principal) return unauthenticated(request, reply);
     const query = request.query as Record<string, string | undefined>;
@@ -180,7 +196,7 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
     });
   });
 
-  app.post('/api/v1/usage/request-traces/archive', async (request, reply) => {
+  app.post('/api/v1/usage/request-traces/archive', tenantTraces, async (request, reply) => {
     const principal = request.sessionPrincipal;
     if (!principal) return unauthenticated(request, reply);
     if (!options.archive) {

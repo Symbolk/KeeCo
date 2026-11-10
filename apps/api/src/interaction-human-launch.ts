@@ -9,6 +9,7 @@ import {
 import { ClientPortError } from '@keeco/interaction-view';
 import type { SessionPrincipal } from './session-auth.js';
 import type { InteractionIdentityDirectory } from './interaction-compose.js';
+import { computerGrantMessage, type KeeCoComputerGrant } from './interaction-availability.js';
 
 export type HumanLaunchInput =
   { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string };
@@ -27,6 +28,8 @@ export function createHumanInteractionLauncher(input: {
   workspaceId: string;
   browser: HumanLaunchProvider | null;
   computer: HumanLaunchProvider | null;
+  /** Account KeeCo grant for computer.open. Anything other than granted refuses before launch. */
+  keecoGrant?: (accountId: string) => Promise<KeeCoComputerGrant>;
 }) {
   const launch = async (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
     const local = 'ownerId' in principal;
@@ -57,7 +60,22 @@ export function createHumanInteractionLauncher(input: {
     const owner = await requireOwner();
     const selected = request.kind === 'browser' ? input.browser : input.computer;
     if (!selected) throw new ClientPortError('not_implemented', '此主机尚未配置该功能。');
-    const caps = await selected.provider.describe();
+    if (request.kind === 'computer') {
+      let grant: KeeCoComputerGrant;
+      try {
+        grant = input.keecoGrant ? await input.keecoGrant(subjectId!) : 'unset';
+      } catch {
+        grant = 'unknown';
+      }
+      if (grant !== 'granted')
+        throw new ClientPortError('resource_use_forbidden', computerGrantMessage(grant));
+    }
+    let caps;
+    try {
+      caps = await selected.provider.describe();
+    } catch {
+      throw new ClientPortError('view_not_negotiable', '执行设备当前不可达。');
+    }
     if (
       !caps.available ||
       caps.permissionStates.some((p) => !['granted', 'not_applicable'].includes(p.state))

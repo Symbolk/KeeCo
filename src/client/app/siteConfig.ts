@@ -2,7 +2,9 @@ import { createComponentThemeStyle as createAppChromeStyle } from '@keeco/compon
 export { createAppChromeStyle };
 import {
   customThemePalette,
+  defaultThemePackageId,
   defaultThemePalette,
+  resolveBrandAccent,
   themePackagePalette,
   type ResolvedThemeMode,
   type ThemePalette,
@@ -15,11 +17,14 @@ export const appSiteConfig = { header: { signOut: '退出登录' } } as const;
 export function resolveAppThemePalette(
   selection: ThemeSelectionId,
   customColor: string,
-  mode: ResolvedThemeMode
+  mode: ResolvedThemeMode,
+  brandColor?: string
 ): ThemePalette {
-  return selection === 'custom'
-    ? customThemePalette(customColor, mode)
-    : themePackagePalette(selection, mode);
+  if (selection === 'custom') return customThemePalette(customColor, mode);
+  const palette = themePackagePalette(selection, mode);
+  if (selection !== defaultThemePackageId) return palette;
+  const primary = resolveBrandAccent(brandColor, palette.primary);
+  return primary === palette.primary ? palette : { ...palette, primary, info: primary };
 }
 
 export const appSiteStyle = createAppChromeStyle(appThemePalette, 'light');

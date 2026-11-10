@@ -30,7 +30,7 @@ it('opens one document from a transient picker and keeps failures available for 
   fireEvent.click(await screen.findByRole('button', { name: /方案\.docx/ }));
   await screen.findByText('文档未打开，请重试或选择其他文档。');
   expect(onClose).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /方案\.docx/ }));
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(onOpen).toHaveBeenLastCalledWith(doc);
   expect(screen.queryByRole('tablist')).toBeNull();
@@ -48,6 +48,8 @@ it('navigates a folder without opening a tab, filters its names, then returns to
   fireEvent.click(await screen.findByRole('button', { name: /资料.*文件夹/ }));
   await screen.findByRole('button', { name: /方案\.docx/ });
   expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^资料$/ }));
+  expect(screen.getByRole('button', { name: /方案\.docx/ })).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: '筛选当前文件夹' }), {
     target: { value: '其他' }
   });

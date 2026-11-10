@@ -1,21 +1,19 @@
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Alert,
   App,
-  Badge,
+  ListItemButton,
   Button,
-  Card,
-  List,
+  Input,
+  Modal,
   QueryState,
-  Space,
-  Tag,
-  Tabs,
-  Typography,
+  TextArea,
   copyTextToClipboard
 } from '@keeco/components/basic';
-import { ProFormText, ProFormTextArea } from '@keeco/components/advanced/ProControls';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { type EnterpriseAuthProvider, type EnterpriseAuthSettings } from '@keeco/shared/api';
+import { ProPageContainer, SettingsSection } from '@keeco/components/advanced';
+import type { EnterpriseAuthSettings } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
 import {
   useEnterpriseAuthSettings,
@@ -23,364 +21,398 @@ import {
   useTenantEmailDomains,
   useUpdateEnterpriseAuthSettings
 } from '@keeco/shared/hooks';
-import { ProPageContainer } from '@keeco/components/advanced';
 import { useAdminRouteQuery } from '../../routing';
-import '../settings/SettingsPage.css';
-import { ModalForm } from '@keeco/components/advanced/OverlayForms';
 import EnterpriseAccessSettings from './EnterpriseAccessSettings';
+import { IntegrationView, useIntegrationNavigation } from './EnterpriseIntegrationLayout';
 import './EnterpriseIntegration.css';
 
-const providerOrder: EnterpriseAuthProvider[] = ['feishu', 'dingtalk', 'wecom'];
+const providers = ['feishu', 'dingtalk', 'wecom'] as const;
+type Provider = (typeof providers)[number];
+const providerNames = { feishu: '飞书', dingtalk: '钉钉', wecom: '企业微信' };
+const isBound = (setting?: EnterpriseAuthSettings) =>
+  Boolean(setting?.enabled && setting.corpId?.trim());
+const syncProviders = new Set<Provider>(['feishu', 'dingtalk']);
+function syncStatus(provider: Provider, bound: boolean) {
+  if (!syncProviders.has(provider)) return '当前不支持';
+  return bound ? '可发起同步' : '不可用';
+}
 
-/**
- * 企业集成总览：渠道绑定（飞书 / 钉钉 / 企业微信）+ 登录邮箱域，均以
- * 卡片行列表呈现，与控制台其它列表页观感一致。组织与通讯录同步在
- * 「团队与成员」页的抽屉中执行；真正的 SSO 登录配置在平台侧「域名与准入」。
- */
 export default function EnterpriseIntegrationPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
-  const { tid: tenantId } = useAdminRouteQuery();
-  const tenantEnabled = Boolean(tenantId);
+  const { tid: tenantId, section } = useAdminRouteQuery();
   const canManage = useCan('user.create');
   const canGrant = useCan('model.grant');
-  const query = useEnterpriseAuthSettings({ enabled: tenantEnabled });
-  const update = useUpdateEnterpriseAuthSettings();
-  const [editingProvider, setEditingProvider] = useState<EnterpriseAuthProvider | null>(null);
-
-  const editingSetting = editingProvider
-    ? ((query.data ?? []).find((item) => item.provider === editingProvider) ??
-      createEmptyProviderSetting(editingProvider))
-    : null;
-  const editingMeta = editingSetting ? providerMeta(t, editingSetting.provider) : null;
-
   return (
-    <ProPageContainer surface="admin" className="tenant-enterprise-integration-page">
-      <div className="enterprise-integration-page">
-        <header className="enterprise-integration-page-header">
-          <h1>企业集成</h1>
-        </header>
-        {!tenantEnabled && <Alert type="info" showIcon title={t('settings.tenantScopeRequired')} />}
-        <Tabs
-          defaultActiveKey="access"
-          items={[
-            {
-              key: 'access',
-              label: '成员与权限',
-              children: tenantId ? (
-                <EnterpriseAccessSettings key={tenantId} tenantId={tenantId} canManage={canGrant} />
-              ) : null
-            },
-            {
-              key: 'identity',
-              label: '登录与连接',
-              children: (
-                <QueryState
-                  isLoading={query.isLoading}
-                  error={query.error}
-                  data={query.data}
-                  isEmpty={() => false}
-                  onRetry={() => query.refetch()}
-                  emptyDescription={t('settings.enterprise.noConfig')}
-                >
-                  {(settings) => {
-                    const byProvider = Object.fromEntries(
-                      settings.map((setting) => [setting.provider, setting])
-                    ) as Partial<Record<EnterpriseAuthProvider, EnterpriseAuthSettings>>;
-
-                    return (
-                      <div className="settings-stack">
-                        <Card title="企业连接地址">
-                          <p>
-                            成员在浏览器中登录此地址；桌面端使用同一地址生成设备码，再回到 Web
-                            确认连接。
-                          </p>
-                          <div className="enterprise-integration-actions">
-                            <code>{window.location.origin}</code>
-                            <Button
-                              type="text"
-                              onClick={() =>
-                                void copyTextToClipboard(window.location.origin).then((copied) => {
-                                  if (copied) void message.success('连接地址已复制');
-                                  else void message.error('复制失败，请手动复制地址');
-                                })
-                              }
-                            >
-                              复制地址
-                            </Button>
-                          </div>
-                          <p className="enterprise-integration-footnote">
-                            私有部署须使用成员可访问的企业地址，并满足企业网络或 VPN
-                            要求。登录与连接不会自动授予资源权限。
-                          </p>
-                        </Card>
-                        <Card title={t('settings.enterprise.channelsTitle')}>
-                          <List
-                            dataSource={providerOrder}
-                            renderItem={(provider) => (
-                              <ProviderBindingRow
-                                key={provider}
-                                provider={provider}
-                                setting={
-                                  byProvider[provider] ?? createEmptyProviderSetting(provider)
-                                }
-                                canManage={canManage}
-                                onEdit={() => setEditingProvider(provider)}
-                              />
-                            )}
-                          />
-                        </Card>
-                        <EmailDomainsCard canManage={canManage} />
-                      </div>
-                    );
-                  }}
-                </QueryState>
-              )
-            }
-          ]}
-        />
-      </div>
-
-      {editingSetting && editingMeta ? (
-        <ModalForm<{ corpId?: string }>
-          title={t(
-            editingSetting.corpId?.trim()
-              ? 'settings.enterprise.providerEditTitle'
-              : 'settings.enterprise.providerBindTitle',
-            { provider: editingMeta.shortName }
-          )}
-          open
-          overlaySize="compact"
-          modalProps={{ destroyOnHidden: true }}
-          initialValues={{ corpId: editingSetting.corpId ?? '' }}
-          loading={update.isPending}
-          submitter={{
-            searchConfig: {
-              submitText: t('settings.enterprise.saveProvider', {
-                provider: editingMeta.shortName
-              })
-            }
-          }}
-          submitTimeout={5000}
-          onOpenChange={(open) => {
-            if (!open) setEditingProvider(null);
-          }}
-          onFinish={async (values) => {
-            const corpId = values.corpId?.trim() || undefined;
-            await update.mutateAsync({
-              provider: editingSetting.provider,
-              body: { enabled: Boolean(corpId), corpId }
-            });
-            message.success(
-              t('settings.enterprise.providerSaved', { provider: editingMeta.shortName })
-            );
-            setEditingProvider(null);
-            return true;
-          }}
-        >
-          <ProFormText
-            name="corpId"
-            label={editingMeta.corpLabel}
-            extra={t('settings.enterprise.orgCorpHint', {
-              provider: editingMeta.shortName
-            })}
-            fieldProps={{
-              placeholder: t('settings.enterprise.providerPlaceholders.tenantKey')
-            }}
-          />
-        </ModalForm>
-      ) : null}
+    <ProPageContainer surface="admin">
+      {!tenantId ? (
+        <IntegrationView title="企业集成">
+          <Alert type="info" title={t('settings.tenantScopeRequired')} />
+        </IntegrationView>
+      ) : section === 'identity' ? (
+        <IdentitySettings key={tenantId} tenantId={tenantId} canManage={canManage} />
+      ) : (
+        <EnterpriseAccessSettings key={tenantId} tenantId={tenantId} canManage={canGrant} />
+      )}
     </ProPageContainer>
   );
 }
 
-function providerMeta(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  provider: EnterpriseAuthProvider
-) {
-  const prefix = `settings.enterprise.providers.${provider}`;
-  return {
-    shortName: t(`${prefix}.short`),
-    corpLabel: t(`${prefix}.corpLabel`)
-  };
+function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage: boolean }) {
+  const { params, navigate } = useIntegrationNavigation();
+  const { message } = App.useApp();
+  const settings = useEnterpriseAuthSettings();
+  const domains = useTenantEmailDomains({ retry: false });
+  const editingProvider = providers.find((provider) => provider === params.get('provider'));
+  const editingDomains = params.get('view') === 'domains';
+  const byProvider = (provider: Provider) =>
+    settings.data?.find((item) => item.tenantId === tenantId && item.provider === provider);
+  const back = () => navigate({ view: null, provider: null }, true);
+  const refresh = (
+    <Button
+      color="primary"
+      variant="text"
+      loading={settings.isFetching || domains.isFetching}
+      onClick={() => void Promise.all([settings.refetch(), domains.refetch()])}
+    >
+      刷新
+    </Button>
+  );
+  if (editingProvider && canManage && settings.data)
+    return (
+      <BindingEditor
+        key={editingProvider}
+        provider={editingProvider}
+        setting={byProvider(editingProvider)}
+        tenantId={tenantId}
+        readFailed={Boolean(settings.error)}
+        onBack={back}
+        refresh={refresh}
+      />
+    );
+  if (editingDomains && canManage && domains.data)
+    return (
+      <DomainEditor
+        initial={domains.data}
+        readFailed={Boolean(domains.error)}
+        onBack={back}
+        refresh={refresh}
+      />
+    );
+  const openProvider = (provider: Provider) => navigate({ provider });
+  return (
+    <IntegrationView title="企业集成" tab="identity" actions={refresh}>
+      <div className="enterprise-integration-stack">
+        <SettingsSection title="企业登录地址">
+          <div className="enterprise-integration-actions">
+            <span>{window.location.origin}</span>
+            <Button
+              color="primary"
+              variant="text"
+              onClick={async () => {
+                if (await copyTextToClipboard(window.location.origin))
+                  void message.success('登录地址已复制');
+                else void message.error('复制失败，请手动复制地址');
+              }}
+            >
+              复制地址
+            </Button>
+          </div>
+        </SettingsSection>
+        <SettingsSection title="企业绑定">
+          <QueryState
+            isLoading={settings.isLoading}
+            error={settings.error}
+            data={settings.data}
+            isEmpty={() => false}
+            onRetry={() => void settings.refetch()}
+          >
+            {() => (
+              <div
+                className="enterprise-permissions-table-wrap"
+                role="region"
+                aria-label="企业绑定表格"
+                tabIndex={0}
+              >
+                <table className="enterprise-permissions-table enterprise-binding-table">
+                  <thead>
+                    <tr>
+                      {['平台', '企业标识', '状态', '在线组织同步'].map((item) => (
+                        <th scope="col" key={item}>
+                          {item}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {providers.map((provider) => {
+                      const setting = byProvider(provider);
+                      const bound = isBound(setting);
+                      return (
+                        <tr
+                          key={provider}
+                          onClick={canManage ? () => openProvider(provider) : undefined}
+                        >
+                          <td>
+                            {canManage ? (
+                              <ListItemButton
+                                variant="cell"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openProvider(provider);
+                                }}
+                              >
+                                {providerNames[provider]}
+                              </ListItemButton>
+                            ) : (
+                              providerNames[provider]
+                            )}
+                          </td>
+                          <td>{bound ? setting?.corpId : '未绑定'}</td>
+                          <td>{bound ? '已绑定' : '未绑定'}</td>
+                          <td>{syncStatus(provider, bound)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </QueryState>
+        </SettingsSection>
+        <SettingsSection title="允许登录邮箱域">
+          {domains.error?.status === 501 ? (
+            <p className="enterprise-integration-footnote" role="status">
+              当前服务尚不支持企业邮箱域规则。
+            </p>
+          ) : (
+            <QueryState
+              isLoading={domains.isLoading}
+              data={domains.data}
+              error={domains.error}
+              errorMessage={
+                domains.error?.status === 503 ? '邮箱域规则暂不可用' : '邮箱域规则读取失败'
+              }
+              onRetry={() => void domains.refetch()}
+              isEmpty={() => false}
+            >
+              {(values) => (
+                <>
+                  <div className="enterprise-integration-actions">
+                    <span>{values.join('、') || '暂无邮箱域限制'}</span>
+                    {canManage && (
+                      <Button
+                        color="primary"
+                        variant="text"
+                        onClick={() => navigate({ view: 'domains' })}
+                      >
+                        编辑
+                      </Button>
+                    )}
+                  </div>
+                  <p className="enterprise-integration-footnote">
+                    仅限制当前企业的加入与登录；不改变个人账号及其他企业关系。
+                  </p>
+                </>
+              )}
+            </QueryState>
+          )}
+        </SettingsSection>
+      </div>
+    </IntegrationView>
+  );
 }
 
-function ProviderBindingRow({
+type EditorActions = { onBack: () => void; refresh: React.ReactNode; readFailed: boolean };
+function BindingEditor({
   provider,
   setting,
-  canManage,
-  onEdit
-}: {
-  provider: EnterpriseAuthProvider;
-  setting: EnterpriseAuthSettings;
-  canManage: boolean;
-  onEdit: () => void;
-}) {
-  const { t } = useTranslation();
-  const { modal, message } = App.useApp();
+  tenantId,
+  readFailed,
+  onBack,
+  refresh
+}: { provider: Provider; setting?: EnterpriseAuthSettings; tenantId: string } & EditorActions) {
+  const { message } = App.useApp();
   const update = useUpdateEnterpriseAuthSettings();
-  const meta = providerMeta(t, provider);
-  const bound = Boolean(setting.corpId?.trim());
-
-  const handleUnbind = () => {
-    modal.confirm({
-      title: t('settings.enterprise.unbindConfirmTitle', { provider: meta.shortName }),
-      content: t('settings.enterprise.unbindConfirmDesc'),
-      okText: t('settings.enterprise.unbind'),
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        await update.mutateAsync({ provider, body: { enabled: false, corpId: undefined } });
-        message.success(t('settings.enterprise.unbindSaved', { provider: meta.shortName }));
-      }
-    });
-  };
-
+  const bound = isBound(setting);
+  const [draft, setDraft] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState('');
+  const corpId = draft ?? (bound ? (setting?.corpId ?? '') : '');
+  const name = providerNames[provider];
+  async function save(enabled: boolean) {
+    if (update.isPending || readFailed || (enabled && !corpId.trim())) return;
+    setError('');
+    try {
+      await update.mutateAsync({
+        provider,
+        body: enabled ? { enabled: true, corpId: corpId.trim() } : { enabled: false }
+      });
+      void message.success(enabled ? '企业绑定已保存' : '企业绑定已解除');
+      onBack();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试。');
+    }
+  }
   return (
-    <List.Item
+    <IntegrationView
+      title={name + '企业绑定'}
       actions={
-        canManage
-          ? bound
-            ? [
-                <Button key="edit" size="small" type="text" onClick={onEdit}>
-                  {t('settings.enterprise.providerEdit')}
-                </Button>,
-                <Button key="unbind" size="small" type="text" danger onClick={handleUnbind}>
-                  {t('settings.enterprise.unbind')}
-                </Button>
-              ]
-            : [
-                <Button key="bind" size="small" type="text" onClick={onEdit}>
-                  {t('settings.enterprise.providerBindNow')}
-                </Button>
-              ]
-          : undefined
+        <>
+          {refresh}
+          <Button disabled={update.isPending} onClick={onBack}>
+            取消
+          </Button>
+          <Button
+            type="primary"
+            disabled={readFailed || !corpId.trim()}
+            loading={update.isPending && !confirm}
+            onClick={() => void save(true)}
+          >
+            保存绑定
+          </Button>
+        </>
       }
     >
-      <List.Item.Meta
-        avatar={<Badge status={bound ? 'success' : 'default'} />}
-        title={
-          <Space size={8} wrap>
-            <span>{meta.shortName}</span>
-            {bound ? (
-              <Typography.Text code copyable>
-                {setting.corpId}
-              </Typography.Text>
-            ) : null}
-          </Space>
-        }
-      />
-    </List.Item>
-  );
-}
-
-function EmailDomainsCard({ canManage }: { canManage: boolean }) {
-  const { t } = useTranslation();
-  const { message } = App.useApp();
-  const query = useTenantEmailDomains();
-  const replace = useReplaceTenantEmailDomains();
-  const [editing, setEditing] = useState(false);
-  const domains = query.data ?? [];
-
-  return (
-    <Card title={t('settings.enterprise.emailDomainsTitle')}>
-      <QueryState
-        isLoading={query.isLoading}
-        error={query.error}
-        data={query.data ?? []}
-        isEmpty={() => false}
-        onRetry={() => query.refetch()}
-        emptyDescription={t('settings.enterprise.emailDomainsEmpty')}
-      >
-        {() => (
-          <List>
-            <List.Item
-              actions={
-                canManage
-                  ? [
-                      <Button key="edit" size="small" type="text" onClick={() => setEditing(true)}>
-                        {t('settings.enterprise.emailDomainsEdit')}
-                      </Button>
-                    ]
-                  : undefined
-              }
+      <div className="enterprise-integration-editor">
+        {readFailed && <Alert type="error" title="企业绑定读取失败，请刷新后再保存。" />}
+        {error && !confirm && <Alert type="error" title={error} />}
+        <label className="enterprise-integration-field">
+          <span>企业标识</span>
+          <Input
+            value={corpId}
+            disabled={update.isPending}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </label>
+        <p>用于识别本企业的{name}组织；不授予外部应用数据权限。</p>
+        <SettingsSection title="组织同步">
+          <dl className="enterprise-integration-details">
+            <dt>同步入口</dt>
+            <dd>
+              {syncProviders.has(provider) && bound ? (
+                <Link to={'../teams?' + new URLSearchParams({ tid: tenantId, section: 'sync' })}>
+                  团队与成员
+                </Link>
+              ) : (
+                syncStatus(provider, bound)
+              )}
+            </dd>
+          </dl>
+        </SettingsSection>
+        {bound && (
+          <div>
+            <Button
+              color="primary"
+              variant="text"
+              disabled={update.isPending || readFailed}
+              onClick={() => {
+                setError('');
+                setConfirm(true);
+              }}
             >
-              <List.Item.Meta
-                title={
-                  domains.length > 0 ? (
-                    <Space size={[8, 8]} wrap>
-                      {domains.map((domain) => (
-                        <Tag key={domain}>{domain}</Tag>
-                      ))}
-                    </Space>
-                  ) : (
-                    <span className="settings-hint">
-                      {t('settings.enterprise.emailDomainsEmpty')}
-                    </span>
-                  )
-                }
-                description={t('settings.enterprise.emailDomainsIntro')}
-              />
-            </List.Item>
-          </List>
+              解除企业绑定
+            </Button>
+          </div>
         )}
-      </QueryState>
-
-      <ModalForm<{ domainsText: string }>
-        title={t('settings.enterprise.emailDomainsTitle')}
-        open={editing}
+      </div>
+      <Modal
+        title={'解除' + name + '企业绑定？'}
+        open={confirm}
         overlaySize="compact"
-        modalProps={{ destroyOnHidden: true }}
-        initialValues={{ domainsText: domains.join('\n') }}
-        loading={replace.isPending}
-        submitter={{
-          searchConfig: { submitText: t('settings.enterprise.emailDomainsSave') }
+        okText="解除绑定"
+        cancelText="取消"
+        okButtonProps={{ danger: true, disabled: readFailed }}
+        confirmLoading={update.isPending}
+        onCancel={() => {
+          if (!update.isPending) setConfirm(false);
         }}
-        submitTimeout={5000}
-        onOpenChange={(open) => {
-          if (!open) setEditing(false);
-        }}
-        onFinish={async (values) => {
-          const next = String(values.domainsText ?? '')
-            .split(/[\n,;\s]+/)
-            .map((item) => item.trim().replace(/^@/, ''))
-            .filter(Boolean);
-          try {
-            await replace.mutateAsync(next);
-            message.success(t('settings.enterprise.emailDomainsSaved'));
-            setEditing(false);
-            return true;
-          } catch {
-            message.error(t('settings.enterprise.emailDomainsSaveFailed'));
-            return false;
-          }
-        }}
+        onOk={() => void save(false)}
       >
-        <ProFormTextArea
-          name="domainsText"
-          label={t('settings.enterprise.emailDomainsLabel')}
-          fieldProps={{
-            rows: 4,
-            placeholder: t('settings.enterprise.emailDomainsPlaceholder')
-          }}
-        />
-      </ModalForm>
-    </Card>
+        <p>解除后停用该企业绑定，在线组织同步不可用。已有团队、成员和同步记录保留。</p>
+        <p>不会解除个人账号自己的{name}登录方式。</p>
+        {error && <Alert type="error" title={error} />}
+      </Modal>
+    </IntegrationView>
   );
 }
 
-function createEmptyProviderSetting(provider: EnterpriseAuthProvider): EnterpriseAuthSettings {
-  return {
-    tenantId: '',
-    provider,
-    enabled: false,
-    corpId: '',
-    clientId: '',
-    redirectUri: '',
-    scope: '',
-    authUrl: '',
-    tokenUrl: '',
-    userInfoUrl: '',
-    extraConfig: {},
-    hasClientSecret: false
-  };
+function DomainEditor({
+  initial,
+  onBack,
+  refresh,
+  readFailed
+}: { initial: string[] } & EditorActions) {
+  const replace = useReplaceTenantEmailDomains();
+  const { message } = App.useApp();
+  const [draft, setDraft] = useState(initial.join('\n'));
+  const [error, setError] = useState('');
+  const next = [
+    ...new Set(
+      draft
+        .toLowerCase()
+        .split(/[\n,;\s]+/)
+        .filter(Boolean)
+    )
+  ];
+  const changes = [
+    { label: '保留', items: next.filter((domain) => initial.includes(domain)) },
+    { label: '新增', items: next.filter((domain) => !initial.includes(domain)) },
+    { label: '移除', items: initial.filter((domain) => !next.includes(domain)) }
+  ];
+  async function save() {
+    if (replace.isPending || readFailed) return;
+    try {
+      await replace.mutateAsync(next);
+      void message.success('允许登录邮箱域已保存');
+      onBack();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试。');
+    }
+  }
+  return (
+    <IntegrationView
+      title="允许登录邮箱域"
+      actions={
+        <>
+          {refresh}
+          <Button disabled={replace.isPending} onClick={onBack}>
+            取消
+          </Button>
+          <Button
+            type="primary"
+            disabled={readFailed}
+            loading={replace.isPending}
+            onClick={() => void save()}
+          >
+            保存邮箱域
+          </Button>
+        </>
+      }
+    >
+      <div className="enterprise-integration-editor">
+        {readFailed && <Alert type="error" title="邮箱域规则读取失败，请刷新后再保存。" />}
+        {error && <Alert type="error" title={error} />}
+        <label className="enterprise-integration-field">
+          <span>邮箱域名列表</span>
+          <TextArea
+            rows={4}
+            disabled={replace.isPending}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </label>
+        <p>每行一个域名，不含 @。清空表示不限制邮箱域；身份验证和成员权限仍需校验。</p>
+        <SettingsSection title="变更">
+          <dl className="enterprise-integration-details">
+            {changes.map(({ label, items }) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{items.join('、') || '无'}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </SettingsSection>
+      </div>
+    </IntegrationView>
+  );
 }

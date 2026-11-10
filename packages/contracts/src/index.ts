@@ -578,6 +578,7 @@ export * from './desktop-companion.js';
 export * from './business-workflow.js';
 export * from './connection-code.js';
 export * from './peer-connection-reference.js';
+export * from './node-pairing-qr.js';
 
 export * from './session-attention.js';
 
@@ -586,3 +587,8 @@ export * from './connection-interaction.js';
 export * from './application-invocation.js';
 
 export * from './agent-authoring-path.js';
+export * from './personal-todo-time.js';
+
+export * from './personal-contacts.js';
+export * from './personal-agenda.js';
+export * from './todo-sharing.js';

@@ -20,7 +20,7 @@ export interface AppSitePreferences {
   fontSize: AppearanceFontSizeLevel;
   setThemeMode: (themeMode: ThemeMode) => void;
   setThemePackageId: (themePackageId: ThemeSelectionId) => void;
-  setCustomThemeColor: (color: string) => void;
+  setCustomThemeColor: (color: string) => boolean | void;
   setFontId: (fontId: AppearanceFontId) => void;
   setFontSize: (fontSize: AppearanceFontSizeLevel) => void;
 }

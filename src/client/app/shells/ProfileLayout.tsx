@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet } from 'react-router-dom';
 import {
@@ -13,6 +14,7 @@ import './ProfileLayout.css';
 export default function ProfileLayout() {
   useInterfaceLanguage();
   const { i18n } = useTranslation();
+  const { profile: branding } = useBranding();
   const { user } = useAuth();
   const consoleAccess = consoleAccessFromRoles(user?.roles ?? []);
   const loginContexts = readLoginContexts();
@@ -25,8 +27,12 @@ export default function ProfileLayout() {
     <div className="profile-site-shell">
       <header className="profile-site-header">
         <a href="/" className="profile-site-brand" aria-label={interfaceCopy('返回桌面')}>
-          <img src="/keeco.png" alt="" aria-hidden="true" />
-          <span>KeeCo</span>
+          <img
+            src={resolveBrandingAsset(branding, 'logo_mark', '/keeco.png')}
+            alt=""
+            aria-hidden="true"
+          />
+          <span>{branding.productShortName}</span>
           <em>{interfaceCopy('个人中心')}</em>
         </a>
         <ProductSurfaceNavigation

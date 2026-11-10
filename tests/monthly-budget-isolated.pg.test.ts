@@ -353,22 +353,38 @@ run('monthly ledger in disposable schemas', () => {
   });
 
   it.each([
-    ['2026-10-11T11:59:59+08:00', '2026-10-11T12:01:00+08:00', '0.000034000000'],
-    ['2026-10-11T13:59:59+08:00', '2026-10-11T14:01:00+08:00', '0.000017000000']
+    ['2026-10-11T11:59:59+08:00', '2026-10-11T12:01:00+08:00', '0.000034000000', 1],
+    ['2026-10-11T13:59:59+08:00', '2026-10-11T14:01:00+08:00', '0.000017000000', 1],
+    ['2026-11-06T17:59:59+08:00', '2026-11-07T09:30:00+08:00', '0.000034000000', 2],
+    ['2026-10-01T09:30:00+08:00', '2026-10-10T09:30:00+08:00', '0.000017000000', 2],
+    ['2026-10-10T09:30:00+08:00', '2026-10-11T09:30:00+08:00', '0.000034000000', 2]
   ])(
     'persists %s admission price across a boundary and process restart',
-    async (start, finish, expected) => {
+    async (start, finish, expected, version) => {
       const pricing = {
         currency: 'CNY',
         inputPer1k: '0.001',
         outputPer1k: '0.004',
         timeOfDayPricing: {
-          version: 1,
+          version,
           timeZone: 'Asia/Shanghai',
+          ...(version === 2
+            ? {
+                calendar: {
+                  from: '2026-01-01',
+                  through: '2026-12-31',
+                  holidays: ['2026-10-01'],
+                  makeupWorkdays: ['2026-10-10']
+                }
+              }
+            : {}),
           bands: [
             { start: '09:00', end: '12:00', prices: { inputPer1k: '0.002', outputPer1k: '0.008' } },
             { start: '14:00', end: '18:00', prices: { inputPer1k: '0.002', outputPer1k: '0.008' } }
-          ]
+          ].map((band) => ({
+            ...band,
+            ...(version === 2 ? { dayTypes: ['WEEKDAY', 'MAKEUP_WORKDAY'] } : {})
+          }))
         }
       };
       const modelId = newEntityId(),
@@ -376,7 +392,7 @@ run('monthly ledger in disposable schemas', () => {
       const meter = new UsageMeter(
         new PgUsageStore(pool),
         null,
-        new MonthlyBudgetService(pool, now),
+        new MonthlyBudgetService(pool, () => new Date(start)),
         () => new Date(start)
       );
       await meter.reserve({
@@ -398,7 +414,7 @@ run('monthly ledger in disposable schemas', () => {
             throw Error('Must use persisted admission price');
           }
         },
-        new MonthlyBudgetService(pool, now),
+        new MonthlyBudgetService(pool, () => new Date(finish)),
         () => new Date(finish)
       );
       const receipt = {

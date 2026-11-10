@@ -64,7 +64,14 @@ export function FileVisualPreview({
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
           onFailure(
-            error instanceof Error ? error.message : interfaceCopy('文件读取失败，无法渲染。')
+            error &&
+              typeof error === 'object' &&
+              'status' in error &&
+              [401, 403].includes(Number(error.status))
+              ? interfaceCopy('访问权限已撤销或尚未授予。')
+              : error instanceof Error
+                ? error.message
+                : interfaceCopy('文件读取失败，无法渲染。')
           );
       });
     return () => {

@@ -2,6 +2,11 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type { CostByCurrency, PriceCurrency } from './api';
 import { i18n } from './i18n';
 
+/** Preserve the ledger precision and accept earlier statistics responses. */
+export function originalCurrencyAmount(item: CostByCurrency): string {
+  return String(item.costDecimal ?? item.cost ?? item.costCents / 100);
+}
+
 export function formatCost(cents: number): string {
   return `￥${(cents / 100).toLocaleString(interfaceLocale(), {
     minimumFractionDigits: 2,
@@ -168,6 +173,25 @@ export function formatFullDateTime(value: string | null | undefined): string {
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   ].join(' ');
+}
+
+/** Compact local activity time; callers can expose the complete timestamp in a tooltip. */
+export function formatActivityDateTime(value: string | null | undefined, now = new Date()): string {
+  const date = parseDate(value);
+  if (!date) return '—';
+  const day = (instant: Date) =>
+    `${instant.getFullYear()}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const label =
+    day(date) === day(now)
+      ? '今天'
+      : day(date) === day(yesterday)
+        ? '昨天'
+        : date.getFullYear() === now.getFullYear()
+          ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+          : day(date);
+  return `${label} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function statusLabel(status: string): string {

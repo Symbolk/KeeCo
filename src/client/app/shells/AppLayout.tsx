@@ -26,6 +26,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/shared/agent';
+import { useBranding } from '@keeco/shared/branding';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../pages/marketRoutes';
 import { type LoginCandidate } from '@keeco/shared/api';
@@ -191,6 +192,7 @@ export default function AppLayout() {
   const { user, status, activateLogin, logout } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const { resolvedThemeMode, themePackageId, customThemeColor } = useAppSitePreferences();
+  const { profile: branding } = useBranding();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<HeaderDropdownKey | null>(null);
@@ -438,10 +440,15 @@ export default function AppLayout() {
   const siteStyle = useMemo(
     () =>
       createAppChromeStyle(
-        resolveAppThemePalette(themePackageId, customThemeColor, resolvedThemeMode),
+        resolveAppThemePalette(
+          themePackageId,
+          customThemeColor,
+          resolvedThemeMode,
+          branding.themeColor
+        ),
         resolvedThemeMode
       ),
-    [customThemeColor, resolvedThemeMode, themePackageId]
+    [branding.themeColor, customThemeColor, resolvedThemeMode, themePackageId]
   );
 
   function renderAccountCard() {

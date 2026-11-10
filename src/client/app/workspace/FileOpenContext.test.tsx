@@ -7,6 +7,7 @@ import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import type { FileEntry } from './FileEntries';
 const read = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: vi.fn() }));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: null }) }));
 const entry: FileEntry = {
   id: 'server-document',
   kind: 'document',

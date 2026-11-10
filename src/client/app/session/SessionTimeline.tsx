@@ -1,3 +1,4 @@
+import { providerFailure, failureText } from './executionFailure';
 import { callFamily } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
@@ -29,6 +30,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import {
   ArrowDown,
   CircleAlert,
+  ChevronRight,
   Check,
   Copy,
   Split,
@@ -135,6 +137,7 @@ interface ItemPayload {
   text?: string;
   reasoning?: string;
   question?: string;
+  answeredBy?: { id: string };
   answer?: string;
   surface?: SessionSurfaceView;
   surfaceId?: string;
@@ -166,249 +169,6 @@ interface ItemPayload {
 
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
-
-// Native runs settle with the provider's message only, so codes alone miss them.
-const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
-  {
-    code: 'model_dlp_input_denied',
-    message: /^(?:model_dlp_input_denied|Model content policy denied the input)$/,
-    get text() {
-      return interfaceCopy('本次输入未通过所用模型资源的内容检查，尚未发送给模型。');
-    }
-  },
-  {
-    code: 'model_dlp_output_denied',
-    message: /^(?:model_dlp_output_denied|Model content policy denied the output)$/,
-    get text() {
-      return interfaceCopy('模型响应未通过内容检查，未展示或作为后续工具输入。');
-    }
-  },
-  {
-    code: 'model_dlp_transport_unsupported',
-    message:
-      /^(?:model_dlp_transport_unsupported|Model content policy requires inspectable text input and output)$/,
-    get text() {
-      return interfaceCopy(
-        '所用模型资源启用了内容检查，当前音频或媒体通道尚不能完成该检查，已拒绝本次调用。'
-      );
-    }
-  },
-  {
-    code: 'model_dlp_policy_unavailable',
-    message: /^(?:model_dlp_policy_unavailable|Model content policy unavailable)$/,
-    get text() {
-      return interfaceCopy('无法读取所用模型资源的内容规则，已暂停本次调用。请稍后重试。');
-    }
-  },
-  {
-    code: 'provider_authentication_failed',
-    message: /^(?:provider_authentication_failed|model provider HTTP 401)$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
-      );
-    }
-  },
-  {
-    code: 'provider_permission_denied',
-    message: /^(?:provider_permission_denied|model provider HTTP 403)$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
-      );
-    }
-  },
-  {
-    code: 'provider_rate_limited',
-    message: /^(?:provider_rate_limited|model provider HTTP 429)$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务限制了本次请求。请稍后重新发送，或选择其他可用模型；若持续发生，请检查该服务的额度与调用限制。'
-      );
-    }
-  },
-  {
-    code: 'provider_service_unavailable',
-    message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d)$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
-      );
-    }
-  },
-  {
-    code: 'provider_http_error',
-    message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
-      );
-    }
-  },
-  {
-    code: 'provider_unreachable',
-    message: /^(?:provider_unreachable|Model provider request failed)$/i,
-    get text() {
-      return interfaceCopy(
-        '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'
-      );
-    }
-  },
-  {
-    code: 'provider_subscription_invalid',
-    message: /^provider_subscription_invalid$/,
-    get text() {
-      return interfaceCopy(
-        '模型服务的订阅或额度不可用。请由该模型配置负责人检查订阅状态，或选择其他可用模型后重新发送。'
-      );
-    }
-  },
-  {
-    code: 'provider_context_exceeded',
-    message: /^provider_context_exceeded$/,
-    get text() {
-      return interfaceCopy(
-        '本次请求超出了模型的上下文容量。请减少附件或内容，或选择支持更长上下文的模型。'
-      );
-    }
-  },
-  {
-    code: 'device_access_revoked',
-    message: /device_access_revoked/,
-    get text() {
-      return interfaceCopy(
-        '此设备的企业授权已撤销。已有聊天保留，请重新连接账号或选择其他模型后发送。'
-      );
-    }
-  },
-  {
-    code: 'connected_model_not_authorized',
-    message: /connected_model_not_authorized/,
-    get text() {
-      return interfaceCopy('此企业模型已停止授权，请检查企业连接或选择其他模型。');
-    }
-  },
-  {
-    code: 'connected_model_invalid_response',
-    message: /^connected_model_invalid_response$/,
-    get text() {
-      return interfaceCopy(
-        '模型连接返回了无法识别的响应。请检查连接服务是否正常，或选择其他可用模型后重新发送。'
-      );
-    }
-  },
-  {
-    code: 'connected_model_unavailable',
-    message: /connected_model_unavailable/,
-    get text() {
-      return interfaceCopy(
-        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
-      );
-    }
-  },
-  {
-    code: 'connected_model_request_too_large',
-    message: /connected_model_request_too_large/,
-    get text() {
-      return interfaceCopy(
-        '当前消息与工具说明超出了企业服务的接收限额，请减少附件或工具后重新发送。'
-      );
-    }
-  },
-  {
-    code: 'connected_model_media_unsupported',
-    message: /connected_model_media_unsupported/,
-    get text() {
-      return interfaceCopy('此企业连接暂不支持媒体附件，请使用文字或选择支持附件的模型。');
-    }
-  },
-  {
-    code: '企业模型暂时无法响应，请稍后重试。',
-    message: /^企业模型暂时无法响应/,
-    get text() {
-      return interfaceCopy(
-        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
-      );
-    }
-  },
-  {
-    code: 'provider_timeout',
-    message: /model provider timed out after \d+ms/,
-    get text() {
-      return interfaceCopy('模型响应超时，请重新发送。');
-    }
-  },
-  {
-    code: 'provider_empty_completion',
-    message: /model provider finished without an answer or tool call/,
-    get text() {
-      return interfaceCopy('模型没有返回回复或工具调用。请重新发送，或换一个模型。');
-    }
-  },
-  {
-    code: 'provider_invalid_response',
-    message: /model provider response carried no message/,
-    get text() {
-      return interfaceCopy(
-        '模型返回的内容无法解析为有效回复或工具调用。请重新发送，或换一个模型。'
-      );
-    }
-  },
-  {
-    code: 'provider_stream_interrupted',
-    message: /model provider stream ended before the completion finished/,
-    get text() {
-      return interfaceCopy('模型的输出在完成前中断。请重新发送。');
-    }
-  },
-  {
-    code: 'provider_truncated',
-    message: /model provider truncated the completion/,
-    get text() {
-      return interfaceCopy('模型输出达到长度上限，回复不完整。');
-    }
-  },
-  {
-    code: 'provider_refused',
-    message: /model provider refused the completion/,
-    get text() {
-      return interfaceCopy('模型拒绝了这次请求。');
-    }
-  }
-];
-
-function providerFailure(payload: ItemPayload) {
-  const code = payload.failure?.code;
-  const message = payload.failure?.message ?? '';
-  return PROVIDER_FAILURES.find(
-    (failure) =>
-      failure.code === code ||
-      failure.message.test(message) ||
-      // Older native settlements incorrectly stored the error message as code.
-      failure.message.test(code ?? '') ||
-      message === failure.code
-  );
-}
-
-function failureText(payload: ItemPayload, enterpriseProvided?: boolean): string {
-  const message = payload.failure?.message ?? '';
-  const known = providerFailure(payload);
-  if (known?.code === 'provider_authentication_failed' && enterpriseProvided !== undefined)
-    return enterpriseProvided
-      ? interfaceCopy(
-          '企业提供的模型认证失败，未能生成回复。请联系管理员检查模型服务凭据，或在输入框选择其他可用模型后重新发送。'
-        )
-      : interfaceCopy(
-          '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。'
-        );
-  return (
-    known?.text ??
-    ((message !== 'Execution ended without a successful receipt' && message) ||
-      interfaceCopy(
-        '本次执行未完成，记录中没有具体失败原因。请联系支持人员检查调用日志后再决定是否重试。'
-      ))
-  );
-}
 
 function FailureMessage({
   item,
@@ -687,42 +447,44 @@ function AgentMessageItem({
   item,
   text: savedText,
   preview,
-  previewReasoning,
   phase,
   actions
 }: {
   item?: SessionItemView;
   text?: string;
   preview?: string;
-  previewReasoning?: string;
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
 }): JSX.Element {
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
-  const [reasoningOpen, setReasoningOpen] = useState(
-    preview !== undefined || payload.status === 'running'
-  );
+  const text = savedText ?? preview ?? payload.text ?? payload.summary;
+  const streaming =
+    (preview !== undefined && phase === 'streaming') ||
+    (!!payload.externalActivity && payload.status === 'running');
+  const thinking = streaming && !String(text ?? '').trim();
+  // An automatic expansion belongs only to the current thinking phase.
+  // A manual choice after it ends survives message settlement and rerenders.
+  const [reasoningChoice, setReasoningChoice] = useState<{ thinking: boolean; open: boolean }>();
+  const reasoningOpen = reasoningChoice?.thinking === thinking ? reasoningChoice.open : thinking;
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
-  const text = savedText ?? preview ?? payload.text ?? payload.summary;
-  const reasoning = previewReasoning ?? payload.reasoning;
+  // External adapters publish protocol-designated summaries. Old native
+  // projections can still contain provider-private reasoning.
+  const reasoning = payload.externalActivity ? payload.reasoning : undefined;
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
     return <></>;
-  const streaming =
-    (preview !== undefined && phase === 'streaming') ||
-    (!!payload.externalActivity && payload.status === 'running');
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
         <Disclosure
           className="sess-reasoning"
           open={reasoningOpen}
-          onToggle={(event) => setReasoningOpen(event.currentTarget.open)}
+          onToggle={(event) => setReasoningChoice({ thinking, open: event.currentTarget.open })}
         >
           <Disclosure.Summary>
             <Lightbulb size={14} aria-hidden />
@@ -799,6 +561,7 @@ const PLAN_STATUS: Record<string, string> = {
 function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
   useInterfaceLanguage();
   const payload = payloadOf(item);
+  const [expanded, setExpanded] = useState(true);
   if (payload.goalId)
     return (
       <section
@@ -838,21 +601,27 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       data-live={live || undefined}
       aria-label={interfaceCopy('计划')}
     >
-      <div className="sess-plan-head">
+      <ConversationContentButton
+        kind="plan"
+        className="sess-plan-head sess-plan-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
         <ListChecks size={15} aria-hidden />
         <strong>{interfaceCopy('计划')}</strong>
-        {steps.length ? (
-          <span className="sess-plan-progress">
-            {done}/{steps.length}
-          </span>
-        ) : null}
-      </div>
-      {steps.length ? (
-        <div className="sess-plan-bar" aria-hidden>
-          <span style={{ transform: `scaleX(${done / steps.length})` }} />
-        </div>
+        <span className="sess-plan-progress">
+          {steps.length ? `${done}/${steps.length}` : null}
+        </span>
+        <ChevronRight size={14} aria-hidden />
+      </ConversationContentButton>
+      {expanded && objective ? <p className="sess-plan-objective">{objective}</p> : null}
+      {!expanded && steps.some((step) => step.status === 'in_progress') ? (
+        <p className="sess-plan-objective">
+          {interfaceCopy('当前：{{v0}}', {
+            v0: steps.find((step) => step.status === 'in_progress')!.text
+          })}
+        </p>
       ) : null}
-      {objective ? <p className="sess-plan-objective">{objective}</p> : null}
       {payload.externalActivity ? (
         <p className="sess-notice-item">
           {externalActivityName(payload)} {interfaceCopy(' 报告的步骤')}
@@ -865,7 +634,7 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
                 : ''}
         </p>
       ) : null}
-      {steps.length ? (
+      {expanded && steps.length ? (
         <ol className="sess-plan-steps">
           {steps.map((step, index) => (
             <li key={index} data-status={step.status}>
@@ -1475,12 +1244,10 @@ export default function SessionTimeline({
       return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
     if (entry.kind === 'preview') {
       const fragment = visiblePreviews[entry.itemId]?.text;
-      const reasoning = previewText(state, entry.itemId, 'reasoning');
-      return fragment || reasoning || previewPhase(state, entry.itemId) === 'recovering' ? (
+      return fragment || previewPhase(state, entry.itemId) === 'recovering' ? (
         <AgentMessageItem
           key={entry.itemId}
           preview={fragment ?? ''}
-          previewReasoning={reasoning}
           phase={previewPhase(state, entry.itemId)}
         />
       ) : null;
@@ -1509,6 +1276,7 @@ export default function SessionTimeline({
       case 'call':
         return (
           <RunTree
+            executionRelation
             key={item.itemId}
             item={item}
             children={items.filter(
@@ -1535,6 +1303,7 @@ export default function SessionTimeline({
             question={payload.question ?? interfaceCopy('需要你的回应')}
             answer={typeof payload.answer === 'string' ? payload.answer : undefined}
             answered={answered}
+            submittedBy={payload.answeredBy?.id}
           />
         );
       }

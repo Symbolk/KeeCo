@@ -1,3 +1,6 @@
+import { AppStoreError } from '@keeco/app-store';
+import type { WebTodoInstallations } from '@keeco/plugins/composition';
+import { TodoError } from '@keeco/plugins/builtin/personal-todos';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
@@ -11,6 +14,21 @@ import {
 } from './session-application-policy.js';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 
+const todoDefinitions: SystemCapability[] = Object.entries({
+  read: '读取待办',
+  create: '新建待办',
+  update: '更新待办',
+  delete: '删除待办'
+}).map(([operation, title]) => ({
+  id: 'todos.' + operation,
+  capability: 'todos.' + operation,
+  title,
+  description: title,
+  domain: '待办',
+  sideEffect: operation === 'read' ? 'none' : 'idempotent',
+  schema: { type: 'object', properties: {} },
+  registered: true
+}));
 function resourceDefinitions(
   domain: string,
   labels: Record<string, string>,
@@ -29,6 +47,7 @@ function resourceDefinitions(
 }
 const definitions = {
   sessions: sessionApplicationDefinitions,
+  todos: todoDefinitions,
   documents: resourceDefinitions('文档', { 'documents.read': '读取文档' }),
   files: resourceDefinitions(
     '文件',
@@ -46,11 +65,12 @@ const definitions = {
   )
 };
 type Domain = keyof typeof definitions;
-type PolicyDomain = Domain;
+type PolicyDomain = Domain | 'notifications' | 'meeting';
 
 export function webApplicationPolicy(
   pool: Pool,
-  initialize: (accountId: string, domain: PolicyDomain) => Promise<string>
+  initialize: (accountId: string, domain: PolicyDomain) => Promise<string>,
+  todoHost: WebTodoInstallations | undefined
 ) {
   const itemFor = async (accountId: string, domain: PolicyDomain) => {
     const mapping = await pgExecutor(pool).query<{ item_id: string }>(
@@ -132,6 +152,47 @@ export function webApplicationPolicy(
       publish();
     });
   };
+  // The source and destination checks share the transaction of a confirmed copy.
+  const withMeetingRead = async <T>(
+    proof: ResourceAuthentication | undefined,
+    action: () => Promise<T>
+  ) => {
+    const check = await policyFor(proof, 'meeting', ['meeting.read']);
+    return pgTransaction(pool, async (client) => {
+      await check(client, true);
+      const result = await action();
+      await check(client, true);
+      return result;
+    });
+  };
+  const withTodos = async <T>(
+    proof: ResourceAuthentication | undefined,
+    required: readonly string[],
+    action: () => Promise<T>
+  ) => {
+    const todos = required.filter((capability) => capability.startsWith('todos.'));
+    const notices = required.filter((capability) => capability.startsWith('notifications.'));
+    if (!todos.length || todos.length + notices.length !== required.length)
+      throw new Error('invalid_todo_policy');
+    if (!proof) throw new TodoError(403, '待办调用缺少受信主体。');
+    if (!todoHost) throw new TodoError(503, '待办应用暂不可用。');
+    try {
+      return await todoHost.withHumanUse(proof.accountId, todos, async (itemId) => {
+        const checks = [await policyFor(proof, 'todos', todos, undefined, itemId)];
+        if (notices.length) checks.push(await policyFor(proof, 'notifications', notices));
+        return pgTransaction(pool, async (client) => {
+          for (const check of checks) await check(client, true);
+          const result = await action();
+          for (const check of checks) await check(client, true);
+          return result;
+        });
+      });
+    } catch (error) {
+      if (error instanceof AppStoreError)
+        throw new TodoError(409, '待办应用状态已变更，请刷新后重试。');
+      throw error;
+    }
+  };
   const withResourceAccess = async <T>(
     proof: ResourceAuthentication | undefined,
     actor: { tenantId: string; userId: string },
@@ -184,6 +245,8 @@ export function webApplicationPolicy(
   return {
     forSession,
     discloseSession,
+    withTodos,
+    withMeetingRead,
     withResourceAccess,
     registerSettings
   };

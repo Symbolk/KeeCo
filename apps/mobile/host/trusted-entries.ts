@@ -1,7 +1,14 @@
-// Pure standards must precede shared dependencies that parse schemas at load.
-// They provide no networking or host authority.
+// Standards must initialize before domain modules evaluate schemas.
 import './shared-utf8.js';
 import './realm-url.js';
+import { mobileAccountTodoSchema } from '@keeco/contracts';
+import { requestAccountTodos } from '@keeco/plugins/builtin/personal-todos/remote';
+import { openTrustedTodoReminders } from './trusted-todo-reminders.js';
+import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
+import { openTrustedApplicationRegistry } from './trusted-application-registry.js';
+import { openTrustedTodos } from './trusted-todo-entries.js';
+// Pure standards must precede shared dependencies that parse schemas at load.
+// They provide no networking or host authority.
 import { openTrustedOffice } from './trusted-office-entries.js';
 import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';
@@ -173,6 +180,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
     let businessComposition: Composition | undefined;
     let businessContext: Context | undefined;
+    let todoReminders: ReturnType<typeof openTrustedTodoReminders> | undefined;
     let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
     let office: Awaited<ReturnType<typeof openTrustedOffice>> | undefined;
     let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
@@ -187,6 +195,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let bootstrapInFlight: Promise<TrustedLocalOwnerView> | null = null;
 
     const releaseHostedServices = async (): Promise<void> => {
+      await todoReminders?.close();
+      todoReminders = undefined;
       // Abort admission first; the shared Harness still needs timers and I/O
       // while its effects drain. Never release a tool's owner under that drain.
       resultTransfers?.dispose();
@@ -515,6 +525,24 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             // opened) ride the SAME composition: connected models federate
             // through the SAME links/credentials with NO personal provider
             // key, while a host without the lane composes personal-local only.
+            entries.set('account.todos', async (raw) => {
+              if (!connectionServices)
+                return {
+                  ok: false,
+                  status: 503,
+                  code: 'account_todo_unavailable',
+                  message: '账号连接暂不可用。'
+                };
+              if (!mobileAccountTodoSchema.safeParse(raw).success)
+                return { ok: false, status: 400, code: 'todo_invalid', message: '待办请求无效。' };
+              return requestAccountTodos(
+                {
+                  ...connectionServices,
+                  owner: async () => (await resolveCurrent())?.ownerId ?? null
+                },
+                raw
+              );
+            });
             const enterpriseConnections = connectionServices
               ? {
                   links: connectionServices.links,
@@ -608,6 +636,42 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   : {})
               }
             );
+            await requireOwners().ensure();
+            const applications = await openTrustedApplicationRegistry(
+              opened,
+              requireSessionStores().runs,
+              chatServices.permissions
+            );
+            const todos = await openTrustedTodos({
+              driver: opened,
+              resolve: resolveCurrent,
+              permissions: chatServices.permissions,
+              applications,
+              active: () => Boolean(businessContext)
+            });
+            for (const [name, handler] of todos.entries) entries.set(name, handler);
+            const personal = await openTrustedPersonalApplications({
+              driver: opened,
+              resolve: resolveCurrent,
+              permissions: chatServices.permissions,
+              applications,
+              active: () => Boolean(businessContext)
+            });
+            for (const [name, handler] of personal.entries) entries.set(name, handler);
+            todoReminders = openTrustedTodoReminders(todos, facilities.reminders);
+            const reminders = todoReminders;
+            entries.set('todo.capabilities', async () => reminders.capabilities());
+            entries.set('todo.reminders.request', async () => reminders.request());
+            entries.set('todo.reminders.open', async () => reminders.opened());
+            for (const name of ['todo.create', 'todo.update', 'todo.delete']) {
+              const handler = entries.get(name)!;
+              entries.set(name, async (raw) => {
+                const result = await handler(raw);
+                await reminders.tick();
+                return result;
+              });
+            }
+            reminders.start();
             if (facilities.deviceExecution && businessContext) {
               // Identity creation remains with the original trusted owner authority.
               await requireOwners().ensure();
@@ -616,6 +680,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 driver: opened,
                 runs: requireSessionStores().runs,
                 permissions: chatServices.permissions,
+                applications,
                 resolve: resolveCurrent,
                 facility: facilities.deviceExecution,
                 randomToken: () => facilities.crypto.randomUrlSafeToken(),
@@ -796,7 +861,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 entries.set(name, handler);
               }
             }
-          } catch {
+          } catch (error) {
             driver ??= opened;
             let released = false;
             try {
@@ -811,6 +876,15 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             } catch {
               // Keep every unreleased owner reachable for onClose to retry.
             }
+            if (
+              released &&
+              error instanceof Error &&
+              error.message === 'local_owner_legacy_key_unverified'
+            )
+              throw new TrustedEntryFailure(
+                'trusted_facility_invalid',
+                'local_owner_legacy_key_unverified: unlock or restore the original device keyring and retry'
+              );
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
               released
@@ -847,6 +921,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               await deviceExecution?.resume();
               office?.resume();
               chatServices?.resume();
+              await todoReminders?.tick();
             }
           } catch {
             sessionToken = null;

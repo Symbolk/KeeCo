@@ -1,17 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Building2,
-  Bot,
-  Cpu,
-  ExternalLink,
-  LineChart,
-  ReceiptText,
-  RefreshCw,
-  Search
-} from 'lucide-react';
-import { Alert, Button, Input } from '@keeco/components/basic';
+import { Building2, Bot, Cpu, ExternalLink, LineChart, ReceiptText, RefreshCw } from 'lucide-react';
+import { Alert, Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CapabilityEmpty, CapabilityStatus } from '@keeco/shared/capabilities/CapabilityDirectory';
@@ -85,8 +76,8 @@ export function ConnectedEnterpriseCards({
             </div>
             <nav aria-label={interfaceCopy('连接的企业')}>
               {enterprises.map((item) => (
-                <button
-                  type="button"
+                <Button
+                  htmlType="button"
                   key={item.id}
                   aria-current={enterprise.id === item.id ? 'true' : undefined}
                   onClick={() => {
@@ -97,7 +88,7 @@ export function ConnectedEnterpriseCards({
                 >
                   <Building2 size={17} aria-hidden />
                   <span>{item.name}</span>
-                </button>
+                </Button>
               ))}
             </nav>
           </aside>
@@ -174,8 +165,8 @@ export function ConnectedEnterpriseCards({
                 {(['models', 'agents'] as const).map((value) => {
                   const Icon = value === 'models' ? Cpu : Bot;
                   return (
-                    <button
-                      type="button"
+                    <Button
+                      htmlType="button"
                       key={value}
                       aria-pressed={kind === value}
                       onClick={() => setKind(value)}
@@ -183,16 +174,16 @@ export function ConnectedEnterpriseCards({
                       <Icon size={16} aria-hidden />
                       {value === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')}
                       <small>{resources ? scoped[value].length : '—'}</small>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
-              <Input
+              <UnifiedSearchInput
                 aria-label={interfaceCopy('搜索{{v0}}授权资源', { v0: enterprise.name })}
-                prefix={<Search size={16} aria-hidden />}
+
                 placeholder={interfaceCopy('搜索资源名称或提供方')}
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => setSearch(event)}
                 allowClear
               />
             </div>

@@ -675,7 +675,8 @@ export interface InteractionOpsStatus {
 }
 
 export const interactionOpsApi = {
-  status: () => apiQuery<InteractionOpsStatus>('/api/v1/interactions/ops/status')
+  status: (signal?: AbortSignal) =>
+    apiQuery<InteractionOpsStatus>('/api/v1/interactions/ops/status', { signal })
 };
 
 /**
@@ -685,6 +686,7 @@ export const interactionOpsApi = {
  * 答 200（configured:false），页面据此引导而不是死路。
  */
 export interface ComputerUseStatus {
+  probedAt?: string | null;
   configured: boolean;
   permissionHost?: { name: string; settingsUrl: string } | null;
   driver: {
@@ -708,10 +710,17 @@ export interface ComputerUseStatus {
     availabilityReason?: string;
   } | null;
   probeError: string | null;
+  gates?: {
+    driver: 'verified' | 'failed' | 'unconfigured';
+    reachability: 'reachable' | 'unreachable' | 'unknown';
+    keecoAuthorization: 'granted' | 'denied' | 'revoked' | 'unset' | 'unknown';
+    osAuthorization: 'granted' | 'denied' | 'pending' | 'unknown' | 'not_applicable';
+  };
 }
 
 export const computerUseApi = {
-  status: () => apiQuery<ComputerUseStatus>('/api/v1/interactions/computer-use/status')
+  status: (signal?: AbortSignal) =>
+    apiQuery<ComputerUseStatus>('/api/v1/interactions/computer-use/status', { signal })
 };
 
 /**
@@ -732,10 +741,10 @@ export interface EnterpriseAttachEndpoint {
 
 export const enterpriseAttachApi = {
   list: () =>
-    apiQuery<{ endpoints: EnterpriseAttachEndpoint[] }>(
+    apiQuery<{ endpoints: EnterpriseAttachEndpoint[]; manageableTenantId: string | null }>(
       '/api/v1/interactions/enterprise-attach-endpoints'
     ),
-  register: (body: { ref: string; url: string }) =>
+  register: (body: { ref: string; url: string; expectedTenantId?: string }) =>
     apiCommand<{ endpoint: { id: string; ref: string; tenantId: string; createdAt: string } }>(
       '/api/v1/interactions/enterprise-attach-endpoints',
       body
@@ -766,16 +775,19 @@ export interface EnterpriseDevice {
 }
 
 export const enterpriseDevicesApi = {
-  list: () => apiQuery<{ devices: EnterpriseDevice[] }>('/api/v1/interactions/enterprise-devices'),
-  register: (body: { nodeId: string; label?: string }) =>
+  list: () =>
+    apiQuery<{ devices: EnterpriseDevice[]; manageableTenantId: string | null }>(
+      '/api/v1/interactions/enterprise-devices'
+    ),
+  register: (body: { nodeId: string; label?: string; expectedTenantId?: string }) =>
     apiCommand<{ device: { id: string; nodeId: string; tenantId: string; createdAt: string } }>(
       '/api/v1/interactions/enterprise-devices',
       body
     ),
-  revoke: (nodeId: string) =>
+  revoke: (nodeId: string, registrationId?: string) =>
     apiRequest<{ device: { id: string; nodeId: string; revokedAt: string } }>(
       `/api/v1/interactions/enterprise-devices/${encodeURIComponent(nodeId)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE', query: { registrationId } }
     )
 };
 

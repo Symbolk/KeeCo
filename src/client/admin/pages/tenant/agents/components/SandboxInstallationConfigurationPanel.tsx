@@ -1,3 +1,4 @@
+import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -70,6 +71,7 @@ export function SandboxInstallationConfigurationPanel({
     [baseline, values]
   );
 
+  useManagementDraft(dirty, update.isPending);
   if (query.isLoading) {
     return <Spin size="small" />;
   }

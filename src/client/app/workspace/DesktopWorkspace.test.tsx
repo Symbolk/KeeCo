@@ -438,7 +438,9 @@ describe('unified application shell', () => {
     expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
       '/highlights'
     );
-    expect(within(categories).queryByRole('link', { name: '知识库' })).toBeNull();
+    expect(within(categories).getByRole('link', { name: '知识库' }).getAttribute('href')).toBe(
+      '/knowledge'
+    );
     fireEvent.change(screen.getByLabelText('文件草稿'), { target: { value: '文件草稿内容' } });
     await act(async () => {
       await router.navigate('/settings');

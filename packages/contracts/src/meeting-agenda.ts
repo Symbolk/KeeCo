@@ -43,6 +43,10 @@ export interface AgendaSource {
   syncErrorKind?: 'authorization' | 'network' | 'client' | 'provider';
 }
 export interface AgendaEvent {
+  personalMutation?: { commandKey: string; digest: string };
+  location?: { name: string; address?: string };
+  /** IANA zone used when the event was written. Absent on provider rows that only store instants. */
+  timeZone?: string;
   /** Canonical initial command payload; preserves idempotency without accepting changed intent. */
   commandPayloadDigest?: string;
   id: string;

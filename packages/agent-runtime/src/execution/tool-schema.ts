@@ -70,3 +70,23 @@ export function modelFacingToolSchema(
   }
   return projected;
 }
+
+/** Present the one tool argument object already selected by the person. Its original
+ * registered schema and the separately sealed digest still govern actual dispatch. */
+export function selectedToolArgumentsSchema(
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  const properties: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value === 'string') properties[key] = { type: 'string', enum: [value] };
+    else if (object(value))
+      properties[key] = selectedToolArgumentsSchema(value as Record<string, unknown>);
+    else throw new Error('invalid_selected_tool_arguments');
+  }
+  return {
+    type: 'object',
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false
+  };
+}

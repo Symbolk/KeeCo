@@ -91,8 +91,8 @@ export function buildApiSnippet(
       args.push(`  --form ${shellQuote(`${upload.field}=@${upload.path}`)}`);
       return args.join(' \\\n');
     }
-    args.push('  -H "Content-Type: application/json"', "  --data-binary @- <<'TLAIC_JSON'");
-    return `${args.join(' \\\n')}\n${payload}\nTLAIC_JSON`;
+    args.push('  -H "Content-Type: application/json"', "  --data-binary @- <<'KEECO_JSON'");
+    return `${args.join(' \\\n')}\n${payload}\nKEECO_JSON`;
   }
   if (language === 'python') {
     const call = upload

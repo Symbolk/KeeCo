@@ -16,7 +16,12 @@
  * tenant_admin gate the participation service uses.
  */
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  accountRequired,
+  collectiveTenantOf,
+  isEnterpriseRegistryAdmin
+} from './interaction-enterprise-access.js';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { EnterpriseAttachEndpointStore } from '@keeco/interaction-runtime';
@@ -25,6 +30,7 @@ import type { AccountEnterpriseContext } from '@keeco/identity';
 
 /** Same ref/URL grammar as the config attachEndpoints (§10.3). */
 const endpointBodySchema = z.strictObject({
+  expectedTenantId: z.string().min(1).optional(),
   ref: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
   url: z
     .string()
@@ -86,66 +92,6 @@ export function createEnterpriseAttachResolver(input: {
   };
 }
 
-interface Principal {
-  readonly accountId: string | null;
-  readonly userId: string | null;
-  readonly tenantId: string | null;
-}
-
-const principalOf = (request: FastifyRequest): Principal | null => {
-  const principal = request.sessionPrincipal;
-  if (!principal) return null;
-  return {
-    accountId: principal.accountId ?? null,
-    userId: principal.user?.id ?? null,
-    tenantId: principal.user?.tenantId ?? null
-  };
-};
-
-interface AccountPrincipal {
-  readonly accountId: string;
-  readonly userId: string | null;
-  readonly tenantId: string | null;
-}
-
-const accountRequired = (request: FastifyRequest): AccountPrincipal | null => {
-  const principal = principalOf(request);
-  return principal && principal.accountId !== null
-    ? { accountId: principal.accountId, userId: principal.userId, tenantId: principal.tenantId }
-    : null;
-};
-
-/** tenant_admin of the caller's current tenant (same SQL the participation
- * service trusts for its last-administrator guard). */
-async function isTenantAdmin(pool: Pool, userId: string): Promise<boolean> {
-  const result = await pool.query(
-    `SELECT 1 FROM identity_user_roles ur
-     JOIN identity_roles r ON r.id=ur.role_id AND r.code='tenant_admin' AND NOT r.deleted
-     WHERE ur.user_id=$1`,
-    [userId]
-  );
-  return result.rowCount === 1;
-}
-
-/** The caller's current tenant must be an active, non-SSO collective space —
- * personal/platform tenants have no enterprise endpoints to register. */
-async function collectiveTenantOf(
-  pool: Pool,
-  tenantId: string
-): Promise<{ ok: true } | { ok: false; code: 'tenant_not_eligible' | 'permission_denied' }> {
-  const result = await pool.query<{ kind: string; status: string; sso_required: boolean }>(
-    `SELECT kind, status, sso_required FROM identity_tenants WHERE id=$1`,
-    [tenantId]
-  );
-  const tenant = result.rows[0];
-  if (!tenant || tenant.status !== 'active' || !['organization', 'team'].includes(tenant.kind))
-    return { ok: false, code: 'tenant_not_eligible' };
-  // An account-session proof cannot satisfy enterprise SSO — the same line
-  // readResourceIdentity draws for grant expansion.
-  if (tenant.sso_required) return { ok: false, code: 'permission_denied' };
-  return { ok: true };
-}
-
 export interface InteractionEnterpriseAttachOptions {
   readonly pool: Pool;
   readonly store: EnterpriseAttachEndpointStore;
@@ -185,6 +131,9 @@ export function registerInteractionEnterpriseAttachRoutes(
     const endpoints = await options.store.listActive(contexts.map((context) => context.tenantId));
     const tenantNameOf = new Map(contexts.map((context) => [context.tenantId, context.name]));
     return reply.code(200).send({
+      manageableTenantId: (await isEnterpriseRegistryAdmin(options.pool, principal))
+        ? principal.tenantId
+        : null,
       endpoints: endpoints.map((endpoint) => ({
         id: endpoint.id,
         ref: endpoint.ref,
@@ -209,11 +158,13 @@ export function registerInteractionEnterpriseAttachRoutes(
       return eligible.code === 'tenant_not_eligible'
         ? forbidden(reply, 'tenant_not_eligible', '个人或平台空间不能注册企业 attach 端点。')
         : forbidden(reply, 'permission_denied', '该空间不支持企业 attach 端点注册。');
-    if (!(await isTenantAdmin(options.pool, principal.userId)))
+    if (!(await isEnterpriseRegistryAdmin(options.pool, principal)))
       return reply
         .code(403)
         .send({ error: { code: 'permission_denied', message: '只有企业管理员可注册企业端点。' } });
     const body = endpointBodySchema.parse(request.body ?? {});
+    if (body.expectedTenantId !== undefined && body.expectedTenantId !== principal.tenantId)
+      return forbidden(reply, 'permission_denied', '当前管理企业已改变，请刷新后重试。');
     const registered = await options.store.register({
       tenantId: principal.tenantId,
       ref: body.ref,
@@ -247,7 +198,7 @@ export function registerInteractionEnterpriseAttachRoutes(
       return eligible.code === 'tenant_not_eligible'
         ? forbidden(reply, 'tenant_not_eligible', '个人或平台空间没有企业 attach 端点。')
         : forbidden(reply, 'permission_denied', '该空间不支持企业 attach 端点管理。');
-    if (!(await isTenantAdmin(options.pool, principal.userId)))
+    if (!(await isEnterpriseRegistryAdmin(options.pool, principal)))
       return reply
         .code(403)
         .send({ error: { code: 'permission_denied', message: '只有企业管理员可撤销企业端点。' } });

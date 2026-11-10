@@ -73,4 +73,15 @@ describe('AppearanceSettings custom theme color', () => {
     expect(onCustomThemeColorChange).toHaveBeenCalledWith('#12a4ef');
     expect(onThemePackageChange).toHaveBeenCalledWith('custom');
   });
+
+  it('reports failed persistence and clears the warning after a successful retry', () => {
+    const save = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    renderAppearance({ onCustomThemeColorChange: save });
+    const input = screen.getByLabelText('主题颜色 HEX 值');
+    fireEvent.change(input, { target: { value: '#123456' } });
+    expect(screen.getByRole('status').textContent).toContain('未能保存');
+    fireEvent.change(input, { target: { value: '#123457' } });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
 });

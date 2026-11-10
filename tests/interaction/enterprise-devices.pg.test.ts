@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { dropTestSchema } from '../helpers/bounded-test-database.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -30,6 +31,7 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 const hex = randomBytes(5).toString('hex');
+const schema = `ent_devices_${hex}`;
 const ORG_A = `dev-org-a-${hex}`;
 const ORG_B = `dev-org-b-${hex}`;
 const HOME = `dev-home-${hex}`;
@@ -55,7 +57,6 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
   beforeAll(async () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
-    const schema = `ent_devices_${hex}`;
     pool = createPool({ ...loaded.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
 
@@ -127,7 +128,13 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   afterAll(async () => {
     await server?.close().catch(() => undefined);
-    await pool?.end().catch(() => undefined);
+    if (pool) {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    }
   });
 
   it('registry DDL: duplicate ACTIVE node refuses; revocation keeps history; re-register is a fresh row', async () => {
@@ -194,6 +201,51 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     expect(sharedRows.every((row) => row.tenantName.length > 0)).toBe(true);
     await store.revoke({ tenantId: ORG_A, nodeId: shared });
     await store.revoke({ tenantId: ORG_B, nodeId: shared });
+  });
+
+  it('only manages the signed enterprise and the exact selected device registration', async () => {
+    const nodeId = newEntityId();
+    const url = '/api/v1/interactions/enterprise-devices';
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
+    expect((await server.inject({ method: 'GET', url })).json().manageableTenantId).toBe(ORG_A);
+    expect(
+      (await server.inject({ method: 'POST', url, payload: { nodeId, expectedTenantId: ORG_B } }))
+        .statusCode
+    ).toBe(403);
+    const own = await server.inject({
+      method: 'POST',
+      url,
+      payload: { nodeId, expectedTenantId: ORG_A }
+    });
+    expect(own.statusCode).toBe(201);
+    const firstId = own.json().device.id;
+    const foreign = await store.register({
+      tenantId: ORG_B,
+      nodeId,
+      createdByAccountId: adminAccount
+    });
+    if (!foreign.registered) throw new Error('foreign registration missing');
+    const remove = (id: string) =>
+      server.inject({ method: 'DELETE', url: url + '/' + nodeId, query: { registrationId: id } });
+    expect((await remove(foreign.record.id)).statusCode).toBe(404);
+    expect(
+      (await store.listActive([ORG_A, ORG_B])).filter((row) => row.nodeId === nodeId)
+    ).toHaveLength(2);
+    expect((await remove(firstId)).statusCode).toBe(200);
+    expect((await server.inject({ method: 'POST', url, payload: { nodeId } })).statusCode).toBe(
+      201
+    );
+    expect((await remove(firstId)).statusCode).toBe(404);
+    expect(
+      (await store.listActive([ORG_A, ORG_B])).filter((row) => row.nodeId === nodeId)
+    ).toHaveLength(2);
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, memberAccount);
+    expect((await server.inject({ method: 'GET', url })).json().manageableTenantId).toBeNull();
+    expect((await server.inject({ method: 'DELETE', url: url + '/' + nodeId })).statusCode).toBe(
+      403
+    );
+    await store.revoke({ tenantId: ORG_A, nodeId });
+    await store.revoke({ tenantId: ORG_B, nodeId });
   });
 
   it('registration is a collective-tenant tenant_admin act; discovery is member-scoped; revocation is immediate', async () => {

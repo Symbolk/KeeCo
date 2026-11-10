@@ -1,3 +1,4 @@
+import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   Alert,
   App,
@@ -37,7 +38,7 @@ import {
 } from '@keeco/shared/hooks';
 import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
 
-const onlineSyncProviders = ['feishu', 'dingtalk'] as const;
+const onlineSyncProviders = ['feishu'] as const;
 
 type OnlineSyncProvider = (typeof onlineSyncProviders)[number];
 type OrgSource = 'online' | 'excel';
@@ -74,7 +75,7 @@ export function OrgSyncDrawer({
 
   const settings: EnterpriseAuthSettings[] = settingsQuery.data ?? [];
   const onlineProviders = onlineSyncProviders.filter((provider) =>
-    settings.some((item) => item.provider === provider && item.corpId?.trim())
+    settings.some((item) => item.provider === provider && item.enabled && item.corpId?.trim())
   );
   const hasOnlineProvider = onlineProviders.length > 0;
 
@@ -86,14 +87,31 @@ export function OrgSyncDrawer({
       onClose={onClose}
       destroyOnHidden
     >
-      <OrgSyncForm
-        onlineProviders={onlineProviders}
-        hasOnlineProvider={hasOnlineProvider}
-        canManage={canManage}
-        loading={settingsQuery.isLoading}
-        teams={teamsQuery.data ?? []}
-        onApplied={onApplied}
-      />
+      {settingsQuery.isError || teamsQuery.isError ? (
+        <Alert
+          type="error"
+          title="同步来源或团队加载失败"
+          action={
+            <Button
+              onClick={() => {
+                void settingsQuery.refetch();
+                void teamsQuery.refetch();
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      ) : (
+        <OrgSyncForm
+          onlineProviders={onlineProviders}
+          hasOnlineProvider={hasOnlineProvider}
+          canManage={canManage}
+          loading={settingsQuery.isLoading}
+          teams={teamsQuery.data ?? []}
+          onApplied={onApplied}
+        />
+      )}
     </Drawer>
   );
 }
@@ -127,6 +145,7 @@ function OrgSyncForm({
   const applyOrg = useApplyOrgSync();
   const importOrg = useImportOrgWorkbook();
 
+  const pageDraft = useManagementFormDraft(true, applyOrg.isPending || importOrg.isPending);
   const targetOptions = useMemo(() => {
     const toOption = (node: TeamTreeNode): TargetTeamOption => ({
       value: node.id,
@@ -150,6 +169,7 @@ function OrgSyncForm({
   }, [source, hasOnlineProvider, loading]);
 
   const resetResult = () => {
+    pageDraft.changed();
     setPreview(null);
     setIssues([]);
   };
@@ -224,7 +244,7 @@ function OrgSyncForm({
         setPreview(null);
         setIssues([]);
         message.success(formatOrgSummary(t, result));
-        onApplied();
+        pageDraft.saved(onApplied);
       } catch (error) {
         setIssues(apiOrgValidationIssues(error));
         message.error(localizedApiErrorMessage(error, t, t('settings.enterprise.orgSyncFailed')));

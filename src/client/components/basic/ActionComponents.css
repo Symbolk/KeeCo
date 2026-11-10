@@ -10,33 +10,33 @@
 
 .tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default {
   color: var(
-    --tlaic-color-danger-on-soft,
+    --keeco-color-danger-on-soft,
     var(--admin-color-danger-on-soft, var(--admin-color-danger, #dc2626))
   );
-  border-color: var(--tlaic-color-danger-border, var(--admin-color-danger, #dc2626));
-  background: var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff));
+  border-color: var(--keeco-color-danger-border, var(--admin-color-danger, #dc2626));
+  background: var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff));
 }
 
 .tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default:not(:disabled):not(
     .ant-btn-disabled
   ):hover {
-  color: var(--tlaic-color-danger-on-soft, var(--admin-color-danger-on-soft, #b91c1c));
-  border-color: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
-  background: var(--tlaic-color-danger-soft, var(--admin-color-danger-soft));
+  color: var(--keeco-color-danger-on-soft, var(--admin-color-danger-on-soft, #b91c1c));
+  border-color: var(--keeco-color-danger, var(--admin-color-danger, #dc2626));
+  background: var(--keeco-color-danger-soft, var(--admin-color-danger-soft));
 }
 
 .tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary {
   color: #ffffff;
-  background: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
-  border-color: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
+  background: var(--keeco-color-danger, var(--admin-color-danger, #dc2626));
+  border-color: var(--keeco-color-danger, var(--admin-color-danger, #dc2626));
 }
 
 .tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary:not(:disabled):not(
     .ant-btn-disabled
   ):hover {
   color: #ffffff;
-  background: var(--tlaic-color-danger-hover, #b91c1c);
-  border-color: var(--tlaic-color-danger-hover, #b91c1c);
+  background: var(--keeco-color-danger-hover, #b91c1c);
+  border-color: var(--keeco-color-danger-hover, #b91c1c);
 }
 
 .tm-high-impact-action-button-warning.ant-btn {
@@ -53,7 +53,7 @@
   background: color-mix(
     in srgb,
     var(--admin-color-warning, #fa8c16) 9%,
-    var(--tlaic-color-bg-container, #ffffff)
+    var(--keeco-color-bg-container, #ffffff)
   );
 }
 

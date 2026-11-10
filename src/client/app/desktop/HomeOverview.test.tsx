@@ -208,31 +208,43 @@ it('opens real conversation targets while keeping the composer on refresh', asyn
   expect(composer.value).toBe('未发送的想法');
 });
 it('keeps failed creation text and its idempotency key, then completes and restores the saved task', async () => {
-  api.command.mockRejectedValueOnce(new Error('保存失败')).mockResolvedValueOnce({
-    todo: { id: 'todo', title: '准备周会', completed: false, revision: 1 }
-  });
+  let saved: { id: string; title: string; completed: boolean; revision: number } | undefined;
+  const read = api.get.getMockImplementation()!;
+  api.get.mockImplementation((path: string) =>
+    path === '/api/v1/personal-todos'
+      ? Promise.resolve({ todos: saved ? [saved] : [] })
+      : read(path)
+  );
+  api.command
+    .mockRejectedValueOnce(new Error('保存失败'))
+    .mockImplementation(async (_path, payload) => {
+      saved = {
+        id: 'todo',
+        title: payload.title,
+        completed: payload.completed ?? false,
+        revision: (saved?.revision ?? 0) + 1
+      };
+      return { todo: saved };
+    });
   setup('/?homeDone=1');
   await waitFor(() => expect(api.get).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: '新增待办' }));
-  const input = screen.getByRole('textbox', { name: '新增待办' }) as HTMLInputElement;
+  const input = screen.getByRole('textbox', { name: '待办名称' }) as HTMLInputElement;
   fireEvent.change(input, { target: { value: '准备周会' } });
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  fireEvent.click(screen.getByRole('button', { name: '创建待办' }));
   await screen.findByText('保存失败');
   expect(input.value).toBe('准备周会');
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  fireEvent.click(screen.getByRole('button', { name: '重试原内容' }));
+  const detail = await screen.findByRole('dialog', { name: '待办详情' });
+  fireEvent.keyDown(detail, { key: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const checkbox = await screen.findByRole('checkbox', { name: '准备周会' });
   expect(api.command.mock.calls[0]![1].commandKey).toBe(api.command.mock.calls[1]![1].commandKey);
-  api.command.mockResolvedValueOnce({
-    todo: { id: 'todo', title: '准备周会', completed: true, revision: 2 }
-  });
   fireEvent.click(checkbox);
   await waitFor(() => expect(screen.queryByRole('checkbox', { name: '准备周会' })).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: '全部待办' }));
-  const history = await screen.findByRole('dialog', { name: '全部待办' });
+  const history = await screen.findByRole('region', { name: '全部待办' });
   await within(history).findByRole('checkbox', { name: '准备周会' });
-  api.command.mockResolvedValueOnce({
-    todo: { id: 'todo', title: '准备周会', completed: false, revision: 3 }
-  });
   fireEvent.click(within(history).getByRole('checkbox', { name: '准备周会' }));
   await waitFor(() =>
     expect(
@@ -383,10 +395,12 @@ it('provides separate reading and creation entries and returns focus from the hi
   const trigger = screen.getByRole('button', { name: '全部待办' });
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = await screen.findByRole('dialog', { name: '全部待办' });
+  const dialog = await screen.findByRole('region', { name: '全部待办' });
   fireEvent.keyDown(dialog, { key: 'Escape', keyCode: 27 });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '全部待办' }))
+  );
 });
 
 it('retries incomplete attention without scan progress or a false empty state', async () => {
@@ -409,104 +423,183 @@ it('retries incomplete attention without scan progress or a false empty state', 
   expect(draft.value).toBe('保留草稿');
 });
 
+it('keeps the full list open when Escape dismisses a todo detail', async () => {
+  const item = { id: 'todo-detail', title: '键盘返回', completed: false, revision: 1 };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/personal-todos' ? { todos: [item] } : { sources: [], events: [] }
+  );
+  setup('/?homeView=todos');
+  fireEvent.click(await screen.findByRole('button', { name: '键盘返回' }));
+  const detail = await screen.findByRole('dialog', { name: '待办详情' });
+  const drawerRoot = detail.closest('[tabindex="-1"]');
+  expect(drawerRoot).toBeTruthy();
+  fireEvent.keyDown(drawerRoot!, { key: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '待办详情' })).toBeNull());
+  expect(screen.getByRole('region', { name: '全部待办' })).toBeTruthy();
+});
+
 it('opens the real todos drawer from a refreshable URL and creates there', async () => {
   setup('/?homeView=todos&homeDate=2026-12-01');
-  const dialog = await screen.findByRole('dialog', { name: '全部待办' });
-  expect(within(dialog).getByRole('textbox', { name: '新增待办' })).toBeTruthy();
+  const dialog = await screen.findByRole('region', { name: '全部待办' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '新增待办' }));
+  const create = await screen.findByRole('dialog', { name: '新增待办' });
+  expect(within(create).getByRole('textbox', { name: '待办名称' })).toBeTruthy();
 });
-it('keeps the original create intent after a lost response and changed title', async () => {
+it('opens the full form directly from home and retains a failed command across reopening', async () => {
   api.command.mockRejectedValueOnce(new Error('结果未知'));
   setup();
   fireEvent.click(screen.getByRole('button', { name: '新增待办' }));
-  const input = screen.getByRole('textbox', { name: '新增待办' });
+  let form = await screen.findByRole('dialog', { name: '新增待办' });
+  expect(screen.queryByRole('button', { name: '完整填写' })).toBeNull();
+  const input = within(form).getByRole('textbox', { name: '待办名称' });
   fireEvent.change(input, { target: { value: '原始待办' } });
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  await screen.findByText('结果未知');
-  fireEvent.change(input, { target: { value: '修改后的待办' } });
-  fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  expect((input as HTMLInputElement).value).toBe('修改后的待办');
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  await screen.findByText('上次新增结果尚未确认，请先重试原内容或明确另建待办。');
-  expect(api.command).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(form).getByRole('button', { name: '创建待办' }));
+  await within(form).findByText('结果未知');
+  expect((input as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(within(form).getByRole('button', { name: '取消' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保留草稿并关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '新增待办' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '新增待办' }));
+  form = await screen.findByRole('dialog', { name: '新增待办' });
+  expect((within(form).getByRole('textbox', { name: '待办名称' }) as HTMLInputElement).value).toBe(
+    '原始待办'
+  );
   api.command.mockResolvedValueOnce({
     todo: { id: 'resolved-todo', title: '原始待办', completed: false, revision: 1 }
   });
-  fireEvent.click(screen.getByRole('button', { name: '重试原内容' }));
-  await waitFor(() => expect(api.command).toHaveBeenCalledTimes(2));
-  expect(api.command.mock.calls[1]![1]).toEqual(api.command.mock.calls[0]![1]);
-  await waitFor(() =>
-    expect((screen.getByRole('textbox', { name: '编辑待办' }) as HTMLInputElement).value).toBe(
-      '修改后的待办'
-    )
-  );
-  api.command.mockRejectedValueOnce(new Error('更新失败'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await screen.findByText('更新失败');
-  expect(api.command).toHaveBeenCalledTimes(3);
-  expect((screen.getByRole('textbox', { name: '编辑待办' }) as HTMLInputElement).value).toBe(
-    '修改后的待办'
-  );
-  expect(api.command.mock.calls[2]![1]).toEqual({
-    title: '修改后的待办',
-    completed: false,
-    expectedRevision: 1
-  });
-  api.command.mockResolvedValueOnce({
-    todo: { id: 'resolved-todo', title: '修改后的待办', completed: false, revision: 2 }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() =>
-    expect(api.command.mock.calls[3]![0]).toBe('/api/v1/personal-todos/resolved-todo')
-  );
-  await waitFor(() => expect(screen.queryByRole('textbox', { name: '编辑待办' })).toBeNull());
-  fireEvent.click(screen.getByRole('button', { name: '编辑待办：修改后的待办' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '编辑待办' }), {
-    target: { value: '取消的修改' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  expect(api.command).toHaveBeenCalledTimes(4);
+  fireEvent.click(within(form).getByRole('button', { name: '重试原内容' }));
+  await screen.findByRole('dialog', { name: '待办详情' });
+  expect(api.command).toHaveBeenCalledTimes(2);
+  expect(api.command.mock.calls[1]).toEqual(api.command.mock.calls[0]);
 });
 
-it('keeps an unknown create visible across unrelated editing, cancel and drawer reopen', async () => {
-  const existing = { id: 'existing-b', title: '已有待办B', completed: false, revision: 1 };
-  api.get.mockImplementation(async (path: string) =>
-    path.includes('personal-todos')
-      ? { todos: [existing] }
-      : path.includes('meeting-research')
-        ? { items: [] }
-        : { sources: [], events: [] }
-  );
-  api.command.mockRejectedValueOnce(new Error('结果未知'));
+it('retains the complete create command and draft across closing and reopening the form', async () => {
   setup('/?homeView=todos');
-  let dialog = await screen.findByRole('dialog', { name: '全部待办' });
-  const input = within(dialog).getByRole('textbox', { name: '新增待办' });
-  fireEvent.change(input, { target: { value: '未确认待办A' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: '添加' }));
-  await within(dialog).findByText('结果未知');
-  fireEvent.click(within(dialog).getByRole('button', { name: '编辑待办：已有待办B' }));
-  expect(within(dialog).queryByRole('textbox', { name: '编辑待办' })).toBeNull();
-  expect(
-    (within(dialog).getByRole('textbox', { name: '新增待办' }) as HTMLInputElement).value
-  ).toBe('未确认待办A');
-  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
-  expect(api.command).toHaveBeenCalledTimes(1);
-  expect(within(dialog).getByRole('button', { name: '重试原内容' })).toBeTruthy();
-  fireEvent.keyDown(dialog, { key: 'Escape', keyCode: 27 });
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  fireEvent.click(screen.getByRole('button', { name: '全部待办' }));
-  dialog = await screen.findByRole('dialog', { name: '全部待办' });
-  expect(
-    within(dialog).getByText('上次新增结果尚未确认，请先重试原内容或明确另建待办。')
-  ).toBeTruthy();
-  api.command.mockResolvedValueOnce({
-    todo: { id: 'resolved-a', title: '未确认待办A', completed: false, revision: 1 }
+  const all = await screen.findByRole('region', { name: '全部待办' });
+  fireEvent.click(within(all).getByRole('button', { name: '新增待办' }));
+  let form = await screen.findByRole('dialog', { name: '新增待办' });
+  fireEvent.change(within(form).getByRole('textbox', { name: '待办名称' }), {
+    target: { value: '未确认待办' }
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: '重试原内容' }));
+  fireEvent.change(within(form).getByRole('textbox', { name: '待办描述' }), {
+    target: { value: '需要保留的完整内容' }
+  });
+  api.command.mockRejectedValueOnce(new Error('结果未知'));
+  fireEvent.click(within(form).getByRole('button', { name: '创建待办' }));
+  await within(form).findByText('结果未知');
+  const original = api.command.mock.calls[0];
+  fireEvent.click(within(form).getByRole('button', { name: '取消' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保留草稿并关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '新增待办' })).toBeNull());
+  fireEvent.click(within(all).getByRole('button', { name: '新增待办' }));
+  form = await screen.findByRole('dialog', { name: '新增待办' });
+  expect(
+    (within(form).getByRole('textbox', { name: '待办描述' }) as HTMLTextAreaElement).value
+  ).toBe('需要保留的完整内容');
+  api.command.mockResolvedValueOnce({
+    todo: {
+      id: 'saved',
+      title: '未确认待办',
+      completed: false,
+      revision: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      details: original![1].details
+    }
+  });
+  fireEvent.click(within(form).getByRole('button', { name: '重试原内容' }));
   await waitFor(() => expect(api.command).toHaveBeenCalledTimes(2));
-  expect(api.command.mock.calls[1]).toEqual(api.command.mock.calls[0]);
-  await waitFor(() =>
-    expect(within(dialog).queryByRole('button', { name: '重试原内容' })).toBeNull()
+  expect(api.command.mock.calls[1]).toEqual(original);
+});
+
+it('shows one saved record on the home list and detail, and keeps a failed edit', async () => {
+  let saved:
+    | {
+        id: string;
+        title: string;
+        completed: boolean;
+        revision: number;
+        createdAt: string;
+        updatedAt: string;
+        details?: { description?: string };
+      }
+    | undefined;
+  const read = api.get.getMockImplementation()!;
+  api.get.mockImplementation((path: string) =>
+    path.includes('/api/v1/personal-todos/')
+      ? Promise.resolve({ todo: saved })
+      : path.includes('personal-todos')
+        ? Promise.resolve({ todos: saved ? [saved] : [] })
+        : read(path)
   );
-  expect(api.command.mock.calls.every(([path]) => path === '/api/v1/personal-todos')).toBe(true);
+  api.command
+    .mockImplementationOnce(
+      async (_path: string, payload: { title: string; details?: { description?: string } }) => {
+        saved = {
+          id: 'same-todo',
+          title: payload.title,
+          completed: false,
+          revision: 1,
+          createdAt: '2026-11-10T01:00:00.000Z',
+          updatedAt: '2026-11-10T01:00:00.000Z',
+          details: payload.details
+        };
+        return { todo: saved };
+      }
+    )
+    .mockRejectedValueOnce(new Error('保存失败，已保留输入。'))
+    .mockImplementationOnce(
+      async (_path: string, payload: { title: string; details?: { description?: string } }) => {
+        saved = {
+          ...saved!,
+          title: payload.title,
+          details: payload.details,
+          revision: 2,
+          updatedAt: '2026-11-10T02:00:00.000Z'
+        };
+        return { todo: saved };
+      }
+    );
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '新增待办' }));
+  const create = await screen.findByRole('dialog', { name: '新增待办' });
+  fireEvent.change(within(create).getByRole('textbox', { name: '待办名称' }), {
+    target: { value: '整理接口说明' }
+  });
+  fireEvent.change(within(create).getByRole('textbox', { name: '待办描述' }), {
+    target: { value: '核对字段' }
+  });
+  fireEvent.click(within(create).getByRole('button', { name: '创建待办' }));
+  const created = await screen.findByRole('dialog', { name: '待办详情' });
+  expect(within(created).getByRole('heading', { name: '整理接口说明' })).toBeTruthy();
+  expect(within(created).getByText('核对字段')).toBeTruthy();
+  fireEvent.keyDown(created, { key: 'Escape', keyCode: 27 });
+  await screen.findByRole('checkbox', { name: '整理接口说明' });
+  fireEvent.click(screen.getByRole('button', { name: '全部待办' }));
+  const list = await screen.findByRole('region', { name: '全部待办' });
+  fireEvent.click(within(list).getByRole('button', { name: '整理接口说明' }));
+  const detail = await screen.findByRole('dialog', { name: '待办详情' });
+  expect(within(detail).getByText('核对字段')).toBeTruthy();
+  fireEvent.click(within(detail).getByRole('button', { name: '编辑' }));
+  const edit = await screen.findByRole('dialog', { name: '编辑待办' });
+  const title = within(edit).getByRole('textbox', { name: '待办名称' });
+  fireEvent.change(title, { target: { value: '整理接口说明修订' } });
+  fireEvent.click(within(edit).getByRole('button', { name: '保存' }));
+  await within(edit).findByText('保存失败，已保留输入。');
+  expect((title as HTMLInputElement).value).toBe('整理接口说明修订');
+  expect(
+    (within(edit).getByRole('textbox', { name: '待办描述' }) as HTMLTextAreaElement).value
+  ).toBe('核对字段');
+  fireEvent.click(within(edit).getByRole('button', { name: '保存' }));
+  const updated = await screen.findByRole('dialog', { name: '待办详情' });
+  expect(within(updated).getByRole('heading', { name: '整理接口说明修订' })).toBeTruthy();
+  expect(within(updated).getByText('核对字段')).toBeTruthy();
+  fireEvent.keyDown(updated, { key: 'Escape', keyCode: 27 });
+  await within(list).findByRole('checkbox', { name: '整理接口说明修订' });
+  fireEvent.keyDown(list, { key: 'Escape', keyCode: 27 });
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('list', { name: '手动待办' })).getByText('整理接口说明修订')
+    ).toBeTruthy()
+  );
 });

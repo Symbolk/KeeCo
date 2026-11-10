@@ -296,6 +296,35 @@ describe('WP08 ComputerUseService — observe/act through the runtime', () => {
     expect(observed.error.code).toBe('resource_busy');
   });
 
+  it('refuses observe and act after OS authorization is withdrawn, without touching the driver', async () => {
+    const { service, provider, resource } = await opened();
+    provider.availability = {
+      available: false,
+      reason: 'cua-driver TCC gate: Screen Recording=denied'
+    };
+    const observed = await service.observe({
+      context: runContext(),
+      resourceId: resource.resourceId,
+      request: { modes: ['image'] }
+    });
+    expect(observed).toMatchObject({ error: { code: 'capability_unavailable' } });
+    const acted = await service.act({
+      context: runContext(),
+      resourceId: resource.resourceId,
+      invocationId: newEntityId(),
+      action: {
+        kind: 'activate',
+        target: {
+          observationId: resource.observation.observationId,
+          targetRef: 'el:1',
+          revision: resource.observation.revision
+        }
+      }
+    });
+    expect(acted).toMatchObject({ error: { code: 'capability_unavailable' } });
+    expect(provider.actCalls).toBe(0);
+  });
+
   it('act runs through the operation ledger and returns a parsed receipt', async () => {
     const { service, provider, resource } = await opened();
     const receipt = await service.act({

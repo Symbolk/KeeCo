@@ -6,6 +6,9 @@ export interface ConversationalStudioLayoutProps {
   toolbar?: ReactNode;
   config: ReactNode;
   preview: ReactNode;
+  /** Admin console opens debug as its own page and keeps the session mounted. */
+  previewPlacement?: 'split' | 'page';
+  previewOpen?: boolean;
   previewDrawerOpen?: boolean;
   onPreviewDrawerClose?: () => void;
   conflict?: ReactNode;
@@ -19,6 +22,8 @@ export function ConversationalStudioLayout({
   toolbar,
   config,
   preview,
+  previewPlacement = 'split',
+  previewOpen = false,
   previewDrawerOpen = false,
   onPreviewDrawerClose,
   conflict
@@ -26,18 +31,28 @@ export function ConversationalStudioLayout({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const screens = Grid.useBreakpoint();
+  const pagePreview = previewPlacement === 'page';
 
   return (
     <div className="agent-studio">
       {toolbar ? <div className="agent-studio-toolbar">{toolbar}</div> : null}
       {conflict}
       <div className="agent-studio-workspace agent-studio-workspace-split">
-        <div className="agent-studio-pane agent-studio-pane-config">{config}</div>
-        {screens.xl ? (
+        <div
+          className="agent-studio-pane agent-studio-pane-config"
+          hidden={pagePreview && previewOpen}
+        >
+          {config}
+        </div>
+        {pagePreview ? (
+          <div className="agent-console-debug-page" hidden={!previewOpen}>
+            {preview}
+          </div>
+        ) : screens.xl ? (
           <div className="agent-studio-pane agent-studio-pane-preview">{preview}</div>
         ) : null}
       </div>
-      {!screens.xl ? (
+      {!pagePreview && !screens.xl ? (
         <Drawer
           open={previewDrawerOpen}
           placement="right"

@@ -14,7 +14,7 @@ import {
   type ReactNode
 } from 'react';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Input, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import {
   ClipboardPaste,
   Copy,
@@ -762,9 +762,9 @@ function ProjectFiles({
                           label: interfaceCopy('复制相对路径'),
                           icon: <Copy size={15} />,
                           onClick: () => {
-                            void navigator.clipboard
-                              .writeText(entry.key)
-                              .catch(() => setError(interfaceCopy('无法复制路径，请重试')));
+                            void copyTextToClipboard(entry.key).then((copied) => {
+                              if (!copied) setError(interfaceCopy('无法复制路径，请重试'));
+                            });
                           }
                         },
                         ...(open?.fileMoved

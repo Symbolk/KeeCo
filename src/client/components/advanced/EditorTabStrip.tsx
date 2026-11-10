@@ -12,18 +12,20 @@ import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
 import './EditorTabStrip.css';
 
-export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(
-  function EditorTabHeader({ className, ...props }, ref) {
-    useInterfaceLanguage();
-    return (
-      <header
-        {...props}
-        ref={ref}
-        className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
-      />
-    );
-  }
-);
+export const EditorTabHeader = forwardRef<
+  HTMLElement,
+  HTMLAttributes<HTMLElement> & { variant?: 'underline' | 'card' | 'management' }
+>(function EditorTabHeader({ className, variant = 'underline', ...props }, ref) {
+  useInterfaceLanguage();
+  return (
+    <header
+      {...props}
+      ref={ref}
+      data-variant={variant}
+      className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
+    />
+  );
+});
 
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {

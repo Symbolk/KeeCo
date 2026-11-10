@@ -247,7 +247,7 @@ describe('collaboration user message chrome', () => {
     );
     expect(transcriptStyles).not.toMatch(/#efe7f9|#57816d|#8661b5/i);
     expect(transcriptStyles).toMatch(
-      /\.collaboration-event-status\.is-success\s*\{\s*color:\s*var\(--tlaic-color-success/s
+      /\.collaboration-event-status\.is-success\s*\{\s*color:\s*var\(--keeco-color-success/s
     );
   });
 });

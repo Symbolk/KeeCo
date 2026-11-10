@@ -2,11 +2,11 @@
 /* Desktop content layout; composer positioning is owned by shared components. */
 html .desktop-workspace .os-desktop.os-desktop-guest,
 .os-desktop.os-desktop-guest {
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 html.theme-dark .desktop-workspace .os-desktop.os-desktop-guest,
 html.theme-dark .os-desktop.os-desktop-guest {
-  background: var(--tlaic-color-bg-layout, #0f172a);
+  background: var(--keeco-color-bg-layout, #0f172a);
 }
 html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-desktop.os-desktop-guest::before {
@@ -82,22 +82,22 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   max-width: none;
 }
 .os-desktop {
-  --os-ink: var(--tlaic-color-text-heading);
-  --os-muted: var(--tlaic-color-text-secondary);
-  --os-accent: var(--tlaic-color-primary);
-  --os-line: var(--tlaic-color-split);
-  --os-surface: var(--tlaic-color-bg-container);
-  --os-inner: var(--tlaic-color-bg-container);
-  --os-sidebar: var(--tlaic-color-bg-fill);
-  --os-selection: var(--tlaic-color-primary-soft);
-  --os-divider: var(--tlaic-color-split);
+  --os-ink: var(--keeco-color-text-heading);
+  --os-muted: var(--keeco-color-text-secondary);
+  --os-accent: var(--keeco-color-primary);
+  --os-line: var(--keeco-color-split);
+  --os-surface: var(--keeco-color-bg-container);
+  --os-inner: var(--keeco-color-bg-container);
+  --os-sidebar: var(--keeco-color-bg-fill);
+  --os-selection: var(--keeco-color-primary-soft);
+  --os-divider: var(--keeco-color-split);
   --os-radius: 16px;
   position: relative;
   isolation: isolate;
   min-height: 100%;
   color: var(--os-ink);
-  font-family: var(--tlaic-font-family, 'PingFang SC', sans-serif);
-  background: var(--tlaic-color-bg-layout, #f4f6fa);
+  font-family: var(--keeco-font-family, 'PingFang SC', sans-serif);
+  background: var(--keeco-color-bg-layout, #f4f6fa);
   padding-bottom: 32px;
 }
 .os-desktop::before {
@@ -105,7 +105,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: var(--tlaic-color-bg-layout, #f4f6fa);
+  background: var(--keeco-color-bg-layout, #f4f6fa);
   pointer-events: none;
 }
 .os-desktop * {
@@ -133,9 +133,12 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   width: 140px;
   height: auto;
 }
+.os-brand-logo-dark {
+  display: none;
+}
 .os-brand small {
   font-size: 10px;
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   padding-left: 37px;
   letter-spacing: 0.02em;
 }
@@ -203,15 +206,15 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   border-radius: 5px;
 }
 .os-card-open:hover {
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   color: var(--os-accent) !important;
 }
 .os-card-content {
   padding: 0 16px 14px;
 }
 .os-window .os-card-heading {
-  background: var(--tlaic-color-bg-fill);
-  border-bottom: 1px solid var(--tlaic-color-border);
+  background: var(--keeco-color-bg-fill);
+  border-bottom: 1px solid var(--keeco-color-border);
   margin-bottom: 8px;
   padding-top: 10px;
 }
@@ -227,7 +230,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   padding: 5px 9px;
 }
 .os-card-tabs > span {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-weight: 600;
 }
 .os-card-footer {
@@ -238,7 +241,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-accent) !important;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--tlaic-color-border);
+  border-top: 1px solid var(--keeco-color-border);
 }
 .os-app-icon {
   width: 44px;
@@ -302,7 +305,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-task-ring {
   width: 15px;
   height: 15px;
-  border: 1.5px solid var(--tlaic-color-border);
+  border: 1.5px solid var(--keeco-color-border);
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -332,7 +335,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-loading i {
   height: 12px;
   border-radius: 4px;
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 .os-clock {
   background: var(--os-surface);
@@ -396,7 +399,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   height: 31px;
   border-radius: 4px;
   margin: 5px 0 8px;
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   box-shadow:
     inset 0 1px 1px #fff9,
     0 3px 5px #00000012;
@@ -409,7 +412,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   width: 22px;
   height: 7px;
   border-radius: 4px 6px 0 0;
-  background: var(--tlaic-color-primary);
+  background: var(--keeco-color-primary);
 }
 .os-folder-grid strong {
   font-size: 11px;
@@ -501,7 +504,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   box-shadow:
     0 6px 20px #00000028,
     0 0 0 10px #fff8;
@@ -593,7 +596,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   min-height: 100dvh;
 }
 .os-mobile::before {
-  background: var(--tlaic-color-bg-layout, #f4f6fa);
+  background: var(--keeco-color-bg-layout, #f4f6fa);
 }
 .os-mobile .os-topbar {
   max-width: 880px;
@@ -648,8 +651,8 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   border-radius: var(--os-radius);
   padding: 22px;
   margin-top: 16px;
-  color: var(--tlaic-color-on-primary) !important;
-  background: var(--tlaic-color-primary);
+  color: var(--keeco-color-on-primary) !important;
+  background: var(--keeco-color-primary);
   font-size: 17px;
 }
 .os-mobile-banner small {
@@ -665,7 +668,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   left: 0;
   right: 0;
   bottom: 0;
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
   backdrop-filter: blur(20px);
   border-top: 1px solid #fff;
   padding: 10px 10px max(10px, env(safe-area-inset-bottom));
@@ -676,7 +679,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: 10px;
   padding: 5px 0;
   max-width: 110px;
@@ -815,21 +818,24 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 }
 /* App color mode remains independent from platform geometry. */
 html.theme-dark .os-desktop {
-  --os-ink: var(--tlaic-color-text-heading);
-  --os-muted: var(--tlaic-color-text-secondary);
-  --os-accent: var(--tlaic-color-primary);
-  --os-line: var(--tlaic-color-split);
-  --os-surface: var(--tlaic-color-bg-container);
-  --os-inner: var(--tlaic-color-bg-container);
-  --os-sidebar: var(--tlaic-color-bg-fill);
-  --os-selection: var(--tlaic-color-primary-soft);
-  --os-divider: var(--tlaic-color-split);
+  --os-ink: var(--keeco-color-text-heading);
+  --os-muted: var(--keeco-color-text-secondary);
+  --os-accent: var(--keeco-color-primary);
+  --os-line: var(--keeco-color-split);
+  --os-surface: var(--keeco-color-bg-container);
+  --os-inner: var(--keeco-color-bg-container);
+  --os-sidebar: var(--keeco-color-bg-fill);
+  --os-selection: var(--keeco-color-primary-soft);
+  --os-divider: var(--keeco-color-split);
 }
-html.theme-dark .os-brand img {
-  filter: brightness(0) invert(1);
+html.theme-dark .os-brand-logo-light {
+  display: none;
+}
+html.theme-dark .os-brand-logo-dark {
+  display: block;
 }
 html.theme-dark .os-brand small {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 html.theme-dark .os-window .os-card-heading,
 html.theme-dark .os-files-body nav {
@@ -839,7 +845,7 @@ html.theme-dark .os-clock {
   background: var(--os-surface);
 }
 html.theme-dark .os-mobile-navigation {
-  background: var(--tlaic-color-bg-fill);
+  background: var(--keeco-color-bg-fill);
 }
 /* Reference composition: application windows and compact widgets share one desktop. */
 .os-folder-artwork {
@@ -1014,23 +1020,10 @@ html.theme-dark .os-mobile-navigation {
   flex: 0 0 auto;
   width: 44px;
   height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--sess-muted);
   cursor: pointer;
   transition:
     color 140ms ease,
     background-color 140ms ease;
-}
-.home-mobile-header-button:hover {
-  color: var(--sess-text);
-  background: color-mix(in srgb, var(--sess-text) 6%, transparent);
-}
-.home-mobile-header-button:focus-visible {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: 2px;
 }
 a.home-mobile-header-button {
   text-decoration: none;

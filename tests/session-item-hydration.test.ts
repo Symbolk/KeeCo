@@ -182,7 +182,7 @@ describe('Session item fact hydration', () => {
     expect(result.map((value) => (value.payload as { text: string }).text)).toEqual(
       items.map((_, i) => `reply ${i}`)
     );
-    expect(result[0]?.payload).toMatchObject({ reasoning: 'actual summary' });
+    expect(result[0]?.payload).toMatchObject({ reasoning: '' });
     expect(s.runs.getRun).toHaveBeenCalledTimes(1);
     expect(s.ledger.loadCorrelations).toHaveBeenCalledTimes(1);
     expect(s.runs.listCalls).not.toHaveBeenCalled();
@@ -312,4 +312,39 @@ it('preserves the external presentation owner instead of replacing every message
     status: 'running'
   });
   expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+});
+
+it('removes historic private reasoning even when the referenced run is no longer available', async () => {
+  const s = sources();
+  const runs = { ...s.runs, getRun: async () => null };
+  const historic = {
+    ...item('old'),
+    payload: { runId: 'old', historical: true, text: '公开正文', reasoning: 'private-receipt' }
+  };
+  const [result] = await hydrateSessionItems(scope, [historic], { ...s, runs });
+  expect(result?.payload).toMatchObject({ text: '公开正文', reasoning: '' });
+});
+
+it('recovers the submitter of an old resolved question within its own session', async () => {
+  const getQuestion = vi.fn(
+    async () =>
+      ({ answeredByType: 'human', answeredById: 'recorded-user' }) as NonNullable<
+        Awaited<
+          ReturnType<
+            import('@keeco/plugins/builtin/sessions').SessionDelegationStore['getQuestion']
+          >
+        >
+      >
+  );
+  const resolved = {
+    ...item('question'),
+    kind: 'question' as const,
+    payload: { questionId: 'q', answered: true }
+  };
+  const [result] = await hydrateSessionItems(scope, [resolved], {
+    ...sources(),
+    questions: { getQuestion }
+  });
+  expect(getQuestion).toHaveBeenCalledWith(scope, resolved.sessionId, 'q');
+  expect(result?.payload).toMatchObject({ answeredBy: { type: 'human', id: 'recorded-user' } });
 });

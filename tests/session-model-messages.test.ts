@@ -109,7 +109,7 @@ describe('one reply per actual model dispatch', () => {
       JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
     ).not.toContain('已修改并通过验证。');
   });
-  it('retains provider reasoning separately and projects a reasoning-only dispatch', async () => {
+  it('keeps reasoning-only receipts out of public session messages', async () => {
     const h = await fixture();
     const call: CallCorrelationRecord = {
       ...reply('reasoning-only', '', '2026-10-01T00:00:01Z'),
@@ -118,12 +118,10 @@ describe('one reply per actual model dispatch', () => {
         blocks: [{ type: 'reasoning', text: '检查所需资料。' }]
       }
     };
-    expect(readSessionModelMessage(call)).toMatchObject({ text: '', reasoning: '检查所需资料。' });
+    expect(readSessionModelMessage(call)).not.toHaveProperty('reasoning');
     await projectSessionModelMessage(h.store, scope, sessionId, run, call);
     await h.projection.advance(scope, sessionId);
-    expect((await h.store.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([
-      'message:run:reasoning-only'
-    ]);
+    expect((await h.store.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([]);
     expect(
       JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
     ).not.toContain('检查所需资料。');

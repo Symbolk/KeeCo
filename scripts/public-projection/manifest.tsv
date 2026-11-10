@@ -66,7 +66,7 @@
 100644	53b450a07543886088f7c900596be0474feb537c	apps/api/src/app-store-system-calendar.ts
 100644	26cb26145a87600aa9285a9e1c40fcc55117324e	apps/api/src/app-store-usage-navigation.ts
 100644	bad50f0950dc67b507c302ad6804be1fb7347527	apps/api/src/app-store.ts
-100644	241f2bd5a5355102b434aae05886587e360f807d	apps/api/src/app.ts
+100644	c18a821b434053a0f74668d2c1aa2f38282817f2	apps/api/src/app.ts
 100644	5d84a9a06e7208632b1a22667072b5cd623cd18f	apps/api/src/application-permissions.ts
 100644	29f2f5304f48c492eb110d975cc441b088ebee31	apps/api/src/artifacts.ts
 100644	91d2920a40a66ce721fc1502e26f6a71662e3b1b	apps/api/src/asr.ts
@@ -226,7 +226,7 @@
 100644	a42893295c6d2964440d51ecc6ade9018db4d137	apps/api/src/local-document-handoff.ts
 100644	ab258614c922a0718d8e27dff1bb8614d3af0c3b	apps/api/src/local-documents-authority.ts
 100644	f13e4abe48c46df8e4182ed5e1a3889c284b7692	apps/api/src/local-domain-history-evidence.ts
-100644	d01211bb7e948729cc8aec3239d4167451a3dd4f	apps/api/src/local-entry.ts
+100644	5450a993a56e1f8167983d874fabf536debf11f2	apps/api/src/local-entry.ts
 100644	aad258db07acfe95dd210388c030d4f4aa822cbf	apps/api/src/local-feishu-agenda.ts
 100644	1fdf07ffed1df853336d3822cf69e1de8961251b	apps/api/src/local-file-artifacts.ts
 100644	4503f0c6c11d2c8ef1c7c101654588211bfc648d	apps/api/src/local-file-legacy-media.ts
@@ -369,7 +369,7 @@
 100644	6ca86bd6a8c37d62c37555d016de7b149aa74a33	apps/api/src/session-events.ts
 100644	4134bbabe090af700c76674f943c03b21ba0d629	apps/api/src/session-feedback.ts
 100644	d5d357d340c4fbda845c9894f33ec8d16cabf55c	apps/api/src/session-goals.ts
-100644	198fe069d2ee7f6fb60c1ce2fb89183d9b2d4617	apps/api/src/session-item-hydration.ts
+100644	e9daf1e072a5dfa2ba1bcaddc2255cd227a74cd7	apps/api/src/session-item-hydration.ts
 100644	70d8239ab773b4a031770cb9bd9f4796094f64ec	apps/api/src/session-meetings.ts
 100644	603b566d0637f57d9576dd9c37fd0fb5465095cd	apps/api/src/session-members.ts
 100644	abd93b50d44df26abeb2889a8ec59f0495a429f5	apps/api/src/session-memory.ts
@@ -799,7 +799,7 @@
 100644	e9ded236972a4f85be26de0b7dfea1bd4fcb8f46	docs/market-detail-preview/package.json
 100644	bec033273616adad593fa5db36f1c7ce3bd29c4e	docs/market-detail-preview/sidebars.mjs
 100644	9c297ee8c88bb9a5576105cfdb67655374c49907	docs/market-detail-preview/src/components/ResourceActions.jsx
-100644	f53d0da3da396eb24cb756e20eab6ef37c9342a6	docs/migration/api-coverage.json
+100644	f3b9ff35cd87b422d5320cf5b8e469f391566a31	docs/migration/api-coverage.json
 100644	39abe48e924cd55bfd05644f2f35859c230d6334	docs/migration/retired-apis.md
 100644	806ce855c388fef8b667ee81caec101e6eb1ca1d	docs/plans/2026-10-30-design-tokens-and-page-skeletons.md
 100644	adcc3c01382c27f08d1aea1cf36e42cfd531caf7	docs/plans/2026-11-08-cordis-architecture-integration-plan.md	scripts/public-projection/overrides/docs/plans/2026-11-08-cordis-architecture-integration-plan.md
@@ -1882,7 +1882,7 @@
 100644	da75f4e89d10b53db746114543683af783b4de35	packages/execution-plane/src/sandbox-plugin.ts
 100644	02f83951dea4030b0ad8a419d070780651059eab	packages/execution-plane/src/scoped-memory-authority.ts
 100644	5131a40e759441bd50a2675284475e03bd7f2690	packages/execution-plane/src/scoped-memory-lineage.ts
-100644	7b20d77d10a3dd950b3fb78ff364836ad125f59a	packages/execution-plane/src/session-advance.ts
+100644	0b7529fd10a15c8d8d8d6031035a2d536e23a6c0	packages/execution-plane/src/session-advance.ts
 100644	8deee8032cabefec708eecb0653e77b1719ae89a	packages/execution-plane/src/session-agent-resolver.ts
 100644	cbc21760bfa09f656ada6a48a551a056ffbd9b38	packages/execution-plane/src/session-approval-policy.ts
 100644	2a25784083d3aa7cb9b18da1d1703490c8ff7854	packages/execution-plane/src/session-artifacts.ts
@@ -1899,12 +1899,12 @@
 100644	d1f9aacff5da1b5398bc9693ec339ad620eb758d	packages/execution-plane/src/session-goal-completion.ts
 100644	253161d06e8bff8a5d17890d6877f240dc8d2acf	packages/execution-plane/src/session-goal-execution.ts
 100644	fa1257a350a7e8c5ef32e6876462ad44e6f49e65	packages/execution-plane/src/session-internal-tools.ts
-100644	4cc463a631153c8d5716a1c0d9c017db738bf804	packages/execution-plane/src/session-item-hydration.ts
+100644	c0e7638e4e52b5b26a9e5c946b8d38a284c93b62	packages/execution-plane/src/session-item-hydration.ts
 100644	5723291603d06321d7ccd984934e9810ac4eccd0	packages/execution-plane/src/session-maintenance-evidence.ts
 100644	ecaffba3bb583a28e1e36b58f15306815cb4a433	packages/execution-plane/src/session-meeting-evidence.ts
 100644	10ebc6d6c43bab4d13714454ef33054d1a5bd6ad	packages/execution-plane/src/session-memory-event.ts
 100644	7f236cb28a77c2334bc61bd17b27cd54fde4bdab	packages/execution-plane/src/session-messages-sqlite.ts
-100644	49bc232f04937efceda8d8fbaa6d71b494962046	packages/execution-plane/src/session-messages.ts
+100644	11989b36c67233a5681469f77611ce974d7554b2	packages/execution-plane/src/session-messages.ts
 100644	0a1b84f2b995bc95341e0b9a58e99f0d5cd46a4d	packages/execution-plane/src/session-model-operations.ts
 100644	d0083c3a7b904182aab3772104deeb5e9bdfd120	packages/execution-plane/src/session-resource-authority.ts
 100644	08568692b58a1342649895c434ccbcf4f035ac7f	packages/execution-plane/src/session-resource-context.ts
@@ -3440,7 +3440,7 @@
 100644	fa68a663b9b9a995128c4346c347545f1106dd11	packages/plugins/src/builtin/sessions/service/src/project-materials.ts
 100644	f5a4b999b8df9e2d3181dd7a0567761ef456df80	packages/plugins/src/builtin/sessions/service/src/project-session-pages.ts
 100644	cb7811819ba97e2b2390b814f6590323655d4ff2	packages/plugins/src/builtin/sessions/service/src/project-tree-transfer.ts
-100644	855fa67a93b3ed7a9d1bace0d8ca9dd00e3d0448	packages/plugins/src/builtin/sessions/service/src/projection.ts
+100644	e9969fef6c7ec047e2a43d8b80a94a82d37abcdf	packages/plugins/src/builtin/sessions/service/src/projection.ts
 100644	6ac82d5b30a9860942d2be81d551216756a08072	packages/plugins/src/builtin/sessions/service/src/projects-pg.ts
 100644	d16279b2ef749e36b76b95f39ab0aead1208da5f	packages/plugins/src/builtin/sessions/service/src/projects-sqlite.ts
 100644	e6582b68bd5774913516cdb32bd88918039e62d4	packages/plugins/src/builtin/sessions/service/src/recovery/DESIGN.md
@@ -3818,7 +3818,7 @@
 100644	e9369501a26af77dcb4896ea1af755c87a7d3487	public/logo-mark.png
 100644	b1671be5c8cb4ba898e902e59cdc18691c3cf8ea	public/logo-mark.svg
 100644	d5fd1623353258cb5d48984416d27ba09b25ece5	public/logo.svg
-100644	2bc851a406039c48ae9870c733dc3a5e4f9900e8	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
+100644	a714ccd4cf0fea758f365e00ea37c64c97db8fbe	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
 100644	b2d196f970021e5f01a57d341ca75bd34777f132	runtime/ADOPTION-MAP.md
 100644	94039691eaea37962ae8eb437a50e466d58b1896	runtime/CORDIS-PLUGIN-AUTHORING.md
 100644	f6c46286248b4a415d2b9dc29ba1d2a1b04f7cf1	runtime/HARNESS-EXECUTION-CONTRACTS.md
@@ -8933,14 +8933,14 @@
 100644	dbe6cfc1d1b71783551ad9b1fb33a9f4df9e4cae	tests/session-input-no-length-limit.test.ts
 100644	32252488a7d5173808684b84faef912dd1e4b1c1	tests/session-item-evidence.pg.test.ts
 100644	24a7b0467f0b25182c9347a1e0597d37f576ee50	tests/session-item-evidence.test.ts
-100644	472f5bde1042361c80141b6071fb0c961f1da7a2	tests/session-item-hydration.test.ts
-100644	435eea85c140577803c0bb67385f642df704a8be	tests/session-ledger-stream.test.ts
+100644	c019bccb9b46c0f9d3706f096fd8ff95ea019ac8	tests/session-item-hydration.test.ts
+100644	0e26d2dec80a48b5137c777ad1b3d4e083f2a635	tests/session-ledger-stream.test.ts
 100644	8d10fd80bc2689a536958929f3fff43a80b9c461	tests/session-maintenance-evidence.test.ts
 100644	2c0643401f4ff75096e2d9c59f9f5238d3842c61	tests/session-meeting-evidence.test.ts
 100644	53eb3bb3c842ae45c44b2daf0389e38264474b59	tests/session-meetings.pg.test.ts
 100644	eaa02bbbf87fc885129cafad62bbf76101b8fd9f	tests/session-memory.pg.test.ts
-100644	b9462aaff6404857aa0eec6dc8c72a9ab79e4e7f	tests/session-model-messages.pg.test.ts
-100644	72893fb9ea2e08249730ac0976bad3bf645cbe74	tests/session-model-messages.test.ts
+100644	685138dafd0c1c233d93d28f8d39e0c6356e529d	tests/session-model-messages.pg.test.ts
+100644	f48b6a9abcc19486bb9dbffb71df50feaeac1097	tests/session-model-messages.test.ts
 100644	53aad00ec4f0d6786de52c99233d7bfc09be8885	tests/session-office-fullflow.pg.test.ts
 100644	9f1f38b5ec0f344b8e28cac7d66d8ac3a87f2fa2	tests/session-plan-review.test.ts
 100644	676cfb9c3ff374bd15a8a88f7e64c1ac231e21ab	tests/session-plugin-composition.test.ts

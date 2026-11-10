@@ -7938,6 +7938,7 @@ async function buildAppCore(
         },
         hydrateItems: (scope, items) =>
           hydratePgSessionItems(pool, scope, items, {
+            questions: unifiedSessionStore,
             admission: unifiedSessionAdmission,
             resources: new PgGenuiStore(pool)
           }),

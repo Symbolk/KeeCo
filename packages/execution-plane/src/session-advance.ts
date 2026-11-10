@@ -796,6 +796,30 @@ export class SessionAdvance {
     run: RunFacts,
     parentItemId?: string
   ): Promise<void> {
+    // Provider tool IDs are scoped to a run. An ambiguous or missing ID
+    // leaves the call unlinked rather than guessing from timestamps.
+    const issuers = new Map<string, string | null>();
+    const indexTools = (modelCallId: string, tools: unknown) => {
+      if (!Array.isArray(tools)) return;
+      for (const tool of tools) {
+        if (typeof tool?.id !== 'string') continue;
+        const previous = issuers.get(tool.id);
+        issuers.set(
+          tool.id,
+          previous === undefined || previous === modelCallId ? modelCallId : null
+        );
+      }
+    };
+    for (const model of run.calls ?? []) {
+      if (model.kind === 'model') indexTools(model.id, model.result?.toolCalls);
+    }
+    for (const model of run.nativeCalls ?? []) {
+      if (model.kind === 'model')
+        indexTools(
+          model.callId,
+          model.receipt?.blocks?.filter((block) => block.type === 'tool-call')
+        );
+    }
     for (const call of run.calls ?? []) {
       // This is evidence from the persisted model input, not the configured
       // skill list. Old calls without adoption evidence are not backfilled.
@@ -856,6 +880,12 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.id,
             tool: call.capabilityId,
+            ...(typeof call.input.toolCallId === 'string' && issuers.get(call.input.toolCallId)
+              ? { sourceModelCallId: issuers.get(call.input.toolCallId) }
+              : {}),
+            ...(['succeeded', 'failed', 'canceled'].includes(call.status)
+              ? { settledAt: call.updatedAt.toISOString() }
+              : {}),
             ...(call.kind !== 'model'
               ? {
                   enterpriseProvided:
@@ -957,6 +987,9 @@ export class SessionAdvance {
             runId: run.runId,
             callId,
             tool: approval.toolName,
+            ...(issuers.get(approval.callId)
+              ? { sourceModelCallId: issuers.get(approval.callId) }
+              : {}),
             ...(run.tools?.find((tool) => tool.capability === approval.toolName)?.display
               ? {
                   toolDisplay: run.tools.find((tool) => tool.capability === approval.toolName)!
@@ -1034,6 +1067,12 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.callId,
             tool: call.providerOrTool,
+            ...(call.kind === 'tool' &&
+            call.callId.startsWith('tool:') &&
+            issuers.get(call.callId.slice(5))
+              ? { sourceModelCallId: issuers.get(call.callId.slice(5)) }
+              : {}),
+            ...(call.receiptRecordedAt ? { settledAt: call.receiptRecordedAt } : {}),
             ...(call.kind !== 'model'
               ? {
                   enterpriseProvided:

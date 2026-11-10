@@ -1,6 +1,6 @@
 {
-  "release": "keeco-af47877986f4",
-  "sourceDigest": "af47877986f4aa8ca7396435fc5abb9879a3327e216a9cb9fea3dae77003c172",
+  "release": "keeco-6b3c51303506",
+  "sourceDigest": "6b3c513035062dd3dc9c6c05a4def2a6b2cea2584c537565dc93d42925b8efc6",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -216,7 +216,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "a6fb3e49dc159a77f266d1f2f82e42d345af62c9f8eaa65fe73a9ee2388368a0"
+      "sha256": "f4846dd6ec5df0cfbadb335cf0f751be79b2aab19580ac2cfc1ca485b0000b65"
     },
     {
       "file": "apps/api/src/application-permissions.ts",
@@ -856,7 +856,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "c9f9faaac839d155aef3417f19040ae69ca25736e4123c1977c2da67452c5ef0"
+      "sha256": "b9a2a199b364d6f55f19063808d93f645eb62f67c5b8e79e21525404340d2b5d"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -1428,7 +1428,7 @@
     },
     {
       "file": "apps/api/src/session-item-hydration.ts",
-      "sha256": "53b3d07883756a390248155463b15bf17b20a675fb87d9b02156e7d778baad81"
+      "sha256": "b0e8124dc2e889f5e7dbe02a24a841202cc3e5a96867c14dc393f108852cc8ac"
     },
     {
       "file": "apps/api/src/session-meetings.ts",
@@ -6600,7 +6600,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-advance.ts",
-      "sha256": "bb129335a0aed2147848a649759c3f2acda5977858acedda01df99a0a6307fb1"
+      "sha256": "c10b53f9e0c50d068cf4dbacb2896b201608a99e958bb1154a164cc3ef7aace0"
     },
     {
       "file": "packages/execution-plane/src/session-agent-resolver.ts",
@@ -6668,7 +6668,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-item-hydration.ts",
-      "sha256": "4894776aa48034d375dc8cab346dc8945b0b63922c635bb65b991068bf141181"
+      "sha256": "73d5978fb73b188cf07e171d047f8c117cfe3e7f3911385681bc4eb67f8dfa43"
     },
     {
       "file": "packages/execution-plane/src/session-maintenance-evidence.ts",
@@ -6688,7 +6688,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-messages.ts",
-      "sha256": "dc5aaaa58709c84f2ab51ee85d23314dbfb236d9dd35e20c91fe574824a38063"
+      "sha256": "bdd8965daa787f6efed7ccc27926a469e733fb2e8965f2b92e7def33bf5f279a"
     },
     {
       "file": "packages/execution-plane/src/session-model-operations.ts",
@@ -12832,7 +12832,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/sessions/service/src/projection.ts",
-      "sha256": "84cf62f75add4ef44b3b8e8fcd7cc4c560ba3d487b7b5a3b62a93a8876a73797"
+      "sha256": "71e6a8fce01f1735a47927fbb45fc2b8728e6fa5d2b07dccbec12869af65e38c"
     },
     {
       "file": "packages/plugins/src/builtin/sessions/service/src/projects-pg.ts",

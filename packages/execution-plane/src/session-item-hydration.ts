@@ -7,7 +7,11 @@ import {
   sessionModelMessageItemId
 } from './session-messages.js';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/plugins/builtin/sessions';
+import type {
+  SessionAdmissionStore,
+  SessionDelegationStore,
+  SessionTenantScope
+} from '@keeco/plugins/builtin/sessions';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
@@ -27,6 +31,7 @@ export interface HydrationSources {
     listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
+  questions?: Pick<SessionDelegationStore, 'getQuestion'>;
   admission: Pick<SessionAdmissionStore, 'getInput'>;
   resources: Pick<GenuiStore, 'getSurface'>;
   runBelongsToSession: (runId: string, sessionId: string) => Promise<boolean>;
@@ -66,6 +71,34 @@ export async function hydrateSessionItems(
   };
   const hydrate = async (item: SessionItemView): Promise<SessionItemView> => {
     let payload = (item.payload ?? {}) as Record<string, unknown>;
+    if (
+      item.kind === 'agent_message' &&
+      !payload['externalActivity'] &&
+      Object.hasOwn(payload, 'reasoning')
+    ) {
+      payload = { ...payload, reasoning: '' };
+      item = { ...item, payload };
+    }
+    if (
+      item.kind === 'question' &&
+      payload['answered'] === true &&
+      !payload['answeredBy'] &&
+      typeof payload['questionId'] === 'string'
+    ) {
+      const question = await sources.questions?.getQuestion(
+        scope,
+        item.sessionId,
+        payload['questionId']
+      );
+      if (question?.answeredByType && question.answeredById)
+        return {
+          ...item,
+          payload: {
+            ...payload,
+            answeredBy: { type: question.answeredByType, id: question.answeredById }
+          }
+        };
+    }
     let run: MessageRun | null = null;
     if (typeof payload['runId'] === 'string') {
       const candidate = await getRun(payload['runId']);
@@ -116,7 +149,7 @@ export async function hydrateSessionItems(
           payload: {
             ...payload,
             text: message?.text ?? '',
-            reasoning: message?.reasoning ?? '',
+            reasoning: '',
             status: message?.status ?? 'unknown',
             failure: message?.failure ?? null
           }

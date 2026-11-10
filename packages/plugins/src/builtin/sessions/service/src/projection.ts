@@ -157,7 +157,9 @@ const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
     ...payload,
     lastEventType: row.type,
     ...(row.type === 'question.asked' ? { status: 'open', answered: false } : {}),
-    ...(row.type === 'question.answered' ? { status: 'resolved', answered: true } : {})
+    ...(row.type === 'question.answered'
+      ? { status: 'resolved', answered: true, answeredBy: row.actor }
+      : {})
   };
 };
 

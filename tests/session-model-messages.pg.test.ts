@@ -17,7 +17,7 @@ import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js
 const configPath = resolve('.local/test-database.yaml');
 
 it.skipIf(!existsSync(configPath))(
-  'recovers unprojected legacy reasoning and text without crossing session, tenant or child-run boundaries',
+  'recovers public text from legacy receipts without crossing session, tenant or child-run boundaries',
   async () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
@@ -80,10 +80,7 @@ it.skipIf(!existsSync(configPath))(
       await messages.reconcile(scope, 'session');
       await new SessionItemProjection({ store }).advance(scope, 'session');
       const items = await store.listItems(scope, 'session');
-      expect(items.map((item) => item.itemId).sort()).toEqual([
-        'message:reasoning:reasoning',
-        'message:reply:reply'
-      ]);
+      expect(items.map((item) => item.itemId).sort()).toEqual(['message:reply:reply']);
       expect(await store.listItems(scope, 'session', { itemIds: [] })).toEqual([]);
       expect(
         (await store.listItems(scope, 'session', { itemIds: ['message:reply:reply'] })).map(
@@ -100,8 +97,10 @@ it.skipIf(!existsSync(configPath))(
       ).toEqual([]);
       const events = await store.listEvents(scope, 'session', { afterSeq: -1 });
       expect(
-        events.events.filter((event) => event.type === 'agent.message.committed')
-      ).toHaveLength(2);
+        events.events
+          .filter((event) => event.type === 'agent.message.committed')
+          .map((event) => event.itemId)
+      ).toEqual(['message:reply:reply']);
       expect(JSON.stringify(events)).not.toContain('已保存的思考');
       expect(await messages.getMessage('tenant', 'session', 'reply', 'reply')).toBe('实际正文');
       expect(await messages.getMessage('tenant', 'session', 'child', 'child')).toBeNull();

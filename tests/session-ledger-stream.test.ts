@@ -212,7 +212,7 @@ it('projects bridged tool approval status onto native call items', async () => {
   });
 });
 
-it('coalesces a slow publication backlog without losing text, channels or tool arguments', async () => {
+it('coalesces a slow publication backlog while sharing the answer and tool name', async () => {
   const ledger = new InMemoryRunStore();
   vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
   const frames: SessionModelDelta[] = [];
@@ -244,10 +244,11 @@ it('coalesces a slow publication backlog without losing text, channels or tool a
           id: 'fast-model-slow-publisher',
           async generate(request) {
             request.onDelta?.({ reasoning: '开始'.repeat(32) });
+            request.onDelta?.({ text: text.slice(0, 64) });
             await firstPublication;
             for (let i = 0; i < reasoning.length; i += 64)
               request.onDelta?.({ reasoning: reasoning.slice(i, i + 64) });
-            for (let i = 0; i < text.length; i += 64)
+            for (let i = 64; i < text.length; i += 64)
               request.onDelta?.({ text: text.slice(i, i + 64) });
             // Force multiple flushes while the first publication is still blocked.
             for (let i = 0; i < argumentsText.length; i += 4096)
@@ -283,10 +284,11 @@ it('coalesces a slow publication backlog without losing text, channels or tool a
         .filter((f) => f.contentKind === kind)
         .map((f) => f.delta)
         .join('');
-    expect(content('reasoning')).toBe('开始'.repeat(32) + reasoning);
+    expect(content('reasoning')).toBe('');
     expect(content('text')).toBe(text);
-    expect(content('tool')).toBe(argumentsText);
-    expect([...new Set(frames.map((f) => f.contentKind))]).toEqual(['reasoning', 'text', 'tool']);
+    expect(content('tool')).toBe('');
+    expect(frames.find((frame) => frame.contentKind === 'tool')?.toolCall?.name).toBe('fixture');
+    expect([...new Set(frames.map((f) => f.contentKind))]).toEqual(['text', 'tool']);
     const order = frames.map((f) => ['reasoning', 'text', 'tool'].indexOf(f.contentKind!));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(frames.every((f) => f.delta.length <= 8192)).toBe(true);
@@ -369,7 +371,6 @@ it('preserves actual streamed text and reasoning when a Session dispatch is canc
   });
   expect(readLegacySessionModelMessage(calls[0]!)).toMatchObject({
     text: '收到的正文，尚未完成',
-    reasoning: '实际推理片段',
     status: 'cancelled'
   });
   expect((await ledger.getRun(submitted.run.id))?.status).toBe('canceled');
@@ -465,19 +466,13 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
     });
     const dispatched = service.dispatchAll();
     try {
-      const reasoningChunks = Math.ceil(reasoning.length / 8192);
-      await vi.waitFor(() => expect(frames).toHaveLength(reasoningChunks + 1));
-      expect(
-        frames
-          .filter((frame) => frame.contentKind === 'reasoning')
-          .map((frame) => frame.delta)
-          .join('')
-      ).toBe(reasoning);
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      expect(frames.some((frame) => frame.contentKind === 'reasoning')).toBe(false);
       expect(frames.every((frame) => frame.delta.length <= 8192)).toBe(true);
-      expect(frames[reasoningChunks]).toMatchObject({
+      expect(frames[0]).toMatchObject({
         sessionId: 'session',
         runId: submitted.run.id,
-        chunkIndex: reasoningChunks,
+        chunkIndex: 0,
         contentKind: 'text',
         delta: '第一段'
       });
@@ -499,7 +494,7 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
     const call = (await ledger.listCalls(submitted.run.id))[0]!;
     expect(frames.every((frame) => frame.callId === call.id)).toBe(true);
     expect(readLegacySessionModelMessage(call)?.text).toBe('第一段，第二段');
-    expect(readLegacySessionModelMessage(call)?.reasoning).toBe(reasoning);
+    expect(readLegacySessionModelMessage(call)).not.toHaveProperty('reasoning');
     const run = { runId: submitted.run.id, runRole: 'root', sourceInputSeq: 1 };
     await projectLegacySessionModelMessage(store, scope, 'session', run, call);
     await projectLegacySessionModelMessage(store, scope, 'session', run, call);

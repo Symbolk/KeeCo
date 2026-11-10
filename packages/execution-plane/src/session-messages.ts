@@ -130,10 +130,10 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
        WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.id>$3 AND r.run_role<>'child'
        AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id
          AND c.dispatch_state='completed'
-         AND ((c.kind='model' AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR COALESCE(c.receipt->'result'->>'reasoning','')<>'' OR EXISTS (
+         AND ((c.kind='model' AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR EXISTS (
            SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
              THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
-           WHERE b->>'type' IN ('text','reasoning') AND COALESCE(b->>'text','')<>'')))
+           WHERE b->>'type'='text' AND COALESCE(b->>'text','')<>'')))
            OR (c.kind='tool' AND c.intent->'executionPin'->>'capability'='agent.finish'
              AND c.receipt->>'outcome'='succeeded'
              AND c.receipt->'result'->'isError'='false'::jsonb
@@ -145,7 +145,7 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
            AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
        OR EXISTS (SELECT 1 FROM agent_calls c WHERE c.run_id=r.id AND c.kind='model'
          AND c.status IN ('succeeded','failed','canceled')
-         AND (COALESCE(c.result->>'content','')<>'' OR COALESCE(c.result->>'reasoning','')<>'')
+         AND COALESCE(c.result->>'content','')<>''
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id
            AND e.source_event_id='message:' || r.id || ':' || c.id || ':receipt')))
@@ -420,8 +420,8 @@ export const sessionModelMessageItemId = (runId: string, callId: string): string
  * mapping every host (API lane, personal-local desktop, mobile trusted
  * runtime) publishes through, so a frame's item identity can never drift
  * between hosts. Inline tool calls get their ledger ids only after the model
- * call settles, so a draft is addressed by its place in the response; text
- * and reasoning frames use the stable `message:<run>:<call>` identity the
+ * call settles, so a draft is addressed by its place in the response; answer
+ * frames use the stable `message:<run>:<call>` identity the
  * committed projection later folds under (the committed item repairs missed
  * previews).
  */
@@ -439,7 +439,7 @@ export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): Sessi
     chunkIndex: frame.chunkIndex,
     contentKind: frame.contentKind,
     ...(frame.toolCall?.name ? { toolName: frame.toolCall.name.slice(0, 200) } : {}),
-    delta: frame.delta
+    delta: frame.contentKind === 'tool' || frame.contentKind === 'reasoning' ? '' : frame.delta
   };
 }
 
@@ -451,7 +451,6 @@ export function readLegacySessionModelMessage(
     return null;
   return {
     text: typeof call.result?.content === 'string' ? call.result.content : '',
-    ...(typeof call.result?.reasoning === 'string' ? { reasoning: call.result.reasoning } : {}),
     status:
       call.status === 'canceled'
         ? 'cancelled'
@@ -475,7 +474,7 @@ export async function projectLegacySessionModelMessage(
   call: LegacyMessageCall
 ): Promise<void> {
   const message = readLegacySessionModelMessage(call);
-  if ((!message?.text && !message?.reasoning) || run.runRole === 'child') return;
+  if (!message?.text || run.runRole === 'child') return;
   const itemId = sessionModelMessageItemId(run.runId, call.id);
   const eventId = `${itemId}:receipt`;
   await store.appendEvents(scope, sessionId, [
@@ -506,7 +505,6 @@ export function readSessionModelMessage(
   call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'>
 ): {
   text: string;
-  reasoning?: string;
   status: 'succeeded' | 'failed' | 'cancelled';
   failure: { message: string } | null;
 } | null {
@@ -517,14 +515,7 @@ export function readSessionModelMessage(
     call.receipt.outcome === 'external-unknown'
   )
     return null;
-  const result = call.receipt.result as { text?: unknown; reasoning?: unknown } | undefined;
-  const reasoning = Array.isArray(call.receipt.blocks)
-    ? call.receipt.blocks
-        .flatMap((block) => (block?.type === 'reasoning' ? [block.text] : []))
-        .join('')
-    : typeof result?.reasoning === 'string'
-      ? result.reasoning
-      : '';
+  const result = call.receipt.result as { text?: unknown } | undefined;
   const text = Array.isArray(call.receipt.blocks)
     ? call.receipt.blocks
         .flatMap((block) =>
@@ -536,7 +527,6 @@ export function readSessionModelMessage(
       : '';
   return {
     text,
-    ...(reasoning ? { reasoning } : {}),
     status: call.receipt.outcome,
     failure: call.receipt.reason ? { message: call.receipt.reason } : null
   };
@@ -564,8 +554,7 @@ export async function projectSessionModelMessage(
   call: CallCorrelationRecord
 ): Promise<void> {
   const message = readSessionAssistantMessage(call);
-  if ((!message?.text && !message?.reasoning) || !call.receiptRecordedAt || run.runRole === 'child')
-    return;
+  if (!message?.text || !call.receiptRecordedAt || run.runRole === 'child') return;
   const itemId = sessionModelMessageItemId(run.runId, call.callId);
   const eventId = `${itemId}:receipt`;
   await store.appendEvents(scope, sessionId, [

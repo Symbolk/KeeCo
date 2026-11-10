@@ -7527,6 +7527,7 @@ export async function startPersonalLocal(
       ? {
           hydrateItems: (scope, items) =>
             hydrateSessionItems(scope, items, {
+              questions: sessions.delegations,
               runs: runsLedger.store,
               ledger: messageLedger,
               admission: sessions.admission,

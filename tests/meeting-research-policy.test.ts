@@ -42,9 +42,7 @@ it('fences source updates, revocation, identity changes and malformed authority 
             {
               actor_type: 'service',
               actor_id: 'meeting-research',
-              authority_ceiling: encoded
-                ? JSON.stringify({ meetingResearch: basis })
-                : { meetingResearch: basis }
+              research_stamp: JSON.stringify(basis)
             }
           ]
         : sql.includes('session_meeting_sources')
@@ -83,7 +81,7 @@ it('does not require a meeting table for ordinary sessions', async () => {
       async () => {
         calls++;
         if (calls > 1) throw Error('meeting table must not be read');
-        return [{ actor_type: 'human', actor_id: newEntityId(), authority_ceiling: '{}' }];
+        return [{ actor_type: 'human', actor_id: newEntityId(), research_stamp: null }];
       },
       newEntityId(),
       1,

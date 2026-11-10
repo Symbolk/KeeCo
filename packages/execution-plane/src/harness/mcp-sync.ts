@@ -1,0 +1,363 @@
+/**
+ * list_tools ↔ DSH ToolRuntime dynamic sync (handoff B06).
+ *
+ * The installed MCP owner is the live authority on which components are
+ * ready and which tools (with which schemas) they expose. This module
+ * mirrors that authority into the harness generation's ToolRuntime:
+ * re-syncing diffs the desired set against the registered set, so tool
+ * additions register, tool or installation changes refresh the registration
+ * under the same public operation name, and disconnects/withdrawals/
+ * reconnects drop and rebuild registrations exactly as the owner's ready
+ * set changes. Native execution resolves its calling Run in the shared
+ * ledger and enters InstalledMcpOwner with that Run's sealed grant.
+ */
+
+import { createHash } from 'node:crypto';
+import {
+  mcpInstallationVariants,
+  matchesMcpBinding,
+  selectMcpTool,
+  type McpRoutedTool,
+  type McpToolVariant
+} from './mcp-tool-selection.js';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import type { NativeRunResolver } from './native-tool-bridge.js';
+import { ownedToolMediaBlocks } from './tool-media.js';
+import { invocationOf } from '@keeco/agent-runtime';
+import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
+import {
+  mcpRuntimeCapabilityStatement,
+  standardMcpPluginKey,
+  mapMcpOutcome,
+  type InstalledMcpOwner
+} from '@keeco/protocol-mcp';
+
+/**
+ * B06: MCP resources and prompts are NOT bridged. The runtime client
+ * surface this process serves is tools-only (list_tools/tools/call); a
+ * resource or prompt capability that appears in an installation's
+ * declaration shows up nowhere in the DSH registry rather than being
+ * faked as tools — explicit absence, never伪装.
+ *
+ * R08.6: these exports are PROJECTIONS — the authority is the structured
+ * capability statement derived from the operations McpClientRuntime
+ * actually implements (mcpRuntimeCapabilityStatement), surfaced as a
+ * structured result through the public MCP entry, not independent
+ * constants.
+ */
+const FEATURE_STATEMENT = mcpRuntimeCapabilityStatement();
+const resourcesFeature = FEATURE_STATEMENT.features.find((entry) => entry.feature === 'resources');
+export const MCP_RESOURCES_PROMPTS_SUPPORT: 'supported' | 'unsupported' =
+  resourcesFeature?.support === 'supported' ? 'supported' : 'unsupported';
+export const MCP_RESOURCES_PROMPTS_REASON =
+  resourcesFeature?.reason ??
+  'the installed MCP runtime serves tools only; resources and prompts are not bridged and are not advertised as tools';
+
+/** The live view this sync polls — ImplementedMcpOwner.readyComponents(). */
+export interface McpReadyComponentsView {
+  readyComponents(): readonly InstalledMcpReadyComponent[];
+}
+
+export interface McpDshSyncOptions {
+  readonly owner: McpReadyComponentsView;
+  /** The harness registration entry (HarnessBootstrap.registerCapabilityTools). */
+  readonly register: (definitions: readonly ToolDefinition[]) => () => void;
+  /** Re-sync interval; the owner has no push events, polling is the honest trigger. */
+  readonly pollMs?: number;
+  /** Same ledger resolver as native tools; omission remains fail-closed. */
+  readonly runFor?: NativeRunResolver;
+  /** Background refresh failures must be observable without crashing the host. */
+  readonly onError?: (error: unknown) => void;
+}
+
+interface RegisteredTool {
+  readonly key: string;
+  readonly digest: string;
+  readonly dispose: () => void;
+}
+
+/** A tool with unchanged arguments still needs a new closure after an
+ * installation/configuration update. Keep that binding separate from the
+ * public tool name and the user's capability authorization. */
+function registrationIdentity(
+  component: InstalledMcpReadyComponent,
+  tool: Parameters<typeof mcpToolIdentity>[0]
+): string {
+  return JSON.stringify([
+    component.tenantId,
+    component.principal,
+    component.installationId,
+    component.packageKey,
+    component.packageDigest,
+    component.componentId,
+    component.controlVersion,
+    mcpToolIdentity(tool)
+  ]);
+}
+
+/** Digest over the tool's identity-bearing wire shape = its capability identity. */
+export function mcpToolIdentity(tool: {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        readOnly: tool.annotations?.readOnlyHint === true,
+        ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {})
+      })
+    )
+    .digest('hex')
+    .slice(0, 32);
+}
+
+function definitionFor(
+  options: McpDshSyncOptions,
+  component: InstalledMcpReadyComponent,
+  tool: {
+    readonly name: string;
+    readonly description: string;
+    readonly inputSchema: Record<string, unknown>;
+    readonly annotations?: { readonly readOnlyHint?: boolean };
+  }
+): ToolDefinition {
+  return {
+    name: `mcp.${component.packageKey}.${component.componentId}.${tool.name}`,
+    catalogScope: { tenantId: component.tenantId },
+    capabilityProvider: {
+      id: standardMcpPluginKey(component.packageKey, component.componentId),
+      name: component.packageKey,
+      kind: 'plugin'
+    },
+    executionPin: {
+      capability: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
+      operation: tool.name
+    },
+    sideEffect: tool.annotations?.readOnlyHint === true ? 'none' : 'external-unknown',
+    description: tool.description,
+    parameters: {
+      ...tool.inputSchema,
+      additionalProperties: false
+    },
+    output: {
+      schema: { type: 'object' } as ToolDefinition['output']['schema'],
+      // Same owned-media contract as the native bridges (tool-media.ts): a
+      // structured result carrying modelContentParts renders its text AND the
+      // attachment-referenced media, so an MCP image never lives only inside
+      // the raw JSON envelope.
+      render: (_args: unknown, value: unknown) => [
+        { type: 'text', text: safeText(value) },
+        ...ownedToolMediaBlocks(value)
+      ]
+    },
+    // External effects of every remote tools/call are unobservable-terminal
+    // (external-unknown semantics live in the receipt path); concurrency
+    // stays exclusive (C07.4/C07.11).
+    async execute(args, exec) {
+      if (!options.runFor || !('call' in options.owner))
+        throw new Error('mcp_native_context_required');
+      const run = await options.runFor({
+        toolName: exec.name,
+        args: args as Record<string, unknown>,
+        signal: exec.signal,
+        runtimeSessionId: exec.agent?.id ?? null,
+        callId: exec.callId
+      });
+      if (
+        !matchesMcpBinding(
+          component,
+          `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
+          tool.name,
+          run.binding
+        )
+      )
+        throw new Error('mcp_tool_not_bound');
+      const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
+      const pinned = run.binding?.tools.find((candidate) => candidate.capability === capability);
+      const installation = pinned?.plugin;
+      if (
+        !pinned ||
+        !installation ||
+        !pinned.operations.includes(tool.name) ||
+        installation.installationId !== component.installationId ||
+        installation.packageKey !== component.packageKey ||
+        installation.packageDigest !== component.packageDigest ||
+        installation.installationControlVersion !== component.controlVersion
+      )
+        throw new Error('mcp_tool_not_bound');
+      const provider = installation.provider;
+      if (
+        !provider ||
+        provider.kind !== 'package' ||
+        provider.protocol !== 'mcp' ||
+        provider.sourceId !== installation.installationId ||
+        provider.sourceRevisionId !== component.componentId ||
+        run.tenantId !== component.tenantId
+      )
+        throw new Error('mcp_provider_pin_mismatch');
+      const live = options.owner
+        .readyComponents()
+        .find(
+          (candidate) =>
+            matchesMcpBinding(candidate, capability, tool.name, run.binding) &&
+            candidate.installationId === component.installationId &&
+            candidate.componentId === component.componentId &&
+            candidate.controlVersion === component.controlVersion
+        );
+      const current = live?.tools.find((candidate) => candidate.name === tool.name);
+      if (!current || mcpToolIdentity(current) !== mcpToolIdentity(tool))
+        throw new Error('mcp_tool_schema_changed');
+      const invocation = invocationOf(
+        {
+          run,
+          call: {
+            id: `tool:${exec.callId}`,
+            input: {},
+            generation: run.leaseGeneration,
+            idempotencyKey: `tool:${run.id}:${exec.callId}`
+          },
+          command: { capabilityId: capability }
+        },
+        { id: `tool:${run.id}:${exec.callId}`, generation: run.leaseGeneration }
+      );
+      const outcome = await (options.owner as InstalledMcpOwner).call(
+        invocation,
+        component.componentId,
+        tool.name,
+        args as Record<string, unknown>,
+        exec.signal
+      );
+      const result = mapMcpOutcome(outcome);
+      if (outcome.record.state !== 'succeeded' && outcome.record.state !== 'tool-error')
+        throw Object.assign(new Error('external side effect state unknown'), {
+          code: 'EXTERNAL_UNKNOWN',
+          detail: result
+        });
+      if (outcome.record.state === 'tool-error')
+        throw Object.assign(new Error('mcp_tool_error'), { detail: result });
+      return result;
+    }
+  };
+}
+
+/**
+ * Start the sync. Registration identity includes both the tool contract and
+ * installation binding. The public name stays stable; dispatch still checks
+ * the sealed installation and live contract before calling the MCP owner.
+ */
+export function startMcpDshToolSync(options: McpDshSyncOptions): {
+  /** Resync now (also called by the interval). */
+  resync(): void;
+  stop(): void;
+  readonly registeredCount: number;
+} {
+  const registered = new Map<string, RegisteredTool>();
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
+  const resync = (): void => {
+    if (stopped) return;
+    const groups = new Map<string, McpToolVariant[]>();
+    for (const component of options.owner.readyComponents()) {
+      for (const tool of component.tools) {
+        const definition = definitionFor(options, component, tool);
+        const { tools: _tools, componentName: _name, ...scope } = component;
+        const variants = groups.get(definition.name) ?? [];
+        variants.push({ scope, definition, identity: registrationIdentity(component, tool) });
+        groups.set(definition.name, variants);
+      }
+    }
+    const desired = new Map(
+      [...groups].map(([key, variants]) => {
+        variants.sort((a, b) => JSON.stringify(a.scope).localeCompare(JSON.stringify(b.scope)));
+        const digest = JSON.stringify(variants.map((variant) => variant.identity));
+        const { catalogScope, ...first } = variants[0]!.definition;
+        const routed: McpRoutedTool = {
+          ...first,
+          // No installation's private contract is chosen as the process default.
+          ...(variants.length > 1
+            ? {
+                description: 'Use the plugin instance bound to this task.',
+                parameters: { type: 'object' }
+              }
+            : catalogScope
+              ? { catalogScope }
+              : {}),
+          [mcpInstallationVariants]: variants,
+          async execute(args, exec) {
+            if (!options.runFor) throw new Error('mcp_native_context_required');
+            const run = await options.runFor({
+              toolName: exec.name,
+              args: args as Record<string, unknown>,
+              signal: exec.signal,
+              runtimeSessionId: exec.agent?.id ?? null,
+              callId: exec.callId
+            });
+            const selected = selectMcpTool(routed, run.binding);
+            if (!selected) throw new Error('mcp_tool_not_bound');
+            return selected.execute(args, exec);
+          }
+        };
+        return [key, { digest, definition: routed }];
+      })
+    );
+    // Dispose everything removed or identity-changed.
+    for (const [key, existing] of registered) {
+      const next = desired.get(key);
+      if (next && next.digest === existing.digest) continue;
+      existing.dispose();
+      registered.delete(key);
+    }
+    // Register the new and identity-changed.
+    for (const [key, next] of desired) {
+      if (registered.has(key)) continue;
+      const dispose = options.register([next.definition]);
+      registered.set(key, { key, digest: next.digest, dispose });
+    }
+  };
+  try {
+    resync();
+  } catch (error) {
+    // A failed startup has no owner to later call stop(). Retract the prefix
+    // that registered successfully before propagating the original failure.
+    for (const existing of registered.values()) existing.dispose();
+    registered.clear();
+    throw error;
+  }
+  const interval = options.pollMs ?? 5_000;
+  if (interval > 0) {
+    timer = setInterval(() => {
+      try {
+        resync();
+      } catch (error) {
+        options.onError?.(error);
+      }
+    }, interval);
+    timer.unref?.();
+  }
+  return {
+    resync,
+    stop() {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      for (const existing of registered.values()) existing.dispose();
+      registered.clear();
+    },
+    get registeredCount() {
+      return registered.size;
+    }
+  };
+}
+
+function safeText(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '(unserializable result)';
+  }
+}

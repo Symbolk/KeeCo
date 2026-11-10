@@ -1,0 +1,11 @@
+/* Component-level touch adaptation. Application pages never redefine input states. */
+@media (pointer: coarse) {
+  .tm-search-input-action.ant-btn,
+  .desktop-application-dock .ant-btn,
+  .system-window-controls button {
+    min-width: 44px;
+  }
+  .agent-input-composer {
+    scroll-margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

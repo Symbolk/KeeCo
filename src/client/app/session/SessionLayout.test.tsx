@@ -1,0 +1,577 @@
+import { useEffect, useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  BrowserRouter,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useOutletContext
+} from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import { ApiError } from '@keeco/shared/api';
+import {
+  resetNativeRouteBackBaselineForTest,
+  useNativeBackIntentController
+} from '../../shared/hooks/useNativeBackIntent';
+const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
+const historyData = vi.hoisted(() => ({
+  title: '测试会话',
+  personalCompanion: false,
+  reads: 0,
+  error: null as Error | null
+}));
+vi.mock('./useRemoteSessionGroups', () => ({
+  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
+}));
+vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => appearance.compact
+}));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+}));
+vi.mock('./sessionApi', () => ({
+  listSessions: async () => {
+    historyData.reads++;
+    if (historyData.error) throw historyData.error;
+    return {
+      sessions: [
+        {
+          id: 'one',
+          title: historyData.title,
+          personalCompanion: historyData.personalCompanion,
+          updatedAt: '2026-10-04',
+          lifecycle: 'open'
+        }
+      ]
+    };
+  }
+}));
+function Content() {
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
+    useOutletContext<SessionLayoutContext>();
+  const [project, setProject] = useState('');
+  useEffect(() => {
+    setProjectFilesOpener?.((_id, name) => setProject(name));
+    return () => setProjectFilesOpener?.(undefined);
+  }, [setProjectFilesOpener]);
+  return (
+    <>
+      <button onClick={() => openProjectFiles?.('project', '代码项目')}>浏览项目文件</button>
+      {project && (
+        <div role="tabpanel" aria-label="项目文件">
+          {project}
+        </div>
+      )}
+      <button onClick={toggleHistory}>打开历史</button>
+      <textarea
+        aria-label="局部编辑器"
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      />
+    </>
+  );
+}
+function Fixture({ initialEntry = '/session' }: { initialEntry?: string } = {}) {
+  return (
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route path="/session" element={<Content />} />
+          <Route path="/session/:id" element={<Content />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+/** Mounts the real back-intent subscription once, as the workspace host does. */
+function BackControllerProbe() {
+  useNativeBackIntentController();
+  return null;
+}
+afterEach(() => {
+  cleanup();
+  appearance.style = 'ios';
+  appearance.compact = true;
+  historyData.title = '测试会话';
+  historyData.personalCompanion = false;
+  historyData.reads = 0;
+  historyData.error = null;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  backHarness.calls = [];
+  backHarness.listeners = [];
+});
+
+it('removes protected history on denial and restores it after a successful reload', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByText('测试会话');
+  historyData.error = new ApiError(403, 'forbidden');
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('历史记录读取失败');
+  expect(screen.queryByText('测试会话')).toBeNull();
+  historyData.error = null;
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('测试会话');
+});
+
+it('retains authorized history through a transient network failure', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByText('测试会话');
+  historyData.error = new ApiError(503, 'unavailable');
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByText('历史记录读取失败');
+  expect(screen.getByText('测试会话')).toBeTruthy();
+});
+
+/** Fake native carrier driving the REAL back-intent receive path. */
+const backHarness = vi.hoisted(() => ({
+  calls: [] as Array<{ operation: string; payload: Record<string, unknown> | null }>,
+  listeners: [] as Array<(event: unknown) => void>
+}));
+
+function installBackCarrier(): void {
+  const carrier = {
+    request: (envelope: {
+      key: string;
+      operation: string;
+      payload: Record<string, unknown> | null;
+    }) => {
+      backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
+      return Promise.resolve({
+        kind: 'result',
+        protocol: { major: 1, minor: 4 },
+        key: envelope.key,
+        result: { acknowledged: true }
+      });
+    },
+    onEvent: (listener: (event: unknown) => void) => {
+      backHarness.listeners.push(listener);
+      return () => {
+        const at = backHarness.listeners.indexOf(listener);
+        if (at >= 0) backHarness.listeners.splice(at, 1);
+      };
+    }
+  };
+  vi.stubGlobal('__keecoNativeBridge', carrier);
+}
+
+/** One DISTINCT physical press = one FRESH host token (v1.4 issuedAt rides). */
+function pushHardwareBack(requestId = 'nbk-0123456789abcdef'): void {
+  for (const listener of [...backHarness.listeners]) {
+    listener({ kind: 'navigation.back', requestId, issuedAt: Date.now() });
+  }
+}
+it('reconciles a background generated title without remounting the editor', async () => {
+  vi.useFakeTimers();
+  appearance.compact = false;
+  historyData.title = '新的会话';
+  render(<Fixture />);
+  await act(async () => {});
+  expect(screen.getByRole('link', { name: '新的会话' })).toBeTruthy();
+  const input = screen.getByRole('textbox', { name: '局部编辑器' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '未发送草稿' } });
+  historyData.title = '季度复盘计划';
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+  expect(screen.getByRole('link', { name: '季度复盘计划' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
+  expect(input.value).toBe('未发送草稿');
+});
+it('uses the mounted session title notification without polling its placeholder', async () => {
+  function ActiveContent() {
+    const { reportActiveSession, refreshHistory } = useOutletContext<SessionLayoutContext>();
+    useEffect(() => {
+      reportActiveSession?.({ id: 'one' });
+      return () => reportActiveSession?.(null);
+    }, [reportActiveSession]);
+    return <button onClick={refreshHistory}>更新导航</button>;
+  }
+  vi.useFakeTimers();
+  appearance.compact = false;
+  historyData.title = '新的会话';
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route path="/session/:id" element={<ActiveContent />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const reads = historyData.reads;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(45_000);
+  });
+  expect(historyData.reads).toBe(reads);
+  historyData.title = '来自事件的标题';
+  fireEvent.click(screen.getByRole('button', { name: '更新导航' }));
+  await act(async () => {});
+  expect(screen.getByRole('link', { name: '来自事件的标题' })).toBeTruthy();
+  expect(historyData.reads).toBe(reads + 1);
+});
+it('lets the focused editor consume Ctrl+K before opening session search', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '局部编辑器' }), {
+    key: 'k',
+    ctrlKey: true
+  });
+  expect(screen.queryByRole('dialog', { name: '搜索会话' })).toBeNull();
+  fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k', ctrlKey: true });
+  expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+});
+it('collapses unassigned history independently and opens a scoped search dialog', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  const toggle = screen.getByRole('button', { name: '未归入项目' });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  expect(screen.getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(toggle);
+  expect(screen.getByRole('link', { name: '测试会话' })).toBeTruthy();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
+  const dialog = await screen.findByRole('dialog', { name: '搜索会话' });
+  expect(
+    within(dialog).getByRole('combobox', { name: '搜索工作空间内容' }).getAttribute('placeholder')
+  ).toBe('搜索会话');
+  expect(within(dialog).queryByRole('combobox', { name: '搜索范围' })).toBeNull();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});
+it.each(['ios', 'android'])(
+  'closes the %s drawer after selecting a conversation and restores the content',
+  async (style) => {
+    appearance.style = style;
+    const { container } = render(<Fixture />);
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    fireEvent.click(screen.getByText('打开历史'));
+    const nav = screen.getByRole('navigation', { name: '会话历史' });
+    expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
+    fireEvent.click(await within(nav).findByRole('link', { name: '测试会话' }));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
+    expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
+    fireEvent.click(screen.getByText('打开历史'));
+    // The compact panel is the shared drawer overlay; its own collapse button
+    // (the same single history content) closes it.
+    fireEvent.click(screen.getByRole('button', { name: '收起会话历史' }));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
+  }
+);
+it('closes the desktop sidebar when the viewport becomes compact', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const { rerender } = render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  appearance.style = 'android';
+  appearance.compact = true;
+  await act(async () => rerender(<Fixture />));
+  expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+});
+
+it('moves focus out before hiding the compact navigation and restores its trigger', async () => {
+  const { container } = render(<Fixture />);
+  const trigger = screen.getByRole('button', { name: '打开历史' });
+  // Browsers remove focus when the main region becomes inert; jsdom does not.
+  const main = container.querySelector<HTMLElement>('.sess-main')!;
+  const setMainAttribute = main.setAttribute.bind(main);
+  vi.spyOn(main, 'setAttribute').mockImplementation((name, value) => {
+    if (
+      name === 'inert' &&
+      document.activeElement instanceof HTMLElement &&
+      main.contains(document.activeElement)
+    )
+      document.activeElement.blur();
+    setMainAttribute(name, value);
+  });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const sidebar = container.querySelector<HTMLElement>('.workspace-mobile-sidebar')!;
+  const link = await within(sidebar).findByRole('link', { name: '测试会话' });
+  link.focus();
+  let hidFocusedDescendant = false;
+  const setAttribute = sidebar.setAttribute.bind(sidebar);
+  vi.spyOn(sidebar, 'setAttribute').mockImplementation((name, value) => {
+    if (name === 'aria-hidden' && value === 'true')
+      hidFocusedDescendant = sidebar.contains(document.activeElement);
+    setAttribute(name, value);
+  });
+  fireEvent.keyDown(link, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(hidFocusedDescendant).toBe(false);
+});
+
+it('opens the existing project navigation for the application entry on compact screens', async () => {
+  render(<Fixture initialEntry="/session?navigation=projects" />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  expect(within(history).getByRole('region', { name: '项目' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+});
+
+it('hardware back closes the compact history drawer through its own owner', async () => {
+  appearance.style = 'android';
+  installBackCarrier();
+  const { container } = render(
+    <>
+      <BackControllerProbe />
+      <Fixture />
+    </>
+  );
+  fireEvent.click(screen.getByText('打开历史'));
+  await screen.findByRole('navigation', { name: '会话历史' });
+  expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
+  await act(async () => {
+    pushHardwareBack();
+  });
+  // The drawer closed through the same setHistoryOpen its close affordance
+  // uses, and the typed reply reported the press consumed.
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
+  expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
+  await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
+  expect(backHarness.calls[0]?.payload).toEqual({
+    requestId: 'nbk-0123456789abcdef',
+    consumed: true
+  });
+});
+
+it('opens project files in the content host without replacing project/session navigation', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  fireEvent.click(screen.getByRole('button', { name: '浏览项目文件' }));
+  const history = screen.getByRole('navigation', { name: '会话历史' });
+  expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '项目' })).toBeTruthy();
+  expect(within(history).queryByRole('tabpanel')).toBeNull();
+  expect(screen.getByRole('tabpanel', { name: '项目文件' }).textContent).toBe('代码项目');
+});
+
+/**
+ * Route-level hardware BACK against the REAL browser history. The authority
+ * is the EXISTING router: React Router's createBrowserHistory keeps its own
+ * entry index in `history.state.idx`, and the app-owned back is "current
+ * index above the mount baseline". No key stack approximates it (a REPLACE
+ * must not mint a back entry; a deep link must not adopt the tab's older
+ * entries; a remount must not forget what the real history still owns).
+ */
+describe('hardware route back (real browser history authority)', () => {
+  /** In-app navigation probes exercising the app's own navigate calls. */
+  function NavigateProbe() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => navigate('/session/one')}>推入会话</button>
+        <button onClick={() => navigate('/session/two', { replace: true })}>替换会话</button>
+      </>
+    );
+  }
+
+  function LocationProbe() {
+    const location = useLocation();
+    return <output aria-label="路由地址">{location.pathname}</output>;
+  }
+
+  function BrowserFixture({ routeBackRefusal }: { routeBackRefusal?: () => boolean }) {
+    return (
+      <BrowserRouter>
+        <Routes>
+          <Route element={<SessionLayout routeBackRefusal={routeBackRefusal} />}>
+            <Route path="/session" element={<Content />} />
+            <Route path="/session/:id" element={<Content />} />
+          </Route>
+        </Routes>
+        <NavigateProbe />
+        <LocationProbe />
+      </BrowserRouter>
+    );
+  }
+
+  function currentPath(): string {
+    return screen.getByLabelText('路由地址').textContent;
+  }
+
+  afterEach(() => {
+    // Forget the captured baseline so the next test's mount re-arms it, and
+    // drop any state.idx the router wrote onto the shared jsdom history.
+    resetNativeRouteBackBaselineForTest();
+    window.history.pushState(null, '', '/');
+  });
+
+  it('a REPLACE at the session root owns NO back entry (no phantom back)', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    // The app REPLACES within its own root entry (idx unchanged): the press
+    // must report unconsumed — the platform default back stays native's.
+    await act(async () => {
+      fireEvent.click(screen.getByText('替换会话'));
+    });
+    expect(currentPath()).toBe('/session/two');
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
+    expect(backHarness.calls[0]?.payload?.consumed).toBe(false);
+    expect(currentPath()).toBe('/session/two'); // nothing was popped
+  });
+
+  it('push → replace → back pops exactly once to the pushed entry, then unconsumed', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('替换会话'));
+    });
+    expect(currentPath()).toBe('/session/two');
+    // ONE press pops the single owned entry — the REPLACE rewrote the pushed
+    // entry itself, so one back lands on the pre-push root, consumed:true;
+    // never a double pop, never a phantom second entry.
+    await act(async () => {
+      pushHardwareBack('nbk-fedcba9876543210');
+    });
+    await vi.waitFor(() =>
+      expect(backHarness.calls[0]?.payload).toEqual({
+        requestId: 'nbk-fedcba9876543210',
+        consumed: true
+      })
+    );
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+    // Below the baseline there is no app-owned entry left: unconsumed.
+    await act(async () => {
+      pushHardwareBack('nbk-0f0e0d0c0b0a0908');
+    });
+    await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(false));
+    expect(currentPath()).toBe('/session');
+  });
+
+  it('an initial deep link adopts NO back entry from the pre-existing tab history', async () => {
+    appearance.style = 'android';
+    // The user had an older entry; the app DEEP-LINKED over it (replace at
+    // start): that older entry belongs to the tab, not the app.
+    window.history.replaceState({}, '', '/session/one');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(false));
+    expect(currentPath()).toBe('/session/one');
+  });
+
+  it('a layout REMOUNT keeps the mount baseline: pushed entries stay owned', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    const view = render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    // The layout host remounts (route element swap/recreation): the real
+    // history still owns the pushed entry, so the press still pops it.
+    view.unmount();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    expect(currentPath()).toBe('/session/one');
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(true));
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+  });
+
+  it('a refused routeBackRefusal CONSUMES the press without popping', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    let allowPop = false;
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture routeBackRefusal={() => allowPop} />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    // The host's document-dirty refusal says no: consumed (handled), and the
+    // route is NOT popped — the same protection beforeunload gives the web.
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(true));
+    expect(currentPath()).toBe('/session/one');
+    // Once the refusal clears, the next press pops normally.
+    allowPop = true;
+    await act(async () => {
+      pushHardwareBack('nbk-1122334455667788');
+    });
+    await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(true));
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+  });
+});
+
+it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {
+  appearance.compact = false;
+  historyData.personalCompanion = true;
+  historyData.title = '考拉';
+  const { container } = render(<Fixture initialEntry="/session/one" />);
+  const entry = await screen.findByRole('link', { name: 'KeeCo' });
+  expect(entry.getAttribute('href')).toBe('/session/one');
+  expect(container.querySelector('a[href="/session/companion"]')).toBeNull();
+  expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/session');
+  historyData.title = '我的长期计划';
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect((await screen.findByRole('link', { name: '我的长期计划' })).getAttribute('href')).toBe(
+    '/session/one'
+  );
+});

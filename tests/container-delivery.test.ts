@@ -1,0 +1,291 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  buildSymlinkFixture,
+  buildTreeCopies,
+  checkContextRules,
+  checkRuntimeLayout,
+  checkSymlinksInRoots,
+  checkWorkspaceManifestCoverage,
+  evaluateContextWalk,
+  isContextDenied,
+  runStaticChecks
+} from '../scripts/check-container.mjs';
+
+/** Container input, receipt and runtime layout invariants. */
+
+const repoRoot = join(import.meta.dirname, '..');
+const dockerfile = (): string => readFileSync(join(repoRoot, 'deploy', 'Dockerfile'), 'utf8');
+const dockerignore = (): string => readFileSync(join(repoRoot, '.dockerignore'), 'utf8');
+
+/** Synthetic context with the review's markers: custom config, nested env,
+ *  local data, dependency trees, test artifacts — plus every real build input. */
+function makeContextFixture(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'keeco-container-fixture-'));
+  const write = (rel: string, content = 'marker\n') => {
+    mkdirSync(join(dir, rel, '..'), { recursive: true });
+    writeFileSync(join(dir, rel), content);
+  };
+  write('package.json', '{"name":"fixture","workspaces":["apps/*","packages/*","src/client"]}\n');
+  write('package-lock.json', JSON.stringify({ packages: {} }));
+  write('.npmrc');
+  write('tsconfig.json');
+  write('tsconfig.base.json');
+  write('apps/api/package.json');
+  write('apps/api/src/index.ts');
+  write('packages/contracts/package.json');
+  write('packages/contracts/src/index.ts');
+  write('packages/future-workspace/package.json'); // a workspace that does not exist yet
+  write('src/client/package.json');
+  write('src/client/src/main.ts');
+  write('vendor/linkeedeck-plugin-ui-0.1.4.tgz');
+  write('migrations/0001_init.sql');
+  write('deploy/container.yaml');
+  write('public/logo.svg');
+  // Markers that must never enter the context:
+  write('.env'); // root env
+  write('config/custom.yaml'); // custom-named operator configuration
+  write('config/local.yaml');
+  write('src/client/.env'); // nested env
+  write('packages/contracts/.env.production');
+  write('.local/cache/cache.bin'); // local data
+  write('packages/contracts/uploads/blob.bin'); // upload data
+  write('apps/api/node_modules/junk/index.js'); // dependency tree
+  write('apps/api/dist/index.js'); // build output
+  write('secret.key');
+  write('host.pem');
+  write('apps/desktop/release/product.dmg');
+  write('src/documentation/build/assets/bundle.js');
+  write('public/ui/index.html');
+  write('scripts/maintenance/operator.mjs');
+  write('deploy/unlisted/override.yaml');
+  write('deploy/compose.yaml'); // orchestration, not an image input
+  write('deploy/edge/Caddyfile');
+  write('docs/screenshots/x.png'); // test artifacts
+  return dir;
+}
+
+describe('build context whitelist (.dockerignore)', () => {
+  it('includes exactly the build inputs and excludes every marker', () => {
+    const dir = makeContextFixture();
+    try {
+      const { included, excluded } = evaluateContextWalk(dir, dockerignore());
+      expect(included.sort()).toEqual(
+        [
+          '.npmrc',
+          'apps/api/package.json',
+          'apps/api/src/index.ts',
+          'deploy/container.yaml',
+          'migrations/0001_init.sql',
+          'package-lock.json',
+          'package.json',
+          'packages/contracts/package.json',
+          'packages/contracts/src/index.ts',
+          'packages/future-workspace/package.json',
+          'public/logo.svg',
+          'src/client/package.json',
+          'src/client/src/main.ts',
+          'tsconfig.base.json',
+          'tsconfig.json',
+          'vendor/linkeedeck-plugin-ui-0.1.4.tgz'
+        ].sort()
+      );
+      // Directories are pruned as a whole: the walk records the excluded
+      // ancestor (e.g. config/, uploads/), not files it never visited.
+      for (const marker of [
+        'config',
+        'config/local.yaml',
+        'config/custom.yaml',
+        '.env',
+        'src/client/.env',
+        'packages/contracts/.env.production',
+        '.local',
+        'packages/contracts/uploads',
+        'packages/contracts/uploads/blob.bin',
+        'apps/api/node_modules',
+        'apps/api/node_modules/junk/index.js',
+        'apps/api/dist',
+        'apps/api/dist/index.js',
+        'secret.key',
+        'host.pem',
+        'deploy/compose.yaml',
+        'deploy/edge',
+        'deploy/edge/Caddyfile',
+        'docs'
+      ]) {
+        const excludedEntry = excluded.find(
+          (entry) => entry === marker || marker.startsWith(`${entry}/`)
+        );
+        expect(excludedEntry, marker).toBeTruthy();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('denies operator and local paths under the real repository rules', async () => {
+    const { violations } = await checkContextRules(repoRoot);
+    expect(violations).toEqual([]);
+  });
+
+  it('prunes excluded directories: a file under them is never re-included', () => {
+    const patterns = ['*', '!package.json', '!apps', '**/node_modules'];
+    expect(isContextDenied(patterns, 'apps/api/node_modules/junk.js')).toBe(true);
+    expect(isContextDenied(patterns, 'apps/api/src/index.ts')).toBe(false);
+    expect(isContextDenied(patterns, 'package.json')).toBe(false);
+    expect(isContextDenied(patterns, 'packages/x/index.js')).toBe(true); // only !apps re-included
+  });
+});
+
+describe('source release receipt', () => {
+  it('is byte-identical after a build and detects changed, extra or missing inputs', () => {
+    const dir = makeContextFixture();
+    const receipt = join(dir, 'release-manifest.json');
+    const script = join(repoRoot, 'scripts', 'release-manifest.mjs');
+    const run = (...args: string[]) =>
+      execFileSync(process.execPath, [script, ...args], { cwd: dir, stdio: 'pipe' });
+    try {
+      writeFileSync(join(dir, '.dockerignore'), dockerignore());
+      run();
+      const initial = readFileSync(receipt, 'utf8');
+      expect(JSON.parse(initial)).not.toHaveProperty('artifacts');
+      mkdirSync(join(dir, 'dist'), { recursive: true });
+      writeFileSync(join(dir, 'dist', 'bundle.js'), 'built');
+      run('--verify-source');
+      run();
+      expect(readFileSync(receipt, 'utf8')).toBe(initial);
+
+      run('--with-artifacts');
+      run('--verify-artifacts');
+      expect(() => run('--verify-source')).toThrow();
+      writeFileSync(join(dir, 'dist', 'bundle.js'), 'changed');
+      expect(() => run('--verify-artifacts')).toThrow();
+      run();
+
+      for (const [file, content] of [
+        ['apps/api/src/index.ts', 'changed'],
+        ['apps/api/src/new-file.ts', 'extra']
+      ] as const) {
+        writeFileSync(join(dir, file), content);
+        expect(() => run('--verify-source')).toThrow();
+        if (file.endsWith('index.ts')) writeFileSync(join(dir, file), 'marker\n');
+        else rmSync(join(dir, file));
+      }
+      rmSync(join(dir, 'public', 'logo.svg'));
+      expect(() => run('--verify-source')).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('workspace manifest coverage', () => {
+  it('covers every real workspace through the generic tree copies', async () => {
+    const { violations, manifestPaths, trees } = await checkWorkspaceManifestCoverage(repoRoot);
+    expect(trees).toEqual(['apps', 'packages', 'src']);
+    expect(buildTreeCopies(dockerfile())).toEqual(['apps', 'packages', 'src']);
+    expect(manifestPaths.length).toBeGreaterThanOrEqual(20); // current workspace count
+    expect(violations).toEqual([]);
+  });
+
+  it('covers a workspace that does not exist yet without editing the Dockerfile', () => {
+    // Coverage is by tree, not by list: a directory appearing under packages/
+    // enters the context (whitelist allows the tree) and matches npm ci.
+    const dir = makeContextFixture();
+    try {
+      const { included } = evaluateContextWalk(dir, dockerignore());
+      expect(included).toContain('packages/future-workspace/package.json');
+      expect(buildTreeCopies(dockerfile())).toContain('packages');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('flags a workspace directory without a package.json', async () => {
+    const dir = makeContextFixture();
+    try {
+      // The coverage check reads the Dockerfile from the tree under test.
+      mkdirSync(join(dir, 'deploy'), { recursive: true });
+      writeFileSync(join(dir, 'deploy', 'Dockerfile'), dockerfile());
+      writeFileSync(
+        join(dir, 'package-lock.json'),
+        JSON.stringify({
+          packages: { 'node_modules/broken': { link: true, resolved: 'packages/broken' } }
+        })
+      );
+      mkdirSync(join(dir, 'packages/broken'), { recursive: true }); // no manifest
+      const { violations } = await checkWorkspaceManifestCoverage(dir);
+      expect(violations.some((violation) => violation.includes('packages/broken'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('runtime stage layout', () => {
+  it('passes on the real Dockerfile', () => {
+    const { violations } = checkRuntimeLayout(dockerfile());
+    expect(violations).toEqual([]);
+  });
+
+  it('flags a runtime stage that ships build-only trees or misses assets', () => {
+    const tampered = [
+      'FROM node:24-bookworm-slim AS build',
+      'RUN npm prune --omit=dev',
+      'FROM node:24-bookworm-slim AS runtime',
+      'COPY --from=build /app/node_modules ./node_modules',
+      'COPY --from=build /app/vendor ./vendor',
+      'COPY --from=build /app/src ./src'
+    ].join('\n');
+    const { violations } = checkRuntimeLayout(tampered);
+    expect(violations.some((violation) => violation.includes('does not copy dist'))).toBe(true);
+    expect(violations.some((violation) => violation.includes('vendor'))).toBe(true);
+    expect(
+      violations.some((violation) => violation.includes('build-only or sensitive tree: src'))
+    ).toBe(true);
+    expect(violations.some((violation) => violation.includes('node user'))).toBe(true);
+    expect(
+      violations.some((violation) => violation.includes('dangling workspace-link cleanup'))
+    ).toBe(true);
+  });
+});
+
+describe('workspace symlinks in the final image', () => {
+  it('detects the pruned client link, escapes and dangling links', () => {
+    const seeded = buildSymlinkFixture();
+    expect(seeded.links.length).toBe(4); // contracts (healthy) + 3 bad
+    expect(seeded.violations.length).toBe(3);
+    expect(seeded.violations.some((violation) => violation.includes('@keeco/client'))).toBe(true);
+    expect(seeded.violations.some((violation) => violation.includes('@keeco/escape'))).toBe(true);
+    expect(seeded.violations.some((violation) => violation.includes('@keeco/dangling'))).toBe(true);
+    // The healthy workspace link resolves inside the copied roots.
+    expect(seeded.violations.some((violation) => violation.includes('@keeco/contracts'))).toBe(
+      false
+    );
+  });
+
+  it('accepts a layout where every link resolves inside the copied roots', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'keeco-container-ok-'));
+    try {
+      mkdirSync(join(dir, 'node_modules/@keeco'), { recursive: true });
+      mkdirSync(join(dir, 'packages/contracts'), { recursive: true });
+      writeFileSync(join(dir, 'packages/contracts/package.json'), '{}\n');
+      symlinkSync('../../packages/contracts', join(dir, 'node_modules/@keeco/contracts'));
+      const result = checkSymlinksInRoots(dir, ['node_modules', 'packages']);
+      expect(result.violations).toEqual([]);
+      expect(result.links).toEqual([join('node_modules/@keeco/contracts')]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('real repository static checks', () => {
+  it('passes manifest coverage, context rules and runtime layout', async () => {
+    const { violations } = await runStaticChecks(repoRoot);
+    expect(violations).toEqual([]);
+  });
+});

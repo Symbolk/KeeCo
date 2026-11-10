@@ -1,0 +1,98 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { calendarCallbackPage, type FeishuAuth } from '@keeco/plugins/builtin/connections/feishu';
+const fail = (statusCode: number, message: string) =>
+  Object.assign(new Error(message), { statusCode });
+const command = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('configure'),
+    clientId: z.string(),
+    clientSecret: z.string()
+  }),
+  z.strictObject({ action: z.literal('authorize'), connectionId: z.string().uuidv7().optional() }),
+  z.strictObject({ action: z.literal('cancel') }),
+  z.strictObject({ action: z.literal('disconnect'), connectionId: z.string().uuidv7() })
+]);
+export function mountFeishuConnection(
+  app: FastifyInstance,
+  resolve: () => FeishuAuth | undefined,
+  accountFor: (request: FastifyRequest) => string | undefined
+) {
+  const connection = () => {
+    const current = resolve();
+    if (!current) throw fail(503, '飞书连接暂不可用。');
+    return current;
+  };
+  const account = (request: FastifyRequest) => {
+    const id = accountFor(request);
+    if (!id) throw fail(401, '需要有效账号。');
+    return id;
+  };
+  app.get('/api/v1/connectors/feishu', (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    return connection().status(account(request));
+  });
+  app.get('/api/v1/connectors/feishu/calendars', (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    const input = z.object({ connectionId: z.string().uuidv7() }).safeParse(request.query);
+    if (!input.success) throw fail(400, '请选择飞书连接。');
+    return connection().calendars(account(request), input.data.connectionId);
+  });
+  app.post('/api/v1/connectors/feishu', { logLevel: 'silent' }, async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    let sameOrigin = false;
+    try {
+      const origin = new URL(request.headers.origin ?? '');
+      sameOrigin =
+        origin.host === request.headers.host && ['http:', 'https:'].includes(origin.protocol);
+    } catch {
+      // Missing or malformed Origin is not mutation authority.
+    }
+    if (!sameOrigin) throw fail(403, '需要有效应用来源。');
+    const id = account(request),
+      parsed = command.safeParse(request.body);
+    if (!parsed.success) throw fail(400, '飞书连接参数无效。');
+    const input = parsed.data;
+    switch (input.action) {
+      case 'configure':
+        await connection().configure(id, {
+          clientId: input.clientId,
+          clientSecret: input.clientSecret
+        });
+        return { configured: true };
+      case 'authorize':
+        return connection().beginWeb(id, input.connectionId);
+      case 'cancel':
+        await connection().cancel(id);
+        return { cancelled: true };
+      case 'disconnect':
+        await connection().disconnect(id, input.connectionId);
+        return { disconnected: true };
+    }
+  });
+  // Keep the already published redirect URI; its state and token exchange belong to the connector.
+  app.get(
+    '/integrations/meeting-agenda/feishu/callback',
+    { logLevel: 'silent' },
+    async (request, reply) => {
+      let success = false;
+      try {
+        await connection().complete(request.query);
+        success = true;
+      } catch {
+        // Never reflect authorization codes or upstream error payloads into HTML/logs.
+      }
+      const page = calendarCallbackPage('feishu', success);
+      return reply
+        .code(success ? 200 : 400)
+        .headers({
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+          'content-security-policy': page.csp,
+          'x-content-type-options': 'nosniff'
+        })
+        .type('text/html')
+        .send(page.html);
+    }
+  );
+}

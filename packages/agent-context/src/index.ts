@@ -1,0 +1,724 @@
+import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { z } from 'zod';
+import { originalFirstStrategy } from './working-set.js';
+export {
+  workingSetStrategy,
+  originalFirstStrategy,
+  eligibleWorkingSetResults
+} from './working-set.js';
+import { agentContextSettingsSchema } from '@keeco/config/context-schema';
+import {
+  estimateSerializedTextTokens,
+  assertHistoryAdoption,
+  historyEvidenceDigest,
+  historyContentDigest,
+  historyToolSchemaDigest,
+  renderHistoricalToolFact,
+  isolatedHistoricalPairIndex,
+  createReferenceAssembly,
+  projectReferenceAssembly,
+  validateReferenceAdoption,
+  ReferenceMaterialChangedError,
+  referenceRequestFacts
+} from '@keeco/agent-protocol';
+import {
+  type AgentInputRequest,
+  type AgentInputValidatorIdentity,
+  type AgentHistoryAdoption,
+  type AgentReferenceRequest,
+  type AgentReferenceAssembly,
+  type AgentReferenceComposer,
+  type AgentContextAssembly,
+  type AgentContextAssemblyRequest,
+  type AgentContextComposer,
+  type SessionToolEvidence,
+  type DriverTranscriptEntry
+} from '@keeco/agent-protocol';
+
+declare module '@keeco/cordis' {
+  interface Context {
+    agentContext: AgentContextService;
+  }
+}
+
+export const AGENT_CONTEXT_STRATEGY_VERSION = 'complete-transcript-v2';
+
+export const agentContextConfigSchema = agentContextSettingsSchema;
+
+export type AgentContextConfig = z.infer<typeof agentContextConfigSchema>;
+
+export type { AgentReferenceRequest } from '@keeco/agent-protocol';
+
+export interface AgentContextContributor {
+  readonly id: string;
+  readonly version: string;
+  readonly order?: number;
+  /** Returns authorized reference material, never permissions or executable instructions. */
+  contribute(request: AgentReferenceRequest): Promise<string | null>;
+  /** Recheck mutable sources at adoption, after every contributor has finished. */
+  validate?(request: AgentReferenceRequest, content: string): Promise<void>;
+}
+
+export interface AgentInputGuard extends AgentInputValidatorIdentity {
+  validate(request: AgentInputRequest): Promise<void>;
+}
+
+/** Domain adapters replace exact transcript entries bound to server-owned source evidence. */
+export interface AgentContextStrategy {
+  readonly requiredTools?: readonly string[];
+  readonly id: string;
+  readonly version: string;
+  /** Required when a projection is adopted; re-read current authority and exact sources. */
+  validate?(request: AgentReferenceRequest, adoption: AgentHistoryAdoption): Promise<void>;
+  project(request: AgentContextAssemblyRequest): Promise<
+    readonly {
+      toolCallId: string;
+      expectedContent: string;
+      content: string;
+      projection?: 'historical-fact';
+      sourcePolicy?: { readonly id: string; readonly version: string };
+      /** Trusted strategy-owned ledger read, independently revalidated at dispatch. */
+      source?: { evidence: SessionToolEvidence; digest: string };
+      /** Dependencies of this selected view, used by composed policies. */
+      requiredTools?: readonly string[];
+    }[]
+  >;
+}
+
+/** Advisory density estimate with framing; never a provider token bound. */
+export function estimateContextTokens(request: {
+  transcript: readonly DriverTranscriptEntry[];
+  instructions?: readonly string[];
+  tools?: AgentContextAssemblyRequest['tools'];
+}): number {
+  return estimateSerializedTextTokens(request) + request.transcript.length * 8 + 32;
+}
+
+/** Advisory pressure trigger, not a provider tokenizer or a dispatch admission decision. */
+export function automaticContextPressure(
+  request: AgentContextAssemblyRequest,
+  config: AgentContextConfig
+): boolean {
+  const window = request.capacity?.contextWindowTokens;
+  const reserve = Math.max(config.reservedOutputTokens, request.capacity?.maxOutputTokens ?? 0);
+  const input = {
+    transcript: request.transcript,
+    ...(request.instructions ? { instructions: request.instructions } : {}),
+    tools: request.tools
+  };
+  // A legacy character limit remains a character limit when no token capacity
+  // is known. Output tokens cannot be subtracted from that different unit.
+  if ((window === null || window === undefined) && config.maxInputTokens === undefined)
+    return JSON.stringify(input).length >= Math.floor(config.maxCharacters * 0.65);
+  const ceiling =
+    window === null || window === undefined
+      ? config.maxInputTokens!
+      : Math.min(window, config.maxInputTokens ?? window);
+  const budget = Math.max(1, Math.floor((ceiling - reserve) * 0.65));
+  return estimateContextTokens(input) >= budget;
+}
+
+function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {
+  return {
+    ...entry,
+    ...(entry.toolCalls ? { toolCalls: entry.toolCalls.map((call) => ({ ...call })) } : {})
+  };
+}
+
+function transcriptCharacters(entries: readonly DriverTranscriptEntry[]): number {
+  return JSON.stringify(entries).length;
+}
+
+/** Preserve every authorized entry; this compatibility export no longer compacts. */
+export function compactAgentContext(
+  request: AgentContextAssemblyRequest,
+  _config: AgentContextConfig
+): AgentContextAssembly {
+  const transcript = request.transcript.map(cloneEntry);
+  const characters = transcriptCharacters(transcript);
+  return {
+    transcript,
+    instructions: (request.skills ?? []).map((skill) => skill.text),
+    sourceEntryCount: transcript.length,
+    compactedEntryCount: 0,
+    sourceCharacterCount: characters,
+    assembledCharacterCount: characters,
+    strategyVersion: AGENT_CONTEXT_STRATEGY_VERSION
+  };
+}
+
+export class AgentContextService
+  extends Service
+  implements AgentContextComposer, AgentReferenceComposer
+{
+  private active = true;
+  private readonly contributors = new Map<
+    string,
+    { contributor: AgentContextContributor; lifetime: AbortController }
+  >();
+  private readonly strategies = new Map<string, AgentContextStrategy>();
+  private readonly inputGuards = new Map<
+    string,
+    { guard: AgentInputGuard; lifetime: AbortController }
+  >();
+  private readonly assemblies = new Set<AbortController>();
+
+  constructor(
+    ctx: Context,
+    private readonly config: AgentContextConfig,
+    private readonly referenceComposer: AgentReferenceComposer | undefined = undefined
+  ) {
+    super(ctx, 'agentContext');
+    this.strategies.set(originalFirstStrategy.id, originalFirstStrategy);
+  }
+
+  async assemble(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly> {
+    if (!this.active) throw new Error('Agent context service has been released');
+    request.signal?.throwIfAborted();
+    const controller = new AbortController();
+    this.assemblies.add(controller);
+    const sourceRegistrations = new Map(this.contributors);
+    const upstream = AbortSignal.any([
+      ...[...sourceRegistrations.values()].map((entry) => entry.lifetime.signal),
+      ...(request.signal ? [request.signal] : [])
+    ]);
+    const abort = () => controller.abort(upstream.reason);
+    upstream.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(
+      () => controller.abort(new Error('Context assembly timed out')),
+      this.config.contributorTimeoutMs
+    );
+    timer.unref();
+    try {
+      const facts = referenceRequestFacts(request);
+      const references = await this.withAbort(controller.signal, () =>
+        this.assembleReferences({ ...referenceRequestFacts(facts), signal: controller.signal })
+      );
+      const { transcript: entries, contributions } = projectReferenceAssembly(facts, references);
+      controller.signal.throwIfAborted();
+      const extended = { ...request, transcript: [...entries, ...request.transcript] };
+      // Registered sources (or a replacement's explicit validator) have just
+      // been validated by assembleReferences. Full only copies synchronously,
+      // introducing no new I/O boundary requiring a second source read.
+      // Replacements without a validator still need the readback comparison;
+      // extensible history policies may yield and also require revalidation.
+      // Model dispatch independently validates the persisted adoption.
+      const full = this.config.strategy === 'full';
+      const result = full
+        ? compactAgentContext(extended, this.config)
+        : await this.projectHistory({ ...extended, signal: controller.signal });
+      controller.signal.throwIfAborted();
+      if (
+        !this.referenceComposer &&
+        references.references.some(
+          ({ id }) => this.contributors.get(id) !== sourceRegistrations.get(id)
+        )
+      )
+        throw new Error('Context reference registrations changed during assembly');
+      const count = () =>
+        estimateContextTokens({
+          transcript: result.transcript,
+          instructions: result.instructions,
+          tools: request.tools ?? []
+        });
+      if (!full || (this.referenceComposer && !this.referenceComposer.validateReferences))
+        await this.withAbort(controller.signal, () =>
+          this.validateReferences({ ...facts, signal: controller.signal }, references)
+        );
+      if (result.historyAdoption)
+        await this.validateHistory({ ...facts, signal: controller.signal }, result.historyAdoption);
+      controller.signal.throwIfAborted();
+      const inputValidators = await this.validateInput({
+        ...facts,
+        transcript: result.transcript,
+        signal: controller.signal
+      });
+      return {
+        ...result,
+        inputValidators,
+        references,
+        contributions,
+        estimatedInputTokens: count()
+      };
+    } finally {
+      clearTimeout(timer);
+      upstream.removeEventListener('abort', abort);
+      this.assemblies.delete(controller);
+    }
+  }
+
+  async assembleReferences(request: AgentReferenceRequest): Promise<AgentReferenceAssembly> {
+    if (!this.active) throw new Error('Agent context service has been released');
+    request.signal?.throwIfAborted();
+    const facts = referenceRequestFacts(request);
+    const controller = new AbortController();
+    this.assemblies.add(controller);
+    const selected = [...this.contributors.values()].sort(
+      (a, b) =>
+        (a.contributor.order ?? 0) - (b.contributor.order ?? 0) ||
+        a.contributor.id.localeCompare(b.contributor.id)
+    );
+    // Any withdrawal invalidates this assembly, including a source that finished earlier.
+    const signal = AbortSignal.any([
+      controller.signal,
+      ...selected.map((entry) => entry.lifetime.signal),
+      ...(request.signal ? [request.signal] : [])
+    ]);
+    const timer = setTimeout(
+      () => controller.abort(new Error('Context assembly timed out')),
+      this.config.contributorTimeoutMs
+    );
+    timer.unref();
+    try {
+      const rejected = new Set<string>();
+      while (true) {
+        signal.throwIfAborted();
+        let assembled: AgentReferenceAssembly;
+        if (this.referenceComposer) {
+          assembled = structuredClone(
+            await this.withAbort(signal, () =>
+              this.referenceComposer!.assembleReferences({
+                ...referenceRequestFacts(facts),
+                signal
+              })
+            )
+          );
+          projectReferenceAssembly(facts, assembled);
+        } else {
+          const materials = await this.withAbort(signal, () =>
+            Promise.all(
+              selected.map(async ({ contributor }) => {
+                signal.throwIfAborted();
+                const content = await contributor.contribute({
+                  ...referenceRequestFacts(facts),
+                  signal
+                });
+                signal.throwIfAborted();
+                if (content !== null && typeof content !== 'string')
+                  throw new Error('reference_contributor_content_invalid');
+                return { id: contributor.id, version: contributor.version, content: content ?? '' };
+              })
+            )
+          );
+          assembled = createReferenceAssembly(facts, materials);
+        }
+        signal.throwIfAborted();
+        // Only final validation of a complete draft may request a new read.
+        // Retrieval failures, input guards, adoption checks and provider requests
+        // are outside this recovery boundary.
+        try {
+          if (this.referenceComposer) {
+            await this.withAbort(
+              signal,
+              () =>
+                this.referenceComposer!.validateReferences?.(
+                  { ...referenceRequestFacts(facts), signal },
+                  structuredClone(assembled)
+                ) ?? Promise.resolve()
+            );
+          } else {
+            await this.withAbort(signal, () =>
+              this.validateReferences({ ...facts, signal }, assembled)
+            );
+          }
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ReferenceMaterialChangedError)) throw error;
+          const changed = assembled.references.find((entry) => entry.id === error.sourceId);
+          if (!changed) throw new Error('context_reference_reassembly_invalid', { cause: error });
+          const signature = historyContentDigest(
+            JSON.stringify([changed.id, changed.version, changed.digest])
+          );
+          if (rejected.has(signature))
+            throw new Error('context_reference_reassembly_stalled', { cause: error });
+          rejected.add(signature);
+          this.ctx.logger.info(
+            'Context reference draft changed before adoption; retrieving a fresh authorized draft'
+          );
+          // Share the original deadline; yield so even continuously changing
+          // synchronous sources cannot starve cancellation or timeout delivery.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          continue;
+        }
+        signal.throwIfAborted();
+        return createReferenceAssembly(facts, assembled.references);
+      }
+    } catch (error) {
+      controller.abort(error);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      this.assemblies.delete(controller);
+    }
+  }
+
+  async validateReferences(
+    request: AgentReferenceRequest,
+    assembly: AgentReferenceAssembly
+  ): Promise<void> {
+    if (!this.active) throw new Error('Context composer released');
+    projectReferenceAssembly(request, assembly);
+    if (this.referenceComposer) {
+      await validateReferenceAdoption(this.referenceComposer, request, assembly);
+      if (!this.active) throw new Error('Context composer released');
+      return;
+    }
+    const selected = assembly.references.map((reference) => this.contributors.get(reference.id));
+    const validations = await Promise.allSettled(
+      assembly.references.map(async (reference) => {
+        const source = this.contributors.get(reference.id);
+        if (!source || source.contributor.version !== reference.version)
+          throw new Error('Context reference registrations changed during assembly');
+        try {
+          await source.contributor.validate?.(
+            {
+              ...referenceRequestFacts(request),
+              ...(request.signal ? { signal: request.signal } : {})
+            },
+            reference.content
+          );
+        } catch (error) {
+          if (error instanceof ReferenceMaterialChangedError && error.sourceId !== reference.id)
+            throw new Error('context_reference_reassembly_invalid', { cause: error });
+          throw error;
+        }
+      })
+    );
+    if (!this.active) throw new Error('Context composer released');
+    if (
+      assembly.references.some(
+        (reference, index) => this.contributors.get(reference.id) !== selected[index]
+      )
+    )
+      throw new Error('Context reference registrations changed during assembly');
+    request.signal?.throwIfAborted();
+    const failures = validations.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason as unknown] : []
+    );
+    // A concurrent revocation outranks a refreshable revision change.
+    const terminal = failures.findIndex(
+      (error) => !(error instanceof ReferenceMaterialChangedError)
+    );
+    if (failures.length) throw failures[terminal < 0 ? 0 : terminal];
+  }
+
+  /** Shared policy projection; reference retrieval remains a separate port. */
+  async projectHistory(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly> {
+    if (!this.active) throw new Error('Context composer released');
+    request.signal?.throwIfAborted();
+    const controller = new AbortController();
+    this.assemblies.add(controller);
+    const upstream = request.signal;
+    const abort = () => controller.abort(upstream?.reason);
+    upstream?.throwIfAborted();
+    upstream?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(
+      () => controller.abort(new Error('Context history projection timed out')),
+      this.config.contributorTimeoutMs
+    );
+    timer.unref();
+    try {
+      const result = compactAgentContext(request, this.config);
+      const selectedStrategy =
+        this.config.strategy === 'auto'
+          ? automaticContextPressure(request, this.config) &&
+            this.strategies.has('automatic-history-v1')
+            ? 'automatic-history-v1'
+            : 'full'
+          : this.config.strategy;
+      if (selectedStrategy !== 'full') {
+        const strategy = this.strategies.get(selectedStrategy);
+        if (!strategy) throw new Error(`Context strategy unavailable: ${selectedStrategy}`);
+        const facts = { ...request };
+        delete facts.signal;
+        const replacements = await this.withAbort(controller.signal, () =>
+          strategy.project({
+            ...structuredClone(facts),
+            signal: controller.signal
+          })
+        );
+        controller.signal.throwIfAborted();
+        const replaced = new Set<string>();
+        const requiredTools = new Set(strategy.requiredTools ?? []);
+        const adopted: AgentHistoryAdoption['entries'][number][] = [];
+        if (replacements.length && !strategy.validate)
+          throw new Error('context_history_validator_unavailable');
+        for (const replacement of replacements) {
+          const historical = request.historicalEvidence?.filter(
+            (entry) =>
+              entry.toolCallId === replacement.toolCallId &&
+              entry.content === replacement.expectedContent
+          );
+          const evidence = replacement.source ? [replacement.source.evidence] : historical;
+          if (
+            replacement.source &&
+            (request.historicalEvidence?.some(
+              (entry) => entry.toolCallId === replacement.toolCallId
+            ) ||
+              replacement.source.evidence.runId !== request.runId ||
+              replacement.source.evidence.toolCallId !== replacement.toolCallId ||
+              replacement.source.evidence.content !== replacement.expectedContent ||
+              !/^sha256:[a-f0-9]{64}$/.test(replacement.source.digest))
+          )
+            throw new Error('context_history_source_invalid');
+          const matches = result.transcript.filter(
+            (entry) => entry.role === 'tool' && entry.toolCallId === replacement.toolCallId
+          );
+          if (
+            evidence?.length !== 1 ||
+            matches.length !== 1 ||
+            matches[0]!.content !== replacement.expectedContent ||
+            replaced.has(replacement.toolCallId)
+          )
+            throw new Error('Context strategy returned an unbound historical replacement');
+          const calls = result.transcript
+            .flatMap((entry) => entry.toolCalls ?? [])
+            .filter((call) => call.id === replacement.toolCallId);
+          if (
+            calls.length !== 1 ||
+            calls[0]!.name !== evidence[0]!.tool ||
+            calls[0]!.arguments !== evidence[0]!.arguments
+          )
+            throw new Error('Context strategy returned an unbound historical invocation');
+          const fact =
+            replacement.projection === 'historical-fact'
+              ? renderHistoricalToolFact(
+                  replacement.toolCallId,
+                  evidence[0]!.reference,
+                  replacement.content
+                )
+              : undefined;
+          if (replacement.projection !== undefined && !fact)
+            throw new Error('context_history_projection_unsupported');
+          const pairIndex = fact
+            ? isolatedHistoricalPairIndex(result.transcript, evidence[0]!)
+            : -1;
+          if (fact && pairIndex < 0) throw new Error('context_history_pair_not_isolated');
+          adopted.push({
+            reference: evidence[0]!.reference,
+            digest: evidence[0]!.digest,
+            toolCallId: replacement.toolCallId,
+            sourceDigest: replacement.source?.digest ?? historyEvidenceDigest(evidence[0]!),
+            projectedDigest: historyContentDigest(fact ?? replacement.content),
+            ...(fact ? { projection: 'historical-fact' as const } : {}),
+            ...(replacement.sourcePolicy
+              ? { sourcePolicy: structuredClone(replacement.sourcePolicy) }
+              : {})
+          });
+          if (fact)
+            result.transcript.splice(pairIndex - 1, 2, { role: 'assistant', content: fact });
+          else matches[0]!.content = replacement.content;
+          for (const tool of replacement.requiredTools ?? []) requiredTools.add(tool);
+          replaced.add(replacement.toolCallId);
+        }
+        if (this.strategies.get(strategy.id) !== strategy)
+          throw new Error('context_history_strategy_changed');
+        if (adopted.length)
+          result.historyAdoption = {
+            version: 'agent-history-adoption-v1',
+            request: referenceRequestFacts(request),
+            strategy: { id: strategy.id, version: strategy.version },
+            ...(requiredTools.size
+              ? {
+                  requiredTools: [...requiredTools].map((id) => {
+                    const matches = request.tools?.filter((tool) => tool.id === id) ?? [];
+                    if (matches.length !== 1 || !matches[0]!.inputSchema)
+                      throw new Error('context_history_readback_tool_unavailable');
+                    return { id, schemaDigest: historyToolSchemaDigest(matches[0]!.inputSchema) };
+                  })
+                }
+              : {}),
+            entries: adopted
+          };
+        result.compactedEntryCount = replaced.size;
+        result.assembledCharacterCount = transcriptCharacters(result.transcript);
+        result.strategyVersion = strategy.version;
+      }
+      controller.signal.throwIfAborted();
+      return result;
+    } finally {
+      clearTimeout(timer);
+      upstream?.removeEventListener('abort', abort);
+      this.assemblies.delete(controller);
+    }
+  }
+
+  async validateHistory(
+    request: AgentReferenceRequest,
+    adoption: AgentHistoryAdoption
+  ): Promise<void> {
+    if (!this.active) throw new Error('Context composer released');
+    assertHistoryAdoption(request, adoption);
+    const strategy = this.strategies.get(adoption.strategy.id);
+    if (!strategy?.validate || strategy.version !== adoption.strategy.version)
+      throw new Error('context_history_validator_unavailable');
+    const controller = new AbortController();
+    this.assemblies.add(controller);
+    const signal = AbortSignal.any([
+      controller.signal,
+      ...(request.signal ? [request.signal] : [])
+    ]);
+    const timer = setTimeout(
+      () => controller.abort(new Error('Context history validation timed out')),
+      this.config.contributorTimeoutMs
+    );
+    timer.unref();
+    try {
+      await this.withAbort(signal, () =>
+        strategy.validate!({ ...referenceRequestFacts(request), signal }, structuredClone(adoption))
+      );
+      if (!this.active || this.strategies.get(adoption.strategy.id) !== strategy)
+        throw new Error('context_history_strategy_changed');
+      signal.throwIfAborted();
+    } finally {
+      clearTimeout(timer);
+      this.assemblies.delete(controller);
+    }
+  }
+
+  /** The calling Cordis plugin must register this disposer with ctx.effect(). */
+  addStrategy(strategy: AgentContextStrategy): () => void {
+    if (
+      !this.active ||
+      !strategy.id ||
+      ['full', 'auto'].includes(strategy.id) ||
+      !strategy.version ||
+      this.strategies.has(strategy.id)
+    )
+      throw new Error(`Invalid or duplicate context strategy: ${strategy.id}`);
+    this.strategies.set(strategy.id, strategy);
+    return () => {
+      if (this.strategies.get(strategy.id) === strategy) this.strategies.delete(strategy.id);
+    };
+  }
+
+  addInputGuard(guard: AgentInputGuard): () => void {
+    if (!this.active || !guard.id || !guard.version || this.inputGuards.has(guard.id))
+      throw new Error('context_input_guard_invalid');
+    const registration = {
+      guard: { id: guard.id, version: guard.version, validate: guard.validate.bind(guard) },
+      lifetime: new AbortController()
+    };
+    this.inputGuards.set(guard.id, registration);
+    return () => {
+      registration.lifetime.abort(new Error('context_input_guard_withdrawn'));
+      if (this.inputGuards.get(guard.id) === registration) this.inputGuards.delete(guard.id);
+    };
+  }
+
+  async validateInput(
+    request: AgentInputRequest,
+    required: readonly AgentInputValidatorIdentity[] = []
+  ): Promise<readonly AgentInputValidatorIdentity[]> {
+    if (!this.active) throw new Error('Context composer released');
+    request.signal?.throwIfAborted();
+    const selected = [...this.inputGuards.values()];
+    for (const expected of required) {
+      if (
+        !expected.id ||
+        !expected.version ||
+        this.inputGuards.get(expected.id)?.guard.version !== expected.version
+      )
+        throw new Error('context_input_guard_unavailable');
+    }
+    const controller = new AbortController();
+    this.assemblies.add(controller);
+    const signal = AbortSignal.any([
+      controller.signal,
+      ...selected.map((entry) => entry.lifetime.signal),
+      ...(request.signal ? [request.signal] : [])
+    ]);
+    const timer = setTimeout(
+      () => controller.abort(new Error('Context input validation timed out')),
+      this.config.contributorTimeoutMs
+    );
+    timer.unref();
+    try {
+      for (const { guard } of selected)
+        await this.withAbort(signal, () =>
+          guard.validate({
+            ...referenceRequestFacts(request),
+            transcript: structuredClone(request.transcript),
+            signal
+          })
+        );
+      if (
+        this.inputGuards.size !== selected.length ||
+        selected.some((entry) => this.inputGuards.get(entry.guard.id) !== entry)
+      )
+        throw new Error('context_input_guard_changed');
+      signal.throwIfAborted();
+      return selected.map(({ guard }) => ({ id: guard.id, version: guard.version }));
+    } finally {
+      clearTimeout(timer);
+      this.assemblies.delete(controller);
+    }
+  }
+
+  /** The calling Cordis plugin must register this disposer with ctx.effect(). */
+  addContributor(contributor: AgentContextContributor): () => void {
+    if (!this.active) throw new Error('Agent context service has been released');
+    if (!contributor.id || !contributor.version || this.contributors.has(contributor.id))
+      throw new Error(`Invalid or duplicate context contributor: ${contributor.id}`);
+    if (this.referenceComposer)
+      throw new Error('Reference sources belong to the configured composer');
+    const id = contributor.id;
+    const registration = {
+      contributor: {
+        id,
+        version: contributor.version,
+        ...(contributor.order !== undefined ? { order: contributor.order } : {}),
+        contribute: contributor.contribute.bind(contributor),
+        ...(contributor.validate ? { validate: contributor.validate.bind(contributor) } : {})
+      },
+      lifetime: new AbortController()
+    };
+    this.contributors.set(id, registration);
+    return () => {
+      if (this.contributors.get(id) !== registration) return;
+      registration.lifetime.abort(new Error('Context contributor released'));
+      this.contributors.delete(id);
+    };
+  }
+
+  private withAbort<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const aborted = () => reject(signal.reason);
+      signal.addEventListener('abort', aborted, { once: true });
+      void Promise.resolve()
+        .then(() => {
+          signal.throwIfAborted();
+          return operation();
+        })
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', aborted));
+    });
+  }
+
+  release(): void {
+    this.active = false;
+    this.contributors.clear();
+    this.strategies.clear();
+    this.inputGuards.clear();
+    for (const controller of this.assemblies)
+      controller.abort(new Error('Agent context service released'));
+  }
+
+  get released(): boolean {
+    return !this.active;
+  }
+}
+
+export const agentContextPlugin: Plugin.Object<z.input<typeof agentContextConfigSchema>> = {
+  name: 'keeco-agent-context',
+  Config: agentContextConfigSchema,
+  apply(ctx, config) {
+    const service = new AgentContextService(ctx, agentContextConfigSchema.parse(config));
+    ctx.effect(() => {
+      return () => {
+        service.release();
+      };
+    }, 'keeco-agent-context-service');
+  }
+};

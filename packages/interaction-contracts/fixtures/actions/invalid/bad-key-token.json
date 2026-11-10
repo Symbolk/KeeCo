@@ -1,0 +1,9 @@
+{
+  "kind": "key",
+  "target": {
+    "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+    "targetRef": "ax:field-search",
+    "revision": 3
+  },
+  "keys": ["Enter; rm -rf /"]
+}

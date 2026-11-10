@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react';
+import type { ProjectView } from '@keeco/contracts';
+import { Button, Card, SystemCard } from '@keeco/components/basic';
+import { ArrowUpRight, Bookmark, Brain, Folder, MessageSquare, Settings } from 'lucide-react';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ProjectFolderSettings } from './ProjectFolderSettings';
+
+export function ProjectHomeCards({
+  project,
+  sessions,
+  loading,
+  error,
+  onRetry,
+  onChanged,
+  onOpen,
+  onCompose,
+  contribution
+}: {
+  project: ProjectView;
+  sessions: ReactNode;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  onChanged: (project: ProjectView) => void;
+  onOpen: (view: string) => void;
+  onCompose: () => void;
+  contribution?: { key: string; label: string };
+}) {
+  return (
+    <div className="sess-project-home-cards">
+      <SystemCard
+        className="sess-project-home-sessions"
+        title={interfaceCopy('会话')}
+        icon={<MessageSquare size={17} aria-hidden />}
+        action={
+          <Button type="text" onClick={() => onOpen('sessions')} data-project-entry="sessions">
+            {interfaceCopy('查看全部会话')}
+          </Button>
+        }
+        footer={
+          <Button type="text" disabled={project.lifecycle !== 'active'} onClick={onCompose}>
+            {interfaceCopy('新建会话')}
+          </Button>
+        }
+      >
+        {loading ? (
+          <p role="status" className="sess-muted">
+            {interfaceCopy('读取会话…')}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert">
+            {error}
+            <Button type="text" onClick={onRetry}>
+              {interfaceCopy('重试')}
+            </Button>
+          </p>
+        ) : null}
+        <div className="sess-project-sessions">{sessions}</div>
+      </SystemCard>
+      <SystemCard title={interfaceCopy('文件')} icon={<Folder size={17} aria-hidden />}>
+        <ProjectFolderSettings
+          key={project.id}
+          project={project}
+          compact
+          onChanged={onChanged}
+          onBrowse={() => onOpen('files')}
+        />
+      </SystemCard>
+      <div className="sess-project-home-shortcuts">
+        {[
+          { key: 'memory', label: interfaceCopy('记忆'), icon: <Brain size={19} aria-hidden /> },
+          {
+            key: 'highlights',
+            label: interfaceCopy('收藏夹'),
+            icon: <Bookmark size={19} aria-hidden />
+          },
+          {
+            key: 'settings',
+            label: interfaceCopy('项目设置'),
+            icon: <Settings size={19} aria-hidden />
+          },
+          ...(contribution
+            ? [{ ...contribution, icon: <MessageSquare size={19} aria-hidden /> }]
+            : [])
+        ].map(({ key, label, icon }) => (
+          <Card key={key} bodySpacing="none">
+            <Button
+              type="text"
+              className="sess-project-home-entry"
+              data-project-entry={key}
+              onClick={() => onOpen(key)}
+            >
+              {icon}
+              <span>{label}</span>
+              <ArrowUpRight size={16} aria-hidden />
+            </Button>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}

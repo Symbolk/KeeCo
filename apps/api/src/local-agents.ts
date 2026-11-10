@@ -1,0 +1,330 @@
+import { AgentAppStoreSource, type AppStoreServices } from '@keeco/plugins/composition';
+import { agentStorePublisher } from './agent-store-publication.js';
+import { registerWorkflowCatalogRoutes } from './workflow-catalog.js';
+import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
+import { registerLocalWorkflowRoutes } from './local-workflows.js';
+import type { WorkflowRouteOptions } from './workflows.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Principal } from '@keeco/contracts';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { ModelCatalogStore } from '@keeco/model-gateway';
+import {
+  ModelPublicationRevisionService,
+  SqliteModelPublicationRevisionStore,
+  PersonalLocalModelAccessPolicy
+} from '@keeco/model-gateway';
+import {
+  AgentAuthoringService,
+  WorkflowAuthoringService,
+  WorkflowLifecycleService,
+  WorkflowInstallationService,
+  AgentLifecycleService,
+  SqliteAgentPlatformStore,
+  NativeAgentBuildService,
+  AgentAdmissionService,
+  CandidateConfigurationService,
+  InstallationConfigurationService,
+  AgentPlatformError,
+  CandidatePluginResolutionService,
+  type AgentAuthoringAuthorization
+} from '@keeco/plugins/builtin/agents';
+import {
+  agentPinAuthorityOf,
+  modelPublicationResolver,
+  skillPublicationResolver,
+  AgentSessionDebugAuthority,
+  compileSealedPlan
+} from '@keeco/execution-plane';
+import type { openLocalSkills } from './local-skills.js';
+import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
+import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
+import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
+import { registerAgentCenterRoutes } from './agent-center.js';
+import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
+import { assertLocalGraphPlan } from './local-graph.js';
+import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
+import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
+import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
+
+/** Host adapters for the same authoring, server admission, publication and installed-release authority. */
+export async function openLocalAgents(options: {
+  sandbox?: import('@keeco/execution-plane').SandboxLaneResolver;
+  app: FastifyInstance;
+  appStore?: AppStoreServices;
+  appStoreCurrent?: () => AppStoreServices | undefined;
+  db: SqliteDatabase;
+  catalog: ModelCatalogStore;
+  sessions: SessionStore;
+  workspaceId: string;
+  workflowExecutions?: WorkflowRouteOptions['executions'];
+  pluginCatalog?: StandardMcpPluginCatalog;
+  skills: Awaited<ReturnType<typeof openLocalSkills>>;
+  actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
+}) {
+  const checkGraph = (plan: import('@keeco/agent-runtime/graph').GraphPlan) =>
+    assertLocalGraphPlan(plan, options.sandbox);
+  const store = await SqliteAgentPlatformStore.open(options.db);
+  const authoring = new AgentAuthoringService(store);
+  const workflows = new WorkflowAuthoringService(store);
+  const workflowLifecycle = new WorkflowLifecycleService(store);
+  const lifecycle = new AgentLifecycleService(store);
+  const modelStore = new SqliteModelPublicationRevisionStore(options.db);
+  await modelStore.initialize();
+  const models = new ModelPublicationRevisionService(
+    options.catalog,
+    new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
+    modelStore
+  );
+  const authorize: AgentAuthoringAuthorization = async (actor, agent) => {
+    const current = await options.actor();
+    return (
+      current?.tenantId === actor.tenantId &&
+      current.userId === actor.userId &&
+      agent.createdBy === actor.userId
+    );
+  };
+  const configurations = new CandidateConfigurationService(store, {
+    models: modelPublicationResolver(models),
+    dependencies: skillPublicationResolver(options.skills.publications, async (actor) => {
+      const current = await options.actor();
+      return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    })
+  });
+  const debug = new AgentSessionDebugAuthority({
+    store,
+    models,
+    skills: options.skills.publications,
+    checkGraph,
+    ...(options.sandbox ? { sandbox: options.sandbox } : {})
+  });
+  const builder = new NativeAgentBuildService(store, authorize);
+  const admission = new AgentAdmissionService(
+    store,
+    configurations,
+    authorize,
+    undefined,
+    checkGraph
+  );
+  const resolveActor = async (request: FastifyRequest) => {
+    const actor = request.localActor;
+    const current = await options.actor();
+    if (!actor || actor.tenantId !== current?.tenantId || actor.userId !== current.userId)
+      throw Object.assign(new Error('authentication_required'), { statusCode: 401 });
+    return { tenantId: actor.tenantId, userId: actor.userId };
+  };
+  if (options.pluginCatalog) {
+    const resolutions = new CandidatePluginResolutionService(store, {
+      packageSources: options.pluginCatalog,
+      binder: options.pluginCatalog
+    });
+    registerWorkflowPluginResolutionRoutes(options.app, {
+      resolutions,
+      resolveActor,
+      async authorize(actor, _permission, resource) {
+        const current = await options.actor();
+        if (current?.tenantId !== actor.tenantId || current.userId !== actor.userId) return false;
+        const candidate = resource.candidateId
+          ? await store.getWorkflowCandidate(actor.tenantId, resource.candidateId)
+          : null;
+        if (!candidate || (resource.workflowId && resource.workflowId !== candidate.workflowId))
+          return false;
+        const workflow = await store.getWorkflow(actor.tenantId, candidate.workflowId);
+        return workflow?.createdBy === actor.userId;
+      }
+    });
+    registerAgentPluginResolutionRoutes(options.app, {
+      resolutions,
+      resolveActor,
+      async authorize(actor, _permission, resource) {
+        const current = await options.actor();
+        if (current?.tenantId !== actor.tenantId || current.userId !== actor.userId) return false;
+        const candidate = resource.candidateId
+          ? await store.getCandidate(actor.tenantId, resource.candidateId)
+          : null;
+        if (!candidate || (resource.agentId && resource.agentId !== candidate.agentId))
+          return false;
+        const agent = await store.getAgent(actor.tenantId, candidate.agentId);
+        return agent?.createdBy === actor.userId;
+      }
+    });
+  }
+  registerAgentSessionDebugRoutes(
+    options.app,
+    debug,
+    {
+      workspaceId: options.workspaceId,
+      list: async (actor, agentId, limit) =>
+        (
+          await options.sessions.listDebugSessions(
+            { tenantId: actor.tenantId, workspaceId: options.workspaceId },
+            { agentId, ownerId: actor.userId, limit }
+          )
+        ).map((session) => ({
+          sessionId: session.id,
+          title: session.title,
+          lifecycle: session.lifecycle,
+          updatedAt: session.updatedAt.toISOString()
+        }))
+    },
+    async (request) => {
+      const actor = await resolveActor(request);
+      return { tenantId: actor.tenantId, id: actor.userId };
+    }
+  );
+  registerWorkflowCatalogRoutes(options.app, {
+    service: workflows,
+    lifecycle: workflowLifecycle,
+    resolveActor,
+    canManage: async () => false
+  });
+  const workflowInstallations = new WorkflowInstallationService(store, {
+    async authorize(actor, target) {
+      const current = await options.actor();
+      if (
+        !current?.ownerId ||
+        actor.ownerId !== current.ownerId ||
+        actor.tenantId !== current.tenantId ||
+        actor.subjectId !== current.userId
+      )
+        return false;
+      const workflow = await store.getWorkflow(actor.tenantId, target.workflowId);
+      return workflow?.createdBy === actor.subjectId;
+    }
+  });
+  registerWorkflowInstallationRoutes(options.app, {
+    service: workflowInstallations,
+    async resolveActor(request) {
+      const actor = await resolveActor(request);
+      const current = await options.actor();
+      if (!current?.ownerId || request.localActor?.ownerId !== current.ownerId) return null;
+      return { ...actor, ownerId: current.ownerId, subjectId: actor.userId };
+    }
+  });
+  registerLocalWorkflowRoutes(options.app, {
+    db: options.db,
+    store,
+    service: workflows,
+    lifecycle: workflowLifecycle,
+    resolveActor,
+    currentActor: options.actor,
+    ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {})
+  });
+  registerAgentPlatformRoutes(options.app, {
+    service: authoring,
+    resolveActor,
+    creationPrincipalOf: (request) =>
+      (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null
+  });
+  const agentSource = options.appStore
+    ? new AgentAppStoreSource(
+        options.appStore.catalog,
+        store,
+        {
+          authorize: async (principal, agent) =>
+            principal.kind === 'local-owner' && authorize(principal.scope, agent),
+          async owner(creation, agent) {
+            const current = await options.actor();
+            return current &&
+              creation.creator.kind === 'local-owner' &&
+              creation.creator.id === current.ownerId &&
+              creation.scope.tenantId === current.tenantId &&
+              creation.scope.userId === current.userId &&
+              agent.createdBy === current.userId
+              ? creation.creator
+              : null;
+          }
+        },
+        {
+          verifyDependency: (...args) => options.appStore!.verifySkillDependency(...args),
+          verifyInstalledDependency: (...args) =>
+            options.appStore!.verifyInstalledSkillDependency(...args)
+        }
+      )
+    : null;
+  if (agentSource) options.appStore!.attachAgentSource(agentSource);
+  registerAgentLifecycleRoutes(options.app, {
+    lifecycle,
+    admission,
+    resolveActor,
+    ...(agentSource
+      ? {
+          publish: agentStorePublisher(
+            agentSource,
+            store,
+            lifecycle,
+            options.appStore!,
+            options.appStoreCurrent ?? (() => options.appStore)
+          )
+        }
+      : {})
+  });
+  registerAgentNativeBuildRoutes(options.app, builder, resolveActor);
+  registerAgentCandidateConfigurationRoutes(options.app, { configurations, resolveActor });
+  registerAgentInstallationConfigurationRoutes(options.app, {
+    configuration: new InstallationConfigurationService(store),
+    resolveActor
+  });
+  registerAgentCenterRoutes(options.app, {
+    service: authoring,
+    lifecycle,
+    checkGraph: (spec) => {
+      const plan = compileSealedPlan(spec);
+      if (!plan)
+        throw new AgentPlatformError('native_execution_unsupported', 'Graph plan unavailable');
+      checkGraph(plan);
+    },
+    resolveActor: (request) => request.localActor
+  });
+  const installed = {
+    resolve: (
+      input: Parameters<
+        import('@keeco/agent-runtime').AgentPinAuthority['resolveInstalledRelease']
+      >[0]
+    ) => {
+      const host = (options.appStoreCurrent ? options.appStoreCurrent() : options.appStore)
+        ?.agentHost;
+      return host ? host.resolve(input) : Promise.resolve(null);
+    },
+    withBindingCommitGuard: async <T>(
+      principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+      pin: import('@keeco/agent-runtime').BoundAgent,
+      task: () => Promise<T>,
+      guardOptions?: { newAdmission: boolean }
+    ): Promise<T> => {
+      const host = (options.appStoreCurrent ? options.appStoreCurrent() : options.appStore)
+        ?.agentHost;
+      if (!host) throw new Error('installed_agent_commit_guard_unavailable');
+      return host.withBindingCommitGuard(principal, pin, task, guardOptions);
+    }
+  };
+  const pins = agentPinAuthorityOf(
+    lifecycle,
+    configurations,
+    options.sandbox,
+    undefined,
+    installed
+  );
+  return {
+    store,
+    workflowInstallations,
+    workflows,
+    authoring,
+    lifecycle,
+    builder,
+    admission,
+    configurations,
+    debug,
+    models,
+    pins: {
+      ...pins,
+      async resolveInstalledRelease(input: Parameters<typeof pins.resolveInstalledRelease>[0]) {
+        const view = await pins.resolveInstalledRelease(input);
+        if (view.graph) checkGraph(view.graph.plan);
+        return view;
+      }
+    }
+  };
+}

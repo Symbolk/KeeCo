@@ -1,0 +1,833 @@
+.workspace-home {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: home-overview;
+  color: var(--sess-text);
+  background: var(--sess-surface);
+}
+.workspace-home-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--keeco-space-6) var(--keeco-space-6) var(--keeco-space-4);
+  gap: var(--keeco-space-6);
+}
+.home-dashboard-grid {
+  display: grid;
+  flex: 1;
+  width: 100%;
+  max-width: var(--keeco-width-page);
+  align-self: center;
+  min-height: 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--keeco-space-8);
+  row-gap: var(--keeco-space-4);
+  align-items: stretch;
+  overflow: hidden;
+}
+.home-main-column {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding-left: var(--keeco-space-6);
+}
+.home-focus-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  color: var(--sess-muted);
+  font-size: 14px;
+}
+.home-attention-scroll,
+.workspace-home-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+}
+.workspace-home-scroll {
+  padding: 0 4px 12px;
+}
+/* Hosts without overview services keep the same viewport and composer layout. */
+.workspace-home-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.workspace-home-history .os-recent-sessions {
+  margin-top: 0;
+  padding: 0;
+  color: var(--sess-muted);
+  --os-ink: var(--sess-text);
+  --os-surface: var(--sess-surface);
+}
+.workspace-home-history .os-recent-sessions ul {
+  max-height: none;
+  overflow: visible;
+}
+.workspace-home a {
+  text-decoration: none;
+}
+.workspace-home :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.home-date-header {
+  color: var(--sess-muted);
+  font-size: 14px;
+  line-height: 28px;
+  padding-bottom: 20px;
+}
+.home-week {
+  padding: 4px 0 8px;
+}
+.home-week-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.home-week-range {
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.home-week-actions {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.home-week-actions button:first-child {
+  color: var(--sess-accent);
+}
+.home-week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 8px;
+}
+.home-week-days > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sess-text);
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.home-week-days > button:hover {
+  background: var(--sess-hover);
+}
+.home-week-weekday {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--sess-muted);
+}
+.home-week-number {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.home-week-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: transparent;
+}
+.home-week-dot.is-marked {
+  background: var(--sess-accent);
+}
+.home-week-days > .is-today :is(.home-week-weekday, .home-week-number) {
+  color: var(--sess-accent);
+}
+.home-week-days > button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
+}
+.home-week-days > button[aria-pressed='true'] .home-week-number {
+  color: var(--sess-accent);
+}
+.home-planner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.home-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  min-height: var(--keeco-space-8);
+  flex-wrap: wrap;
+}
+.home-section-header h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.home-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.home-calendar-header {
+  justify-content: flex-start;
+  column-gap: var(--keeco-space-4);
+}
+.home-source-issues {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+  color: var(--tlaic-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.home-source-issues > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+}
+.home-source-issues > a {
+  display: flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  color: var(--tlaic-color-primary-on-soft);
+}
+.home-running-preview {
+  margin-top: var(--keeco-space-4);
+}
+.home-running-preview .home-agent-session-list {
+  max-height: none;
+  overflow: visible;
+}
+.home-calendar-manage {
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.home-calendar-manage:hover {
+  color: var(--sess-accent);
+}
+.home-day-group {
+  margin-top: 12px;
+}
+.home-agenda-timeline {
+  margin: 2px 0 0;
+}
+.home-agenda-timeline .ant-timeline-item-header:empty,
+.home-agenda-timeline .ant-steps-item-title:empty {
+  display: none;
+}
+.home-agenda-timeline.ant-steps .ant-steps-item {
+  padding-bottom: 14px;
+}
+.home-agenda-timeline.ant-steps .ant-steps-item:last-child {
+  padding-bottom: 0;
+}
+.home-agenda-timeline .ant-steps-item.is-ended {
+  background: transparent;
+  --ant-cmp-steps-item-icon-dot-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-dot-bg-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-dot-border-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-icon-custom-color: var(--sess-muted, #8c8c8c);
+  --ant-cmp-steps-item-solid-line-color: color-mix(
+    in srgb,
+    var(--sess-muted, #8c8c8c) 42%,
+    var(--sess-border, #e6e6e6)
+  );
+}
+.home-agenda-timeline .ant-steps-item.is-ended .ant-steps-item-content {
+  margin: -6px 0 0 -8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sess-muted, #8a8a8a) 10%, var(--sess-surface, #fff));
+}
+.home-agenda-timeline .ant-timeline-item-content,
+.home-agenda-timeline .ant-steps-item-content {
+  min-width: 0;
+}
+.home-agenda-timeline .ant-steps-item-section,
+.home-agenda-timeline .ant-timeline-item-section {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.home-day-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.home-day-heading > span {
+  color: var(--sess-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.home-planner-rows,
+.home-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.home-display-cards .home-planner-rows {
+  border: 1px solid var(--sess-border);
+  border-radius: 10px;
+  padding: 0 12px;
+}
+.home-planner-rows > li + li,
+.home-list > li + li {
+  border-top: 1px solid var(--sess-border);
+}
+.home-attention-featured .home-attention-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 16px;
+  margin-top: 4px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sess-accent) 6%, var(--sess-surface));
+}
+.home-attention-featured .home-pending-content {
+  grid-column: 1;
+  grid-row: 1;
+}
+.home-attention-featured .home-attention-actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+.home-attention-featured .home-pending-icon {
+  display: none;
+}
+.home-attention-featured .home-pending-content strong {
+  font-size: 22px;
+  line-height: 1.4;
+}
+.home-attention-featured .home-attention-actions {
+  max-width: none;
+  justify-content: flex-start;
+}
+.home-planner-rows a {
+  color: inherit;
+}
+.home-planner-rows a:hover {
+  color: var(--sess-accent);
+}
+.home-planner-rows a.meeting-agenda-recover {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--sess-accent);
+}
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4) 0;
+  color: var(--tlaic-color-text-secondary);
+  text-align: start;
+}
+.home-empty p {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+}
+.home-agenda-empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.home-empty a {
+  padding: 8px 12px;
+  color: var(--sess-accent);
+  font-size: 14px;
+}
+.home-execution-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--sess-border);
+  padding: 12px 0 4px;
+  color: var(--sess-muted);
+  font-size: 13px;
+}
+.home-execution-status > button {
+  margin-left: auto;
+}
+.home-execution-status > .home-section-status {
+  flex: 1;
+}
+.home-attention {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+.home-attention-header {
+  padding-bottom: var(--keeco-space-2);
+  border-bottom: 0;
+  flex-shrink: 0;
+}
+.home-attention-count {
+  margin-left: var(--keeco-space-2);
+  color: var(--tlaic-color-primary-on-soft);
+  font-variant-numeric: tabular-nums;
+}
+.home-attention-scroll {
+  padding: 0 3px;
+}
+.home-personal-todos:has(.home-list) + .home-pending-list {
+  border-top: 1px solid var(--sess-border);
+}
+.home-pending-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--ant-color-success-text);
+  background: var(--ant-color-success-bg);
+}
+.home-pending-approval .home-pending-icon {
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
+}
+.home-pending-content {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.home-pending-content strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.home-pending-state {
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.home-pending-source {
+  font-size: 12px;
+  color: var(--sess-accent);
+  line-height: 1.6;
+}
+.home-pending-source svg {
+  display: inline;
+  vertical-align: middle;
+}
+.home-todo-form {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 16px 0;
+}
+.home-todo-form > input {
+  min-width: 0;
+  flex: 1;
+}
+.home-todo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 0;
+  min-height: 66px;
+}
+.home-todo-row > label {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.home-todo-completed {
+  text-decoration: line-through;
+  color: var(--sess-muted);
+}
+.home-section-status {
+  margin: 10px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sess-muted, var(--ant-color-text-secondary));
+  overflow-wrap: anywhere;
+}
+.home-section-status[role='alert'] {
+  color: var(--sess-text, var(--ant-color-text));
+}
+.home-processing-records .home-agent-popover {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+.home-processing-records .home-agent-session-list {
+  max-height: none;
+  overflow: visible;
+}
+.home-processing-records .home-agent-popover-heading {
+  padding-bottom: 10px;
+}
+.workspace-home-composer {
+  width: 100%;
+  max-width: var(--keeco-width-reading);
+  align-self: center;
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  padding-top: var(--keeco-space-2);
+}
+.workspace-home-composer .os-session-compose {
+  overflow: visible;
+  backdrop-filter: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 0;
+  max-width: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workspace-home-composer .os-home-composer {
+  margin: 0;
+}
+
+.mobile-home-overview {
+  min-height: 0;
+}
+.workspace-home-compact {
+  height: auto;
+}
+.workspace-home-compact .workspace-home-scroll {
+  overflow: visible;
+}
+@media (max-height: 320px) and (pointer: coarse) {
+  .workspace-home-scroll {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .workspace-home-composer {
+    padding-top: 6px;
+  }
+}
+@container home-overview (max-width: 780px) {
+  .workspace-home-content {
+    padding: var(--keeco-space-4);
+  }
+  .home-dashboard-grid {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    gap: var(--keeco-space-4);
+  }
+  .home-main-column {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+    border-left: 0;
+    padding-left: 0;
+    padding-top: var(--keeco-space-4);
+    border-top: 1px solid var(--tlaic-color-split);
+  }
+  .workspace-home-scroll {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+  }
+  .home-attention {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+    min-height: 0;
+    padding: 0;
+    border-top: 0;
+  }
+  .home-attention-scroll,
+  .workspace-home-scroll {
+    flex: none;
+    overflow: visible;
+  }
+  .home-planner {
+    min-height: 0;
+  }
+  .home-date-header {
+    padding-bottom: 12px;
+  }
+  .home-pending-content {
+    flex-basis: calc(100% - 52px);
+  }
+}
+.home-agent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.home-agent-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  min-width: 92px;
+  max-width: 144px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sess-text);
+  cursor: pointer;
+  font: inherit;
+}
+.home-agent-tile:hover,
+.home-agent-tile[aria-expanded='true'] {
+  background: var(--sess-hover);
+}
+.home-agent-avatar {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.home-agent-avatar img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.home-agent-count {
+  position: absolute;
+  top: -9px;
+  right: -12px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--sess-accent);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 0 0 2px var(--sess-surface);
+}
+.home-agent-name {
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.home-agent-popover {
+  padding: 12px 8px 8px;
+  color: var(--ant-color-text);
+}
+.home-agent-popover-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.home-agent-popover-heading > span,
+.home-agent-scope,
+.home-agent-session-count {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
+}
+.home-agent-scope {
+  margin: 6px 8px 12px;
+}
+.home-agent-session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-agent-session-list :is(a, button) {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.home-agent-session-list :is(a, button):hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.home-agent-session-list :is(a, button):focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+.home-agent-session-list :is(a, button) > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-agent-session-list svg {
+  flex-shrink: 0;
+}
+
+.home-agent-scope-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sess-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.home-agent-scope-button:hover {
+  color: var(--sess-accent);
+}
+
+.home-attention-card {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 12px 14px;
+  padding: 24px 0;
+}
+.home-attention-card .home-pending-content p,
+.home-attention-card blockquote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--sess-muted);
+  white-space: pre-wrap;
+}
+.home-attention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 160px;
+}
+.home-attention-actions a {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--sess-muted);
+}
+.home-approval-scope {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sess-muted);
+}
+.home-pending-failure .home-pending-icon {
+  color: var(--ant-color-error-text);
+  background: var(--ant-color-error-bg);
+}
+.home-pending-schedule .home-pending-icon {
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
+}
+.home-empty-support {
+  font-size: 12px;
+}
+@container home-overview (max-width: 1050px) {
+  .home-attention-card {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .home-attention-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
+  .home-attention-featured .home-attention-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .home-attention-featured .home-attention-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+.home-week-strip {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 4px;
+}
+.home-week-strip > button {
+  padding-inline: 2px;
+}
+.home-week-days > .is-today {
+  background: color-mix(in srgb, var(--sess-accent) 6%, transparent);
+}
+
+/* The phone owns one scroll area above its persistent shared composer. */
+.workspace-home-compact .workspace-home-content {
+  padding: 8px 0 16px;
+}
+.workspace-home-compact .home-dashboard-grid {
+  flex: none;
+  overflow: visible;
+}
+.workspace-home-compact .home-attention {
+  padding-top: 0;
+  border-top: 0;
+  min-height: 0;
+}
+.workspace-home-compact .home-empty {
+  padding: var(--keeco-space-3) 0;
+}
+.workspace-home-compact .home-attention-card {
+  padding-block: 16px;
+}
+
+.home-attention-card.home-attention-approval {
+  display: block;
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--tlaic-color-bg-container);
+}
+.home-approval-destination {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--sess-muted);
+  overflow-wrap: anywhere;
+}

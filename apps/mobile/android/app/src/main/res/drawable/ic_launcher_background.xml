@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KeeCo gradient from design/brand/app-square.svg; fills every adaptive mask. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="18" android:startY="0"
+                android:endX="90" android:endY="0">
+                <item android:offset="0" android:color="#168cf8" />
+                <item android:offset="0.42" android:color="#286cf5" />
+                <item android:offset="0.72" android:color="#6148f2" />
+                <item android:offset="1" android:color="#9746eb" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -1,0 +1,26 @@
+@import '@keeco/components/advanced/styles/presets/app/session/ReplyFeedback.css';
+.sess-feedback-action.keeco-message-action.ant-btn[aria-pressed='true'] {
+  color: var(--ant-color-primary);
+}
+.sess-feedback-rating {
+  color: var(--ant-color-text-secondary, #777);
+  margin: 8px 0 20px;
+}
+.sess-feedback-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.sess-feedback-hint {
+  color: var(--ant-color-text-secondary, #777);
+  margin: 16px 0 24px;
+}
+.sess-feedback-error {
+  color: var(--ant-color-error, #b2434b);
+}
+@media (max-width: 480px) {
+  .sess-feedback-reasons {
+    gap: 8px;
+  }
+}

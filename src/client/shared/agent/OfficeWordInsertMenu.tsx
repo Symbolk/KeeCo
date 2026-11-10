@@ -1,0 +1,202 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Fragment, type ReactNode } from 'react';
+import { Button, type MenuProps } from '@keeco/components/basic';
+import {
+  AlignLeft,
+  Bookmark,
+  ChevronRight,
+  FileText,
+  Hash,
+  ImagePlus,
+  Link2,
+  List,
+  MessageSquarePlus,
+  Minus,
+  Omega,
+  PanelTop,
+  SeparatorHorizontal,
+  Shapes,
+  Table2,
+  TextCursorInput,
+  type LucideIcon
+} from 'lucide-react';
+import { OfficeToolbarPopover } from './OfficeToolbarPopover';
+import './OfficeWordInsertMenu.css';
+
+export type WordMenuItem = {
+  key: string;
+  label: ReactNode;
+  disabled?: boolean;
+  icon?: LucideIcon;
+  groupStart?: boolean;
+  children?: WordMenuItem[];
+};
+
+export function wordDropdownItems(items: WordMenuItem[], parent = ''): MenuProps['items'] {
+  return items.flatMap((item) => [
+    ...(item.groupStart ? [{ type: 'divider' as const, key: `${parent}${item.key}-divider` }] : []),
+    {
+      key: parent + item.key,
+      label:
+        typeof item.label === 'string' ? (
+          <span title={item.disabled ? interfaceCopy('此功能暂未接入') : undefined}>
+            {typeof item.label === 'string' ? interfaceCopy(item.label) : item.label}
+          </span>
+        ) : (
+          item.label
+        ),
+      disabled: item.disabled,
+      icon:
+        item.icon && typeof item.label === 'string' ? (
+          <item.icon size={14} aria-hidden />
+        ) : undefined,
+      children: item.children
+        ? wordDropdownItems(item.children, `${parent}${item.key}/`)
+        : undefined
+    }
+  ]);
+}
+
+const pending = (key: string, label: string): WordMenuItem => ({
+  key,
+  get label() {
+    return interfaceCopy(label);
+  },
+  disabled: true
+});
+export const wordHeaderFooterItems = [pending('header', '插入页眉'), pending('footer', '插入页脚')];
+export const wordPageNumberItems = [
+  pending('current', '当前位置'),
+  pending('header', '位于页眉'),
+  pending('footer', '位于页脚')
+];
+export const wordFootnoteItems = [
+  pending('footnote', '插入脚注'),
+  pending('endnote', '插入尾注'),
+  pending('locate-note', '定位到脚注尾注')
+];
+export function wordBreakItems(pageBreakTool?: ReactNode): WordMenuItem[] {
+  return [
+    {
+      key: 'page-break',
+      label: pageBreakTool ?? interfaceCopy('分页符'),
+      disabled: !pageBreakTool
+    },
+    pending('column-break', '分栏符'),
+    { ...pending('next-section', '下一页分节符'), groupStart: true },
+    pending('continuous-section', '连续分节符'),
+    pending('even-section', '偶数页分节符'),
+    pending('odd-section', '奇数页分节符')
+  ];
+}
+
+/** Both compact insert entry points use the same observed command order. */
+export function wordInsertItems({
+  pictureTool,
+  tableTool,
+  linkTool,
+  pageBreakTool
+}: {
+  pictureTool?: ReactNode;
+  tableTool?: ReactNode;
+  linkTool?: ReactNode;
+  pageBreakTool?: ReactNode;
+}): WordMenuItem[] {
+  return [
+    {
+      key: 'picture',
+      label: pictureTool ?? interfaceCopy('图片'),
+      icon: ImagePlus,
+      disabled: !pictureTool
+    },
+    { ...pending('shape', '形状'), icon: Shapes },
+    { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
+    { ...pending('text-box', '文本框'), icon: TextCursorInput },
+    { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },
+    { ...pending('bookmark', '书签'), icon: Bookmark },
+    { ...pending('symbol', '符号'), icon: Omega },
+    { ...pending('comment', '批注'), icon: MessageSquarePlus },
+    { ...pending('split-line', '分隔线'), icon: Minus, groupStart: true },
+    {
+      key: 'header-footer',
+      label: interfaceCopy('页眉页脚'),
+      icon: PanelTop,
+      children: wordHeaderFooterItems
+    },
+    {
+      key: 'breaks',
+      label: interfaceCopy('分隔符'),
+      icon: SeparatorHorizontal,
+      children: wordBreakItems(pageBreakTool)
+    },
+    { ...pending('toc', '文档目录'), icon: List },
+    { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
+    { ...pending('caption', '题注'), icon: AlignLeft },
+    { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }
+  ];
+}
+
+export function OfficeWordInsertPanel({
+  items,
+  label = '插入文档内容'
+}: {
+  items: WordMenuItem[];
+  label?: string;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  return (
+    <div
+      className="office-word-insert-menu"
+      role="group"
+      aria-label={interfaceCopy(label)}
+      onMouseDown={(event) => {
+        if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+      }}
+    >
+      {items.map((item) => (
+        <Fragment key={item.key}>
+          {item.groupStart ? <hr /> : null}
+          <div className="office-word-insert-row">
+            {item.children ? (
+              <OfficeToolbarPopover
+                placement="rightTop"
+                trigger={(open) => (
+                  <Button
+                    type="text"
+                    aria-label={interfaceCopy(String(item.label))}
+                    aria-expanded={open}
+                  >
+                    {item.icon ? <item.icon size={15} aria-hidden /> : null}
+                    <span>{item.label}</span>
+                    <ChevronRight size={12} aria-hidden />
+                  </Button>
+                )}
+              >
+                <OfficeWordInsertPanel
+                  items={item.children}
+                  label={interfaceCopy('{{v0}}选项', { v0: String(item.label) })}
+                />
+              </OfficeToolbarPopover>
+            ) : typeof item.label !== 'string' ? (
+              item.label
+            ) : (
+              <Button
+                type="text"
+                disabled={item.disabled}
+                title={
+                  item.disabled
+                    ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: item.label })
+                    : item.label
+                }
+              >
+                {item.icon ? <item.icon size={15} aria-hidden /> : null}
+                <span>{item.label}</span>
+              </Button>
+            )}
+          </div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}

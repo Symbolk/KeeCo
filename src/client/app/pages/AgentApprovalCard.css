@@ -1,0 +1,153 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/AgentApprovalCard.css';
+/* Authorization is distinct from information collection. */
+.agent-approval-card {
+  box-sizing: border-box;
+  display: grid;
+  min-width: 0;
+  width: 100%;
+  gap: 16px;
+  padding: 20px;
+  color: var(--coll-text, #344054);
+  background: #fffcf7;
+  border: 1px solid #e6d0b1;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.agent-approval-card > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.agent-approval-card-icon {
+  flex: none;
+  margin-top: 3px;
+  color: #936034;
+}
+.agent-approval-card-heading {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.agent-approval-card :is(h3, p, dl, dd) {
+  margin: 0;
+}
+.agent-approval-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.agent-approval-card-heading > p {
+  color: var(--coll-muted, #667085);
+  font-size: 13px;
+}
+.agent-approval-card-eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: #936034;
+  font-size: 12px;
+}
+.agent-approval-card-eyebrow > span:first-child {
+  font-weight: 600;
+}
+.agent-approval-risk-level {
+  padding: 0 6px;
+  background: #f5e9d9;
+  border-radius: 4px;
+}
+.agent-approval-card-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.agent-approval-card-facts > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+}
+.agent-approval-card dt {
+  color: var(--coll-muted, #667085);
+  font-size: 13px;
+  font-weight: 400;
+}
+.agent-approval-card dd {
+  overflow-wrap: anywhere;
+}
+.agent-approval-card-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  background: #f8f1e7;
+  border-radius: 7px;
+}
+.agent-approval-card-scope > svg {
+  flex: none;
+  margin-top: 3px;
+  color: #936034;
+}
+.agent-approval-card-scope strong {
+  font-weight: 500;
+}
+.agent-approval-card-scope p {
+  margin-top: 3px;
+  color: var(--coll-muted, #667085);
+  font-size: 13px;
+}
+.agent-approval-card-risk {
+  font-size: 13px;
+  color: var(--coll-muted, #667085);
+}
+.agent-approval-card-risk > span {
+  margin-right: 12px;
+}
+.agent-approval-card-risk.is-warn {
+  color: #925331;
+}
+.agent-approval-card-error {
+  color: #b54736;
+  font-size: 13px;
+}
+.agent-approval-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #ebdfce;
+}
+.agent-approval-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+@container app-content (max-width:1000px) {
+  .agent-approval-card-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .agent-approval-card {
+    padding: 16px;
+  }
+  .agent-approval-card-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-approval-card-actions {
+    width: 100%;
+  }
+}
+
+.agent-approval-card-goal {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

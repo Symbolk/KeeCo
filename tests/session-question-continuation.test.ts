@@ -1,0 +1,492 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AgentRunService,
+  InMemoryRunStore,
+  buildExecutionBinding,
+  modelSemanticDigest,
+  type RunRecord,
+  type SubmissionResolver
+} from '@keeco/agent-runtime';
+import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import {
+  createMemorySessionCore,
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  SessionDelegation,
+  SessionService,
+  type SessionExecutionPort
+} from '@keeco/session';
+
+const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
+
+// SessionService -> production preflight adapter -> AgentRunService resolver.
+// Only ledger submission is recorded here; PG question lifecycle tests cover
+// persistence/reconstruction, while this checks the actual binding handoff.
+async function fixture(omitRunId = false) {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  await store.createSession({
+    ...scope,
+    sessionId: 'session',
+    ownerType: 'human',
+    ownerId: 'owner',
+    title: '',
+    now: new Date()
+  });
+  await store.addMembership({
+    tenantId: scope.tenantId,
+    sessionId: 'session',
+    principalType: 'human',
+    principalId: 'reviewer',
+    role: 'reviewer',
+    historyGrant: true,
+    now: new Date()
+  });
+  const model = {
+    identifier: 'original-model',
+    modelCatalogId: 'catalog',
+    routeId: 'route-id',
+    providerId: 'provider',
+    routeProtocol: 'openai.chat' as const,
+    upstreamModelId: 'original-model',
+    providerBaseUrl: 'https://original.invalid'
+  };
+  const sealed = buildExecutionBinding({
+    principal: {
+      ...scope,
+      subject: { kind: 'user', id: 'owner' },
+      source: 'http-session',
+      delegatedBy: null
+    },
+    agent: null,
+    model: { ...model, semanticDigest: modelSemanticDigest(model) },
+    tools: [
+      {
+        capability: 'original.plugin',
+        capabilityVersion: '1',
+        operations: ['read'],
+        plugin: {
+          installationId: 'installation',
+          installationControlVersion: 2,
+          packageKey: 'original-package',
+          packageVersion: '1.0.0',
+          packageDigest: `sha256:${'a'.repeat(64)}`
+        }
+      }
+    ],
+    skills: [
+      {
+        skillId: 'skill-id',
+        revisionId: 'revision',
+        revisionSourceDigest: `sha256:${'b'.repeat(64)}`,
+        manifestDigest: `sha256:${'c'.repeat(64)}`,
+        entryContentDigest: `sha256:${'d'.repeat(64)}`
+      }
+    ],
+    budget: { maxCalls: 4, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+    targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+    compilerVersion: 'execution-binding-compiler/v1'
+  });
+  let source = {
+    id: 'source',
+    tenantId: scope.tenantId,
+    status: 'running',
+    binding: sealed,
+    input: {
+      prompt: 'original',
+      tools: ['original.plugin'],
+      principal: sealed.principal,
+      sessionContext: {
+        sessionId: 'session',
+        sourceInputSeq: 1,
+        answeringInputSeq: 1,
+        sections: [],
+        executionOptions: {
+          approvalMode: 'on_demand',
+          thinkingEffort: 'high',
+          speedPreference: 'balanced',
+          modelParameters: { 'sampling.temperature': 0.2 }
+        }
+      }
+    }
+  } as unknown as RunRecord;
+  let authorized = true;
+  let revokedBinding = false;
+  const resolved: Parameters<SubmissionResolver['resolveForSubmission']>[0][] = [];
+  const resolver: SubmissionResolver = {
+    async resolveForSubmission(input) {
+      resolved.push(input);
+      if (revokedBinding)
+        return { ok: false, reason: 'plugin_operation_revoked', message: 'revoked' };
+      if (!input.existing)
+        return { ok: false, reason: 'model_unavailable', message: 'No default fallback' };
+      return { ok: true, binding: input.existing };
+    }
+  };
+  const runs = new AgentRunService({
+    store: new InMemoryRunStore(),
+    targets: [],
+    authority: 'test',
+    scope,
+    workerId: 'worker',
+    resolver
+  });
+  const realPort = createAgentRunSessionExecutionPort({
+    runs,
+    workspaceId: scope.workspaceId,
+    nativeTools: ['different.default'],
+    session: { store, admission },
+    runStore: {
+      getRun: async (id) => (id === source.id ? source : null),
+      reserveChildBudget: async () => ({ budget: sealed.budget, deadlineAt: Date.now() + 60_000 }),
+      revalidateSessionRun: async () =>
+        authorized ? { ok: true } : { ok: false, reason: 'revoked', message: 'revoked' }
+    }
+  });
+  const submitted: Parameters<SessionExecutionPort['submitRun']>[0][] = [];
+  const port: SessionExecutionPort = {
+    ...realPort,
+    submitRun: async (input) => {
+      submitted.push(input);
+      return { outcome: 'created', runId: 'continued' };
+    }
+  };
+  const sessions = new SessionService({ store, admission, execution: port });
+  const questions = () =>
+    new SessionDelegation({ store, admission, delegations: store, sessions, execution: port });
+  if (omitRunId) core.sessions.get('session')!.mainRunId = 'source';
+  await questions().ask(scope, { type: 'human', id: 'owner', authorityCeiling: scope }, 'session', {
+    questionId: 'question',
+    question: 'Continue?',
+    options: ['yes', 'no'],
+    ...(omitRunId ? {} : { askedByRun: 'source' }),
+    blocking: 'run'
+  });
+  source = { ...source, status: 'succeeded' };
+  const answer = () =>
+    questions().answer(
+      scope,
+      { type: 'human', id: 'reviewer', authorityCeiling: scope },
+      'session',
+      'question',
+      { answer: 'yes' }
+    );
+  return {
+    answer,
+    realPort,
+    runs,
+    source: () => source,
+    sealed,
+    resolved,
+    submitted,
+    store,
+    core,
+    admission,
+    revoke: () => {
+      authorized = false;
+    },
+    revokeBinding: () => {
+      revokedBinding = true;
+    },
+    changeSource: (patch: Partial<RunRecord>) => {
+      source = { ...source, ...patch };
+    }
+  };
+}
+
+describe('question continuation preserves the original capability ceiling', () => {
+  it('preserves the original account authentication through answer admission and dispatch', async () => {
+    const h = await fixture();
+    const accountAuthentication = {
+      kind: 'account-session' as const,
+      accountId: 'account',
+      sessionId: 'login-session'
+    };
+    const binding = buildExecutionBinding({
+      ...h.sealed,
+      principal: { ...h.sealed.principal, accountAuthentication }
+    });
+    h.changeSource({ binding, input: { ...h.source().input, principal: binding.principal } });
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'continued',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    expect(await h.answer()).toMatchObject({
+      outcome: 'answered',
+      followUpInputId: expect.any(String)
+    });
+    expect(h.resolved[0]?.principal).toMatchObject({ source: 'automation', accountAuthentication });
+    expect((await h.realPort.submitRun(h.submitted[0]!)).outcome).toBe('created');
+    expect(submit.mock.calls[0]![1]!.principal).toMatchObject({
+      source: 'automation',
+      accountAuthentication
+    });
+  });
+  it('seals exact question ancestry in the submitted Run but not in an independent request', async () => {
+    const h = await fixture();
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'continued',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    await h.answer();
+    expect((await h.realPort.submitRun(h.submitted[0]!)).outcome).toBe('created');
+    expect(submit.mock.calls[0]![1]!.sessionContext).toMatchObject({ continuationRunId: 'source' });
+    const actor = {
+      type: 'human' as const,
+      id: 'owner',
+      authorityCeiling: { ...scope, executionBinding: h.sealed }
+    };
+    const draft = await h.admission.createDraft(scope.tenantId, 'owner', 60000, new Date());
+    const accepted = await h.admission.accept({
+      ...scope,
+      actor,
+      sessionId: 'session',
+      submissionToken: draft.submissionToken,
+      payloadDigest: 'new',
+      kind: 'advance',
+      content: { text: 'new request' },
+      now: new Date()
+    });
+    if (accepted.outcome !== 'accepted') throw new Error('missing input');
+    await h.realPort.submitRun({
+      ...h.submitted[0]!,
+      inputId: accepted.inputId,
+      actor,
+      prompt: 'new request'
+    });
+    expect(submit.mock.calls[1]![1]!.sessionContext).not.toHaveProperty('continuationRunId');
+  });
+  it('inherits all sealed execution options when resuming an answered question', async () => {
+    const h = await fixture();
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.submitted[0]?.actor.authorityCeiling).toMatchObject({
+      executionOptions: h.source().input.sessionContext!.executionOptions
+    });
+    expect(h.resolved[0]?.submission).toMatchObject(
+      h.source().input.sessionContext!.executionOptions!
+    );
+  });
+
+  it('inherits the current permission override when continuing an answered question', async () => {
+    const h = await fixture();
+    h.source().approvalPolicy = {
+      mode: 'full_access',
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'owner'
+    };
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.resolved[0]?.submission).toMatchObject({ approvalMode: 'full_access' });
+  });
+
+  it('seals plan intent across question continuation without forwarding it as a model parameter', async () => {
+    const h = await fixture();
+    h.source().input.sessionContext!.executionOptions = {
+      ...h.source().input.sessionContext!.executionOptions,
+      taskMode: 'plan'
+    };
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.submitted[0]?.actor.authorityCeiling).toMatchObject({
+      executionOptions: { taskMode: 'plan' }
+    });
+    expect(h.resolved[0]?.submission).not.toHaveProperty('taskMode');
+    const result = await h.realPort.preflight({
+      actor: {
+        type: 'agent',
+        id: 'owner',
+        authorityCeiling: { ...scope, executionBinding: h.sealed }
+      },
+      sessionId: 'session',
+      parentRunId: 'source',
+      kind: 'advance',
+      prompt: 'attempt to widen',
+      plugins: [],
+      idempotencyKey: 'plan-child',
+      executionOptions: { taskMode: 'execute', approvalMode: 'full_access' }
+    });
+    expect(result).toMatchObject({ ok: true, executionOptions: { taskMode: 'plan' } });
+  });
+
+  it('seals child options and explicitly routes clarification through the parent', async () => {
+    const h = await fixture();
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'child',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    const options = h.source().input.sessionContext!.executionOptions!;
+    const result = await h.realPort.submitRun({
+      sessionId: 'session',
+      inputId: 'delegation-child',
+      idempotencyKey: 'delegation:child',
+      prompt: 'work',
+      kind: 'advance',
+      runRole: 'child',
+      parentRunId: 'source',
+      actor: {
+        type: 'agent',
+        id: 'owner',
+        authorityCeiling: { ...scope, executionBinding: h.sealed, executionOptions: options }
+      }
+    });
+    expect(result.outcome).toBe('created');
+    const snapshot = submit.mock.calls[0]?.[1]?.sessionContext;
+    expect(snapshot?.executionOptions).toEqual(options);
+    expect(snapshot?.budgetDeadlineAt).toBeGreaterThan(Date.now());
+    expect(snapshot?.sections).toContainEqual(
+      expect.objectContaining({
+        role: 'notice',
+        text: expect.stringContaining('由父任务发起 session.question')
+      })
+    );
+  });
+
+  it('pins the verified mainline when an older caller omits its source run', async () => {
+    const h = await fixture(true);
+    expect(h.core.questions.get('session|question')?.askedByRun).toBe('source');
+    expect(await h.answer()).toMatchObject({
+      outcome: 'answered',
+      followUpInputId: expect.any(String)
+    });
+    expect(h.resolved[0]?.existing).toEqual(h.sealed);
+  });
+
+  it('does not use the current mainline when an old question has no recoverable original provenance', async () => {
+    const h = await fixture();
+    h.core.questions.get('session|question')!.askedByRun = null;
+    h.core.sessions.get('session')!.mainRunId = 'source';
+    expect(await h.answer()).toMatchObject({ outcome: 'answered', followUpInputId: null });
+    expect(h.submitted).toHaveLength(0);
+    expect(h.resolved).toHaveLength(0);
+  });
+  it('recovers an older question with no run id from its original input claim and preserves its binding', async () => {
+    const h = await fixture();
+    const question = h.core.questions.get('session|question')!;
+    question.askedByRun = null;
+    const originalActor = { type: 'human' as const, id: 'owner', authorityCeiling: scope };
+    const draft = await h.admission.createDraft(scope.tenantId, 'owner', 60_000, new Date());
+    const accepted = await h.admission.accept({
+      ...scope,
+      actor: originalActor,
+      sessionId: 'session',
+      submissionToken: draft.submissionToken,
+      payloadDigest: 'original',
+      kind: 'context',
+      content: { text: 'original' },
+      now: new Date()
+    });
+    if (accepted.outcome !== 'accepted') throw new Error('input missing');
+    await h.admission.markInputEvidence(
+      scope,
+      'session',
+      accepted.inputId,
+      'runtime_received',
+      { claim: { claimedByRun: 'source' } },
+      new Date()
+    );
+    expect(await h.answer()).toMatchObject({
+      outcome: 'answered',
+      followUpInputId: expect.any(String)
+    });
+    expect(h.resolved[0]?.existing).toEqual(h.sealed);
+    expect(h.submitted[0]?.actor.authorityCeiling).toMatchObject({
+      continuationRunId: 'source',
+      executionBinding: h.sealed
+    });
+  });
+  it('uses the production preflight and preserves plugin, skill and model pins across answer recovery', async () => {
+    const h = await fixture();
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.resolved).toHaveLength(1);
+    expect(h.resolved[0]!.existing).toEqual(h.sealed);
+    expect(h.resolved[0]!.submission.tools).toEqual(['original.plugin']);
+    expect(h.submitted).toHaveLength(1);
+    expect(h.submitted[0]!.actor.authorityCeiling).toMatchObject({
+      continuationRunId: 'source',
+      executionBinding: h.sealed,
+      onBehalfOf: { userId: 'owner' }
+    });
+    expect(await h.answer()).toMatchObject({ outcome: 'replay' });
+    expect(h.submitted).toHaveLength(1);
+  });
+
+  it.each(['revoked', 'other-session', 'other-principal', 'missing-binding', 'revoked-plugin'])(
+    'records the answer but refuses %s source authorization without default fallback',
+    async (scenario) => {
+      const h = await fixture();
+      if (scenario === 'revoked') h.revoke();
+      if (scenario === 'revoked-plugin') h.revokeBinding();
+      if (scenario === 'other-session')
+        h.changeSource({
+          input: {
+            prompt: 'original',
+            tools: ['original.plugin'],
+            principal: h.sealed.principal,
+            sessionContext: {
+              sessionId: 'other',
+              sourceInputSeq: 1,
+              policyRevision: 0,
+              digest: '',
+              sections: []
+            }
+          }
+        });
+      if (scenario === 'other-principal')
+        h.changeSource({
+          input: {
+            prompt: 'original',
+            tools: ['original.plugin'],
+            principal: { ...h.sealed.principal, subject: { kind: 'user', id: 'other' } },
+            sessionContext: {
+              sessionId: 'session',
+              sourceInputSeq: 1,
+              policyRevision: 0,
+              digest: '',
+              sections: []
+            }
+          }
+        });
+      if (scenario === 'missing-binding') h.changeSource({ binding: null });
+      expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+      expect(h.submitted).toHaveLength(0);
+      expect(h.resolved).toHaveLength(scenario === 'revoked-plugin' ? 1 : 0);
+      expect(await h.store.getQuestion(scope, 'session', 'question')).toMatchObject({
+        answerEffectsPending: false,
+        followUpInputId: null
+      });
+    }
+  );
+});
+
+it('marks the durable internal answer input without changing its executable content', async () => {
+  const h = await fixture();
+  const result = await h.answer();
+  expect(result.outcome).toBe('answered');
+  const events = await h.store.listEvents(scope, 'session', { afterSeq: 0, limit: 100 });
+  const answer = events.events.find(
+    (entry) =>
+      entry.type === 'input.accepted' &&
+      (entry.payload as { origin?: string }).origin === 'question-answer'
+  );
+  expect(answer?.actor).toEqual({ type: 'service', id: 'delegation' });
+  expect(answer?.payload).toMatchObject({
+    questionId: expect.any(String),
+    excerpt: expect.stringContaining('回应：')
+  });
+  expect(h.submitted).toHaveLength(1);
+});

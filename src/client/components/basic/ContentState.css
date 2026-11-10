@@ -1,0 +1,74 @@
+.content-state {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--keeco-space-6) var(--keeco-page-padding);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: 1.7;
+}
+
+.content-state-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+
+.content-state-heading h2 {
+  margin: 0;
+  color: var(--tlaic-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: 1.5;
+}
+
+.content-state-description {
+  overflow-wrap: anywhere;
+}
+
+.content-state--fill {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  max-width: none;
+  align-content: safe center;
+  justify-items: center;
+  text-align: center;
+}
+
+.content-state--fill > * {
+  max-width: var(--keeco-width-form);
+}
+
+.content-state--fill .content-state-actions {
+  justify-content: center;
+}
+
+.content-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  justify-content: center;
+}
+
+.content-state-actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--tlaic-color-primary);
+  text-decoration: none;
+}
+
+.content-state-actions > a:hover {
+  text-decoration: underline;
+}

@@ -1,0 +1,16 @@
+.whiteboards-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.whiteboards-page > nav {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--keeco-space-2);
+  gap: var(--keeco-space-2);
+}
+.whiteboards-page-content {
+  flex: 1;
+  min-height: 0;
+}

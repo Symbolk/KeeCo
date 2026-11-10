@@ -1,0 +1,87 @@
+import { documentAssetLocalization } from '@keeco/contracts';
+import { parseDocument } from 'yaml';
+import { contentDigest, decodeUtf8 } from '../formats/util.js';
+import { isObject } from './types.js';
+import type { StandardSkill } from './types.js';
+
+/**
+ * The standard skill `name` grammar: lowercase unicode letters, digits and
+ * intra-word hyphens, at most 64 characters. Exported so REMOTE package
+ * adapters (the community hub's dotted slug directories) adapt to the
+ * standard name against the same pattern the parser enforces — never a
+ * drifting copy of the regex.
+ */
+export const STANDARD_SKILL_NAME_PATTERN = /^[\p{Ll}\p{Lo}\p{Nd}]+(?:-[\p{Ll}\p{Lo}\p{Nd}]+)*$/u;
+
+/** Explicit Agent Skills parser; unrelated to permissive legacy market formats. */
+export function parseAgentSkill(
+  bytes: Uint8Array,
+  directoryName: string,
+  path = `${directoryName}/SKILL.md`
+): StandardSkill {
+  const text = decodeUtf8(bytes);
+  if (text === null) throw new Error('SKILL.md must be UTF-8');
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
+  if (!match) throw new Error('SKILL.md requires YAML frontmatter');
+  const doc = parseDocument(match[1]!, { uniqueKeys: true });
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  let metadata: unknown;
+  try {
+    metadata = doc.toJS({ maxAliasCount: 32 });
+  } catch {
+    throw new Error('Invalid SKILL.md YAML aliases');
+  }
+  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  const name = metadata['name'];
+  if (
+    typeof name !== 'string' ||
+    [...name].length > 64 ||
+    !STANDARD_SKILL_NAME_PATTERN.test(name) ||
+    name !== directoryName
+  ) {
+    throw new Error('Skill name must match its directory and naming constraints');
+  }
+  const description = metadata['description'];
+  if (
+    typeof description !== 'string' ||
+    description.trim().length === 0 ||
+    [...description].length > 1024
+  )
+    throw new Error('Invalid skill description');
+  for (const key of ['license', 'compatibility', 'allowed-tools']) {
+    if (key in metadata && typeof metadata[key] !== 'string')
+      throw new Error(`Invalid skill ${key}`);
+  }
+  const compatibility = metadata['compatibility'];
+  if (
+    typeof compatibility === 'string' &&
+    (compatibility.length === 0 || [...compatibility].length > 500)
+  )
+    throw new Error('Invalid skill compatibility');
+  if (
+    'metadata' in metadata &&
+    (!isObject(metadata['metadata']) ||
+      Object.values(metadata['metadata']).some((v) => typeof v !== 'string'))
+  )
+    throw new Error('Skill metadata must map strings to strings');
+  return {
+    kind: 'agent-skill',
+    name,
+    path,
+    metadata,
+    body: match[2]!,
+    digest: contentDigest(bytes),
+    allowedTools: typeof metadata['allowed-tools'] === 'string' ? metadata['allowed-tools'] : null
+  };
+}
+
+/** Read optional KeeCo display metadata without changing external skill identity or instruction bytes. */
+export function readSkillLocalization(text: string) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!match) return {};
+  const doc = parseDocument(match[1]!, { uniqueKeys: true });
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  const metadata: unknown = doc.toJS({ maxAliasCount: 32 });
+  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  return documentAssetLocalization(metadata);
+}

@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-7",
+  "result": {
+    "id": "task-2",
+    "status": {
+      "state": "TASK_STATE_COMPLETED",
+      "timestamp": {
+        "epochMs": 1760000000000
+      }
+    }
+  }
+}

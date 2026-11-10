@@ -1,0 +1,51 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+  Native fallback for the unsupported-WebView path (MainActivity.load()
+  gate). Deliberately plain platform widgets — this screen must render with
+  NOTHING but the Android framework: no WebView, no bridge, no app content
+  on that path. Scrollable so long guidance text stays readable on small
+  screens; the root's id lets MainActivity pad it for system bar insets
+  (no Capacitor plugins exist to do that here).
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/webview_compatibility_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:padding="24dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="48dp"
+            android:text="@string/webview_compatibility_title"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:lineSpacingMultiplier="1.4"
+            android:text="@string/webview_compatibility_body"
+            android:textSize="15sp" />
+        <!-- Secondary action only: theme-colored borderless TEXT button with
+             a >=48dp touch target (AGENTS UI floor), start-aligned so it
+             reads as an option, not the primary next step. -->
+        <Button
+            android:id="@+id/webview_compatibility_settings"
+            style="@style/Widget.AppCompat.Button.Borderless"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start"
+            android:layout_marginTop="24dp"
+            android:minHeight="48dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/webview_compatibility_settings"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+</ScrollView>

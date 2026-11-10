@@ -1,0 +1,207 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SessionProjectMenu } from './SessionProjectMenu';
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  assign: vi.fn(),
+  detail: vi.fn(),
+  rename: vi.fn(),
+  create: vi.fn(),
+  changed: vi.fn()
+}));
+vi.mock('./projectApi', () => ({
+  listProjects: api.list,
+  assignSessionProject: api.assign,
+  createProject: api.create,
+  announceProjectsChanged: api.changed
+}));
+vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail, renameSession: api.rename }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
+}));
+vi.mock('@keeco/shared/api', () => ({ createClientIdempotencyKey: () => 'request-key' }));
+beforeEach(() => {
+  api.list.mockResolvedValue({
+    available: true,
+    projects: [
+      { id: 'target', name: '产品发布', lifecycle: 'active' },
+      { id: 'archived', name: '归档项目', lifecycle: 'archived' }
+    ]
+  });
+  api.detail.mockResolvedValue({ session: { id: 'session', revision: 7 } });
+  api.assign.mockResolvedValue({});
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.resetAllMocks();
+});
+function show(projectId?: string) {
+  render(
+    <SessionProjectMenu session={{ id: 'session', title: '整理方案', projectId }}>
+      <a href="/session/session">整理方案</a>
+    </SessionProjectMenu>
+  );
+}
+it('adds an ungrouped session through its context menu using a fresh revision', async () => {
+  show();
+  fireEvent.contextMenu(screen.getByRole('link', { name: '整理方案' }));
+  fireEvent.click(await screen.findByText('添加到项目'));
+  fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'target', 7));
+  expect(api.changed).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('link', { name: '整理方案' })).not.toBeNull();
+});
+it('offers moving and removal for grouped sessions through the visible more action', async () => {
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'original', revision: 7 } });
+  show('original');
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  await screen.findByText('移动到其他项目');
+  fireEvent.click(screen.getByText('移出项目'));
+  fireEvent.click(await screen.findByRole('button', { name: '移出项目' }));
+  await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', null, 7));
+});
+
+it('pins and unpins consistently across duplicate entries without navigating', async () => {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'session'
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '取消置顶' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([]);
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('renames with the fresh server revision and retains input after rejection', async () => {
+  api.rename
+    .mockRejectedValueOnce(new Error('会话已更新，请重试'))
+    .mockResolvedValueOnce({ title: '新标题', revision: 8 });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '重命名会话' }));
+  fireEvent.change(await screen.findByLabelText('会话名称'), { target: { value: ' 新标题 ' } });
+  fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+  await screen.findByText('会话已更新，请重试');
+  expect((screen.getByLabelText('会话名称') as HTMLInputElement).value).toBe(' 新标题 ');
+  expect(api.changed).not.toHaveBeenCalled();
+  const retry = screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement;
+  await waitFor(() => {
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+  });
+  fireEvent.click(retry);
+  await waitFor(() => expect(api.changed).toHaveBeenCalledOnce());
+  expect(api.rename).toHaveBeenLastCalledWith('session', { title: '新标题', expectedRevision: 7 });
+});
+it('retains the picker and explains a rejected move without claiming success', async () => {
+  api.assign.mockRejectedValue(new Error('请等待当前任务与排队输入结束后再调整项目。'));
+  show();
+  fireEvent.keyDown(screen.getByRole('link'), { key: 'F10', shiftKey: true });
+  fireEvent.click(await screen.findByText('添加到项目'));
+  fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('请等待当前任务');
+  expect(api.changed).not.toHaveBeenCalled();
+  expect((screen.getByRole('button', { name: '产品发布' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
+  expect(screen.queryByRole('button', { name: '归档项目' })).toBeNull();
+});
+it('creates a project inline and immediately adds the selected session', async () => {
+  api.list.mockResolvedValue({ available: true, projects: [] });
+  api.create.mockResolvedValue({ project: { id: 'server-project', name: '新目标' } });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByText('添加到项目'));
+  const create = await screen.findByRole('button', { name: '新建项目并添加' });
+  await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(create);
+  fireEvent.change(await screen.findByLabelText('项目名称'), { target: { value: '新目标' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'server-project', 7));
+});
+
+it('moves between projects and removes without changing either draft or attachment references', async () => {
+  const {
+    saveSessionDraft,
+    loadSessionDraft,
+    saveSessionAttachmentRefs,
+    loadSessionAttachmentRefs
+  } = await import('./sessionDraft');
+  const refs = [{ fileId: 'uploaded', name: '说明.txt', mimeType: 'text/plain', sizeBytes: 10 }];
+  for (const scope of ['session:session', 'project:original', 'project:target'] as const) {
+    saveSessionDraft('owner', scope, `草稿 ${scope}`);
+    saveSessionAttachmentRefs('owner', scope, refs);
+  }
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'original', revision: 8 } });
+  show('original');
+  fireEvent.contextMenu(screen.getByRole('link'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移动到其他项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'target', 8));
+  cleanup();
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'target', revision: 9 } });
+  show('target');
+  fireEvent.contextMenu(screen.getByRole('link'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移出项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '移出项目' }));
+  await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', null, 9));
+  for (const scope of ['session:session', 'project:original', 'project:target'] as const) {
+    expect(loadSessionDraft('owner', scope)).toBe(`草稿 ${scope}`);
+    expect(loadSessionAttachmentRefs('owner', scope)).toEqual(refs);
+  }
+});
+
+it('does not remove a session that was moved elsewhere since the menu opened', async () => {
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'elsewhere', revision: 9 } });
+  show('original');
+  fireEvent.contextMenu(screen.getByRole('link'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移出项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '移出项目' }));
+  await screen.findByText('会话的项目归属已变化，请关闭后重新选择。');
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('can cancel removal and blocks duplicate moves while saving', async () => {
+  let finish!: () => void;
+  api.assign.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+  );
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'original', revision: 7 } });
+  show('original');
+  fireEvent.contextMenu(screen.getByRole('link'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移出项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: /取\s*消/ }));
+  expect(api.assign).not.toHaveBeenCalled();
+  fireEvent.contextMenu(screen.getByRole('link'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移动到其他项目' }));
+  const target = await screen.findByRole('button', { name: '产品发布' });
+  fireEvent.click(target);
+  fireEvent.click(target);
+  await waitFor(() => expect(api.assign).toHaveBeenCalledOnce());
+  expect((target as HTMLButtonElement).disabled).toBe(true);
+  finish();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('keeps resident history pinnable and renamable without offering forbidden project moves', async () => {
+  const { container } = render(
+    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
+      <a href="/session/resident">KeeCo</a>
+    </SessionProjectMenu>
+  );
+  expect(container.querySelector('[draggable="true"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
+  await screen.findByRole('menuitem', { name: '重命名会话' });
+  expect(screen.queryByRole('menuitem', { name: '添加到项目' })).toBeNull();
+  fireEvent.click(screen.getByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'resident'
+  ]);
+  expect(api.assign).not.toHaveBeenCalled();
+});

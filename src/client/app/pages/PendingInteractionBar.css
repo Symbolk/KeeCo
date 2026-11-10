@@ -1,0 +1,28 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/PendingInteractionBar.css';
+.agent-pending-interaction-bar {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agent-pending-interaction-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--app-primary);
+  border-radius: 50%;
+}
+.agent-pending-interaction-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-pending-interaction-bar > .agent-pending-interaction-stop {
+  margin-left: 0;
+}

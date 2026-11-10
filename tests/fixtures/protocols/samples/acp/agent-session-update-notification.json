@@ -1,0 +1,13 @@
+{
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess-9f2c1a",
+    "update": {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Fixture summary part 1."
+      }
+    }
+  }
+}

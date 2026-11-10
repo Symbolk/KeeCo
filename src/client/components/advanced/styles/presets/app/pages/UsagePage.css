@@ -1,0 +1,20 @@
+/* Component-owned appearance for the app/pages/UsagePage.css host. Page CSS contains layout only. */
+
+@container app-content (max-width: 900px) {
+  :where(.market-filter-button, .profile-side-nav-item, .usage-side-nav-item) {
+    padding-inline: 12px;
+  }
+  :where(
+    .market-filter-button,
+    .core-module-rail-section button,
+    .profile-side-nav-item,
+    .usage-side-nav-item
+  ) {
+    display: inline-flex;
+    flex: 0 0 auto;
+    grid-template-columns: none;
+    align-items: center;
+    min-width: max-content;
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,276 @@
+import { newEntityId } from '@keeco/ids';
+import type { ChildProcess } from 'node:child_process';
+import {
+  redactDiagnostic,
+  spawnOwned,
+  terminateProcessGroup,
+  utf8BytePrefix,
+  type CleanupResult
+} from './process-lifecycle.js';
+import {
+  IsolationPolicyError,
+  assertStdioProfile,
+  canonicalExistingPath,
+  macosSystemReadRoots,
+  mergeDenyRead,
+  nodeRuntimeReadRoots,
+  uniquePaths,
+  writeStdioSeatbelt,
+  STDIO_PROFILE_ID,
+  STDIO_PROFILE_VERSION
+} from './sandbox-policy.js';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { WorkspaceAccess, WorkspaceAccessError, type WorkspaceGrant } from './workspace-access.js';
+
+export interface TerminalCreateInput {
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly argv: readonly string[];
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface TerminalHandle {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly turnId: string;
+}
+
+export interface TerminalOutput {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly truncated: boolean;
+  readonly exitCode: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+interface LiveTerminal {
+  readonly identity: Readonly<TerminalHandle>;
+  readonly child: ChildProcess;
+  readonly scratch: string;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  bytes: number;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  exited: Promise<void>;
+  released: boolean;
+}
+
+/**
+ * Workspace terminals: opaque handles bound to the injecting grant's
+ * session/turn. argv only (no shell), cwd contained, env from the allowlist.
+ */
+export class WorkspaceTerminalService {
+  private readonly terminals = new Map<string, LiveTerminal>();
+  private readonly allowedEnvKeys: ReadonlySet<string>;
+  private readonly maxOutputBytes: number;
+
+  constructor(
+    private readonly access: WorkspaceAccess,
+    options: { allowedEnvKeys?: readonly string[] } = {}
+  ) {
+    this.allowedEnvKeys = new Set(options.allowedEnvKeys ?? []);
+    this.maxOutputBytes = access.grant.maxOutputBytes ?? Number.POSITIVE_INFINITY;
+  }
+
+  async create(input: TerminalCreateInput): Promise<TerminalHandle> {
+    this.access.assert('terminal', input.sessionId, input.turnId);
+    if (input.argv.length === 0) {
+      throw new WorkspaceAccessError('invalid_args', 'terminal argv must not be empty');
+    }
+    const executable = canonicalExistingPath(input.argv[0]!, 'terminal.argv[0]');
+    const cwdRequested = input.cwd ?? this.access.workspaceRoot;
+    const cwd = this.access.contain(cwdRequested, 'terminal').path;
+    if (input.env) {
+      for (const key of Object.keys(input.env)) {
+        if (!this.allowedEnvKeys.has(key)) {
+          throw new WorkspaceAccessError(
+            'env_refused',
+            `terminal env key ${key} is not on the grant allowlist`
+          );
+        }
+      }
+    }
+    assertStdioProfile({
+      id: STDIO_PROFILE_ID,
+      version: STDIO_PROFILE_VERSION,
+      network: 'none'
+    });
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'keeco-term-')));
+    const denyRead = mergeDenyRead();
+    const seatbelt = writeStdioSeatbelt(scratch, {
+      agentBin: executable,
+      denyRead,
+      readRoots: uniquePaths([
+        ...macosSystemReadRoots(),
+        ...nodeRuntimeReadRoots(),
+        dirname(executable),
+        this.access.workspaceRoot,
+        scratch,
+        ...this.access.extraReadRoots,
+        ...this.access.extraWriteRoots
+      ]),
+      writeRoots: uniquePaths([this.access.workspaceRoot, scratch, ...this.access.extraWriteRoots])
+    });
+    const child = spawnOwned([...seatbelt.argvPrefix, ...input.argv], {
+      cwd,
+      env: { TMPDIR: scratch, HOME: scratch, ...(input.env ?? {}) },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    const identity = Object.freeze({
+      id: newEntityId(),
+      sessionId: input.sessionId,
+      turnId: input.turnId
+    });
+    const live: LiveTerminal = {
+      identity,
+      child,
+      scratch,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      bytes: 0,
+      exitCode: null,
+      signal: null,
+      released: false,
+      exited: new Promise((resolve) => {
+        child.once('exit', (code, signal) => {
+          live.exitCode = code;
+          live.signal = signal;
+          resolve();
+        });
+      })
+    };
+    captureBudgeted(child.stdout, live, 'stdout', this.maxOutputBytes);
+    captureBudgeted(child.stderr, live, 'stderr', this.maxOutputBytes);
+    this.terminals.set(identity.id, live);
+    return Object.freeze({ ...identity });
+  }
+
+  output(handle: TerminalHandle): TerminalOutput {
+    const live = this.lookup(handle, 'use');
+    if (live.truncated)
+      throw new WorkspaceAccessError(
+        'output_limit_exceeded',
+        'Terminal output exceeded its explicit grant; partial output was not delivered.'
+      );
+    return {
+      stdout: live.stdout,
+      stderr: live.stderr,
+      truncated: live.truncated,
+      exitCode: live.exitCode,
+      signal: live.signal
+    };
+  }
+
+  async wait(handle: TerminalHandle): Promise<TerminalOutput> {
+    const live = this.lookup(handle, 'use');
+    await live.exited;
+    return this.output(handle);
+  }
+
+  async kill(handle: TerminalHandle): Promise<CleanupResult> {
+    const live = this.lookup(handle, 'cleanup');
+    return terminateProcessGroup(live.child);
+  }
+
+  async release(handle: TerminalHandle): Promise<CleanupResult> {
+    const live = this.lookup(handle, 'cleanup');
+    const cleanup = await terminateProcessGroup(live.child);
+    try {
+      rmSync(live.scratch, { recursive: true, force: true });
+    } catch {
+      live.released = true;
+      this.terminals.delete(handle.id);
+      if (cleanup.released) {
+        return { ...cleanup, released: false, reason: 'scratch_unremoved' };
+      }
+      return cleanup;
+    }
+    live.released = true;
+    this.terminals.delete(handle.id);
+    return cleanup;
+  }
+
+  async releaseAll(): Promise<CleanupResult[]> {
+    const results: CleanupResult[] = [];
+    for (const live of [...this.terminals.values()]) {
+      results.push(await this.release({ ...live.identity }));
+    }
+    return results;
+  }
+
+  private lookup(handle: TerminalHandle, mode: 'use' | 'cleanup'): LiveTerminal {
+    if (mode === 'use') {
+      this.access.assert('terminal', handle.sessionId, handle.turnId);
+    } else if (
+      handle.sessionId !== this.access.grant.sessionId ||
+      handle.turnId !== this.access.grant.turnId
+    ) {
+      throw new WorkspaceAccessError(
+        'grant_mismatch',
+        'workspace grant is bound to one session/turn; allow-once does not continue'
+      );
+    }
+    const live = this.terminals.get(handle.id);
+    if (!live || live.released) {
+      throw new WorkspaceAccessError(
+        'unknown_terminal',
+        `terminal ${handle.id} is not owned by this grant`
+      );
+    }
+    if (live.identity.sessionId !== handle.sessionId || live.identity.turnId !== handle.turnId) {
+      throw new WorkspaceAccessError(
+        'grant_mismatch',
+        'terminal handle is bound to another session/turn'
+      );
+    }
+    return live;
+  }
+}
+
+export function workspaceTerminalsFromGrant(
+  grant: WorkspaceGrant,
+  options?: { allowedEnvKeys?: readonly string[] }
+): { access: WorkspaceAccess; terminals: WorkspaceTerminalService } {
+  const access = new WorkspaceAccess(grant);
+  return {
+    access,
+    terminals: new WorkspaceTerminalService(
+      access,
+      options?.allowedEnvKeys === undefined ? {} : { allowedEnvKeys: options.allowedEnvKeys }
+    )
+  };
+}
+
+function captureBudgeted(
+  stream: NodeJS.ReadableStream | null,
+  live: LiveTerminal,
+  which: 'stdout' | 'stderr',
+  budget: number
+): void {
+  if (!stream) return;
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk: string) => {
+    const remaining = budget - live.bytes;
+    if (remaining <= 0) {
+      live.truncated = true;
+      return;
+    }
+    const prefix =
+      remaining === Infinity
+        ? { text: chunk, bytes: Buffer.byteLength(chunk, 'utf8'), truncated: false }
+        : utf8BytePrefix(chunk, remaining);
+    live.bytes += prefix.bytes;
+    if (which === 'stdout') live.stdout += prefix.text;
+    else live.stderr += redactDiagnostic(prefix.text);
+    if (prefix.truncated || Buffer.byteLength(chunk, 'utf8') > remaining) live.truncated = true;
+  });
+  stream.on('error', () => undefined);
+}
+
+export { IsolationPolicyError };

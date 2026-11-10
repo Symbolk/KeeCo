@@ -1,0 +1,970 @@
+import { isPersonalArtifactSource } from './types.js';
+import { artifactHandoffSnapshot, type ArtifactHandoffActor } from './handoff.js';
+import { newEntityId } from '@keeco/ids';
+import { createSha256Hasher, sha256Hex } from '@keeco/contracts/sha256';
+import { encodeBase64Text } from '@keeco/contracts/base64';
+import { ArtifactError } from './types.js';
+import type { ArtifactRecord } from './types.js';
+import type { ArtifactBlobStore, ArtifactByteReader } from './blob-port.js';
+import type { ArtifactMetaStore } from './store.js';
+import type { ArtifactReferenceFact, ArtifactReferenceRetainer } from './references.js';
+import { blobKeyForDigest } from './blob-port.js';
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const result = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
+}
+
+const newId = () => newEntityId();
+const DIGEST_PREFIX = 'sha256:';
+const digestPattern = /^sha256:[0-9a-f]{64}$/;
+export interface ArtifactLimits {
+  maxObjectBytes: number;
+  maxStoredBytes: number;
+  maxOwnerStoredBytes: number;
+  maxUploads: number;
+  maxOwnerUploads: number;
+}
+const DEFAULT_LIMITS: ArtifactLimits = {
+  maxObjectBytes: 128 * 1024 * 1024,
+  maxStoredBytes: 100 * 1024 ** 3,
+  maxOwnerStoredBytes: 10 * 1024 ** 3,
+  maxUploads: 32,
+  maxOwnerUploads: 4
+};
+
+/**
+ * Artifact service (P13): single-shot streaming upload with idempotent
+ * replay, digest verification, atomic commit, and the compensating cleanups
+ * the acceptance list demands — bytes committed while metadata fails are
+ * removed; failed/deleted rows release their blob once refcount hits zero;
+ * staging remnants of interrupted uploads are sweepable.
+ */
+export class ArtifactService {
+  private stagingScan: AsyncIterableIterator<string> | undefined;
+  private blobScan: AsyncIterableIterator<string> | undefined;
+  private collecting:
+    Promise<{ stagingDiscarded: number; blobsDeleted: number; rowsReleased: number }> | undefined;
+  constructor(
+    private readonly meta: ArtifactMetaStore,
+    private readonly blobs: ArtifactBlobStore,
+    private readonly now: () => Date = () => new Date(),
+    private readonly limits: ArtifactLimits = DEFAULT_LIMITS,
+    /**
+     * Reference protection (T05): consulted before ANY destructive byte step.
+     * Absent means only artifact-row refcounts protect bytes, which is correct
+     * for a deployment where no other domain pins artifact versions.
+     */
+    private readonly references?: ArtifactReferenceRetainer
+  ) {}
+
+  /** Share the startup lock connection for all metadata access while retaining deployment code. */
+  withPublicationLock<T>(
+    key: string,
+    work: (artifacts: Pick<ArtifactService, 'put' | 'open' | 'findLiveByDigest'>) => Promise<T>
+  ): Promise<T> {
+    return this.meta.coordinate(
+      key,
+      (store) =>
+        work(new ArtifactService(store, this.blobs, this.now, this.limits, this.references)),
+      'deployment'
+    );
+  }
+
+  /** Uses the original publication/byte owners; activation is committed by the shared handoff transaction. */
+  get authorityHandoff() {
+    const metadata = this.meta.authorityHandoff;
+    if (!metadata) return undefined;
+    return {
+      bindAccess: metadata.bindAccess,
+      coordinate: <T>(actor: ArtifactHandoffActor, id: string, work: () => Promise<T>) =>
+        this.meta.coordinate(`record:${id}`, () => work()),
+      assertVacant: (_actor: ArtifactHandoffActor, id: string) => metadata.assertVacant(id),
+      snapshot: async (actor: ArtifactHandoffActor, id: string, expectedDigest?: string) => {
+        const { record, stream } = await this.open(actor.tenantId, id);
+        if (record.createdBy !== actor.userId)
+          throw new ArtifactError('artifact_not_found', 'Artifact unavailable');
+        if ((record.sizeBytes * 4) / 3 > 32 * 1024 * 1024 - 4096)
+          throw new ArtifactError(
+            'artifact_invalid',
+            'Artifact handoff snapshot exceeds material limit'
+          );
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of stream) {
+          size += chunk.length;
+          if (size > record.sizeBytes)
+            throw new ArtifactError('artifact_digest_mismatch', 'Artifact size differs');
+          chunks.push(new Uint8Array(chunk));
+        }
+        const fields = {
+          id,
+          name: record.name,
+          mediaType: record.mediaType,
+          sizeBytes: record.sizeBytes,
+          digest: record.digest,
+          createdAt: record.createdAt.toISOString(),
+          updatedAt: record.updatedAt.toISOString(),
+          content: encodeBase64Text(concatBytes(chunks))
+        };
+        const personalSource = isPersonalArtifactSource(
+          record,
+          await this.meta.readPublicationKey(actor.tenantId, id)
+        )
+          ? 'personal-file-v1'
+          : null;
+        let snapshot = JSON.stringify({ version: 2, personalSource, ...fields });
+        if (expectedDigest && `sha256:${sha256Hex(snapshot)}` !== expectedDigest) {
+          // A frozen v1 manifest retains its exact original bytes and authority epoch.
+          const legacy = JSON.stringify({ version: 1, ...fields });
+          if (`sha256:${sha256Hex(legacy)}` === expectedDigest) snapshot = legacy;
+        }
+        artifactHandoffSnapshot(id, snapshot);
+        return snapshot;
+      },
+      stage: async (
+        actor: ArtifactHandoffActor,
+        id: string,
+        transferId: string,
+        snapshot: string
+      ) => {
+        const { data, bytes } = artifactHandoffSnapshot(id, snapshot);
+        const digest = sha256Hex(snapshot);
+        const content = async function* () {
+          yield bytes;
+        };
+        const prepared = await this.resumeMaterial({
+          tenantId: actor.tenantId,
+          createdBy: actor.userId,
+          name: data.name,
+          mediaType: data.mediaType,
+          expectedDigest: data.digest,
+          content: content(),
+          idempotencyKey: `authority-handoff:${transferId}:${digest}`
+        });
+        await metadata.stage(
+          actor,
+          id,
+          transferId,
+          digest,
+          {
+            ...prepared.record,
+            ...(data.version === 2 && data.personalSource
+              ? { personalSource: data.personalSource }
+              : {}),
+            id,
+            createdAt: new Date(data.createdAt),
+            updatedAt: new Date(data.updatedAt)
+          },
+          prepared.record.id
+        );
+        return digest;
+      },
+      activation: metadata.activation,
+      discard: metadata.discard
+    };
+  }
+
+  async put(input: {
+    tenantId: string;
+    name: string;
+    mediaType: string;
+    content: AsyncIterable<Uint8Array>;
+    createdBy: string;
+    idempotencyKey?: string;
+    expectedDigest?: string;
+    recoveryPolicy?: 'retire-on-interruption';
+    personalSource?: 'personal-file-v1';
+  }): Promise<{ record: ArtifactRecord; replayed: boolean }> {
+    const name = input.name.trim();
+    const mediaType = input.mediaType.trim();
+    if (
+      input.tenantId.trim() === '' ||
+      input.createdBy.trim() === '' ||
+      name === '' ||
+      name.length > 500 ||
+      mediaType === '' ||
+      mediaType.length > 200
+    ) {
+      throw new ArtifactError('artifact_invalid', 'artifact identity fields are invalid');
+    }
+    if (input.expectedDigest !== undefined && !digestPattern.test(input.expectedDigest.trim())) {
+      throw new ArtifactError('artifact_invalid', 'expectedDigest must be sha256:<hex>');
+    }
+
+    const idempotencyKey = input.idempotencyKey?.trim() || null;
+    let record: ArtifactRecord;
+    if (idempotencyKey !== null) {
+      const existing = await this.meta.findByIdempotencyKey(input.tenantId, idempotencyKey);
+      if (existing) {
+        if (existing.status === 'available') return { record: existing, replayed: true };
+        // A retry must never discard a concurrent owner's active upload.
+        throw new ArtifactError(
+          'artifact_invalid',
+          'Upload is in progress or retired; use its receipt or a new idempotency key'
+        );
+      } else {
+        record = await this.insertFresh(input, name, mediaType, idempotencyKey);
+      }
+    } else {
+      record = await this.insertFresh(input, name, mediaType, null);
+    }
+
+    return this.write(record, input);
+  }
+
+  /** Explicit trusted-owner retry of a proven retired publication, never an unknown writer. */
+  async retryRetiredPublication(input: Parameters<ArtifactService['put']>[0]) {
+    const key = input.idempotencyKey?.trim();
+    if (!key)
+      throw new ArtifactError('artifact_invalid', 'Publication retry requires its original key');
+    const found = await this.meta.findByIdempotencyKey(input.tenantId, key);
+    if (!found) return this.put(input);
+    const claimed = await this.meta.coordinate(`record:${found.id}`, async (store) => {
+      const record = await store.findByIdempotencyKey(input.tenantId, key);
+      if (
+        !record ||
+        record.id !== found.id ||
+        record.createdBy !== input.createdBy ||
+        record.name !== input.name.trim() ||
+        record.mediaType !== input.mediaType.trim() ||
+        !input.expectedDigest ||
+        record.digest !== input.expectedDigest ||
+        record.recoveryPolicy !== 'retire-on-interruption' ||
+        input.recoveryPolicy !== 'retire-on-interruption'
+      )
+        throw new ArtifactError('artifact_invalid', 'Publication retry identity conflict');
+      if (record.status === 'available') return { record, replayed: true as const };
+      if (
+        record.status !== 'failed' ||
+        !['guarded_import_interrupted', 'publication_failed'].includes(record.failureReason ?? '')
+      )
+        throw new ArtifactError('artifact_invalid', 'Publication is not proven retired');
+      await store.coordinate('storage-admission', async (locked) => {
+        for (const [owner, capacity, slots] of [
+          [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+          [
+            { tenantId: record.tenantId, createdBy: record.createdBy },
+            this.limits.maxOwnerStoredBytes,
+            this.limits.maxOwnerUploads
+          ]
+        ] as const) {
+          const usage = await locked.storageUsage(owner);
+          if (
+            usage.uploads >= slots ||
+            usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+          )
+            throw new ArtifactError(
+              'artifact_invalid',
+              'Artifact storage or upload capacity exceeded'
+            );
+        }
+        // Preserve the original digest and byte reference throughout this retry.
+        if (
+          !(await locked.updateStatus(
+            record.tenantId,
+            record.id,
+            { status: 'uploading', failureReason: null },
+            this.now()
+          ))
+        )
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Publication retry could not be claimed'
+          );
+      });
+      return { record, replayed: false as const };
+    });
+    return claimed.replayed ? claimed : this.write(claimed.record, input);
+  }
+
+  /** Called only by the serialized durable material owner after recovering its transfer.
+   * Keeps the original artifact identity/key; ordinary uploads cannot take over another writer. */
+  async resumeMaterial(input: Parameters<ArtifactService['put']>[0]) {
+    const record = input.idempotencyKey
+      ? await this.meta.findByIdempotencyKey(input.tenantId, input.idempotencyKey)
+      : null;
+    if (!record) return this.put(input);
+    if (
+      record.recoveryPolicy === 'retire-on-interruption' ||
+      record.createdBy !== input.createdBy ||
+      record.name !== input.name ||
+      record.mediaType !== input.mediaType ||
+      !input.expectedDigest ||
+      (record.digest !== null && record.digest !== input.expectedDigest) ||
+      record.status === 'deleted'
+    )
+      throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
+    if (record.status === 'available') return { record, replayed: true };
+    await this.meta.coordinate(`record:${record.id}`, async (store) => {
+      await this.blobs.discardStaging(record.id);
+      await store.coordinate('storage-admission', async (locked) => {
+        if (record.status === 'failed')
+          for (const [owner, capacity, slots] of [
+            [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+            [
+              { tenantId: record.tenantId, createdBy: record.createdBy },
+              this.limits.maxOwnerStoredBytes,
+              this.limits.maxOwnerUploads
+            ]
+          ] as const) {
+            const usage = await locked.storageUsage(owner);
+            if (
+              usage.uploads >= slots ||
+              usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+            )
+              throw new ArtifactError(
+                'artifact_invalid',
+                'Artifact storage or upload capacity exceeded'
+              );
+          }
+        await locked.updateStatus(
+          record.tenantId,
+          record.id,
+          { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
+          this.now()
+        );
+      });
+    });
+    return this.write(record, input);
+  }
+
+  private async write(
+    record: ArtifactRecord,
+    input: Parameters<ArtifactService['put']>[0]
+  ): Promise<{ record: ArtifactRecord; replayed: boolean }> {
+    let staged;
+    try {
+      staged = await this.blobs.putStaging(
+        record.id,
+        boundedUpload(input.content, this.limits.maxObjectBytes)
+      );
+    } catch (error) {
+      // Retain the upload reservation if physical cleanup is unconfirmed.
+      // The expiry worker retries that cleanup before releasing admission.
+      try {
+        await this.blobs.discardStaging(record.id);
+      } catch {
+        throw new ArtifactError(
+          'artifact_write_failed',
+          'Upload failed; staging cleanup remains unconfirmed'
+        );
+      }
+      await this.fail(record, 'write_failed', error);
+      throw new ArtifactError(
+        'artifact_write_failed',
+        error instanceof Error ? error.message : 'byte write failed'
+      );
+    }
+    const digest = `${DIGEST_PREFIX}${staged.digestHex}`;
+    if (input.expectedDigest !== undefined && input.expectedDigest.trim() !== digest) {
+      await this.blobs.discardStaging(record.id);
+      await this.fail(record, 'digest_mismatch', new Error('expected digest mismatch'));
+      throw new ArtifactError(
+        'artifact_digest_mismatch',
+        `expected ${input.expectedDigest.trim()}, got ${digest}`
+      );
+    }
+
+    return this.meta.coordinate(`record:${record.id}`, (store) =>
+      store.coordinate(`blob:${staged.digestHex}`, async (locked) => {
+        const current = await locked.get(record.tenantId, record.id);
+        if (current?.status !== 'uploading') {
+          await this.blobs.discardStaging(record.id);
+          throw new ArtifactError('artifact_gone', 'Upload ownership has ended');
+        }
+        const existing = await locked.findLiveBlob(digest);
+        // New physical generations are never reused after their last reference
+        // disappears. A delayed GC from a lost connection cannot delete a new upload.
+        const blobKey = existing ?? blobKeyForDigest(staged.digestHex, record.id);
+        if (
+          !(await locked.updateStatus(
+            record.tenantId,
+            record.id,
+            { status: 'verifying', digest, sizeBytes: staged.sizeBytes, blobKey },
+            this.now()
+          ))
+        )
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Upload intent could not be recorded'
+          );
+        try {
+          if (existing) await this.blobs.discardStaging(record.id);
+          else await this.blobs.commit(record.id, staged.digestHex);
+          if (
+            !(await locked.updateStatus(
+              record.tenantId,
+              record.id,
+              { status: 'available', failureReason: null },
+              this.now()
+            ))
+          )
+            throw new ArtifactError(
+              'artifact_metadata_commit_failed',
+              'Upload publication could not be recorded'
+            );
+        } catch (error) {
+          // No physical deletion here: another record may reference these bytes.
+          // A failed metadata write retains the intent for conservative recovery.
+          await locked
+            .updateStatus(
+              record.tenantId,
+              record.id,
+              { status: 'failed', failureReason: 'publication_failed' },
+              this.now()
+            )
+            .catch(() => {});
+          throw error;
+        }
+        const published = await locked.get(record.tenantId, record.id);
+        if (!published || published.status !== 'available')
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Publication receipt is unavailable'
+          );
+        return { record: published, replayed: false };
+      })
+    );
+  }
+
+  /** Open a readable byte stream; only 'available' artifacts are readable. */
+  async open(
+    tenantId: string,
+    id: string
+  ): Promise<{ record: ArtifactRecord; stream: AsyncIterable<Uint8Array> }> {
+    const { record, blobKey } = await this.readableRecord(tenantId, id);
+    const stream = await this.blobs.openRead(blobKey);
+    return { record, stream };
+  }
+
+  /**
+   * E01 round-7 — cancellable byte read with a CONFIRMED release contract.
+   * Identical tenant/status gating to open(), but the bytes come back as a
+   * byte READER: cancelling the signal interrupts the read at the byte-IO
+   * owner (a pending pull settles promptly; late bytes are never delivered),
+   * and close() confirms the underlying release instead of assuming it.
+   */
+  async openReader(
+    tenantId: string,
+    id: string,
+    context: { signal?: AbortSignal } = {}
+  ): Promise<{ record: ArtifactRecord; reader: ArtifactByteReader }> {
+    const { record, blobKey } = await this.readableRecord(tenantId, id);
+    const reader = await this.blobs.openByteRead(blobKey, context);
+    return { record, reader };
+  }
+
+  private async readableRecord(
+    tenantId: string,
+    id: string
+  ): Promise<{ record: ArtifactRecord; blobKey: string }> {
+    const record = await this.meta.get(tenantId, id);
+    if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+    if (record.status === 'deleted') {
+      throw new ArtifactError('artifact_gone', 'artifact was deleted');
+    }
+    const blobKey = record.blobKey;
+    if (record.status !== 'available' || blobKey === null) {
+      throw new ArtifactError('artifact_invalid', `artifact is ${record.status}, not readable`);
+    }
+    return { record, blobKey };
+  }
+
+  /**
+   * Tombstone + refcounted blob release. A tombstone never waits for other
+   * domains — the record stops being readable immediately — but its BYTES are
+   * released only when neither artifact rows nor any declared/derived external
+   * reference still resolves them; otherwise the deleted row keeps its blob
+   * key so a later sweep can release it.
+   */
+  async remove(tenantId: string, id: string): Promise<ArtifactRecord> {
+    return this.meta.coordinate(`record:${id}`, async (store) => {
+      const record = await store.get(tenantId, id);
+      if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+      const now = this.now();
+      await store.updateStatus(tenantId, id, { status: 'deleted', deletedAt: now }, now);
+      if (record.blobKey !== null) {
+        const released = await this.releaseBlobIfOrphaned(record.blobKey, store, record);
+        if (released)
+          await store.updateStatus(tenantId, id, { status: 'deleted', blobKey: null }, now);
+      }
+      const updated = await store.get(tenantId, id);
+      return updated ?? { ...record, status: 'deleted', deletedAt: now };
+    });
+  }
+
+  /** Retire only an unpublished material; an available receipt survives deadline cleanup. */
+  async retireMaterial(tenantId: string, key: string): Promise<ArtifactRecord | null> {
+    const initial = await this.meta.findByIdempotencyKey(tenantId, key);
+    if (!initial) return null;
+    return this.meta.coordinate(`record:${initial.id}`, async (store) => {
+      const r = await store.get(tenantId, initial.id);
+      if (!r || r.status === 'available') return r;
+      await this.blobs.discardStaging(r.id);
+      await store.updateStatus(
+        tenantId,
+        r.id,
+        { status: 'deleted', deletedAt: this.now() },
+        this.now()
+      );
+      if (r.blobKey && (await this.releaseBlobIfOrphaned(r.blobKey, store, r)))
+        await store.updateStatus(tenantId, r.id, { status: 'deleted', blobKey: null }, this.now());
+      return store.get(tenantId, r.id);
+    });
+  }
+
+  async get(tenantId: string, id: string): Promise<ArtifactRecord> {
+    const record = await this.meta.get(tenantId, id);
+    if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+    return record;
+  }
+
+  /**
+   * The tenant's OWN live record for a content digest (E01 round-6): the
+   * resource proof a narrow read port resolves a logical reference through.
+   * Blob keys are content-addressed and physically deduped ACROSS tenants;
+   * this lookup stays tenant-scoped, so authorizing a read here authorizes it
+   * by the referencing tenant's row — never by another tenant's identical
+   * bytes.
+   */
+  findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
+    return this.meta.findLiveByDigest(tenantId, digest);
+  }
+
+  /**
+   * Receipt lookup for a single material submission (EC-05a). The idempotency
+   * key IS the receipt identity: a retried submission resolves to the same
+   * record or to nothing, never to a second upload.
+   */
+  findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
+    return this.meta.findByIdempotencyKey(tenantId, key);
+  }
+
+  list(tenantId: string, options: { limit?: number; status?: string } = {}) {
+    return this.meta.list(tenantId, {
+      limit: Math.min(Math.max(options.limit ?? 50, 1), 200),
+      ...(options.status !== undefined ? { status: options.status } : {})
+    });
+  }
+
+  /**
+   * Garbage sweep: staging remnants of interrupted uploads (no live
+   * 'uploading' row), orphaned blobs (refcount zero), and collectable rows
+   * still pinning a blob key. Idempotent; safe to run repeatedly.
+   */
+  async collectGarbage(options: { limit?: number } = {}) {
+    if (this.collecting) return this.collecting;
+    const pass = this.collectGarbagePass(options);
+    this.collecting = pass;
+    try {
+      return await pass;
+    } finally {
+      this.collecting = undefined;
+    }
+  }
+  async close(): Promise<void> {
+    await this.collecting?.catch(() => {});
+    await this.stagingScan?.return?.();
+    await this.blobScan?.return?.();
+    this.stagingScan = this.blobScan = undefined;
+  }
+  private async collectGarbagePass(options: { limit?: number } = {}): Promise<{
+    stagingDiscarded: number;
+    blobsDeleted: number;
+    rowsReleased: number;
+  }> {
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 1000);
+    let stagingDiscarded = 0;
+    let blobsDeleted = 0;
+    let rowsReleased = 0;
+
+    // Uploads are bounded to five minutes. Retire only beyond a conservative
+    // fifteen-minute grace period, under the same publication lock.
+    const before = new Date(this.now().getTime() - 15 * 60_000);
+    for (const row of await this.meta.listInterrupted(before, limit)) {
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.findById(row.id);
+        if (!live || !['uploading', 'verifying'].includes(live.status) || live.updatedAt >= before)
+          return;
+        await this.blobs.discardStaging(row.id);
+        await store.updateStatus(
+          row.tenantId,
+          row.id,
+          { status: 'failed', failureReason: 'upload_expired' },
+          this.now()
+        );
+      });
+    }
+
+    const until = Date.now() + 5000;
+    this.stagingScan ??= this.blobs.scanStaging();
+    for (let scanned = 0; scanned < limit && Date.now() < until; scanned++) {
+      const next = await this.stagingScan.next();
+      if (next.done) {
+        this.stagingScan = undefined;
+        break;
+      }
+      const stagingId = next.value;
+      await this.meta.coordinate(`record:${stagingId}`, async (store) => {
+        const owner = await store.findById(stagingId);
+        if (!owner || (owner.status !== 'uploading' && owner.status !== 'verifying')) {
+          await this.blobs.discardStaging(stagingId);
+          stagingDiscarded += 1;
+        }
+      });
+    }
+
+    for (const row of await this.meta.listCollectable(limit)) {
+      // The scan is only a candidate list. A retired publication can be retried
+      // under the same identity, so collection must share its record→blob order.
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.findById(row.id);
+        if (
+          !live ||
+          (live.status !== 'failed' && live.status !== 'deleted') ||
+          live.blobKey === null
+        )
+          return;
+        if (!(await this.releaseBlobIfOrphaned(live.blobKey, store, live))) return;
+        const current = await store.findById(live.id);
+        if (
+          !current ||
+          current.status !== live.status ||
+          current.blobKey !== live.blobKey ||
+          current.digest !== live.digest
+        )
+          return;
+        await store.updateStatus(
+          current.tenantId,
+          current.id,
+          { status: current.status, blobKey: null },
+          this.now()
+        );
+        rowsReleased += 1;
+      });
+    }
+
+    this.blobScan ??= this.blobs.scanBlobs();
+    for (let scanned = 0; scanned < limit && Date.now() < until; scanned++) {
+      const next = await this.blobScan.next();
+      if (next.done) {
+        this.blobScan = undefined;
+        break;
+      }
+      const blobKey = next.value;
+      if (await this.releaseBlobIfOrphaned(blobKey)) blobsDeleted += 1;
+    }
+    return { stagingDiscarded, blobsDeleted, rowsReleased };
+  }
+
+  /**
+   * Byte/metadata failure recovery (T05). Bounded and repeat-safe:
+   *
+   * - `verifying` rows (the commit was recorded, publication was not) whose
+   *   blob is present are published; if the blob is gone but the staged bytes
+   *   survived and still hash to the recorded digest, they are committed and
+   *   published instead of discarded;
+   * - everything else that cannot be proven is retired as `failed` with the
+   *   real reason, never silently left advertised;
+   * - `available` rows whose blob disappeared are repointed to a surviving
+   *   live copy of the same digest (content addressing makes this a repair,
+   *   not a copy) or retired as `bytes_missing`;
+   * - with `verifyDigest`, available bytes are re-hashed; a mismatch uses the
+   *   same repair rule.
+   */
+  async reconcile(options: { limit?: number; verifyDigest?: boolean } = {}): Promise<{
+    promoted: number;
+    repointed: number;
+    failed: number;
+    verified: number;
+    unsupported: boolean;
+  }> {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const before = new Date(this.now().getTime() - 15 * 60_000);
+    let promoted = 0;
+    let repointed = 0;
+    let failed = 0;
+    let verified = 0;
+    const unsupported = false;
+
+    for (const row of await this.meta.listInterrupted(before, limit)) {
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.findById(row.id);
+        if (!live || live.status !== 'verifying' || live.updatedAt >= before) return;
+        if (live.recoveryPolicy === 'retire-on-interruption') {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'guarded_import_interrupted' },
+            this.now()
+          );
+          await this.blobs.discardStaging(live.id);
+          failed += 1;
+          return;
+        }
+        const digest =
+          live.digest ??
+          (live.blobKey ? `sha256:${live.blobKey.split('/')[3]?.split('.')[0]}` : null);
+        if (!digest || !digestPattern.test(digest)) {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'digest_missing' },
+            this.now()
+          );
+          failed += 1;
+          return;
+        }
+        const digestHex = digest.slice(DIGEST_PREFIX.length);
+        if (live.blobKey && (await this.blobPresent(live.blobKey))) {
+          if (
+            await store.updateStatus(
+              live.tenantId,
+              live.id,
+              { status: 'available', failureReason: null },
+              this.now()
+            )
+          )
+            promoted += 1;
+          return;
+        }
+        const staged = (await this.blobs.inspectStaging?.(live.id)) ?? null;
+        if (staged && staged.digestHex === digestHex) {
+          try {
+            const existing = await store.findLiveBlob(digest);
+            const blobKey = existing ?? blobKeyForDigest(digestHex, live.id);
+            if (existing) await this.blobs.discardStaging(live.id);
+            else await this.blobs.commit(live.id, digestHex);
+            if (
+              await store.updateStatus(
+                live.tenantId,
+                live.id,
+                {
+                  status: 'available',
+                  digest,
+                  sizeBytes: staged.sizeBytes,
+                  blobKey,
+                  failureReason: null
+                },
+                this.now()
+              )
+            )
+              promoted += 1;
+            return;
+          } catch {
+            /* fall through to retirement: bytes never became confirmable */
+          }
+        }
+        await this.blobs.discardStaging(live.id).catch(() => {});
+        await store.updateStatus(
+          live.tenantId,
+          live.id,
+          { status: 'failed', failureReason: 'bytes_missing' },
+          this.now()
+        );
+        failed += 1;
+      });
+    }
+
+    if (!this.meta.scanByStatus)
+      return { promoted, repointed, failed, verified, unsupported: true };
+    const available = await this.meta.scanByStatus('available', limit);
+    for (const row of available) {
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.get(row.tenantId, row.id);
+        if (!live || live.status !== 'available') return;
+        const digest = live.digest;
+        if (!digest || !digestPattern.test(digest)) {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'digest_missing' },
+            this.now()
+          );
+          failed += 1;
+          return;
+        }
+        const present = live.blobKey === null ? false : await this.blobPresent(live.blobKey);
+        let healthy = present;
+        if (present && options.verifyDigest && live.blobKey !== null) {
+          healthy = (await this.hashBlob(live.blobKey)) === digest;
+          if (healthy) verified += 1;
+        }
+        if (healthy) return;
+        // Repair: another live row for the same digest may still hold bytes.
+        const survivor = await store.findLiveBlob(digest);
+        if (survivor !== null && survivor !== live.blobKey && (await this.blobPresent(survivor))) {
+          if (
+            await store.updateStatus(
+              live.tenantId,
+              live.id,
+              { status: 'available', blobKey: survivor, failureReason: null },
+              this.now()
+            )
+          )
+            repointed += 1;
+          return;
+        }
+        await store.updateStatus(
+          live.tenantId,
+          live.id,
+          {
+            status: 'failed',
+            failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
+          },
+          this.now()
+        );
+        failed += 1;
+      });
+    }
+    return { promoted, repointed, failed, verified, unsupported };
+  }
+
+  private async blobPresent(blobKey: string): Promise<boolean> {
+    if (this.blobs.blobInfo) return (await this.blobs.blobInfo(blobKey)) !== null;
+    try {
+      const stream = await this.blobs.openRead(blobKey);
+      const iterator = stream[Symbol.asyncIterator]();
+      await iterator.return?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async hashBlob(blobKey: string): Promise<string | null> {
+    try {
+      const hash = createSha256Hasher();
+      for await (const chunk of await this.blobs.openRead(blobKey)) hash.update(chunk);
+      return `${DIGEST_PREFIX}${hash.digestHex()}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private async releaseBlobIfOrphaned(
+    blobKey: string,
+    store: ArtifactMetaStore = this.meta,
+    record?: Pick<ArtifactRecord, 'tenantId' | 'id' | 'digest'>
+  ): Promise<boolean> {
+    const digestHex = blobKey.split('/')[3]?.split('.')[0];
+    const digest = digestHex ? `sha256:${digestHex}` : null;
+    const fact: ArtifactReferenceFact = {
+      tenantId: record?.tenantId ?? '',
+      artifactId: record?.id ?? '',
+      digest: record?.digest ?? digest,
+      blobKey
+    };
+    // Reference protection is checked INSIDE the blob lock so a concurrent
+    // retain cannot slip between the check and the deletion.
+    return store.coordinate(`blob:${digestHex}`, async (locked) => {
+      if (this.references && (await this.references.retained(fact))) return false;
+      if ((await locked.countLiveByBlobKey(blobKey)) === 0) {
+        await this.blobs.deleteBlob(blobKey);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  private async insertFresh(
+    input: {
+      tenantId: string;
+      createdBy: string;
+      recoveryPolicy?: 'retire-on-interruption';
+      personalSource?: 'personal-file-v1';
+    },
+    name: string,
+    mediaType: string,
+    idempotencyKey: string | null
+  ): Promise<ArtifactRecord> {
+    const now = this.now();
+    const record: ArtifactRecord = {
+      id: newId(),
+      ...(input.recoveryPolicy ? { recoveryPolicy: input.recoveryPolicy } : {}),
+      ...(input.personalSource ? { personalSource: input.personalSource } : {}),
+      tenantId: input.tenantId,
+      name,
+      mediaType,
+      sizeBytes: 0,
+      digest: null,
+      status: 'uploading',
+      failureReason: null,
+      blobKey: null,
+      createdBy: input.createdBy,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null
+    };
+    const inserted = await this.meta.coordinate('storage-admission', async (store) => {
+      for (const [owner, capacity, slots] of [
+        [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+        [
+          { tenantId: input.tenantId, createdBy: input.createdBy },
+          this.limits.maxOwnerStoredBytes,
+          this.limits.maxOwnerUploads
+        ]
+      ] as const) {
+        const usage = await store.storageUsage(owner);
+        if (
+          usage.uploads >= slots ||
+          usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+        )
+          throw new ArtifactError(
+            'artifact_invalid',
+            'Artifact storage or upload capacity exceeded'
+          );
+      }
+      return store.insert(record, idempotencyKey);
+    });
+    if (!inserted) {
+      throw new ArtifactError('artifact_invalid', 'idempotency key conflict');
+    }
+    return inserted;
+  }
+
+  private async fail(record: ArtifactRecord, reason: string, _error: unknown): Promise<void> {
+    await this.meta.updateStatus(
+      record.tenantId,
+      record.id,
+      { status: 'failed', failureReason: reason },
+      this.now()
+    );
+  }
+}
+
+/** Admission at the byte owner also covers internal producers, not just HTTP. */
+async function* boundedUpload(content: AsyncIterable<Uint8Array>, maxBytes: number) {
+  const iterator = content[Symbol.asyncIterator]();
+  const deadline = Date.now() + 5 * 60_000;
+  let bytes = 0;
+  try {
+    for (;;) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const next = await Promise.race([
+        iterator.next(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Artifact upload deadline exceeded')),
+            Math.max(1, Math.min(30_000, deadline - Date.now()))
+          );
+        })
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+      if (next.done) return;
+      bytes += next.value.byteLength;
+      if (bytes > maxBytes || Date.now() > deadline)
+        throw new Error('Artifact upload resource limit exceeded');
+      yield next.value;
+    }
+  } finally {
+    void iterator.return?.().catch(() => {});
+  }
+}

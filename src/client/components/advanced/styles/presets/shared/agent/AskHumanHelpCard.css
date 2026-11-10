@@ -1,0 +1,17 @@
+/* Component-owned appearance for the shared/agent/AskHumanHelpCard.css host. Page CSS contains layout only. */
+.ask-human-help-card > footer button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .ask-human-help-option {
+    min-height: 44px;
+  }
+  .ask-human-help-card > footer button,
+  .ask-human-help-blank,
+  .ask-human-help-option-note,
+  .ask-human-help-collected-header {
+    min-height: 44px;
+  }
+}

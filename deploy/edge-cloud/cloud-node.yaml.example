@@ -1,0 +1,57 @@
+# Edge-cloud CLOUD node template (deploy/edge-cloud/README.md).
+#
+# The cloud half runs the existing apps/api PG composition root. The
+# edge-cloud service surface (sync transport / handoffs / account claims)
+# mounts from database presence once migrations are current through 0274.
+# Copy to a gitignored local YAML and replace every REPLACE_ placeholder.
+#
+# Template only: no production deployment, no real accounts. Unverified
+# until A05 unified acceptance.
+
+server:
+  # Behind the reverse-proxy templates in deploy/edge/ (TLS terminates
+  # there; keep trustedProxyAddresses in sync with that hop).
+  host: 0.0.0.0
+  port: 4310
+  trustedProxyAddresses:
+    - 127.0.0.1
+    - ::1
+    # The schema takes single IPs only (no CIDR); add the proxy address(es)
+    # of the reverse-proxy hop from deploy/edge/ individually.
+
+logging:
+  level: info
+
+monitor:
+  capacity: 300
+
+database:
+  # Throwaway/verification databases only; never the shared dev `keeco`
+  # schema on a developer machine.
+  connectionString: postgresql://keeco:REPLACE_PASSWORD@postgres:5432/keeco_edge_cloud
+  schema: keeco
+  # >= 2 required: plugin release locks and owner cleanup run in parallel.
+  maxConnections: 5
+
+artifacts:
+  # S3-compatible blob backend takes precedence over the local directory.
+  s3:
+    # RustFS/MinIO: http:// endpoint with forcePathStyle; OSS: https://
+    # virtual-hosted endpoint with forcePathStyle false.
+    endpoint: http://rustfs:9000
+    region: us-east-1
+    bucket: keeco-edge-cloud
+    prefix: artifacts
+    forcePathStyle: true
+    accessKeyId: REPLACE_ACCESS_KEY_ID
+    secretAccessKey: REPLACE_SECRET_ACCESS_KEY
+    timeoutMs: 30000
+
+identity:
+  # Cloud node posture: managed accounts in PostgreSQL. local-default is
+  # the personal-node mode and refuses to boot here.
+  mode: managed
+  # Behind TLS termination at the proxy — secure cookies end to end.
+  cookieSecure: true
+  sessionTtlMs: 28800000
+  rememberMeTtlMs: 2592000000

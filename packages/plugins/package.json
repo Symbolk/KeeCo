@@ -1,0 +1,214 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./composition": {
+      "types": "./dist/composition/index.d.ts",
+      "import": "./dist/composition/index.js"
+    },
+    "./builtin": {
+      "types": "./dist/builtin/index.d.ts",
+      "import": "./dist/builtin/index.js"
+    },
+    "./builtin/*": {
+      "types": "./dist/builtin/*/index.d.ts",
+      "import": "./dist/builtin/*/index.js"
+    },
+    "./edge": {
+      "types": "./dist/edge/index.d.ts",
+      "import": "./dist/edge/index.js"
+    },
+    "./builtin/whiteboard/client": {
+      "types": "./src/builtin/whiteboard/client/index.tsx",
+      "browser": "./src/builtin/whiteboard/client/index.tsx",
+      "import": "./src/builtin/whiteboard/client/index.tsx"
+    },
+    "./builtin/meeting-agenda/client": {
+      "types": "./src/builtin/meeting-agenda/client/index.tsx",
+      "browser": "./src/builtin/meeting-agenda/client/index.tsx",
+      "import": "./src/builtin/meeting-agenda/client/index.tsx"
+    },
+    "./builtin/meeting/portable": {
+      "types": "./dist/builtin/meeting/portable.d.ts",
+      "import": "./dist/builtin/meeting/portable.js"
+    },
+    "./builtin/meeting/client": {
+      "types": "./src/builtin/meeting/client/index.tsx",
+      "browser": "./src/builtin/meeting/client/index.tsx",
+      "import": "./src/builtin/meeting/client/index.tsx"
+    },
+    "./builtin/meeting/client/transcription": {
+      "types": "./src/builtin/meeting/client/transcription.tsx",
+      "browser": "./src/builtin/meeting/client/transcription.tsx",
+      "import": "./src/builtin/meeting/client/transcription.tsx"
+    },
+    "./builtin/whiteboard/model": {
+      "types": "./src/builtin/whiteboard/model.ts",
+      "browser": "./src/builtin/whiteboard/model.ts",
+      "import": "./src/builtin/whiteboard/model.ts"
+    },
+    "./builtin/meeting-agenda/occurrences": {
+      "types": "./src/builtin/meeting-agenda/occurrences.ts",
+      "browser": "./src/builtin/meeting-agenda/occurrences.ts",
+      "import": "./src/builtin/meeting-agenda/occurrences.ts"
+    },
+    "./builtin/memory/public": {
+      "types": "./src/builtin/memory/public.ts",
+      "browser": "./src/builtin/memory/public.ts",
+      "import": "./dist/builtin/memory/public.js"
+    },
+    "./builtin/memory/client": {
+      "types": "./src/builtin/memory/client/index.tsx",
+      "browser": "./src/builtin/memory/client/index.tsx",
+      "import": "./src/builtin/memory/client/index.tsx"
+    },
+    "./builtin/model-routing/client": {
+      "types": "./src/builtin/model-routing/client/index.tsx",
+      "browser": "./src/builtin/model-routing/client/index.tsx",
+      "import": "./src/builtin/model-routing/client/index.tsx"
+    },
+    "./builtin/directory/capabilities": {
+      "types": "./dist/builtin/directory/capabilities.d.ts",
+      "import": "./dist/builtin/directory/capabilities.js"
+    },
+    "./builtin/knowledge/capabilities": {
+      "types": "./dist/builtin/knowledge/capabilities.d.ts",
+      "import": "./dist/builtin/knowledge/capabilities.js"
+    },
+    "./builtin/memory/portable": {
+      "types": "./dist/builtin/memory/portable.d.ts",
+      "import": "./dist/builtin/memory/portable.js"
+    },
+    "./composition/ui-state": {
+      "types": "./dist/composition/ui-state.d.ts",
+      "import": "./dist/composition/ui-state.js"
+    },
+    "./builtin/connections/feishu/client": {
+      "types": "./src/builtin/connections/feishu/client/index.tsx",
+      "browser": "./src/builtin/connections/feishu/client/index.tsx",
+      "import": "./src/builtin/connections/feishu/client/index.tsx"
+    },
+    "./builtin/connections/feishu/authorization-url": {
+      "types": "./src/builtin/connections/feishu/authorization-url.ts",
+      "browser": "./src/builtin/connections/feishu/authorization-url.ts",
+      "import": "./src/builtin/connections/feishu/authorization-url.ts"
+    },
+    "./builtin/connections/tencent-meeting/client": {
+      "types": "./src/builtin/connections/tencent-meeting/client/index.tsx",
+      "browser": "./src/builtin/connections/tencent-meeting/client/index.tsx",
+      "import": "./src/builtin/connections/tencent-meeting/client/index.tsx"
+    },
+    "./builtin/connections/tencent-meeting/caldav-client": {
+      "types": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
+      "browser": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
+      "import": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx"
+    },
+    "./builtin/connections/authorization-window": {
+      "types": "./src/builtin/connections/client/authorization-window.ts",
+      "browser": "./src/builtin/connections/client/authorization-window.ts",
+      "import": "./src/builtin/connections/client/authorization-window.ts"
+    },
+    "./composition/portable": {
+      "types": "./dist/composition/portable.d.ts",
+      "import": "./dist/composition/portable.js"
+    },
+    "./builtin/office/portable": {
+      "types": "./dist/builtin/office/portable.d.ts",
+      "import": "./dist/builtin/office/portable.js"
+    },
+    "./composition/device-application": {
+      "types": "./dist/composition/device-application.d.ts",
+      "import": "./dist/composition/device-application.js"
+    }
+  },
+  "files": [
+    "dist",
+    "documentation",
+    "src/builtin/connections/feishu/client",
+    "src/builtin/connections/feishu/authorization-url.ts",
+    "src/builtin/connections/tencent-meeting/client",
+    "src/builtin/connections/client/authorization-window.ts",
+    "src/builtin/meeting/client",
+    "src/builtin/meeting-agenda/client",
+    "src/builtin/whiteboard/client",
+    "src/builtin/whiteboard/model.ts",
+    "src/builtin/coding/skills",
+    "src/builtin/meeting/skills",
+    "src/builtin/office/skills",
+    "src/builtin/meeting/README.md",
+    "src/builtin/meeting/configuration.md",
+    "src/builtin/coding/README.md",
+    "src/builtin/coding/configuration.md",
+    "src/builtin/meeting-agenda/occurrences.ts",
+    "src/builtin/memory/client",
+    "src/builtin/model-routing/client"
+  ],
+  "dependencies": {
+    "@keeco/app-store": "0.1.0",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@keeco/agent-context": "0.1.0",
+    "@keeco/agent-platform": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/artifacts": "0.1.0",
+    "@keeco/asr": "0.1.0",
+    "@keeco/authoring-guidance": "0.1.0",
+    "@keeco/automation": "0.1.0",
+    "@keeco/browser-use": "0.1.0",
+    "@keeco/browser-use-playwright": "0.1.0",
+    "@keeco/computer-use": "0.1.0",
+    "@keeco/computer-use-cua": "0.1.0",
+    "@keeco/config": "0.1.0",
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/conversion": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/cordis-plugin-include": "0.1.0",
+    "@keeco/cordis-plugin-loader": "0.1.0",
+    "@keeco/creator-runtime": "0.1.0",
+    "@keeco/credentials": "0.1.0",
+    "@keeco/document": "0.1.0",
+    "@keeco/genui": "0.1.0",
+    "@keeco/harness": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/intent-router": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0",
+    "@keeco/knowledge": "0.1.0",
+    "@keeco/memory": "0.1.0",
+    "@keeco/model-gateway": "0.1.0",
+    "@keeco/monitor": "0.1.0",
+    "@keeco/office": "0.1.0",
+    "@keeco/optimization-runtime": "0.1.0",
+    "@keeco/plugin-platform": "0.1.0",
+    "@keeco/protocol-acp": "0.1.0",
+    "@keeco/session": "0.1.0",
+    "@keeco/skills": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "@keeco/tags": "0.1.0",
+    "@keeco/websearch": "0.1.0",
+    "@modelcontextprotocol/server": "2.3.0",
+    "@xmldom/xmldom": "0.9.12",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "chokidar": "4.0.3",
+    "fflate": "0.8.3",
+    "ical.js": "2.2.1",
+    "node-pty": "1.1.0",
+    "perfect-freehand": "1.2.3",
+    "parse5": "7.3.0",
+    "postcss": "8.5.28",
+    "pg": "8.23.0",
+    "typescript": "5.9.3",
+    "ws": "8.21.3",
+    "zod": "4.6.6",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/notifications": "0.1.0"
+  }
+}

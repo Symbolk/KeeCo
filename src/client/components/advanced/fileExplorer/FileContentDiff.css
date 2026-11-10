@@ -1,0 +1,28 @@
+.file-content-diff {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.file-content-diff-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.file-content-diff-toolbar > span {
+  margin-right: auto;
+  color: var(--app-text-secondary, #667085);
+}
+.file-content-diff-body {
+  min-width: 0;
+  overflow: auto;
+}
+.file-content-diff-fallback {
+  padding: 8px 12px;
+}
+.file-content-diff-fallback pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

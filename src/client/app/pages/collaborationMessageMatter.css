@@ -1,0 +1,46 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationMessageMatter.css';
+
+.collaboration-message-matter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.collaboration-message-matter-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  padding: 1px 8px;
+  border: 1px solid var(--app-border-soft);
+  color: var(--app-muted);
+  background: var(--app-surface);
+}
+
+.collaboration-message-matter-tag.is-explicit {
+  color: var(--app-primary);
+  border-color: color-mix(in srgb, var(--app-primary) 35%, transparent);
+}
+
+.collaboration-message-matter-correct {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.collaboration-message-matter-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 160px;
+  max-width: 260px;
+  padding: 4px;
+  border: 1px solid var(--app-border-soft);
+  border-radius: 8px;
+  background: var(--app-surface);
+  box-shadow: 0 6px 24px rgb(16 18 28 / 12%);
+}

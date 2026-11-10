@@ -1,0 +1,40 @@
+.office-readonly-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+.office-readonly-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  flex-shrink: 0;
+}
+.office-readonly-actions > span {
+  color: var(--tlaic-color-text-secondary);
+  margin-right: auto;
+  font-size: var(--keeco-font-xs);
+}
+.office-readonly-content {
+  padding: var(--keeco-space-3);
+  overflow: auto;
+}
+.office-readonly-content table {
+  border-collapse: collapse;
+}
+.office-readonly-content :is(th, td) {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 1px solid var(--tlaic-color-border);
+  vertical-align: top;
+}
+.office-readonly-content p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.office-readonly-content img {
+  max-width: 100%;
+  height: auto;
+}

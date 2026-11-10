@@ -1,0 +1,21 @@
+.collaboration-catalog-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  min-width: 0;
+}
+
+.collaboration-catalog-list[data-layout='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 14px;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-home-page[data-workspace-view] .matter-board-cards.collaboration-catalog-list {
+  display: grid;
+}
+
+.agent-home-page[data-workspace-view]
+  .matter-board-cards.collaboration-catalog-list[data-layout='grid'] {
+  gap: 14px;
+}

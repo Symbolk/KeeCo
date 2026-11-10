@@ -1,0 +1,15 @@
+/* Component-owned appearance for the app/pages/AgentApprovalCard.css host. Page CSS contains layout only. */
+
+.agent-approval-card footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .agent-approval-card footer button {
+    flex: 1;
+  }
+}

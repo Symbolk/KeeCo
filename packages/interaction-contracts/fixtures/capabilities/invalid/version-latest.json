@@ -1,0 +1,16 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "providerId": "playwright",
+  "providerVersion": "latest",
+  "surfaceKinds": ["web"],
+  "observationModes": ["dom", "image"],
+  "actions": ["activate", "set_text"],
+  "executionModes": ["foreground"],
+  "backgroundActions": [],
+  "viewTransports": ["cdp-screencast"],
+  "fileTransfer": { "download": true, "upload": false },
+  "inputModalities": ["mouse", "keyboard"],
+  "platform": { "os": "macos", "arch": "arm64" },
+  "permissionStates": [],
+  "available": true
+}

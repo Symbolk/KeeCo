@@ -1,0 +1,352 @@
+import {
+  Alert,
+  Button,
+  ConfirmActionButton,
+  Empty,
+  IconButton,
+  Modal,
+  SaveButton,
+  SearchInput
+} from '@keeco/components/basic';
+import {
+  sessionPluginSelectionKey,
+  sessionPluginSelectionSchema,
+  type SessionPluginSelection
+} from '@keeco/contracts';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { apiCommand } from '../../shared/api/client';
+import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
+import { PluginDocumentation } from '../../shared/pluginPresentation/PluginDocumentation';
+import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
+import { PluginConfigEditor } from './PluginConfigEditor';
+import './sessionPluginComposer.css';
+
+/** One composition editor for every AgentInputComposer entrypoint. */
+export function SessionPluginComposer({
+  open,
+  onClose,
+  items,
+  selected,
+  onChange,
+  loading,
+  error,
+  onReload
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: readonly ExecutionPluginCatalogItemView[];
+  selected: SessionPluginSelection[];
+  onChange: (value: SessionPluginSelection[]) => void;
+  loading: boolean;
+  error?: string;
+  onReload: () => void;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const [draft, setDraft] = useState(selected);
+  const [query, setQuery] = useState('');
+  const [failure, setFailure] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const [managing, setManaging] = useState<string>();
+  const [configErrors, setConfigErrors] = useState<Record<string, boolean>>({});
+  const wasOpen = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => {
+    if (wasOpen.current === open) return;
+    wasOpen.current = open;
+    generation.current++;
+    if (open) {
+      setDraft(selected);
+      setFailure(undefined);
+      setConfigErrors({});
+      setChecking(false);
+      setManaging(undefined);
+    }
+    // Opening takes a draft snapshot; background catalog refreshes never reset edits.
+  }, [open, selected]);
+  const matches = (item: ExecutionPluginCatalogItemView, value: SessionPluginSelection) => {
+    if (item.selection)
+      return sessionPluginSelectionKey(item.selection) === sessionPluginSelectionKey(value);
+    // Disabled plugins retain their identity and draft selection, but gain no execution permission.
+    if ('cordis' in value)
+      return (
+        item.cordisDocument?.product.sourceNamespace === value.cordis.sourceNamespace &&
+        item.cordisDocument.product.packageKey === value.cordis.packageKey
+      );
+    return item.installationHandle === value.installationId;
+  };
+  const find = (value: SessionPluginSelection) => items.find((item) => matches(item, value));
+  const add = (item: ExecutionPluginCatalogItemView) => {
+    if (!item.selectable || !item.selection) return;
+    setFailure(undefined);
+    const next = [...draft];
+    const visiting = new Set<string>();
+    const include = (row: ExecutionPluginCatalogItemView) => {
+      if (!row.selection) return;
+      const key = sessionPluginSelectionKey(row.selection);
+      if (visiting.has(key) || next.some((value) => sessionPluginSelectionKey(value) === key))
+        return;
+      visiting.add(key);
+      for (const service of row.composition?.inject ?? []) {
+        const providers = items.filter(
+          (candidate) => candidate.selectable && candidate.composition?.provide.includes(service)
+        );
+        if (providers.length === 1) include(providers[0]!);
+      }
+      next.push(structuredClone(row.selection));
+    };
+    include(item);
+    setDraft(next);
+  };
+  const move = (index: number, direction: number) => {
+    const next = [...draft];
+    [next[index], next[index + direction]] = [next[index + direction]!, next[index]!];
+    setDraft(next);
+  };
+  const manage = async (item: ExecutionPluginCatalogItemView) => {
+    if (!item.lifecycle) return;
+    setManaging(item.id);
+    setFailure(undefined);
+    const current = generation.current;
+    try {
+      await apiCommand('/api/v1/session-plugins/lifecycle', item.lifecycle);
+      if (current === generation.current) onReload();
+    } catch (cause) {
+      if (current === generation.current)
+        setFailure(cause instanceof Error ? cause.message : '插件状态更新失败，请刷新后重试。');
+    } finally {
+      if (current === generation.current) setManaging(undefined);
+    }
+  };
+  const save = async () => {
+    if (Object.values(configErrors).some(Boolean)) return;
+    setChecking(true);
+    setFailure(undefined);
+    const saving = generation.current;
+    try {
+      await apiCommand('/api/v1/session-plugins/compose', { plugins: draft });
+      if (saving !== generation.current) return;
+      onChange(draft);
+      onClose();
+    } catch (cause) {
+      if (saving === generation.current)
+        setFailure(
+          cause instanceof Error ? cause.message : '组合检查失败，请检查配置与依赖后重试。'
+        );
+    } finally {
+      if (saving === generation.current) setChecking(false);
+      setManaging(undefined);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      title={interfaceCopy('会话插件组合')}
+      overlaySize="wide"
+      footer={
+        <footer className="session-plugin-composer__footer">
+          <Button type="text" onClick={onClose}>
+            {interfaceCopy('取消')}
+          </Button>
+          <SaveButton
+            variant="solid"
+            loading={checking}
+            disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
+            onClick={() => void save()}
+          >
+            {interfaceCopy('保存组合')}
+          </SaveButton>
+        </footer>
+      }
+      destroyOnHidden
+    >
+      <p className="session-plugin-composer__hint">
+        {interfaceCopy('保存后用于后续任务，进行中的任务继续使用原组合。')}
+      </p>
+      {error ? (
+        <Alert
+          type="error"
+          title={error}
+          action={
+            <Button type="text" onClick={onReload}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      ) : null}
+      {failure ? <Alert type="error" title={failure} /> : null}
+      <div className="session-plugin-composer">
+        <section aria-label={interfaceCopy('插件目录')}>
+          <SearchInput
+            aria-label={interfaceCopy('搜索插件')}
+            placeholder={interfaceCopy('搜索插件')}
+            value={query}
+            onChange={setQuery}
+          />
+          <div className="session-plugin-composer__list" aria-busy={loading}>
+            {items
+              .filter((item) =>
+                `${item.name} ${item.summary}`
+                  .toLocaleLowerCase()
+                  .includes(query.toLocaleLowerCase())
+              )
+              .map((item) => {
+                const chosen = draft.some((value) => matches(item, value));
+                return (
+                  <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <p>{item.summary}</p>
+                      {item.cordisDocument?.product.documentation ? (
+                        <details>
+                          <summary>{interfaceCopy('插件说明与配置逻辑')}</summary>
+                          <PluginDocumentation
+                            files={item.documentationFiles ?? []}
+                            markdown={item.cordisDocument.product.documentation}
+                            documentTitle={item.name}
+                          />
+                        </details>
+                      ) : null}
+                      {!item.selectable ? <small>{item.statusDetail}</small> : null}
+                    </div>
+                    <EnterpriseResourceMark
+                      enterprise={
+                        item.enterpriseProvided === true ||
+                        item.cordisDocument?.product.distributionSource === 'enterprise'
+                      }
+                    />
+                    {item.defaultForSession && !chosen ? (
+                      <small>{interfaceCopy('会话内置')}</small>
+                    ) : (
+                      <IconButton
+                        label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                        icon={chosen ? <Check size={18} /> : <Plus size={18} />}
+                        disabled={!item.selectable || Boolean(chosen)}
+                        onClick={() => add(item)}
+                      />
+                    )}
+                    {item.lifecycle ? (
+                      <Button
+                        type="text"
+                        loading={managing === item.id}
+                        disabled={Boolean(managing)}
+                        onClick={() => void manage(item)}
+                      >
+                        {item.lifecycle.action === 'install'
+                          ? interfaceCopy('安装并启用')
+                          : item.lifecycle.action === 'enable'
+                            ? interfaceCopy('启用')
+                            : interfaceCopy('停用')}
+                      </Button>
+                    ) : null}
+                  </article>
+                );
+              })}
+            {!loading && !items.length ? <Empty description={interfaceCopy('暂无插件')} /> : null}
+          </div>
+        </section>
+        <section aria-label={interfaceCopy('当前会话组合')}>
+          <h3>
+            {interfaceCopy('当前组合 · ')}
+            {draft.length}
+          </h3>
+          {!draft.length ? (
+            <Empty description={interfaceCopy('从左侧加入插件，组成当前会话的能力')} />
+          ) : null}
+          <ol className="session-plugin-composer__list">
+            {draft.map((value, index) => {
+              const item = find(value);
+              const key = sessionPluginSelectionKey(value);
+              return (
+                <li key={key}>
+                  <div className="session-plugin-composer__selected">
+                    <EnterpriseResourceMark
+                      enterprise={
+                        item?.enterpriseProvided === true ||
+                        item?.cordisDocument?.product.distributionSource === 'enterprise'
+                      }
+                    />
+                    <strong>{item?.name ?? interfaceCopy('不可用插件')}</strong>
+                    <span className="session-plugin-composer__actions">
+                      <IconButton
+                        label={interfaceCopy('上移 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
+                        icon={<ArrowUp size={16} />}
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      />
+                      <IconButton
+                        label={interfaceCopy('下移 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
+                        icon={<ArrowDown size={16} />}
+                        disabled={index === draft.length - 1}
+                        onClick={() => move(index, 1)}
+                      />
+                      <ConfirmActionButton
+                        aria-label={interfaceCopy('移除 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
+                        icon={<X size={16} />}
+                        confirmTitle={`确认移除 ${item?.name ?? '不可用插件'}？`}
+                        confirmContent="从当前组合中移除，保存组合后对后续任务生效。"
+                        onConfirm={() => {
+                          setDraft((prior) =>
+                            prior.filter((entry) => sessionPluginSelectionKey(entry) !== key)
+                          );
+                          setConfigErrors((prior) => ({ ...prior, [key]: false }));
+                        }}
+                      />
+                    </span>
+                  </div>
+                  {item?.composition?.inject.length ? (
+                    <p>
+                      {interfaceCopy('依赖：')}
+                      {item.composition.inject
+                        .filter((name) => name !== 'sessionCapabilities')
+                        .join('、') || interfaceCopy('会话运行环境')}
+                    </p>
+                  ) : null}
+                  {item?.composition?.provide.length ? (
+                    <p>
+                      {interfaceCopy('提供：')}
+                      {item.composition.provide.join('、')}
+                    </p>
+                  ) : null}
+                  {'cordis' in value && item?.composition?.configurable ? (
+                    <details>
+                      <summary>{interfaceCopy('会话配置')}</summary>
+                      <PluginConfigEditor
+                        name={item.name}
+                        schema={item.composition.configSchema}
+                        initialValue={value.config ?? item.composition.config ?? {}}
+                        onChange={(config) =>
+                          setDraft((prior) =>
+                            prior.map((entry) =>
+                              sessionPluginSelectionKey(entry) === key
+                                ? sessionPluginSelectionSchema.parse({ ...entry, config })
+                                : entry
+                            )
+                          )
+                        }
+                        onValidityChange={(valid) =>
+                          setConfigErrors((prior) =>
+                            prior[key] === !valid ? prior : { ...prior, [key]: !valid }
+                          )
+                        }
+                      />
+                    </details>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,44 @@
+.keeco-choice-card.ant-radio-wrapper {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--ant-border-radius-lg, 10px);
+  background: var(--ant-color-fill-quaternary);
+}
+.keeco-choice-card.ant-radio-wrapper > span:last-child {
+  min-width: 0;
+  flex: 1;
+}
+.keeco-choice-card.ant-radio-wrapper-checked {
+  background: var(--ant-color-primary-bg);
+}
+.keeco-choice-card-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.keeco-choice-card-icon {
+  color: var(--ant-color-text-secondary);
+  display: flex;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.keeco-choice-card-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-choice-card-copy strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.keeco-choice-card-copy small {
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}

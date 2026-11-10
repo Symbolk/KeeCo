@@ -1,0 +1,17 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-6",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "msg-11",
+      "message_id": "msg-11-alias",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Same field provided under both lowerCamelCase and original proto name."
+        }
+      ]
+    }
+  }
+}

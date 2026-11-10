@@ -1,0 +1,82 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationReentry.css';
+
+.collaboration-reentry {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--app-border-soft);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.collaboration-reentry-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collaboration-reentry-section > summary > strong {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text);
+}
+
+.collaboration-reentry-section > summary > span {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.collaboration-reentry-section > summary > svg {
+  flex-shrink: 0;
+}
+
+.collaboration-reentry-section[open] > summary > svg:last-child {
+  transform: rotate(90deg);
+}
+
+.collaboration-reentry-content {
+  padding: 0 14px 14px;
+}
+
+.collaboration-reentry-content > p {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--app-text-secondary, var(--app-muted));
+}
+
+.collaboration-reentry-content > ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collaboration-reentry-content > ul > li {
+  min-width: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--app-border-soft);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--app-text);
+}
+
+.collaboration-reentry-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.collaboration-reentry-title > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.collaboration-reentry-empty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--app-text-secondary, var(--app-muted));
+}

@@ -1,0 +1,99 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Input, type InputProps, type InputRef } from 'antd';
+import { Search } from 'lucide-react';
+import { createContext, useContext, type Ref } from 'react';
+import './UnifiedSearchInput.css';
+import { useEditableInputValue } from './useEditableInputValue';
+
+export interface UnifiedSearchInputProps extends Omit<
+  InputProps,
+  'onChange' | 'prefix' | 'suffix' | 'value'
+> {
+  value?: string;
+  onChange?: (value: string) => void;
+  onSearch?: (value: string) => void;
+  searchLabel?: string;
+  showSearchButton?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  ref?: Ref<InputRef>;
+}
+
+export const UnifiedSearchInputActionContext = createContext(true);
+
+/** One Ant field owns its border, validation, disabled and focus states. */
+export function UnifiedSearchInput({
+  defaultValue = '',
+  value = String(defaultValue),
+  onChange,
+  onSearch,
+  className,
+  searchLabel = interfaceCopy('搜索'),
+  showSearchButton,
+  disabled,
+  placeholder = interfaceCopy('搜索'),
+  allowClear = true,
+  inputRef,
+  ref,
+  onCompositionStart,
+  onCompositionEnd,
+  onPressEnter,
+  ...inputProps
+}: UnifiedSearchInputProps) {
+  useInterfaceLanguage();
+  const actionAllowed = useContext(UnifiedSearchInputActionContext);
+  const editable = useEditableInputValue(value, (next) => onChange?.(next));
+  const hasAction = actionAllowed && Boolean(onSearch) && showSearchButton !== false;
+  const search = () => {
+    if (!disabled) onSearch?.(editable.value);
+  };
+  return (
+    <Input
+      {...inputProps}
+      ref={(instance) => {
+        assignRef(ref, instance);
+        assignRef(inputRef, instance?.input ?? null);
+      }}
+      className={['tm-search-input', className].filter(Boolean).join(' ')}
+      disabled={disabled}
+      placeholder={placeholder}
+      aria-label={inputProps['aria-label'] ?? placeholder}
+      allowClear={allowClear}
+      value={editable.value}
+      prefix={<Search size={15} aria-hidden />}
+      suffix={
+        hasAction ? (
+          <Button
+            type="text"
+            size="small"
+            className="tm-search-input-action"
+            aria-label={searchLabel}
+            title={searchLabel}
+            disabled={disabled}
+            icon={<Search size={15} aria-hidden />}
+            onClick={search}
+          />
+        ) : undefined
+      }
+      onChange={editable.onChange}
+      onCompositionStart={(event) => {
+        editable.onCompositionStart();
+        onCompositionStart?.(event);
+      }}
+      onCompositionEnd={(event) => {
+        editable.onCompositionEnd(event);
+        onCompositionEnd?.(event);
+      }}
+      onPressEnter={(event) => {
+        if (!event.nativeEvent.isComposing && event.keyCode !== 229 && !disabled) {
+          onSearch?.(event.currentTarget.value);
+          onPressEnter?.(event);
+        }
+      }}
+    />
+  );
+}
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') ref(value);
+  else if (ref) ref.current = value;
+}

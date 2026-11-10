@@ -1,0 +1,161 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/AgentInputRequestCard.css';
+/* Question row: a pending Workflow Question rendered inline in the
+   transcript with the flat process row grammar. */
+.agent-input-request-stack {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.agent-input-request-card {
+  display: grid;
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+  gap: 10px;
+  color: var(--app-text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.agent-input-request-card > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.agent-input-request-card header div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.agent-input-request-card small {
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+}
+
+.agent-input-request-card h3,
+.agent-input-request-card p {
+  margin: 0;
+}
+
+.agent-input-request-card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--app-text);
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 1.5;
+}
+
+.agent-input-request-card h3 > span {
+  flex: none;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.agent-input-request-prompt {
+  max-width: 62ch;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.agent-input-request-card time {
+  flex: none;
+  margin-left: auto;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-input-request-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-input-request-progress > span {
+  display: grid;
+  width: 12px;
+  height: 12px;
+  place-items: center;
+  color: #fff;
+  background: transparent;
+  border: 1.5px solid var(--app-border);
+  border-radius: 50%;
+}
+
+.agent-input-request-progress > span.is-complete {
+  background: var(--app-primary);
+  border-color: var(--app-primary);
+}
+
+.agent-input-request-progress > span.is-current {
+  border-color: var(--app-primary);
+}
+
+.agent-input-request-description {
+  color: var(--app-text-secondary, var(--app-muted));
+}
+.agent-input-request-error {
+  color: var(--app-error);
+}
+
+.agent-input-request-structured-help {
+  min-width: 0;
+}
+
+.agent-input-request-options {
+  display: grid;
+  gap: 2px;
+}
+
+.agent-input-request-option-block {
+  display: grid;
+  gap: 4px;
+}
+
+.agent-input-request-option-note {
+  width: 100%;
+  min-height: 38px;
+  margin: 5px 0 0;
+}
+
+.agent-input-request-summary {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+}
+
+.agent-input-request-summary > svg {
+  color: var(--app-success);
+}
+
+.agent-input-request-summary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-input-request-card > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+@media (max-width: 600px) {
+  .agent-input-request-card > footer {
+    flex-wrap: wrap;
+  }
+}

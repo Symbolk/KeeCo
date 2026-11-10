@@ -1,0 +1,19 @@
+{
+  "id": 1e+30,
+  "method": "initialize",
+  "params": {
+    "protocolVersion": 1,
+    "clientCapabilities": {
+      "fs": {
+        "readTextFile": true,
+        "writeTextFile": false
+      },
+      "terminal": false
+    },
+    "clientInfo": {
+      "name": "keeco-fixture-client",
+      "title": "KeeCo Fixture Client",
+      "version": "0.1.0"
+    }
+  }
+}

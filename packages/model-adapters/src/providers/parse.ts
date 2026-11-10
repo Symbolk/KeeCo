@@ -1,0 +1,253 @@
+import { providerError } from './errors.js';
+import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
+
+// Keep partial provider content out of serialized/public errors. Only the
+// trusted adapter boundary may promote it to a governed, metered response.
+const truncatedTurns = new WeakMap<object, ProviderTurn>();
+export function truncatedTurn(error: unknown): ProviderTurn | undefined {
+  return error instanceof Error ? truncatedTurns.get(error) : undefined;
+}
+
+export function numberField(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+export function asArray(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+function optionalTokenCount(value: unknown): number | undefined {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+export function usageFromUnknown(
+  value: unknown,
+  kind: 'openai' | 'anthropic' | 'gemini'
+): ProviderUsage | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  // Some Anthropic-compatible gateways report OpenAI-inclusive input buckets
+  // in a named billing envelope. Adding their cache count again overcharges.
+  const billing = asRecord(record['billing_usage']);
+  if (
+    kind === 'anthropic' &&
+    billing?.['source'] === 'oai_chat' &&
+    billing['semantic'] === 'openai'
+  ) {
+    const source = asRecord(billing['openai_usage']);
+    if (
+      !source ||
+      optionalTokenCount(source['prompt_tokens']) === undefined ||
+      optionalTokenCount(source['completion_tokens']) === undefined
+    )
+      return undefined;
+    const normalized = usageFromUnknown(source, 'openai');
+    return normalized
+      ? {
+          ...normalized,
+          implicitCacheHitTokens: normalized.cacheReadTokens ?? 0,
+          explicitCacheReadTokens: 0
+        }
+      : undefined;
+  }
+  const cacheReadTokens = optionalTokenCount(
+    kind === 'anthropic'
+      ? record['cache_read_input_tokens']
+      : kind === 'gemini'
+        ? record['cachedContentTokenCount']
+        : (asRecord(record['prompt_tokens_details'])?.['cached_tokens'] ??
+          asRecord(record['input_tokens_details'])?.['cached_tokens'] ??
+          record['prompt_cache_hit_tokens'])
+  );
+  const cacheWriteTokens =
+    kind === 'anthropic' ? optionalTokenCount(record['cache_creation_input_tokens']) : undefined;
+  const outputDetails =
+    asRecord(record['completion_tokens_details']) ?? asRecord(record['output_tokens_details']);
+  const reasoningTokens = optionalTokenCount(
+    kind === 'gemini' ? record['thoughtsTokenCount'] : outputDetails?.['reasoning_tokens']
+  );
+  const outputImageTokens = optionalTokenCount(outputDetails?.['image_tokens']);
+  const inputTokens =
+    kind === 'gemini'
+      ? numberField(record['promptTokenCount'])
+      : kind === 'anthropic'
+        ? numberField(record['input_tokens'] ?? record['prompt_tokens'])
+        : numberField(record['prompt_tokens'] ?? record['input_tokens']);
+  // Anthropic reports disjoint input buckets; other protocols include cached input.
+  const promptTokens =
+    inputTokens + (kind === 'anthropic' ? (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : 0);
+  const completionTokens =
+    kind === 'gemini'
+      ? numberField(record['candidatesTokenCount'])
+      : kind === 'anthropic'
+        ? numberField(record['output_tokens'] ?? record['completion_tokens'])
+        : numberField(record['completion_tokens'] ?? record['output_tokens']);
+  const totalTokens =
+    kind === 'gemini'
+      ? numberField(record['totalTokenCount'])
+      : numberField(record['total_tokens']);
+  if (
+    !promptTokens &&
+    !completionTokens &&
+    !totalTokens &&
+    cacheReadTokens === undefined &&
+    cacheWriteTokens === undefined &&
+    ![
+      'input_tokens',
+      'prompt_tokens',
+      'output_tokens',
+      'completion_tokens',
+      'total_tokens',
+      'promptTokenCount',
+      'candidatesTokenCount',
+      'totalTokenCount'
+    ].some((key) => optionalTokenCount(record[key]) !== undefined)
+  )
+    return undefined;
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens: totalTokens || promptTokens + completionTokens,
+    ...(cacheReadTokens !== undefined && cacheReadTokens <= promptTokens
+      ? { cacheReadTokens }
+      : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+    ...(outputImageTokens !== undefined ? { outputImageTokens } : {})
+  };
+}
+
+export function mergeUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | undefined {
+  if (!left) return right;
+  if (!right) return left;
+  return {
+    ...left,
+    ...right,
+    promptTokens: right.promptTokens || left.promptTokens,
+    completionTokens: right.completionTokens || left.completionTokens,
+    totalTokens:
+      right.totalTokens || left.totalTokens || right.promptTokens + right.completionTokens
+  };
+}
+
+const LENGTH_REASONS = new Set([
+  'length',
+  'max_tokens',
+  'max_output_tokens',
+  'max_tokens_reached',
+  'incomplete'
+]);
+
+const REFUSED_REASONS = new Set([
+  'content_filter',
+  'refusal',
+  'safety',
+  'recitation',
+  'blocklist',
+  'prohibited_content',
+  'spii',
+  'image_safety'
+]);
+
+const STOP_REASONS = new Set(['', 'stop', 'end_turn', 'completed', 'finish_reason_unspecified']);
+
+const TOOL_REASONS = new Set(['tool_calls', 'function_call', 'tool_use']);
+
+export function classifyFinishReason(
+  raw: string | undefined,
+  hasTools: boolean
+): ProviderFinishReason {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (TOOL_REASONS.has(value) || (hasTools && (STOP_REASONS.has(value) || value === 'stop')))
+    return hasTools ? 'tool_calls' : 'stop';
+  if (LENGTH_REASONS.has(value) || value === 'max_tokens') return 'length';
+  if (REFUSED_REASONS.has(value)) return 'refused';
+  if (value === 'cancelled' || value === 'canceled') return 'cancelled';
+  if (hasTools) return 'tool_calls';
+  return 'stop';
+}
+
+export function classifyGeminiFinish(
+  raw: string | undefined,
+  hasTools: boolean
+): ProviderFinishReason {
+  const value = (raw ?? '').trim().toUpperCase();
+  if (value === 'MAX_TOKENS') return 'length';
+  if (
+    value === 'SAFETY' ||
+    value === 'RECITATION' ||
+    value === 'BLOCKLIST' ||
+    value === 'PROHIBITED_CONTENT' ||
+    value === 'SPII'
+  )
+    return 'refused';
+  if (hasTools) return 'tool_calls';
+  return 'stop';
+}
+
+/**
+ * `streamFinished` is false when a streamed response ended without its
+ * terminal marker (finish reason, `[DONE]`, `message_stop`); an empty turn is
+ * always an interrupted stream, even when partial text or tool JSON was received.
+ */
+export function settleTurn(
+  turn: ProviderTurn,
+  usage?: ProviderUsage,
+  streamFinished = true
+): ProviderTurn {
+  const next: ProviderTurn = {
+    content: turn.content,
+    ...(turn.contentParts ? { contentParts: turn.contentParts } : {}),
+    ...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
+    toolCalls: turn.toolCalls,
+    finishReason: turn.finishReason
+  };
+  const merged = mergeUsage(turn.usage, usage);
+  if (merged) next.usage = merged;
+  if (next.finishReason === 'length') {
+    const error = providerError(
+      'provider_truncated',
+      200,
+      'model provider truncated the completion',
+      next.usage
+    );
+    truncatedTurns.set(error, { ...next, termination: 'max-tokens' });
+    throw error;
+  }
+  if (next.finishReason === 'refused')
+    throw providerError(
+      'provider_refused',
+      200,
+      'model provider refused the completion',
+      next.usage
+    );
+  if (next.finishReason === 'cancelled')
+    throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
+  if (!streamFinished)
+    throw providerError(
+      'provider_stream_interrupted',
+      200,
+      'model provider stream ended before the completion finished',
+      next.usage
+    );
+  if (!next.content && !next.contentParts?.length && next.toolCalls.length === 0)
+    throw providerError(
+      'provider_empty_completion',
+      200,
+      'model provider finished without an answer or tool call',
+      next.usage
+    );
+  return next;
+}

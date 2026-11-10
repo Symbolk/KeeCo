@@ -1,0 +1,697 @@
+import { expect, it } from 'vitest';
+
+it('presents a nonzero command exit without claiming success or an execution exception', () => {
+  const view = presentCall({
+    status: 'failed',
+    tool: 'external.codex.commandExecution',
+    externalActivity: { provider: 'codex' },
+    externalResult: { outcome: 'nonzero_exit', exitCode: 1 }
+  });
+  expect(view.status).toBe('completed');
+  expect(view.statusLabel).toBe('命令结束 · 退出码 1');
+  expect(
+    presentCall({
+      status: 'failed',
+      externalActivity: { provider: 'codex' },
+      externalResult: { outcome: 'error' }
+    }).status
+  ).toBe('failed');
+});
+import {
+  callPresentationRole,
+  officeDocumentName,
+  parallelDelegations,
+  presentCall
+} from './callPresentation';
+
+it.each([
+  { reason: 'native_tool_pin_required' },
+  {
+    output: {
+      isError: true,
+      error: { message: 'unknown tool "unavailable"', info: { code: 'UNKNOWN_TOOL' } },
+      content: []
+    }
+  }
+])('explains unexecuted tools while retaining the original diagnostic receipt', (receipt) => {
+  const view = presentCall({ tool: 'unavailable', status: 'failed', receipt });
+  expect(view.error).toBe('本次调用未匹配到可执行工具，未执行该操作。');
+  expect(view.status).toBe('failed');
+  expect(view.technical).toEqual(receipt);
+  expect(presentCall({ tool: 'model.generate', status: 'failed', receipt }).error).not.toBe(
+    view.error
+  );
+});
+
+it('names historical native calls and decodes their failure envelopes without changing receipts', () => {
+  const receipt = {
+    parameters: JSON.stringify({ path: 'README.md' }),
+    output: JSON.stringify({
+      isError: true,
+      error: { message: 'project_file_not_found: 本地文件不存在。' },
+      content: []
+    }),
+    reason: 'project_file_not_found: 本地文件不存在。'
+  };
+  const view = presentCall({
+    tool: 'project.files.read',
+    status: 'failed',
+    detail: JSON.stringify(receipt)
+  });
+  expect(view).toMatchObject({
+    label: '读取项目文件',
+    subject: 'README.md',
+    error: receipt.reason,
+    hasOutput: false,
+    status: 'failed',
+    technical: receipt
+  });
+  expect(
+    presentCall({
+      tool: 'external.claude-code.run',
+      status: 'external-unknown',
+      receipt: { reason: 'external_agent_claude_version_unsupported' }
+    })
+  ).toMatchObject({
+    label: 'Claude Code · 执行任务',
+    status: 'unknown',
+    error: 'external_agent_claude_version_unsupported'
+  });
+  expect(presentCall({ tool: '', status: 'failed' }).label).toBe('未识别的工具调用');
+});
+
+it('unwraps native success values without treating content envelopes as business output', () => {
+  expect(
+    presentCall({
+      tool: 'project.files.list',
+      status: 'succeeded',
+      receipt: {
+        output: { isError: false, value: { entries: [{ name: '设计.docx' }] }, content: [] }
+      }
+    })
+  ).toMatchObject({
+    label: '浏览项目文件',
+    output: { entries: [{ name: '设计.docx' }] },
+    hasOutput: true
+  });
+});
+
+it('shows an unsent superseded model call without implying a result or pending execution', () => {
+  expect(
+    presentCall({
+      kind: 'model',
+      tool: 'governed',
+      status: 'superseded',
+      lastEventType: 'call.started'
+    })
+  ).toMatchObject({
+    status: 'superseded',
+    statusLabel: '已由新输入接续'
+  });
+});
+
+it('leaves plan updates to the plan card and names other agent tools', () => {
+  expect(callPresentationRole({ tool: 'agent.plan', status: 'succeeded' })).toBe('internal');
+  expect(presentCall({ tool: 'agent.capabilities', status: 'running' }).label).toBe('查看可用能力');
+  expect(presentCall({ tool: 'agent.result', status: 'running' }).label).toBe('读取完整结果');
+});
+
+it('resolves an Office document id to its file name from this session only', () => {
+  const office = (sessionId: string, name: string) => ({
+    itemId: `office-${sessionId}`,
+    sessionId,
+    kind: 'call' as const,
+    parentItemId: null,
+    revision: 1,
+    throughCursor: '1',
+    audience: 'members' as const,
+    payload: {
+      tool: 'session.office',
+      status: 'succeeded',
+      receipt: {
+        parameters: { operation: 'create', arguments: { title: name } },
+        output: { documentId: 'doc-1', sourceName: name }
+      }
+    }
+  });
+  expect(officeDocumentName('doc-1', 's1', [office('s1', '行程.html')])).toBe('行程.html');
+  expect(officeDocumentName('doc-1', 's1', [office('s2', '别处.html')])).toBeUndefined();
+});
+
+const delegation = (
+  id: string,
+  waitFor: string[] = [],
+  sourceInputSeq = 1,
+  parentItemId: string | null = null
+) => ({
+  itemId: `delegation:${id}`,
+  parentItemId,
+  payload: {
+    delegationId: id,
+    sourceInputSeq,
+    status: 'running',
+    detail: JSON.stringify({ kind: 'task', waitFor })
+  }
+});
+
+it('marks only sub-tasks that run side by side as parallel', () => {
+  expect(parallelDelegations([delegation('a')])).toEqual(new Set());
+  expect(parallelDelegations([delegation('a'), delegation('b', ['a'])])).toEqual(new Set());
+  expect(parallelDelegations([delegation('a'), delegation('b')])).toEqual(
+    new Set(['delegation:a', 'delegation:b'])
+  );
+  expect(parallelDelegations([delegation('a'), delegation('b', ['a']), delegation('c')])).toEqual(
+    new Set(['delegation:a', 'delegation:b', 'delegation:c'])
+  );
+  expect(parallelDelegations([delegation('a', [], 1), delegation('b', [], 2)])).toEqual(new Set());
+  expect(parallelDelegations([delegation('a'), delegation('b', [], 1, 'delegation:x')])).toEqual(
+    new Set()
+  );
+});
+
+it('translates a code-only Office failure without inventing its cause or altering the receipt', () => {
+  const receipt = { error: 'invalid_request' };
+  expect(presentCall({ tool: 'session.office', status: 'failed', receipt })).toMatchObject({
+    status: 'failed',
+    error: '文档调用参数不符合工具要求。',
+    technical: receipt
+  });
+  const specific = { error: 'The actual tool returned a specific parameter error.' };
+  expect(presentCall({ tool: 'session.office', receipt: specific }).error).toBe(specific.error);
+  expect(presentCall({ tool: 'another.tool', receipt }).error).toBe('invalid_request');
+});
+
+it('keeps actual slide text and paragraph structure without exposing element or correlation IDs', () => {
+  const paragraphs = [
+    { text: '实际创建与保存' },
+    { text: '两页内容核对' },
+    { text: '固定版本下载' }
+  ];
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'replaceText',
+            elementId: 'element-internal',
+            paragraphId: 'paragraph-internal',
+            expectedText: '标题',
+            text: '会话真实产物'
+          },
+          { type: 'setTextBody', elementId: 'body-internal', paragraphs },
+          {
+            type: 'insertSlide',
+            afterSlideId: 'slide-internal',
+            clientRef: 'correlation-internal',
+            title: '核对范围',
+            bullets: ['固定版本下载']
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'session.office', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('-internal');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '替换文字', 原文: '标题', 正文: '会话真实产物' },
+      { 操作: '设置正文', 段落: paragraphs },
+      { 操作: '新增幻灯片', 标题: '核对范围', 要点: ['固定版本下载'] }
+    ]
+  });
+  expect(view.technical).toBe(receipt);
+});
+
+it('preserves actual spreadsheet values and formulas while hiding worksheet addressing', () => {
+  const values = [
+    ['sheetId 是正文', 0, '=B2*109'],
+    ['文档团队', 7, '=SUM(B2:B3)']
+  ];
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'document-internal',
+        baseVersion: 2,
+        commands: JSON.stringify([
+          { type: 'renameSheet', sheetId: 's1', name: '数据核对' },
+          { type: 'setRangeValues', sheetId: 's1', range: 'A2:C3', values, parseFormulas: true },
+          { type: 'setCellFormula', sheetId: 's1', cell: 'C4', formula: '=SUM(C2:C3)' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'session.office', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"sheetId"');
+  expect(view.input).toEqual({
+    基于版本: 2,
+    修改内容: [
+      { 操作: '重命名工作表', 名称: '数据核对' },
+      { 操作: '写入单元格区域', 单元格区域: 'A2:C3', 内容: values, 识别公式: true },
+      { 操作: '设置单元格公式', 单元格: 'C4', 公式: '=SUM(C2:C3)' }
+    ]
+  });
+  expect(view.technical).toBe(receipt);
+});
+
+it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
+  const commands = JSON.stringify([
+    {
+      type: 'replaceAllText',
+      blockIds: ['p1'],
+      find: '标题',
+      replacement: '材料核对',
+      expectedMatches: 1
+    },
+    {
+      type: 'insertParagraph',
+      afterBlockId: 'p1',
+      text: '正文里的 documentId 和 sha256 保持原文。'
+    }
+  ]);
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseDigest: 'internal-digest',
+        baseVersion: 1,
+        commands
+      }
+    }
+  };
+  const view = presentCall({ tool: 'session.office', receipt });
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '替换文字', 查找文字: '标题', 替换为: '材料核对', 预期匹配数量: 1 },
+      { 操作: '插入段落', 正文: '正文里的 documentId 和 sha256 保持原文。' }
+    ]
+  });
+  expect(view.technical).toEqual(receipt);
+});
+
+it('keeps exact requested A2UI for a read-only preview without displaying dispatch or storage IDs', () => {
+  const jsonl = '{"version":"v0.9","createSurface":{"surfaceId":"private-surface"}}';
+  const receipt = {
+    parameters: {
+      name: 'session.surface.publish',
+      round: 1,
+      toolCallId: 'private-call',
+      rawArguments: 'private-wire',
+      components: [{ component: 'a2ui', jsonl }],
+      actions: [{ actionKey: 'session.input', label: '发送', ttlMs: 900000 }]
+    },
+    output: { surfaceId: 'private-persisted-surface', dataRevision: 0 }
+  };
+  const view = presentCall({ tool: 'session.surface.publish', receipt });
+  expect(view.surfaceStreams).toEqual([jsonl]);
+  expect(view.input).toBeUndefined();
+  expect(view.surfaceActions).toEqual([{ label: '发送', ttlMs: 900000 }]);
+  expect(view.hasOutput).toBe(false);
+  expect(view.technical).toBe(receipt);
+});
+
+it('keeps storage-only Office receipts in diagnostics without dropping real document text', () => {
+  const identity = { documentId: 'office-internal-id', digest: 'sha256:internal-digest' };
+  const receipt = { output: identity };
+  expect(presentCall({ tool: 'plugin.keeco-office', receipt })).toMatchObject({
+    hasOutput: false,
+    technical: receipt
+  });
+  expect(
+    presentCall({
+      tool: 'plugin.keeco-office',
+      receipt: { output: { ...identity, text: '实际文档正文', count: 0, changed: false } }
+    }).output
+  ).toEqual({ text: '实际文档正文', count: 0, changed: false });
+});
+
+it('presents known activities in human language while retaining their exact identity', () => {
+  expect(presentCall({ tool: 'web.search' })).toMatchObject({
+    label: '搜索网页',
+    category: 'search',
+    identity: 'web.search'
+  });
+  expect(presentCall({ title: '载入插件 text-tools' })).toMatchObject({
+    label: '准备可用工具',
+    category: 'plugin',
+    identity: '载入插件 text-tools'
+  });
+  expect(
+    presentCall({ tool: 'exec_command', receipt: { parameters: { command: 'npm test' } } })
+  ).toMatchObject({ label: '运行命令', category: 'command', input: { command: 'npm test' } });
+});
+it('does not invent the purpose of unknown functions or discard their original identifier', () => {
+  expect(presentCall({ tool: 'plugin.private_function_v2' })).toMatchObject({
+    label: '使用工具 · plugin.private_function_v2',
+    identity: 'plugin.private_function_v2'
+  });
+  expect(presentCall({ tool: 'custom', title: '核对库存' })).toMatchObject({
+    label: '核对库存',
+    identity: 'custom'
+  });
+});
+it('uses the actual plugin operation and keeps false and zero result facts', () => {
+  const view = presentCall({
+    tool: 'plugin.native-private',
+    status: 'succeeded',
+    receipt: {
+      parameters: { operation: 'text.normalize', arguments: { text: ' a ' } },
+      output: { text: 'a', count: 0, changed: false }
+    }
+  });
+  expect(view).toMatchObject({
+    label: '规范化文本',
+    identity: 'text.normalize',
+    hasOutput: true,
+    output: { text: 'a', count: 0, changed: false }
+  });
+});
+
+it('renders server-provided actions independently of the original function name', () => {
+  expect(
+    presentCall({
+      tool: 'plugin.opaque-v7',
+      activity: {
+        version: 1,
+        action: 'fileRead',
+        identity: 'plugin.opaque-v7',
+        source: 'call',
+        target: 'session.ts'
+      }
+    })
+  ).toMatchObject({ label: '读取文件', category: 'read', subject: 'session.ts' });
+  expect(
+    presentCall({ tool: 'plugin.opaque-v7', activity: { version: 99, action: 'fileRead' } })
+  ).toMatchObject({ label: '使用工具 · plugin.opaque-v7' });
+});
+
+it('presents the real Office operation and filename without exposing internal identifiers', () => {
+  const receipt = {
+    parameters: { operation: 'create', arguments: { title: '报告' } },
+    output: {
+      sourceName: '报告.docx',
+      format: 'docx',
+      version: 1,
+      documentId: 'office-internal-id',
+      digest: 'sha256:internal-digest'
+    }
+  };
+  const view = presentCall({ tool: 'plugin.keeco-office', receipt });
+  expect(view.label).toBe('创建文档');
+  expect(view.documentFacts).toEqual({ 文件名: '报告.docx', 格式: 'DOCX', 版本: 1 });
+  expect(view.hasOutput).toBe(false);
+  expect(view.technical).toEqual(receipt);
+  expect(presentCall({ title: '执行图已封存' }).label).toBe('准备工作流');
+  expect(
+    presentCall({
+      activity: {
+        version: 1,
+        action: 'pluginLoad',
+        identity: 'keeco-office',
+        source: 'call',
+        name: 'keeco-office'
+      }
+    }).subject
+  ).toBe('KeeCo Office');
+});
+
+it('keeps inspected body alongside file facts and removes nested Office addressing fields', () => {
+  const view = presentCall({
+    tool: 'plugin.keeco-office',
+    receipt: {
+      parameters: {
+        operation: 'inspect',
+        arguments: {
+          documentId: 'internal-document',
+          baseDigest: 'internal-checksum',
+          textSearch: '正文'
+        }
+      },
+      output: {
+        sourceName: '报告.docx',
+        format: 'docx',
+        version: 2,
+        metadata: {
+          blocks: [{ blockId: 'internal-block', text: '正文提到 sha256:abc，必须原样保留。' }]
+        },
+        changed: false,
+        count: 0
+      }
+    }
+  });
+  expect(view.documentFacts).toMatchObject({ 文件名: '报告.docx', 版本: 2 });
+  expect(view.input).toEqual({ 查找文字: '正文' });
+  expect(view.documentText).toBe('正文提到 sha256:abc，必须原样保留。');
+  expect(view.output).toEqual({ changed: false, count: 0 });
+});
+
+it('keeps resource text and pagination without displaying ledger identities in details or summaries', () => {
+  const receipt = {
+    parameters: { resourceId: 'document:private-id', versionRef: 'v2', offset: 0 },
+    output: {
+      resourceId: 'document:private-id',
+      versionRef: 'v2',
+      digest: 'sha256:private-hash',
+      text: '正文里的 sha256:example 和 documentId 是用户内容。',
+      offset: 0,
+      totalCharacters: 45,
+      nextOffset: 20
+    }
+  };
+  const view = presentCall({
+    tool: 'session.resource.read',
+    activity: {
+      version: 1,
+      action: 'resourceRead',
+      identity: 'session.resource.read',
+      source: 'call',
+      target: 'document:private-id'
+    },
+    receipt
+  });
+  expect(view.subject).toBe('');
+  expect(view.input).toEqual({ 版本: '版本 2', 读取起点: 0 });
+  expect(view.output).toEqual({
+    内容: receipt.output.text,
+    读取起点: 0,
+    总字符数: 45,
+    后续读取起点: 20
+  });
+  expect(view.technical).toEqual(receipt);
+  expect(
+    presentCall({
+      tool: 'session.resource.link',
+      receipt: { output: { link: { linkId: 'private-link', resourceId: 'private-id' } } }
+    }).hasOutput
+  ).toBe(false);
+});
+
+it('presents actual skill text or list count without revision identifiers', () => {
+  expect(
+    presentCall({
+      tool: 'skill.read',
+      receipt: {
+        parameters: { revisionId: 'private-revision' },
+        output: { revisionId: 'private-revision', text: '实际技能正文' }
+      }
+    })
+  ).toMatchObject({ input: undefined, output: '实际技能正文' });
+  expect(presentCall({ tool: 'skill.read', receipt: { output: { skills: [] } } }).output).toEqual({
+    可用技能数量: 0
+  });
+});
+
+it('shows returned skill revision instructions while retaining identifiers only in the receipt', () => {
+  const receipt = {
+    parameters: { revisionId: 'private-revision' },
+    output: {
+      revision: {
+        id: 'private-revision',
+        skillId: 'private-skill',
+        manifestDigest: 'sha256:private-digest',
+        revisionNumber: 1,
+        revoked: false,
+        manifest: { instructionTemplate: '# 实际技能\n\n正文讨论 id 和 sha256 时也要完整保留。' }
+      }
+    }
+  };
+  const view = presentCall({ tool: 'skills-admin.get_skill_revision', receipt });
+  expect(view).toMatchObject({
+    label: '读取技能版本',
+    category: 'read',
+    input: undefined,
+    output: receipt.output.revision.manifest.instructionTemplate,
+    technical: receipt
+  });
+  expect(
+    presentCall({
+      tool: 'skills-admin.get_skill_revision',
+      receipt: {
+        output: { revision: { id: 'private-revision', revisionNumber: 2, revoked: true } }
+      }
+    }).output
+  ).toEqual({ 平台版本: 2, 已撤销: true });
+  expect(
+    presentCall({
+      tool: 'skills-admin.get_skill_revision',
+      receipt: { output: { revision: { manifest: { instructionTemplate: '' } } } }
+    }).output
+  ).toBe('');
+});
+
+it('uses the returned filename for Office activity subjects and retains sibling document content', () => {
+  const receipt = {
+    parameters: { operation: 'transact', arguments: { documentId: 'private-document' } },
+    output: {
+      sourceName: '报告.docx',
+      attachmentId: 'private-attachment',
+      metadata: {
+        text: '正文',
+        styles: [{ id: 'private-style', name: 'Normal' }],
+        pageLayout: { sectionId: 'private-section' },
+        tables: [
+          {
+            blockId: 'private-block',
+            rows: [
+              ['项目', '数量'],
+              ['计划', 0]
+            ]
+          }
+        ]
+      }
+    }
+  };
+  const view = presentCall({
+    tool: 'plugin.keeco-office',
+    receipt,
+    activity: {
+      version: 1,
+      action: 'tool',
+      source: 'call',
+      identity: 'transact',
+      target: 'private-document'
+    }
+  });
+  expect(view.label).toBe('编辑文档');
+  expect(view.subject).toBe('报告.docx');
+  expect(view.documentText).toBe('正文');
+  expect(view.output).toEqual({
+    metadata: {
+      tables: [
+        {
+          rows: [
+            ['项目', '数量'],
+            ['计划', 0]
+          ]
+        }
+      ]
+    }
+  });
+  expect(view.technical).toBe(receipt);
+});
+
+it('shows declared plugin and operation while retaining the protocol identity', () => {
+  for (const [provider, label] of [
+    ['Agent Creator', '创建智能体'],
+    ['Skill Creator', '创建技能'],
+    ['Agent Optimizer', '优化智能体'],
+    ['Skill Optimizer', '优化技能']
+  ]) {
+    const view = presentCall({
+      tool: 'opaque_internal_identifier',
+      activity: {
+        version: 1,
+        action: 'tool',
+        source: 'call',
+        identity: 'opaque_internal_identifier',
+        toolDisplay: { provider, operation: 'create' }
+      }
+    });
+    expect(view.label).toBe(`${label} · 保存草稿`);
+  }
+  expect(presentCall({ tool: 'skill_creator_create' }).label).toBe(
+    '使用工具 · skill_creator_create'
+  );
+});
+
+it('uses the same declared display for live events before history hydration', () => {
+  expect(
+    presentCall({
+      tool: 'opaque_tool',
+      toolDisplay: { provider: 'Skill Creator', operation: 'test' }
+    }).label
+  ).toBe('创建技能 · 测试草稿');
+});
+
+it('keeps the saved provider beside a localized operation without repeating its activity name', () => {
+  const toolDisplay = { provider: 'DataMind', operation: 'ingest', name: '接入指定资料' };
+  const view = presentCall(
+    {
+      tool: 'data.ingest',
+      toolDisplay,
+      activity: {
+        version: 1,
+        action: 'tool',
+        source: 'call',
+        identity: 'data.ingest',
+        name: '接入指定资料',
+        toolDisplay
+      }
+    },
+    'zh-CN'
+  );
+  expect(view.label).toBe('DataMind · 接入指定资料');
+  expect(view.provider).toBe('DataMind');
+  expect(view.subject).toBe('');
+  expect(
+    presentCall(
+      { tool: 'data.ingest', toolDisplay: { ...toolDisplay, name: 'DataMind · 接入指定资料' } },
+      'zh-CN'
+    ).label
+  ).toBe(view.label);
+});
+
+it('presents a federated model call as generation even with a generic tool activity', () => {
+  const view = presentCall({
+    kind: 'model',
+    tool: 'catalog:connection',
+    activity: { version: 1, action: 'tool', source: 'call', identity: 'catalog:connection' },
+    detail: JSON.stringify({ kind: 'model', parameters: null })
+  });
+  expect(view.label).toBe('生成回复');
+  expect(view.category).toBe('model');
+});
+
+it('keeps capability search text in arguments instead of presenting it as an asset name', () => {
+  const view = presentCall({
+    tool: 'capabilities.search',
+    status: 'failed',
+    toolDisplay: { provider: 'KeeCo', operation: '发现可用工具' },
+    activity: {
+      version: 1,
+      action: 'tool',
+      source: 'call',
+      identity: 'capabilities.search',
+      query: 'PowerPoint PPT presentation create'
+    },
+    detail: JSON.stringify({
+      parameters: JSON.stringify({ query: 'PowerPoint PPT presentation create' })
+    })
+  });
+  expect(view.subject).not.toContain('PowerPoint PPT presentation create');
+  expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
+});
+
+it('names external memory operations without exposing protocol identifiers as actions', () => {
+  expect(presentCall({ tool: 'external.codex.memory.read', status: 'intended' }).label).toBe(
+    'Codex · 读取记忆'
+  );
+  expect(presentCall({ tool: 'external.claude-code.memory.write', status: 'intended' }).label).toBe(
+    'Claude Code · 更新记忆'
+  );
+});

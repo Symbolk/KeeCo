@@ -1,0 +1,140 @@
+.personal-model-settings {
+  width: 100%;
+  max-width: 800px;
+}
+.personal-model-settings h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.personal-model-empty {
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 32px 16px;
+}
+.personal-model-empty > svg {
+  color: var(--app-text-muted);
+}
+.personal-model-empty h2 {
+  font-size: 18px;
+}
+.personal-model-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 24px 12px;
+}
+.personal-model-default-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 12px 24px;
+  border-bottom: 1px solid var(--app-border);
+}
+.personal-model-default-row > div,
+.personal-model-row-copy {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.personal-model-default-row span,
+.personal-model-row-copy > span,
+.personal-model-status,
+.personal-model-service-heading span {
+  color: var(--app-text-muted);
+  font-size: 13px;
+}
+.personal-model-default-row strong,
+.personal-model-row-copy strong {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.personal-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.personal-model-list > li + li {
+  border-top: 1px solid var(--app-border);
+}
+.personal-model-service-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 20px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.personal-model-service-row:hover {
+  background: var(--app-surface-soft);
+}
+.personal-model-service-row:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.personal-model-service-row > .personal-model-row-copy {
+  flex: 1;
+}
+.personal-model-service-row > svg {
+  flex-shrink: 0;
+}
+.personal-model-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 16px;
+  flex-wrap: wrap;
+}
+.personal-model-row-copy {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.personal-model-service-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 12px;
+}
+.personal-model-service-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.personal-model-delete {
+  margin-top: 28px;
+}
+.personal-model-no-models {
+  color: var(--app-text-muted);
+  padding-block: 24px;
+}
+@media (max-width: 480px) {
+  .personal-model-service-row {
+    gap: 10px;
+  }
+  .personal-model-status {
+    max-width: 72px;
+  }
+}
+
+.personal-model-source-actions {
+  justify-content: flex-end;
+}
+.personal-model-source-actions > .ant-input-affix-wrapper,
+.personal-model-source-actions > input {
+  flex: 1;
+  min-width: 180px;
+}

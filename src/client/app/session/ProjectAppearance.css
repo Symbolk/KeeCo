@@ -1,0 +1,100 @@
+[data-project-color='default'] {
+  --project-mark-color: currentColor;
+}
+[data-project-color='red'] {
+  --project-mark-color: var(--ant-red-6, #d43838);
+}
+[data-project-color='orange'] {
+  --project-mark-color: var(--ant-orange-6, #d46b08);
+}
+[data-project-color='yellow'] {
+  --project-mark-color: var(--ant-gold-6, #ad8b00);
+}
+[data-project-color='green'] {
+  --project-mark-color: var(--ant-green-6, #389e0d);
+}
+[data-project-color='blue'] {
+  --project-mark-color: var(--ant-blue-6, #1677ff);
+}
+[data-project-color='purple'] {
+  --project-mark-color: var(--ant-purple-6, #722ed1);
+}
+[data-project-color='pink'] {
+  --project-mark-color: var(--ant-magenta-6, #c41d7f);
+}
+.sess-project-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+  color: var(--project-mark-color, currentColor);
+}
+.sess-project-mark[data-project-fill='filled'] svg,
+.sess-project-mark[data-project-fill='filled'] svg path {
+  fill: currentColor;
+}
+.sess-project-appearance-trigger {
+  min-width: 36px;
+  min-height: 36px;
+}
+.sess-project-name-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sess-project-appearance-picker {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.sess-project-appearance-picker p {
+  margin: 8px 0;
+}
+.sess-project-color-options {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.sess-project-color-option {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px;
+}
+.sess-project-color-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--project-mark-color, currentColor);
+}
+.sess-project-color-option[aria-pressed='true'] .sess-project-color-swatch {
+  outline: 2px solid var(--ant-color-text, currentColor);
+  outline-offset: 3px;
+}
+.sess-project-appearance-tabs .ant-tabs-nav {
+  margin-bottom: 0;
+}
+.sess-project-appearance-tabs .ant-tabs-nav::before {
+  border-bottom-color: var(--ant-color-split, var(--ant-color-border-secondary));
+}
+.sess-project-fill-option.ant-checkbox-wrapper {
+  align-items: center;
+  min-height: 32px;
+  margin-inline-end: 2px;
+}
+.sess-project-symbol-options {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+.sess-project-symbol-option {
+  min-width: 0;
+  min-height: 40px;
+}
+.sess-project-symbol-option[aria-pressed='true'] {
+  background: var(--ant-color-fill-secondary, #efefef);
+}
+.sess-project-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

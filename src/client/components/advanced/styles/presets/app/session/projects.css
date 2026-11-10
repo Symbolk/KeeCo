@@ -1,0 +1,37 @@
+/* Component-owned appearance for the app/session/projects.css host. Page CSS contains layout only. */
+.sess-project-form textarea {
+  resize: vertical;
+}
+.sess-project-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+.sess-project-assignment select {
+  max-width: 240px;
+}
+.sess-project-search input {
+  min-width: 0;
+  width: 100%;
+}
+.sess-project-picker .sess-project-option {
+  border-radius: 12px;
+  font-weight: 400;
+}
+.sess-project-picker .sess-project-option > svg:first-child {
+  color: var(--tlaic-color-text-secondary);
+}
+.sess-project-picker .sess-project-search:focus-within {
+  border-bottom-color: var(--ant-color-primary);
+}
+@media (max-width: 720px) {
+  .sess-project-tree-row,
+  .sess-project-tree-name {
+    min-height: 44px;
+  }
+  .sess-project-option,
+  .sess-project-trigger {
+    min-height: 44px;
+  }
+}

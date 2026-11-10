@@ -1,0 +1,903 @@
+import {
+  projectEnvironmentQuerySchema,
+  projectSessionBatchSchema,
+  projectEnvironmentStartSchema,
+  projectRecoveryResolveSchema,
+  projectExecutionQuerySchema,
+  projectGitConflictResolveSchema,
+  projectGitOperationActionSchema,
+  projectGitBranchChangeSchema,
+  projectGitCommitSchema,
+  projectGitIndexUpdateSchema
+} from '@keeco/contracts';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { groupLocalProjectNavigation } from './project-navigation.js';
+import type { Pool } from 'pg';
+import type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission
+} from '@keeco/plugins/builtin/projects';
+import { projectApplicationFailureOf } from './project-application-policy.js';
+import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
+import type { LocalCodingService } from '@keeco/plugins/builtin/project-files';
+import {
+  sessionApplicationFailureOf,
+  type SessionApplicationGuard
+} from './session-application-policy.js';
+import { z } from 'zod';
+import {
+  projectCreateSchema,
+  projectDirectoryCreateSchema,
+  projectFileMoveSchema,
+  projectFileCopySchema,
+  projectFileCopyToProjectSchema,
+  projectFileNodeRemoveSchema,
+  projectFileEditSchema,
+  projectFilePathSchema,
+  projectFileRemoveSchema,
+  projectFileWriteSchema,
+  projectIdSchema,
+  projectMaterialAddSchema,
+  projectUpdateSchema,
+  projectFolderUpdateSchema
+} from '@keeco/contracts';
+import {
+  PgProjectFiles,
+  PgProjectMaterials,
+  PgProjects,
+  ProjectError,
+  readProjectWorkspaceState,
+  listProjectFilePaths,
+  type ProjectRepository,
+  type ProjectActor,
+  type ProjectMaterialDocument
+} from '@keeco/plugins/builtin/sessions';
+import {
+  ProjectSandboxError,
+  ProjectWorkspaceManager,
+  validStagePaths
+} from '@keeco/execution-plane';
+
+/** Document authority for pinning material versions; reads go through its owner checks. */
+export type ProjectDocumentSource = (
+  actor: { tenantId: string; userId: string },
+  documentId: string,
+  request: FastifyRequest
+) => Promise<ProjectMaterialDocument | null>;
+
+export function registerProjectRoutes(
+  app: FastifyInstance,
+  storage:
+    | Pool
+    | {
+        projects: ProjectRepository;
+        sessionApplication?: SessionApplicationGuard;
+        projectApplication?: ProjectApplicationGuard;
+        localFolders?: LocalProjectFolders;
+        localCoding?: LocalCodingService;
+        nativeSources?: Pick<
+          import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+          'sources'
+        >;
+        materials?: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'>;
+        files?: Pick<
+          PgProjectFiles,
+          | 'list'
+          | 'read'
+          | 'search'
+          | 'write'
+          | 'edit'
+          | 'remove'
+          | 'observeNode'
+          | 'createDirectory'
+          | 'move'
+          | 'copy'
+          | 'exportTree'
+          | 'importTree'
+          | 'removeNode'
+        >;
+      },
+  workspace?: ProjectWorkspaceManager,
+  documents?: ProjectDocumentSource,
+  applications?: {
+    withProjectAccess?: <T>(
+      request: FastifyRequest,
+      actor: ProjectActor,
+      required: readonly ProjectApplicationPermission[],
+      read: () => Promise<T>,
+      commitsWrite: boolean
+    ) => Promise<T>;
+    sessionApplicationForRequest?: (request: FastifyRequest) => SessionApplicationGuard;
+    projectApplication?: ProjectApplicationGuard;
+    sessionApplication?: SessionApplicationGuard;
+  }
+): ProjectRepository {
+  const pool = 'projects' in storage ? undefined : storage;
+  const projects = 'projects' in storage ? storage.projects : new PgProjects(storage);
+  const localFolders = 'projects' in storage ? storage.localFolders : undefined;
+  const localCoding = 'projects' in storage ? storage.localCoding : undefined;
+  const nativeSources = 'projects' in storage ? storage.nativeSources : undefined;
+  const projectApplication =
+    ('projects' in storage ? storage.projectApplication : undefined) ??
+    applications?.projectApplication;
+  const sessionPolicy = (request: FastifyRequest) =>
+    applications?.sessionApplicationForRequest?.(request) ??
+    ('projects' in storage ? storage.sessionApplication : undefined) ??
+    applications?.sessionApplication;
+  const readSessions = async <T>(
+    request: FastifyRequest,
+    actor: ProjectActor,
+    read: () => Promise<T>
+  ): Promise<T> => {
+    const sessionApplication = sessionPolicy(request);
+    if (!sessionApplication) return read();
+    const result = await sessionApplication.withPermissions(actor, ['sessions.read'], read);
+    // Source decoration can await other providers. Recheck after the final await
+    // before exposing titles through either project history entry point.
+    await sessionApplication.withPermissions(actor, ['sessions.read'], async () => undefined);
+    return result;
+  };
+  const withSource = async (
+    actor: ProjectActor,
+    project: import('@keeco/contracts').ProjectView
+  ) => {
+    const sources = await nativeSources?.sources(actor, 'project', [project.id]);
+    return { ...project, ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {}) };
+  };
+  const materials = 'projects' in storage ? storage.materials : new PgProjectMaterials(storage);
+  const files = 'projects' in storage ? storage.files : new PgProjectFiles(storage);
+  const requireMaterials = () => {
+    if (!materials) throw new ProjectError('project_unavailable', '本地项目资料服务尚未启用。');
+    return materials;
+  };
+  const requireFiles = () => {
+    if (!files) throw new ProjectError('project_unavailable', '本地项目文件服务尚未启用。');
+    return files;
+  };
+  const use =
+    (
+      required: readonly ProjectApplicationPermission[],
+      operation: (
+        actor: ProjectActor,
+        request: FastifyRequest,
+        reply: FastifyReply
+      ) => Promise<unknown>
+    ) =>
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header('cache-control', 'private, no-store');
+      const local = request.localActor;
+      const user =
+        request.sessionPrincipal?.user ??
+        (local ? { id: local.userId, tenantId: local.tenantId } : undefined);
+      if (!user)
+        return reply
+          .code(401)
+          .send({ error: { code: 'authentication_required', message: '请先登录。' } });
+      try {
+        const actor = { tenantId: user.tenantId, userId: user.id };
+        const execute = () => operation(actor, request, reply);
+        const checked = required.filter(
+          (p) =>
+            p === 'projects.read' || p === 'projects.files.read' || p === 'projects.files.write'
+        );
+        const authorized = () =>
+          projectApplication
+            ? projectApplication.withPermissions(actor, required, execute)
+            : execute();
+        return applications?.withProjectAccess && checked.length
+          ? await applications.withProjectAccess(
+              request,
+              actor,
+              checked,
+              authorized,
+              required.some((p) => p !== 'projects.read' && p !== 'projects.files.read')
+            )
+          : await authorized();
+      } catch (error) {
+        const application =
+          projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
+        if (application)
+          return reply
+            .code(application.status)
+            .send({ error: { code: application.code, message: application.message } });
+        if (error instanceof ProjectSandboxError)
+          return reply
+            .code(503)
+            .send({ error: { code: 'project_sandbox_unavailable', message: error.message } });
+        if (error instanceof z.ZodError)
+          return reply
+            .code(400)
+            .send({ error: { code: 'project_invalid', message: '请检查请求内容。' } });
+        if (!(error instanceof ProjectError)) throw error;
+        const status =
+          error.code === 'project_environment_invalid'
+            ? 422
+            : error.code === 'project_denied' || error.code === 'project_archived'
+              ? 403
+              : error.code === 'project_unavailable'
+                ? 503
+                : error.code === 'project_file_invalid_path'
+                  ? 400
+                  : error.code === 'project_file_not_found'
+                    ? 404
+                    : error.code === 'project_file_too_large' || error.code === 'project_file_quota'
+                      ? 413
+                      : 409;
+        return reply.code(status).send({ error: { code: error.code, message: error.message } });
+      }
+    };
+  const idOf = (request: FastifyRequest) =>
+    projectIdSchema.parse((request.params as { projectId: string }).projectId);
+  const environments = async (actor: ProjectActor, id: string) => {
+    await projects.get(actor, id);
+    if (!localCoding?.environments || !localFolders || !(await localFolders.has(actor, id)))
+      throw new ProjectError('project_environment_invalid', '当前项目运行端暂不支持依赖准备。');
+    return localCoding.environments;
+  };
+  app.get(
+    '/api/v1/projects/:projectId/workspace/environment',
+    use(['projects.files.read'], async (actor, request) =>
+      (await environments(actor, idOf(request))).review(
+        actor,
+        idOf(request),
+        projectEnvironmentQuerySchema.parse(request.query)
+      )
+    )
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/environment/cache',
+    use(['projects.files.read'], async (actor, request) =>
+      (await environments(actor, idOf(request))).cache(actor, idOf(request))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/prepare',
+    use(['projects.execute'], async (actor, request, reply) => {
+      const record = await (
+        await environments(actor, idOf(request))
+      ).start(actor, idOf(request), projectEnvironmentStartSchema.parse(request.body));
+      reply.code(record.status === 'preparing' ? 202 : 200);
+      return record;
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/clear',
+    use(['projects.manage'], async (actor, request) => {
+      z.strictObject({}).parse(request.body);
+      return (await environments(actor, idOf(request))).clear(actor, idOf(request));
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/cancel',
+    use([], async (actor, request) => {
+      const { id } = z.strictObject({ id: projectIdSchema }).parse(request.body);
+      return (await environments(actor, idOf(request))).cancel(actor, idOf(request), id);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/executions',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const projectId = idOf(request);
+      const query = projectExecutionQuerySchema.parse(request.query);
+      if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
+        return localCoding.execution.review(actor, projectId, query);
+      if (workspace) return workspace.executionReview(actor, projectId, undefined, query);
+      await projects.get(actor, projectId);
+      return reply.code(503).send({
+        error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' }
+      });
+    })
+  );
+  app.get(
+    '/api/v1/projects',
+    use(['projects.read'], async (actor, request) => {
+      const pages = await Promise.all(
+        (request.resourceActors ?? [actor]).map(async (subject) => {
+          const page = await projects.list(subject);
+          const sources = await nativeSources?.sources(
+            subject,
+            'project',
+            page.projects.map((p) => p.id)
+          );
+          const entries = page.projects.map((project) => ({
+            ...project,
+            ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
+          }));
+          return {
+            ...page,
+            projects:
+              request.localActor && localFolders
+                ? await groupLocalProjectNavigation(entries)
+                : entries
+          };
+        })
+      );
+      return {
+        available: pages.some((page) => page.available),
+        ...(localFolders ? { localFoldersAvailable: true } : {}),
+        projects: pages
+          .flatMap((page) => page.projects)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      };
+    })
+  );
+  if (localFolders) {
+    const requireLocalOrigin = (request: FastifyRequest) => {
+      if (!request.localActor || request.headers.origin !== `${request.protocol}://${request.host}`)
+        throw new ProjectError('project_denied', '请从本机应用选择项目文件夹。');
+    };
+    app.post(
+      '/api/v1/projects/local-folder/choose',
+      use(['projects.manage'], async (actor, request) => {
+        requireLocalOrigin(request);
+        z.strictObject({}).parse(request.body);
+        return { selection: await localFolders.choose(actor) };
+      })
+    );
+    app.post(
+      '/api/v1/projects/:projectId/local-folder',
+      use(['projects.manage'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const input = projectFolderUpdateSchema.parse(request.body);
+        return {
+          project: await withSource(
+            actor,
+            await localFolders.update(
+              actor,
+              idOf(request),
+              input.expectedRevision,
+              input.selectionToken
+            )
+          )
+        };
+      })
+    );
+    app.post(
+      '/api/v1/projects/local-folder/create',
+      use(['projects.create'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { selectionToken, ...input } = projectCreateSchema
+          .extend({
+            selectionToken: z.string().min(32).max(100)
+          })
+          .parse(request.body);
+        return { project: await localFolders.create(actor, input, selectionToken) };
+      })
+    );
+  }
+  app.post(
+    '/api/v1/projects',
+    use(['projects.create'], async (actor, request) => ({
+      project: await projects.create(actor, projectCreateSchema.parse(request.body))
+    }))
+  );
+  app.get(
+    '/api/v1/projects/:projectId',
+    use(['projects.read'], async (actor, request) => ({
+      project: await withSource(actor, await projects.get(actor, idOf(request)))
+    }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/update',
+    use(['projects.manage'], async (actor, request) => ({
+      project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
+    }))
+  );
+  app.post(
+    '/api/v1/projects/session-pages',
+    use(['projects.read'], async (actor, request) =>
+      readSessions(request, actor, async () => {
+        const input = projectSessionBatchSchema.parse(request.body);
+        const pages = await projects.sessionPages(actor, input.queries);
+        const sources = await nativeSources?.sources(
+          actor,
+          'session',
+          pages.flatMap((page) => (page.ok ? page.sessions.map((session) => session.id) : []))
+        );
+        return {
+          pages: pages.map((page) =>
+            page.ok
+              ? {
+                  ...page,
+                  sessions: page.sessions.map((session) => ({
+                    ...session,
+                    ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+                  }))
+                }
+              : page
+          )
+        };
+      })
+    )
+  );
+  app.get(
+    '/api/v1/projects/:projectId/sessions',
+    use(['projects.read'], async (actor, request) =>
+      readSessions(request, actor, async () => {
+        const sessions = await projects.sessions(actor, idOf(request));
+        const sources = await nativeSources?.sources(
+          actor,
+          'session',
+          sessions.map((s) => s.id)
+        );
+        return {
+          sessions: sessions.map((session) => ({
+            ...session,
+            ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+          }))
+        };
+      })
+    )
+  );
+  app.get(
+    '/api/v1/projects/:projectId/materials',
+    use(['projects.read'], async (actor, request) => ({
+      materials: await requireMaterials().list(actor, idOf(request))
+    }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/materials',
+    use(['projects.manage'], async (actor, request, reply) => {
+      if (!documents)
+        return reply.code(503).send({
+          error: { code: 'project_unavailable', message: '项目资料等待服务更新。' }
+        });
+      const input = projectMaterialAddSchema.parse(request.body);
+      const material = await requireMaterials().add(actor, idOf(request), input, (documentId) =>
+        documents(actor, documentId, request)
+      );
+      return { material };
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/materials/:materialId/remove',
+    use(['projects.manage'], async (actor, request) => {
+      const materialId = z
+        .string()
+        .min(1)
+        .max(200)
+        .parse((request.params as { materialId: string }).materialId);
+      await requireMaterials().remove(actor, idOf(request), materialId);
+      return { updated: true };
+    })
+  );
+  // Project file workspace: read-side listings/pages plus the same conditional
+  // writes the session tools use — one authority, no separate surface.
+  app.get(
+    '/api/v1/projects/:projectId/files',
+    use(['projects.files.read'], async (actor, request) => {
+      const query = request.query as Record<string, string | undefined>;
+      return requireFiles().list(actor, idOf(request), query.prefix || undefined);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/changes',
+    use(['projects.files.read'], async (actor, request) => {
+      const id = idOf(request);
+      await projects.get(actor, id);
+      if (localCoding && localFolders && (await localFolders.has(actor, id)))
+        return localCoding.changes.observe(actor, id);
+      return { state: 'periodic', revision: null };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/node',
+    use(['projects.files.read'], async (actor, request) => {
+      const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
+      return requireFiles().observeNode(actor, idOf(request), query.path);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/directories',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
+      requireFiles().createDirectory(
+        actor,
+        idOf(request),
+        projectDirectoryCreateSchema.parse(request.body)
+      )
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/move',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
+      requireFiles().move(actor, idOf(request), projectFileMoveSchema.parse(request.body))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/copy',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
+      requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/copy-to-project',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => {
+      const input = projectFileCopyToProjectSchema.parse(request.body);
+      const sourceId = idOf(request);
+      if (input.targetProjectId === sourceId) return requireFiles().copy(actor, sourceId, input);
+      // Check both project identities before reading any subtree; each resource
+      // owner rechecks its own grant/lifecycle at the read or write boundary.
+      await projects.get(actor, sourceId);
+      await projects.get(actor, input.targetProjectId);
+      const snapshot = await requireFiles().exportTree(actor, sourceId, input);
+      return requireFiles().importTree(actor, input.targetProjectId, snapshot, input.destination);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/remove-node',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
+      requireFiles().removeNode(
+        actor,
+        idOf(request),
+        projectFileNodeRemoveSchema.parse(request.body)
+      )
+    )
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/entry',
+    use(['projects.files.read'], async (actor, request) => {
+      const query = z
+        .strictObject({
+          path: projectFilePathSchema,
+          offset: z.coerce.number().int().min(0).max(64_000_000).optional(),
+          expectedVersion: z.coerce.number().int().positive().optional()
+        })
+        .parse(request.query);
+      return requireFiles().read(
+        actor,
+        idOf(request),
+        query.path,
+        query.offset ?? 0,
+        query.expectedVersion
+      );
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/search',
+    use(['projects.files.read'], async (actor, request) => {
+      const query = z
+        .strictObject({
+          query: z.string().trim().min(1).max(200),
+          prefix: z.string().max(512).optional(),
+          limit: z.coerce.number().int().min(1).max(50).optional()
+        })
+        .parse(request.query);
+      return requireFiles().search(actor, idOf(request), {
+        query: query.query,
+        ...(query.prefix ? { prefix: query.prefix } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {})
+      });
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/paths',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const controller = new AbortController();
+      const closed = () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
+      reply.raw.once('close', closed);
+      try {
+        return await listProjectFilePaths(requireFiles(), actor, idOf(request), controller.signal);
+      } finally {
+        reply.raw.off('close', closed);
+      }
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/write',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
+      file: await requireFiles().write(
+        actor,
+        idOf(request),
+        projectFileWriteSchema.parse(request.body)
+      )
+    }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/edit',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
+      requireFiles().edit(actor, idOf(request), projectFileEditSchema.parse(request.body))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/remove',
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
+      file: await requireFiles().remove(
+        actor,
+        idOf(request),
+        projectFileRemoveSchema.parse(request.body)
+      )
+    }))
+  );
+  // Workspace panel (work packages 3–4): owner-facing projections of the real
+  // execution workspace — recorded state, live diff, history readback and a
+  // controlled commit. Without the operator-configured workspaces directory
+  // every route answers 503 instead of pretending a workspace exists.
+  const workspaceUnavailable = (reply: FastifyReply) =>
+    reply.code(503).send({
+      error: {
+        code: 'project_workspace_unavailable',
+        message: '未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。'
+      }
+    });
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery',
+    use(['projects.files.read'], async (actor, request) => {
+      await projects.get(actor, idOf(request));
+      return workspace
+        ? workspace.recoveryReview(actor, idOf(request))
+        : { available: false, revision: '', entries: [], truncated: false };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery/download',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const query = z
+        .strictObject({ path: projectFilePathSchema, revision: z.string().regex(/^[a-f0-9]{64}$/) })
+        .parse(request.query);
+      if (!workspace) return workspaceUnavailable(reply);
+      const bytes = await workspace.recoveryDownload(
+        actor,
+        idOf(request),
+        query.path,
+        query.revision
+      );
+      reply
+        .type('application/octet-stream')
+        .header(
+          'Content-Disposition',
+          `attachment; filename*=UTF-8''${encodeURIComponent(query.path.split('/').at(-1)!)}`
+        );
+      return bytes;
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery/entry',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
+      return workspace
+        ? workspace.recoveryFile(actor, idOf(request), query.path)
+        : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/recovery/resolve',
+    use(['projects.manage'], async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const input = projectRecoveryResolveSchema.parse(request.body);
+      return workspace
+        ? workspace.resolveRecovery(actor, idOf(request), input)
+        : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return localFolders.status(actor, idOf(request));
+      if (!workspace || !pool) return workspaceUnavailable(reply);
+      const projectId = idOf(request);
+      const [state, status] = await Promise.all([
+        readProjectWorkspaceState(pool, actor, projectId),
+        workspace.gitStatus(actor, projectId)
+      ]);
+      return { state, status };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/diff',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const query = z
+        .strictObject({
+          path: projectFilePathSchema.optional(),
+          staged: z.stringbool().optional()
+        })
+        .parse(request.query);
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return (localCoding?.git ?? localFolders).diff(
+          actor,
+          idOf(request),
+          query.path,
+          query.staged
+        );
+      if (!workspace) return workspaceUnavailable(reply);
+      const diff = await workspace.gitDiff(actor, idOf(request), {
+        ...(query.path ? { path: query.path } : {}),
+        ...(query.staged !== undefined ? { staged: query.staged } : {})
+      });
+      return {
+        exitCode: diff.exitCode,
+        patch: diff.stdout.text,
+        truncated: diff.stdout.truncated,
+        totalBytes: diff.stdout.totalBytes
+      };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/log',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const query = z
+        .strictObject({
+          limit: z.coerce.number().int().min(1).max(50).optional(),
+          path: projectFilePathSchema.optional()
+        })
+        .parse(request.query);
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return localFolders.log(actor, idOf(request), query.limit ?? 20, query.path);
+      if (!workspace) return workspaceUnavailable(reply);
+      const log = await workspace.gitLog(actor, idOf(request), {
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        ...(query.path ? { path: query.path } : {})
+      });
+      return {
+        exitCode: log.exitCode,
+        entries: log.stdout.text
+          .split('\n')
+          .filter((line) => line.trim().length > 0)
+          .slice(0, query.limit ?? 20)
+      };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/operation',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.operationReview(actor, id)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitOperationReview(actor, id) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/operation',
+    use(['projects.git'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitOperationActionSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.operate(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitOperate(actor, id, input) : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/conflict',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const { path } = z.object({ path: projectFilePathSchema }).parse(request.query);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.conflict(actor, id, path)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitConflict(actor, id, path) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/conflict',
+    use(['projects.git'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitConflictResolveSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.resolveConflict(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace
+        ? workspace.gitResolveConflict(actor, id, input)
+        : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/index',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.indexReview(actor, id) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitIndexReview(actor, id);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/index',
+    use(['projects.git'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitIndexUpdateSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.updateIndex(actor, id, input)
+          : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitIndexUpdate(actor, id, input);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/branches',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.branches(actor, id) : workspaceUnavailable(reply);
+      return workspace ? workspace.gitBranches(actor, id) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/branches',
+    use(['projects.git'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitBranchChangeSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.changeBranch(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitBranchChange(actor, id, input) : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/commit-preview',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.commitReview(actor, id) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitCommitPreview(actor, id);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/commit-staged',
+    use(['projects.git'], async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitCommitSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.commit(actor, id, input) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitCommitStaged(actor, id, input);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/commit',
+    use(['projects.git'], async (actor, request, reply) => {
+      if (!workspace) return workspaceUnavailable(reply);
+      const input = z
+        .strictObject({
+          message: z.string().trim().min(1).max(500),
+          paths: z.array(z.string().min(1).max(512)).min(1).max(100)
+        })
+        .parse(request.body);
+      const paths = validStagePaths(input.paths);
+      if (!paths)
+        return reply.code(400).send({
+          error: {
+            code: 'project_git_invalid_paths',
+            message: '需要显式路径（1–100 个，不含 . 或 ..）。'
+          }
+        });
+      return workspace.gitCommit(actor, idOf(request), { message: input.message, paths });
+    })
+  );
+  app.post(
+    '/api/v1/sessions/:sessionId/project',
+    use(['projects.manage'], async (actor, request) => {
+      const sessionId = z
+        .string()
+        .min(1)
+        .max(128)
+        .parse((request.params as { sessionId: string }).sessionId);
+      const input = z
+        .strictObject({
+          projectId: projectIdSchema.nullable(),
+          expectedRevision: z.number().int().nonnegative()
+        })
+        .parse(request.body);
+      const assign = () =>
+        projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
+      const sessionApplication = sessionPolicy(request);
+      if (sessionApplication)
+        await sessionApplication.withPermissions(actor, ['sessions.manage'], assign);
+      else await assign();
+      return { updated: true };
+    })
+  );
+  return projects;
+}

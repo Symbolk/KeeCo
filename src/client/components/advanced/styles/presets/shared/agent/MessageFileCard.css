@@ -1,0 +1,27 @@
+/* Component-owned appearance for the shared/agent/MessageFileCard.css host. Page CSS contains layout only. */
+
+.message-file-card-actions button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+}
+
+.message-file-reader-head-actions button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+}
+
+.message-file-reader-stale button,
+.message-file-reader-error button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .message-file-card-actions button {
+    width: 36px;
+    height: 36px;
+  }
+}

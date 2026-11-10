@@ -1,0 +1,47 @@
+.account-work-contexts .settings-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.account-work-contexts h2 {
+  font-size: 18px;
+  margin: 0 0 16px;
+}
+.account-membership-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--app-border, #e2e8ec);
+}
+.account-membership-row:last-child {
+  border-bottom: 0;
+}
+.account-membership-name {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.account-membership-name small,
+.account-membership-row .settings-status {
+  color: var(--app-muted, #64748b);
+}
+.account-membership-row .settings-status {
+  flex-shrink: 0;
+}
+
+.account-membership-row > svg {
+  color: var(--app-muted);
+  flex-shrink: 0;
+}
+.account-membership-name strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.account-membership-row .settings-status {
+  font-size: 12px;
+}

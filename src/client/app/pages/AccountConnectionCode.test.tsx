@@ -1,0 +1,77 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { AccountConnectionCode } from './AccountConnectionCode';
+import { ApiError } from '@keeco/shared/api/errors';
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/components/basic', async (original) => ({
+  ...(await original<typeof import('@keeco/components/basic')>()),
+  QRCode: () => <div aria-label="连接二维码" />,
+  Modal: ({
+    open,
+    onCancel,
+    children
+  }: {
+    open: boolean;
+    onCancel(): void;
+    children: import('react').ReactNode;
+  }) =>
+    open ? (
+      <div role="dialog">
+        <button aria-label="Close" onClick={onCancel} />
+        {children}
+      </div>
+    ) : null
+}));
+vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
+const code = {
+  authorizationCode: 'keeco-connect:ZXhhbXBsZQ',
+  invitationId: 'invitation',
+  accountId: 'account',
+  displayName: '我的账号',
+  expiresAt: '2030-01-01T00:00:00Z'
+};
+beforeEach(() => request.mockReset());
+const issue = async () => {
+  render(<AccountConnectionCode />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '连接手机或电脑' }));
+  await screen.findByText('账号：我的账号');
+};
+it('creates a code only on request and revokes it before closing', async () => {
+  request.mockResolvedValueOnce(code).mockResolvedValueOnce(undefined);
+  await issue();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/v1/connectors/devices/pairing/invitations/revoke',
+      { method: 'POST', body: { invitationId: 'invitation' } }
+    )
+  );
+});
+it('lets a consumed code close without revoking the connected device', async () => {
+  request
+    .mockResolvedValueOnce(code)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'already used', { error: { code: 'PAIRING_ALREADY_USED' } })
+    );
+  await issue();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByText('账号：我的账号')).toBeNull());
+  expect(screen.queryByText('already used')).toBeNull();
+  expect(request.mock.calls.some(([path]) => String(path).includes('device-access/'))).toBe(false);
+});
+it('keeps failed revocation recoverable rather than pretending the code was revoked', async () => {
+  request.mockResolvedValueOnce(code).mockRejectedValueOnce(new Error('网络断开'));
+  await issue();
+  fireEvent.click(screen.getByRole('button', { name: '撤销连接码' }));
+  await screen.findByText('网络断开');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '撤销连接码' })).toBeTruthy();
+});
+it('does not display an expired QR and allows a replacement', async () => {
+  request.mockResolvedValueOnce({ ...code, expiresAt: '2020-01-01T00:00:00Z' });
+  await issue();
+  await screen.findByText('连接码已过期');
+  expect(screen.getByRole('button', { name: '复制连接码' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: '生成连接二维码' })).toBeTruthy();
+});

@@ -1,0 +1,278 @@
+.agent-profile-form {
+  container: agent-profile-form / inline-size;
+  display: grid;
+  gap: 18px;
+}
+
+.agent-profile-avatar-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  min-height: 212px;
+  padding: 16px;
+  background: linear-gradient(180deg, #f8fbff 0%, var(--tlaic-color-bg-container, #ffffff) 100%);
+  border: 1px solid #dce6f6;
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(23, 48, 96, 0.04);
+}
+
+.agent-profile-avatar-current {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  padding: 0;
+}
+
+.agent-profile-avatar-uploader.ant-upload-wrapper,
+.agent-profile-avatar-uploader.ant-upload-wrapper .ant-upload.ant-upload-select,
+.agent-profile-avatar-upload-tile {
+  width: 124px;
+  height: 124px;
+}
+
+.agent-profile-avatar-uploader.ant-upload-wrapper .ant-upload.ant-upload-select {
+  position: relative;
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  background: var(--tlaic-color-bg-container, #ffffff);
+  border: 1px solid rgba(190, 206, 229, 0.9);
+  border-radius: 28px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 14px 28px rgba(23, 48, 96, 0.1);
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.agent-profile-avatar-uploader.ant-upload-wrapper .ant-upload.ant-upload-select:hover {
+  border-color: #8fb4f7;
+  box-shadow:
+    0 0 0 3px rgba(37, 99, 235, 0.1),
+    0 18px 34px rgba(23, 48, 96, 0.14);
+  transform: translateY(-1px);
+}
+
+.agent-profile-avatar-upload-tile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 27px;
+}
+
+.agent-profile-avatar-upload-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.agent-profile-avatar-upload-overlay {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: #1d4ed8;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  border-radius: 999px;
+  box-shadow: 0 8px 18px rgba(23, 48, 96, 0.12);
+  backdrop-filter: blur(6px);
+}
+
+.agent-profile-avatar-library {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  max-height: 226px;
+  padding: 0 4px 0 0;
+  overflow: auto;
+}
+
+.agent-profile-fields,
+.agent-profile-title-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.agent-profile-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  gap: 12px;
+  align-items: start;
+}
+
+.agent-profile-status-item .ant-form-item-control-input {
+  min-height: 34px;
+}
+
+.agent-profile-status-item .ant-form-item-control-input-content {
+  display: flex;
+  align-items: center;
+  height: 34px;
+}
+
+.agent-profile-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  align-content: start;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 4px 2px 2px;
+}
+
+.agent-profile-avatar-grid button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 58px;
+  gap: 8px;
+  padding: 7px 9px 7px 7px;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--tlaic-color-bg-container, #ffffff);
+  border: 1px solid #dce6f6;
+  border-radius: 10px;
+  text-align: left;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.agent-profile-avatar-grid button:hover {
+  border-color: #9eb6da;
+  transform: translateY(-1px);
+}
+
+.agent-profile-avatar-grid button.active {
+  background: #f8fbff;
+  border-color: #2563eb;
+  box-shadow:
+    0 0 0 2px rgba(37, 99, 235, 0.16),
+    0 8px 16px rgba(37, 99, 235, 0.12);
+}
+
+.agent-profile-avatar-grid button.active::after {
+  position: absolute;
+  top: 7px;
+  right: auto;
+  left: 39px;
+  width: 8px;
+  height: 8px;
+  content: '';
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+}
+
+.agent-profile-avatar-option-image {
+  display: block;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  background: #eef4fb;
+  border: 1px solid rgba(190, 206, 229, 0.88);
+  border-radius: 10px;
+  box-shadow: 0 6px 14px rgba(23, 48, 96, 0.08);
+}
+
+.agent-profile-avatar-option-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.agent-profile-avatar-option-label {
+  min-width: 0;
+  overflow: hidden;
+  color: #314462;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-profile-avatar-grid button:hover .agent-profile-avatar-option-label,
+.agent-profile-avatar-grid button.active .agent-profile-avatar-option-label {
+  color: #173a7a;
+}
+
+.agent-profile-section {
+  display: grid;
+  gap: 12px;
+}
+
+.agent-extension-toggle-list {
+  display: grid;
+  gap: 10px;
+}
+
+.agent-extension-toggle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 64px;
+  padding: 12px;
+  background: var(--tlaic-color-bg-container, #ffffff);
+  border: 1px solid #e1e8f3;
+  border-radius: 8px;
+}
+
+.agent-extension-toggle-row.enabled {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.agent-extension-toggle-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.agent-extension-toggle-copy strong {
+  color: #17233f;
+  font-size: 13px;
+}
+
+.agent-extension-toggle-copy p {
+  margin: 0;
+  color: var(--tlaic-color-text-secondary, #64748b);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+@container agent-profile-form (max-width: 640px) {
+  .agent-profile-avatar-row,
+  .agent-profile-name-row {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-profile-avatar-current {
+    justify-items: center;
+    width: 100%;
+  }
+
+  .agent-profile-avatar-library {
+    max-height: none;
+    padding-right: 0;
+  }
+
+  .agent-profile-avatar-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  }
+}

@@ -1,0 +1,58 @@
+import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { loadConfig } from '@keeco/config';
+import { createPool } from '@keeco/storage';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '../../packages/app-store/dist/index.js';
+import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
+export async function isolatedAppStorePg() {
+  const config = await loadConfig('.local/test-database.yaml');
+  if (!config.database) throw new Error('Real isolated PostgreSQL required');
+  const schema = `app_store_${randomBytes(6).toString('hex')}`;
+  const database = boundedTestDatabase({ ...config.database, maxConnections: 2 }, schema);
+  const pool = createPool(database, () => {});
+  const peer = createPool(database, () => {});
+  try {
+    await pool.query(`CREATE SCHEMA "${schema}"`);
+    await pool.query(await readFile('migrations/0356_app_store.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0357_app_store_admission.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0359_app_store_sources.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0370_app_store_legacy_inventory.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0374_app_store_os_kind.sql', 'utf8'));
+    await pool.query(
+      await readFile('migrations/0380_app_store_installation_instances.sql', 'utf8')
+    );
+    let now = new Date('2026-10-31T08:00:00Z');
+    const options = { now: () => now };
+    return {
+      pool,
+      peer,
+      options,
+      catalog: new PgAppStoreCatalog(pool),
+      store: new PgAppStoreInstallations(pool, options),
+      setNow(value: Date) {
+        now = value;
+      },
+      async close() {
+        await peer.end();
+        try {
+          await dropTestSchema(pool, schema);
+          const remaining = await pool.query('SELECT 1 FROM pg_namespace WHERE nspname=$1', [
+            schema
+          ]);
+          if (remaining.rowCount !== 0)
+            throw new Error('Private App Store test schema was not cleaned');
+        } finally {
+          await pool.end();
+        }
+      }
+    };
+  } catch (error) {
+    await peer.end();
+    try {
+      await dropTestSchema(pool, schema);
+    } finally {
+      await pool.end();
+    }
+    throw error;
+  }
+}

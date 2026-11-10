@@ -1,0 +1,186 @@
+/* This is a catalogue, so it uses the available settings workspace width. */
+.capability-permissions {
+  padding: 32px 40px 48px;
+}
+.cap-save {
+  color: var(--ant-color-primary, #3264d6);
+}
+.cap-detail-permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.cap-detail-permission .cap-permission-mode {
+  min-width: 144px;
+  max-width: 100%;
+}
+.capability-permissions .cap-row:has(.cap-permission-mode) {
+  grid-template-columns: minmax(0, 1fr) 144px;
+  gap: 8px 24px;
+}
+.capability-permissions .cap-permission-mode {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  width: 100%;
+}
+.capability-permissions .cap-row:has(.cap-permission-mode) .cap-row-status {
+  grid-column: 1;
+  grid-row: 2;
+}
+@container capability-page (max-width: 720px) {
+  .capability-permissions .cap-row:has(.cap-permission-mode) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .capability-permissions .cap-permission-mode {
+    grid-column: 1;
+    grid-row: auto;
+    width: 144px;
+    justify-self: end;
+  }
+}
+@media (min-width: 1600px) {
+  .capability-permissions {
+    padding: 40px 56px 56px;
+  }
+}
+@media (max-width: 720px) {
+  .capability-permissions {
+    padding: 22px 18px 32px;
+  }
+}
+/* The settings shell stays still; only the results or saved grants scroll. */
+.capability-permissions {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding-bottom: 24px;
+}
+.capability-permissions > * {
+  flex-shrink: 0;
+}
+.capability-permissions.capability-permissions--application {
+  padding: 0;
+}
+.capability-permissions > [role='tabpanel'],
+.capability-permissions > [role='region'] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.cap-grant-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cap-catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 32px;
+  border-bottom: 1px solid var(--cap-line);
+  margin-bottom: 24px;
+}
+.cap-executor-select {
+  min-width: 160px;
+  max-width: 100%;
+}
+.cap-authorization-records {
+  min-height: 0;
+  overflow-y: auto;
+}
+.cap-catalog-toolbar .cap-tabs {
+  flex-shrink: 0;
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.cap-catalog-toolbar .cap-toolbar-search {
+  flex: 0 1 560px;
+  min-width: 0;
+  margin-left: auto;
+}
+@container capability-page (max-width: 720px) {
+  .cap-catalog-toolbar {
+    gap: 12px;
+  }
+  .cap-catalog-toolbar .cap-toolbar-search {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .cap-catalog-toolbar .cap-tabs {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .cap-catalog-toolbar .cap-tabs button small {
+    margin-left: 4px;
+    padding-inline: 2px;
+  }
+}
+
+.cap-bulk-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.cap-bulk-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.cap-bulk-label small {
+  color: var(--cap-muted);
+  font-size: 12px;
+}
+.cap-batch-notice {
+  color: var(--ant-color-text);
+  font-size: 14px;
+  line-height: 1.8;
+}
+.cap-batch-notice h3 {
+  margin: 12px 0;
+  font-size: 18px;
+}
+.cap-batch-notice > p,
+.cap-batch-notice li {
+  margin: 8px 0;
+}
+.cap-batch-notice ul {
+  padding-left: 22px;
+}
+.cap-batch-items {
+  border-block: 1px solid var(--ant-color-border-secondary);
+  margin-block: 18px;
+}
+.cap-batch-item {
+  padding: 12px 0;
+}
+.cap-batch-item + .cap-batch-item {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.cap-batch-item > span {
+  margin-left: 12px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+.cap-batch-item p {
+  margin: 4px 0 0;
+  color: var(--ant-color-text-secondary);
+}
+@container capability-page (max-width: 1000px) {
+  .cap-catalog-toolbar {
+    flex-wrap: wrap;
+    gap: 12px 20px;
+  }
+  .cap-catalog-toolbar .cap-toolbar-search {
+    flex: 1 1 180px;
+  }
+}

@@ -1,0 +1,124 @@
+.data-pro-table {
+  min-width: 0;
+  container-type: inline-size;
+  container-name: data-pro-table;
+}
+
+/* Query form — keep label/control baselines aligned across the filter row */
+.data-pro-table .ant-pro-table-search {
+  margin-block-end: 12px;
+}
+
+.data-pro-table .ant-pro-query-filter {
+  padding: 0;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item {
+  margin-block-end: 16px;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-row {
+  align-items: center;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-label {
+  display: flex;
+  align-items: center;
+  padding-block: 0;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-label > label {
+  height: auto;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5715;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-control-input {
+  align-items: center;
+  min-height: 0;
+}
+
+.data-pro-table .ant-pro-table-search .ant-btn-lg {
+  min-width: 72px;
+  height: 32px;
+  padding-inline: 15px;
+  font-size: 14px;
+}
+
+/* Keep cells elastic so horizontal scroll stays inside the table */
+.data-pro-table .ant-table-cell {
+  min-width: 0;
+}
+
+/* Sticky columns overlap horizontally scrolled cells. Use an opaque theme
+   surface so narrow application windows never show text through them. */
+.data-pro-table
+  .ant-table-tbody
+  > tr
+  > td:is(.ant-table-cell-fix, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+  background: var(--ant-color-bg-container, var(--app-surface, #fff)) !important;
+  background-clip: padding-box;
+}
+
+.data-pro-table
+  .ant-table-tbody
+  > tr:hover
+  > td:is(.ant-table-cell-fix, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+  background: color-mix(
+    in srgb,
+    var(--ant-color-primary, var(--app-primary, #654bff)) 6%,
+    var(--ant-color-bg-container, var(--app-surface, #fff))
+  ) !important;
+}
+
+.data-pro-table
+  .ant-table-tbody
+  > tr.ant-table-row-selected
+  > td:is(.ant-table-cell-fix, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+  background: color-mix(
+    in srgb,
+    var(--ant-color-primary, var(--app-primary, #654bff)) 12%,
+    var(--ant-color-bg-container, var(--app-surface, #fff))
+  ) !important;
+}
+
+/* In a small content area a pinned action column can cover the entire record.
+   Keep every column reachable through the table's own horizontal scroll. */
+@container data-pro-table (max-width: 640px) {
+  .ant-table-cell:is(.ant-table-cell-fix, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+    position: static !important;
+    inset-inline-start: auto !important;
+    inset-inline-end: auto !important;
+    left: auto !important;
+    right: auto !important;
+    z-index: auto !important;
+  }
+
+  .ant-table-cell-fix-start-shadow::after,
+  .ant-table-cell-fix-end-shadow::after,
+  .ant-table-cell-fix-left-last::after,
+  .ant-table-cell-fix-right-first::after {
+    display: none;
+  }
+}
+
+/* Toolbar items wrap as complete actions instead of shrinking Chinese labels to one character. */
+@container data-pro-table (max-width: 640px) {
+  .ant-pro-table-list-toolbar-container,
+  .ant-pro-table-list-toolbar-right,
+  .ant-pro-table-list-toolbar-right > div {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ant-pro-table-list-toolbar-right {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .ant-pro-table-list-toolbar-right > *,
+  .ant-pro-table-list-toolbar-right > div > * {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+}

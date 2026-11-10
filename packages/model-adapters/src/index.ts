@@ -1,0 +1,80 @@
+/**
+ * HTTP provider adapters for the ModelClient port. Protocol identifiers and
+ * URL/auth conventions match the legacy gateway (inferenceapi/protocols.go).
+ *
+ * Language ModelClient adapters serve the in-process agent loop. Production
+ * MaaS / Coding Agent traffic uses native passthrough from `catalog.ts` and
+ * `prepareNativeInvocation`: do not flatten image/reasoning parts into the
+ * driver transcript, and do not retry a failed native call on another protocol.
+ *
+ * Failures stay public-safe (R02): no raw bodies, credentials, or redirect
+ * targets. Truncated/refused completions are errors (R06). Transcript replay
+ * consumes P02 v2 `toolCalls[]` verbatim.
+ */
+
+export { ProviderHttpError, isProviderHttpError } from './providers/errors.js';
+export * from './providers/parameters.js';
+export type { ProviderErrorCode } from './providers/errors.js';
+export {
+  generateWithEmptyCompletionRetry,
+  withEmptyCompletionRetry
+} from './providers/recovery.js';
+export { AnthropicMessagesModelAdapter } from './providers/anthropic.js';
+export { GeminiGenerateContentModelAdapter, geminiBase } from './providers/gemini.js';
+export { OpenAIChatModelAdapter } from './providers/openai-chat.js';
+export { OpenAIResponsesModelAdapter } from './providers/openai-responses.js';
+export {
+  createProviderModelClient,
+  isKnownProtocol,
+  isLanguageProtocol
+} from './providers/factory.js';
+export {
+  PROTOCOL_CATALOG,
+  codingAgentNativeProtocol,
+  lookupProtocol,
+  protocolIds
+} from './providers/catalog.js';
+export type {
+  ContentModality,
+  ProtocolDescriptor,
+  ProtocolIngress,
+  ProtocolOperation,
+  ProtocolRole
+} from './providers/catalog.js';
+export { inspectRequest } from './providers/modalities.js';
+export type { RequestInspection } from './providers/modalities.js';
+export { planProtocolExecution } from './providers/plan.js';
+export type { ProtocolExecutionMode, ProtocolPlan } from './providers/plan.js';
+export { prepareNativeInvocation, preservedNativeFields } from './providers/native.js';
+export type { NativeInvocation } from './providers/native.js';
+export type {
+  KnownProtocol,
+  LanguageProtocol,
+  ProviderFinishReason,
+  ProviderModelOptions,
+  ProviderTurn,
+  ProviderUsage,
+  ResolvedModelBinding
+} from './providers/types.js';
+export {
+  CHAT_COMPAT_PROTOCOLS,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_TIMEOUT_MS,
+  KNOWN_PROTOCOLS,
+  LANGUAGE_PROTOCOLS,
+  NON_LANGUAGE_PROTOCOLS
+} from './providers/types.js';
+export {
+  compileGenerationParameters,
+  validateGenerationParameters
+} from './providers/generation-parameters.js';
+
+export * from './development.js';
+export * from './providers/native-transport.js';
+export * from './providers/embeddings.js';
+export {
+  countProviderInput,
+  supportsProviderInputCount,
+  ProviderInputCountError
+} from './providers/input-count.js';

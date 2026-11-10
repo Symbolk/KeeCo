@@ -1,0 +1,194 @@
+import type { RunSubmit } from '@keeco/contracts';
+import type { ExecutionBinding, RunRecord, RunStore } from '@keeco/agent-runtime';
+import type {
+  SessionService,
+  SessionStore,
+  SessionAdmissionStore,
+  SessionDelegationStore
+} from '@keeco/plugins/builtin/sessions';
+
+export interface BoundSessionEntryInput {
+  sourceId: string;
+  submission: RunSubmit;
+  binding: ExecutionBinding;
+}
+/** Host-only entry adapter. Credentials/publications are resolved by the caller;
+ * Session owns input admission, ordering, context, recovery and execution. */
+export class BoundSessionEntry {
+  constructor(
+    private readonly options: {
+      sessions: SessionService;
+      store: SessionStore;
+      admission: SessionAdmissionStore;
+      ledger: RunStore;
+      questions: Pick<SessionDelegationStore, 'listQuestions'>;
+    }
+  ) {}
+
+  async open(input: {
+    tenantId: string;
+    workspaceId: string;
+    ownerUserId: string;
+    sourceId: string;
+    title: string;
+  }) {
+    const { session } = await this.options.store.ensureSessionByAlias({
+      tenantId: input.tenantId,
+      workspaceId: input.workspaceId,
+      sourceKind: 'agent-execution',
+      sourceId: input.sourceId,
+      ownerType: 'human',
+      ownerId: input.ownerUserId,
+      title: input.title.slice(0, 120),
+      now: new Date()
+    });
+    if (
+      session.workspaceId !== input.workspaceId ||
+      session.ownerType !== 'human' ||
+      session.ownerId !== input.ownerUserId
+    )
+      throw new Error('session_entry_owner_conflict');
+    return session.id;
+  }
+
+  async find(input: BoundSessionEntryInput): Promise<RunRecord | null> {
+    const receipt = await this.options.admission.getSubmission(
+      input.binding.principal.tenantId,
+      'execution-entry',
+      input.submission.idempotencyKey
+    );
+    if (!receipt?.inputId) return null;
+    const alias = await this.options.store.resolveAlias(
+      input.binding.principal.tenantId,
+      'agent-execution',
+      input.sourceId
+    );
+    if (!alias || alias.sessionId !== receipt.sessionId)
+      throw new Error('session_entry_source_conflict');
+    const accepted = await this.options.admission.getInput(
+      input.binding.principal,
+      receipt.sessionId,
+      receipt.inputId
+    );
+    if (
+      !accepted ||
+      (accepted.content as { text?: string } | null)?.text !== input.submission.prompt
+    )
+      throw new Error('session_entry_input_conflict');
+    const run = await this.options.ledger.getRunByIdempotency(
+      input.binding.principal,
+      `session-input:${receipt.inputId}`
+    );
+    if (run && run.input.sessionContext?.sessionId !== alias.sessionId)
+      throw new Error('session_entry_run_conflict');
+    return run;
+  }
+
+  async cancel(initial: RunRecord, token: string): Promise<'canceling' | 'canceled'> {
+    const sessionId = initial.input.sessionContext?.sessionId;
+    const principal = initial.input.principal;
+    if (!sessionId || principal?.subject.kind !== 'user')
+      throw new Error('session_entry_context_missing');
+    const result = await this.options.sessions.control(
+      { tenantId: initial.tenantId },
+      { type: 'human', id: principal.subject.id },
+      sessionId,
+      { action: 'stop', scope: 'session', controlToken: token }
+    );
+    if (!result.ok) throw new Error(`session_entry_cancel_refused:${result.code}`);
+    return result.outcome === 'stopping' ? 'canceling' : 'canceled';
+  }
+
+  async outcome(
+    initial: RunRecord
+  ): Promise<{ status: 'running' | 'succeeded' | 'failed'; reason?: string }> {
+    const sessionId = initial.input.sessionContext?.sessionId;
+    if (!sessionId) throw new Error('session_entry_context_missing');
+    const scope = { tenantId: initial.tenantId };
+    const session = await this.options.store.getSession(scope, sessionId);
+    if (!session || session.dispatchPaused || session.lifecycle !== 'open')
+      return { status: 'failed', reason: 'session_stopped' };
+    const questions = await this.options.questions.listQuestions(scope, sessionId);
+    if (questions.some((q) => q.status === 'asked' || q.answerEffectsPending))
+      return { status: 'running' };
+    if (questions.some((q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId))
+      return { status: 'failed', reason: 'question_continuation_refused' };
+    let latest = initial;
+    let afterSeq = 0;
+    for (;;) {
+      const inputs = await this.options.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000
+      });
+      for (const input of inputs) {
+        if (['accepted', 'queued', 'blocked'].includes(input.status)) return { status: 'running' };
+        if (['failed', 'rejected', 'canceled'].includes(input.status))
+          return {
+            status: 'failed',
+            reason: input.blockedReason ?? `session_input_${input.status}`
+          };
+        const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
+        const run = id ? await this.options.ledger.getRun(id) : null;
+        if (run) latest = run;
+      }
+      if (inputs.length < 1000) break;
+      afterSeq = inputs.at(-1)!.inputSeq;
+    }
+    if (latest.status === 'succeeded') return { status: 'succeeded' };
+    if (latest.status === 'failed' || latest.status === 'canceled')
+      return { status: 'failed', reason: latest.failure?.code ?? 'execution_canceled' };
+    return { status: 'running' };
+  }
+
+  async submit(input: BoundSessionEntryInput): Promise<RunRecord> {
+    const { principal } = input.binding;
+    if (principal.subject.kind !== 'user') throw new Error('session_entry_user_required');
+    const sessionId = await this.open({
+      ...principal,
+      sourceId: input.sourceId,
+      ownerUserId: principal.subject.id,
+      title: input.submission.prompt
+    });
+    const prior = await this.options.admission.getSubmission(
+      principal.tenantId,
+      'execution-entry',
+      input.submission.idempotencyKey
+    );
+    const accepted = await this.options.sessions.submit(
+      principal,
+      {
+        type: 'service',
+        id: 'execution-entry',
+        authorityCeiling: {
+          tenantId: principal.tenantId,
+          onBehalfOf: { userId: principal.subject.id, source: principal.source },
+          ...(principal.accountAuthentication
+            ? { accountAuthentication: principal.accountAuthentication }
+            : {}),
+          ...(principal.localOwnerAuthentication
+            ? { localOwnerAuthentication: principal.localOwnerAuthentication }
+            : {}),
+          entryBinding: input.binding,
+          entryBudget: input.submission.budget
+        }
+      },
+      {
+        sessionId,
+        submissionToken: input.submission.idempotencyKey,
+        kind: 'advance',
+        content: { text: input.submission.prompt },
+        executionOptions: {
+          ...(input.submission.approvalMode ? { approvalMode: input.submission.approvalMode } : {})
+        }
+      }
+    );
+    if (!accepted.ok) throw new Error(`session_entry_refused:${accepted.code}`);
+    if (prior?.status === 'accepted' && !(await this.find(input)))
+      await this.options.sessions.resumeSession(principal, sessionId);
+    const run = await this.find(input);
+    // A queued input is already durable; the same key can be retried without
+    // bypassing Session's single active mainline or duplicating execution.
+    if (!run) throw new Error('session_entry_pending');
+    return run;
+  }
+}

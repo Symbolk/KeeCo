@@ -1,0 +1,19 @@
+.catalog-view-controls,
+.catalog-view-controls__layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.catalog-view-controls {
+  gap: 10px;
+}
+
+.catalog-view-controls .ant-select {
+  min-width: 130px;
+}
+
+.catalog-view-controls button:focus-visible {
+  outline: 2px solid var(--app-primary, #5145c9);
+  outline-offset: 2px;
+}

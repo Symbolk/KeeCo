@@ -1,0 +1,94 @@
+.platform-agent-runtime {
+  box-sizing: border-box;
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.platform-agent-runtime__plugins,
+.platform-agent-runtime__result {
+  padding-top: 20px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.platform-agent-runtime__status {
+  display: grid;
+  gap: 4px;
+  color: var(--ant-color-text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.platform-agent-runtime__status[data-tone='error'] > strong {
+  color: var(--ant-color-error);
+}
+
+.platform-agent-runtime__status[data-tone='success'] > strong {
+  color: var(--ant-color-success);
+}
+
+.platform-agent-runtime__plugins > h2,
+.platform-agent-runtime__result > h2 {
+  margin: 0 0 12px;
+  color: var(--ant-color-text-heading);
+  font-size: 16px;
+  font-weight: 600;
+}
+.platform-agent-runtime__plugin + .platform-agent-runtime__plugin {
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.platform-agent-runtime__plugin-summary {
+  margin: 4px 0 0 !important;
+}
+
+.platform-agent-runtime__plugin-guide {
+  margin: 0 0 12px !important;
+  color: var(--ant-color-text-secondary);
+}
+
+.platform-agent-runtime__plugin-success {
+  margin-bottom: 16px;
+}
+
+.platform-agent-runtime__available {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.platform-agent-runtime__available-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.platform-agent-runtime__replace {
+  width: 156px;
+  height: 30px;
+  cursor: pointer;
+}
+
+.platform-agent-runtime__replace:disabled {
+  cursor: not-allowed;
+}
+
+.platform-agent-runtime__revision {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.platform-agent-runtime__output {
+  margin: 0;
+  color: var(--ant-color-text);
+  font: inherit;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 720px) {
+  .platform-agent-runtime {
+    padding: 16px;
+  }
+}

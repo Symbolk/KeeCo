@@ -1,0 +1,13 @@
+{
+  "appId": "com.keeco.acceptance.recovery",
+  "productName": "KeeCo Recovery Acceptance",
+  "directories": {
+    "output": "../../.local/desktop-recovery-full/build"
+  },
+  "files": ["dist/**/*", "package.json"],
+  "extraResources": [{ "from": "resources/config.desktop.yaml", "to": "config.desktop.yaml" }],
+  "mac": { "identity": null, "hardenedRuntime": false },
+  "asar": true,
+  "npmRebuild": false,
+  "publish": null
+}

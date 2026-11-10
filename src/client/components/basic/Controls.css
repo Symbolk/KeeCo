@@ -1,0 +1,110 @@
+/* Action chrome is owned here, independently of page layout and legacy classes. */
+.keeco-button.ant-btn {
+  min-height: var(--ant-control-height, 32px);
+  height: auto;
+  white-space: normal;
+}
+/* Icon actions have their own geometry; text padding must not consume the glyph. */
+.keeco-button.ant-btn-icon-only,
+.keeco-icon-button.ant-btn {
+  flex: none;
+  width: var(--ant-control-height, 32px);
+  padding: 0;
+}
+.keeco-button.ant-btn-icon-only.ant-btn-sm,
+.keeco-icon-button.ant-btn-sm {
+  width: 28px;
+  min-height: 28px;
+}
+.keeco-button.ant-btn-icon-only.ant-btn-lg,
+.keeco-icon-button.ant-btn-lg {
+  width: var(--ant-control-height-lg, 40px);
+  min-height: var(--ant-control-height-lg, 40px);
+}
+.keeco-button.ant-btn-icon-only svg,
+.keeco-icon-button svg {
+  flex-shrink: 0;
+}
+.keeco-button.ant-btn[aria-pressed='true'],
+.keeco-button.ant-btn[aria-selected='true'],
+.keeco-button.ant-btn[aria-current]:not([aria-current='false']) {
+  color: var(--ant-color-primary);
+}
+.keeco-button.ant-btn-color-primary:is(.ant-btn-variant-text, .ant-btn-variant-link):not(
+    :disabled
+  ):not(.ant-btn-disabled) {
+  color: var(--tlaic-color-primary-on-soft, var(--ant-color-primary));
+}
+.keeco-button.ant-btn-color-dangerous:is(.ant-btn-variant-text, .ant-btn-variant-link):not(
+    :disabled
+  ):not(.ant-btn-disabled) {
+  color: var(--tlaic-color-error-on-soft, var(--ant-color-error));
+}
+.keeco-file-picker {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .keeco-button.ant-btn {
+    min-height: 40px;
+  }
+  .keeco-button.ant-btn.ant-btn-icon-only,
+  .keeco-icon-button.ant-btn {
+    width: 40px;
+    min-height: 40px;
+  }
+}
+
+.keeco-color-swatch.ant-btn {
+  position: relative;
+  min-width: 28px;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--ant-color-border);
+}
+.keeco-color-swatch.ant-btn[aria-selected='true'] {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.keeco-color-check {
+  color: white;
+  filter: drop-shadow(0 0 2px #000);
+}
+@media (pointer: coarse) {
+  .keeco-color-swatch.ant-btn {
+    min-width: 40px;
+    min-height: 40px;
+    width: 40px;
+  }
+}
+.keeco-color-swatch-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(28px, 1fr));
+  gap: 5px;
+  width: min(259px, calc(100vw - 64px));
+  max-width: 100%;
+}
+@media (pointer: coarse) {
+  .keeco-color-swatch-row {
+    grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  }
+}
+
+.keeco-menu-check {
+  display: block;
+  flex: none;
+  color: var(--tlaic-color-text-body, var(--ant-color-text));
+}
+
+.keeco-outline-button.ant-btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  padding-inline-start: calc(12px + var(--keeco-outline-depth, 0) * 12px);
+}

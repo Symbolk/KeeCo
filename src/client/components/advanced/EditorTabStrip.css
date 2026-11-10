@@ -1,0 +1,189 @@
+.keeco-editor-tab-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 46px;
+  min-width: 0;
+  padding: 5px 8px;
+  gap: 4px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+.keeco-editor-tab-list {
+  container: tabstrip / inline-size;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  align-self: stretch;
+  gap: 2px;
+}
+.keeco-editor-tab {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: min(112px, 100cqw);
+  max-width: min(220px, 100cqw);
+  padding: 0 3px 0 8px;
+  border-radius: 0;
+  position: relative;
+  touch-action: pan-y;
+  user-select: none;
+  flex-shrink: 0;
+}
+.keeco-editor-tab[data-active='true'] {
+  background: transparent;
+  position: relative;
+  z-index: 1;
+}
+.keeco-editor-tab .keeco-editor-tab-select.ant-btn {
+  display: flex;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ant-color-text-secondary);
+  font-size: 13px;
+  padding: 0;
+}
+.keeco-editor-tab .keeco-editor-tab-select.ant-btn[aria-selected='true'] {
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+/* Selection uses the shared text-width underline. */
+.keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
+  border: 0;
+  box-shadow: none;
+  transition: color 120ms;
+}
+.keeco-editor-tab-select > svg {
+  flex-shrink: 0;
+}
+.keeco-editor-tab-select > span {
+  --keeco-tab-decoration: none;
+  position: relative;
+  padding-bottom: 8px;
+  margin-bottom: -8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html button.keeco-editor-tab-select[role='tab'] {
+  text-decoration-line: none;
+}
+/* Keep the complete visible label underlined when the filename is ellipsized. */
+.keeco-editor-tab-select[aria-selected='true'] > span::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 1px;
+  height: 2px;
+  background: var(--ant-color-primary, var(--app-primary, #3264d6));
+  pointer-events: none;
+}
+.keeco-editor-tab-action.ant-btn {
+  flex: 0 0 32px;
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+.keeco-editor-tab .keeco-editor-tab-close {
+  flex-basis: 28px;
+  width: 28px;
+  min-width: 28px;
+  opacity: 0.65;
+}
+.keeco-editor-tab:is(:hover, :focus-within, [data-active='true']) .keeco-editor-tab-close {
+  opacity: 1;
+}
+.keeco-editor-tab:hover {
+  background: transparent;
+}
+.keeco-editor-tab[data-active='true']:hover {
+  background: transparent;
+}
+.keeco-editor-tab[data-file-type='word'] .keeco-editor-tab-select > svg {
+  color: #2878d4;
+}
+.keeco-editor-tab[data-file-type='sheet'] .keeco-editor-tab-select > svg {
+  color: #24815b;
+}
+.keeco-editor-tab[data-file-type='slides'] .keeco-editor-tab-select > svg {
+  color: #c96532;
+}
+.keeco-editor-tab[data-file-type='pdf'] .keeco-editor-tab-select > svg {
+  color: #ca4949;
+}
+.keeco-editor-tab-menu .ant-dropdown-menu {
+  max-height: min(560px, calc(100dvh - 100px));
+  max-width: min(360px, calc(100vw - 24px));
+  overflow: auto;
+}
+.keeco-editor-tab-menu .ant-dropdown-menu-title-content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-editor-tab-header {
+    flex-basis: 48px;
+  }
+  .keeco-editor-tab-action.ant-btn {
+    flex-basis: 40px;
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .keeco-editor-tab-close {
+    opacity: 1 !important;
+  }
+}
+
+.keeco-editor-tab-list::-webkit-scrollbar {
+  display: none;
+}
+.keeco-editor-tab[data-drop]::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  background: var(--ant-color-primary);
+  z-index: 2;
+  pointer-events: none;
+}
+.keeco-editor-tab-list[data-dragging='true'],
+.keeco-editor-tab-list[data-dragging='true'] button {
+  cursor: grabbing;
+}
+.keeco-editor-tab[data-dragging='true'] {
+  opacity: 0.6;
+}
+.keeco-editor-tab[data-drop='before']::after {
+  left: 0;
+}
+.keeco-editor-tab[data-drop='after']::after {
+  right: 0;
+}
+.keeco-editor-tab[data-dirty='true'] .keeco-editor-tab-close {
+  opacity: 1;
+}
+.keeco-editor-tab-dirty {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ant-color-primary);
+}
+.keeco-editor-tab[data-dirty='true'] .keeco-editor-tab-close > svg {
+  display: none;
+}
+.keeco-editor-tab[data-dirty='true']:is(:hover, :focus-within) .keeco-editor-tab-close > svg {
+  display: block;
+}
+.keeco-editor-tab:is(:hover, :focus-within) .keeco-editor-tab-dirty {
+  display: none;
+}

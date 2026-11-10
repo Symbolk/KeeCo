@@ -1,0 +1,120 @@
+{
+  "name": "@keeco/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./download-publisher": {
+      "types": "./dist/download-publisher.d.ts",
+      "import": "./dist/download-publisher.js"
+    },
+    "./mobile-device": {
+      "types": "./dist/mobile-device.d.ts",
+      "import": "./dist/mobile-device.js"
+    },
+    "./mobile-attachments": {
+      "types": "./dist/mobile-attachments.d.ts",
+      "import": "./dist/mobile-attachments.js"
+    },
+    "./mobile-peer": {
+      "types": "./dist/mobile-peer.d.ts",
+      "import": "./dist/mobile-peer.js"
+    },
+    "./mobile-native-bridge": {
+      "types": "./dist/mobile-native-bridge.d.ts",
+      "import": "./dist/mobile-native-bridge.js"
+    },
+    "./session-a2ui": {
+      "types": "./dist/session-a2ui.d.ts",
+      "import": "./dist/session-a2ui.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sha256": {
+      "types": "./dist/sha256.d.ts",
+      "import": "./dist/sha256.js"
+    },
+    "./base64": {
+      "types": "./dist/base64.d.ts",
+      "import": "./dist/base64.js"
+    },
+    "./connection-transport": {
+      "types": "./dist/connection-transport.d.ts",
+      "import": "./dist/connection-transport.js"
+    },
+    "./json-domain": {
+      "types": "./dist/json-domain.d.ts",
+      "import": "./dist/json-domain.js"
+    },
+    "./utf8": {
+      "types": "./dist/utf8.d.ts",
+      "import": "./dist/utf8.js"
+    },
+    "./graph-definition": {
+      "types": "./dist/graph-definition.d.ts",
+      "import": "./dist/graph-definition.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    },
+    "./session-inputs": {
+      "types": "./dist/session-inputs.d.ts",
+      "import": "./dist/session-inputs.js"
+    },
+    "./session-events": {
+      "types": "./dist/session-events.d.ts",
+      "import": "./dist/session-events.js"
+    },
+    "./session-resources": {
+      "types": "./dist/session-resources.d.ts",
+      "import": "./dist/session-resources.js"
+    },
+    "./mobile-control": {
+      "types": "./dist/mobile-control.d.ts",
+      "import": "./dist/mobile-control.js"
+    },
+    "./mobile-capability": {
+      "types": "./dist/mobile-capability.d.ts",
+      "import": "./dist/mobile-capability.js"
+    },
+    "./mobile-memory": {
+      "types": "./dist/mobile-memory.d.ts",
+      "import": "./dist/mobile-memory.js"
+    },
+    "./plain-transport-json": {
+      "types": "./dist/plain-transport-json.d.ts",
+      "import": "./dist/plain-transport-json.js"
+    },
+    "./mobile-transfer": {
+      "types": "./dist/mobile-transfer.d.ts",
+      "import": "./dist/mobile-transfer.js"
+    },
+    "./mobile-device-execution": {
+      "types": "./dist/mobile-device-execution.d.ts",
+      "import": "./dist/mobile-device-execution.js"
+    },
+    "./interaction": {
+      "types": "./dist/interaction/index.d.ts",
+      "import": "./dist/interaction/index.js"
+    },
+    "./interaction/*": {
+      "types": "./dist/interaction/*.d.ts",
+      "import": "./dist/interaction/*.js"
+    },
+    "./interaction-provider": {
+      "types": "./dist/interaction-provider.d.ts",
+      "import": "./dist/interaction-provider.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "zod": "4.6.6",
+    "zod-a2ui": "file:../../vendor/zod-3.25.76-keeco.1.tgz"
+  }
+}

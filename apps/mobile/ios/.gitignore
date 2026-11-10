@@ -1,0 +1,34 @@
+# CocoaPods (installed from apps/mobile/node_modules by the shared owner's
+# pinned dependency set; never committed)
+Pods/
+
+# Build output
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode user state
+xcuserdata/
+*.xccheckout
+*.xcuserstate
+*.hmap
+
+# macOS
+.DS_Store
+
+# Capacitor sync output (regenerated from the shared web build)
+App/App/public/
+
+# Generated iOS packaging output (phases 4A/4B1). Produced by the iOS-owned
+# prepare command — run from the repo root before building Xcode:
+#   node apps/mobile/ios/App/prepare.mjs
+# (which runs the shared web UI build, the trusted carrier build
+# App/TrustedCarrier/build-carrier.mjs, copies the shared dist-ui, and
+# generates the native capacitor.config.json from the validated shared
+# fields + an empty packageClassList). The Xcode App target references
+# App/Generated/keeco-trusted-carrier.js, App/Generated/capacitor.config.json
+# and the App/Generated/public folder reference as resources, so the build
+# fails loudly (never silently skips a missing artifact).
+App/Generated/

@@ -1,0 +1,6 @@
+.tenant-models-page .tm-table-action-group.tenant-model-row-actions {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+/* Toolbar 1K/1M unit switch — same Switch language as row status toggles */

@@ -1,0 +1,217 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace = "ac.cn.tlaic.keeco"
+    buildFeatures { aidl true }
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "ac.cn.tlaic.keeco"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 20
+        versionName "0.0.20-beta"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/assets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        acceptance {
+            initWith debug
+            applicationIdSuffix '.acceptance'
+            matchingFallbacks = ['debug']
+        }
+        acceptanceShizuku {
+            initWith acceptance
+            applicationIdSuffix '.acceptance.shizuku'
+            resValue 'string', 'app_name', 'KeeCo Shizuku 验收'
+            matchingFallbacks = ['debug']
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    // An independently installed app keeps physical-device acceptance out of
+    // the daily app's database, attachments, credentials, and permissions.
+    testBuildType project.findProperty('keecoTestBuildType') ?: 'debug'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+    // The test fixture root used by the instrumented native tests. It lives in
+    // noBackupFiles so a device backup can never capture test databases and a
+    // test failure can never pollute the production trusted database.
+    sourceSets {
+        androidTest {
+            assets.srcDirs += ['src/androidTest/assets']
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    // Fixed official Shizuku API/provider. MIT; see docs/reviews Shizuku acceptance record.
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation "com.journeyapps:zxing-android-embedded:4.3.0"
+    implementation "org.java-websocket:Java-WebSocket:1.6.0"
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Kotlin / coroutines for the trusted native runtime (serial owner
+    // dispatcher, Promise-backed engine lifecycle).
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:$kotlinCoroutinesVersion"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$kotlinCoroutinesVersion"
+    // QuickJS-kt 1.0.15: the official Maven Central artifact whose androidJvm
+    // variant is the verified AAR (sha256
+    // 406c3efb80d5fa3495df4a7f2663be8cc30c974fe5c2368effa929de77cf0ed8,
+    // 16 KiB page aligned, minCompileSdk 36).
+    implementation "io.github.dokar3:quickjs-kt:$quickjsKtVersion"
+    // AndroidX SQLite (KMP 2.7.1) bundled driver: synchronous typed
+    // prepare/step/bind against an app-private canonical database path.
+    implementation "androidx.sqlite:sqlite:$androidxSqliteVersion"
+    implementation "androidx.sqlite:sqlite-bundled:$androidxSqliteVersion"
+    // Named WebMessageListener channel + document-start carrier shim.
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.jetbrains.kotlin:kotlin-test:$kotlinVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    androidTestImplementation "androidx.test:runner:1.7.0"
+    androidTestImplementation "androidx.test:core:1.7.0"
+    androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$kotlinCoroutinesVersion"
+    androidTestUtil "androidx.test:orchestrator:1.5.1"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+// ---------------------------------------------------------------------------
+// Private trusted-bundle packaging (phase 4).
+//
+// The closed trusted bundle (apps/mobile/dist-trusted/trusted-identity.js,
+// produced by `npm run build:trusted -w @keeco/mobile`) is packaged as a
+// NATIVE-PRIVATE asset under assets/keeco/ — outside assets/public/, so the
+// Capacitor local server never serves it to the WebView. The copy is
+// reproducible and fail-closed in two layers:
+//
+//  1. `syncTrustedBundle` rebuilds the bundle from its DECLARED inputs
+//     (the trusted host TS sources, the trusted ABI, the workspace alias
+//     sources, the build/sync scripts) and syncs it into the asset dir —
+//     with declared Gradle inputs/outputs, so stale TS inputs can never
+//     silently pass as an up-to-date sync.
+//  2. `verifyTrustedBundle` independently refuses the build when the
+//     packaged artifact is missing, stale relative to the manifest, or
+//     stale relative to the current dist-trusted artifact.
+//
+// rootProject.dir is apps/mobile/android, so apps/mobile/dist-trusted is
+// reached at ../dist-trusted — NOT ../../dist-trusted.
+// ---------------------------------------------------------------------------
+def mobileDir = rootProject.file('..')
+def repoRoot = rootProject.file('../../..')
+
+def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
+    description 'Rebuilds the closed trusted bundle and syncs it into the native assets.'
+    workingDir mobileDir
+    commandLine 'sh', '-lc', 'npm run build:trusted && npm run sync:native-trusted'
+    // Everything that can change the bundle bytes. Closure honesty: the
+    // entry's module graph reaches beyond single files, so the WHOLE source
+    // dir of every workspace package the graph enters is declared — the
+    // phase 5d execution lane grew the closure from identity/storage into
+    // agent-runtime, agent-protocol, model-gateway, model-adapters,
+    // execution-plane, the sessions/agents/authoring/office builtins,
+    // harness, plugin-platform, contracts, document and secrets (see the
+    // ALIASES map in scripts/build-trusted.mjs for the pinned entry points).
+    // A harmless extra rebuild is always safer than a missed input: without
+    // these, a source edit could leave the sync "up-to-date" and package a
+    // stale bundle that still passes verify (asset == stale dist).
+    inputs.dir new File(mobileDir, 'host')
+    inputs.dir new File(mobileDir, 'src')
+    inputs.file new File(mobileDir, 'package.json')
+    inputs.file new File(mobileDir, 'tsconfig.json')
+    inputs.dir new File(mobileDir, 'scripts')
+    // Portable aliases and their transitive owners evolve together. Tracking
+    // workspace sources and export maps avoids a second hand-maintained graph
+    // silently omitting a new owner (including Cordis and its Loader).
+    inputs.files fileTree(new File(repoRoot, 'packages')) {
+        include '**/src/**', '**/package.json'
+        exclude '**/node_modules/**', '**/dist/**'
+    }
+    inputs.file new File(repoRoot, 'package-lock.json')
+    inputs.file new File(repoRoot, 'pnpm-lock.yaml')
+    // The sync outputs:
+    outputs.file file('src/main/assets/keeco/trusted-identity.js')
+    outputs.file file('src/main/assets/keeco/manifest.json')
+}
+
+def verifyTrustedBundle = tasks.register('verifyTrustedBundle') {
+    doLast {
+        def manifestFile = file('src/main/assets/keeco/manifest.json')
+        def bundleFile = file('src/main/assets/keeco/trusted-identity.js')
+        def sourceFile = new File(mobileDir, 'dist-trusted/trusted-identity.js')
+        if (!manifestFile.exists() || !bundleFile.exists()) {
+            throw new GradleException(
+                'Trusted bundle asset missing. Run: npm run sync:native-trusted -w @keeco/mobile')
+        }
+        if (!sourceFile.exists()) {
+            throw new GradleException(
+                'dist-trusted/trusted-identity.js missing. Run: npm run build:trusted -w @keeco/mobile')
+        }
+        def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        def hash = digest.digest(bundleFile.bytes).collect {
+            String.format('%02x', it)
+        }.join()
+        def sourceHash = digest.digest(sourceFile.bytes).collect {
+            String.format('%02x', it)
+        }.join()
+        if (manifest.sha256 != hash) {
+            throw new GradleException(
+                'Packaged trusted bundle does not match its manifest. Run: npm run sync:native-trusted -w @keeco/mobile')
+        }
+        if (hash != sourceHash) {
+            throw new GradleException(
+                'Packaged trusted bundle is stale relative to dist-trusted. Run: npm run sync:native-trusted -w @keeco/mobile')
+        }
+        println "Trusted bundle verified (sha256 ${hash.substring(0, 16)}...)"
+    }
+}
+
+// Build the same current shared UI before packaging. Native-only changes must
+// never accidentally ship an older conversation UI from a previous cap copy.
+def syncSharedUi = tasks.register('syncSharedUi', Exec) {
+    workingDir mobileDir
+    commandLine 'sh', '-lc', 'npm run build:ui && npx --no-install cap copy android'
+}
+
+tasks.named('preBuild') {
+    dependsOn syncSharedUi
+    dependsOn syncTrustedBundle, verifyTrustedBundle
+}
+verifyTrustedBundle.configure {
+    mustRunAfter syncTrustedBundle
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

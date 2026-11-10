@@ -1,0 +1,16 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "providerId": "cua",
+  "providerVersion": "0.34.1",
+  "surfaceKinds": ["native-window"],
+  "observationModes": ["ax", "screenshot"],
+  "actions": ["activate"],
+  "executionModes": ["foreground"],
+  "backgroundActions": [],
+  "viewTransports": ["vnc"],
+  "fileTransfer": { "download": false, "upload": false },
+  "inputModalities": ["mouse"],
+  "platform": { "os": "macos", "arch": "arm64" },
+  "permissionStates": [],
+  "available": true
+}

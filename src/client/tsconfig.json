@@ -1,0 +1,52 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "useDefineForClassFields": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@keeco/shared": ["./shared/index.ts"],
+      "@keeco/shared/agent": ["./shared/agent/index.ts"],
+      "@keeco/shared/agent-lifecycle": ["./shared/agentLifecycle/index.ts"],
+      "@keeco/shared/api": ["./shared/api/index.ts"],
+      "@keeco/shared/api/runtime": ["./shared/api/runtime/index.ts"],
+      "@keeco/shared/auth": ["./shared/auth/index.ts"],
+      "@keeco/shared/auth/core": ["./shared/auth/core/index.ts"],
+      "@keeco/shared/branding": ["./shared/branding/index.ts"],
+      "@keeco/shared/branding/provider": ["./shared/branding/provider/index.ts"],
+      "@keeco/shared/domain": ["./shared/domain/index.ts"],
+      "@keeco/shared/domain/i18n": ["./shared/domain/i18n/index.ts"],
+      "@keeco/shared/hooks": ["./shared/hooks/index.ts"],
+      "@keeco/shared/sandbox": ["./shared/sandbox/index.ts"],
+      "@keeco/shared/shell": ["./shared/shell/index.ts"],
+      "@keeco/shared/telemetry": ["./shared/telemetry/index.ts"],
+      "@keeco/shared/theme": ["./shared/theme/index.ts"],
+      "@keeco/shared/*": ["./shared/*"],
+      "@keeco/components": ["./components/index.ts"],
+      "@keeco/components/basic": ["./components/basic/index.ts"],
+      "@keeco/components/advanced": ["./components/advanced/index.ts"],
+      "@keeco/components/*": ["./components/*"]
+    }
+  },
+  "include": [
+    "app",
+    "admin",
+    "shared",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "apiProxyTarget.ts",
+    "components"
+  ]
+}

@@ -1,0 +1,23 @@
+.agent-suggestion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 8px 0 2px;
+}
+.agent-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  text-align: left;
+}
+.agent-suggestion-chip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-suggestion-chip > svg {
+  flex: none;
+  opacity: 0.6;
+}

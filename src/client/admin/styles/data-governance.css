@@ -1,0 +1,77 @@
+/* Admin UI data and governance surfaces. */
+.admin-console-shell .tenant-data-page {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  width: 100%;
+}
+
+.admin-page-heading-surface {
+  padding: 2px 2px 0;
+}
+
+.admin-page-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 10px;
+}
+
+.admin-page-heading-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.admin-console-shell .app-table-query-grid {
+  grid-template-columns: repeat(4, minmax(168px, 1fr)) auto;
+  gap: 12px;
+}
+
+.admin-console-shell .app-data-table {
+  --table-header-bg: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg: var(--tlaic-color-bg-container, var(--admin-color-bg-container));
+  --table-cell-bg-alt: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg-hover: var(--tlaic-color-primary-soft, var(--admin-color-primary-soft));
+  --table-row-alt: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, var(--admin-color-primary)) 4%,
+    transparent
+  );
+  --table-row-hover: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, var(--admin-color-primary)) 10%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  );
+  --table-grid: var(--tlaic-color-border, var(--admin-color-border));
+}
+
+.admin-table-identity-cell {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.admin-table-code-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+@container admin-content (max-width: 980px) {
+  .admin-console-shell .app-table-query-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-console-shell .app-table-query-actions {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    padding-top: 0;
+  }
+}

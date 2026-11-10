@@ -1,0 +1,30 @@
+.plugin-bundled-contents {
+  display: grid;
+  gap: var(--keeco-space-5);
+  margin-bottom: var(--keeco-space-6);
+}
+.plugin-bundled-content {
+  display: flex;
+  gap: var(--keeco-space-3);
+  align-items: center;
+}
+.plugin-bundled-content-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  color: var(--tlaic-color-text-secondary);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.plugin-bundled-content strong {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.plugin-bundled-content p {
+  font-size: var(--keeco-font-label);
+  line-height: 1.7;
+  color: var(--tlaic-color-text-secondary);
+  margin: var(--keeco-space-1) 0 0;
+}

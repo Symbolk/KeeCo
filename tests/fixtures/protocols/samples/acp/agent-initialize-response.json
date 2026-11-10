@@ -1,0 +1,26 @@
+{
+  "id": 1,
+  "result": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": false,
+      "promptCapabilities": {
+        "image": false,
+        "audio": false,
+        "embeddedContext": false
+      },
+      "mcpCapabilities": {
+        "http": false,
+        "sse": false
+      },
+      "sessionCapabilities": {},
+      "auth": {}
+    },
+    "authMethods": [],
+    "agentInfo": {
+      "name": "keeco-fixture-agent",
+      "title": "KeeCo Fixture Agent",
+      "version": "0.1.0"
+    }
+  }
+}

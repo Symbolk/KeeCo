@@ -1,0 +1,36 @@
+node_modules
+**/dist
+package-lock.json
+*.tsbuildinfo
+config/local.yaml
+test-results
+playwright-report
+.local
+public
+vendor
+**/build
+runtime/mobile-auth-build
+.codegraph
+docs/site/content
+.vitest
+# Git-worktree scratch copies (browser-cu/doc-office dev trees): machine
+# state beside the deliverable tree, never reviewable source. A01 ruling
+# 2026-10-18 (A05 gate-scope request): format checking covers the
+# deliverable tree only.
+.worktree
+# Scoped upstream stylesheet; regenerate instead of hand-formatting.
+src/client/shared/ui/resourceDocument/upstream.generated.css
+# Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat
+tests/fixtures/protocols
+# Frozen design history (docs/plans/README.md); not reformatted.
+docs/archive
+# Local agent snapshots/cache, not deliverable source.
+.superpowers/sdd
+.impeccable/hook.cache.json
+# Generated native carrier assets; format their source before rebuilding.
+apps/mobile/android/app/src/main/assets/public
+apps/mobile/android/app/src/main/assets/capacitor.config.json
+apps/mobile/android/app/src/main/assets/capacitor.plugins.json
+apps/mobile/android/app/src/main/assets/keeco/trusted-identity.js
+apps/mobile/android/app/src/main/assets/keeco/manifest.json
+apps/mobile/ios/App/Generated

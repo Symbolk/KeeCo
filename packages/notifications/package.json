@@ -1,0 +1,25 @@
+{
+  "name": "@keeco/notifications",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/ids": "0.1.0",
+    "pg": "8.23.0",
+    "web-push": "3.6.7",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/storage": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/web-push": "3.6.4"
+  }
+}

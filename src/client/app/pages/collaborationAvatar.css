@@ -1,0 +1,21 @@
+.collaboration-avatar {
+  --collaboration-avatar-size: 36px;
+  --collaboration-avatar-icon-size: 20px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--collaboration-avatar-size);
+  height: var(--collaboration-avatar-size);
+  color: var(--collaboration-avatar-color, var(--app-warning));
+  background: var(
+    --collaboration-avatar-background,
+    color-mix(in srgb, var(--app-warning) 18%, transparent)
+  );
+  border-radius: 999px;
+}
+
+.collaboration-avatar svg {
+  width: var(--collaboration-avatar-icon-size);
+  height: var(--collaboration-avatar-icon-size);
+}

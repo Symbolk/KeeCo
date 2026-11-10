@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-1",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "msg-1",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Produce the protocol baseline report."
+        }
+      ]
+    },
+    "configuration": {
+      "acceptedOutputModes": [
+        "text/plain"
+      ],
+      "returnImmediately": false
+    }
+  }
+}

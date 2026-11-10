@@ -1,0 +1,23 @@
+@import '@keeco/components/advanced/styles/presets/app/workspace/ApplicationIcon.css';
+/* One restrained identity treatment across launchers, titlebars, cards and menus. */
+.desktop-application-artwork.desktop-application-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.desktop-application-symbol > .keeco-app-glyph {
+  width: 70%;
+  height: 70%;
+}
+.os-card-heading > .desktop-application-symbol {
+  width: 24px;
+  height: 24px;
+}

@@ -1,0 +1,61 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { credentialAudienceFor, setManagementCredentialActive } from './credentialAudience';
+afterEach(() => {
+  setManagementCredentialActive(false);
+  vi.unstubAllGlobals();
+});
+it('never infers management from a URL without an activated Web boundary', () => {
+  expect(credentialAudienceFor('/api/center/v1/users')).toBe('use');
+  setManagementCredentialActive(true);
+  expect(credentialAudienceFor('/api/center/v1/users')).toBe('management');
+  expect(credentialAudienceFor('/api/v1/identity/roles-governance')).toBe('management');
+});
+it('keeps normal use and execution on use credentials while management is open', () => {
+  setManagementCredentialActive(true);
+  for (const path of [
+    '/api/v1/me',
+    '/api/center/v1/me',
+    '/api/v1/auth/management-session',
+    '/api/self/v1/models',
+    '/api/v1/models/available',
+    '/api/v1/skills/hub/installed',
+    '/api/v1/skills/tool/call',
+    '/api/v1/agents/a/runs',
+    '/api/v1/sessions',
+    '/api/v1/mcp/call',
+    '/api/v1/mcp/execute',
+    '/api/v1/account/devices',
+    '/api/v1/connectors/devices/pairing/invitations'
+  ])
+    expect(credentialAudienceFor(path), path).toBe('use');
+});
+it('refuses management selection in a trusted desktop host', () => {
+  setManagementCredentialActive(true);
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  expect(credentialAudienceFor('/api/v1/users')).toBe('use');
+});
+it('does not let an older management window clear a newer selection', async () => {
+  const { beginManagementCredentialSelection } = await import('./credentialAudience');
+  const old = beginManagementCredentialSelection();
+  const current = beginManagementCredentialSelection();
+  old();
+  expect(credentialAudienceFor('/api/v1/users')).toBe('management');
+  current();
+  expect(credentialAudienceFor('/api/v1/users')).toBe('use');
+});
+
+it('selects management credentials for authoring settings and plugin administration', () => {
+  const paths = [
+    '/api/v1/workflows/authorization-mode',
+    '/api/v1/mcp/approvals',
+    '/api/v1/mcp/input-requests/decide',
+    '/api/v1/mcp/endpoint-addresses',
+    '/api/v1/imports/ecosystem',
+    '/api/v1/plugin-packages'
+  ];
+  for (const path of paths) expect(credentialAudienceFor(path)).toBe('use');
+  setManagementCredentialActive(true);
+  for (const path of paths) expect(credentialAudienceFor(path)).toBe('management');
+  expect(credentialAudienceFor('/api/v1/agents')).toBe('use');
+  expect(credentialAudienceFor('/api/v1/workflows/debug-runtime-revisions/executions')).toBe('use');
+});

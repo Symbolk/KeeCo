@@ -1,0 +1,16 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-2",
+  "result": {
+    "id": "task-1",
+    "contextId": "ctx-1",
+    "status": {
+      "state": "TASK_STATE_COMPLETED",
+      "timestamp": "2026-09-19T00:00:00Z"
+    }
+  },
+  "error": {
+    "code": -32600,
+    "message": "a JSON-RPC response carries exactly one of result or error, never both"
+  }
+}

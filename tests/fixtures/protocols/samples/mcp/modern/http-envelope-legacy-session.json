@@ -1,0 +1,14 @@
+{
+  "transport": "streamable-http",
+  "protocolVersion": "2026-07-28",
+  "http": {
+    "method": "GET",
+    "path": "/mcp",
+    "headers": {
+      "Accept": "text/event-stream",
+      "Mcp-Session-Id": "0d6f1c5a-ea08-4b93-b2c2-7c2b1f1d0a11",
+      "Last-Event-ID": "42"
+    }
+  },
+  "expectation": "modern-only server: GET answered with 405 Method Not Allowed; Mcp-Session-Id ignored (no protocol-level sessions); Last-Event-ID ignored (streams are not resumable)"
+}

@@ -1,0 +1,45 @@
+{
+  "name": "@keeco/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "8.5.3",
+    "@capacitor/core": "8.5.3",
+    "@capacitor/ios": "8.5.3",
+    "@keeco/agent-protocol": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/artifacts": "0.1.0",
+    "@keeco/asr": "0.1.0",
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/document": "0.1.0",
+    "@keeco/execution-plane": "0.1.0",
+    "@keeco/harness": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0",
+    "@keeco/model-gateway": "0.1.0",
+    "@keeco/plugin-platform": "0.1.0",
+    "@keeco/plugins": "0.1.0",
+    "@keeco/secrets": "0.1.0",
+    "@keeco/session": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "core-js": "3.50.0",
+    "fflate": "0.8.3",
+    "@keeco/app-store": "0.1.0",
+    "@keeco/interaction-view": "0.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "verify:identity-closure": "node scripts/verify-identity-closure.mjs",
+    "build:trusted": "node scripts/build-trusted.mjs",
+    "sync:native-trusted": "node scripts/sync-native-trusted.mjs",
+    "build:ui": "node scripts/build-ui.mjs"
+  }
+}

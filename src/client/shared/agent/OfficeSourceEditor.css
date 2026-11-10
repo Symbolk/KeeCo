@@ -1,0 +1,198 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/OfficeSourceEditor.css';
+
+.office-source-editor {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--app-surface, #fff);
+}
+
+.office-source-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.office-source-content[hidden] {
+  display: none;
+}
+
+.office-source-proposal {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  right: 20px;
+  box-sizing: border-box;
+  width: min(380px, 43%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--app-primary, #6250c9) 28%, #e7eaf0);
+  border-radius: 12px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 14px 38px rgb(30 36 70 / 14%);
+  font-size: 12px;
+}
+
+.office-source-proposal-heading,
+.office-source-proposal-locate,
+.office-source-proposal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.office-source-proposal-heading {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--app-border-soft, #e7eaf0);
+}
+
+.office-source-proposal-heading strong {
+  font-size: 13px;
+}
+.office-source-proposal-heading span {
+  color: var(--app-text-secondary, #667085);
+}
+.office-source-proposal-locate {
+  justify-content: flex-start;
+  padding: 10px 0;
+}
+.office-source-proposal-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.office-source-proposal .office-proposal-diff {
+  display: grid;
+  gap: 8px;
+}
+.office-source-proposal .office-proposal-change {
+  padding: 9px;
+  border: 1px solid var(--app-border-soft, #e7eaf0);
+  border-radius: 8px;
+  background: var(--app-surface-soft, #f8f9fb);
+}
+.office-source-proposal .office-proposal-change.is-active-source-patch {
+  border-color: var(--app-primary, #6250c9);
+  background: color-mix(
+    in srgb,
+    var(--app-primary, #6250c9) 6%,
+    var(--tlaic-color-bg-container, #fff)
+  );
+}
+.office-source-current-marker {
+  float: right;
+  color: var(--app-primary, #6250c9);
+  font-weight: 600;
+}
+.office-source-proposal .office-proposal-change pre {
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.office-source-editor:has(.office-source-proposal) .office-code-editor {
+  margin-right: min(400px, 45%);
+}
+
+@media (max-width: 800px) {
+  .office-source-proposal {
+    position: static;
+    width: auto;
+    max-height: 240px;
+    margin: 8px 12px;
+  }
+  .office-source-editor:has(.office-source-proposal) .office-code-editor {
+    margin-right: 0;
+  }
+}
+
+.office-source-toolbar,
+.office-source-pagination,
+.office-source-window-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--app-border-soft, #e7eaf0);
+}
+
+.office-source-save-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.office-source-toolbar {
+  justify-content: flex-end;
+}
+.office-source-warning {
+  margin: 0;
+  padding: 9px 16px;
+  color: var(--app-danger, #a63636);
+  background: #fff4f2;
+  font-size: 12px;
+}
+.office-code-editor {
+  position: relative;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 180px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.office-code-editor-viewport {
+  position: absolute;
+  inset: 0;
+}
+.office-code-editor-loading {
+  display: grid;
+  flex: 1;
+  min-height: 180px;
+  place-items: center;
+  color: var(--app-text-secondary, #667085);
+  font-size: 12px;
+}
+.office-source-pagination {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 8;
+  flex-wrap: wrap;
+  border: 0;
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 3px 16px #14253a18;
+  opacity: 0;
+  color: var(--app-text-secondary, #667085);
+  font-size: 11px;
+}
+.office-source-pagination > * {
+  pointer-events: none;
+}
+.office-source-pagination:hover,
+.office-source-pagination:focus-within {
+  opacity: 1;
+}
+.office-source-pagination:hover > *,
+.office-source-pagination:focus-within > * {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .office-source-pagination {
+    opacity: 1;
+  }
+  .office-source-pagination > * {
+    pointer-events: auto;
+  }
+}

@@ -1,0 +1,210 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/MessageFileCard.css';
+
+.message-file-attachment {
+  width: min(100%, 42rem);
+  margin: 10px 0;
+}
+
+.message-file-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 3px 8px 3px 3px;
+  color: var(--app-text, #273142);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e3e7ee);
+  border-radius: 10px;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.message-file-card:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--app-primary, #3264d6) 24%,
+    var(--app-border-soft, #e3e7ee)
+  );
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--app-heading, #172033) 5%, transparent);
+}
+
+.message-file-card-main {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+
+.message-file-card-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--tlaic-color-text-secondary, #64748b);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--app-surface-soft, #f1f5f9);
+  border-radius: 8px;
+}
+
+.message-file-card-icon.is-presentation {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.message-file-card-icon.is-markdown {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.message-file-card-icon.is-document {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.message-file-card-icon.is-pdf {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.message-file-card-icon.is-spreadsheet {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.message-file-card-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.message-file-card-info strong {
+  overflow: hidden;
+  color: var(--app-heading, #273142);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-card-info small {
+  overflow: hidden;
+  color: var(--app-text-secondary, #7b8492);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.message-file-card-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--app-error, #bb3d3d);
+  font-size: 12px;
+}
+
+.message-file-reader {
+  display: grid;
+  margin-top: 6px;
+  color: var(--app-text, #273142);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e3e7ee);
+  border-radius: 10px;
+}
+
+.message-file-reader-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--app-border-soft, #e3e7ee);
+}
+
+.message-file-reader-head strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-heading, #172033);
+}
+
+.message-file-reader-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.message-file-reader-meta {
+  overflow: hidden;
+  color: var(--app-text-secondary, #7b8492);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-reader-content {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message-file-reader-status {
+  margin: 0;
+  padding: 12px;
+  color: var(--app-text-secondary, #7b8492);
+  font-size: 12px;
+}
+
+.message-file-reader-more {
+  justify-self: start;
+  margin: 0 10px 10px;
+}
+
+.message-file-reader-stale,
+.message-file-reader-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.message-file-reader-stale {
+  color: #8a5a16;
+  background: #fdf6e7;
+}
+
+.message-file-reader-error {
+  color: var(--app-error, #bb3d3d);
+  background: color-mix(in srgb, var(--app-error, #bb3d3d) 6%, transparent);
+}
+
+.message-file-attachment > .office-preview-surface {
+  margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-file-card {
+    transition: none;
+  }
+}

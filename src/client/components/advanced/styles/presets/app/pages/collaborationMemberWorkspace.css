@@ -1,0 +1,5 @@
+/* Component-owned appearance for the app/pages/collaborationMemberWorkspace.css host. Page CSS contains layout only. */
+
+.collaboration-member-tabs button {
+  height: 28px;
+}

@@ -1,0 +1,11 @@
+.enterprise-resource-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: var(--app-muted, #64748b);
+  vertical-align: middle;
+}
+.enterprise-resource-mark > svg {
+  flex-shrink: 0;
+}

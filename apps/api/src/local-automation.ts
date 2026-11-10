@@ -1,0 +1,152 @@
+import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
+import type { FastifyInstance } from 'fastify';
+import type { Context } from '@keeco/cordis';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { AgentRunService, ExecutionBindingAuthority, RunStore } from '@keeco/agent-runtime';
+import {
+  SqliteAutomationStore,
+  createAutomationPlugin,
+  automationProjection,
+  createAutomationAccess,
+  createSessionAutomationTools,
+  type AutomationExecutionPort
+} from '@keeco/automation';
+import {
+  BoundSessionEntry,
+  NativeAutomationExecution,
+  SqliteAutomationExecutionRecords
+} from '@keeco/execution-plane';
+import type {
+  SessionService,
+  SessionStore,
+  SessionAdmissionStore,
+  SessionDelegationStore
+} from '@keeco/plugins/builtin/sessions';
+import type { openLocalAgents } from './local-agents.js';
+import { registerAutomationRoutes } from './automations.js';
+
+export async function openLocalAutomation(options: {
+  controls?: RuntimePluginControls;
+  composition: Pick<Composition, 'mount'>;
+  app: FastifyInstance;
+  context: Context;
+  db: SqliteDatabase;
+  agents: Awaited<ReturnType<typeof openLocalAgents>>;
+  ledger: RunStore;
+  agent(): Promise<AgentRunService | null>;
+  resolver(): ExecutionBindingAuthority | undefined;
+  sessions: SessionService;
+  store: SessionStore;
+  admission: SessionAdmissionStore;
+  questions: SessionDelegationStore;
+  workspaceId: string;
+  kick(): void;
+  route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
+}) {
+  const entry = new BoundSessionEntry({
+    sessions: options.sessions,
+    store: options.store,
+    admission: options.admission,
+    ledger: options.ledger,
+    questions: options.questions
+  });
+  const records = await SqliteAutomationExecutionRecords.open(options.db);
+  const store = await SqliteAutomationStore.open(options.db, {
+    project: async (run) => {
+      const alias = await options.store.resolveAlias(run.tenantId, 'agent-execution', run.id);
+      if (!alias) return {};
+      const questions = await options.questions.listQuestions(
+        { tenantId: run.tenantId },
+        alias.sessionId
+      );
+      const pending =
+        (
+          await options.db.query(
+            `SELECT 1 FROM agent_run_tool_approvals p JOIN agent_runs r ON r.id=p.run_id WHERE r.tenant_id=? AND r.session_id=? AND p.status='pending' AND p.expires_at>? LIMIT 1`,
+            [run.tenantId, alias.sessionId, new Date().toISOString()]
+          )
+        ).rows.length > 0;
+      return {
+        sessionId: alias.sessionId,
+        pendingInteraction:
+          ['pending', 'running'].includes(run.status) &&
+          (questions.some((q) => q.status === 'asked') || pending)
+      };
+    }
+  });
+  const resolver = {
+    resolveForSubmission: async (
+      ...args: Parameters<ExecutionBindingAuthority['resolveForSubmission']>
+    ) => {
+      await options.agent();
+      const authority = options.resolver();
+      if (!authority) throw new Error('automation_admission_unavailable');
+      return authority.resolveForSubmission(...args);
+    }
+  };
+  const engine = async () => {
+    const runs = await options.agent();
+    if (!runs) throw new Error('automation_execution_unavailable');
+    return new NativeAutomationExecution({
+      records,
+      sessionEntry: () => entry,
+      ledger: options.ledger,
+      runs,
+      graphRuns: runs,
+      resolver,
+      lifecycle: options.agents.lifecycle,
+      workspaceId: options.workspaceId,
+      onAdmitted: options.kick,
+      onProjected: options.kick,
+      routeRun: (run) => options.route(run.id)
+    });
+  };
+  const execution: AutomationExecutionPort = {
+    prepare: async (work) => (await engine()).prepare(work),
+    find: async (work) => (await engine()).find(work),
+    start: async (work, prepared) => (await engine()).start(work, prepared),
+    outcome: async (work) => (await engine()).outcome(work),
+    cancel: async (run) => (await engine()).cancel(run)
+  };
+  const access = createAutomationAccess({
+    lifecycle: options.agents.lifecycle,
+    resolver,
+    workspaceId: options.workspaceId
+  });
+  const plugin = createAutomationPlugin({
+    authorize: access.checkExecution,
+    store,
+    execution,
+    onError: (error) =>
+      options.app.log.warn(
+        { err: error },
+        'automation pass failed; persisted work remains recoverable'
+      )
+  });
+  const fiber = await options.composition.mount({
+    name: '@keeco/automation',
+    plugin: options.controls?.wrap('keeco.automation', plugin) ?? plugin,
+    projection: automationProjection
+  });
+  const service = options.context.automation;
+  options.app.addHook('onClose', () => fiber.dispose());
+  registerAutomationRoutes(options.app, {
+    currentService: () => options.context.get('automation') ?? null,
+    resolveActor: (request) =>
+      request.localActor
+        ? { tenantId: request.localActor.tenantId, userId: request.localActor.userId }
+        : null
+  });
+  return {
+    service,
+    store,
+    execution,
+    entry,
+    tools: createSessionAutomationTools({
+      service: () => options.context.get('automation') ?? null,
+      lifecycle: options.agents.lifecycle,
+      resolver,
+      workspaceId: options.workspaceId
+    })
+  };
+}

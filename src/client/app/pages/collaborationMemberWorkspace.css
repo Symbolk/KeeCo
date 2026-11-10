@@ -1,0 +1,706 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationMemberWorkspace.css';
+
+/* 协作成员工作区：与协作成果页同一套视觉语言（中性灰 chips、无框表格、柔和卡片），
+   颜色全部走 --app-* 系统主题变量。 */
+
+/* 独立主视图页：占满 main-inner，由协作体验的会话宽度规则统一约束居中。 */
+.collaboration-member-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 12px 20px 28px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  container-type: inline-size;
+}
+
+/* 统计卡：柔和卡片，同 artifact-working-item 语言。 */
+.collaboration-member-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+
+.collaboration-member-stat {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--app-surface-soft);
+  border: 1px solid var(--app-border-soft);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.collaboration-member-stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.collaboration-member-stat-icon.is-primary {
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+.collaboration-member-stat-icon.is-success {
+  color: var(--app-success);
+  background: color-mix(in srgb, var(--app-success) 12%, transparent);
+}
+
+.collaboration-member-stat-icon.is-warning {
+  color: var(--app-warning);
+  background: color-mix(in srgb, var(--app-warning) 14%, transparent);
+}
+
+.collaboration-member-stat-icon.is-runtime {
+  color: var(--app-runtime);
+  background: color-mix(in srgb, var(--app-runtime) 12%, transparent);
+}
+
+.collaboration-member-stat-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.collaboration-member-stat-copy strong {
+  font-size: 13px;
+  color: var(--app-heading);
+  white-space: nowrap;
+}
+
+.collaboration-member-stat-copy strong small {
+  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.collaboration-member-stat-copy > small {
+  font-size: 12px;
+  color: var(--app-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 工具栏：筛选 chips + 搜索/角色，同 artifact-board-toolbar。 */
+.collaboration-member-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.collaboration-member-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.collaboration-member-toolbar-controls {
+  display: flex;
+  flex: 1 1 220px;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.collaboration-member-search {
+  flex: 1 1 150px;
+  max-width: 240px;
+  min-width: 0;
+}
+
+.collaboration-member-role-select {
+  flex: none;
+  min-width: 104px;
+}
+
+/* 分组标题：同 artifact-section header。 */
+.collaboration-member-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.collaboration-member-section > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.collaboration-member-section > header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.collaboration-member-section > header strong {
+  color: var(--app-heading);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.collaboration-member-section > header small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+/* 表格：无外框，靠表头与行分隔线组织，同 artifact-table。 */
+.collaboration-member-table-scroll {
+  overflow-x: auto;
+}
+
+.collaboration-member-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.collaboration-member-table th,
+.collaboration-member-table td {
+  padding: 10px 8px;
+  color: var(--app-text);
+  font-size: 13px;
+  text-align: left;
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.collaboration-member-table th {
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.collaboration-member-table tbody tr {
+  cursor: pointer;
+}
+
+.collaboration-member-table tbody tr:hover,
+.collaboration-member-table tbody tr:focus-visible {
+  background: var(--app-surface-soft);
+  outline: none;
+}
+
+.collaboration-member-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.collaboration-member-identity {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.collaboration-member-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.collaboration-member-avatar.is-agent {
+  border-radius: 10px;
+}
+
+.collaboration-member-avatar.is-large {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+}
+
+.collaboration-member-avatar.is-agent.is-large {
+  border-radius: 14px;
+}
+
+.collaboration-member-avatar.is-human {
+  color: var(--app-text);
+}
+
+.collaboration-member-avatar.is-agent {
+  color: #fff;
+}
+
+.collaboration-member-avatar.is-agent.is-primary {
+  background: linear-gradient(135deg, var(--app-primary), var(--app-primary-hover));
+}
+
+.collaboration-member-avatar.is-agent.is-success {
+  background: linear-gradient(
+    135deg,
+    var(--app-success),
+    color-mix(in srgb, var(--app-success) 70%, #000)
+  );
+}
+
+.collaboration-member-avatar.is-agent.is-warning {
+  background: linear-gradient(
+    135deg,
+    var(--app-warning),
+    color-mix(in srgb, var(--app-warning) 70%, #000)
+  );
+}
+
+.collaboration-member-avatar.is-agent.is-runtime {
+  background: linear-gradient(
+    135deg,
+    var(--app-runtime),
+    color-mix(in srgb, var(--app-runtime) 70%, #000)
+  );
+}
+
+.collaboration-member-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.collaboration-member-identity-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.collaboration-member-identity-copy strong {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-heading);
+}
+
+.collaboration-member-identity-copy strong span {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collaboration-member-identity-copy small {
+  overflow: hidden;
+  max-width: 180px;
+  font-size: 12px;
+  color: var(--app-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+em.is-ai {
+  flex: none;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+  border-radius: 5px;
+}
+
+.collaboration-member-role {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--app-text);
+  white-space: nowrap;
+  border-radius: 6px;
+}
+
+.collaboration-member-role.is-owner {
+  font-weight: 600;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+.collaboration-member-role.is-member {
+  color: var(--app-muted);
+  background: color-mix(in srgb, var(--app-muted) 10%, transparent);
+}
+
+.collaboration-member-role.is-longterm {
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 7%, transparent);
+}
+
+.collaboration-member-role.is-ondemand {
+  color: var(--app-runtime);
+  background: color-mix(in srgb, var(--app-runtime) 12%, transparent);
+}
+
+.collaboration-member-presence {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.collaboration-member-presence::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.collaboration-member-presence.is-online {
+  color: var(--app-success);
+  background: color-mix(in srgb, var(--app-success) 12%, transparent);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.collaboration-member-presence.is-online::before {
+  background: currentcolor;
+}
+
+.collaboration-member-presence.is-invited {
+  color: var(--app-muted);
+  background: color-mix(in srgb, var(--app-muted) 10%, transparent);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.collaboration-member-expertise {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.collaboration-member-expertise strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text);
+}
+
+.collaboration-member-expertise small {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--app-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.collaboration-member-joined {
+  color: var(--app-muted);
+  white-space: nowrap;
+}
+
+/* 邀请栏：柔和底、无描边，同 artifact-create-hint。 */
+.collaboration-member-invite {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: auto;
+  padding: 12px 16px;
+  background: var(--app-surface-soft);
+  border-radius: 10px;
+}
+
+.collaboration-member-invite-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+  border-radius: 50%;
+}
+
+.collaboration-member-invite-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.collaboration-member-invite-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-heading);
+}
+
+.collaboration-member-invite-copy small {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.collaboration-member-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 按钮：主操作实底主色，次操作柔和底，同全局按钮语言。 */
+.collaboration-member-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+}
+
+/* 加载与空态。 */
+.collaboration-member-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 12px;
+}
+
+.collaboration-member-loading-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.collaboration-member-table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 12px 36px;
+  text-align: center;
+}
+
+.collaboration-member-table-empty strong {
+  color: var(--app-heading);
+  font-size: 14px;
+}
+
+.collaboration-member-table-empty small {
+  max-width: 22rem;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 详情抽屉：同分组标题 + 分隔线列表的组织方式。 */
+.collaboration-member-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.collaboration-member-drawer-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.collaboration-member-drawer-identity h3 {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 0;
+  font-size: 18px;
+  color: var(--app-heading);
+}
+
+.collaboration-member-drawer-presence {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--app-success);
+}
+
+.collaboration-member-drawer-presence .collaboration-member-presence::before {
+  background: currentcolor;
+}
+
+.collaboration-member-drawer-quote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.collaboration-member-drawer-tabs {
+  min-width: 0;
+}
+
+.collaboration-member-drawer-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.collaboration-member-drawer-card {
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.collaboration-member-drawer-sections .collaboration-member-drawer-card:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.collaboration-member-drawer-card h4 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--app-heading);
+}
+
+.collaboration-member-drawer-card dl {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+}
+
+.collaboration-member-drawer-card dl > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.collaboration-member-drawer-card dt {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.collaboration-member-drawer-card dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.collaboration-member-drawer-owner {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.collaboration-member-drawer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.collaboration-member-tag {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--app-text);
+  background: var(--app-surface-soft);
+  border-radius: 6px;
+}
+
+.collaboration-member-drawer-status-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.collaboration-member-drawer-status-line .collaboration-member-presence {
+  font-weight: 400;
+}
+
+.collaboration-member-drawer-memory-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--app-text);
+  white-space: pre-wrap;
+}
+
+.collaboration-member-drawer-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.collaboration-member-capability-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.collaboration-member-capability {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--app-text);
+  background: transparent;
+  border-bottom: 1px solid var(--app-border-soft);
+  border-radius: 0;
+}
+
+.collaboration-member-capability-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.collaboration-member-capability-icon.is-0 {
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+.collaboration-member-capability-icon.is-1 {
+  color: var(--app-runtime);
+  background: color-mix(in srgb, var(--app-runtime) 12%, transparent);
+}
+
+.collaboration-member-capability-icon.is-2 {
+  color: var(--app-warning);
+  background: color-mix(in srgb, var(--app-warning) 14%, transparent);
+}
+
+.collaboration-member-item-open {
+  flex: none;
+  height: 28px;
+}
+
+/* 窄 rail/窄主区下收起次要列（擅长领域、加入时间），拉宽后完整展示。 */
+
+@container (max-width: 620px) {
+  .collaboration-member-table th:nth-child(4),
+  .collaboration-member-table td:nth-child(4),
+  .collaboration-member-table th:nth-child(5),
+  .collaboration-member-table td:nth-child(5) {
+    display: none;
+  }
+}

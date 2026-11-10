@@ -1,0 +1,116 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import InteractionOpsPage from './InteractionOpsPage';
+import type { InteractionOpsStatus } from '../../../shared/api/interactions';
+
+/**
+ * WP12 步骤 5 运维页 —— 渲染契约：真实数据面（权限归属/健康/容量/事件）
+ * 来自 GET /ops/status；请求失败时诚实呈现错误，绝不渲染“一切正常”。
+ */
+
+const statusApi = vi.hoisted(() => ({ status: vi.fn() }));
+
+vi.mock('../../../shared/api/interactions', () => ({
+  interactionOpsApi: { status: (...args: unknown[]) => statusApi.status(...args) }
+}));
+
+const healthyStatus: InteractionOpsStatus = {
+  sweep: {
+    sweepEnabled: true,
+    intervalMs: 60_000,
+    orphanGraceMs: 600_000,
+    providerComposed: true,
+    lastScanAt: '2026-10-16T04:00:00Z',
+    lastScan: {
+      expiredLeases: 1,
+      quiescentPendingSurfaces: 0,
+      archivedOperations: 2,
+      unknownOperations: 0,
+      settledFromJournal: 0
+    },
+    lastReapAt: '2026-10-16T04:00:00Z',
+    lastReap: {
+      candidates: 3,
+      reaped: 2,
+      quarantined: 1,
+      skipped: [{ resourceId: 'r-3', reason: 'lease-live' }]
+    },
+    lastFailure: null
+  },
+  capacity: {
+    nodeId: '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8390',
+    maxLive: 8,
+    live: 2,
+    countedStatuses: ['provisioning', 'ready', 'active', 'draining', 'quarantined']
+  },
+  resources: {
+    counts: [
+      { status: 'ready', count: 1 },
+      { status: 'quarantined', count: 1 }
+    ],
+    live: [
+      {
+        resourceId: '0192f6a1-aaaa-7d4e-8a2c-4d5e6f7a8391',
+        kind: 'browser',
+        status: 'quarantined',
+        statusReason: 'cleanup-leftovers:process p-2',
+        ownerAccountId: '0192f6a1-bbbb-7d4e-8a2c-4d5e6f7a8392',
+        workspaceId: '0192f6a1-cccc-7d4e-8a2c-4d5e6f7a8393',
+        createdAt: '2026-10-16T03:00:00Z',
+        updatedAt: '2026-10-16T04:00:00Z'
+      }
+    ]
+  },
+  operations: { counts: [{ state: 'settled', count: 5 }] },
+  events: [
+    { name: 'resource.reaped', level: 'warn', message: 'r-1 closed', time: '2026-10-16T04:00:00Z' }
+  ]
+};
+
+describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
+  afterEach(() => {
+    cleanup();
+    statusApi.status.mockReset();
+  });
+
+  it('renders the live 权限归属 row with its quarantine reason, capacity and sweep facts', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    render(<InteractionOpsPage />);
+    await waitFor(() => expect(screen.getByText('browser')).toBeDefined());
+    // 归属渲染：隔离原因可见（A20 —— 残留不视为释放）。
+    expect(screen.getByText(/cleanup-leftovers:process p-2/)).toBeDefined();
+    // 容量与收割事实。
+    expect(screen.getByText(/存活 2 \/ 上限 8/)).toBeDefined();
+    expect(screen.getByText(/候选 3 · 回收 2 ·/)).toBeDefined();
+    expect(screen.getByText('resource.reaped')).toBeDefined();
+  });
+
+  it('shows the failure state honestly — never a fake all-normal view', async () => {
+    statusApi.status.mockRejectedValue(new Error('permission denied'));
+    render(<InteractionOpsPage />);
+    await waitFor(() => expect(screen.getByText('无法加载交互运维状态')).toBeDefined());
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+    // 数据面完全缺席：没有任何“正常”字样。
+    expect(screen.queryByText(/存活 \d+ \/ 上限 \d+/)).toBeNull();
+    statusApi.status.mockResolvedValue(healthyStatus);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('browser');
+    expect(screen.queryByText('无法加载交互运维状态')).toBeNull();
+  });
+
+  it('renders the honest not-yet-swept zero state', async () => {
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      sweep: {
+        ...healthyStatus.sweep,
+        lastScan: null,
+        lastScanAt: null,
+        lastReap: null,
+        lastReapAt: null
+      }
+    });
+    render(<InteractionOpsPage />);
+    await waitFor(() => expect(screen.getByText(/本进程尚未清扫/)).toBeDefined());
+  });
+});

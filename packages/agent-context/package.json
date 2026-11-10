@@ -1,0 +1,25 @@
+{
+  "name": "@keeco/agent-context",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./working-set": {
+      "types": "./dist/working-set.d.ts",
+      "import": "./dist/working-set.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/config": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "zod": "4.6.6",
+    "@keeco/agent-protocol": "0.1.0"
+  }
+}

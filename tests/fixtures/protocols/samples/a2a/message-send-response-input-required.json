@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-1",
+  "result": {
+    "task": {
+      "id": "task-1",
+      "contextId": "ctx-1",
+      "status": {
+        "state": "TASK_STATE_INPUT_REQUIRED",
+        "message": {
+          "messageId": "msg-2",
+          "role": "ROLE_AGENT",
+          "parts": [
+            {
+              "text": "Which fixture set should the report cover?"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

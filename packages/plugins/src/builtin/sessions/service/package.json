@@ -1,0 +1,26 @@
+{
+  "name": "@keeco/session",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "pg": "8.23.0",
+    "@keeco/agent-protocol": "0.1.0"
+  }
+}

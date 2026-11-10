@@ -1,0 +1,86 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/interaction-view"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/cua"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/knowledge/engine"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/artifacts"
+    },
+    {
+      "path": "../../packages/config"
+    },
+    {
+      "path": "../../packages/storage"
+    },
+    {
+      "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/monitor"
+    },
+    {
+      "path": "../../packages/secrets"
+    },
+    {
+      "path": "../../packages/agent-runtime"
+    },
+    {
+      "path": "../../packages/execution-plane"
+    },
+    {
+      "path": "../../packages/protocol-acp"
+    },
+    {
+      "path": "../../packages/plugins"
+    },
+    {
+      "path": "../../packages/cordis"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/interactions/genui"
+    },
+    {
+      "path": "../../packages/ids"
+    },
+    {
+      "path": "../../packages/interaction-contracts"
+    },
+    {
+      "path": "../../packages/interaction-node"
+    },
+    {
+      "path": "../../packages/interaction-runtime"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/playwright"
+    },
+    {
+      "path": "../../packages/notifications"
+    },
+    {
+      "path": "../../packages/h2h"
+    }
+  ]
+}

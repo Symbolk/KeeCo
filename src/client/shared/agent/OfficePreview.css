@@ -1,0 +1,526 @@
+/* Document collaboration surface — embedded in the workspace grid as a pane
+ * that pushes content aside, or inline within a message. Never an overlay. */
+.office-retained-document {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.office-retained-document[hidden] {
+  display: none;
+}
+.office-retained-document > .office-preview-surface {
+  flex: 1;
+  min-width: 0;
+}
+.office-preview-dock {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  container: document-pane / inline-size;
+}
+.office-preview-dock[hidden] {
+  display: none;
+}
+.office-preview-dock.is-resizing {
+  user-select: none;
+}
+
+/* Proposal decisions belong to the conversation. This compact tray remains
+ * available when the document pane is closed and gives the canvas only a
+ * locate/inspect role. */
+.office-conversation-review {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--app-text, #273142);
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 5%, var(--app-surface, #fff));
+  border: 1px solid
+    color-mix(in srgb, var(--app-primary, #3264d6) 22%, var(--app-border-soft, #e5e7eb));
+  border-radius: 11px;
+}
+.office-conversation-review.is-stale {
+  background: color-mix(in srgb, var(--app-warning, #d97706) 6%, var(--app-surface, #fff));
+  border-color: color-mix(
+    in srgb,
+    var(--app-warning, #d97706) 28%,
+    var(--app-border-soft, #e5e7eb)
+  );
+}
+.office-conversation-review.is-decision {
+  display: flex;
+  min-height: 34px;
+  color: color-mix(in srgb, var(--app-success, #16a34a) 82%, var(--app-text, #273142));
+  font-size: 12px;
+}
+.office-conversation-review-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--app-primary, #3264d6);
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 11%, var(--app-surface, #fff));
+  border-radius: 8px;
+}
+.office-conversation-review-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.office-conversation-review-copy strong,
+.office-conversation-review-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-conversation-review-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.office-conversation-review-copy small,
+.office-conversation-review-pagination small {
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+}
+.office-conversation-review-pagination,
+.office-conversation-review-tools,
+.office-conversation-review-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.office-conversation-review-pagination {
+  grid-column: 3;
+}
+.office-conversation-review-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.office-conversation-review-actions {
+  margin-inline-start: auto;
+}
+.office-conversation-review button {
+  flex-shrink: 0;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.office-conversation-review-footer button {
+  padding-inline: 4px;
+  column-gap: 5px;
+}
+.office-conversation-review-decision {
+  grid-column: 1 / -1;
+  color: color-mix(in srgb, var(--app-success, #16a34a) 82%, var(--app-text, #273142));
+  font-size: 11px;
+}
+
+.office-preview-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #273142);
+}
+.office-preview-surface.is-inline {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 46rem;
+  max-height: 72vh;
+  margin: 10px 0;
+  border: 1px solid var(--app-border-soft, #e5e7eb);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 8px 28px rgb(15 23 42 / 0.06);
+}
+.office-preview-surface.is-inline[data-format='pptx'] {
+  height: min(72vh, 720px);
+}
+
+.office-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--app-border-soft, #edf0f4);
+}
+.office-preview-badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  background: var(--app-surface-soft, #f4f5f6);
+  color: var(--app-muted, #77818e);
+}
+.office-preview-badge.is-docx {
+  background: #eaf2fd;
+  color: #2563eb;
+}
+.office-preview-badge.is-xlsx {
+  background: #e9f7ef;
+  color: #15803d;
+}
+.office-preview-badge.is-pdf {
+  background: #fdeeee;
+  color: #dc2626;
+}
+.office-preview-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+  flex: 1 1 auto;
+}
+.office-preview-title strong {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-preview-title small {
+  color: var(--app-muted, #7b8492);
+  font-size: 11.5px;
+}
+.office-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: calc(100% - 150px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.office-preview-actions::-webkit-scrollbar {
+  display: none;
+}
+
+/* Proposal review rail for non-slide documents. PPT review lives directly on
+ * the slide canvas so it does not consume a separate row above the preview. */
+.office-proposals {
+  border-bottom: 1px solid var(--app-border-soft, #edf0f4);
+  background: var(--app-primary-soft, #f6f2ff);
+}
+.office-proposals-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-primary, #6d28d9);
+  cursor: pointer;
+  text-align: left;
+}
+.office-proposals-toggle svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+.office-proposals-toggle svg.is-open {
+  transform: rotate(90deg);
+}
+.office-proposals-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px 10px;
+  display: grid;
+  gap: 8px;
+}
+.office-proposals-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e7e2f5);
+  border-radius: 10px;
+}
+.office-proposals-summary {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.office-proposals-summary strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.office-proposals-summary small {
+  color: var(--app-muted, #7b8492);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-proposals-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.office-preview-stage {
+  flex: 1;
+  min-height: 0;
+  padding: 24px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: color-mix(in srgb, var(--app-surface-soft, #f4f5f8) 65%, var(--app-surface, #fff));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.office-document-editor.is-docked .office-preview-stage:has(.office-source-editor) {
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-surface, #fff);
+}
+.office-preview-canvas {
+  width: 100%;
+  margin: 0 auto;
+}
+.office-preview-slide,
+.office-preview-canvas > article,
+.office-preview-canvas > div {
+  display: block;
+  width: 100%;
+  margin: 0 auto;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e5e7eb);
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 0.04);
+}
+.office-preview-slide {
+  padding: 0;
+  object-fit: contain;
+  height: auto;
+}
+.office-preview-stage.is-pptx {
+  align-items: center;
+  overflow: hidden;
+}
+.office-preview-stage.is-pptx .office-preview-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+}
+.office-preview-stage.is-pptx .office-preview-slide {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.office-preview-canvas > article {
+  padding: clamp(20px, 4cqi, 44px);
+  max-width: 760px;
+}
+
+/* Structured views for docx / xlsx / pdf. */
+.office-doc-view {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.office-doc-view h1,
+.office-doc-view h2,
+.office-doc-view h3,
+.office-doc-view h4,
+.office-doc-view h5,
+.office-doc-view h6 {
+  margin: 6px 0 0;
+  line-height: 1.4;
+  color: var(--app-heading, #1c2733);
+}
+.office-doc-view p {
+  margin: 0;
+}
+.office-doc-cell-text {
+  padding-left: 14px;
+  border-left: 2px solid var(--app-border-soft, #e5e7eb);
+  color: var(--app-muted, #51606f);
+  font-size: 13px;
+}
+.office-doc-empty {
+  color: var(--app-muted, #93a0ae);
+  font-style: italic;
+}
+.office-doc-table-note {
+  color: var(--app-muted, #7b8492);
+  font-size: 12px;
+  border-top: 1px dashed var(--app-border-soft, #e5e7eb);
+  padding-top: 8px;
+}
+.office-sheet-view {
+  display: grid;
+  gap: 22px;
+}
+.office-sheet-view h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--app-heading, #1c2733);
+}
+.office-sheet-view h3 small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--app-muted, #93a0ae);
+}
+.office-sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.office-sheet-table th,
+.office-sheet-table td {
+  border: 1px solid var(--app-border-soft, #e8ecf1);
+  padding: 5px 9px;
+  text-align: left;
+}
+.office-sheet-table th {
+  width: 52px;
+  background: var(--app-surface-soft, #f6f8fa);
+  color: var(--app-muted, #7b8492);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.office-sheet-table tr:hover td {
+  background: #fafbfc;
+}
+
+.office-preview-state {
+  text-align: center;
+  align-self: center;
+  justify-self: center;
+  color: var(--app-muted, #7b8492);
+  font-size: 13px;
+  max-width: 320px;
+}
+.office-preview-state p {
+  margin: 14px 0;
+}
+/* A quiet, horizontally scrollable filmstrip; only visible pages are rendered. */
+.office-slide-filmstrip {
+  flex-shrink: 0;
+  min-width: 0;
+  border-top: 1px solid var(--app-border-soft, #edf0f4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.office-slide-thumbnails {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 12px 20px 8px;
+  list-style: none;
+}
+.office-slide-thumbnail {
+  display: grid;
+  gap: 6px;
+  width: 116px;
+}
+.office-slide-thumbnail-image {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--app-border-soft, #e5e7eb);
+  border-radius: 3px;
+  background: var(--app-surface-soft, #f5f6f8);
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.office-slide-thumbnail-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.office-slide-thumbnail:hover .office-slide-thumbnail-image {
+  border-color: var(--app-muted, #94a3b8);
+}
+.office-slide-thumbnail[aria-pressed='true'] .office-slide-thumbnail-image {
+  border-color: var(--app-primary, #3264d6);
+  box-shadow: 0 0 0 1px var(--app-primary, #3264d6);
+}
+.office-slide-thumbnail[aria-pressed='true'] .office-slide-thumbnail-number {
+  color: var(--app-primary, #3264d6);
+  font-weight: 600;
+}
+.office-slide-thumbnail[aria-current='page'] .office-slide-thumbnail-image {
+  border-color: var(--app-primary, #3264d6);
+  box-shadow: 0 0 0 2px var(--app-primary, #3264d6);
+}
+.office-slide-reference-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 12px 0;
+}
+.office-slide-thumbnail[aria-current='page'] .office-slide-thumbnail-number {
+  color: var(--app-primary, #3264d6);
+  font-weight: 600;
+}
+/* Arrow-key navigation moves focus and selection together, so the current-page
+   ring below is the focus indicator; a second outline would draw a doubled
+   frame around the selected thumbnail. */
+.office-slide-thumbnail-number {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.office-slide-thumbnail-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  opacity: 0.65;
+}
+.office-slide-thumbnail-placeholder small {
+  font-size: 10px;
+}
+@container document-pane (max-width: 640px) {
+  .office-preview-head {
+    padding: 10px 12px;
+  }
+  .office-preview-stage {
+    padding: 16px;
+  }
+}
+@media (max-width: 719px) {
+  .office-preview-stage {
+    padding: 12px;
+  }
+}

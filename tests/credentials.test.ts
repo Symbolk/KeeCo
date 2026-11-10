@@ -1,0 +1,166 @@
+import { Context } from '@keeco/cordis';
+import { describe, expect, it } from 'vitest';
+import {
+  InMemoryCredentialStore,
+  createCredentialsPlugin,
+  credentialKey
+} from '@keeco/credentials';
+import {
+  ChannelCredentialSource,
+  GrantChannelCredentialsReader,
+  channelRegistryPlugin,
+  createCredentialBackedChannelPlugin,
+  writeChannelGrant,
+  type ChannelCredentialsReader,
+  type ChannelCredentialsView,
+  type ChannelProvider
+} from '@keeco/channels';
+
+function grant(appId: string) {
+  return {
+    appId,
+    appSecret: '',
+    verificationToken: '',
+    botOpenId: '',
+    encryptKey: '',
+    groupMentions: false,
+    timestampWindowSec: 0,
+    agentId: 0
+  };
+}
+
+function legacy(appId: string): ChannelCredentialsReader {
+  return {
+    async resolve(provider: ChannelProvider): Promise<ChannelCredentialsView> {
+      return { tenantId: 'legacy', provider, ...grant(appId) };
+    }
+  };
+}
+
+describe('ctx.credentials records', () => {
+  it('guards deletion under the writer lock without erasing a queued replacement', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('connection', 'guarded');
+    await store.modifyRecord('tenant-a', key, () => ({ token: 'old' }));
+    expect(await store.deleteRecordIf('tenant-a', key, () => false)).toBe(false);
+    expect(await store.readRecord('tenant-a', key)).toEqual({ token: 'old' });
+    let replacement!: Promise<unknown>;
+    expect(
+      await store.deleteRecordIf('tenant-a', key, () => {
+        replacement = store.modifyRecord('tenant-a', key, () => ({ token: 'new' }));
+        return true;
+      })
+    ).toBe(true);
+    await replacement;
+    expect(await store.readRecord('tenant-a', key)).toEqual({ token: 'new' });
+  });
+  it('replaces one installation under a single writer and describes without the payload', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('feishu', 'default');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = store.modifyRecord('tenant-a', key, async (current) => {
+      await gate;
+      const n =
+        current !== null && typeof current === 'object' && 'n' in current ? Number(current.n) : 0;
+      return { n: n + 1 };
+    });
+    const second = store.modifyRecord('tenant-a', key, async (current) => {
+      const n =
+        current !== null && typeof current === 'object' && 'n' in current ? Number(current.n) : 0;
+      return { n: n + 1 };
+    });
+    release();
+    expect(await Promise.all([first, second])).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(await store.readRecord('tenant-a', key)).toEqual({ n: 2 });
+    expect(await store.describeRecord('tenant-a', key)).toEqual({
+      configured: true,
+      writable: true
+    });
+    expect(await store.modifyRecord('tenant-a', key, () => undefined)).toEqual({ n: 2 });
+    await store.deleteRecord('tenant-a', key);
+    await store.deleteRecord('tenant-a', key);
+    expect(await store.readRecord('tenant-a', key)).toBeUndefined();
+  });
+
+  it('rejects a key or payload the seam cannot store', async () => {
+    const store = new InMemoryCredentialStore();
+    expect(() => credentialKey('Feishu', 'default')).toThrow(/lowercase/);
+    await expect(
+      store.modifyRecord('tenant-a', credentialKey('feishu', 'default'), () => ['secret'])
+    ).rejects.toMatchObject({ code: 'credential_invalid_payload' });
+  });
+
+  it('lets a channel grant win over a historical row and refuses an ambiguous match', async () => {
+    const store = new InMemoryCredentialStore();
+    const reader = new GrantChannelCredentialsReader(store, legacy('old'));
+    expect((await reader.resolve('telegram'))?.tenantId).toBe('legacy');
+    expect((await reader.resolve('telegram'))?.appId).toBe('old');
+
+    await writeChannelGrant(store, 'tenant-a', 'telegram', grant('bot'));
+    expect(await reader.resolve('telegram')).toMatchObject({
+      tenantId: 'tenant-a',
+      provider: 'telegram',
+      appId: 'bot'
+    });
+
+    await writeChannelGrant(store, 'tenant-b', 'feishu', grant('cli_a'));
+    await writeChannelGrant(store, 'tenant-c', 'feishu', grant('cli_b'));
+    await expect(reader.resolve('feishu')).rejects.toMatchObject({
+      code: 'channel_event_credentials'
+    });
+  });
+
+  it('does not read a historical row when the grant payload is the wrong shape', async () => {
+    const store = new InMemoryCredentialStore();
+    await store.modifyRecord('tenant-a', credentialKey('wecom', 'default'), () => ({ appId: 1 }));
+    let legacyReads = 0;
+    const reader = new GrantChannelCredentialsReader(store, {
+      async resolve(provider) {
+        legacyReads += 1;
+        return { tenantId: 'legacy', provider, ...grant('corp') };
+      }
+    });
+    await expect(reader.resolve('wecom')).rejects.toMatchObject({
+      code: 'channel_event_credentials'
+    });
+    expect(legacyReads).toBe(0);
+  });
+
+  it('opens a historical channel row through the same service a plugin injects', async () => {
+    const sealed = new InMemoryCredentialStore();
+    const source = new ChannelCredentialSource(sealed, legacy('old-app'));
+    expect((await source.readSole(credentialKey('telegram', 'default')))?.tenantId).toBe('legacy');
+    await writeChannelGrant(sealed, 'tenant-a', 'telegram', grant('bot'));
+    expect(await source.readSole(credentialKey('telegram', 'default'))).toMatchObject({
+      tenantId: 'tenant-a',
+      payload: { appId: 'bot' }
+    });
+
+    const ctx = new Context();
+    try {
+      await ctx.plugin(createCredentialsPlugin(source));
+      await ctx.plugin(channelRegistryPlugin);
+      await ctx.plugin(
+        createCredentialBackedChannelPlugin('telegram', (credentials) => ({
+          provider: 'telegram',
+          decoder: {
+            async decode() {
+              const view = await credentials.resolve('telegram');
+              return { ignored: view?.appId ?? 'missing' };
+            }
+          }
+        }))
+      );
+      const decoder = ctx.channelRegistry.registry.decoder('telegram');
+      expect(decoder).not.toBeNull();
+      await expect(
+        decoder!.decode('', { timestamp: '', nonce: '', signature: '', query: {} }, Buffer.alloc(0))
+      ).resolves.toEqual({ ignored: 'bot' });
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+});

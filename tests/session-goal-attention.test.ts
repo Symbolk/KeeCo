@@ -1,0 +1,198 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  SqliteSessionStore,
+  SqliteSessionAdmission,
+  SessionService,
+  SessionGoalContinuation,
+  type SessionAdmissionRunPort,
+  type SessionExecutionPort,
+  type SessionSqliteDatabase
+} from '@keeco/session';
+
+const idle: SessionAdmissionRunPort = {
+  ownsExecution: async () => true,
+  liveRootExists: async () => false,
+  targetRun: async () => null,
+  liveRunIds: async () => [],
+  latestMainlineStatus: async () => null,
+  liveRootRun: async () => null,
+  mainlineRun: async () => null,
+  liveRuns: async () => [],
+  inputRun: async () => null,
+  sessionHasLiveRuns: async () => false
+};
+function assemble(db: SessionSqliteDatabase, clock: () => Date) {
+  const store = new SqliteSessionStore(db, { bindSessionRun: async () => ({ outcome: 'bound' }) });
+  const admission = new SqliteSessionAdmission(db, idle);
+  const preflight = vi.fn<SessionExecutionPort['preflight']>(async () => ({
+    ok: false,
+    reason: 'model_not_authorized'
+  }));
+  const submitRun = vi.fn(async () => ({ outcome: 'created' as const, runId: newEntityId() }));
+  const sessions = new SessionService({
+    store,
+    admission,
+    now: clock,
+    execution: { preflight, submitRun, cancelRun: async () => true }
+  });
+  const engine = new SessionGoalContinuation({ store, goals: store, sessions, now: clock });
+  return { store, admission, preflight, submitRun, sessions, engine };
+}
+it('upgrades an existing goal, preserves refused state over restart, then retries exactly the unconsumed wake', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-goal-attention-'));
+  const path = join(root, 'state.db');
+  let db = await SqliteDatabase.open(path);
+  let clock = Date.now();
+  const now = () => new Date(clock);
+  const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
+    actor = { type: 'human' as const, id: newEntityId() };
+  try {
+    // Apply the frozen v1/v2 schema through the real migration owner. No v3
+    // column is created until the upgrade below; existing SQL stays unchanged.
+    const legacy: SessionSqliteDatabase = {
+      query: db.query.bind(db),
+      transaction: db.transaction.bind(db),
+      coordinate: db.coordinate.bind(db),
+      migrate: (domain, version, sql) =>
+        version < 3 ? db.migrate(domain, version, sql) : Promise.resolve()
+    };
+    let f = assemble(legacy, now);
+    await f.store.initialize();
+    const draft = await f.sessions.createDraft(scope.tenantId, actor);
+    const source = await f.sessions.submit(scope, actor, {
+      submissionToken: draft.submissionToken,
+      kind: 'context',
+      text: '修复项目'
+    });
+    if (!source.ok) throw Error(source.message);
+    const goal = await f.engine.createGoal(scope, source.sessionId, {
+      goalId: newEntityId(),
+      actor,
+      objective: '修复项目',
+      now: now(),
+      nextWake: now(),
+      stopEpoch: 0,
+      quota: { maxWakes: 3, maxTokens: 100000, maxElapsedMs: 60000 },
+      continuationPolicy: { intervalMs: 1000 },
+      execution: {
+        modelId: 'selected',
+        plugins: [],
+        connectors: [],
+        attachmentVersionIds: [],
+        executionOptions: { approvalMode: 'always_ask' }
+      }
+    });
+    expect(
+      (await db.query('PRAGMA table_info(session_goals)')).rows.some(
+        (row) => row.name === 'attention'
+      )
+    ).toBe(false);
+    f = assemble(db, now);
+    await f.store.initialize();
+    expect(await f.store.getGoal(scope, source.sessionId, goal.id)).toEqual({
+      ...goal,
+      attention: null
+    });
+    expect((await f.engine.wakeDue())[0]?.outcome).toBe('submit_refused');
+    const paused = (await f.store.getGoal(scope, source.sessionId, goal.id))!;
+    expect(paused).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      quota: goal.quota,
+      authorization: goal.authorization,
+      attention: {
+        kind: 'admission_refused',
+        reason: 'model_unavailable',
+        occurredAt: now().toISOString()
+      }
+    });
+    const events = (await f.store.listEvents(scope, source.sessionId, { limit: 100 })).events;
+    expect(events.filter((event) => event.type === 'goal.updated')).toHaveLength(1);
+    expect(events.find((event) => event.type === 'goal.updated')?.payload).toMatchObject({
+      status: 'paused',
+      attention: paused.attention
+    });
+    expect(await f.admission.listInputs(scope, source.sessionId)).toHaveLength(1);
+    await db.close();
+    db = await SqliteDatabase.open(path);
+    f = assemble(db, now);
+    await f.store.initialize();
+    clock += 2000;
+    expect(await f.store.getGoal(scope, source.sessionId, goal.id)).toEqual(paused);
+    expect(await f.engine.wakeDue()).toEqual([]);
+    expect(f.preflight).not.toHaveBeenCalled();
+    await f.engine.controlGoal(scope, actor, source.sessionId, goal.id, {
+      expectedRevision: paused.revision,
+      status: 'active'
+    });
+    f.preflight.mockResolvedValue({ ok: true });
+    expect((await f.engine.wakeDue())[0]?.outcome).toBe('woken');
+    const current = (await f.store.getGoal(scope, source.sessionId, goal.id))!;
+    expect(current.attention).toBeNull();
+    expect(current.quota).toEqual(goal.quota);
+    expect(current.authorization).toEqual(goal.authorization);
+    expect(f.preflight.mock.calls[0]?.[0]).toMatchObject({
+      modelId: 'selected',
+      idempotencyKey: `session-preflight:goal:${goal.id}:wake:1`,
+      executionOptions: { approvalMode: 'always_ask' }
+    });
+    expect(f.submitRun).toHaveBeenCalledOnce();
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('rolls back the pause when its event fails and never persists arbitrary diagnostic text', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-goal-attention-cas-'));
+  const db = await SqliteDatabase.open(join(root, 'state.db'));
+  try {
+    const now = () => new Date();
+    const f = assemble(db, now);
+    await f.store.initialize();
+    const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
+      actor = { type: 'human' as const, id: newEntityId() };
+    const draft = await f.sessions.createDraft(scope.tenantId, actor);
+    const source = await f.sessions.submit(scope, actor, {
+      submissionToken: draft.submissionToken,
+      kind: 'context',
+      text: '检查项目'
+    });
+    if (!source.ok) throw Error(source.message);
+    const goal = await f.engine.createGoal(scope, source.sessionId, {
+      goalId: newEntityId(),
+      actor,
+      objective: '检查项目',
+      stopEpoch: 0,
+      now: now(),
+      nextWake: now(),
+      quota: { maxWakes: 2 }
+    });
+    await db.query(
+      "CREATE TRIGGER fail_pause BEFORE INSERT ON session_events WHEN NEW.type='goal.updated' BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END"
+    );
+    expect((await f.engine.wakeDue())[0]?.outcome).toBe('error');
+    expect(await f.store.getGoal(scope, source.sessionId, goal.id)).toEqual(goal);
+    await db.query('DROP TRIGGER fail_pause');
+    f.preflight.mockResolvedValue({
+      ok: false,
+      reason: 'unexpected diagnostic with private fixture detail'
+    });
+    expect((await f.engine.wakeDue())[0]?.outcome).toBe('submit_refused');
+    const current = (await f.store.getGoal(scope, source.sessionId, goal.id))!;
+    expect(current.attention?.reason).toBe('execution_unavailable');
+    expect(JSON.stringify(current)).not.toContain('private fixture');
+    expect(
+      JSON.stringify(await f.store.listEvents(scope, source.sessionId, { limit: 100 }))
+    ).not.toContain('private fixture');
+    expect(f.submitRun).not.toHaveBeenCalled();
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

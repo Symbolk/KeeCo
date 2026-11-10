@@ -1,0 +1,841 @@
+/**
+ * ClientPort composition (WP06, design §3.2) — the server-side object the
+ * API routes drive. This is where the WP03 store/lease truth, the WP06 view
+ * gateway and the WP06 control channel meet behind the one interface every
+ * client form (web/desktop/mobile/cli) already speaks.
+ *
+ * Scoping comes from the authenticated principal: construct one service per
+ * (request) account — the object is cheap and holds no per-account state
+ * beyond the bound subjectId. Authority-derived facts the composition cannot
+ * derive from the ledger (surface revision from a live capture, fresh
+ * observations after handback, view transport availability) enter through
+ * explicit ports — nothing here invents them.
+ */
+
+import { newEntityId } from '@keeco/ids';
+import { negotiateView, type StateFacts, type ViewFacts } from '@keeco/interaction-client';
+import type {
+  ClientEventPage,
+  ClientPort,
+  ClientState,
+  ResumeResult,
+  StopResult,
+  TakeoverResult,
+  ViewSession
+} from '@keeco/interaction-runtime';
+import type {
+  InteractionStore,
+  LeaseManager,
+  OperationRecord,
+  ResourceRecord
+} from '@keeco/interaction-runtime';
+import { RESOURCE_ACTIVE_SET } from '@keeco/interaction-runtime';
+import type { ViewGateway } from './gateway.js';
+import type { ControlChannel } from './control.js';
+
+/** Typed refusals the API layer maps onto honest status codes (A28). */
+export type ClientPortErrorCode =
+  | 'resource_not_found'
+  | 'already_human_controlled'
+  | 'not_controller'
+  | 'observer_missing'
+  | 'view_not_negotiable'
+  | 'observation_stale'
+  | 'annotation_invalid'
+  | 'delivery_not_found'
+  | 'resource_use_forbidden'
+  | 'not_implemented';
+
+export class ClientPortError extends Error {
+  constructor(
+    readonly code: ClientPortErrorCode,
+    message: string,
+    readonly detail?: unknown
+  ) {
+    super(message);
+    this.name = 'ClientPortError';
+  }
+}
+
+/** Ports the composition requires for facts outside the ledger. */
+export interface ClientPortContext {
+  closeResource?(resourceId: string): Promise<{ confirmed: boolean; leftovers: string[] }>;
+  navigate?(resourceId: string, url: string): Promise<void>;
+  pageInfo?(
+    resourceId: string
+  ): Promise<{ url: string; title: string; canGoBack?: boolean; canGoForward?: boolean }>;
+  navigateHistory?(resourceId: string, command: 'back' | 'forward' | 'reload'): Promise<void>;
+
+  /** View facts for negotiation (transports, availability, grants, fence). */
+  viewFacts(resourceId: string, subjectId: string): Promise<ViewFacts>;
+  /**
+   * Use-boundary guard invoked before takeover hands a human the resource
+   * (AGENTS.md 企业策略跟随具体资源及操作): a resource sealed to an enterprise
+   * attach endpoint re-verifies the exact registry row + live membership
+   * before controller control is granted. Refused → the takeover refuses
+   * with `resource_use_forbidden`. Absent = this composition has no
+   * enterprise overlay (nothing to check). resume/stop stay open by design —
+   * handback and the owner's kill switch must keep working on a revoked
+   * enterprise resource so it can be closed cleanly.
+   */
+  authorizeResourceUse?(input: {
+    subjectId: string;
+    resourceId: string;
+  }): Promise<{ allowed: true } | { refused: { code: string; message: string; recovery: string } }>;
+  /**
+   * Fresh observation after handback — resume's contract requires the
+   * observationId the agent continues from. Supplied by the composition that
+   * owns a provider; when absent, resume refuses honestly instead of
+   * inventing an id.
+   */
+  observeFresh?(resourceId: string): Promise<{ observationId: string }>;
+  /**
+   * Full live observation for the owner's picker/target surface (§12.3 目标
+   * 标注). Same provider path the agent's observe rides; read-only, so it
+   * stays available during human control (A07 keeps both sides' eyes on).
+   */
+  observeLive?(
+    resourceId: string,
+    modes: readonly ('dom' | 'image')[]
+  ): Promise<import('@keeco/interaction-contracts').Observation>;
+  /**
+   * Owner-scoped frame byte fetch: the lane carries only dataRef metadata;
+   * pixels come through here. Refusals mirror the attachment port (no
+   * existence leak across accounts).
+   */
+  openAttachment?(input: {
+    attachmentId: string;
+    asSubjectId: string;
+  }): Promise<{ bytes: Uint8Array; mimeType: string } | { refused: 'not-found' | 'not-owner' }>;
+  /** Proves this attachment belongs to this resource's current live frame ring. */
+  frameAvailable?(resourceId: string, attachmentId: string): boolean;
+  /** Watch-ticket audience policy; default 'account'. */
+  audience?: 'account' | 'session_share';
+  /** Controller lease TTL (ms); default 5 minutes. */
+  controllerTtlMs?: number;
+  /** Watch ticket TTL (ms); default 60 seconds (§13.4 short-lived bound). */
+  ticketTtlMs?: number;
+  /**
+   * Fence moved (takeover/handback/stop): the composition drops dead watch
+   * tickets and live view lanes here — proactive disconnect (§13.4), not
+   * pixel-drift until each viewer happens to re-check.
+   */
+  onFenceMoved?(resourceId: string, fence: number, discardFrames?: boolean): void;
+  /**
+   * Live surface revision (the number observations quote) — the freshness
+   * predicate for target annotations (§12.3: page changed → prompt
+   * re-selection). Null when no live session exists; absent when this
+   * composition has no provider surface at all (annotations refuse
+   * honestly instead of recording unprovable marks).
+   */
+  currentSurfaceRevision?(resourceId: string): number | null;
+}
+
+const DEFAULT_CONTROLLER_TTL_MS = 300_000;
+const DEFAULT_TICKET_TTL_MS = 60_000;
+const IN_FLIGHT_STATES = ['accepted', 'dispatched', 'executing', 'awaiting_verification'] as const;
+const EVENT_WINDOW = 100;
+
+export interface ClientPortServiceDeps {
+  readonly store: InteractionStore;
+  readonly leases: LeaseManager;
+  readonly gateway: ViewGateway;
+  readonly control: ControlChannel;
+  readonly context: ClientPortContext;
+  /** The authenticated principal this service acts for. */
+  readonly subjectId: string;
+}
+
+/**
+ * Implements the WP02 ClientPort. One instance per account; the routes layer
+ * constructs it per request and never caches it across principals.
+ */
+export class ClientPortService implements ClientPort {
+  constructor(private readonly deps: ClientPortServiceDeps) {}
+
+  /** Full wire facts (state plus fence/cursor/revision for resync detection). */
+  async stateFacts(resourceId: string): Promise<StateFacts> {
+    const { resource, lease } = await this.resourceAndLease(resourceId);
+    const inFlight = await this.inFlightOperations(resourceId);
+    const controlMode = lease ? lease.mode : 'agent';
+    const waitingOn =
+      controlMode === 'human'
+        ? 'human_input'
+        : controlMode === 'agent' && inFlight.length > 0
+          ? 'agent_step'
+          : 'nothing';
+    const events = await this.deps.store.listResourceEvents(resourceId, 1);
+    return {
+      resourceId,
+      controlMode,
+      controller:
+        lease && lease.holder.kind === 'controller'
+          ? { subjectId: lease.holder.subjectId, since: lease.createdAt }
+          : null,
+      // Target tracking is an observation-layer concern (WP05+); the ledger
+      // has no current-target truth to report yet — null is honest.
+      currentTarget: null,
+      waitingOn,
+      // No frame source is wired in this slice; a live capture updates this.
+      lastFrameAt: null,
+      /**
+       * Resync revision: the ledger's monotonic resource version (moves on
+       * every status transition). The surface/pixel revision lives with the
+       * capture transform (transformRevision) — a live frame source overrides
+       * this via its own facts when wired.
+       */
+      revision: resource.version,
+      fence: Number(resource.fence),
+      eventCursor: events.length > 0 ? String(events[0]!.seq) : '0'
+    };
+  }
+
+  async state(resourceId: string): Promise<ClientState> {
+    const { resource, lease } = await this.resourceAndLease(resourceId);
+    const inFlight = await this.inFlightOperations(resourceId);
+    const controlMode = lease ? lease.mode : 'agent';
+    return {
+      resourceId,
+      controlMode,
+      controller:
+        lease && lease.holder.kind === 'controller'
+          ? { subjectId: lease.holder.subjectId, since: lease.createdAt }
+          : null,
+      currentTarget: null,
+      waitingOn:
+        controlMode === 'human'
+          ? 'human_input'
+          : controlMode === 'agent' && inFlight.length > 0
+            ? 'agent_step'
+            : 'nothing',
+      lastFrameAt: null,
+      resyncRequired: resource.quiescentPending
+    };
+  }
+
+  /**
+   * Discovery (design §8.3 `/resources`): the bound account's live resources,
+   * newest first. Owner-scoped by construction (A11) — the store filter is
+   * the whole authorization.
+   *
+   * With sessionId (Browser Use ④-2): the explicit session face — resources
+   * this session's runs opened (recorded by the tool invoker at
+   * browser.open), newest association first. Same owner scoping: another
+   * account's session id lists nothing.
+   */
+  async listResources(
+    kind?: 'browser' | 'computer',
+    sessionId?: string
+  ): Promise<
+    Array<{
+      resourceId: string;
+      kind: 'browser' | 'computer';
+      status: string;
+      fence: number;
+      createdAt: string;
+      updatedAt: string;
+    }>
+  > {
+    const discoveryStatuses = RESOURCE_ACTIVE_SET;
+    const rows =
+      sessionId === undefined
+        ? await this.deps.store.listResourcesByOwner(this.deps.subjectId, {
+            statuses: discoveryStatuses,
+            ...(kind === undefined ? {} : { kind })
+          })
+        : (
+            await this.deps.store.listSessionResources({
+              ownerSubjectId: this.deps.subjectId,
+              sessionId
+            })
+          ).filter(
+            (row) =>
+              discoveryStatuses.includes(row.status) && (kind === undefined || row.kind === kind)
+          );
+    return rows.map((row) => ({
+      resourceId: row.id,
+      kind: row.kind,
+      status: row.status,
+      fence: Number(row.fence),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt
+    }));
+  }
+
+  /**
+   * Live observation for the owner's target surface (§12.3). Read-only: it
+   * stays available while a human controller holds the resource — both sides
+   * need eyes (A07).
+   */
+  async observe(
+    resourceId: string,
+    modes: readonly ('dom' | 'image')[]
+  ): Promise<import('@keeco/interaction-contracts').Observation> {
+    await this.resourceAndLease(resourceId);
+    const observe = this.deps.context.observeLive;
+    if (!observe)
+      throw new ClientPortError('observer_missing', 'no live observer is wired for observations');
+    return observe(resourceId, modes);
+  }
+
+  /**
+   * Frame pixels by dataRef (§12.1): the lanes carry metadata only. The
+   * attachment port enforces owner scoping; unknown/cross-account both map
+   * to the same 404 so neither existence nor ownership leaks. On top of
+   * owner identity, an enterprise-sealed resource re-verifies use
+   * authorization (2026-10-16 revocation gap): frame pixels are the
+   * resource's live content — owner equality must not substitute for
+   * enterprise use entitlement. Personal (unsealed) resources pass the
+   * guard by construction and are unaffected.
+   */
+  async frameBytes(
+    resourceId: string,
+    attachmentId: string
+  ): Promise<{ bytes: Uint8Array; mimeType: string }> {
+    const { resource } = await this.resourceAndLease(resourceId);
+    const authorize = this.deps.context.authorizeResourceUse;
+    if (authorize) {
+      const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
+      if ('refused' in verdict)
+        throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
+          code: verdict.refused.code,
+          recovery: verdict.refused.recovery
+        });
+    }
+    const open = this.deps.context.openAttachment;
+    const frameAvailable = this.deps.context.frameAvailable;
+    if (!open || !frameAvailable)
+      throw new ClientPortError('not_implemented', 'no attachment plane is wired for frames');
+    if (!frameAvailable(resourceId, attachmentId))
+      throw new ClientPortError('resource_not_found', 'no such live frame');
+    const opened = await open({ attachmentId, asSubjectId: resource.ownerSubjectId });
+    if ('refused' in opened)
+      throw new ClientPortError('resource_not_found', 'no such frame attachment');
+    const current = await this.resourceAndLease(resourceId);
+    if (current.resource.fence !== resource.fence || !frameAvailable(resourceId, attachmentId))
+      throw new ClientPortError('resource_not_found', 'frame authority changed');
+    if (authorize && 'refused' in (await authorize({ subjectId: this.deps.subjectId, resourceId })))
+      throw new ClientPortError('resource_use_forbidden', 'resource authorization changed');
+    return opened;
+  }
+
+  async events(input: {
+    resourceId: string;
+    cursor?: string;
+    limit?: number;
+    kind?: 'business';
+  }): Promise<ClientEventPage> {
+    // Owner scoping first (A11): the event tail is resource data.
+    const { resource } = await this.resourceAndLease(input.resourceId);
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
+    // The store returns newest-first; walk a bounded window back to ascending.
+    // A 64-step contract also emits lease/operation events. Its history must not
+    // disappear from the ordinary 100-event resync tail after a few actions.
+    const window = await this.deps.store.listResourceEvents(
+      input.resourceId,
+      input.kind === 'business' ? 4096 : EVENT_WINDOW
+    );
+    const after = input.cursor === undefined ? -1 : Number(input.cursor);
+    const ascending = window
+      .filter(
+        (row) => row.seq > after && (input.kind !== 'business' || row.type === 'business.step')
+      )
+      .reverse();
+    const page = ascending.slice(0, limit);
+    const more = ascending.length > page.length;
+    return {
+      events: page.map((row) => ({
+        eventId: String(row.seq),
+        type: clientEventType(row.type),
+        at: row.occurredAt,
+        // The client vocabulary is the port union; the raw ledger type rides
+        // in the payload so nothing is silently re-labelled.
+        payload: { ...row.payload, rawType: row.type, fence: Number(resource.fence) }
+      })),
+      // null = caught up within the fetched window; older history beyond the
+      // window is paged by an earlier cursor, never re-sent.
+      nextCursor: page.length > 0 && more ? String(page[page.length - 1]!.seq) : null
+    };
+  }
+
+  async view(input: {
+    resourceId: string;
+    clientKind: 'web' | 'desktop' | 'mobile' | 'cli';
+    presentation: import('@keeco/interaction-contracts').ClientPresentation;
+    wants?: readonly string[];
+  }): Promise<ViewSession> {
+    // Owner scoping first (A11): watch tickets are never issued cross-account.
+    await this.resourceAndLease(input.resourceId);
+    const facts = await this.deps.context.viewFacts(input.resourceId, this.deps.subjectId);
+    const ttl = this.deps.context.ticketTtlMs ?? DEFAULT_TICKET_TTL_MS;
+    const outcome = negotiateView({
+      clientKind: input.clientKind,
+      presentation: input.presentation,
+      facts,
+      wants: input.wants ?? [],
+      issueTicket: (transport) => {
+        const record = this.deps.gateway.issueTicket({
+          subjectId: this.deps.subjectId,
+          resourceId: input.resourceId,
+          audience: this.deps.context.audience ?? 'account',
+          fence: facts.fence,
+          ttlMs: ttl,
+          now: Date.now()
+        });
+        return {
+          ticketRef: record.ticketRef,
+          transport,
+          audience: record.audience,
+          resourceId: input.resourceId,
+          fence: record.fence,
+          expiresAt: new Date(record.expiresAt).toISOString()
+        };
+      }
+    });
+    if (!outcome.negotiated) {
+      throw new ClientPortError(
+        'view_not_negotiable',
+        `view negotiation refused: ${outcome.reason}`,
+        { reason: outcome.reason, detail: outcome.detail }
+      );
+    }
+    return {
+      transport: outcome.transport,
+      ticketRef: outcome.ticket.ticketRef,
+      expiresAt: outcome.ticket.expiresAt,
+      presentationFeatures: outcome.presentationFeatures
+    };
+  }
+
+  async takeover(resourceId: string): Promise<TakeoverResult> {
+    // Owner scoping first (A11): a foreign account can never grab the lease.
+    await this.resourceAndLease(resourceId);
+    // Enterprise use-boundary (AGENTS.md): a revoked endpoint must not become
+    // human-drivable either — the guard runs before any controller lease is
+    // granted, mirroring the tool face's call-stage refusal.
+    const authorize = this.deps.context.authorizeResourceUse;
+    if (authorize) {
+      const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
+      if ('refused' in verdict)
+        throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
+          code: verdict.refused.code,
+          recovery: verdict.refused.recovery
+        });
+    }
+    const taken = await this.deps.leases.takeover({
+      resourceId,
+      subjectId: this.deps.subjectId,
+      ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
+    });
+    if (taken.status === 'refused') {
+      // One precise reason per refusal — 'already-human-controlled' is the
+      // user-actionable one; anything else is a genuine race.
+      throw new ClientPortError('already_human_controlled', `takeover refused: ${taken.reason}`, {
+        reason: taken.reason
+      });
+    }
+    const inFlightUnknown = await this.inFlightOperations(resourceId);
+    // The takeover itself does not move the fence (WP03: only revoke does —
+    // replacing an agent lease does not kill observations), but a takeover
+    // that REPLACED a controller lease did; report the live fence either way.
+    const refreshed = await this.deps.store.getResource(resourceId);
+    if (refreshed) this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
+    return {
+      controlMode: 'human',
+      nodeConfirmed: inFlightUnknown.length === 0,
+      inFlightUnknown: inFlightUnknown.map((operation) => operation.id)
+    };
+  }
+
+  async resume(resourceId: string): Promise<ResumeResult> {
+    const { resource, lease } = await this.resourceAndLease(resourceId);
+    if (!lease || lease.holder.kind !== 'controller')
+      throw new ClientPortError('not_controller', 'no controller lease to hand back');
+    if (lease.holder.subjectId !== this.deps.subjectId)
+      throw new ClientPortError('not_controller', 'controller lease held by another account');
+    const observe = this.deps.context.observeFresh;
+    if (!observe)
+      throw new ClientPortError(
+        'observer_missing',
+        'resume requires a fresh observation; no observer is wired'
+      );
+    // Handback RAISES the fence (§12.2): revoke (not voluntary release), so
+    // the human lease's queued input dies and every old token/ticket is stale.
+    const revoked = await this.deps.leases.revoke({ leaseId: lease.id, reason: 'handback' });
+    if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
+    const observed = await observe(resourceId);
+    const refreshed = await this.deps.store.getResource(resourceId);
+    const fence = Number((refreshed ?? resource).fence);
+    this.deps.context.onFenceMoved?.(resourceId, fence);
+    // Continuation (§12.2): handback RETURNS the surface to the interrupted
+    // agent holder — re-grant an agent lease with the original holder and the
+    // original TTL. Without this the next agent input would deadlock on "no
+    // active lease"; with it, control transfer is a full round trip.
+    let regrantedLeaseId: string | null = null;
+    const history = await this.deps.store.listResourceLeases(resourceId);
+    const interrupted = history.find((lease) => lease.holder.kind === 'run');
+    if (interrupted && interrupted.holder.kind === 'run') {
+      const ttlMs = Math.max(
+        10_000,
+        Date.parse(interrupted.deadlineAt) - Date.parse(interrupted.createdAt)
+      );
+      const granted = await this.deps.leases.acquire({
+        resourceId,
+        holder: interrupted.holder,
+        mode: 'agent',
+        ttlMs
+      });
+      if (!('refused' in granted)) regrantedLeaseId = granted.id;
+    }
+    return {
+      controlMode: 'agent',
+      fence,
+      observationId: observed.observationId,
+      regrantedLeaseId
+    };
+  }
+
+  async stop(resourceId: string, reason: string): Promise<StopResult> {
+    // Owner scoping first (A11): stop is the owner's kill switch — nobody
+    // else's. (The agent-side tool close additionally queues behind an
+    // active human controller; this face is the owner's, always available.)
+    await this.resourceAndLease(resourceId);
+    // Resource-scoped tombstone: bumps the fence in the same transaction and
+    // kills every lease at or below it (§9.4) — new work needs a fresh epoch.
+    await this.deps.store.writeTombstone({
+      tombstoneId: newEntityId(),
+      resourceId,
+      reason: `stop:${reason}`,
+      now: new Date()
+    });
+    const active = (await this.deps.store.listActiveLeases()).find(
+      (row) => row.resourceId === resourceId
+    );
+    if (active) await this.deps.leases.revoke({ leaseId: active.id, reason: `stop:${reason}` });
+    const inFlightUnknown = await this.inFlightOperations(resourceId);
+    const stopped = await this.deps.store.getResource(resourceId);
+    if (stopped) this.deps.context.onFenceMoved?.(resourceId, Number(stopped.fence), true);
+    const closed = await this.deps.context.closeResource?.(resourceId);
+    return {
+      stopped: true,
+      stopConfirmed: inFlightUnknown.length === 0 && (closed?.confirmed ?? false),
+      leftovers: [
+        ...inFlightUnknown.map((operation) => operation.id),
+        ...(closed?.leftovers ?? [resourceId])
+      ]
+    };
+  }
+
+  /**
+   * File delivery (WP09 §10.3): the files one browser.files call actually
+   * delivered, addressed by the call id. Owner-scoped through the delivery
+   * rows themselves — an unknown or cross-account call id is the same 404
+   * (no existence leak, mirroring frameBytes).
+   */
+  async receiveFiles(
+    deliveryId: string
+  ): Promise<import('@keeco/interaction-runtime').DeliveredFile[]> {
+    const rows = await this.deps.store.deliveriesForCall({
+      callId: deliveryId,
+      ownerSubjectId: this.deps.subjectId
+    });
+    if (rows.length === 0)
+      throw new ClientPortError('delivery_not_found', 'no delivered files for this delivery id');
+    return rows.map((row) => ({
+      attachmentRef: row.attachmentId,
+      displayName: row.filename,
+      byteSize: row.byteSize
+    }));
+  }
+
+  /**
+   * Delivery listing for the owner's surfaces — the form-independent index
+   * (a mobile/desktop view does not ride the session transcript).
+   */
+  async listDeliveries(resourceId?: string): Promise<
+    Array<
+      {
+        deliveryId: string;
+        resourceId: string;
+      } & import('@keeco/interaction-runtime').DeliveredFile & { createdAt: string }
+    >
+  > {
+    if (resourceId !== undefined) await this.resourceAndLease(resourceId);
+    const rows = await this.deps.store.listDeliveries({
+      ownerSubjectId: this.deps.subjectId,
+      ...(resourceId === undefined ? {} : { resourceId })
+    });
+    return rows.map((row) => ({
+      deliveryId: row.callId,
+      resourceId: row.resourceId,
+      attachmentRef: row.attachmentId,
+      displayName: row.filename,
+      byteSize: row.byteSize,
+      createdAt: row.createdAt
+    }));
+  }
+
+  /**
+   * Target annotations (§12.3, WP09 §10.3 step 4): owner-scoped element marks
+   * recorded against the observation revision they were made in. Freshness
+   * is proven against the live surface revision — the design's own predicate
+   * (页面变化时提示重新选择): a mark quoting an older revision is refused with
+   * the current one so the picker can re-observe and prompt re-selection.
+   * Recording is the audit trail; the Session steer pipeline stays the only
+   * path the marks reach a model through (不通过旁路直接修改 Agent 内存).
+   */
+  async annotateTargets(
+    resourceId: string,
+    annotations: Array<{
+      targetRef: string;
+      observationId: string;
+      revision: number;
+      note: string;
+      transformRevision?: number;
+    }>
+  ): Promise<void> {
+    const { resource } = await this.resourceAndLease(resourceId);
+    if (annotations.length === 0 || annotations.length > 16)
+      throw new ClientPortError(
+        'annotation_invalid',
+        'annotations must carry between 1 and 16 marks'
+      );
+    const seen = new Set<string>();
+    for (const mark of annotations) {
+      if (
+        !mark.targetRef ||
+        mark.targetRef.length > 200 ||
+        !mark.observationId ||
+        mark.observationId.length > 128 ||
+        !Number.isInteger(mark.revision) ||
+        mark.revision < 1 ||
+        mark.note.length > 2000
+      )
+        throw new ClientPortError('annotation_invalid', 'annotation shape is out of bounds');
+      const key = `${mark.observationId}:${mark.targetRef}`;
+      if (seen.has(key)) throw new ClientPortError('annotation_invalid', 'duplicate target mark');
+      seen.add(key);
+    }
+    const surfaceRevision = this.deps.context.currentSurfaceRevision;
+    if (!surfaceRevision)
+      throw new ClientPortError(
+        'observer_missing',
+        'no live surface is wired to prove annotation freshness'
+      );
+    const current = surfaceRevision(resourceId);
+    if (current === null)
+      throw new ClientPortError('observer_missing', 'no live browser session for this resource');
+    for (const mark of annotations) {
+      if (mark.revision !== current)
+        throw new ClientPortError('observation_stale', '页面已变化，请重新观察后标注。', {
+          currentRevision: current,
+          annotationRevision: mark.revision
+        });
+    }
+    const now = new Date();
+    for (const mark of annotations) {
+      await this.deps.store.recordAnnotation({
+        annotationId: newEntityId(),
+        resourceId,
+        ownerSubjectId: resource.ownerSubjectId,
+        targetRef: mark.targetRef,
+        observationId: mark.observationId,
+        revision: mark.revision,
+        transformRevision: mark.transformRevision === undefined ? null : mark.transformRevision,
+        note: mark.note,
+        now
+      });
+    }
+  }
+
+  /** The owner's recorded marks, newest first — audit/回显 surface. */
+  async listAnnotations(resourceId?: string): Promise<
+    Array<
+      {
+        annotationId: string;
+        resourceId: string;
+        createdAt: string;
+      } & import('@keeco/interaction-runtime').TargetAnnotationRecord
+    >
+  > {
+    if (resourceId !== undefined) await this.resourceAndLease(resourceId);
+    const rows = await this.deps.store.listAnnotations({
+      ownerSubjectId: this.deps.subjectId,
+      ...(resourceId === undefined ? {} : { resourceId })
+    });
+    return rows.map((row) => ({ annotationId: row.id, ...row }));
+  }
+
+  /** Submit one human action through the control channel boundary. */
+  async submitAction(input: {
+    resourceId: string;
+    action: import('@keeco/interaction-contracts').SemanticAction;
+    controllerToken: string;
+  }): Promise<Awaited<ReturnType<ControlChannel['submit']>>> {
+    await this.resourceAndLease(input.resourceId);
+    const authorized = await this.deps.control.authorize(input.controllerToken);
+    if ('refused' in authorized) return authorized;
+    if (
+      authorized.token.subjectId !== this.deps.subjectId ||
+      authorized.token.resourceId !== input.resourceId
+    )
+      return {
+        refused: {
+          at: 'control_boundary',
+          code: 'resource_mismatch',
+          message: 'controller token does not belong to this resource and account'
+        }
+      };
+    const guard = await this.deps.context.authorizeResourceUse?.({
+      resourceId: input.resourceId,
+      subjectId: this.deps.subjectId
+    });
+    if (guard && 'refused' in guard)
+      throw new ClientPortError('resource_use_forbidden', guard.refused.message);
+    return this.deps.control.submit({
+      token: input.controllerToken,
+      action: input.action
+    });
+  }
+
+  private async requireController(resourceId: string, tokenRef: string) {
+    await this.resourceAndLease(resourceId);
+    const authorized = await this.deps.control.authorize(tokenRef);
+    if (
+      'refused' in authorized ||
+      authorized.token.subjectId !== this.deps.subjectId ||
+      authorized.token.resourceId !== resourceId
+    )
+      throw new ClientPortError('not_controller', '此标签页的控制权已失效，请重新接管。');
+    const guard = await this.deps.context.authorizeResourceUse?.({
+      resourceId,
+      subjectId: this.deps.subjectId
+    });
+    if (guard && 'refused' in guard)
+      throw new ClientPortError('resource_use_forbidden', guard.refused.message);
+    return authorized.token;
+  }
+
+  async pageInfo(resourceId: string) {
+    const { resource } = await this.resourceAndLease(resourceId);
+    const check = async () => {
+      const verdict = await this.deps.context.authorizeResourceUse?.({
+        resourceId,
+        subjectId: this.deps.subjectId
+      });
+      if (verdict && 'refused' in verdict)
+        throw new ClientPortError('resource_use_forbidden', verdict.refused.message);
+      const current = await this.deps.store.getResource(resourceId);
+      if (
+        !current ||
+        current.fence !== resource.fence ||
+        !['ready', 'active'].includes(current.status)
+      )
+        throw new ClientPortError('resource_not_found', 'page is no longer active');
+    };
+    await check();
+    if (resource.kind !== 'browser' || !this.deps.context.pageInfo)
+      throw new ClientPortError('not_implemented', '此资源不是浏览器。');
+    const info = await this.deps.context.pageInfo(resourceId);
+    await check();
+    return info;
+  }
+
+  async navigate(resourceId: string, url: string, controllerToken: string) {
+    const token = await this.requireController(resourceId, controllerToken);
+    const { resource } = await this.resourceAndLease(resourceId);
+    if (resource.kind !== 'browser' || !this.deps.context.navigate)
+      throw new ClientPortError('not_implemented', '此资源不支持网页导航。');
+    await this.requireController(resourceId, controllerToken);
+    await this.deps.context.navigate(resourceId, url);
+    const current = await this.requireController(resourceId, controllerToken);
+    if (current.fence !== token.fence)
+      throw new ClientPortError('not_controller', '导航期间控制权已改变。');
+    return { navigated: true };
+  }
+
+  async navigateHistory(
+    resourceId: string,
+    command: 'back' | 'forward' | 'reload',
+    controllerToken: string
+  ) {
+    const token = await this.requireController(resourceId, controllerToken);
+    const { resource } = await this.resourceAndLease(resourceId);
+    if (resource.kind !== 'browser' || !this.deps.context.navigateHistory)
+      throw new ClientPortError('not_implemented', '此浏览器暂不支持历史导航。');
+    await this.requireController(resourceId, controllerToken);
+    await this.deps.context.navigateHistory(resourceId, command);
+    const current = await this.requireController(resourceId, controllerToken);
+    if (current.fence !== token.fence)
+      throw new ClientPortError('not_controller', '导航期间控制权已改变。');
+    return { navigated: true };
+  }
+
+  /** The controller token this account should present after takeover. */
+  async controllerToken(resourceId: string): Promise<string> {
+    const { lease } = await this.resourceAndLease(resourceId);
+    const guarded = await this.deps.context.authorizeResourceUse?.({
+      resourceId,
+      subjectId: this.deps.subjectId
+    });
+    if (guarded && 'refused' in guarded)
+      throw new ClientPortError('resource_use_forbidden', guarded.refused.message);
+    if (
+      !lease ||
+      lease.status !== 'active' ||
+      lease.deadlineAt <= new Date().toISOString() ||
+      lease.holder.kind !== 'controller' ||
+      lease.holder.subjectId !== this.deps.subjectId
+    )
+      throw new ClientPortError('not_controller', 'this account holds no controller lease');
+    if (
+      !(await this.deps.leases.renew({
+        leaseId: lease.id,
+        expectedFence: lease.fence,
+        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
+      }))
+    )
+      throw new ClientPortError('not_controller', 'controller lease expired');
+    return this.deps.control.grantToken({
+      leaseId: lease.id,
+      subjectId: this.deps.subjectId,
+      resourceId,
+      fence: Number(lease.fence)
+    }).token;
+  }
+
+  private async resourceAndLease(resourceId: string): Promise<{
+    resource: ResourceRecord;
+    lease: import('@keeco/interaction-runtime').LeaseRecord | null;
+  }> {
+    const resource = await this.deps.store.getResource(resourceId);
+    // A11 at the port boundary: a foreign account learns nothing — not even
+    // existence. Same discipline as the attachment port's not-found refusal.
+    if (!resource || resource.ownerSubjectId !== this.deps.subjectId)
+      throw new ClientPortError('resource_not_found', 'no such resource');
+    const lease =
+      (await this.deps.store.listActiveLeases()).find((row) => row.resourceId === resourceId) ??
+      null;
+    return { resource, lease };
+  }
+
+  private async inFlightOperations(resourceId: string): Promise<OperationRecord[]> {
+    return this.deps.store.listOperations({
+      resourceId,
+      states: IN_FLIGHT_STATES,
+      limit: 64
+    });
+  }
+}
+
+/** Map a ledger event type onto the client vocabulary (raw type preserved). */
+function clientEventType(raw: string): ClientEventPage['events'][number]['type'] {
+  if (raw.startsWith('lease.')) return 'control.changed';
+  if (raw.startsWith('operation.')) {
+    return raw === 'operation.started' ? 'operation.started' : 'operation.settled';
+  }
+  if (raw === 'resource.ready') return 'resource.ready';
+  if (raw === 'resource.quarantined') return 'resource.quarantined';
+  if (raw.startsWith('resource.')) return 'resync.required';
+  return 'resync.required';
+}

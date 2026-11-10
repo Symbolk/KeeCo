@@ -1,0 +1,698 @@
+.usage-call-volume-chart {
+  container: usage-call-volume / inline-size;
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.usage-call-volume-chart-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.usage-natural-period-control {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
+  gap: 8px;
+}
+
+.usage-natural-period-control-inline {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.usage-natural-period-control-toolbar {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 14px;
+}
+
+.usage-natural-period-toolbar-segments {
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+
+.usage-natural-period-toolbar-segment {
+  min-width: 72px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.usage-natural-period-toolbar-picker {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.usage-natural-period-toolbar-nav {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 44px;
+  place-items: center;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
+}
+
+.usage-natural-period-toolbar-nav:hover,
+.usage-natural-period-toolbar-nav:focus-visible {
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
+}
+
+.usage-natural-period-toolbar-nav:focus-visible {
+  outline: 2px solid var(--app-primary, var(--admin-color-primary, #3264d6));
+  outline-offset: 2px;
+}
+
+.usage-natural-period-toolbar-date.usage-natural-period-picker,
+.usage-natural-period-toolbar-date.usage-natural-period-picker.ant-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: min(280px, 42vw);
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 12px;
+}
+
+.usage-natural-period-toolbar-date .ant-picker-input > input {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.usage-natural-period-toolbar-current {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 4px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-weight: 600;
+}
+
+.usage-natural-period-toolbar-current:hover {
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+}
+
+.usage-natural-period-toolbar-billing {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 16px;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: 12px;
+}
+
+.usage-natural-period-picker {
+  flex: 0 0 auto;
+  width: 260px;
+}
+
+.usage-natural-period-billing-picker {
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-billing-picker:hover,
+.usage-natural-period-billing-picker:focus-visible {
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
+}
+
+.usage-natural-period-picker.ant-picker {
+  min-height: 38px;
+  padding-inline: 12px;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border-color: var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-picker .ant-picker-input > input {
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-natural-period-picker.ant-picker:hover,
+.usage-natural-period-picker.ant-picker-focused {
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
+}
+
+.usage-natural-period-panel {
+  display: grid;
+  grid-template-columns: 150px minmax(280px, auto);
+  align-items: stretch;
+}
+
+.usage-natural-period-calendar {
+  min-width: 0;
+}
+
+.usage-natural-period-panel-inline {
+  width: min(100%, 760px);
+  overflow: hidden;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-calendar-inline {
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+}
+
+.usage-natural-period-billing-panel {
+  display: grid;
+  min-height: 312px;
+  place-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+}
+
+.usage-natural-period-billing-panel > span {
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.usage-natural-period-billing-panel > strong {
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.usage-natural-period-billing-panel > small {
+  max-width: 360px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.usage-natural-period-shortcuts {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 150px;
+  padding: 14px 12px;
+  background: transparent;
+  border-right: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+}
+
+.usage-natural-period-shortcuts > strong {
+  margin-bottom: 2px;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.usage-natural-period-shortcut-options > button {
+  display: grid;
+  justify-content: start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.usage-natural-period-shortcut span {
+  font-size: 14px;
+  font-weight: inherit;
+  line-height: 1.2;
+}
+
+.usage-natural-period-shortcut small {
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.usage-natural-period-current {
+  justify-self: start;
+  margin-top: 4px;
+  padding-inline: 4px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+}
+
+.usage-natural-period-inline-panel {
+  display: grid;
+  min-height: 312px;
+  grid-template-rows: 56px minmax(0, 1fr);
+}
+
+.usage-natural-period-inline-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+}
+
+.usage-natural-period-inline-header strong {
+  overflow: hidden;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-natural-period-inline-header button {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-inline-header button:hover,
+.usage-natural-period-inline-header button:focus-visible {
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
+  outline: none;
+}
+
+.usage-natural-period-month-grid,
+.usage-natural-period-year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(76px, 1fr));
+  gap: 18px 26px;
+  align-content: center;
+  padding: 30px 52px;
+}
+
+.usage-natural-period-month-cell,
+.usage-natural-period-year-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--app-text, var(--admin-color-text-body, #334155));
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.2;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-month-cell > span:first-child,
+.usage-natural-period-year-cell > span:first-child,
+.usage-natural-period-day-cell > span:first-child {
+  position: relative;
+  z-index: 1;
+}
+
+.usage-natural-period-month-cell:hover,
+.usage-natural-period-year-cell:hover,
+.usage-natural-period-month-cell:focus-visible,
+.usage-natural-period-year-cell:focus-visible {
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
+  border-color: rgba(124, 58, 237, 0.18);
+  outline: none;
+}
+
+.usage-natural-period-month-cell[aria-pressed='true'],
+.usage-natural-period-year-cell[aria-pressed='true'] {
+  color: #ffffff;
+  background: var(--app-primary, var(--admin-color-primary, #3264d6));
+}
+
+.usage-natural-period-inline-day-panel {
+  min-height: 340px;
+}
+
+.usage-natural-period-weekday-row,
+.usage-natural-period-day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(34px, 1fr));
+}
+
+.usage-natural-period-weekday-row {
+  gap: 4px;
+  padding: 12px 26px 4px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.usage-natural-period-day-grid {
+  gap: 6px;
+  align-content: start;
+  padding: 8px 26px 24px;
+}
+
+.usage-natural-period-day-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 34px;
+  color: var(--app-text, var(--admin-color-text-body, #334155));
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-natural-period-heat-level-1 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 14%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+  );
+  border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 18%, transparent);
+}
+
+.usage-natural-period-heat-level-2 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 24%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+  );
+  border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 28%, transparent);
+}
+
+.usage-natural-period-heat-level-3 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 36%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+  );
+  border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 40%, transparent);
+}
+
+.usage-natural-period-heat-level-4 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 52%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
+  );
+  border-color: color-mix(in srgb, var(--usage-natural-period-heat-color) 56%, transparent);
+}
+
+.usage-natural-period-heat-mark {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  width: 18px;
+  height: 3px;
+  pointer-events: none;
+  background: var(--usage-natural-period-heat-color);
+  border-radius: 999px;
+}
+
+.usage-natural-period-day-cell .usage-natural-period-heat-mark {
+  right: 50%;
+  width: 13px;
+  transform: translateX(50%);
+}
+
+.usage-natural-period-month-cell[aria-pressed='true'] .usage-natural-period-heat-mark,
+.usage-natural-period-year-cell[aria-pressed='true'] .usage-natural-period-heat-mark,
+.usage-natural-period-day-cell[aria-pressed='true'] .usage-natural-period-heat-mark {
+  background: var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff));
+  opacity: 0.82;
+}
+
+.usage-natural-period-day-cell-outside {
+  color: var(--app-muted, var(--admin-color-text-secondary, #94a3b8));
+}
+
+.usage-natural-period-day-cell:hover,
+.usage-natural-period-day-cell:focus-visible,
+.usage-natural-period-day-cell-week-selected {
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
+  border-color: rgba(124, 58, 237, 0.16);
+  outline: none;
+}
+
+.usage-natural-period-day-cell[aria-pressed='true'] {
+  color: #ffffff;
+  background: var(--app-primary, var(--admin-color-primary, #3264d6));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
+}
+
+.usage-call-volume-chart-canvas,
+.usage-call-volume-chart-state,
+.usage-call-volume-chart-fallback {
+  width: 100%;
+  min-width: 0;
+  height: var(--usage-call-volume-height, 286px);
+  min-height: var(--usage-call-volume-height, 286px);
+  overflow: hidden;
+  background: var(--app-surface-soft, var(--admin-color-bg-fill, #f8fafc));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-call-volume-chart-state {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 18px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  text-align: center;
+}
+
+.usage-call-volume-chart-state > strong {
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-call-volume-chart-state .ant-alert {
+  width: min(100%, 520px);
+  text-align: left;
+}
+
+.usage-call-volume-chart-canvas-clickable {
+  cursor: pointer;
+}
+
+.usage-call-volume-chart-empty-text {
+  font-size: 13px;
+}
+
+.usage-call-volume-chart-fallback {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.usage-call-volume-chart-fallback-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.76fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 7px 8px;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-call-volume-chart-fallback-row-clickable {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.usage-call-volume-chart-fallback-row-clickable:hover,
+.usage-call-volume-chart-fallback-row-clickable:focus-visible {
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
+}
+
+.usage-call-volume-chart-fallback-row .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-call-volume-tooltip-title {
+  margin-bottom: 6px;
+  color: var(--app-heading, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.usage-call-volume-tooltip-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 120px;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.usage-call-volume-tooltip-row strong {
+  color: var(--app-heading, #0f172a);
+  font-weight: 600;
+  text-align: right;
+}
+
+@container usage-call-volume (max-width: 760px) {
+  .usage-call-volume-chart-toolbar {
+    justify-content: stretch;
+  }
+
+  .usage-natural-period-control {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .usage-natural-period-control-toolbar {
+    align-items: stretch;
+  }
+
+  .usage-natural-period-toolbar-segments {
+    width: 100%;
+  }
+
+  .usage-natural-period-toolbar-segment {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+
+  .usage-natural-period-toolbar-picker {
+    width: 100%;
+  }
+
+  .usage-natural-period-toolbar-date.usage-natural-period-picker,
+  .usage-natural-period-toolbar-date.usage-natural-period-picker.ant-picker {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .usage-natural-period-toolbar-current {
+    justify-content: flex-start;
+  }
+
+  .usage-natural-period-picker {
+    width: 100%;
+  }
+
+  .usage-natural-period-panel,
+  .usage-natural-period-panel-inline {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .usage-natural-period-shortcuts {
+    border-right: 0;
+    border-bottom: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  }
+
+  .usage-natural-period-month-grid,
+  .usage-natural-period-year-grid {
+    gap: 12px;
+    padding: 22px 20px;
+  }
+
+  .usage-natural-period-weekday-row,
+  .usage-natural-period-day-grid {
+    padding-inline: 16px;
+  }
+
+  .usage-call-volume-chart-fallback-row {
+    grid-template-columns: minmax(64px, 0.7fr) minmax(0, 1fr);
+  }
+
+  .usage-call-volume-chart-fallback-row .ant-typography:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Dark-safe heat cells and panels */
+.theme-dark .usage-natural-period-heat-0 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 14%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  ) !important;
+}
+.theme-dark .usage-natural-period-heat-1 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 24%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  ) !important;
+}
+.theme-dark .usage-natural-period-heat-2 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 36%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  ) !important;
+}
+.theme-dark .usage-natural-period-heat-3 {
+  background: color-mix(
+    in srgb,
+    var(--usage-natural-period-heat-color) 52%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  ) !important;
+}

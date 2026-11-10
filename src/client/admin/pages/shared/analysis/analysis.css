@@ -1,0 +1,425 @@
+.analysis-dashboard {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.analysis-introduce-row {
+  display: grid;
+  gap: 24px;
+  margin-bottom: 24px;
+  min-width: 0;
+  grid-template-columns: repeat(var(--analysis-kpi-count, 4), minmax(0, 1fr));
+}
+
+@media (max-width: 1599px) {
+  .analysis-introduce-row[data-kpi-count='5'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); /* 3+2, not orphan */
+  }
+}
+
+@media (max-width: 1199px) {
+  .analysis-introduce-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  .analysis-introduce-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.analysis-range-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.analysis-range-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 991px) {
+  .analysis-range-toolbar {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+.analysis-chart-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 14px;
+}
+
+.analysis-chart-card-title {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.analysis-chart-card-total {
+  margin-top: 8px;
+  color: var(--admin-color-text-heading, #0f172a);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.analysis-chart-card-content {
+  margin-top: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.analysis-chart-card-hint {
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 13px;
+}
+
+.analysis-chart-card-footer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--admin-color-split, #f0f0f0);
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.analysis-chart-card-footer strong {
+  color: var(--admin-color-text-heading, #0f172a);
+  font-weight: 600;
+}
+
+/* Metric tabs only switch the chart below; hide empty tab panes */
+
+.analysis-card-extra-hint {
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.analysis-chart-type-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.analysis-sales-bar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 0 24px 24px;
+  min-height: 300px;
+  overflow: hidden;
+}
+
+.analysis-sales-rank {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 24px 24px;
+}
+
+@media (max-width: 575px) {
+  .analysis-sales-bar {
+    padding-inline: 12px 0;
+  }
+
+  .analysis-sales-rank {
+    padding-inline: 12px;
+  }
+}
+
+.analysis-sales-rank-empty {
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+}
+
+.analysis-ranking-title {
+  margin: 0 0 16px;
+  color: var(--admin-color-text-heading, #0f172a);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.analysis-ranking-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.analysis-ranking-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  min-width: 0;
+}
+
+.analysis-ranking-number {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--admin-color-bg-fill, #f5f5f5);
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.analysis-ranking-number-active {
+  background: var(--admin-color-text-heading, #0f172a);
+  color: #fff;
+}
+
+.analysis-ranking-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-color-text-body, #334155);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analysis-ranking-main {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.analysis-ranking-list-heat .analysis-ranking-name {
+  flex: none;
+  width: 100%;
+}
+
+.analysis-ranking-heat {
+  width: 100%;
+  min-width: 0;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--analysis-heat-color, #3264d6) 10%, transparent);
+}
+
+.analysis-ranking-heat-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--analysis-heat-color, #3264d6);
+  opacity: 0.35;
+}
+
+.analysis-ranking-heat-level-1 .analysis-ranking-heat-fill {
+  opacity: 0.28;
+}
+
+.analysis-ranking-heat-level-2 .analysis-ranking-heat-fill {
+  opacity: 0.48;
+}
+
+.analysis-ranking-heat-level-3 .analysis-ranking-heat-fill {
+  opacity: 0.68;
+}
+
+.analysis-ranking-heat-level-4 .analysis-ranking-heat-fill {
+  opacity: 0.9;
+}
+
+.analysis-ranking-value {
+  flex: 0 0 auto;
+  color: var(--admin-color-text-heading, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-ranking-pagination {
+  margin-top: 16px;
+  min-width: 0;
+}
+
+.analysis-number-info {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.analysis-number-info strong {
+  color: var(--admin-color-text-heading, #0f172a);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.analysis-number-info span {
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.analysis-risk-banner {
+  margin-bottom: 16px;
+  max-width: 100%;
+}
+
+.analysis-light-chart-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+}
+
+.analysis-light-chart-wrap-compact {
+  min-height: 46px;
+}
+
+.analysis-light-chart {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.analysis-light-chart-grid {
+  stroke: var(--admin-color-border-secondary, #e2e8f0);
+  stroke-dasharray: 3 5;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.analysis-light-chart-axis-label {
+  fill: var(--admin-color-text-secondary, #64748b);
+  font-size: 12px;
+}
+
+.analysis-light-chart-compact {
+  min-height: 46px;
+}
+
+.analysis-light-chart-tooltip {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  max-width: 100%;
+  padding: 6px 10px;
+  pointer-events: none;
+  color: var(--admin-color-text-light-solid, #fff);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--admin-color-bg-spotlight, rgb(0 0 0 / 75%));
+  border-radius: 6px;
+  box-shadow: var(--admin-box-shadow-secondary, 0 6px 16px 0 rgb(0 0 0 / 8%));
+  transform: translateX(-50%);
+}
+
+.analysis-light-chart-tooltip-label {
+  color: rgb(255 255 255 / 75%);
+}
+
+.analysis-light-chart-tooltip-value {
+  font-weight: 600;
+}
+
+.analysis-light-donut {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 20px;
+  min-height: 320px;
+  width: 100%;
+  min-width: 0;
+}
+
+.analysis-light-donut-plot {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.analysis-light-donut-total-label {
+  fill: var(--admin-color-text-secondary, #64748b);
+  font-size: 12px;
+}
+
+.analysis-light-donut-total {
+  fill: var(--admin-color-text-heading, #0f172a);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.analysis-light-donut-legend {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  list-style: none;
+}
+
+.analysis-light-donut-legend li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.analysis-light-donut-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.analysis-light-donut-legend span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-color-text-body, #334155);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analysis-light-donut-legend strong {
+  color: var(--admin-color-text-heading, #0f172a);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1199px) {
+  .analysis-light-donut {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-height: 0;
+  }
+}

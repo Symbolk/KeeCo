@@ -1,0 +1,35 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../plugins/src/builtin/sessions/service"
+    },
+    {
+      "path": "../agent-context"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../notifications"
+    },
+    {
+      "path": "../plugin-metadata"
+    },
+    {
+      "path": "../identity"
+    }
+  ]
+}

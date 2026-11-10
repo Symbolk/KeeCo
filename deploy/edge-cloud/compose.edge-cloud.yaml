@@ -1,0 +1,97 @@
+# Edge-cloud isolated verification topology (deploy/edge-cloud/README.md).
+#
+# Example wiring for ONE cloud node + PostgreSQL + an S3-compatible object
+# backend, for A05's isolated unified acceptance. Distinct names, ports and
+# volumes from the development stack in deploy/compose.yaml — never run both
+# against the same database, and never point this at the shared dev `keeco`
+# schema. All credentials below are dev-only placeholders.
+#
+# Usage (verification only): copy cloud-node.yaml.example to a gitignored
+# file, fill placeholders, and reference it from the api service command.
+# Template only; unverified until A05 unified acceptance.
+
+name: keeco-edge-cloud-verify
+services:
+  postgres:
+    image: postgres:17-alpine
+    # S16 lagging-watermark proof (A03 §8): cloudSyncHorizon asserts at boot
+    # that this server enforces a finite transaction_timeout <= the declared
+    # 60s horizon — PG 17's default is disabled (0), which would fail-close
+    # the cloud sync face at startup.
+    command: ['postgres', '-c', 'transaction_timeout=60s']
+    environment:
+      POSTGRES_DB: keeco_edge_cloud
+      POSTGRES_USER: keeco
+      POSTGRES_PASSWORD: keeco_dev_only
+    ports:
+      - '127.0.0.1:55433:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U keeco -d keeco_edge_cloud']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rustfs:
+    # S3-compatible artifact backend for the cloud node (bucket
+    # keeco-edge-cloud is created by the operator or the harness).
+    image: rustfs/rustfs:1.0.0
+    environment:
+      RUSTFS_ACCESS_KEY: keeco_edge_dev
+      RUSTFS_SECRET_KEY: keeco_edge_dev_only
+    ports:
+      - '127.0.0.1:9002:9000'
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY wget -q -O /dev/null http://127.0.0.1:9000/health/live || exit 1'
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    profiles: ['edge-cloud']
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    # Migrations must include 0274 (sync authority) BEFORE any /api/v1/sync
+    # traffic; the migrate service always runs to completion first.
+    command:
+      [
+        'node',
+        'apps/cli/dist/index.js',
+        'db',
+        'migrate',
+        '--config',
+        'deploy/edge-cloud/local.yaml'
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    profiles: ['edge-cloud']
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    command: ['node', 'apps/api/dist/index.js', '--config', 'deploy/edge-cloud/local.yaml']
+    ports:
+      # Distinct from the dev stack's 4310 and the daily services.
+      - '127.0.0.1:4311:4310'
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  rustfs-data:

@@ -1,0 +1,198 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useTranslation } from 'react-i18next';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { Alert, Button, Spin } from '@keeco/components/basic';
+import { Bell } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { AppNotificationView } from '@keeco/shared/api';
+import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
+import { useSignedIn } from '../guestAccess';
+import './NotificationsPage.css';
+
+function NotificationsPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  useTranslation();
+  const embedded = useDesktopWindow()?.embedded;
+  const signedIn = useSignedIn();
+  const notifications = useAppNotifications({ limit: 20 }, { enabled: signedIn, retry: false });
+  const markRead = useMarkAppNotificationRead();
+  const navigate = useNavigate();
+  const items = notifications.data?.data ?? [];
+  const [joiningId, setJoiningId] = useState<string>();
+  const acting = useRef(false);
+  const [actionError, setActionError] = useState<string>();
+
+  async function handleMarkRead(item: AppNotificationView) {
+    if (acting.current) return;
+    acting.current = true;
+    setActionError(undefined);
+    setJoiningId(item.id);
+    try {
+      if (!item.readAt) {
+        await markRead.mutateAsync(item.id);
+      }
+    } catch {
+      setActionError(item.id);
+    } finally {
+      acting.current = false;
+      setJoiningId(undefined);
+    }
+  }
+
+  return (
+    <main
+      className="app-notifications-page"
+      data-control="notifications"
+      aria-label={interfaceCopy('通知中心')}
+    >
+      <WindowToolbar as="header" className="app-notifications-header">
+        <div>{!embedded && <h1>{interfaceCopy('通知中心')}</h1>}</div>
+      </WindowToolbar>
+      <NotificationList
+        signedIn={signedIn}
+        items={items}
+        loading={notifications.isLoading || notifications.isFetching}
+        error={Boolean(notifications.error)}
+        joiningId={joiningId}
+        actionError={actionError}
+        onRetry={() => void notifications.refetch()}
+        onAction={(item) => {
+          if (safeNotificationRoute(item.actionRoute)) void navigate(item.actionRoute);
+        }}
+        onMarkRead={(item) => void handleMarkRead(item)}
+      />
+    </main>
+  );
+}
+
+function NotificationList({
+  signedIn,
+  items,
+  loading,
+  error,
+  joiningId,
+  actionError,
+  onRetry,
+  onAction,
+  onMarkRead
+}: {
+  signedIn: boolean;
+  items: AppNotificationView[];
+  loading: boolean;
+  error: boolean;
+  joiningId?: string;
+  actionError?: string;
+  onRetry: () => void;
+  onAction: (item: AppNotificationView) => void;
+  onMarkRead: (item: AppNotificationView) => void;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  if (!signedIn) {
+    return (
+      <div className="app-notifications-empty-state">
+        <Bell size={20} aria-hidden />
+        <strong>{interfaceCopy('登录后查看通知')}</strong>
+      </div>
+    );
+  }
+  if (loading && items.length === 0) {
+    return (
+      <div className="app-notifications-empty-state">
+        <Spin size="small" />
+        <strong>{interfaceCopy('正在加载通知')}</strong>
+      </div>
+    );
+  }
+  if (error && items.length === 0) {
+    return (
+      <div className="app-notifications-empty-state">
+        <Bell size={20} aria-hidden />
+        <strong>{interfaceCopy('通知加载失败')}</strong>
+        <Button size="small" onClick={onRetry}>
+          {interfaceCopy('重试')}
+        </Button>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <div className="app-notifications-empty-state">
+        <Bell size={20} aria-hidden />
+        <strong>{interfaceCopy('暂无通知')}</strong>
+      </div>
+    );
+  }
+  return (
+    <div className="app-notifications-list" aria-busy={loading}>
+      {error ? (
+        <Alert
+          type="error"
+          title={interfaceCopy('通知加载失败')}
+          action={
+            <Button onClick={onRetry} loading={loading}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      ) : null}
+      {items.map((item) => (
+        <article className="app-notifications-row" key={item.id}>
+          <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
+          <strong>{item.title}</strong>
+          {item.body ? <span>{item.body}</span> : null}
+          <div className="app-notifications-actions">
+            <small>{formatShortDateTime(item.createdAt)}</small>
+            {item.actionLabel && safeNotificationRoute(item.actionRoute) ? (
+              <Button size="small" type="link" onClick={() => onAction(item)}>
+                {item.actionLabel}
+              </Button>
+            ) : null}
+            <Button
+              size="small"
+              type="text"
+              loading={joiningId === item.id}
+              disabled={Boolean(item.readAt || (joiningId && joiningId !== item.id))}
+              onClick={() => onMarkRead(item)}
+            >
+              {interfaceCopy(item.readAt ? '已读' : '标记已读')}
+            </Button>
+          </div>
+          {actionError === item.id ? (
+            <span className="app-notifications-action-error" role="alert">
+              {interfaceCopy('标记已读失败，请重试')}
+            </span>
+          ) : null}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function safeNotificationRoute(route: string): boolean {
+  return (
+    route.startsWith('/') &&
+    !route.startsWith('//') &&
+    !route.includes('\\') &&
+    ![...route].some((character) => character.charCodeAt(0) <= 32)
+  );
+}
+
+function formatShortDateTime(value: string | undefined): string {
+  if (!value) return '暂无记录';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '暂无记录';
+  return new Intl.DateTimeFormat(interfaceLocale(), {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
+}
+
+export default withHostFeature(NotificationsPage, 'notifications');

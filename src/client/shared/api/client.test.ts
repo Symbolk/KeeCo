@@ -1,0 +1,552 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiBaseUrl, apiQuery, apiRequest, apiResponse } from './client';
+import { getClientApp, setClientApp } from './clientApp';
+import { MANAGEMENT_SESSION_EXPIRED, setManagementCredentialActive } from './credentialAudience';
+import { ApiError } from './errors';
+import {
+  clearSessionHint,
+  getSessionFlag,
+  markSessionAbsent,
+  markSessionPresent,
+  onAuthChallenge
+} from './session';
+import { setActiveTenantScope } from './tenantScope';
+
+const fetchMock = vi.fn();
+
+describe('apiBaseUrl', () => {
+  it('defaults to empty (same-origin) when env unset', () => {
+    vi.stubEnv('VITE_API_BASE_URL', '');
+    expect(apiBaseUrl()).toBe('');
+  });
+
+  it('ignores retired environment overrides', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080/');
+    expect(apiBaseUrl()).toBe('');
+  });
+});
+
+describe('apiRequest', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+    markSessionPresent();
+    setClientApp('admin');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    fetchMock.mockReset();
+    markSessionAbsent();
+    clearSessionHint();
+    setActiveTenantScope(null);
+    setClientApp('admin');
+    vi.unstubAllEnvs();
+  });
+
+  it('bounds a stalled read, aborts its transport and allows a fresh retry', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const request = apiQuery('/api/v1/projects');
+    const rejected = expect(request).rejects.toMatchObject({
+      status: 408,
+      body: { code: 'request_timeout' }
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejected;
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    fetchMock.mockResolvedValueOnce(new Response('{"projects":[]}'));
+    expect(await apiQuery('/api/v1/projects')).toEqual({ projects: [] });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds response-body parsing as well as waiting for headers', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ start() {} })));
+    const rejected = expect(apiQuery('/api/v1/projects')).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejected;
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it('lets a caller cancel immediately even when the transport does not settle', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const controller = new AbortController();
+    const rejected = expect(
+      apiQuery('/api/v1/projects', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await rejected;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not apply the read deadline to commands or open streams', async () => {
+    vi.useFakeTimers();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const command = apiRequest('/api/v1/command', { method: 'POST', body: {} });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    finish(new Response('{}'));
+    await command;
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ start() {} })));
+    const stream = await apiResponse('/api/v1/events');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(stream.body?.locked).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await stream.body?.cancel();
+  });
+
+  it('releases a stalled shared local renewal so subsequent requests can recover', async () => {
+    vi.useFakeTimers();
+    const denied = () =>
+      new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+    fetchMock.mockResolvedValueOnce(denied()).mockImplementationOnce(() => new Promise(() => {}));
+    const rejected = expect(apiQuery('/api/v1/projects')).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await rejected;
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(new Response('{"projects":[]}'));
+    expect(await apiQuery('/api/v1/projects')).toEqual({ projects: [] });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/v1/auth/local-default')
+    ).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('restores a local session and replays only a command refused before its handler', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } })
+      )
+      .mockResolvedValueOnce(new Response('{"accountId":"same-account"}'))
+      .mockResolvedValueOnce(new Response('{"accepted":true}'));
+    expect(
+      await apiRequest('/api/v1/session-inputs', {
+        method: 'POST',
+        body: { text: 'Continue' },
+        headers: { 'Idempotency-Key': 'same-request' }
+      })
+    ).toEqual({ accepted: true });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/v1/session-inputs',
+      '/api/v1/auth/local-default',
+      '/api/v1/session-inputs'
+    ]);
+    expect(fetchMock.mock.calls[2]?.[1]).toEqual(fetchMock.mock.calls[0]?.[1]);
+    expect(reasons).toEqual([]);
+    expect(getSessionFlag()).toBe(true);
+    stop();
+  });
+
+  it('does not loop when local renewal is refused or the retried request is still unauthorized', async () => {
+    const denied = () =>
+      new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('', { status: 401 }));
+    await expect(
+      apiRequest('/api/v1/session-inputs', { method: 'POST', body: {} })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockReset();
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(denied());
+    await expect(
+      apiRequest('/api/v1/session-inputs', { method: 'POST', body: {} })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares local renewal across concurrent requests', async () => {
+    let renew!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      renew = resolve;
+    });
+    let count = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/auth/local-default') return pending;
+      if (++count <= 2)
+        return new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+      return new Response('{}');
+    });
+    const first = apiRequest('/api/v1/one'),
+      second = apiRequest('/api/v1/two');
+    await vi.waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter((call) => call[0] === '/api/v1/auth/local-default')
+      ).toHaveLength(1)
+    );
+    renew(new Response('{}'));
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('recovers semantic reads without changing credentials, but never replays commands', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"data":[]}', { status: 200 }));
+    const read = apiQuery('/api/self/v1/models');
+    await vi.runAllTimersAsync();
+    expect(await read).toEqual({ data: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
+    await expect(
+      apiRequest('/api/v1/auth/login', { method: 'POST', body: { email: 'test@example.com' } })
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends credentials + JSON body, returns parsed JSON (session via cookie, no bearer)', async () => {
+    setActiveTenantScope('7Qx4mN9pL2aZ');
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: '1' }), { status: 200 }));
+
+    const result = await apiRequest<{ id: string }>('/api/v1/me', {
+      body: { x: 1 }
+    });
+
+    expect(result).toEqual({ id: '1' });
+    const [url, init] = fetchMock.mock.calls[0];
+    const transportUrl = new URL(String(url), 'http://localhost');
+    expect(transportUrl.pathname).toBe('/api/v1/me');
+    expect(transportUrl.searchParams.get('tenantId')).toBe('7Qx4mN9pL2aZ');
+    // Session token is in an HttpOnly cookie, never a bearer header on the
+    // control-plane client.
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(init.headers['X-TLAIC-Client-App']).toBe('admin');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(init.body).toBe(JSON.stringify({ x: 1 }));
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    expect(init.cache).toBe('no-store');
+  });
+
+  it('allows callers to override the default no-store cache policy', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+
+    await apiQuery('/api/public/v1/branding', { cache: 'reload' });
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.cache).toBe('reload');
+  });
+
+  it('declares the employee client app so sessions stay isolated', async () => {
+    setClientApp('app');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await apiQuery('/api/center/v1/me');
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['X-TLAIC-Client-App']).toBe('app');
+  });
+
+  it('declares the platform client app independently from tenant admin', async () => {
+    setClientApp('platform');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+
+    await apiQuery('/api/center/v1/me');
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['X-TLAIC-Client-App']).toBe('platform');
+  });
+
+  it('can probe the admin session once without changing the active employee app', async () => {
+    setClientApp('app');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+
+    await apiQuery('/api/center/v1/me', { clientApp: 'admin' });
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['X-TLAIC-Client-App']).toBe('admin');
+    expect(getClientApp()).toBe('app');
+  });
+
+  it('appends query params, skipping null/undefined', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('null', { status: 200 }));
+    await apiRequest('/api/v1/auth/login', {
+      query: { month: '2026-06', drop: undefined, keep: 0 }
+    });
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain('month=2026-06');
+    expect(url).toContain('keep=0');
+    expect(url).not.toContain('drop');
+  });
+
+  it('moves path identifiers into named query parameters', async () => {
+    setActiveTenantScope('7Qx4mN9pL2aZ');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await apiQuery('/api/v1/models/routes', { query: { id: 'model-1' } });
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/models/routes');
+    expect(url.searchParams.get('id')).toBe('model-1');
+  });
+
+  it('sends active tenant scope for tenant API requests', async () => {
+    setActiveTenantScope('7Qx4mN9pL2aZ');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await apiQuery('/api/v1/models');
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/models');
+    expect(url.searchParams.get('tenantId')).toBe('7Qx4mN9pL2aZ');
+  });
+
+  it('drops the in-memory session flag on a 401 backend error', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'invalid credentials' }), { status: 401 })
+    );
+    await expect(apiRequest('/api/v1/auth/login')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      code: 'unauthorized',
+      message: 'invalid credentials'
+    });
+    expect(getSessionFlag()).toBe(false);
+  });
+  it('preserves a workspace login when personal memory requires an independent account', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 'independent_account_required', message: '此功能需要独立个人账号' }
+          }),
+          { status: 403 }
+        )
+      );
+      await expect(apiQuery('/api/v1/account/memory')).rejects.toMatchObject({ status: 403 });
+      expect(getSessionFlag()).toBe(true);
+      expect(reasons).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it('drops the session for raw streaming responses before the caller reads the body', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'authentication required' }), { status: 401 })
+    );
+
+    const response = await apiResponse('/api/v1/auth/login', {
+      headers: { Accept: 'text/event-stream' }
+    });
+
+    expect(response.status).toBe(401);
+    expect(getSessionFlag()).toBe(false);
+    await expect(response.json()).resolves.toEqual({ error: 'authentication required' });
+  });
+
+  it('keeps session on tenant context 401 so center sessions survive tenant-scope mistakes', async () => {
+    setActiveTenantScope('7Qx4mN9pL2aZ');
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'tenant context required' }), { status: 401 })
+    );
+    await expect(apiQuery('/api/v1/models')).rejects.toBeInstanceOf(ApiError);
+    expect(getSessionFlag()).toBe(true);
+  });
+
+  it('challenges with expired when a hinted session receives a 401', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'expired' }), { status: 401 })
+    );
+
+    await expect(apiRequest('/api/v1/auth/login')).rejects.toMatchObject({ status: 401 });
+    expect(reasons).toEqual(['expired']);
+    expect(getSessionFlag()).toBe(false);
+    stop();
+  });
+
+  it('challenges with missing when a 401 arrives without a session hint', async () => {
+    markSessionAbsent();
+    clearSessionHint();
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'authentication required' }), { status: 401 })
+    );
+
+    await expect(apiRequest('/api/v1/auth/login')).rejects.toMatchObject({ status: 401 });
+    expect(reasons).toEqual(['missing']);
+    stop();
+  });
+
+  it('does not challenge a failed unauthenticated login request', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'invalid credentials' }), { status: 401 })
+    );
+
+    await expect(apiRequest('/api/v1/auth/login', { unauthenticated: true })).rejects.toMatchObject(
+      { status: 401 }
+    );
+    expect(reasons).toEqual([]);
+    stop();
+  });
+
+  it('keeps the session when tolerate401 is set', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'expired' }), { status: 401 })
+    );
+    await expect(apiRequest('/api/v1/auth/login', { tolerate401: true })).rejects.toBeInstanceOf(
+      ApiError
+    );
+    expect(getSessionFlag()).toBe(true);
+  });
+
+  it('uses a safe public message for an unstructured server error', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 500, statusText: 'boom' }));
+    await expect(apiRequest('/api/v1/auth/login')).rejects.toMatchObject({
+      status: 500,
+      code: 'server_error',
+      message: '服务暂时异常，请稍后重试'
+    });
+  });
+
+  it('does not expose a reverse-proxy HTML error page as user-visible copy', async () => {
+    const html = '<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>';
+    fetchMock.mockResolvedValueOnce(
+      new Response(html, {
+        status: 502,
+        statusText: 'Bad Gateway',
+        headers: { 'Content-Type': 'text/html' }
+      })
+    );
+
+    await expect(apiRequest('/api/v1/auth/login', { unauthenticated: true })).rejects.toMatchObject(
+      {
+        status: 502,
+        code: 'server_error',
+        message: '服务暂时不可用，请稍后重试',
+        body: html
+      }
+    );
+  });
+
+  it('does not expose a structured internal error as user-visible copy', async () => {
+    const body = {
+      code: 'internal_error',
+      error: 'An internal error occurred. [internal_error]',
+      request_id: 'request-1'
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(body), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+
+    await expect(apiRequest('/api/v1/app-store/items')).rejects.toMatchObject({
+      status: 500,
+      code: 'server_error',
+      message: '服务暂时异常，请稍后重试',
+      body
+    });
+  });
+
+  it('keeps a structured backend error message for server failures', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: '登录服务正在启动' }), { status: 503 })
+    );
+
+    await expect(apiRequest('/api/v1/auth/login', { unauthenticated: true })).rejects.toMatchObject(
+      {
+        status: 503,
+        message: '登录服务正在启动'
+      }
+    );
+  });
+
+  it('converts a network failure into ApiError(code=network)', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(apiRequest('/api/v1/auth/login')).rejects.toMatchObject({
+      code: 'network'
+    });
+  });
+
+  it('omits Authorization when unauthenticated (login)', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await apiRequest('/api/v1/auth/login', { unauthenticated: true });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+});
+
+describe('apiQuery', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+    setClientApp('app');
+  });
+  afterEach(() => {
+    fetchMock.mockReset();
+    markSessionAbsent();
+    clearSessionHint();
+    setClientApp('admin');
+    vi.unstubAllEnvs();
+  });
+
+  it.each([401, 404, 405])('does not retry a failed GET when the status is %s', async (status) => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'query failed' }), { status })
+    );
+
+    await expect(
+      apiQuery('/api/self/v1/collaboration-runs', {
+        query: { limit: 20 },
+        tolerate401: true
+      })
+    ).rejects.toMatchObject({ status });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      '/api/self/v1/collaboration-runs?limit=20'
+    );
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('GET');
+  });
+});
+
+describe('management credential transport', () => {
+  afterEach(() => {
+    setManagementCredentialActive(false);
+    vi.unstubAllGlobals();
+  });
+  it('reports a rejected management credential without replaying the write', async () => {
+    setManagementCredentialActive(true);
+    const listener = vi.fn();
+    window.addEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+    const transport = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'management_session_required' } }), {
+        status: 403
+      })
+    );
+    vi.stubGlobal('fetch', transport);
+    try {
+      await expect(apiRequest('/api/v1/users', { method: 'POST', body: {} })).rejects.toMatchObject(
+        { status: 403 }
+      );
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+    }
+  });
+  it('keeps personal model configuration on use credentials with management open', async () => {
+    setManagementCredentialActive(true);
+    const transport = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', transport);
+    await apiRequest('/api/v1/model-providers', { query: { scope: 'own' }, body: {} });
+    expect(transport.mock.calls[0][1].headers['X-KeeCo-Credential-Audience']).toBe('use');
+  });
+});

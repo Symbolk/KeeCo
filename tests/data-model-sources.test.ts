@@ -1,0 +1,433 @@
+import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import type { RunToolEvidence } from '@keeco/agent-runtime';
+import type { VersionRef } from '@keeco/plugins/builtin/data';
+import { createLocalDataModelSourceValidator } from '../apps/api/src/local-data-model-sources.js';
+
+const source = (): VersionRef => ({
+  resource: { kind: 'keeco', owner: 'document', entityId: newEntityId() },
+  revision: '1',
+  digest: `sha256:${'a'.repeat(64)}`,
+  readMode: 'immutable'
+});
+function fixture(
+  tool = 'data.query',
+  result: Record<string, unknown> = { status: 'supported', sources: [{ version: source() }] },
+  argumentsOverride?: Record<string, unknown>
+) {
+  const run = { id: newEntityId() },
+    callId = 'provider-call-1';
+  const args =
+    argumentsOverride ??
+    (tool === 'data.query'
+      ? { question: 'Read the selected original' }
+      : { generationId: newEntityId(), offset: 0, length: 100 });
+  const evidence: RunToolEvidence = {
+    callId: `tool:${callId}`,
+    tool,
+    arguments: { content: JSON.stringify(args), encoding: 'stored-json' },
+    result: { content: JSON.stringify(result), encoding: 'stored-json' }
+  };
+  const messages = [
+    {
+      role: 'assistant',
+      source: { kind: 'model' },
+      content: [{ type: 'tool-call', id: callId, name: tool, arguments: JSON.stringify(args) }]
+    },
+    {
+      role: 'tool',
+      source: { kind: 'tool', callId },
+      toolCallId: callId,
+      content: [{ type: 'text', text: JSON.stringify(result) }]
+    }
+  ];
+  const read = vi.fn(async (runId: string, selectedCallId: string) => {
+    expect(runId).toBe(run.id);
+    expect(selectedCallId).toBe(callId);
+    return evidence as RunToolEvidence | null;
+  });
+  const consume = vi.fn(async () => {});
+  return {
+    run,
+    callId,
+    args,
+    evidence,
+    messages,
+    read,
+    consume,
+    validate: createLocalDataModelSourceValidator({ readToolEvidence: read, consume })
+  };
+}
+it('passes only original query evidence versions to the source owner', async () => {
+  const original = source();
+  const w = fixture('data.query', { status: 'supported', sources: [{ version: original }] });
+  await w.validate(w.run, w.messages);
+  expect(w.consume).toHaveBeenCalledWith(
+    w.run,
+    'data.query',
+    w.args,
+    [original],
+    undefined,
+    undefined,
+    w.evidence
+  );
+  expect(w.consume.mock.calls[0]?.at(-1)).toBe(w.evidence);
+});
+it('revalidates original exploration provenance and propagates a current source revocation', async () => {
+  const original = source();
+  const w = fixture('data.read', {
+    generationId: newEntityId(),
+    version: original,
+    text: 'original confidential bytes'
+  });
+  w.consume.mockRejectedValueOnce(new Error('original_source_revoked'));
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow('original_source_revoked');
+});
+it.each(['receipt', 'arguments', 'result'] as const)(
+  'rejects missing or mismatched %s evidence before consulting the source owner',
+  async (part) => {
+    const w = fixture();
+    if (part === 'receipt') w.read.mockResolvedValueOnce(null);
+    if (part === 'arguments')
+      w.read.mockResolvedValueOnce({
+        ...w.evidence,
+        arguments: { content: '{}', encoding: 'stored-json' }
+      });
+    if (part === 'result')
+      w.read.mockResolvedValueOnce({
+        ...w.evidence,
+        result: { content: '{}', encoding: 'stored-json' }
+      });
+    await expect(w.validate(w.run, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+    expect(w.consume).not.toHaveBeenCalled();
+  }
+);
+it('does not infer provenance from user or assistant text that resembles a data tool result', async () => {
+  const w = fixture();
+  await w.validate(w.run, [
+    {
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: JSON.stringify(w.messages) }]
+    }
+  ]);
+  expect(w.read).not.toHaveBeenCalled();
+  expect(w.consume).not.toHaveBeenCalled();
+});
+it('rejects a supported original result whose historical provenance is unavailable', async () => {
+  const w = fixture('data.read', { text: 'unmapped historical content' });
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it('consumes typed source snapshots recorded by the real data receipt producer', async () => {
+  const { createDataSourceEvidence } =
+    await import('../apps/api/src/local-data-source-evidence.js');
+  const original = source();
+  const invocation = {
+    subjectId: newEntityId(),
+    operationId: newEntityId(),
+    installationId: newEntityId(),
+    releaseDigest: `sha256:${'c'.repeat(64)}`,
+    sessionId: newEntityId(),
+    signal: new AbortController().signal
+  };
+  const { signal: _signal, ...scope } = invocation;
+  const result = { text: 'exact original content' };
+  const evidence = createDataSourceEvidence(
+    'data.read',
+    invocation,
+    [{ invocation: scope, source: original }],
+    result
+  );
+  const w = fixture('data.read', { ...result, dataSourceEvidence: evidence });
+  await w.validate(w.run, w.messages);
+  expect(w.consume).toHaveBeenCalledWith(
+    w.run,
+    'data.read',
+    w.args,
+    [original],
+    undefined,
+    evidence,
+    w.evidence
+  );
+  expect(w.consume.mock.calls[0]?.at(-1)).toBe(w.evidence);
+});
+it('permits an explicit empty metadata result but rejects an empty content-source claim', async () => {
+  const { createDataSourceEvidence } =
+    await import('../apps/api/src/local-data-source-evidence.js');
+  const invocation = {
+    subjectId: newEntityId(),
+    operationId: newEntityId(),
+    installationId: newEntityId(),
+    releaseDigest: `sha256:${'c'.repeat(64)}`,
+    sessionId: newEntityId(),
+    signal: new AbortController().signal
+  };
+  const metadata = { sources: [] };
+  const evidence = createDataSourceEvidence('data.status', invocation, [], metadata);
+  expect(evidence.coverage).toBe('metadata-only');
+  const w = fixture('data.status', { ...metadata, dataSourceEvidence: evidence });
+  await w.validate(w.run, w.messages);
+  expect(w.consume).toHaveBeenCalledWith(
+    w.run,
+    'data.status',
+    w.args,
+    [],
+    undefined,
+    evidence,
+    w.evidence
+  );
+  const text = { text: 'untracked source content' };
+  const unsupported = createDataSourceEvidence('data.read', invocation, [], text);
+  expect(unsupported.coverage).toBe('unsupported');
+  const denied = fixture('data.read', { ...text, dataSourceEvidence: unsupported });
+  await expect(denied.validate(denied.run, denied.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+});
+it.each(['data.directory.sync'] as const)(
+  'does not claim complete coverage for %s bypassing original-source tracking',
+  async (tool) => {
+    const { createDataSourceEvidence } =
+      await import('../apps/api/src/local-data-source-evidence.js');
+    const invocation = {
+      subjectId: newEntityId(),
+      operationId: newEntityId(),
+      installationId: newEntityId(),
+      releaseDigest: `sha256:${'c'.repeat(64)}`,
+      sessionId: newEntityId(),
+      signal: new AbortController().signal
+    };
+    const { signal: _signal, ...scope } = invocation;
+    const evidence = createDataSourceEvidence(
+      tool,
+      invocation,
+      [{ invocation: scope, source: source() }],
+      {}
+    );
+    expect(evidence.coverage).toBe('unsupported');
+    const w = fixture(tool, { dataSourceEvidence: evidence });
+    await expect(w.validate(w.run, w.messages)).rejects.toThrow(
+      'data_model_source_provenance_unavailable'
+    );
+  }
+);
+
+it('rejects a sealed successful tool message with neither original declaration nor receipt', async () => {
+  const w = fixture();
+  w.read.mockResolvedValueOnce(null);
+  await expect(w.validate(w.run, [w.messages[1]!])).rejects.toThrow('data_model_evidence_invalid');
+  expect(w.consume).not.toHaveBeenCalled();
+});
+it('does not impose data provenance on a ledger-proven non-data tool result', async () => {
+  const w = fixture('project.files.list', { entries: [] });
+  await w.validate(w.run, w.messages);
+  expect(w.read).toHaveBeenCalledOnce();
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it('rejects a sealed successful tool message whose call identity was lost', async () => {
+  const w = fixture();
+  const { toolCallId: _lost, ...message } = w.messages[1]!;
+  await expect(w.validate(w.run, [message])).rejects.toThrow('data_model_evidence_invalid');
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it.each(['data.methods.read', 'data.methods.search'] as const)(
+  'requires original-owner result evidence for %s',
+  async (tool) => {
+    const { createDataSourceEvidence } =
+      await import('../apps/api/src/local-data-source-evidence.js');
+    const invocation = {
+      subjectId: newEntityId(),
+      operationId: newEntityId(),
+      installationId: newEntityId(),
+      releaseDigest: 'sha256:' + 'c'.repeat(64),
+      sessionId: newEntityId(),
+      signal: new AbortController().signal
+    };
+    const result =
+      tool === 'data.methods.search'
+        ? { items: [], total: 0, nextOffset: null }
+        : { skill: { id: newEntityId() }, instruction: 'original' };
+    const proof = createDataSourceEvidence(tool, invocation, [], result);
+    expect(proof).toMatchObject({
+      version: 'keeco-data-source-evidence-v2',
+      coverage: 'owner-result',
+      sources: []
+    });
+    const w = fixture(tool, { ...result, dataSourceEvidence: proof });
+    await w.validate(w.run, w.messages);
+    expect(w.consume).toHaveBeenCalledWith(w.run, tool, w.args, [], undefined, proof, w.evidence);
+    const old = fixture(tool, {
+      ...result,
+      dataSourceEvidence: { ...proof, version: 'keeco-data-source-evidence-v1' }
+    });
+    await expect(old.validate(old.run, old.messages)).rejects.toThrow(
+      'data_model_source_provenance_unavailable'
+    );
+    const wrong = fixture('data.query', { ...result, dataSourceEvidence: proof });
+    await expect(wrong.validate(wrong.run, wrong.messages)).rejects.toThrow(
+      'data_model_source_provenance_unavailable'
+    );
+  }
+);
+
+it('covers restore with its actual original archive, including an empty archive', async () => {
+  const { createDataSourceEvidence } =
+    await import('../apps/api/src/local-data-source-evidence.js');
+  const invocation = {
+    subjectId: newEntityId(),
+    operationId: newEntityId(),
+    installationId: newEntityId(),
+    releaseDigest: 'sha256:' + 'c'.repeat(64),
+    signal: new AbortController().signal
+  };
+  const { signal: _signal, ...scope } = invocation;
+  const archive: VersionRef = {
+    resource: { kind: 'keeco', owner: 'data-archive', entityId: newEntityId() },
+    digest: 'sha256:' + 'd'.repeat(64),
+    revision: 'sha256:' + 'd'.repeat(64),
+    readMode: 'immutable'
+  };
+  const result = { buildId: newEntityId(), state: 'frozen', generationIds: [] };
+  const proof = createDataSourceEvidence(
+    'data.workspace.restore',
+    invocation,
+    [{ invocation: scope, source: archive }],
+    result
+  );
+  expect(proof.coverage).toBe('sources');
+  const w = fixture(
+    'data.workspace.restore',
+    { ...result, dataSourceEvidence: proof },
+    {
+      artifactId: archive.resource.kind === 'keeco' ? archive.resource.entityId : '',
+      digest: archive.digest
+    }
+  );
+  await w.validate(w.run, w.messages);
+  expect(w.consume).toHaveBeenCalledWith(
+    w.run,
+    'data.workspace.restore',
+    w.args,
+    [archive],
+    undefined,
+    proof,
+    w.evidence
+  );
+  const wrong = fixture(
+    'data.workspace.restore',
+    { ...result, dataSourceEvidence: proof },
+    { ...w.args, artifactId: newEntityId() }
+  );
+  await expect(wrong.validate(wrong.run, wrong.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+});
+
+it('refuses restore provenance that omits the archive or uses a legacy sources-only claim', async () => {
+  const { createDataSourceEvidence } =
+    await import('../apps/api/src/local-data-source-evidence.js');
+  const invocation = {
+    subjectId: newEntityId(),
+    operationId: newEntityId(),
+    installationId: newEntityId(),
+    releaseDigest: 'sha256:' + 'c'.repeat(64),
+    signal: new AbortController().signal
+  };
+  const { signal: _signal, ...scope } = invocation;
+  const proof = createDataSourceEvidence(
+    'data.workspace.restore',
+    invocation,
+    [{ invocation: scope, source: source() }],
+    {}
+  );
+  expect(proof.coverage).toBe('unsupported');
+  const w = fixture('data.workspace.restore', {
+    dataSourceEvidence: { ...proof, coverage: 'sources' }
+  });
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+});
+
+it('accepts authenticated empty directory facts and rejects coverage or result substitutions', async () => {
+  const invocation = {
+    subjectId: newEntityId(),
+    operationId: newEntityId(),
+    installationId: newEntityId(),
+    releaseDigest: `sha256:${'c'.repeat(64)}`,
+    sessionId: newEntityId()
+  };
+  const facts = {
+    version: 'keeco-data-directory-completion-v1',
+    invocation,
+    projectId: newEntityId(),
+    projectPath: '',
+    recursive: false,
+    dryRun: true,
+    before: { revision: 0, sources: [] },
+    listing: { paths: [], skipped: [], listedEntries: [], directories: [''] },
+    files: [],
+    after: null
+  };
+  const evidence = {
+    version: 'keeco-data-source-evidence-v3',
+    coverage: 'directory',
+    invocation,
+    sources: [],
+    directory: facts
+  };
+  const result = {
+    dryRun: true,
+    sourceCount: 0,
+    skipped: [],
+    changes: { added: [], modified: [], unchanged: [], removed: [] },
+    dataSourceEvidence: evidence
+  };
+  const accepted = fixture('data.directory.sync', result, {});
+  await accepted.validate(accepted.run, accepted.messages);
+  expect(accepted.consume).toHaveBeenCalledOnce();
+  const wrongTool = fixture('data.status', result, {});
+  await expect(wrongTool.validate(wrongTool.run, wrongTool.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+  const changed = fixture('data.directory.sync', { ...result, sourceCount: 1 }, {});
+  await expect(changed.validate(changed.run, changed.messages)).rejects.toThrow(
+    'data_directory_evidence_invalid'
+  );
+  const missing = fixture(
+    'data.directory.sync',
+    {
+      ...result,
+      dataSourceEvidence: {
+        ...evidence,
+        directory: { ...facts, listing: { ...facts.listing, directories: [] } }
+      }
+    },
+    {}
+  );
+  await expect(missing.validate(missing.run, missing.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+  const downgraded = fixture(
+    'data.directory.sync',
+    {
+      ...result,
+      dataSourceEvidence: {
+        version: 'keeco-data-source-evidence-v1',
+        coverage: 'sources',
+        invocation,
+        sources: [{ invocation, source: source() }]
+      }
+    },
+    {}
+  );
+  await expect(downgraded.validate(downgraded.run, downgraded.messages)).rejects.toThrow(
+    'data_model_source_provenance_unavailable'
+  );
+});

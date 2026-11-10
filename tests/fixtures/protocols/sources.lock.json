@@ -1,0 +1,1703 @@
+{
+  "manifestVersion": 1,
+  "collectedAt": "2026-09-19",
+  "purpose": "P25a protocol spec archive lock. official/ holds byte-exact artifacts from the pinned upstream commits; samples/ holds authored positive/negative samples with their verified validation and semantic expectations. Re-verify with: node scripts/protocols/collect-protocol-sources.mjs (re-download and digest-compare) and node scripts/protocols/validate-protocol-fixtures.mjs (digest + schema + semantic checks).",
+  "protocols": {
+    "a2a": {
+      "version": "1.0.0",
+      "status": "canonical",
+      "source": "a2aproject/A2A tag v1.0.0 (a2a.proto is the normative artifact)"
+    },
+    "agent-plugins": {
+      "version": "1.0.0",
+      "status": "canonical",
+      "source": "agentplugins/agent-plugins-spec schemas/1.0.0 at commit d92e6f4 (repo has no tags)"
+    },
+    "acp": {
+      "version": "v1 (pinned at tag v1.4.0)",
+      "status": "canonical",
+      "source": "agentclientprotocol/agent-client-protocol schema/v1"
+    },
+    "mcp": {
+      "version": "2026-07-28",
+      "status": "canonical",
+      "source": "modelcontextprotocol/modelcontextprotocol tag 2026-07-28"
+    },
+    "mcp-legacy": {
+      "version": "2025-11-25",
+      "status": "compat-only (separate archive; not a target for new integrations)",
+      "source": "modelcontextprotocol/modelcontextprotocol tag 2025-11-25"
+    },
+    "acp-v2": {
+      "version": "v2",
+      "status": "draft (not archived; do not confuse with MCP SDK 2.x, which is a stable SDK release)",
+      "source": "agentclientprotocol/agent-client-protocol schema/v2 on main"
+    }
+  },
+  "requiredFiles": [
+    "official/a2a/a2a-v1.0.0.proto",
+    "official/acp/schema-v1.json",
+    "official/acp/meta-v1.json",
+    "official/mcp/schema-2026-07-28.json",
+    "official/mcp/schema-2025-11-25.json",
+    "official/agent-plugins/plugin.schema-1.0.0.json",
+    "official/agent-plugins/mcp.schema-1.0.0.json"
+  ],
+  "entries": [
+    {
+      "path": "official/a2a/a2a-v1.0.0.proto",
+      "kind": "official-proto",
+      "protocol": "a2a",
+      "summary": "A2A 1.0.0 canonical protocol definition (normative artifact; basis for the a2a:wire checks)",
+      "origin": {
+        "repo": "github.com/a2aproject/A2A",
+        "ref": "tag v1.0.0",
+        "commit": "173695755607e884aa9acf8ce4feed90e32727a1",
+        "commitDate": "2026-03-12",
+        "canonicalPage": "https://a2a-protocol.org/latest/specification/",
+        "license": {
+          "id": "Apache-2.0",
+          "source": "https://raw.githubusercontent.com/a2aproject/A2A/173695755607e884aa9acf8ce4feed90e32727a1/LICENSE",
+          "scope": "a2a.proto (the normative spec artifact; a2a.json is a generated convenience copy and is not archived here)"
+        },
+        "url": "https://raw.githubusercontent.com/a2aproject/A2A/173695755607e884aa9acf8ce4feed90e32727a1/specification/a2a.proto"
+      },
+      "sha256": "4b74c0baa923ae0acb55474e548f1d6e5d3f83b80d757b65f8bf3e99a3c2257f",
+      "bytes": 34461
+    },
+    {
+      "path": "official/acp/meta-v1.json",
+      "kind": "official-meta",
+      "protocol": "acp",
+      "summary": "ACP v1 method-name registry (agent/client/protocol method maps); basis for the acp:method-direction check",
+      "origin": {
+        "repo": "github.com/agentclientprotocol/agent-client-protocol",
+        "ref": "tag v1.4.0",
+        "commit": "a213df5240048f96d2b23f644984bb20c188a234",
+        "commitDate": "2026-07-06",
+        "canonicalPage": "https://agentclientprotocol.com/protocol/schema",
+        "license": {
+          "id": "Apache-2.0",
+          "source": "https://raw.githubusercontent.com/agentclientprotocol/agent-client-protocol/a213df5240048f96d2b23f644984bb20c188a234/LICENSE",
+          "scope": "schema and meta JSON files"
+        },
+        "url": "https://raw.githubusercontent.com/agentclientprotocol/agent-client-protocol/a213df5240048f96d2b23f644984bb20c188a234/schema/v1/meta.json"
+      },
+      "sha256": "e0bf36f8123b2544b499174197fdc371ec49a1b4572a35114513d56492741599",
+      "bytes": 1059
+    },
+    {
+      "path": "official/acp/schema-v1.json",
+      "kind": "official-schema",
+      "protocol": "acp",
+      "summary": "ACP v1 JSON Schema (draft 2020-12), single normative schema for the stable v1 line, pinned at tag v1.4.0",
+      "origin": {
+        "repo": "github.com/agentclientprotocol/agent-client-protocol",
+        "ref": "tag v1.4.0",
+        "commit": "a213df5240048f96d2b23f644984bb20c188a234",
+        "commitDate": "2026-07-06",
+        "canonicalPage": "https://agentclientprotocol.com/protocol/schema",
+        "license": {
+          "id": "Apache-2.0",
+          "source": "https://raw.githubusercontent.com/agentclientprotocol/agent-client-protocol/a213df5240048f96d2b23f644984bb20c188a234/LICENSE",
+          "scope": "schema and meta JSON files"
+        },
+        "url": "https://raw.githubusercontent.com/agentclientprotocol/agent-client-protocol/a213df5240048f96d2b23f644984bb20c188a234/schema/v1/schema.json"
+      },
+      "sha256": "92c1dfcda10dd47e99127500a3763da2b471f9ac61e12b9bf0430c32cf953796",
+      "bytes": 198609
+    },
+    {
+      "path": "official/agent-plugins/mcp.schema-1.0.0.json",
+      "kind": "official-schema",
+      "protocol": "agent-plugins",
+      "summary": "Agent Plugins 1.0.0 mcp.json schema (stdio/streamable-http/sse server entry shapes)",
+      "origin": {
+        "repo": "github.com/agentplugins/agent-plugins-spec",
+        "ref": "main (repo has no tags; pinned at the last commit that touched schemas/1.0.0)",
+        "commit": "d92e6f443b8edcea42c039727a82afdc565779e2",
+        "commitDate": "2026-07-19",
+        "mainHeadAtCollection": "ff8ab5e392cc87bd88d87c060815a87490e51003",
+        "canonicalPage": "https://agentplugins.org/",
+        "license": {
+          "id": "Apache-2.0 (schemas) / CC-BY-4.0 (spec prose)",
+          "source": "https://raw.githubusercontent.com/agentplugins/agent-plugins-spec/ff8ab5e392cc87bd88d87c060815a87490e51003/LICENSE.md",
+          "scope": "schemas/1.0.0/*.json are Apache-2.0; LICENSE.md exists only at main HEAD, not at the pinned schema commit (added later); recorded here with that fact"
+        },
+        "url": "https://raw.githubusercontent.com/agentplugins/agent-plugins-spec/d92e6f443b8edcea42c039727a82afdc565779e2/schemas/1.0.0/mcp.schema.json"
+      },
+      "sha256": "6539175bfcdf43085855183e86da40ea94b166547a72b47ae9a0a390516d3acb",
+      "bytes": 3408
+    },
+    {
+      "path": "official/agent-plugins/plugin.schema-1.0.0.json",
+      "kind": "official-schema",
+      "protocol": "agent-plugins",
+      "summary": "Agent Plugins 1.0.0 plugin.json schema (closed; unknown top-level fields must be reported+ignored per spec section 5)",
+      "origin": {
+        "repo": "github.com/agentplugins/agent-plugins-spec",
+        "ref": "main (repo has no tags; pinned at the last commit that touched schemas/1.0.0)",
+        "commit": "d92e6f443b8edcea42c039727a82afdc565779e2",
+        "commitDate": "2026-07-19",
+        "mainHeadAtCollection": "ff8ab5e392cc87bd88d87c060815a87490e51003",
+        "canonicalPage": "https://agentplugins.org/",
+        "license": {
+          "id": "Apache-2.0 (schemas) / CC-BY-4.0 (spec prose)",
+          "source": "https://raw.githubusercontent.com/agentplugins/agent-plugins-spec/ff8ab5e392cc87bd88d87c060815a87490e51003/LICENSE.md",
+          "scope": "schemas/1.0.0/*.json are Apache-2.0; LICENSE.md exists only at main HEAD, not at the pinned schema commit (added later); recorded here with that fact"
+        },
+        "url": "https://raw.githubusercontent.com/agentplugins/agent-plugins-spec/d92e6f443b8edcea42c039727a82afdc565779e2/schemas/1.0.0/plugin.schema.json"
+      },
+      "sha256": "0a4aad95ce337878ad38802ebf0daa3fde76abe3f65400c86bcbb1ec0b3ab883",
+      "bytes": 1805
+    },
+    {
+      "path": "official/mcp/schema-2025-11-25.json",
+      "kind": "official-schema",
+      "protocol": "mcp",
+      "profile": "compat (2025-11-25)",
+      "summary": "MCP 2025-11-25 JSON Schema: initialize handshake, protocol-level sessions; archived separately for legacy-era compatibility checks only",
+      "origin": {
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/schema/2025-11-25/schema.json",
+        "repo": "github.com/modelcontextprotocol/modelcontextprotocol",
+        "ref": "tag 2025-11-25",
+        "commit": "38c84e9f93ad191d9eb26d92b945d17bd0efcaf3",
+        "canonicalPage": "https://modelcontextprotocol.io/specification/2025-11-25/",
+        "license": {
+          "id": "MIT OR Apache-2.0",
+          "source": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/38c84e9f93ad191d9eb26d92b945d17bd0efcaf3/LICENSE",
+          "scope": "schema JSON files; repo is mid-transition from MIT to Apache-2.0, LICENSE at pinned commit states both apply per contribution"
+        }
+      },
+      "sha256": "1ffe4c5577974012f5fa02af14ea88df4b7146679df1abaaad497c8d9230ca8a",
+      "bytes": 174246
+    },
+    {
+      "path": "official/mcp/schema-2026-07-28.json",
+      "kind": "official-schema",
+      "protocol": "mcp",
+      "profile": "modern (2026-07-28)",
+      "summary": "MCP 2026-07-28 JSON Schema: per-request _meta, Mcp-Method/Mcp-Name headers, no initialize in ClientRequest, InputRequiredResult/MRTR, subscriptions/listen",
+      "origin": {
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/5f5440bb26a62e2cf3440b92da5a667efa03b267/schema/2026-07-28/schema.json",
+        "repo": "github.com/modelcontextprotocol/modelcontextprotocol",
+        "ref": "tag 2026-07-28",
+        "commit": "5f5440bb26a62e2cf3440b92da5a667efa03b267",
+        "canonicalPage": "https://modelcontextprotocol.io/specification/2026-07-28/",
+        "license": {
+          "id": "MIT OR Apache-2.0",
+          "source": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/5f5440bb26a62e2cf3440b92da5a667efa03b267/LICENSE",
+          "scope": "schema JSON files; repo is mid-transition from MIT to Apache-2.0, LICENSE at pinned commit states both apply per contribution"
+        }
+      },
+      "sha256": "ef70b61f99b6d2e5e3b46863822eab08dff6a45bedc7a08914e0e5b133f40203",
+      "bytes": 181474
+    },
+    {
+      "path": "samples/a2a/agent-card.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "AgentCard conforming to the pinned proto (camelCase proto3 JSON) advertising wire 1.0",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "card",
+          "protoExpect": "valid",
+          "wireVersion": "supported"
+        }
+      ],
+      "sha256": "2d2b1295ad864b2b080bd7b631753c6272840cb69542f50ea6621ba9a47cc814",
+      "bytes": 767
+    },
+    {
+      "path": "samples/a2a/card-missing-required.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: card missing REQUIRED supportedInterfaces, capabilities and skills",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "card",
+          "protoExpect": "invalid"
+        }
+      ],
+      "sha256": "7d73b367c00c619a88291dc10ea1307f67d257ba97a3d8901b33f1ac9bd6a810",
+      "bytes": 223
+    },
+    {
+      "path": "samples/a2a/card-unsupported-version.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "card otherwise valid but advertising protocolVersion 2.0: a client pinned to the 1.0.0 profile must refuse to call it",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "card",
+          "protoExpect": "valid",
+          "wireVersion": "unsupported"
+        }
+      ],
+      "sha256": "8742be6f9108de46799ca9a54af90680fb579d717c710e4103fe3ec9745146f4",
+      "bytes": 626
+    },
+    {
+      "path": "samples/a2a/message-duplicate-field-alias.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: message_id provided under both lowerCamelCase (messageId) and the original proto name; proto3 JSON accepts either alias, not both",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "0758502f7ec476c71baf4a8bf2f590b781c4934a9aadfd1913bbf67f440f1a0b",
+      "bytes": 337
+    },
+    {
+      "path": "samples/a2a/message-send-bad-history-length.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: configuration.historyLength is proto int32 but supplied as a fractional JSON number; scalar width checks reject it without String() coercion",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "2dbfc619e451e9ee45383e852f592776cd59fde3731199e43a5db4fe1b85613b",
+      "bytes": 363
+    },
+    {
+      "path": "samples/a2a/message-send-legacy-method.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: 0.3-era wire method \"message/send\" with an otherwise-valid 1.0 SendMessageRequest body; the 1.0 JSON-RPC binding accepts only PascalCase rpc names (no transparent aliasing)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "0a7b0dddbbf68edd4df4f150ecce5dd1a617360124f084a2c319f05777ebf5bb",
+      "bytes": 379
+    },
+    {
+      "path": "samples/a2a/message-send-request.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "JSON-RPC SendMessage request (1.0 PascalCase wire method, spec §9.1/§9.4) with SendMessageRequest params (message + configuration)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "ae13519bb69f190bfb2d119700b5ec0cfcdde18cdf9c5ecf1dc0166c6e52b295",
+      "bytes": 391
+    },
+    {
+      "path": "samples/a2a/message-send-response-input-required.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "SendMessage response carrying a Task in TASK_STATE_INPUT_REQUIRED (SendMessageResponse oneof payload: task | message)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "SendMessageResponse",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "9b291c4c139dea2c62689c91bac75b577f95c576d56cab39b0d7a21c6b5f8dfd",
+      "bytes": 424
+    },
+    {
+      "path": "samples/a2a/message-unknown-part.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: Part with a \"kind\" discriminator field, which is not a proto field of Part (Parts are a oneof, not a tagged union)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "dcface3d3f468e9464ffe3c21c1e8c3d63e7549e55f34d7c767fb5c4775ed165",
+      "bytes": 337
+    },
+    {
+      "path": "samples/a2a/part-both-oneof-members.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: Part sets two members of the content oneof (text and data); proto oneofs are mutually exclusive",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "9c3ae84f39a34aaa536e957e6f05aff471dd6b3744217b458bd1460de74b8e1d",
+      "bytes": 330
+    },
+    {
+      "path": "samples/a2a/tasks-cancel-request.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "JSON-RPC CancelTask request (1.0 PascalCase wire method) with CancelTaskRequest params (required id)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "819c4fb11821095852243f9ded8c972a68a4699bb24eb8cc703abc6d41d63cf7",
+      "bytes": 104
+    },
+    {
+      "path": "samples/a2a/tasks-cancel-response-error.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "CancelTask error response: error envelope with integer code + string message (id mirrored from the request)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "Task",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "4aed303f2f8ee5b337e66ecb401eee4158dda87e1025b9f16af95eea9cf835a8",
+      "bytes": 117
+    },
+    {
+      "path": "samples/a2a/tasks-get-bad-timestamp.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: google.protobuf.Timestamp serialized as an object; the proto3 JSON shape is an RFC 3339 string",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "Task",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "d15daa51825fe52ef5d6300146073f8c929f14bd5bb617ff544c8767e40424c1",
+      "bytes": 202
+    },
+    {
+      "path": "samples/a2a/tasks-get-legacy-method.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: 0.3-era wire method \"tasks/get\"; the 1.0 method is the PascalCase rpc name \"GetTask\"",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "fc244e5e02fd85428063e7a1a80c2cb889a520f17112afc3ddfbbcb73b7eb8bb",
+      "bytes": 110
+    },
+    {
+      "path": "samples/a2a/tasks-get-request.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "JSON-RPC GetTask request (1.0 PascalCase wire method) with GetTaskRequest params (required id, optional historyLength int32)",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "request",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "814a585c5176836965ff799181a5bd2bac19ebab327deceffcfa02a053702066",
+      "bytes": 126
+    },
+    {
+      "path": "samples/a2a/tasks-get-response-bad-id.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: JSON-RPC response id is an object; the 2.0 spec allows only string, number or null",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "Task",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "13e43f4ac62398ae927cd91d210b9303a329c7180dfb56cd325289649bf01ceb",
+      "bytes": 222
+    },
+    {
+      "path": "samples/a2a/tasks-get-response-both-result-error.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "negative",
+      "summary": "INVALID: response carries both result and error; a JSON-RPC response carries exactly one",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "Task",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "12fb60c13a8215b4e888a2ba0fa5824916b468ff51cdede078d35638472bf8f4",
+      "bytes": 334
+    },
+    {
+      "path": "samples/a2a/tasks-get-response.json",
+      "kind": "authored-sample",
+      "protocol": "a2a",
+      "profile": "wire 1.0",
+      "summary": "GetTask response: the 1.0 rpc returns Task directly (no wrapper); JSON-RPC responses carry no method name, so no era marker here",
+      "checks": [
+        {
+          "name": "a2a:wire",
+          "mode": "response",
+          "resultMessage": "Task",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "55e599ce1ed30f462857e8bc173dc424449c8ed471b1e8112f324dda5cab80e5",
+      "bytes": 428
+    },
+    {
+      "path": "samples/acp/agent-initialize-response.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "initialize response with agentCapabilities",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/AgentResponse",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/InitializeResponse",
+          "at": "#/result",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "7b8fbb365ff6135631f16714fc2d58530bc49a706e6e5fa9467c560f13de4cb3",
+      "bytes": 519
+    },
+    {
+      "path": "samples/acp/agent-new-session-response.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/new response returning sessionId",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/AgentResponse",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/NewSessionResponse",
+          "at": "#/result",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "f14bd5c7b936be97b70790b36730deb48d1bf893c62f4a37a3eee7907ea97a5b",
+      "bytes": 64
+    },
+    {
+      "path": "samples/acp/agent-prompt-turn1-response.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/prompt response (stopReason end_turn)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/AgentResponse",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/PromptResponse",
+          "at": "#/result",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "a7be4e40f52fafbb2e62c3276e6d71f303719b91b1455a2fc0b4daf63841a3d3",
+      "bytes": 62
+    },
+    {
+      "path": "samples/acp/agent-request-permission-request.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/request_permission mid-turn permission request (execute toolCall, allow_once/reject_once options)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/AgentRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/RequestPermissionRequest",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "agent-to-client"
+        }
+      ],
+      "sha256": "d62666a9ff6d81d3c059a0a5ac311159e9a93a5aaa28e01ddcd7f7a0a43f7e42",
+      "bytes": 520
+    },
+    {
+      "path": "samples/acp/agent-session-update-notification.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/update streaming notification (agent_message_chunk)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/AgentNotification",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/SessionNotification",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "agent-to-client"
+        }
+      ],
+      "sha256": "a30161f62b6ec47ab38976cbf56b89d1a9d68cb4b5034f44a4d9e58f92bd8664",
+      "bytes": 245
+    },
+    {
+      "path": "samples/acp/client-cancel-request-notification.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "$/cancel_request notification cancelling an in-flight requestId",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientNotification",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/CancelRequestNotification",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "protocol-level"
+        }
+      ],
+      "sha256": "4a63284bcb0cd85ebd57534f186042d30a93788bc7b88ce3986e2e336411d926",
+      "bytes": 73
+    },
+    {
+      "path": "samples/acp/client-initialize-bad-version.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1-negative",
+      "summary": "INVALID: protocolVersion \"1\" as string instead of uint16",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/InitializeRequest",
+          "at": "#/params",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "6a89e21854fa730deefb977d84982db6989973eaf2535712444214a38d03074c",
+      "bytes": 230
+    },
+    {
+      "path": "samples/acp/client-initialize-request-int64-overflow.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "negative",
+      "summary": "INVALID: numeric request id 1e30 overflows the int64 format on the RequestId Number branch (ajv numeric format must actually run)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "invalid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/InitializeRequest",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "client-to-agent"
+        }
+      ],
+      "sha256": "03e99c61e70db1cb5d156c29353bd68c6e0aa569ddfb4d7c3d4bcec25f43b470",
+      "bytes": 360
+    },
+    {
+      "path": "samples/acp/client-initialize-request.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "initialize handshake request (protocolVersion 1, clientCapabilities, clientInfo)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/InitializeRequest",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "client-to-agent"
+        }
+      ],
+      "sha256": "2e9112fb027920f47c640998668f73930d68e9a100da2249784bfeda843765d8",
+      "bytes": 356
+    },
+    {
+      "path": "samples/acp/client-new-session-request.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/new request (cwd workspace path)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/NewSessionRequest",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "client-to-agent"
+        }
+      ],
+      "sha256": "215a52b60a849bc54936a4ff08791cc9a44cf0c64769f78e49348bf21f885553",
+      "bytes": 124
+    },
+    {
+      "path": "samples/acp/client-prompt-missing-session.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1-negative",
+      "summary": "INVALID: session/prompt params without sessionId",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/PromptRequest",
+          "at": "#/params",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "00a68239247f4b480abbccf087bc91a0db522a96ba8a52482003320484dcbfc6",
+      "bytes": 210
+    },
+    {
+      "path": "samples/acp/client-prompt-turn1-request.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/prompt multi-turn request, turn 1 (sessionId + prompt text block)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/PromptRequest",
+          "at": "#/params",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "acp:method-direction",
+          "expect": "client-to-agent"
+        }
+      ],
+      "sha256": "169f82a1d256e4d10063cfae596221dd6de51f68d76fe11d88599996ebd3228a",
+      "bytes": 215
+    },
+    {
+      "path": "samples/acp/client-request-permission-response.json",
+      "kind": "authored-sample",
+      "protocol": "acp",
+      "profile": "v1",
+      "summary": "session/request_permission response (outcome selected allow_once)",
+      "validations": [
+        {
+          "schema": "official/acp/schema-v1.json",
+          "ref": "#/$defs/ClientResponse",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "9b0ac537743e35707dafeba7aaa63e717e770719a19f582f47863fe7c215cbc4",
+      "bytes": 117
+    },
+    {
+      "path": "samples/agent-plugins/manifest-bad-name.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "malformed name (double dash / double dot / invalid chars): fatal, reject plugin",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "reject"
+          }
+        }
+      ],
+      "sha256": "74d20709626f98dfe3a4668cfadb0757f92296c2e57221cc10ab2328d8896e9a",
+      "bytes": 106
+    },
+    {
+      "path": "samples/agent-plugins/manifest-inline-mcp.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "inline mcpServers in plugin.json is an unknown top-level field: ignored (plugin loads) and inline MCP servers are never loaded — the fixed discovery location is the root mcp.json only",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "load",
+            "ignoredFields": [
+              "mcpServers"
+            ]
+          }
+        }
+      ],
+      "sha256": "47134d9c81c40927a4f389f0b98a35c1f80ffb0a7426de436c59fb6685e03482",
+      "bytes": 239
+    },
+    {
+      "path": "samples/agent-plugins/manifest-missing-name.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "missing required name: fatal, reject plugin",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "reject"
+          }
+        }
+      ],
+      "sha256": "e8566b5228bdaf687c00dcde61c4d24edfd8e9a7542a3021949a52e3d36f5e42",
+      "bytes": 180
+    },
+    {
+      "path": "samples/agent-plugins/manifest-unknown-toplevel.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "unknown top-level fields: schema-rejected, but hosts MUST report+ignore and continue loading (spec section 5)",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "load",
+            "ignoredFields": [
+              "experimentalFlags",
+              "privateTools"
+            ]
+          }
+        }
+      ],
+      "sha256": "41180b83328fd3b83cd87f1794fb190ddbbd9bc35341c31c6b36de761d08cc5f",
+      "bytes": 252
+    },
+    {
+      "path": "samples/agent-plugins/manifest-valid-full.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0",
+      "summary": "all manifest fields incl. extensions object",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "load"
+          }
+        }
+      ],
+      "sha256": "4129e9e1fe43977b1da20f173d92ef817ac7f2b23cd6220cd1a538a02c3e3e95",
+      "bytes": 566
+    },
+    {
+      "path": "samples/agent-plugins/manifest-valid-minimal.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0",
+      "summary": "minimal valid plugin.json",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/plugin.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:manifest-load-decision",
+          "expect": {
+            "decision": "load"
+          }
+        }
+      ],
+      "sha256": "3623a8096b1e63b94b40765fc4f0c099cd52f072a14e2952d324750aeec8653d",
+      "bytes": 107
+    },
+    {
+      "path": "samples/agent-plugins/mcp-command-escape.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "schema-valid but semantically escaping stdio command (../outside-plugin/...): loader must mark the server entry invalid, not execute it",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/stdioServer",
+          "at": "#/mcpServers/escaping-server",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "escaping-server": [
+              "containment"
+            ]
+          }
+        }
+      ],
+      "sha256": "15b487e0f12ec11618afa90c91a1619cd107f248df5d7b0ee45cee3bd243ba72",
+      "bytes": 200
+    },
+    {
+      "path": "samples/agent-plugins/mcp-cwd-invalid-form.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "cwd \"data\" is rejected by the official schema pattern itself (must be ./..., ${PLUGIN_ROOT}..., or ${PLUGIN_DATA}...)",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/stdioServer",
+          "at": "#/mcpServers/bare-cwd-server",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "bare-cwd-server": [
+              "schema",
+              "cwd-form"
+            ]
+          }
+        }
+      ],
+      "sha256": "8e80ccf72a1286ee2a3f0643d149b07931c05421a2165ea5065aeba56a4635f8",
+      "bytes": 205
+    },
+    {
+      "path": "samples/agent-plugins/mcp-header-dup-case.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "schema-valid headers that duplicate each other under different casing (X-Tenant/x-tenant): headers are case-insensitive, duplicates must be rejected",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/streamableHttpServer",
+          "at": "#/mcpServers/dup-header-server",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "dup-header-server": [
+              "duplicate-header-case"
+            ]
+          }
+        }
+      ],
+      "sha256": "d6bb7fed72b87d9c9842cfbae1854db610b87f21b3305a1a295beea313805cc3",
+      "bytes": 301
+    },
+    {
+      "path": "samples/agent-plugins/mcp-mixed-servers.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "per-server failure boundary (spec 7.2.2): one invalid server entry must not invalidate the valid one; document-level schema is invalid because an entry fails",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "invalid"
+        },
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/server",
+          "at": "#/mcpServers/valid-server",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/server",
+          "at": "#/mcpServers/invalid-server-unknown-field",
+          "expect": "invalid"
+        },
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/server",
+          "at": "#/mcpServers/invalid-server-unknown-type",
+          "expect": "invalid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "valid-server": "valid",
+            "invalid-server-unknown-field": [
+              "schema"
+            ],
+            "invalid-server-unknown-type": [
+              "schema"
+            ]
+          }
+        }
+      ],
+      "sha256": "a4fe4fb687d97c053dc014755e56c3ff3ce79d05f4c117eba375ac398418401e",
+      "bytes": 462
+    },
+    {
+      "path": "samples/agent-plugins/mcp-url-userinfo.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "schema-valid but semantically invalid URLs: embedded userinfo (credentials must not live in the URL) and plain http to a non-loopback remote (non-loopback MUST be https)",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/streamableHttpServer",
+          "at": "#/mcpServers/userinfo-url-server",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#/$defs/streamableHttpServer",
+          "at": "#/mcpServers/plain-http-remote-server",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "userinfo-url-server": [
+              "url-rules"
+            ],
+            "plain-http-remote-server": [
+              "url-rules"
+            ]
+          }
+        }
+      ],
+      "sha256": "73fe26c27d325e5a8ceeb085693522d71ac778a73f8fdd0a64bbfbfc0a0f27f0",
+      "bytes": 337
+    },
+    {
+      "path": "samples/agent-plugins/mcp-valid.json",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0",
+      "summary": "valid mcp.json: stdio with ${PLUGIN_ROOT}/${PLUGIN_DATA}, https streamable-http, loopback http, optional legacy sse entry",
+      "validations": [
+        {
+          "schema": "official/agent-plugins/mcp.schema-1.0.0.json",
+          "ref": "#",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "agent-plugins:mcp-server-entries",
+          "expect": {
+            "local-validator": "valid",
+            "deployment-api": "valid",
+            "loopback-http": "valid",
+            "legacy-events": "valid"
+          }
+        }
+      ],
+      "sha256": "7cdf57bf2fe175d4f6ed33a1e21494a83d8f72f8484a98fab1cba30f95be7434",
+      "bytes": 718
+    },
+    {
+      "path": "samples/agent-plugins/packages/_outside-root",
+      "kind": "fixture-directory",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "content reachable only through the escape-plugin skill symlink; never part of any plugin inventory, digest-locked so it cannot silently change",
+      "sha256": "57e78158defa79a5738a56a7f4cf555d98f8c50c877c05274759e837e1e650d1"
+    },
+    {
+      "path": "samples/agent-plugins/packages/escape-plugin",
+      "kind": "package-directory",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "plugin containing an escaping MCP server entry and a skill symlink that resolves outside the plugin root (inside the fixture tree); both must be contained",
+      "checks": [
+        {
+          "name": "agent-plugins:package-inventory",
+          "package": "samples/agent-plugins/packages/escape-plugin",
+          "expect": {
+            "manifest": "load",
+            "skills": [
+              "inside"
+            ],
+            "skippedSkills": [
+              "linked-outside"
+            ],
+            "mcpServers": {
+              "escaping-server": [
+                "containment"
+              ]
+            }
+          }
+        }
+      ],
+      "sha256": "db914b5b8a140f02f808ca90a848d9dde689842cec377ca6688c9fea8b363ce3"
+    },
+    {
+      "path": "samples/agent-plugins/packages/escape-plugin/skills/linked-outside",
+      "kind": "authored-sample",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "symlink to ../../_outside-root/rogue: resolves inside the fixture tree but outside the plugin root, so the skill must be skipped (spec 4.1 containment)",
+      "symlinkTarget": "../../_outside-root/rogue",
+      "sha256": "9d2d45de38b149061a1c8432ed40126b9303c8ba1250c624f50eb05dc0a3f9ed"
+    },
+    {
+      "path": "samples/agent-plugins/packages/no-manifest-plugin",
+      "kind": "package-directory",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0-negative",
+      "summary": "directory with skills/ but no plugin.json: the plugin is rejected and its components are never discovered",
+      "checks": [
+        {
+          "name": "agent-plugins:package-inventory",
+          "package": "samples/agent-plugins/packages/no-manifest-plugin",
+          "expect": {
+            "manifest": "reject"
+          }
+        }
+      ],
+      "sha256": "5ccbdc987699359cb813ec024386db3b184b538e7ab02d954397cbb0b9576d10"
+    },
+    {
+      "path": "samples/agent-plugins/packages/valid-plugin",
+      "kind": "package-directory",
+      "protocol": "agent-plugins",
+      "profile": "1.0.0",
+      "summary": "complete valid plugin package: plugin.json, root mcp.json (stdio), two skills; skills/README.md must NOT be discovered as a skill (immediate child dirs with SKILL.md only)",
+      "checks": [
+        {
+          "name": "agent-plugins:package-inventory",
+          "package": "samples/agent-plugins/packages/valid-plugin",
+          "expect": {
+            "manifest": "load",
+            "skills": [
+              "summarize",
+              "deploy"
+            ],
+            "skippedSkills": [],
+            "mcpServers": {
+              "local-validator": "valid"
+            }
+          }
+        }
+      ],
+      "sha256": "cf36df9474f7c1793abe3a3fb921a66ade61d0b0e8f4a3396a22a977f7d39114"
+    },
+    {
+      "path": "samples/mcp/legacy/initialize-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "compat (2025-11-25)",
+      "summary": "legacy initialize request",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/InitializeRequest",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "319f2eeeee5269d21ccc3a86765c2359aca225da0d52835964c718427d7b81e6",
+      "bytes": 287
+    },
+    {
+      "path": "samples/mcp/legacy/initialize-result.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "compat (2025-11-25)",
+      "summary": "legacy initialize result (protocolVersion, capabilities, serverInfo, instructions)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/JSONRPCResultResponse",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/InitializeResult",
+          "at": "#/result",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "c571ecb2b2d751b5825bf6508cf5e2619f2247093b6668a41c40989e8dc1d084",
+      "bytes": 311
+    },
+    {
+      "path": "samples/mcp/legacy/initialized-notification.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "compat (2025-11-25)",
+      "summary": "legacy notifications/initialized",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/ClientNotification",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/InitializedNotification",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "7d442d833666a5464ae56e732bb3ad7c8a5f2a27ab0adf46d003ab7c70ac2921",
+      "bytes": 64
+    },
+    {
+      "path": "samples/mcp/legacy/tools-call-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "compat (2025-11-25)",
+      "summary": "era split: tools/call without _meta is VALID legacy and INVALID modern",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/CallToolRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "da4c0bf5deaf39220b1afcdfb5a84307b8569045fe89ab8f71d95475cc7bd2fe",
+      "bytes": 163
+    },
+    {
+      "path": "samples/mcp/modern/cancelled-notification.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "notifications/cancelled — schema-valid in both eras; on modern HTTP the cancellation signal is closing the SSE stream, this notification is stdio-only",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CancelledNotification",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "e476d4bb821a3f3543e158239d26187d521efda5a8a9b0a8d7f7ac97e8524f55",
+      "bytes": 174
+    },
+    {
+      "path": "samples/mcp/modern/discover-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "discover request replacing legacy initialize (per-request _meta)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/DiscoverRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "b75583e64c0943aeac4f2ff142393a41ef38ebb31b08f6b8cfb79b9fe725c4e1",
+      "bytes": 345
+    },
+    {
+      "path": "samples/mcp/modern/discover-result.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "discover result (supportedVersions [2026-07-28])",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/DiscoverResultResponse",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "a6277c4f930d3fa286e86a315a0c8faac2900db4676bbd963924c69e4d0d65f7",
+      "bytes": 282
+    },
+    {
+      "path": "samples/mcp/modern/header-mismatch-error.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "error response for MCP-Protocol-Version header vs body mismatch (code -32020)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/HeaderMismatchError",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "bc6dc26f39361c7aec59e82fd5674a05b2cd5542413e3ca57cfbbae49a3d8b8f",
+      "bytes": 320
+    },
+    {
+      "path": "samples/mcp/modern/http-envelope-legacy-session.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern-negative",
+      "summary": "legacy GET + Mcp-Session-Id + Last-Event-ID against a modern-only server: 405, session id ignored, Last-Event-ID ignored (streams not resumable)",
+      "checks": [
+        {
+          "name": "mcp:http-envelope",
+          "expect": "reject-modern-transport"
+        }
+      ],
+      "sha256": "00fa8cd5d635277db2cb2772290147487dcbcdd95dc87d97a30e740d2a0c5de4",
+      "bytes": 467
+    },
+    {
+      "path": "samples/mcp/modern/http-envelope-name-mismatch.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern-negative",
+      "summary": "Mcp-Name header (read_config) disagrees with body params.name (get_weather): server-validated headers must reject",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "at": "#/body",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "mcp:http-envelope",
+          "expect": "reject-name-mismatch"
+        }
+      ],
+      "sha256": "d5ab60209251c181a642544cce73791ac7c48aefa5c79c56948cd0d58a606412",
+      "bytes": 833
+    },
+    {
+      "path": "samples/mcp/modern/http-envelope-protocol-mismatch.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern-negative",
+      "summary": "MCP-Protocol-Version header (2025-11-25) disagrees with body _meta (2026-07-28): server answers 400 HeaderMismatch",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "at": "#/body",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "mcp:http-envelope",
+          "expect": "reject-header-mismatch"
+        }
+      ],
+      "sha256": "5e0b7b2a5802dfd8954b9ea9dbeccd073dd5b8414af25dff840e3627c09508fe",
+      "bytes": 833
+    },
+    {
+      "path": "samples/mcp/modern/http-envelope-valid.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "consistent POST envelope: headers match body _meta/method/name, no session or resumption headers",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "at": "#/body",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "mcp:http-envelope",
+          "expect": "accept"
+        }
+      ],
+      "sha256": "25f3a5a172ada2bff0e742c47681a87bf7519e53dae8896eea416491b3ba0123",
+      "bytes": 833
+    },
+    {
+      "path": "samples/mcp/modern/legacy-initialize-on-modern.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern-negative",
+      "summary": "era split: initialize request is INVALID against the modern ClientRequest oneOf and VALID against the legacy one",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "invalid"
+        },
+        {
+          "schema": "official/mcp/schema-2025-11-25.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "11334ead307093c80c969820954977d81c9caf2c6c52c98cfb4e2122bb710abf",
+      "bytes": 229
+    },
+    {
+      "path": "samples/mcp/modern/subscriptions-listen-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "subscriptions/listen replacing legacy GET-SSE streaming (params require _meta + notifications SubscriptionFilter)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/SubscriptionsListenRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "101ec3302b54cc94e861549fc374308dde383fd15f67c0f7ab8c0377740985d4",
+      "bytes": 411
+    },
+    {
+      "path": "samples/mcp/modern/tools-call-input-required-result.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "tools/call InputRequiredResult (MRTR round one: elicitation inputRequests + requestState)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolResultResponse",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/InputRequiredResult",
+          "at": "#/result",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "4a6d24f66f10e82e1e0840ef92b5a90d8b024735d57c0a70c58c8aa7daeb9979",
+      "bytes": 555
+    },
+    {
+      "path": "samples/mcp/modern/tools-call-missing-meta.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern-negative",
+      "summary": "INVALID modern: tools/call without per-request _meta (legacy shape)",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "expect": "invalid"
+        }
+      ],
+      "sha256": "da4c0bf5deaf39220b1afcdfb5a84307b8569045fe89ab8f71d95475cc7bd2fe",
+      "bytes": 163
+    },
+    {
+      "path": "samples/mcp/modern/tools-call-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "tools/call with full per-request _meta",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/ClientRequest",
+          "expect": "valid"
+        }
+      ],
+      "sha256": "c8124d69f205fbcaeacaeca53f78e393c4f7c2d398baa9dea798283a0fe232e7",
+      "bytes": 425
+    },
+    {
+      "path": "samples/mcp/modern/tools-call-resumed-request.json",
+      "kind": "authored-sample",
+      "protocol": "mcp",
+      "profile": "modern",
+      "summary": "MRTR round two: original request retried with inputResponses and the round-one requestState",
+      "validations": [
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/CallToolRequest",
+          "expect": "valid"
+        },
+        {
+          "schema": "official/mcp/schema-2026-07-28.json",
+          "ref": "#/$defs/InputResponse",
+          "at": "#/params/inputResponses/eligitation-1",
+          "expect": "valid"
+        }
+      ],
+      "checks": [
+        {
+          "name": "mcp:mrtr-roundtrip",
+          "inputRequired": "samples/mcp/modern/tools-call-input-required-result.json"
+        }
+      ],
+      "sha256": "d4bca46355b5c411c6ab63725e9268f21f3c69490dacf06280ee78ed1d68fb49",
+      "bytes": 627
+    }
+  ],
+  "sdks": [
+    {
+      "name": "@a2a-js/sdk",
+      "version": "1.2.0",
+      "license": "Apache-2.0",
+      "integrity": "sha512-zxjvBrxhPV4J/RN8QTbsYaUIu9Y9RvmR06IP5o42UdJX42A9I0m1StGVvqrcCQ3bdu3SzWHPm5CeC2FNHARvkw==",
+      "tarball": "https://registry.npmjs.org/@a2a-js/sdk/-/sdk-1.2.0.tgz",
+      "resolvedSource": "github.com/a2aproject/A2A-js (official SDK org), npm latest at collection time"
+    },
+    {
+      "name": "@agentclientprotocol/sdk",
+      "version": "1.4.0",
+      "license": "Apache-2.0",
+      "integrity": "sha512-/eufudw+aFY1LKLolT6yFE6UMmYRl7fMJ/DEONSIyR6wI3slHWITBsANRGqXEY8FRzqUxwh7QEaGiZHcJPVThg==",
+      "tarball": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-1.4.0.tgz",
+      "resolvedSource": "github.com/agentclientprotocol/agent-client-protocol (official), tracks schema v1"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.30.0",
+      "license": "MIT",
+      "integrity": "sha512-xKd8OIzlqNzcqcNumGAa6g+PW2kjD5vrpcKOnfldAUPP3j7lnqMPwlTXQm8gF+UwH72z0lqaRbjr9hqGz0eITA==",
+      "tarball": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.30.0.tgz",
+      "resolvedSource": "github.com/modelcontextprotocol/typescript-sdk; still npm latest at collection time (1.x line speaks the pre-2026-07-28 wire era)"
+    },
+    {
+      "name": "@modelcontextprotocol/client",
+      "version": "2.0.0",
+      "license": "MIT",
+      "integrity": "sha512-8f1OghQ2rjzIOfqgUCP+8GiUWqRs89njoWLNqAe8kWmDePv3s1fZXseej+QXemssEuuOvLLmLO/kqM3IQHtISw==",
+      "tarball": "https://registry.npmjs.org/@modelcontextprotocol/client/-/client-2.0.0.tgz",
+      "resolvedSource": "modelcontextprotocol 2.x SDK family. IMPORTANT: client@2.0.0 defaults to the legacy (2025-11-25-era) protocol; a modern 2026-07-28 client must pin/request the modern wire explicitly. \"SDK v2\" is an SDK major version, unrelated to ACP v2."
+    },
+    {
+      "name": "@modelcontextprotocol/core",
+      "version": "2.0.0",
+      "license": "MIT",
+      "integrity": "sha512-pJCEwGG7Lfr/+PQp9ZTwKXNeO5wzbfKL7H3MYpCorM4oFBoQrdjnBgEoqG+RjhsvS1FKrDbKux+M1HhlnGWqcA==",
+      "tarball": "https://registry.npmjs.org/@modelcontextprotocol/core/-/core-2.0.0.tgz"
+    },
+    {
+      "name": "@modelcontextprotocol/server",
+      "version": "2.0.0",
+      "license": "MIT",
+      "integrity": "sha512-YhHWdHfpFMQfd0prsEnxKeS3Qz3ytIGmsS0sth4KDjnacIT7hxk6hXHkJ9KysxlkvTM+WZAtQbbcUhdoP4Hvtw==",
+      "tarball": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz"
+    },
+    {
+      "name": "@modelcontextprotocol/node",
+      "version": "2.0.0",
+      "license": "MIT",
+      "integrity": "sha512-Y4hAC2XdGDUdDOCbLDOCA4+aL3NUldjsOWlDL/YwpAxrPhRm1xHd7lZ+mLacvZ9t3PaH28wgNoaLQGrIk1P2pg==",
+      "tarball": "https://registry.npmjs.org/@modelcontextprotocol/node/-/node-2.0.0.tgz"
+    }
+  ],
+  "referenceDigests": [
+    {
+      "title": "Agent Plugins spec prose 1.0.0 (not stored; digest verified at collection)",
+      "url": "https://raw.githubusercontent.com/agentplugins/agent-plugins-spec/d92e6f443b8edcea42c039727a82afdc565779e2/spec/1.0.0.md",
+      "sha256": "c9fa0964cea4d44b6c05d3bb101874f1b5362a779d4ba35c01932927938edbe9",
+      "note": "spec prose is CC-BY-4.0; only the schemas are archived in this repo because tests validate against schemas"
+    }
+  ],
+  "citations": [
+    {
+      "title": "MCP 2026-07-28 specification pages (Streamable HTTP transport, lifecycle, MRTR)",
+      "url": "https://modelcontextprotocol.io/specification/2026-07-28/",
+      "note": "HTML pages are dynamic; cited for semantics, not digest-locked"
+    },
+    {
+      "title": "MCP 2025-11-25 specification (compat era)",
+      "url": "https://modelcontextprotocol.io/specification/2025-11-25/",
+      "note": "cited for semantics, not digest-locked"
+    },
+    {
+      "title": "A2A protocol specification (1.0.0 tag renders)",
+      "url": "https://a2a-protocol.org/latest/specification/",
+      "note": "the pinned a2a.proto is the normative artifact; HTML is a render"
+    },
+    {
+      "title": "A2A 1.0 JSON-RPC method binding (spec §9.1/§9.4 at the pinned commit)",
+      "url": "https://github.com/a2aproject/A2A/blob/173695755607e884aa9acf8ce4feed90e32727a1/docs/specification.md",
+      "note": "wire methods are the PascalCase proto rpc names; pre-1.0 slash names are 0.3-era and not aliased"
+    },
+    {
+      "title": "A2A v1 change note (method renames from slash names)",
+      "url": "https://a2a-protocol.org/latest/whats-new-v1/",
+      "note": "cited for semantics, not digest-locked"
+    },
+    {
+      "title": "ACP schema and docs (v1.4.0 tag)",
+      "url": "https://agentclientprotocol.com/protocol/schema",
+      "note": "the pinned schema/v1 JSON files are normative"
+    }
+  ]
+}

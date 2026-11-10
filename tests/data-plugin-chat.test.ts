@@ -1,0 +1,1801 @@
+import { createServer, type Server } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, rm, readFile, writeFile, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
+import { ProviderCredentialResolver } from '@keeco/model-gateway';
+import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { pptxEngine } from '@keeco/plugins/builtin/office';
+import { dataChatSchemas } from '../packages/plugins/src/builtin/data/chat.js';
+import {
+  DATA_APPLICATION_PERMISSIONS,
+  encodeDataArchive,
+  type DataApplicationPermission
+} from '@keeco/plugins/builtin/data';
+import {
+  findNativeDataApplication,
+  findNativeFilesApplication,
+  findNativeSessionsApplication,
+  findNativeProjectsApplication,
+  findNativeDocumentsApplication
+} from '@keeco/plugins/composition';
+import type { DataApplicationBinding } from '../apps/api/src/local-data-application-binding.js';
+
+// Deterministic provider transport below tests authorization, receipts and persistence only.
+// It is not evidence of real model reasoning or real-model acceptance.
+
+let runtime: PersonalLocalRuntime, root: string, server: Server;
+let headers: Record<string, string>, tenantId: string, userId: string, ownerId: string;
+let installationId: string; // Original data namespace, read from the actual App Store binding.
+let dataBinding: DataApplicationBinding;
+let dataItemId: string;
+let projectsItemId: string;
+const key = randomBytes(32);
+const wire: Record<string, unknown>[] = [];
+const uploaded: string[] = [];
+let statusOnly = false;
+let methodOnly = false;
+let restoreArgs: { artifactId: string; digest: string } | null = null;
+let failDataModel = false;
+let ingestOnlyArgs: Record<string, unknown> | null = null;
+type ProtocolMessage = { role: string; content?: unknown; tool_call_id?: string };
+type ProtocolSequence = {
+  name: string;
+  args: Record<string, unknown> | ((messages: ProtocolMessage[]) => Record<string, unknown>);
+}[];
+const protocolPlans = new Map<string, ProtocolSequence>();
+let protocolTurn = 0;
+const turnPrompt = '接入指定资料并计算已验收项目的金额，返回原文依据。';
+const turnMarker = (message: ProtocolMessage) =>
+  message.role === 'user' &&
+  typeof message.content === 'string' &&
+  message.content.startsWith(turnPrompt)
+    ? message.content.slice(turnPrompt.length).match(/^\[protocol-turn:(\d+)\]$/)?.[1]
+    : undefined;
+const protocolTurnOf = (messages: ProtocolMessage[]) => {
+  const tagged = messages.findLast((message) => turnMarker(message) !== undefined);
+  return tagged && turnMarker(tagged);
+};
+const lastProtocolRequest = () =>
+  wire.findLast(
+    (request) =>
+      request.stream &&
+      protocolTurnOf(request.messages as ProtocolMessage[]) === String(protocolTurn)
+  );
+const protocolResults = (messages: ProtocolMessage[]) =>
+  messages
+    .filter(
+      (message) =>
+        message.role === 'tool' &&
+        typeof message.content === 'string' &&
+        message.content.startsWith('{')
+    )
+    .map((message) => JSON.parse(String(message.content)) as Record<string, unknown>);
+const protocolErrors = () =>
+  ((lastProtocolRequest()?.messages ?? []) as ProtocolMessage[])
+    .filter(
+      (message) =>
+        message.role === 'tool' &&
+        typeof message.content === 'string' &&
+        message.content.startsWith('Error:')
+    )
+    .map((message) => message.content);
+let projectReadSequence: ProtocolSequence | null = null;
+const currentProtocolSequence = (): ProtocolSequence =>
+  projectReadSequence ??
+  (restoreArgs
+    ? [{ name: 'data.workspace.restore', args: restoreArgs }]
+    : methodOnly
+      ? [{ name: 'data.methods.search', args: {} }]
+      : ingestOnlyArgs
+        ? [
+            ...(ingestOnlyArgs.projectPath ? [{ name: 'project.files.list', args: {} }] : []),
+            { name: 'data.ingest', args: ingestOnlyArgs },
+            ...(ingestOnlyArgs.projectPath
+              ? [{ name: 'data.query', args: { question: '首开的PPT主要内容有哪些？' } }]
+              : [])
+          ]
+        : statusOnly
+          ? [{ name: 'data.status', args: {} }]
+          : [
+              { name: 'data.status', args: {} },
+              { name: 'data.ingest', args: {} },
+              { name: 'data.ingest', args: {} },
+              { name: 'data.query', args: { question: '已验收项目的应付金额合计是多少？' } }
+            ]);
+let uploadedSessionId: string;
+let projectFolder: string;
+const get = (url: string) => runtime.app.inject({ url, headers });
+const post = (url: string, payload: object) =>
+  runtime.app.inject({ method: 'POST', url, headers, payload });
+const catalog = async () => (await get('/api/v1/session-plugins')).json().items;
+async function originalToolResult(runId: string, tool: string) {
+  const results = await runtime.runs!.store.listNativeToolResults!(runId);
+  const result = results.find((row) => row.tool === tool);
+  expect(result, `Missing original ${tool} receipt for ${runId}`).toBeDefined();
+  const evidence = await runtime.runs!.store.readToolEvidence!(runId, result!.callId);
+  expect(evidence?.result.content).toEqual(expect.any(String));
+  return JSON.parse(evidence!.result.content) as Record<string, unknown>;
+}
+async function chooseProjectFolder() {
+  const response = await post('/api/v1/projects/local-folder/choose', {});
+  expect(response.statusCode, response.body).toBe(200);
+  const selection = response.json().selection;
+  expect(selection).toMatchObject({ token: expect.any(String) });
+  return selection as { token: string };
+}
+
+type Permission = {
+  id: string;
+  enabled: boolean;
+  settingsRevision: number;
+  definitionDigest: string;
+};
+const dataSelection = {
+  cordis: { sourceNamespace: 'keeco-data', packageKey: 'keeco-data' },
+  operations: [...DATA_APPLICATION_PERMISSIONS]
+};
+async function applicationPermissions(itemId: string): Promise<Permission[]> {
+  const response = await get(`/api/v1/app-store/items/${itemId}/permissions`);
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json().capabilities;
+}
+async function permissionBatch(itemId: string, ids: readonly string[], enabled: boolean) {
+  const available = await applicationPermissions(itemId);
+  const items = ids.map((id) => {
+    const permission = available.find((item) => item.id === id);
+    expect(permission, `Missing actual application permission ${id}`).toBeDefined();
+    return {
+      capability: id,
+      revision: permission!.settingsRevision,
+      definitionDigest: permission!.definitionDigest
+    };
+  });
+  const payload = { enabled, items };
+  const response = await post(`/api/v1/app-store/items/${itemId}/permissions/batch`, payload);
+  expect(response.statusCode, response.body).toBe(200);
+  return payload;
+}
+async function preparedDataBinding(): Promise<DataApplicationBinding> {
+  // Poll the real preparation authority. No fixture marks a native application ready.
+  const host = runtime.runtime.context.appStore.dataHost;
+  if (!host) throw new Error('data_application_host_unavailable');
+  const deadline = Date.now() + 15000;
+  let admitted = await host.admitted();
+  while (!admitted && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    admitted = await host.admitted();
+  }
+  if (!admitted) throw new Error('data_application_preparation_not_ready');
+  const composed = await post('/api/v1/session-plugins/compose', { plugins: [dataSelection] });
+  expect(composed.statusCode, composed.body).toBe(200);
+  const config = composed.json().entries[0].config;
+  expect(config.context).toBeUndefined();
+  expect(config.dataApplication).toMatchObject({ itemId: dataItemId });
+  return config.dataApplication;
+}
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'keeco-data-chat-'));
+  projectFolder = await realpath(await mkdtemp(join(tmpdir(), 'keeco-data-project-')));
+  server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      wire.push(body);
+      if (req.url?.endsWith('embeddings')) {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            model: 'embedding',
+            data: [{ index: 0, embedding: [1, 0] }],
+            usage: { prompt_tokens: 4, total_tokens: 4 }
+          })
+        );
+        return;
+      }
+      if (!body.stream && !body.messages[1].content.trim().startsWith('{')) {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: '资料汇总验收' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 }
+          })
+        );
+        return;
+      }
+      if (!body.stream && failDataModel) {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'isolated model unavailable' } }));
+        return;
+      }
+      if (!body.stream) {
+        const input = JSON.parse(body.messages[1].content);
+        const rows = input.catalog as {
+          id: string;
+          kind: string;
+          columns: string[];
+          name?: string;
+        }[];
+        const plan = input.plan
+          ? { supported: true, issues: [] }
+          : input.question.includes('首开')
+            ? {
+                findings: [
+                  {
+                    statement: '材料主题是首开项目主要内容。',
+                    citations: [
+                      {
+                        source: rows.find((r) => r.name === '首开.pptx')!.id,
+                        quote: '首开项目主要内容'
+                      }
+                    ]
+                  }
+                ],
+                steps: [],
+                outputs: [],
+                ruleCitations: [],
+                limitations: [],
+                rationale: 'Read the selected project presentation.'
+              }
+            : {
+                findings: [],
+                rationale: 'Filter accepted projects, join invoices, then aggregate by currency.',
+                limitations: [],
+                ruleCitations: [
+                  {
+                    source: rows.find((r) => r.kind === 'document')!.id,
+                    quote: 'Condition: status=accepted'
+                  }
+                ],
+                steps: [
+                  {
+                    operation: 'filter',
+                    id: 'accepted',
+                    input: rows.find((r) => r.kind === 'graph')!.id,
+                    conditions: [
+                      { column: 'relation', operator: 'eq', value: 'status' },
+                      { column: 'object', operator: 'eq', value: 'accepted' }
+                    ]
+                  },
+                  {
+                    operation: 'join',
+                    id: 'invoices',
+                    left: 'accepted',
+                    right: rows.find((r) => r.columns?.includes('project'))!.id,
+                    leftKey: 'subject',
+                    rightKey: 'project',
+                    rightPrefix: 'invoice.'
+                  },
+                  {
+                    operation: 'join',
+                    id: 'amounts',
+                    left: 'invoices',
+                    right: rows.find((r) => r.columns?.includes('amount'))!.id,
+                    leftKey: 'invoice.invoice',
+                    rightKey: 'invoice',
+                    rightPrefix: 'payment.'
+                  },
+                  {
+                    operation: 'aggregate',
+                    id: 'totals',
+                    input: 'amounts',
+                    groupBy: ['payment.currency'],
+                    metrics: [{ name: 'amount', operation: 'sum', column: 'payment.amount' }]
+                  }
+                ],
+                outputs: ['totals']
+              };
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(plan) } }],
+            usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 }
+          })
+        );
+        return;
+      }
+      const messages = body.messages as ProtocolMessage[];
+      // Runtime context also has the provider's user role. Only a tagged
+      // test input starts a new sequence for this turn.
+      const marked = messages.findLastIndex((message) => turnMarker(message) !== undefined);
+      const current = messages.slice(
+        (marked >= 0 ? marked : messages.findLastIndex((message) => message.role === 'user')) + 1
+      );
+      const results = new Set(
+        current.filter((message) => message.role === 'tool').map((message) => message.tool_call_id)
+      );
+      const turnKey = protocolTurnOf(messages);
+      const callPrefix = `data-call-${turnKey ?? 'direct'}-`;
+      const step = [...results].filter(
+        (id) => id?.startsWith(callPrefix) && id.endsWith('-execute')
+      ).length;
+      const sequence = turnKey ? protocolPlans.get(turnKey) : currentProtocolSequence();
+      if (!sequence) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Unknown isolated protocol turn' } }));
+        return;
+      }
+      const next = sequence[step];
+      const discovered =
+        !next ||
+        body.tools?.some(
+          (entry: { function: { name: string } }) =>
+            entry.function.name === next.name.replaceAll('.', '_')
+        );
+      const unavailable = next && !discovered && results.has(`${callPrefix}${step}-discover`);
+      const call = unavailable
+        ? undefined
+        : discovered
+          ? sequence[step]
+          : {
+              name: 'agent.capabilities',
+              args: { names: [next!.name] }
+            };
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const event = (delta: unknown, finish_reason: string | null) =>
+        res.write(
+          `data: ${JSON.stringify({ id: 'chatcmpl-data', object: 'chat.completion.chunk', created: 1, model: 'chat', choices: [{ index: 0, delta, finish_reason }] })}\n\n`
+        );
+      if (call) {
+        event(
+          {
+            role: 'assistant',
+            tool_calls: [
+              {
+                index: 0,
+                id: `${callPrefix}${step}-${discovered ? 'execute' : 'discover'}`,
+                type: 'function',
+                function: {
+                  name: call.name.replaceAll('.', '_'),
+                  arguments: JSON.stringify(
+                    typeof call.args === 'function' ? call.args(current) : call.args
+                  )
+                }
+              }
+            ]
+          },
+          null
+        );
+        event({}, 'tool_calls');
+      } else {
+        // Echo the actual last tool result, not a hardcoded expected amount.
+        const last = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
+        event(
+          { role: 'assistant', content: `数据处理结果：${last?.content ?? 'missing tool result'}` },
+          null
+        );
+        event({}, 'stop');
+      }
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('fixture_port');
+  runtime = await startPersonalLocal(
+    configSchema.parse({
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_data_chat'
+      },
+      personal: { dataRoot: root },
+      artifacts: { directory: join(root, 'attachments') },
+      logging: { level: 'silent' }
+    }),
+    {
+      admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
+      hostKey: {
+        id: 'isolated-data-vault',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'fixture', key }),
+        historical: async () => null,
+        close: async () => {},
+        chooseProjectDirectory: async () => projectFolder
+      }
+    }
+  );
+  const login = await runtime.owners.bootstrap({
+    ip: '127.0.0.1',
+    userAgent: 'isolated-data-chat'
+  });
+  headers = {
+    host: '127.0.0.1',
+    origin: 'http://127.0.0.1',
+    cookie: `isolated_data_chat=${login.token}`
+  };
+  tenantId = login.owner.tenantId;
+  userId = login.owner.userId;
+  ownerId = login.owner.ownerId;
+  const owner = { kind: 'local-owner' as const, id: login.owner.ownerId };
+  const apps = runtime.runtime.context.appStore;
+  const dataMapping = await findNativeDataApplication(apps.catalog, owner);
+  expect(dataMapping, 'Data native publication must be registered by the real root').toBeTruthy();
+  dataItemId = dataMapping!.item.id;
+  dataBinding = await preparedDataBinding();
+  installationId = dataBinding.dataScopeInstallationId;
+  const initial = await applicationPermissions(dataItemId);
+  expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
+  expect(initial.every((item) => !item.enabled)).toBe(true);
+  await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, true);
+  for (const [mapping, capabilities] of [
+    [
+      await findNativeFilesApplication(apps.catalog, owner),
+      ['files.import', 'files.read', 'files.list']
+    ],
+    [
+      await findNativeSessionsApplication(apps.catalog, owner),
+      ['sessions.read', 'sessions.create', 'sessions.send']
+    ],
+    [await findNativeDocumentsApplication(apps.catalog, owner), ['documents.read']],
+    [
+      await findNativeProjectsApplication(apps.catalog, owner),
+      ['projects.read', 'projects.create', 'projects.files.read']
+    ]
+  ] as const) {
+    expect(mapping).toBeTruthy();
+    await permissionBatch(mapping!.item.id, capabilities, true);
+    if (capabilities.some((capability) => capability === 'projects.read'))
+      projectsItemId = mapping!.item.id;
+  }
+  const generic = (await get('/api/v1/account/capability-authorizations')).json()
+    .capabilities as Permission[];
+  const discovery = generic.find((item) => item.id === 'agent.capabilities');
+  expect(discovery).toBeDefined();
+  // agent.capabilities is an existing Session-internal discovery protocol;
+  // its owner rejects durable setting writes. It confers no data permission.
+  const store = runtime.runtime.context.personalLocalModelCatalog.catalog;
+  const providerId = newEntityId();
+  await store.createProvider({
+    id: providerId,
+    tenantId,
+    providerKey: 'data-fixture',
+    name: 'Isolated provider',
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    credentialRef: new ProviderCredentialResolver(await runtime.secrets!.box()).seal(
+      'isolated-key'
+    ),
+    rpmLimit: 100,
+    tpmLimit: null,
+    spendLimitMicros: null,
+    status: 'active',
+    ownerUserId: null
+  });
+  for (const type of ['chat', 'embedding']) {
+    const id = newEntityId();
+    await store.createModel({
+      id,
+      tenantId,
+      providerId,
+      ownerUserId: null,
+      modelId: type,
+      legacyModelIds: [],
+      upstreamModelId: type,
+      upstreamModelName: null,
+      baseModelName: null,
+      name: type,
+      modelVendor: null,
+      modelTypes: [type],
+      modelFeatures: [],
+      protocolCapabilities: null,
+      webSearchEnabled: false,
+      contextLength: null,
+      maxOutputTokens: null,
+      modelSource: null,
+      pricing: null,
+      status: 'enabled'
+    });
+    await store.createManualRoute({
+      tenantId,
+      modelCatalogId: id,
+      providerId,
+      upstreamModelId: type,
+      priority: 100,
+      weight: 100,
+      complianceTags: [],
+      protocolCapabilities: null,
+      protocol: type === 'chat' ? 'openai.chat' : 'openai.embeddings',
+      status: 'enabled'
+    });
+  }
+  for (const name of ['terms.md', 'relations.csv', 'invoices.csv', 'amounts.csv']) {
+    const content =
+      name === 'terms.md'
+        ? new DocxFormatEngine().create('Condition: status=accepted', '').document
+        : await readFile(new URL(`./fixtures/data-plugin/${name}`, import.meta.url));
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([new Uint8Array(content)], {
+        type: name.endsWith('.csv')
+          ? 'text/csv'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      }),
+      name === 'terms.md' ? 'terms.docx' : name
+    );
+    const request = new Request('http://127.0.0.1', { method: 'POST', body: form });
+    const upload = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent-attachments',
+      headers: { ...headers, 'content-type': request.headers.get('content-type')! },
+      payload: Buffer.from(await request.arrayBuffer())
+    });
+    expect(upload.statusCode, upload.body).toBe(201);
+    if (upload.json().status === 'failed')
+      await runtime.runtime.context.office.extractAttachmentText(
+        { tenantId, userId },
+        upload.json().id
+      );
+    expect(upload.json().status, upload.body).toBe('ready');
+    uploaded.push(upload.json().id);
+  }
+}, 60000);
+afterAll(async () => {
+  await runtime?.close();
+  server?.closeAllConnections();
+  if (server) await new Promise<void>((r) => server.close(() => r()));
+  if (root) await rm(root, { recursive: true, force: true });
+  if (projectFolder) await rm(projectFolder, { recursive: true, force: true });
+});
+
+it('keeps independent automatic protocol requests from consuming another turn step', async () => {
+  expect(
+    protocolTurnOf([
+      { role: 'user', content: `${turnPrompt}[protocol-turn:2]` },
+      {
+        role: 'user',
+        content: `Current runtime context. Previous input: ${turnPrompt}[protocol-turn:1]`
+      }
+    ])
+  ).toBe('2');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('fixture_port');
+  const prior = statusOnly;
+  statusOnly = true;
+  try {
+    const request = async (text: string) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          stream: true,
+          messages: [{ role: 'user', content: text }],
+          tools: [{ function: { name: 'data_status' } }]
+        })
+      });
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+    expect(await request('isolated protocol turn one')).toContain('"name":"data_status"');
+    expect(await request('isolated protocol turn two')).toContain('"name":"data_status"');
+  } finally {
+    statusOnly = prior;
+    wire.length = 0;
+  }
+});
+
+it('prepares all data storage before admitting the native application', async () => {
+  expect(await runtime.runtime.context.appStore.dataHost!.admitted()).toBeTruthy();
+  for (const table of [
+    'data_publication_heads',
+    'data_publications',
+    'data_publication_builds',
+    'data_publication_readers',
+    'data_publication_exports',
+    'data_chunk_vectors',
+    'data_collections',
+    'data_directories'
+  ]) {
+    const columns = (
+      await runtime.runtime.context.sqliteDatabase.query(`PRAGMA table_info(${table})`)
+    ).rows.map((row) => String(row.name));
+    expect(columns, `${table} must be ready before the first user operation`).toContain('owner_id');
+    expect(columns).not.toContain('account_id');
+  }
+});
+
+it('starts an ordinary chat with DataMind before ever opening the plugin catalog', async () => {
+  statusOnly = true;
+  try {
+    const run = await turn(false);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    expect(
+      run
+        .binding!.tools.filter((t) => t.capability.startsWith('data.'))
+        .map((t) => t.capability)
+        .sort()
+    ).toEqual(Object.keys(dataChatSchemas).sort());
+    expect(JSON.stringify(lastProtocolRequest())).toContain('installationId');
+    expect(JSON.stringify(wire.find((r) => r.stream))).toContain('仅分析用户提供或明确指定的资料');
+  } finally {
+    statusOnly = false;
+  }
+}, 25000);
+
+it('uses the prepared native application without legacy installation and seals through the existing session API', async () => {
+  const [first, second] = await Promise.all([catalog(), catalog()]);
+  const item = first.find((row: { packageKey: string }) => row.packageKey === 'keeco-data');
+  expect(item).toMatchObject({
+    selectable: true,
+    defaultForSession: true
+  });
+  expect(second.find((row: { packageKey: string }) => row.packageKey === 'keeco-data')).toEqual(
+    item
+  );
+  expect(item.lifecycle).toBeUndefined();
+  expect(await preparedDataBinding()).toEqual(dataBinding);
+  const legacy = await runtime.runtime.context.sqliteDatabase.query(
+    'SELECT state FROM standard_plugin_state'
+  );
+  for (const row of legacy.rows)
+    expect(
+      JSON.parse(String(row.state)).packages.some(
+        (item: { packageKey: string }) => item.packageKey === 'keeco-data'
+      )
+    ).toBe(false);
+  const ready = (await catalog()).find(
+    (row: { packageKey: string }) => row.packageKey === 'keeco-data'
+  );
+  expect(ready.selectable).toBe(true);
+  expect([...ready.selection.operations].sort()).toEqual(Object.keys(dataChatSchemas).sort());
+  expect(
+    (
+      await post('/api/v1/session-plugins/compose', {
+        plugins: [{ ...ready.selection, operations: ['toString'] }]
+      })
+    ).statusCode
+  ).toBe(422);
+  expect(
+    (await post('/api/v1/session-plugins/compose', { plugins: [ready.selection] })).statusCode
+  ).toBe(200);
+  expect(
+    (
+      await post('/api/v1/session-plugins/compose', {
+        plugins: [{ ...ready.selection, config: { accountId: newEntityId() } }]
+      })
+    ).statusCode
+  ).toBe(422);
+});
+
+async function turn(
+  selected = true,
+  existingSessionId?: string,
+  timeoutMs = 15000,
+  projectId?: string,
+  selectedOperations?: readonly DataApplicationPermission[]
+) {
+  const turnKey = String(++protocolTurn);
+  protocolPlans.set(
+    turnKey,
+    currentProtocolSequence().map((call) => ({
+      name: call.name,
+      args: typeof call.args === 'function' ? call.args : structuredClone(call.args)
+    }))
+  );
+  const item = selected
+    ? (await catalog()).find((row: { packageKey: string }) => row.packageKey === 'keeco-data')
+    : undefined;
+  const draft = await post('/api/v1/session-drafts', {});
+  const previousRunId = existingSessionId
+    ? (await get(`/api/v1/sessions/${existingSessionId}`)).json().session.mainRunId
+    : null;
+  const response = await post('/api/v1/session-inputs', {
+    submissionToken: draft.json().submissionToken,
+    ...(existingSessionId ? { sessionId: existingSessionId } : {}),
+    ...(projectId ? { projectId } : {}),
+    kind: 'advance',
+    text: `${turnPrompt}[protocol-turn:${turnKey}]`,
+    ...(!statusOnly ? { attachmentVersionIds: uploaded } : {}),
+    plugins: selected
+      ? [{ ...item.selection, ...(selectedOperations && { operations: selectedOperations }) }]
+      : [],
+    modelId: 'chat',
+    executionOptions: {
+      approvalMode: 'full_access',
+      ...(selectedOperations && { initialTools: selectedOperations })
+    }
+  });
+  expect(response.statusCode, response.body).toBeLessThan(300);
+  const sessionId = response.json().sessionId;
+  const deadline = Date.now() + timeoutMs;
+  let observedRunId: string | undefined;
+  while (Date.now() < deadline) {
+    if (!observedRunId) {
+      const detail = await get(`/api/v1/sessions/${sessionId}`);
+      expect(detail.statusCode, detail.body).toBe(200);
+      const session = detail.json().session;
+      if (session.mainRunId && session.mainRunId !== previousRunId)
+        observedRunId = session.mainRunId;
+    }
+    if (observedRunId) {
+      // Observe this admitted turn without repeatedly loading the complete
+      // Session detail and history into the same SQLite worker as execution.
+      const status = (
+        await runtime.runtime.context.sqliteDatabase.query(
+          'SELECT status FROM agent_runs WHERE id=?',
+          [observedRunId]
+        )
+      ).rows[0]?.status;
+      if (['succeeded', 'failed', 'canceled'].includes(String(status))) {
+        const last = await runtime.runs!.store.getRun(observedRunId);
+        if (!last) throw new Error('Terminal run disappeared');
+        const detail = await get(`/api/v1/sessions/${sessionId}`);
+        expect(detail.statusCode, detail.body).toBe(200);
+        expect(detail.json().session.mainRunId).toBe(last.id);
+        return last;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  const last = observedRunId ? await runtime.runs!.store.getRun(observedRunId) : undefined;
+  const failure = new Error(
+    `chat did not settle: ${JSON.stringify({
+      runId: last?.id,
+      status: last?.status,
+      failure: last?.failure,
+      usage: last?.usage,
+      decisions: last
+        ? (
+            await runtime.runtime.context.sqliteDatabase.query(
+              'SELECT point,status FROM human_decision_requests WHERE run_id=?',
+              [last.id]
+            )
+          ).rows
+        : [],
+      nativeEvents: last
+        ? (
+            await runtime.runtime.context.sqliteDatabase.query(
+              `SELECT e.seq, json_extract(e.event,'$.type') AS type,
+          json_extract(e.event,'$.data.error') AS error,
+          json_extract(e.event,'$.data.reason') AS reason
+          FROM runtime_session_events e JOIN agent_session_mappings m ON m.runtime_session_id=e.session_id
+          WHERE m.run_id=? ORDER BY e.seq DESC LIMIT 12`,
+              [last.id]
+            )
+          ).rows
+        : [],
+      calls: last
+        ? (await runtime.runs!.store.listCalls(last.id)).map((call) => ({
+            kind: call.kind,
+            capability: call.capabilityId,
+            status: call.status,
+            error: call.error
+          }))
+        : [],
+      nativeTools: last
+        ? (await runtime.runs!.store.listNativeToolResults?.(last.id))?.map((call) => ({
+            tool: call.tool,
+            callId: call.callId
+          }))
+        : [],
+      nativeDispatches: last
+        ? (
+            await runtime.runtime.context.sqliteDatabase.query(
+              `SELECT kind, provider_or_tool, dispatch_state,
+          json_extract(receipt, '$.outcome') AS outcome,
+          json_extract(receipt, '$.error') AS error
+          FROM agent_call_correlations WHERE run_id = ?`,
+              [last.id]
+            )
+          ).rows
+        : [],
+      recent: wire.slice(-5).map((request) => ({
+        model: request.model,
+        stream: request.stream,
+        messages: ((request.messages ?? []) as { role: string; content?: unknown }[])
+          .filter((message) => message.role === 'tool' || message.role === 'assistant')
+          .slice(-3)
+      }))
+    })}`
+  );
+  // A timed-out observation must not leave this protocol provider executing
+  // against counters that the next test will reset. Stop through the same
+  // Session control authority as a user, preserving its revision fence.
+  try {
+    if (!last || !['succeeded', 'failed', 'canceled'].includes(last.status)) {
+      const detail = await get('/api/v1/sessions/' + sessionId);
+      expect(detail.statusCode, detail.body).toBe(200);
+      const session = detail.json().session;
+      if (last) expect(session.mainRunId).toBe(last.id);
+      const stop = await post('/api/v1/sessions/' + sessionId + '/controls', {
+        action: 'stop',
+        controlToken: 'data-test-timeout:' + sessionId,
+        expectedControlRevision: session.controlRevision
+      });
+      expect(stop.statusCode, stop.body).toBe(202);
+      expect(stop.json().ok).toBe(true);
+      const runId = last?.id ?? session.mainRunId;
+      await expect
+        .poll(
+          async () => {
+            if (!runId) return true;
+            const current = await runtime.runs!.store.getRun(runId);
+            return !!current && ['succeeded', 'failed', 'canceled'].includes(current.status);
+          },
+          { timeout: 5000 }
+        )
+        .toBe(true);
+    }
+  } catch (cleanupError) {
+    throw new AggregateError([failure, cleanupError], 'data_test_timeout_cleanup_failed', {
+      cause: cleanupError
+    });
+  }
+  throw failure;
+}
+it('stops its original run after an observation timeout before another protocol turn', async () => {
+  const prior = statusOnly;
+  statusOnly = true;
+  try {
+    await expect(turn(false, undefined, 1)).rejects.toThrow('chat did not settle:');
+    const active = await runtime.runtime.context.sqliteDatabase.query(
+      "SELECT id FROM agent_runs WHERE status IN ('queued','running')"
+    );
+    expect(active.rows).toEqual([]);
+    const next = await turn(false);
+    expect(next.status, JSON.stringify(next.failure)).toBe('succeeded');
+  } finally {
+    statusOnly = prior;
+  }
+}, 30000);
+it('uploads files through the real API and ingests with empty arguments, automatic types, replay and original evidence', async () => {
+  // This end-to-end case parses and rechecks DOCX plus three CSV attachments.
+  const priorTraceIds = new Set(
+    (
+      await runtime.runtime.context.sqliteDatabase.query('SELECT request_id FROM data_model_traces')
+    ).rows.map((row) => String(row.request_id))
+  );
+  const requestStart = wire.length;
+  const run = await turn(false, undefined, 45000);
+  uploadedSessionId = run.input.sessionContext!.sessionId;
+  expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+  const exposed = wire
+    .filter((r) => r.stream)
+    .flatMap((r) =>
+      ((r.tools as { function: { name: string } }[]) ?? []).map((t) => t.function.name)
+    );
+  expect(exposed).toContain('data_query');
+  const toolText = JSON.stringify(
+    (lastProtocolRequest()?.messages as { role: string }[]).filter((m) => m.role === 'tool')
+  );
+  expect(toolText).toContain('0.30');
+  expect(toolText).toContain('rechecked');
+  expect(toolText).toContain('model-reviewed');
+  expect(toolText).toContain('replayed\\":true');
+  expect(toolText).toContain('artifact');
+  expect(toolText).toContain('office-inspect-v2');
+  const lastTool = (
+    lastProtocolRequest()!.messages as {
+      role: string;
+      content: string;
+      tool_call_id?: string;
+    }[]
+  )
+    .filter((message) => message.role === 'tool')
+    .at(-1)!;
+  expect(lastTool.tool_call_id).toBeTruthy();
+  const evidence = await runtime.runs!.store.readToolEvidence!(run.id, lastTool.tool_call_id!);
+  expect(evidence?.tool).toBe('data.query');
+  const result = JSON.parse(lastTool.content);
+  expect(result.dataSourceEvidence).toMatchObject({
+    version: 'keeco-data-source-evidence-v1',
+    coverage: 'sources',
+    invocation: { operationId: run.id, installationId }
+  });
+  expect(result.dataSourceEvidence.sources.length).toBeGreaterThan(0);
+  expect(JSON.parse(evidence!.result.content).dataSourceEvidence).toEqual(
+    result.dataSourceEvidence
+  );
+
+  expect(
+    (await runtime.runtime.context.sqliteDatabase.query('SELECT * FROM data_heads')).rows
+  ).toHaveLength(4);
+  await expect
+    .poll(async () => (await get(`/api/v1/sessions/${uploadedSessionId}`)).json().session.title)
+    .toBe('资料汇总验收');
+  const traces = (
+    await runtime.runtime.context.sqliteDatabase.query('SELECT record FROM data_model_traces')
+  ).rows
+    .map((r) => JSON.parse(String(r.record)))
+    .filter((trace) => !priorTraceIds.has(trace.requestId));
+  const requests = wire.slice(requestStart);
+  expect(traces).toHaveLength(requests.length);
+  expect(traces.every((r) => r.status === 'succeeded')).toBe(true);
+  const dataTraces = traces.filter((trace) => trace.requestSummary.operation === 'inference');
+  expect(dataTraces).toHaveLength(2); // Original query planning and review requests.
+  for (const trace of dataTraces)
+    expect(trace).toMatchObject({
+      streaming: false,
+      responseSummary: { usageReported: true },
+      promptTokens: 10,
+      completionTokens: 10,
+      totalTokens: 20
+    });
+  // Title generation uses the existing ad-hoc trace format, which records tokens
+  // without the native transport's usageReported field.
+  const titleTraces = traces.filter(
+    (trace) => trace.requestSummary.contextPack?.strategyVersion === 'ad-hoc-full-v1'
+  );
+  expect(titleTraces).toHaveLength(1);
+  expect(titleTraces[0]).toMatchObject({
+    streaming: false,
+    promptTokens: 5,
+    completionTokens: 4,
+    totalTokens: 9
+  });
+  const streamingTraces = traces.filter((trace) => trace.streaming);
+  expect(streamingTraces).toHaveLength(requests.filter((request) => request.stream).length);
+  for (const trace of streamingTraces)
+    expect(trace).toMatchObject({ promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+  expect(traces.reduce((sum, trace) => sum + trace.totalTokens, 0)).toBe(49);
+}, 60000);
+it('preserves query failure and explicitly prevents treating unverified arithmetic as DataMind success', async () => {
+  expect(uploadedSessionId, 'the original uploaded Session must have settled').toBeTruthy();
+  const requestStart = wire.length;
+  failDataModel = true;
+  statusOnly = false;
+  try {
+    // The previous accepted turn populated this Session. Exercise only the failing query.
+    projectReadSequence = [{ name: 'data.query', args: { question: '已验收项目的金额是多少？' } }];
+    const run = await turn(false, uploadedSessionId, 90_000);
+    expect(run.input.sessionContext?.sessionId).toBe(uploadedSessionId);
+    expect(run.status).toBe('succeeded'); // The outer fixture echoes the tool failure, not a successful query.
+    const queryRequests = wire.slice(requestStart).flatMap((request) => {
+      if (request.stream || !Array.isArray(request.messages)) return [];
+      const content = request.messages[1]?.content;
+      return typeof content === 'string' && content.trim().startsWith('{') ? [content] : [];
+    });
+    expect(
+      queryRequests.length,
+      'the failing query must reach its governed transport'
+    ).toBeGreaterThan(0);
+    for (const content of queryRequests) expect(JSON.parse(content).catalog).toHaveLength(4);
+    const messages = lastProtocolRequest()!.messages as {
+      role: string;
+      content: string;
+    }[];
+    const result = messages.filter((m) => m.role === 'tool').at(-1)!.content;
+    expect(result).toContain('Error:');
+    expect(result).toContain('DataMind 查询未完成');
+    expect(result).toContain('不得将自行计算或附件预览作为成功核验');
+  } finally {
+    projectReadSequence = null;
+    failDataModel = false;
+  }
+}, 120_000);
+it('reuses an uploaded file by filename in the next chat turn without uploading or supplying IDs', async () => {
+  expect(uploadedSessionId, 'the original uploaded Session must have settled').toBeTruthy();
+  statusOnly = true;
+  ingestOnlyArgs = { filename: 'terms.docx' };
+  try {
+    const run = await turn(true, uploadedSessionId, 90_000);
+    expect(run.input.sessionContext?.sessionId).toBe(uploadedSessionId);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const failureNotice = run.input
+      .sessionContext!.sections.filter(
+        (section) => section.role === 'notice' && section.text.startsWith('{')
+      )
+      .flatMap((section) => {
+        try {
+          return [JSON.parse(section.text)];
+        } catch {
+          return [];
+        }
+      })
+      .find((notice) => notice?.tool === 'data.query' && notice.outcome === 'failed');
+    expect(failureNotice).toEqual({
+      tool: 'data.query',
+      outcome: 'failed',
+      callId: expect.any(String)
+    });
+    const messages = lastProtocolRequest()!.messages as {
+      role: string;
+      content: string;
+    }[];
+    const result = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    expect(result).toMatchObject({
+      status: 'ready',
+      files: [{ name: 'terms.docx', replayed: true }]
+    });
+    expect(
+      (await runtime.runtime.context.sqliteDatabase.query('SELECT * FROM data_heads')).rows
+    ).toHaveLength(4);
+  } finally {
+    ingestOnlyArgs = null;
+  }
+}, 120_000);
+it('does not discover uploaded files from another chat merely by guessing their filename', async () => {
+  statusOnly = true;
+  ingestOnlyArgs = { filename: 'terms.docx' };
+  try {
+    const run = await turn();
+    expect(run.status).toBe('succeeded');
+    const messages = lastProtocolRequest()!.messages as {
+      role: string;
+      content: string;
+    }[];
+    const result = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    expect(result.status).toBe('needs_input');
+    expect(result.files).toBeUndefined();
+  } finally {
+    ingestOnlyArgs = null;
+  }
+}, 25000);
+it('ingests a real project PPTX without attachments and includes project context on the model wire', async () => {
+  await writeFile(
+    join(projectFolder, '首开.pptx'),
+    pptxEngine.create('首开项目主要内容', '').document
+  );
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: '外部交流',
+    commandKey: 'project-ppt',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  // Project filesystem access is a separate application permission from data access.
+  const projectPermissions = await applicationPermissions(projectsItemId);
+  expect(projectPermissions.find((item) => item.id === 'projects.files.read')?.enabled).toBe(true);
+  const priorStatusOnly = statusOnly;
+  statusOnly = true;
+  try {
+    // Capture the actual visible sources rather than depending on a preceding
+    // test having already ingested the four uploaded attachments.
+    ingestOnlyArgs = null;
+    const baseline = await turn();
+    expect(baseline.status, JSON.stringify(baseline.failure)).toBe('succeeded');
+    const baselineStatus = await originalToolResult(baseline.id, 'data.status');
+    expect(Array.isArray(baselineStatus.sources)).toBe(true);
+    ingestOnlyArgs = { projectPath: '首开.pptx' };
+    const run = await turn(true, undefined, 60_000, created.json().project.id);
+    const receipts =
+      run.status === 'succeeded' ? [] : await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(run.status, JSON.stringify({ failure: run.failure, receipts })).toBe('succeeded');
+    const messages = lastProtocolRequest()!.messages as {
+      role: string;
+      content: string;
+    }[];
+    expect(JSON.stringify(messages)).toContain('keeco.project-context.v1');
+    expect(JSON.stringify(messages)).toContain('project.files.list');
+    const toolMessages = messages.filter((m) => m.role === 'tool');
+    expect(toolMessages.filter((m) => m.content.startsWith('Error:'))).toEqual([]);
+    const result = toolMessages
+      .map((m) => JSON.parse(m.content))
+      .find((value) => value.status === 'ready');
+    expect(result).toMatchObject({
+      status: 'ready',
+      files: [
+        {
+          name: '首开.pptx',
+          source: {
+            resource: { owner: 'project-file' },
+            extraction: { parserVersion: 'office-inspect-v2' }
+          }
+        }
+      ]
+    });
+    const stored = (
+      await runtime.runtime.context.sqliteDatabase.query(
+        "SELECT c.text FROM data_generations g JOIN data_generation_content c ON c.generation_id=g.id WHERE json_extract(g.representation,'$.source.resource.owner')='project-file'"
+      )
+    ).rows;
+    expect(stored).toHaveLength(1);
+    expect(String(stored[0]!.text)).toContain('首开项目主要内容');
+    const answer = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    expect(answer).toMatchObject({
+      status: 'supported',
+      sources: [expect.objectContaining({ quote: '首开项目主要内容' })]
+    });
+    expect(JSON.stringify(answer.findings)).toContain('首开项目主要内容');
+    ingestOnlyArgs = null;
+    const unrelated = await turn();
+    expect(unrelated.status, JSON.stringify(unrelated.failure)).toBe('succeeded');
+    const status = await originalToolResult(unrelated.id, 'data.status');
+    expect(status.sources).toEqual(baselineStatus.sources);
+    expect(JSON.stringify(status)).not.toContain('首开.pptx');
+  } finally {
+    ingestOnlyArgs = null;
+    statusOnly = priorStatusOnly;
+  }
+}, 110_000);
+
+it('consumes the declared project source page through the native Session and original receipt', async () => {
+  const path = 'source-page.txt';
+  await writeFile(join(projectFolder, path), 'Original source page content.');
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Source page',
+    commandKey: 'project-source-page',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [
+    { name: 'data.ingest', args: { projectPath: path } },
+    { name: 'data.sources', args: { limit: 1 } }
+  ];
+  try {
+    const run = await turn(true, undefined, 25000, created.json().project.id);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const result = (await runtime.runs!.store.listNativeToolResults!(run.id)).find(
+      (row) => row.tool === 'data.sources'
+    );
+    const calls = await runtime.runs!.store.listCalls(run.id);
+    expect(
+      result,
+      JSON.stringify({
+        calls: calls.map((call) => ({ capability: call.capabilityId, error: call.error })),
+        errors: protocolErrors()
+      })
+    ).toBeDefined();
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, result!.callId);
+    expect(JSON.parse(receipt!.arguments!.content)).toMatchObject({ limit: 1 });
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      items: [expect.objectContaining({ name: path })],
+      total: 1,
+      dataSourceEvidence: {
+        coverage: 'sources',
+        sources: [
+          {
+            source: { resource: { kind: 'keeco', owner: 'project-file' } }
+          }
+        ]
+      }
+    });
+    expect(calls.filter((call) => call.error)).toEqual([]);
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 60000);
+
+it('preserves project build receipts across native prepare freeze and publish', async () => {
+  const path = 'build-source.txt';
+  await writeFile(join(projectFolder, path), 'Original project build content.');
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Build source',
+    commandKey: 'project-build-source',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  // Arguments use only original tool results actually delivered on this protocol wire.
+  const buildArgs = (messages: ProtocolMessage[]) => ({
+    buildId: protocolResults(messages).find((value) => typeof value.buildId === 'string')?.buildId
+  });
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [
+    {
+      name: 'agent.capabilities',
+      args: { names: ['data.workspace.prepare', 'data.build.freeze', 'data.workspace.publish'] }
+    },
+    { name: 'data.ingest', args: { projectPath: path } },
+    {
+      name: 'data.workspace.prepare',
+      args: (messages) => {
+        const files = protocolResults(messages).find((value) => Array.isArray(value.files))
+          ?.files as { generationId: string }[] | undefined;
+        return { generationIds: files?.map((file) => file.generationId) };
+      }
+    },
+    { name: 'data.build.freeze', args: buildArgs },
+    { name: 'data.workspace.publish', args: buildArgs }
+  ];
+  try {
+    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const calls = await runtime.runs!.store.listCalls(run.id);
+    const evidence = await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(
+      run.status,
+      JSON.stringify({ failure: run.failure, completedTools: evidence.map((row) => row.tool) })
+    ).toBe('succeeded');
+    expect(
+      evidence.map((row) => row.tool),
+      JSON.stringify({
+        calls: calls.map((call) => ({ capability: call.capabilityId, error: call.error })),
+        errors: protocolErrors()
+      })
+    ).toEqual(expect.arrayContaining(projectReadSequence.map((item) => item.name)));
+    expect(calls.filter((call) => call.error)).toEqual([]);
+    const published = evidence.find((row) => row.tool === 'data.workspace.publish')!;
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, published.callId);
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      sources: [expect.any(String)],
+      dataSourceEvidence: { coverage: 'sources' }
+    });
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 75000);
+
+it('retains original graph source receipts after native graph retraction', async () => {
+  const path = 'graph-source.txt';
+  await writeFile(join(projectFolder, path), 'Original graph source.');
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Graph source',
+    commandKey: 'project-graph-source',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [
+    { name: 'agent.capabilities', args: { names: ['data.graph.replace', 'data.graph.forget'] } },
+    { name: 'data.ingest', args: { projectPath: path } },
+    {
+      name: 'data.graph.replace',
+      args: (messages) => {
+        const files = protocolResults(messages).find((value) => Array.isArray(value.files))
+          ?.files as { generationId: string }[] | undefined;
+        return { generationId: files?.[0]?.generationId, triples: [], truncated: false };
+      }
+    },
+    {
+      name: 'data.graph.forget',
+      args: (messages) => ({
+        generationId: protocolResults(messages).find(
+          (value) => typeof value.generationId === 'string'
+        )?.generationId
+      })
+    }
+  ];
+  try {
+    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const evidence = await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(
+      run.status,
+      JSON.stringify({ failure: run.failure, completedTools: evidence.map((row) => row.tool) })
+    ).toBe('succeeded');
+    expect(
+      evidence.map((row) => row.tool),
+      JSON.stringify(protocolErrors())
+    ).toEqual(expect.arrayContaining(projectReadSequence.map((item) => item.name)));
+    expect(protocolErrors()).toEqual([]);
+    const retracted = evidence.find((row) => row.tool === 'data.graph.forget')!;
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, retracted.callId);
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      retracted: true,
+      originalDeleted: false,
+      publishedRevisionsChanged: false,
+      dataSourceEvidence: {
+        coverage: 'sources',
+        sources: [{ source: { resource: { owner: 'project-file' } } }]
+      }
+    });
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 75000);
+
+it('revocation and re-grant update discovery without reselection and reject stale permission writes', async () => {
+  const revoked = await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, false);
+  expect(
+    (await post(`/api/v1/app-store/items/${dataItemId}/permissions/batch`, revoked)).statusCode
+  ).toBe(409);
+  statusOnly = true;
+  const ordinary = await turn(false);
+  expect(ordinary.status).toBe('succeeded');
+  expect(ordinary.binding!.tools.some((tool) => tool.capability.startsWith('data.'))).toBe(false);
+  // Permission changes do not uninstall or replace the real prepared application.
+  expect(await preparedDataBinding()).toEqual(dataBinding);
+  await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, true);
+  const restored = await turn(false);
+  expect(restored.status, JSON.stringify(restored.failure)).toBe('succeeded');
+  expect(
+    restored
+      .binding!.tools.filter((tool) => tool.capability.startsWith('data.'))
+      .map((tool) => tool.capability)
+      .sort()
+  ).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
+  expect(JSON.stringify(lastProtocolRequest())).toContain(installationId);
+}, 30000);
+
+it('preserves native binding, original references and explicit grants across a real host restart', async () => {
+  expect(uploadedSessionId).toBeTruthy();
+  const sourceRows = await runtime.runtime.context.sqliteDatabase.query(
+    'SELECT source_key FROM data_session_sources WHERE owner_id=? AND session_id=? ORDER BY source_key',
+    [ownerId, uploadedSessionId!]
+  );
+  expect(sourceRows.rows).toHaveLength(4);
+  await runtime.close();
+  runtime = await startPersonalLocal(
+    configSchema.parse({
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_data_chat'
+      },
+      personal: { dataRoot: root },
+      artifacts: { directory: join(root, 'attachments') },
+      logging: { level: 'silent' }
+    }),
+    {
+      admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
+      hostKey: {
+        id: 'isolated-data-vault',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'fixture', key }),
+        historical: async () => null,
+        close: async () => {},
+        chooseProjectDirectory: async () => projectFolder
+      }
+    }
+  );
+  const login = await runtime.owners.bootstrap({
+    ip: '127.0.0.1',
+    userAgent: 'isolated-data-chat-restart'
+  });
+  headers = {
+    host: '127.0.0.1',
+    origin: 'http://127.0.0.1',
+    cookie: `isolated_data_chat=${login.token}`
+  };
+  expect(login.owner.userId).toBe(userId);
+  expect(login.owner.tenantId).toBe(tenantId);
+  expect(login.owner.ownerId).toBe(ownerId);
+  expect((await runtime.owners.current())?.ownerId).toBe(ownerId);
+  expect(await preparedDataBinding()).toEqual(dataBinding);
+  expect((await applicationPermissions(dataItemId)).every((item) => item.enabled)).toBe(true);
+  const items = await catalog();
+  expect(
+    items.find((row: { packageKey: string }) => row.packageKey === 'keeco-data').selectable
+  ).toBe(true);
+  const db = runtime.runtime.context.sqliteDatabase;
+  expect((await db.query('SELECT * FROM trusted_service_runs WHERE closed=0')).rows).toHaveLength(
+    0
+  );
+  expect(
+    (
+      await db.query(
+        'SELECT source_key FROM data_session_sources WHERE owner_id=? AND session_id=? ORDER BY source_key',
+        [ownerId, uploadedSessionId!]
+      )
+    ).rows
+  ).toEqual(sourceRows.rows);
+  statusOnly = true;
+  const run = await turn(true, uploadedSessionId, 120_000);
+  expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+  const last = lastProtocolRequest()?.messages as { role: string; content: string }[];
+  const result = JSON.parse(last.filter((m) => m.role === 'tool').at(-1)!.content);
+  expect(result.installationId).toBe(installationId);
+  expect(result.sources).toHaveLength(4);
+}, 150_000);
+
+it('honors individual permission revocation and never restores it on retired installation replay', async () => {
+  expect(
+    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
+  ).toBe(true);
+  await permissionBatch(dataItemId, ['data.status'], false);
+  const response = await post('/api/v1/session-plugins/lifecycle', {
+    packageKey: 'keeco-data',
+    action: 'install',
+    controlVersion: null
+  });
+  expect(response.statusCode, response.body).toBe(410);
+  expect(
+    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
+  ).toBe(false);
+  statusOnly = true;
+  const run = await turn();
+  expect(run.status).toBe('succeeded'); // Protocol fixture reports denial; this is not a data query success.
+  const last = lastProtocolRequest()?.messages as {
+    role: string;
+    content: string;
+  }[];
+  const result = last.filter((message) => message.role === 'tool').at(-1)!.content;
+  expect(result).toMatch(/Error:|未获允许|授权|unavailable|denied|不可用/);
+  expect(result).not.toContain('sources');
+}, 25000);
+
+it('rejects unauthenticated and foreign application permission changes', async () => {
+  const status = (await applicationPermissions(dataItemId)).find(
+    (item) => item.id === 'data.status'
+  )!;
+  const payload = {
+    capability: status.id,
+    revision: status.settingsRevision,
+    definitionDigest: status.definitionDigest,
+    mode: 'allow'
+  };
+  const unauthenticated = await runtime.app.inject({
+    method: 'POST',
+    url: `/api/v1/app-store/items/${dataItemId}/permissions/mode`,
+    headers: { host: '127.0.0.1', origin: 'http://127.0.0.1' },
+    payload
+  });
+  expect([401, 403]).toContain(unauthenticated.statusCode);
+  const foreign = await post(`/api/v1/app-store/items/${newEntityId()}/permissions/mode`, payload);
+  expect(foreign.statusCode, foreign.body).toBe(403);
+  const forgedOwner = await post(`/api/v1/app-store/items/${dataItemId}/permissions/mode`, {
+    ...payload,
+    accountId: newEntityId()
+  });
+  expect(forgedOwner.statusCode, forgedOwner.body).toBe(400);
+  expect(
+    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
+  ).toBe(false);
+});
+
+it('excludes revoked capability defaults while retaining the other authorized operations', async () => {
+  statusOnly = true;
+  const run = await turn(false);
+  expect(run.status).toBe('succeeded');
+  expect(
+    run
+      .binding!.tools.filter((t) => t.capability.startsWith('data.'))
+      .map((t) => t.capability)
+      .sort()
+  ).toEqual(
+    Object.keys(dataChatSchemas)
+      .filter((id) => id !== 'data.status')
+      .sort()
+  );
+});
+it('retires every legacy lifecycle write without replacing data scope or resetting denial', async () => {
+  for (const action of ['install', 'enable', 'disable']) {
+    const response = await post('/api/v1/session-plugins/lifecycle', {
+      packageKey: 'keeco-data',
+      action,
+      controlVersion: null
+    });
+    expect(response.statusCode, response.body).toBe(410);
+  }
+  expect(await preparedDataBinding()).toEqual(dataBinding);
+  const item = (await catalog()).find(
+    (row: { packageKey: string }) => row.packageKey === 'keeco-data'
+  );
+  expect(item.selectable).toBe(true);
+  expect(item.lifecycle).toBeUndefined();
+  const owner = await runtime.owners.current();
+  const installations = await runtime.runtime.context.appStore.installations.list({
+    kind: 'local-owner',
+    id: owner!.ownerId
+  });
+  expect(installations.filter((item) => item.itemId === dataItemId).map((item) => item.id)).toEqual(
+    [dataBinding.applicationInstallationId]
+  );
+  expect(
+    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
+  ).toBe(false);
+});
+
+it('consumes original method-search evidence with omitted schema defaults on the native path', async () => {
+  const prior = statusOnly;
+  statusOnly = true;
+  methodOnly = true;
+  try {
+    const run = await turn(false);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const result = (await runtime.runs!.store.listNativeToolResults!(run.id)).find(
+      (row) => row.tool === 'data.methods.search'
+    );
+    expect(
+      result,
+      JSON.stringify({
+        native: (
+          await runtime.runtime.context.sqliteDatabase.query(
+            "SELECT provider_or_tool,dispatch_state,json_extract(receipt,'$.error') AS error FROM agent_call_correlations WHERE run_id=?",
+            [run.id]
+          )
+        ).rows,
+        toolMessages: lastProtocolRequest()?.messages
+      })
+    ).toBeDefined();
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, result!.callId);
+    expect(JSON.parse(receipt!.arguments!.content)).toEqual({});
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      items: [],
+      total: 0,
+      nextOffset: null,
+      dataSourceEvidence: {
+        version: 'keeco-data-source-evidence-v2',
+        coverage: 'owner-result',
+        sources: []
+      }
+    });
+    const messages = lastProtocolRequest()!.messages;
+    expect(JSON.stringify(messages)).toContain('keeco-data-source-evidence-v2');
+  } finally {
+    methodOnly = false;
+    statusOnly = prior;
+  }
+}, 30000);
+
+it('restores an actual archive through the native Session and preserves its source in the model input', async () => {
+  const content = JSON.stringify({ format: 'keeco-data-bundle', version: 1, sources: [] });
+  const upload = await runtime.app.inject({
+    method: 'POST',
+    url: '/api/v1/artifacts',
+    headers: {
+      ...headers,
+      'content-type': 'application/octet-stream',
+      'x-artifact-name': 'archive.json',
+      'x-artifact-media-type': 'application/json'
+    },
+    payload: Buffer.from(content)
+  });
+  expect(upload.statusCode, upload.body).toBe(201);
+  const artifact = upload.json();
+  const prior = statusOnly;
+  statusOnly = true;
+  restoreArgs = { artifactId: artifact.artifactId, digest: artifact.digest };
+  try {
+    await permissionBatch(projectsItemId, ['projects.files.read'], false);
+    const run = await turn(false);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const result = (await runtime.runs!.store.listNativeToolResults!(run.id)).find(
+      (row) => row.tool === 'data.workspace.restore'
+    );
+    expect(result, JSON.stringify(lastProtocolRequest()?.messages)).toBeDefined();
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, result!.callId);
+    expect(JSON.parse(receipt!.arguments!.content)).toEqual(restoreArgs);
+    const declaration = (
+      await runtime.runtime.context.sqliteDatabase.query(
+        'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=?',
+        [run.id, result!.callId]
+      )
+    ).rows[0]!;
+    expect(JSON.parse(String(declaration.record_json))).toMatchObject({
+      capability: 'data.workspace.restore',
+      dependencySourceDigest: expect.any(String)
+    });
+    expect(JSON.parse(String(declaration.record_json)).dependencies ?? []).toEqual([]);
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      state: 'frozen',
+      generationIds: [],
+      dataSourceEvidence: {
+        coverage: 'sources',
+        sources: [
+          {
+            source: {
+              resource: { kind: 'keeco', owner: 'data-archive', entityId: artifact.artifactId },
+              digest: artifact.digest
+            }
+          }
+        ]
+      }
+    });
+    expect(JSON.stringify(lastProtocolRequest()?.messages)).toContain('data-archive');
+  } finally {
+    restoreArgs = null;
+    statusOnly = prior;
+    await permissionBatch(projectsItemId, ['projects.files.read'], true);
+  }
+}, 30000);
+
+it('restores an actual project archive and consumes the original receipt after new generations are allocated', async () => {
+  const path = 'restore-source.txt';
+  await writeFile(join(projectFolder, path), 'Original project archive content.');
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Restore source',
+    commandKey: 'project-restore-source',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [{ name: 'data.ingest', args: { projectPath: path } }];
+  try {
+    const ingested = await turn(true, undefined, 25000, created.json().project.id);
+    expect(ingested.status, JSON.stringify(ingested.failure)).toBe('succeeded');
+    const ingest = (await runtime.runs!.store.listNativeToolResults!(ingested.id)).find(
+      (row) => row.tool === 'data.ingest'
+    );
+    expect(ingest, JSON.stringify(protocolErrors())).toBeDefined();
+    const input = await runtime.runs!.store.readToolEvidence!(ingested.id, ingest!.callId);
+    const originalId = JSON.parse(input!.result.content).files[0].generationId;
+    const original = (
+      await runtime.runtime.context.sqliteDatabase.query(
+        'SELECT g.representation,c.text FROM data_generations g JOIN data_generation_content c ON c.generation_id=g.id WHERE g.id=?',
+        [originalId]
+      )
+    ).rows[0]!;
+    const representation = {
+      ...JSON.parse(String(original.representation)),
+      text: String(original.text),
+      columns: [],
+      rows: [],
+      vector: []
+    };
+    const upload = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/artifacts',
+      headers: {
+        ...headers,
+        'content-type': 'application/octet-stream',
+        'x-artifact-name': 'project-archive.json',
+        'x-artifact-media-type': 'application/json'
+      },
+      payload: Buffer.from(encodeDataArchive([representation]))
+    });
+    expect(upload.statusCode, upload.body).toBe(201);
+    const artifact = upload.json();
+    const args = { artifactId: artifact.artifactId, digest: artifact.digest };
+    projectReadSequence = [{ name: 'data.workspace.restore', args }];
+    const restored = await turn(
+      true,
+      ingested.input.sessionContext!.sessionId,
+      45000,
+      created.json().project.id
+    );
+    const results = await runtime.runs!.store.listNativeToolResults!(restored.id);
+    expect(
+      restored.status,
+      JSON.stringify({
+        failure: restored.failure,
+        errors: protocolErrors(),
+        completedTools: results.map((row) => row.tool)
+      })
+    ).toBe('succeeded');
+    const result = results.find((row) => row.tool === 'data.workspace.restore');
+    expect(result, JSON.stringify(protocolErrors())).toBeDefined();
+    const receipt = await runtime.runs!.store.readToolEvidence!(restored.id, result!.callId);
+    const output = JSON.parse(receipt!.result.content);
+    expect(output.state).toBe('frozen');
+    expect(output.generationIds).toHaveLength(1);
+    expect(output.generationIds).not.toContain(originalId);
+    expect(output.dataSourceEvidence.sources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: expect.objectContaining({
+            resource: { kind: 'keeco', owner: 'data-archive', entityId: artifact.artifactId }
+          })
+        }),
+        expect.objectContaining({ source: representation.source })
+      ])
+    );
+    expect(protocolErrors()).toEqual([]);
+    expect(JSON.stringify(lastProtocolRequest()?.messages)).toContain(artifact.artifactId);
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 100000);
+
+it('previews an actual project directory through the native Session with directory and file dependencies', async () => {
+  await mkdir(join(projectFolder, 'sync-preview', 'empty'), { recursive: true });
+  await writeFile(join(projectFolder, 'sync-preview', 'source.md'), 'Directory preview source.');
+  await writeFile(join(projectFolder, 'sync-preview', 'skip.bin'), Buffer.from([0, 1, 2]));
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Directory preview',
+    commandKey: 'project-directory-preview',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [
+    { name: 'data.directory.sync', args: { projectPath: 'sync-preview', recursive: true } }
+  ];
+  try {
+    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const results = await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(
+      run.status,
+      JSON.stringify({
+        failure: run.failure,
+        errors: protocolErrors(),
+        completedTools: results.map((row) => row.tool)
+      })
+    ).toBe('succeeded');
+    const result = results.find((row) => row.tool === 'data.directory.sync');
+    expect(result, JSON.stringify(protocolErrors())).toBeDefined();
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, result!.callId);
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      dryRun: true,
+      sourceCount: 1,
+      changes: { added: ['sync-preview/source.md'], removed: [] },
+      skipped: ['sync-preview/skip.bin']
+    });
+    const row = (
+      await runtime.runtime.context.sqliteDatabase.query(
+        'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=?',
+        [run.id, result!.callId]
+      )
+    ).rows[0]!;
+    const declaration = JSON.parse(String(row.record_json));
+    expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
+    expect(
+      declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
+    ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+    expect(protocolErrors()).toEqual([]);
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 75000);
+
+it('retains directory receipts across successive native directory revisions', async () => {
+  await mkdir(join(projectFolder, 'sync-revisions', 'empty'), { recursive: true });
+  await writeFile(
+    join(projectFolder, 'sync-revisions', 'source.md'),
+    'Directory revisions source.'
+  );
+  await writeFile(join(projectFolder, 'sync-revisions', 'skip.bin'), Buffer.from([0, 1, 2]));
+  const selection = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Directory revisions',
+    commandKey: 'project-directory-revisions',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const prior = statusOnly;
+  statusOnly = true;
+  projectReadSequence = [
+    {
+      name: 'data.directory.sync',
+      args: { projectPath: 'sync-revisions', recursive: true, dryRun: false }
+    },
+    {
+      name: 'data.directory.sync',
+      args: { projectPath: 'sync-revisions', recursive: true, dryRun: false }
+    }
+  ];
+  try {
+    const run = await turn(true, undefined, 100_000, created.json().project.id, [
+      'data.directory.sync'
+    ]);
+    const results = await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(
+      run.status,
+      JSON.stringify({
+        failure: run.failure,
+        errors: protocolErrors(),
+        completedTools: results.map((row) => row.tool)
+      })
+    ).toBe('succeeded');
+    // The ledger lists settled receipts newest first. Check each original call in execution order.
+    const syncs = results.filter((row) => row.tool === 'data.directory.sync').reverse();
+    expect(syncs).toHaveLength(2);
+    const secondReceipt = await runtime.runs!.store.readToolEvidence!(run.id, syncs[1]!.callId);
+    expect(JSON.parse(secondReceipt!.result.content)).toMatchObject({
+      changes: { added: [], unchanged: ['sync-revisions/source.md'] },
+      dataSourceEvidence: { directory: { before: { revision: 1 }, after: { revision: 2 } } }
+    });
+    const receipt = await runtime.runs!.store.readToolEvidence!(run.id, syncs[0]!.callId);
+    expect(JSON.parse(receipt!.result.content)).toMatchObject({
+      dryRun: false,
+      state: 'frozen',
+      dataSourceEvidence: {
+        version: 'keeco-data-source-evidence-v3',
+        coverage: 'directory',
+        directory: { before: { revision: 0 }, after: { revision: 1 } }
+      },
+      sourceCount: 1,
+      changes: { added: ['sync-revisions/source.md'], removed: [] },
+      skipped: ['sync-revisions/skip.bin']
+    });
+    for (const call of syncs) {
+      const row = (
+        await runtime.runtime.context.sqliteDatabase.query(
+          'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=?',
+          [run.id, call.callId]
+        )
+      ).rows[0]!;
+      const declaration = JSON.parse(String(row.record_json));
+      expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
+      expect(
+        declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
+      ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+    }
+    expect(protocolErrors()).toEqual([]);
+  } finally {
+    projectReadSequence = null;
+    statusOnly = prior;
+  }
+}, 130_000);

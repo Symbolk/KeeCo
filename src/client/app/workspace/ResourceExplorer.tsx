@@ -1,0 +1,183 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { Select, Tabs } from '@keeco/components/basic';
+import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import type { ReactNode } from 'react';
+import { ChevronRight, LayoutGrid, List, type LucideIcon } from 'lucide-react';
+import './WorkspaceAppPanels.css';
+import './ResourceExplorer.css';
+
+export interface ExplorerSection<T extends string = string> {
+  value: T;
+  label: string;
+  icon: LucideIcon;
+  count?: number;
+}
+
+/** One stable frame for both desktop previews and expanded applications. */
+export function ResourceExplorer<T extends string>({
+  title,
+  section,
+  sections,
+  onChange,
+  compact = false,
+  showNavigation = true,
+  children,
+  actions,
+  path,
+  footer,
+  className = '',
+  presentation
+}: {
+  title: string;
+  section: T;
+  sections: ExplorerSection<T>[];
+  onChange: (section: T) => void;
+  compact?: boolean;
+  showNavigation?: boolean;
+  children: ReactNode;
+  actions?: ReactNode;
+  path?: ReactNode;
+  footer?: ReactNode;
+  className?: string;
+  presentation?: 'catalog';
+}) {
+  useInterfaceLanguage();
+  const settings = useSettingsLayout();
+  const compactViewport = useCompactViewport();
+  const sidebar = showNavigation && !settings;
+  const embedded = useDesktopWindow()?.embedded === true && !compact;
+  const active = sections.find((item) => item.value === section);
+  const Icon = active?.icon;
+  const content = (
+    <>
+      <section className="resource-content" aria-label={interfaceCopy('{{v0}}内容', { v0: title })}>
+        {children}
+      </section>
+      {footer && <footer className="resource-status">{footer}</footer>}
+    </>
+  );
+  return (
+    <div
+      data-presentation={presentation}
+      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''} ${className}`}
+    >
+      {sidebar && (
+        <aside className="resource-sidebar">
+          {!embedded && <div className="resource-sidebar-title">{title}</div>}
+          <nav aria-label={interfaceCopy('{{v0}}分类', { v0: title })}>
+            {sections.map((item) => (
+              <ControlButton
+                htmlType="button"
+                key={item.value}
+                aria-current={section === item.value ? 'page' : undefined}
+                onClick={() => onChange(item.value)}
+                title={item.label}
+                aria-label={item.label}
+              >
+                <item.icon size={16} aria-hidden="true" />
+                <span>{item.label}</span>
+                {item.count !== undefined && <small>{item.count}</small>}
+              </ControlButton>
+            ))}
+          </nav>
+        </aside>
+      )}
+      <div className="resource-main">
+        {(!settings || actions || path) && (
+          <WindowToolbar
+            as="header"
+            className="resource-toolbar"
+            disabled={compact || presentation === 'catalog'}
+          >
+            {(embedded || presentation === 'catalog') && !settings && !path && (
+              <h1>{active?.label ?? title}</h1>
+            )}
+            {((!embedded && presentation !== 'catalog') || path) && (
+              <nav
+                className="resource-path"
+                aria-label={interfaceCopy('{{v0}}路径', { v0: title })}
+              >
+                {Icon && <Icon size={16} aria-hidden="true" />}
+                <ControlButton
+                  htmlType="button"
+                  aria-label={(active?.label ?? title) + interfaceCopy('，返回根目录')}
+                  onClick={() => onChange(section)}
+                >
+                  {active?.label ?? title}
+                </ControlButton>
+                {path && (
+                  <>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    {path}
+                  </>
+                )}
+              </nav>
+            )}
+            {actions && <div className="resource-actions">{actions}</div>}
+          </WindowToolbar>
+        )}
+        {settings && showNavigation && compactViewport && sections.length > 3 ? (
+          <>
+            <Select
+              className="settings-resource-picker"
+              aria-label={interfaceCopy('{{v0}}分类', { v0: title })}
+              value={section}
+              options={sections.map((item) => ({ value: item.value, label: item.label }))}
+              onChange={onChange}
+            />
+            {content}
+          </>
+        ) : settings && showNavigation ? (
+          <Tabs
+            className="settings-resource-sections"
+            activeKey={section}
+            onChange={(value) => onChange(value as T)}
+            items={sections.map((item) => ({
+              key: item.value,
+              label: item.label,
+              children: item.value === section ? content : null
+            }))}
+          />
+        ) : (
+          content
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ExplorerLayoutSwitch({
+  value,
+  onChange
+}: {
+  value: 'grid' | 'list';
+  onChange: (value: 'grid' | 'list') => void;
+}) {
+  useInterfaceLanguage();
+  return (
+    <div className="resource-layout-switch tm-option-switch" aria-label={interfaceCopy('显示方式')}>
+      <ControlButton
+        htmlType="button"
+        aria-label={interfaceCopy('平铺视图')}
+        title={interfaceCopy('平铺视图')}
+        aria-pressed={value === 'grid'}
+        onClick={() => onChange('grid')}
+      >
+        <LayoutGrid size={16} />
+      </ControlButton>
+      <ControlButton
+        htmlType="button"
+        aria-label={interfaceCopy('列表视图')}
+        title={interfaceCopy('列表视图')}
+        aria-pressed={value === 'list'}
+        onClick={() => onChange('list')}
+      >
+        <List size={16} />
+      </ControlButton>
+    </div>
+  );
+}

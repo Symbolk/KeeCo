@@ -1,0 +1,37 @@
+.guest-access-empty {
+  min-width: 0;
+}
+
+.guest-access-empty-rail {
+  padding: 4px var(--app-app-sidebar-item-pad, 8px) 0;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.guest-access-empty-rail p {
+  margin: 0;
+}
+
+.app-app-search-results .guest-access-empty {
+  margin: 1.25rem auto 0.5rem;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-home-history .guest-access-empty-rail,
+.app-app-sidebar-collaborations .guest-access-empty-rail {
+  margin: 0;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-list:has(.guest-access-empty) {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.guest-access-empty-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}

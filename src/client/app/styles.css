@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import '@keeco/components/basic/foundations.css';
+@import '../shared/auth/LoginPage.css';
+
+@import './shells/AppFoundation.css';
+@import './components/ModelApiName.css';
+@import './pages/CodingAgentPage.css';
+@import './shells/AppWorkspace.css';
+@import './pages/UsagePage.css';
+@import './pages/AgentPage.css';
+@import './shells/AppConsoleNavigation.css';
+@import './shells/AppWorkspaceAlignment.css';
+@import './pages/ProfilePage.css';
+@import './shells/ShellSettings.css';
+@import '../admin/styles/form-controls.css';

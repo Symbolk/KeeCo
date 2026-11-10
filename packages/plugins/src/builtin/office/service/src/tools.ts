@@ -1,0 +1,107 @@
+/** The 16 first-party Office tools (P14-5b), with faithful one-line tool
+ *  contracts from runtime/mcpserver/server.go. Schemas are exact per op. */
+import { OPERATIONS } from './arguments.js';
+import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
+
+export const OFFICE_CREATE_GUIDANCE =
+  'Office creates managed documents in the document store, not files in the current project directory. A title such as notes.md is a document name, not a filesystem destination; Office create/transact/export receipts do not prove that a project file exists. When the user requests a text, Markdown or source file in the current project, discover and use project.files.write (or project.files.edit for an existing file), then verify it with project.files.read. ' +
+  'Choose create.arguments.format explicitly: text for plain text (.txt), markdown for Markdown (.md), code for source files with their actual code extension, docx for Word, xlsx for spreadsheets, pptx for presentations. For example, create {title:"Requirements.txt",format:"text"}; code is not the format for .txt or .md. A failed create returns no document: correct its arguments and retry create; never invent a documentId or use a format name as an ID. Use the exact documentId, version and digest from a successful receipt. Verify the saved body before reporting completion.';
+
+/** Shared model guidance for the plugin and native Session tool surfaces. */
+export const OFFICE_REPLY_GUIDANCE =
+  'In user-facing progress and final replies refer to documents by filename and readable version. Document/resource/slide/element IDs, digests, plugin keys and package part names are tool addressing data: copy them unchanged in tool arguments, but do not repeat them in prose or report tables unless the user explicitly requests technical diagnostics. Describe verified page counts, titles and actual text instead. The application provides the file card and download controls; never invent a download URL.';
+
+/** Keep compose and transact shapes distinct; long Word documents commit one section at a time. */
+export const DOCX_AUTHORING_GUIDANCE =
+  'For existing DOCX formatting, inspect once then batch the requested changes. For an entire heading/paragraph use {type:"setRunStyle",blockId,fontSizePt:16,bold:true} WITHOUT start/count; this includes all punctuation. Partial ranges use start/count plus expectedText copied from the inspected range. Paragraph spacing fields belong directly on {type:"setParagraphStyle",blockId,lineSpacingPercent:150,spaceAfterPt:6}, never in a format object. Verify every run against textBaseFormat, not just the paragraph format summary, which may represent only the first run. ' +
+  'For an ordinary Word article, create without theme/template uses the saved default theme or the built-in article typography; do not force a theme-selection question. Use available project content templates for project briefs, plans, minutes, status, changes and acceptance records. Write connected, evidence-based prose rather than a generic outline, and preserve pending decisions as pending. ' +
+  'DOCX create accepts {title,format:"docx",plan?}. DOCX compose accepts ONLY {documentId,baseVersion,baseDigest,plan}; never pass replaceExisting, append, title or format at the arguments level. To replace the body set plan.replaceExisting:true; otherwise compose appends. ' +
+  'A DOCX plan is {kind:"docx",title:"Document title",replaceExisting:true,blocks:[{type:"paragraph",text,style?},{type:"table",rows:[["Header A","Header B"],["Value A","Value B"]]}]}. Compose table rows are a rectangular array of string cells (nonempty rows with equal cell counts; capacity follows page geometry and processing resources); there is NO columns field. This differs from transact insertTable, which takes integer rows and columns and creates empty cells. ' +
+  'Omit afterBlockId to append in order. Use the version and digest from each successful receipt. After an uncertain write, inspect before retrying so a section is not saved twice. ' +
+  'startgeneration, updateoutline and generatepage are PPTX-only. For DOCX use create/compose/transact. Inspect the saved body and verify every planned section before export; an empty document is not a completed report.';
+
+export const PPTX_INSERT_SLIDE_GUIDANCE =
+  'For PPTX insertSlide, layout is optional. When provided it must be one of ' +
+  JSON.stringify(SLIDE_LAYOUTS) +
+  '. Do not guess another layout name. ' +
+  'A shipped theme accepts only the layouts in that file. Content that does not fit is refused. ' +
+  'Bulk insertSlide may continue overflowing content onto subsequent slides in order. generatepage instead saves exactly one outline page and refuses content that cannot fit. Never drop content to pass layout checks. ' +
+  'setTextBody accepts elementId, paragraphs:[{runs:[{text:"..."}]}] and optional stylePolicy. Use it to fill an empty text box, and do not include expectedText. ' +
+  'replaceText.expectedText must be the exact current non-empty text. ' +
+  'Use capabilities to read the current command and template guides.';
+
+export const SOURCE_EDIT_GUIDANCE =
+  'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
+
+export interface OfficeTool {
+  name: (typeof OPERATIONS)[number];
+  description: string;
+  mutation: boolean;
+}
+
+const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
+  capabilities:
+    'Discover Document formats, commands, built-in usage/template/style guides and fidelity coverage.',
+  compose: 'Apply an explicit atomic bulk composition plan. ' + DOCX_AUTHORING_GUIDANCE,
+  confirm: 'Apply a stored proposal after the human reviewer has accepted that exact proposal.',
+  create:
+    OFFICE_CREATE_GUIDANCE +
+    ' ' +
+    'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. Optional theme is a shipped theme id. Optional template is {templateId, revisionId?}. Optional variant recolors a shipped theme and is refused for a content template or an unknown id; omit it to keep the file colors. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation. ' +
+    DOCX_AUTHORING_GUIDANCE,
+  export: 'Publish the exact current document as a downloadable platform attachment.',
+  generatepage:
+    'Generate EXACTLY ONE PPTX slide using the latest saved outline. Text layouts use available geometry, not a fixed bullet count; agenda supports a two-column directory. There is no automatic pagination in this operation. If content cannot fit, the error identifies the layout or text box. Adjust the pending outline/layout or content grouping, preserving all requested information, and retry the same pageIndex. Inspect existing progress after an interruption; do not recreate completed pages.',
+  inspect:
+    'Read an existing working document by its observed documentId. Optional targetVersion reads that exact saved revision; omitting it reads the current head.',
+  listproposals: 'List immutable proposals and candidate inspect views for human review.',
+  open: 'Import an owner-authorized platform attachment into the document authority (import only).',
+  propose:
+    'Create a preview proposal ONLY when the user explicitly requests a preview or suggestions.',
+  reject: 'Reject a pending proposal.',
+  render:
+    'Read a native preview. PPT returns vector slides and PDF returns original bytes. For a DOCX embedded PNG/JPEG, first inspect its blocks[].images, then pass target:{blockId,imageId}; this requires whole-document read authority and cannot expand a selected-text grant. The returned protected attachment preserves the original image bytes. Optional targetVersion pins a saved revision and cannot be combined with theme/commands preview. Before a presentation exists, pass theme and title only: the result preview.attachmentId is that title on the theme cover, and no document is created. Word and Excel have no drawing on this path. An unknown theme or a title that does not fit the cover is refused.',
+  startgeneration:
+    'Start a visible, resumable page-by-page PPTX generation workflow. DOCX uses create and transact.',
+  transact: 'Apply an atomic format-specific command batch to the current document.',
+  undo: 'Undo the latest document change without deleting history.',
+  updateoutline: 'Edit the current generation outline without rewriting finished pages.',
+  previewtemplate:
+    'Read page previews for one template the current user can use. Fields: template {templateId, revisionId?}, optional variant. Returns the live revision number and, for a presentation, up to 12 page drawings. A theme file with no content slides is drawn once per layout. variant recolors a shipped theme before drawing. Word and Excel return no drawings. A missing or unconfirmed enterprise template is refused. This does not create a document.',
+  listtemplates:
+    'List Office templates the current user can use. Optional format (pptx, docx, xlsx), kind (template or theme), tag and source (personal, enterprise, builtin). An empty list means none are available; it does not mean the Office plugin is disabled.',
+  listthemes:
+    'List Office themes shipped with the plugin and any themes available to the current user. Optional format pptx, docx or xlsx. Each shipped theme includes scenes and variants. A presentation theme also includes layouts. Pass a variant id to create for any of the three formats, or to rearrangeTheme for a presentation. A variant only changes colors. An unknown variant, or a variant on a content template, is refused. Omit variant to keep the file colors. Preview a presentation choice with render, using the user title. Word and Excel have no drawing on that path.',
+  savetemplate:
+    'Save a personal Office template from an owner-authorized attachment or the current document. Fields: name, format, kind, and either attachmentId or documentId. key is optional; an omitted key is assigned. Purposes stay empty until a person confirms them.',
+  confirmtemplate:
+    'Record page purposes a person has confirmed for a pending personal template. Fields: revisionId and purposes [{order, purpose}]. This does not replace the template file. Do not invent purposes.',
+  revoketemplate:
+    'Stop one personal template revision from being used for new documents. Field: revisionId. Shipped templates cannot be revoked. Documents already created from it stay. This is a person action.',
+  listbrands:
+    'List brand kits the current user can apply. Enterprise kits appear only after they are confirmed.',
+  savebrand:
+    'Save a personal brand kit. Fields: key, name, and at least one of colors, fonts, attachmentId. colors use #rrggbb slots ink, accent, paper, soft, muted, accent3–accent6. fonts use majorLatin, majorEa, minorLatin, minorEa. attachmentId is an owner-authorized logo.',
+  applybrand:
+    'Overlay a saved brand kit onto the current presentation, Word document or workbook. Requires documentId, baseVersion, baseDigest and brandId. Colors and fonts are copied into this document; later changes to the kit do not rewrite it. A PNG or JPEG logo is named BrandMark: every slide master, the odd and even Word headers, or the first Excel sheet. Applying again replaces that mark. Other formats are refused. An empty kit, a missing logo file, a color other than #rrggbb, or an invalid font name is refused.',
+  getdefaults:
+    'Read the saved default theme and brand for this user. Empty ids mean nothing is saved.',
+  setdefaults:
+    'Save the default theme and/or brand. themeId is a templateId from listthemes, or a shipped theme id: briefing, launch, defense, civic, studio, plain. A shipped theme id applies when creating a presentation, Word document or workbook. brandId is a brandId from listbrands. An empty string clears that default. Omitted fields stay as they are. Later creates without an explicit theme or template use the saved theme, then overlay the saved brand.'
+};
+
+export const OFFICE_TOOLS: OfficeTool[] = OPERATIONS.map((name) => ({
+  name,
+  description: DESCRIPTIONS[name],
+  mutation: ![
+    'capabilities',
+    'inspect',
+    'render',
+    'listproposals',
+    'listtemplates',
+    'listthemes',
+    'listbrands',
+    'getdefaults',
+    'previewtemplate'
+  ].includes(name)
+}));

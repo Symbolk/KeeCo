@@ -1,0 +1,16 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "kind": "request",
+  "role": "client",
+  "clientKind": "mobile",
+  "presentation": {
+    "pointer": false,
+    "keyboard": true,
+    "touch": true,
+    "viewport": { "width": 390, "height": 844 },
+    "rendersImages": true,
+    "locale": "zh-CN"
+  },
+  "wants": ["view.live_frames", "input.touch_transform"],
+  "issuedAt": "2026-10-14T09:00:00.000Z"
+}

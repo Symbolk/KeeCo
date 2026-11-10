@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-optimizer",
+  "version": "0.1.0",
+  "description": "在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。",
+  "author": {
+    "name": "KeeCo"
+  },
+  "keywords": ["authoring", "agent"],
+  "extensions": {
+    "cn.ac.tlaic.keeco": {
+      "i18n": {
+        "defaultLocale": "zh-CN",
+        "translations": {
+          "zh-CN": {
+            "name": "智能体优化",
+            "description": "在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。"
+          },
+          "en": {
+            "name": "Agent optimizer"
+          }
+        }
+      }
+    }
+  }
+}

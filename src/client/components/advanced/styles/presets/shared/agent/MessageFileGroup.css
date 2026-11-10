@@ -1,0 +1,11 @@
+/* Component-owned appearance for the shared/agent/MessageFileGroup.css host. Page CSS contains layout only. */
+
+.message-file-group-actions button {
+  min-height: 28px;
+}
+
+@media (max-width: 600px) {
+  .message-file-group-actions button {
+    min-height: 36px;
+  }
+}

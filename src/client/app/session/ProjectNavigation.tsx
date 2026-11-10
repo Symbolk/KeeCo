@@ -1,0 +1,868 @@
+import { sessionTitle } from './sessionTitle';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import {
+  SidebarLink,
+  SidebarIconButton,
+  SidebarSectionButton
+} from '@keeco/components/advanced/SidebarNavigation';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Dropdown } from '@keeco/components/basic';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  MessageSquare,
+  Search,
+  Pin,
+  Plus,
+  SquarePen
+} from 'lucide-react';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { projectHref } from './projectApi';
+import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
+import type { ProjectSessionEntry, ProjectSessionQuery } from '@keeco/contracts';
+import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
+import type { SessionSummary } from './types';
+import { ProjectActionsMenu } from './ProjectActionsMenu';
+import { ProjectMark } from './ProjectAppearance';
+import { projectNavigationGroups, type NavigationProject } from './projectNavigationGroups';
+import { SessionProjectMenu } from './SessionProjectMenu';
+import type { SidebarDrag } from './sidebarDrag';
+import {
+  moveSessionToProject,
+  organizationIdentity,
+  PROJECT_DRAG_TYPE,
+  SESSION_DRAG_TYPE,
+  readDraggedId,
+  reorderedIds
+} from './sessionOrganization';
+
+export type ProjectDisplayMode = 'project' | 'recent';
+interface NavigationPreferences {
+  mode: ProjectDisplayMode;
+  sort: 'activity' | 'name' | 'manual';
+  order: string[];
+  pinned: string[];
+  collapsed: string[];
+  sectionCollapsed?: boolean;
+}
+function readPreferences(key: string): NavigationPreferences {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
+    return {
+      mode: raw.mode === 'recent' ? 'recent' : 'project',
+      sectionCollapsed: raw.sectionCollapsed === true,
+      sort: raw.sort === 'manual' ? 'manual' : raw.sort === 'name' ? 'name' : 'activity',
+      order: Array.isArray(raw.order)
+        ? ([
+            ...new Set(raw.order.filter((id: unknown): id is string => typeof id === 'string'))
+          ] as string[])
+        : [],
+      pinned: Array.isArray(raw.pinned)
+        ? raw.pinned.filter((id: unknown) => typeof id === 'string')
+        : [],
+      collapsed: Array.isArray(raw.collapsed)
+        ? raw.collapsed.filter((id: unknown) => typeof id === 'string')
+        : []
+    };
+  } catch {
+    return { mode: 'project', sort: 'activity', order: [], pinned: [], collapsed: [] };
+  }
+}
+
+export function ProjectNavigation({
+  onOpen,
+  beforeNavigate = () => true,
+  search = '',
+  activeId,
+  activeProjectId,
+  onModeChange,
+  onSearch,
+  reload = 0,
+  compactEmpty = false,
+  knownSessions = []
+}: {
+  onOpen: () => void;
+  beforeNavigate?: () => boolean;
+  search?: string;
+  activeId?: string | null;
+  activeProjectId?: string | null;
+  onModeChange?: (mode: ProjectDisplayMode) => void;
+  onSearch?: () => void;
+  reload?: number;
+  compactEmpty?: boolean;
+  knownSessions?: SessionSummary[];
+}) {
+  useInterfaceLanguage();
+  const mobile = useCompactViewport();
+  const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
+  const catalog = useProjectsCatalog();
+  const groupedProjects = useMemo(
+    () => projectNavigationGroups(catalog.projects),
+    [catalog.projects]
+  );
+  const navigationId = (id: string) =>
+    groupedProjects.find((project) => project.members.some((member) => member.id === id))?.id ?? id;
+  const memberIds = (project: NavigationProject) => project.members.map((member) => member.id);
+  const isPinned = (project: NavigationProject) =>
+    project.members.some((member) => preferences.pinned.includes(member.id));
+  const isCollapsed = (project: NavigationProject) =>
+    project.members.some((member) => preferences.collapsed.includes(member.id));
+  const { user } = useAuth();
+  const preferenceKey = `keeco.project.navigation.${user?.tenantId}:${user?.id}`;
+  const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
+  const [creating, setCreating] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [limit, setLimit] = useState(8);
+  const [notice, setNotice] = useState<{ error: boolean; text: string }>();
+  const moving = useRef(false);
+  const [movingSession, setMovingSession] = useState(false);
+  const identity = organizationIdentity(user);
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('navigation') === 'projects')
+      setPreferences((current) => ({ ...current, sectionCollapsed: false, mode: 'project' }));
+  }, [location.search]);
+  const requestedProject = activeProjectId || new URLSearchParams(location.search).get('project');
+  const currentProject = requestedProject ? navigationId(requestedProject) : null;
+  const currentMemberIds = JSON.stringify(
+    groupedProjects
+      .find((project) => project.id === currentProject)
+      ?.members.map((member) => member.id) ?? []
+  );
+  useEffect(() => {
+    onModeChange?.(mobile ? 'project' : preferences.mode);
+  }, [preferences.mode, onModeChange, mobile]);
+  useEffect(() => {
+    if (!currentProject) return;
+    setPreferences((value) => ({
+      ...value,
+      collapsed: value.collapsed.filter(
+        (id) => id !== currentProject && !(JSON.parse(currentMemberIds) as string[]).includes(id)
+      )
+    }));
+  }, [currentProject, currentMemberIds]);
+  function change(next: Partial<NavigationPreferences>) {
+    setPreferences((value) => {
+      const result = { ...value, ...next };
+      try {
+        localStorage.setItem(preferenceKey, JSON.stringify(result));
+      } catch {
+        /* current navigation stays usable */
+      }
+      return result;
+    });
+  }
+  const orderedProjects = [...groupedProjects].sort((a, b) => {
+    if (preferences.sort === 'manual') {
+      const index = (id: string) =>
+        preferences.order.map(navigationId).includes(id)
+          ? preferences.order.map(navigationId).indexOf(id)
+          : Number.MAX_SAFE_INTEGER;
+      const delta = index(a.id) - index(b.id);
+      if (delta) return delta;
+    }
+    return preferences.sort === 'name'
+      ? a.name.localeCompare(b.name, interfaceLocale())
+      : (
+          knownSessions.find((session) =>
+            b.members.some((member) => session.projectId === member.id)
+          )?.updatedAt ?? b.updatedAt
+        ).localeCompare(
+          knownSessions.find((session) =>
+            a.members.some((member) => session.projectId === member.id)
+          )?.updatedAt ?? a.updatedAt
+        );
+  });
+  function reorder(source: string, target: string, after: boolean) {
+    const ids = orderedProjects.map((project) => project.id);
+    const order = reorderedIds(ids, source, target, after);
+    if (order === ids) return;
+    const next = { ...preferences, sort: 'manual' as const, order };
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+      setPreferences(next);
+      setNotice({ error: false, text: interfaceCopy('项目顺序已保存') });
+    } catch {
+      setNotice({ error: true, text: interfaceCopy('无法保存项目顺序，请检查浏览器存储后重试。') });
+    }
+  }
+  async function dropSession(sessionId: string, project: NavigationProject) {
+    if (moving.current || project.lifecycle !== 'active') return;
+    moving.current = true;
+    setMovingSession(true);
+    setNotice({ error: false, text: interfaceCopy('正在添加到「{{v0}}」…', { v0: project.name }) });
+    try {
+      await moveSessionToProject(sessionId, project.id, undefined, memberIds(project));
+      change({ collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id)) });
+      setNotice({
+        error: false,
+        text: interfaceCopy('会话已归入「{{v0}}」', { v0: project.name })
+      });
+    } catch (cause) {
+      setNotice({ error: true, text: projectMessage(cause) });
+    } finally {
+      moving.current = false;
+      setMovingSession(false);
+    }
+  }
+  const projects = orderedProjects
+    .filter((project) => showArchived || project.lifecycle === 'active')
+    .filter(
+      (project) =>
+        !search ||
+        project.members.some(
+          (member) =>
+            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
+              .toLocaleLowerCase()
+              .includes(search.toLocaleLowerCase())
+        ) ||
+        knownSessions.some(
+          (session) =>
+            project.members.some((member) => session.projectId === member.id) &&
+            session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
+        )
+    );
+  const visible = search ? projects : projects.slice(0, limit);
+  const emptyCatalog =
+    compactEmpty &&
+    !onSearch &&
+    !catalog.loading &&
+    catalog.available &&
+    !catalog.error &&
+    !catalog.projects.length &&
+    !search;
+  if (currentProject && !visible.some((project) => project.id === currentProject)) {
+    const active = projects.find((project) => project.id === currentProject);
+    if (active) visible.push(active);
+  }
+  return (
+    <>
+      {preferences.pinned.length ? (
+        <section className="sess-project-nav" aria-label={interfaceCopy('置顶项目')}>
+          <div className="sess-project-heading">
+            <h2>{interfaceCopy('置顶')}</h2>
+          </div>
+          {orderedProjects
+            .filter((project) => isPinned(project) && project.lifecycle === 'active')
+            .map((project) => (
+              <ProjectActionsMenu
+                key={project.id}
+                project={project}
+                relatedProjects={project.members}
+                pinned
+                onPin={() =>
+                  change({
+                    pinned: preferences.pinned.filter((id) => !memberIds(project).includes(id))
+                  })
+                }
+                beforeNavigate={beforeNavigate}
+                onOpen={onOpen}
+              >
+                {(menuTrigger) => (
+                  <div className="sess-project-tree-row">
+                    <SidebarLink
+                      kind="project"
+                      to={projectHref(project.id)}
+                      className="sess-project-tree-name"
+                      onClick={onOpen}
+                    >
+                      <Pin size={14} />
+                      <ProjectMark appearance={project.appearance} size={15} />
+                      <ProjectSourceBadges project={project} />
+                      <span>{project.name}</span>
+                    </SidebarLink>
+                    <div className="sess-project-hover-actions">{menuTrigger}</div>
+                  </div>
+                )}
+              </ProjectActionsMenu>
+            ))}
+        </section>
+      ) : null}
+      <section className="sess-project-nav" aria-label={interfaceCopy('项目')}>
+        {emptyCatalog ? (
+          <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
+            <Plus size={16} aria-hidden />
+            {interfaceCopy('新建项目')}
+          </ControlButton>
+        ) : (
+          <div className="sess-project-heading">
+            <h2>
+              <SidebarSectionButton
+                htmlType="button"
+                className="sess-section-toggle"
+                aria-expanded={!preferences.sectionCollapsed || !!search}
+                aria-controls="session-project-list"
+                onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
+              >
+                {interfaceCopy(onSearch ? '项目与会话' : '项目')}
+                {preferences.sectionCollapsed && !search ? (
+                  <ChevronRight size={13} />
+                ) : (
+                  <ChevronDown size={13} />
+                )}
+              </SidebarSectionButton>
+            </h2>
+            <div className="sess-project-row-actions">
+              {onSearch && (
+                <SidebarIconButton
+                  htmlType="button"
+                  aria-label={interfaceCopy('搜索会话')}
+                  aria-haspopup="dialog"
+                  onClick={onSearch}
+                >
+                  <Search size={16} aria-hidden />
+                </SidebarIconButton>
+              )}
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  selectedKeys: [preferences.mode, preferences.sort],
+                  items: [
+                    {
+                      key: 'project',
+                      label: interfaceCopy('分项目显示'),
+                      extra: preferences.mode === 'project' ? <MenuCheck /> : undefined
+                    },
+                    {
+                      key: 'recent',
+                      label: interfaceCopy('合并显示'),
+                      extra: preferences.mode === 'recent' ? <MenuCheck /> : undefined
+                    },
+                    { type: 'divider' },
+                    {
+                      key: 'activity',
+                      label: interfaceCopy('按最近活动排序'),
+                      extra: preferences.sort === 'activity' ? <MenuCheck /> : undefined
+                    },
+                    {
+                      key: 'name',
+                      label: interfaceCopy('按项目名称排序'),
+                      extra: preferences.sort === 'name' ? <MenuCheck /> : undefined
+                    },
+                    {
+                      key: 'manual',
+                      label: interfaceCopy('手动排序'),
+                      extra: preferences.sort === 'manual' ? <MenuCheck /> : undefined
+                    },
+                    { key: 'collapse', label: interfaceCopy('全部折叠') },
+                    { type: 'divider' },
+                    {
+                      key: 'archive',
+                      label: showArchived
+                        ? interfaceCopy('隐藏归档项目')
+                        : interfaceCopy('查看已归档项目')
+                    }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'project' || key === 'recent') change({ mode: key });
+                    if (key === 'activity' || key === 'name') change({ sort: key });
+                    if (key === 'manual')
+                      change({
+                        sort: 'manual',
+                        order: preferences.order.length
+                          ? preferences.order
+                          : orderedProjects.map((project) => project.id)
+                      });
+                    if (key === 'collapse')
+                      change({ collapsed: groupedProjects.map((project) => project.id) });
+                    if (key === 'archive') setShowArchived((value) => !value);
+                  }
+                }}
+              >
+                <SidebarIconButton
+                  htmlType="button"
+                  className="sess-icon-button"
+                  aria-label={interfaceCopy('整理项目侧栏')}
+                >
+                  <MoreHorizontal size={16} />
+                </SidebarIconButton>
+              </Dropdown>
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label={interfaceCopy('新建项目')}
+                disabled={catalog.loading || !catalog.available}
+                title={
+                  !catalog.loading && !catalog.available
+                    ? interfaceCopy('项目暂不可用，请重试')
+                    : interfaceCopy('新建项目')
+                }
+                onClick={() => setCreating(true)}
+              >
+                <Plus size={16} />
+              </SidebarIconButton>
+            </div>
+          </div>
+        )}
+        {notice?.error ? (
+          <p className="sess-muted sess-project-empty" role={notice.error ? 'alert' : 'status'}>
+            {notice.text}
+          </p>
+        ) : null}
+        <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
+          {catalog.loading ? (
+            <p className="sess-muted sess-project-empty" role="status">
+              {interfaceCopy('读取项目…')}
+            </p>
+          ) : null}
+          {!catalog.loading && !catalog.available && !catalog.error ? (
+            <p className="sess-muted sess-project-empty" role="status">
+              {catalog.unavailableReason === 'identity_unavailable'
+                ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+                : interfaceCopy('项目服务暂不可用，请重试。')}
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
+                {interfaceCopy('重试')}
+              </ControlButton>
+            </p>
+          ) : null}
+          {catalog.error ? (
+            <p role="alert" className="sess-muted">
+              {catalog.error}
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
+                {interfaceCopy('重试')}
+              </ControlButton>
+            </p>
+          ) : null}
+          {visible.map((project, index) => (
+            <ProjectTreeRow
+              key={project.id}
+              project={project}
+              identity={identity}
+              movingSession={movingSession}
+              onDropSession={(id) => void dropSession(id, project)}
+              onReorder={(id, after) => reorder(id, project.id, after)}
+              onMoveUp={
+                index > 0 ? () => reorder(project.id, visible[index - 1]!.id, false) : undefined
+              }
+              onMoveDown={
+                index < visible.length - 1
+                  ? () => reorder(project.id, visible[index + 1]!.id, true)
+                  : undefined
+              }
+              activeId={activeId}
+              selected={!activeId && currentProject === project.id}
+              expanded={
+                mobile
+                  ? (mobileExpanded[project.id] ?? currentProject === project.id)
+                  : preferences.mode === 'project' && !isCollapsed(project)
+              }
+              onToggle={() =>
+                mobile
+                  ? setMobileExpanded((expanded) => ({
+                      ...expanded,
+                      [project.id]: !(expanded[project.id] ?? currentProject === project.id)
+                    }))
+                  : change({
+                      collapsed: isCollapsed(project)
+                        ? preferences.collapsed.filter((id) => !memberIds(project).includes(id))
+                        : [...preferences.collapsed, project.id]
+                    })
+              }
+              pinned={isPinned(project)}
+              onPin={() =>
+                change({
+                  pinned: isPinned(project)
+                    ? preferences.pinned.filter((id) => !memberIds(project).includes(id))
+                    : [...preferences.pinned, project.id]
+                })
+              }
+              onOpen={onOpen}
+              beforeNavigate={beforeNavigate}
+              reload={reload + catalog.revision}
+              search={search}
+            />
+          ))}
+          {!emptyCatalog &&
+          !catalog.loading &&
+          catalog.available &&
+          !projects.length &&
+          !catalog.error ? (
+            <p className="sess-muted sess-project-empty">
+              {interfaceCopy(search ? '没有匹配的项目' : '暂无项目')}
+            </p>
+          ) : null}
+          {!search && projects.length > limit ? (
+            <ControlButton
+              className="sess-text-button"
+              onClick={() => setLimit((value) => value + 8)}
+            >
+              {interfaceCopy('显示更多项目')}
+            </ControlButton>
+          ) : null}
+        </div>
+        <CreateProjectDialog
+          open={creating}
+          onClose={() => setCreating(false)}
+          onCreated={(project) => {
+            setCreating(false);
+            if (!beforeNavigate()) return;
+            navigate(projectHref(project.id));
+            onOpen();
+          }}
+        />
+      </section>
+    </>
+  );
+}
+
+function MenuCheck() {
+  return <Check size={14} aria-hidden className="keeco-menu-check" />;
+}
+
+function ProjectTreeRow({
+  project,
+  identity,
+  movingSession,
+  onDropSession,
+  onReorder,
+  onMoveUp,
+  onMoveDown,
+  activeId,
+  selected,
+  expanded,
+  onToggle,
+  pinned,
+  onPin,
+  onOpen,
+  beforeNavigate,
+  reload,
+  search
+}: {
+  project: NavigationProject;
+  identity: string;
+  movingSession: boolean;
+  onDropSession: (id: string) => void;
+  onReorder: (id: string, after: boolean) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  activeId?: string | null;
+  selected: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  pinned: boolean;
+  onPin: () => void;
+  onOpen: () => void;
+  beforeNavigate: () => boolean;
+  reload: number;
+  search: string;
+}) {
+  useInterfaceLanguage();
+  const mobile = useCompactViewport();
+  const [sessions, setSessions] = useState<ProjectSessionEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState<ProjectSessionQuery['before']>();
+  const [pageFailure, setPageFailure] = useState(false);
+  const readGeneration = useRef(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [limit, setLimit] = useState(5);
+  const [drop, setDrop] = useState<'session' | 'before' | 'after'>();
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const allowed = (detail: SidebarDrag) =>
+      detail.identity === identity &&
+      (detail.kind === 'project'
+        ? detail.id !== project.id
+        : project.lifecycle === 'active' && !movingSession);
+    const over = (event: Event) => {
+      const detail = (event as CustomEvent<SidebarDrag>).detail;
+      if (allowed(detail))
+        setDrop(detail.kind === 'session' ? 'session' : detail.after ? 'after' : 'before');
+    };
+    const leave = () => setDrop(undefined);
+    const dropped = (event: Event) => {
+      const detail = (event as CustomEvent<SidebarDrag>).detail;
+      setDrop(undefined);
+      if (!allowed(detail)) return;
+      if (detail.kind === 'session') onDropSession(detail.id);
+      else onReorder(detail.id, detail.after);
+    };
+    element.addEventListener('keeco-sidebar-dragover', over);
+    element.addEventListener('keeco-sidebar-dragleave', leave);
+    element.addEventListener('keeco-sidebar-drop', dropped);
+    return () => {
+      element.removeEventListener('keeco-sidebar-dragover', over);
+      element.removeEventListener('keeco-sidebar-dragleave', leave);
+      element.removeEventListener('keeco-sidebar-drop', dropped);
+    };
+  }, [identity, project.id, project.lifecycle, movingSession, onDropSession, onReorder]);
+  const projectIds = JSON.stringify(project.members.map((member) => member.id).sort());
+  useEffect(() => {
+    const generation = ++readGeneration.current;
+    setPageFailure(false);
+    if (!expanded) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    void readProjectSessionPage({ projectIds: JSON.parse(projectIds) as string[] })
+      .then((result) => {
+        if (active) {
+          setSessions(result.sessions);
+          setNextCursor(result.nextCursor);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          if (
+            (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
+            (error instanceof ApiError && [401, 403].includes(error.status))
+          ) {
+            setSessions([]);
+            setNextCursor(undefined);
+          }
+          setError(projectMessage(error));
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      if (readGeneration.current === generation) readGeneration.current++;
+    };
+  }, [projectIds, expanded, reload, retry]);
+  async function loadNextPage() {
+    if (!nextCursor || loading) return;
+    const generation = readGeneration.current;
+    setLoading(true);
+    setError('');
+    setPageFailure(false);
+    try {
+      const result = await readProjectSessionPage({
+        projectIds: JSON.parse(projectIds) as string[],
+        before: nextCursor
+      });
+      if (generation !== readGeneration.current) return;
+      setSessions((current) => [
+        ...current,
+        ...result.sessions.filter((row) => !current.some((existing) => existing.id === row.id))
+      ]);
+      setNextCursor(result.nextCursor);
+      setLimit((value) => value + 10);
+    } catch (error) {
+      if (generation !== readGeneration.current) return;
+      if (
+        (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
+        (error instanceof ApiError && [401, 403].includes(error.status))
+      ) {
+        setSessions([]);
+        setNextCursor(undefined);
+      } else setPageFailure(true);
+      setError(projectMessage(error));
+    } finally {
+      if (generation === readGeneration.current) setLoading(false);
+    }
+  }
+  const matching = sessions
+    .filter((session) => project.members.some((member) => member.id === session.projectId))
+    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
+    .filter(
+      (session) =>
+        !search ||
+        project.members.some(
+          (member) =>
+            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
+              .toLocaleLowerCase()
+              .includes(search.toLocaleLowerCase())
+        ) ||
+        session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
+    );
+  const visible = search ? matching : matching.slice(0, limit);
+  const active = matching.find((session) => session.id === activeId);
+  if (active && !visible.includes(active)) visible.push(active);
+  return (
+    <div className="sess-project-tree-item">
+      <ProjectActionsMenu
+        project={project}
+        relatedProjects={project.members}
+        pinned={pinned}
+        onPin={onPin}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        beforeNavigate={beforeNavigate}
+        onOpen={onOpen}
+      >
+        {(menuTrigger) => (
+          <div
+            className="sess-project-tree-row"
+            ref={row}
+            data-project-drop-id={project.id}
+            data-selected={selected || undefined}
+            data-drop={drop}
+            onDragOver={(event) => {
+              if (
+                event.dataTransfer.types.includes(SESSION_DRAG_TYPE) &&
+                project.lifecycle === 'active' &&
+                !movingSession
+              ) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDrop('session');
+              } else if (event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                const box = event.currentTarget.getBoundingClientRect();
+                setDrop(event.clientY > box.top + box.height / 2 ? 'after' : 'before');
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                setDrop(undefined);
+            }}
+            onDrop={(event) => {
+              const sessionId = readDraggedId(event.dataTransfer, SESSION_DRAG_TYPE, identity);
+              const projectId = readDraggedId(event.dataTransfer, PROJECT_DRAG_TYPE, identity);
+              if (sessionId || projectId) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+              setDrop(undefined);
+              if (sessionId && project.lifecycle === 'active' && !movingSession)
+                onDropSession(sessionId);
+              if (projectId) {
+                const box = event.currentTarget.getBoundingClientRect();
+                onReorder(projectId, event.clientY > box.top + box.height / 2);
+              }
+            }}
+          >
+            {!mobile && (
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button sess-project-toggle"
+                aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
+                  v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
+                  v1: project.name
+                })}
+                aria-expanded={expanded}
+                onClick={onToggle}
+              >
+                {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </SidebarIconButton>
+            )}
+            <SidebarLink
+              kind="project"
+              draggable={false}
+              className="sess-project-tree-name"
+              to={projectHref(project.id)}
+              aria-expanded={mobile ? expanded : undefined}
+              onClick={(event) => {
+                if (mobile) {
+                  event.preventDefault();
+                  onToggle();
+                } else onOpen();
+              }}
+              aria-current={selected ? 'page' : undefined}
+              title={
+                project.localFolder?.path ?? project.externalAgent?.projectPath ?? project.name
+              }
+            >
+              <ProjectMark appearance={project.appearance} size={15} />
+              <ProjectSourceBadges project={project} />
+              <span>{project.name}</span>
+              {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
+            </SidebarLink>
+            <div className="sess-project-hover-actions">
+              {project.lifecycle === 'active' ? (
+                <SidebarLink
+                  kind="icon"
+                  className="sess-icon-button"
+                  to={projectHref(project.id) + '&compose=1'}
+                  aria-label={interfaceCopy('在 {{v0}} 中新建会话', { v0: project.name })}
+                  onClick={onOpen}
+                >
+                  <SquarePen size={14} />
+                </SidebarLink>
+              ) : null}
+              {!mobile && menuTrigger}
+            </div>
+          </div>
+        )}
+      </ProjectActionsMenu>
+      {error ? (
+        <p role="alert" className="sess-project-empty">
+          {error}
+          <ControlButton
+            className="sess-text-button"
+            disabled={loading}
+            onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
+          >
+            {interfaceCopy('重试')}
+          </ControlButton>
+        </p>
+      ) : null}
+      {expanded ? (
+        <div className="sess-project-children">
+          {loading && !sessions.length ? (
+            <p className="sess-muted" role="status">
+              {interfaceCopy('读取会话…')}
+            </p>
+          ) : null}
+          {visible.map((session) => (
+            <SessionProjectMenu key={session.id} session={session}>
+              <SidebarLink
+                draggable={false}
+                className="sess-history-entry"
+                to={'/session/' + encodeURIComponent(session.id)}
+                onClick={onOpen}
+                aria-current={session.id === activeId ? 'page' : undefined}
+                title={sessionTitle(session)}
+              >
+                {session.externalAgent ? (
+                  <NativeAgentBadge iconOnly source={session.externalAgent} />
+                ) : (
+                  <MessageSquare size={16} aria-hidden />
+                )}
+                <span>{sessionTitle(session)}</span>
+              </SidebarLink>
+            </SessionProjectMenu>
+          ))}
+          {!loading && !error && !visible.length && !nextCursor ? (
+            <span className="sess-muted sess-project-empty">{interfaceCopy('暂无会话')}</span>
+          ) : null}
+          {(!search && matching.length > limit) || nextCursor ? (
+            <ControlButton
+              className="sess-text-button"
+              disabled={loading}
+              onClick={() =>
+                !search && matching.length > limit
+                  ? setLimit((value) => value + 10)
+                  : void loadNextPage()
+              }
+            >
+              {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
+            </ControlButton>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ProjectSourceBadges({ project }: { project: NavigationProject }) {
+  useInterfaceLanguage();
+  const sources = new Map(
+    project.members.flatMap((member) =>
+      member.externalAgent ? [[member.externalAgent.provider, member.externalAgent] as const] : []
+    )
+  );
+  return (
+    <>
+      {[...sources].map(([provider, source]) => (
+        <NativeAgentBadge key={provider} iconOnly source={source} />
+      ))}
+    </>
+  );
+}

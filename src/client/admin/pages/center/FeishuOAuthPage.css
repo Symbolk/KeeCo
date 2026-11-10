@@ -1,0 +1,62 @@
+.feishu-oauth-form,
+.feishu-setup-flow {
+  display: grid;
+  gap: 24px;
+}
+
+.feishu-setup-section + .feishu-setup-section {
+  padding-top: 20px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.feishu-setup-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.feishu-setup-section-header h3 {
+  margin: 0;
+  color: var(--ant-color-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.feishu-connection-help,
+.feishu-backend-checklist {
+  display: grid;
+  gap: 8px;
+}
+
+.feishu-backend-checklist > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.feishu-backend-checklist > div svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--ant-color-text-secondary);
+}
+
+.feishu-webhook-fallback {
+  padding-top: 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.channel-capability-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.channel-capability-summary > div {
+  display: grid;
+  gap: 8px;
+}

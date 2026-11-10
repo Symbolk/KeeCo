@@ -1,0 +1,45 @@
+.personal-contacts-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--keeco-width-page);
+  margin-inline: auto;
+  padding: var(--keeco-page-padding);
+  color: var(--tlaic-color-text);
+}
+
+.personal-contacts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2) var(--keeco-space-6);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.personal-contacts-row strong {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.personal-contacts-row span {
+  font-size: var(--keeco-font-label);
+  color: var(--tlaic-color-text-secondary);
+}
+
+.personal-contacts-form,
+.personal-contacts-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+
+.personal-contacts-form {
+  gap: var(--keeco-space-4);
+}
+
+.personal-contacts-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}

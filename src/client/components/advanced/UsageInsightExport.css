@@ -1,0 +1,112 @@
+.usage-insight-export-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
+.usage-insight-export-modal .ant-modal-body {
+  padding-top: 12px;
+}
+
+.usage-insight-export-form,
+.usage-insight-export-progress {
+  display: grid;
+  gap: 16px;
+}
+
+.usage-insight-export-field {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.usage-insight-export-field h4 {
+  margin: 0;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.usage-insight-export-period {
+  width: 100%;
+}
+
+.usage-insight-export-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.usage-insight-export-form-actions,
+.usage-insight-export-progress-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.usage-insight-export-progress-body {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  min-height: 160px;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.usage-insight-export-progress-body strong {
+  display: block;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.usage-insight-export-progress-body .ant-typography {
+  display: block;
+  margin-top: 8px;
+}
+
+.usage-insight-export-elapsed {
+  display: block;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-insight-export-preview {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.usage-insight-export-preview-frame {
+  max-height: min(68vh, 720px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--tlaic-color-bg-fill, #f8fafc);
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: 12px;
+}
+
+.usage-insight-export-preview-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--tlaic-color-bg-container, #ffffff);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.usage-insight-export-offscreen {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 1000px;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.usage-insight-toolbar-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}

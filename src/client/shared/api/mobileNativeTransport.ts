@@ -1,0 +1,1729 @@
+import { accountLinkViewSchema, type AccountLinkView } from '@keeco/contracts';
+import { createClientCorrelationToken } from './idempotency';
+import { mobileNativeControlResponse } from './mobileNativeControl';
+import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
+/**
+ * Mobile trusted-host API transport (phase 5a, 2026-10-23).
+ *
+ * The shared UI's ONE seam to the native trusted host: when this app runs
+ * inside the verified native container (Android WebView + the KeeCo trusted
+ * engine), a bounded set of API paths is answered by REAL native operations
+ * over the platform-neutral native bridge carrier
+ * (`window.__keecoNativeBridge`, mobile native-bridge protocol v1.x); every
+ * path that has no trusted backing yet answers a TYPED 503 unavailability —
+ * never an empty fake success, never a localhost fetch that cannot work.
+ *
+ * Protocol/client reuse, not re-implementation: every envelope, deadline,
+ * cancellation and validation rule comes from the ONE shared contract module
+ * `@keeco/contracts/mobile-native-bridge` — the same validator and client
+ * adapter the mobile workspace's own host seam compiles against (its
+ * `apps/mobile/src/native-bridge.ts` is a thin re-export of the same module).
+ * This file maps HTTP paths to bridge operations and bridge failures to typed
+ * 503 bodies; it owns no wire rules of its own.
+ *
+ * Activation is capability-derived, not presence-derived: a carrier alone
+ * proves nothing. The transport activates only after `host.describe` reports
+ * the `verified_mobile_runtime` capability true. Before that (the native
+ * lifecycle coordinator is still converging) mapped AND unmapped `/api`
+ * requests answer the same typed 503 so the UI honestly shows
+ * loading/unavailable and retries — exactly the web behavior for a backend
+ * that is temporarily down.
+ *
+ * Web/Electron default is UNCHANGED: no carrier ⇒ no transport ⇒ every
+ * request flows through the original fetch path. Carrier ABSENCE is never
+ * cached — it is re-read on every request — so a browser stays on the fetch
+ * path and a carrier that appears later is picked up, while a carrier that
+ * vanishes mid-session degrades to the honest typed failures below rather
+ * than a silent fake fetch.
+ *
+ * What this module deliberately is NOT:
+ * - Not a generic native fetch/SQL/eval proxy. Only the frozen operations
+ *   `host.describe`, `owner.bootstrap`, `owner.current`, `session.list`,
+ *   `session.create`, `session.history`, `session.draft.create`,
+ *   `session.input.submit` (the CANONICAL submission body, verbatim),
+ *   `session.submission.status`, `session.control`, `session.detail`,
+ *   `session.items`, `session.events`, `runtime.modes`,
+ *   `model.settings.get`, `model.settings.save`, `model.provider.save`,
+ *   `model.model.save`, `model.catalog`, `model.default.get`,
+ *   `model.default.save`, `agent.catalog`, and the phase 5d enterprise
+ *   `account.connection.*` family (list / authorization start·status·cancel
+ *   / preview·connect / revoke — the shared device-authorization flow core
+ *   inside the trusted engine) exist here, each with a strict payload; there
+ *   is no pass-through of URLs, paths or arbitrary methods.
+ * - Not an account authority. `accountId`, owner user id, tenant, roles all
+ *   come from the trusted engine's sanitized view of the REAL identity
+ *   record; this module maps shapes only and fabricates nothing. No admin
+ *   role or grant is invented here.
+ */
+
+import {
+  MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS,
+  MobileNativeBridgeError,
+  createMobileNativeBridge,
+  readNativeBridgeCarrier,
+  mobileSessionCreateSchema,
+  type MobileNativeBridge,
+  type MobileNativeBridgeCarrier
+} from '@keeco/contracts/mobile-native-bridge';
+
+/** Re-probe an un-ready host at most this often (readiness converges async). */
+const REPROBE_INTERVAL_MS = 500;
+
+/** Sanitized local-owner view received from the trusted host. */
+interface NativeOwnerView {
+  kind: 'local-owner';
+  ownerId: string;
+  deviceId: string;
+  deviceName: string;
+  accountLinks: readonly AccountLinkView[];
+  scope: { userId: string; tenantId: string; status: 'active' };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// -- activation ------------------------------------------------------------
+
+/**
+ * Cached `host.describe` verdict, BOUND TO THE CARRIER OBJECT it was earned
+ * from (identity comparison): a replaced carrier — new WebView injection,
+ * generation change, or any other swap — earns NOTHING from the previous
+ * carrier's handshake and must describe itself. A host still converging is
+ * re-probed at most every REPROBE_INTERVAL_MS so the UI does not hammer the
+ * trusted lifecycle coordinator, while a READY verdict is equally
+ * short-lived — the native side can suspend under us at any moment. Carrier
+ * ABSENCE bypasses the cache entirely (the fetch path resumes), so nothing
+ * needs explicit clearing on disappearance.
+ */
+let readyCache: { carrier: MobileNativeBridgeCarrier; ready: boolean; until: number } | undefined;
+
+function resetReadyCache(): void {
+  readyCache = undefined;
+}
+
+function isMobileNativeBridgeError(error: unknown): error is MobileNativeBridgeError {
+  return error instanceof MobileNativeBridgeError;
+}
+
+/**
+ * Caller abort surfacing: rethrown, never converted to a 503 — the shared
+ * client keeps fetch abort semantics end to end. Nothing here claims native
+ * execution stopped; the bridge's own fixed detail already stated honestly
+ * whether the host was asked to cancel.
+ */
+function callerAborted(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('the mobile native request was aborted', 'AbortError');
+  }
+  const error = new Error('the mobile native request was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+/**
+ * Handshake classification. A carrier that EXISTS but cannot produce a valid
+ * `host.describe` answer — foreign protocol major, mismatched/foreign
+ * correlation key, garbage envelope, or a carrier that never answers within
+ * the deadline — is a TRANSPORT failure, not "not ready": the difference is
+ * user-visible honesty (broken vs. still starting) and it must never be
+ * silently swallowed into the unavailable state.
+ */
+async function describeTransport(
+  carrier: MobileNativeBridgeCarrier,
+  signal: AbortSignal | undefined
+): Promise<
+  { ready: true; bridge: MobileNativeBridge } | { ready: false; transportFailed: boolean }
+> {
+  const bridge = createMobileNativeBridge({ carrier });
+  try {
+    const handshake = await bridge.describe({
+      ...(signal !== undefined ? { signal } : {}),
+      timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
+    });
+    const ready = handshake.description.capabilities['verified_mobile_runtime'] === true;
+    return ready ? { ready: true, bridge } : { ready: false, transportFailed: false };
+  } catch (error) {
+    // A caller abort during the HANDSHAKE propagates like any other abort —
+    // it is not a transport verdict about the host.
+    if (
+      isMobileNativeBridgeError(error) &&
+      error.code === 'mobile_bridge_cancelled' &&
+      (signal === undefined || signal.aborted)
+    ) {
+      throw callerAborted();
+    }
+    if (!isMobileNativeBridgeError(error)) return { ready: false, transportFailed: true };
+    if (error.code === 'mobile_bridge_operation_unavailable') {
+      return { ready: false, transportFailed: false };
+    }
+    return { ready: false, transportFailed: true };
+  }
+}
+
+// -- typed responses --------------------------------------------------------
+
+const UNAVAILABLE_STATUS = 503;
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    statusText: status === UNAVAILABLE_STATUS ? 'Mobile Native Unavailable' : 'OK',
+    headers: { 'content-type': 'application/json', 'x-keeco-transport': 'mobile-native' }
+  });
+}
+
+/** Typed unavailability for everything without a trusted backing yet. */
+function unavailableResponse(path: string): Response {
+  return jsonResponse(UNAVAILABLE_STATUS, {
+    error: {
+      code: 'mobile_native_unavailable',
+      message: '此功能暂不支持在手机上使用。',
+      path
+    }
+  });
+}
+
+function runtimeNotReadyResponse(path: string): Response {
+  return jsonResponse(UNAVAILABLE_STATUS, {
+    error: {
+      code: 'mobile_native_runtime_not_ready',
+      message: '手机运行服务暂不可用，请稍后重试。',
+      path
+    }
+  });
+}
+
+function transportFailureResponse(path: string): Response {
+  return jsonResponse(UNAVAILABLE_STATUS, {
+    error: {
+      code: 'mobile_native_transport_failed',
+      message: '暂时无法完成操作，请稍后重试。',
+      path
+    }
+  });
+}
+
+function readOwnerView(raw: unknown): NativeOwnerView | null {
+  if (
+    !isObject(raw) ||
+    raw['kind'] !== 'local-owner' ||
+    typeof raw['ownerId'] !== 'string' ||
+    !raw['ownerId'] ||
+    typeof raw['deviceId'] !== 'string' ||
+    !raw['deviceId'] ||
+    typeof raw['deviceName'] !== 'string'
+  )
+    return null;
+  const scope = raw['scope'];
+  if (
+    !isObject(scope) ||
+    typeof scope['userId'] !== 'string' ||
+    !scope['userId'] ||
+    typeof scope['tenantId'] !== 'string' ||
+    !scope['tenantId'] ||
+    scope['status'] !== 'active'
+  )
+    return null;
+  const links = accountLinkViewSchema.array().safeParse(raw['accountLinks'] ?? []);
+  if (!links.success) return null;
+  return {
+    accountLinks: links.data,
+    kind: 'local-owner',
+    ownerId: raw['ownerId'],
+    deviceId: raw['deviceId'],
+    deviceName: raw['deviceName'],
+    scope: { userId: scope['userId'], tenantId: scope['tenantId'], status: 'active' }
+  };
+}
+
+function meResponseFromOwner(view: NativeOwnerView): Response {
+  return jsonResponse(200, {
+    productSurface: 'application' as const,
+    kind: view.kind,
+    ownerId: view.ownerId,
+    deviceId: view.deviceId,
+    deviceName: view.deviceName,
+    scope: { tenantId: view.scope.tenantId, userId: view.scope.userId },
+    accountLinks: view.accountLinks,
+    // The native container serves no webpage presence endpoint (the trusted
+    // host is the authority there, same vocabulary as the local server's
+    // LOCAL_UNAVAILABLE_FEATURES): report the login-presence heartbeat
+    // unavailable so the auth layer never opens a WebSocket from a container
+    // document. Removed only when a trusted presence source actually exists.
+    unavailableFeatures: [
+      'mcpInputs',
+      'meetingAgenda',
+      'loginPresence',
+      'accountLoginMethods',
+      'communityModelHub',
+      'homeOverview',
+      'externalAgents',
+      'localPerformance',
+      'whiteboards',
+      'sessionRecommendations',
+      'personalCompanion',
+      'knowledge',
+      'notifications',
+      'matterHistory',
+      'workflowCatalog',
+      'enterpriseDeviceApproval'
+    ]
+  });
+}
+
+/**
+ * Maps a bridge failure on a MAPPED operation to a typed 503. The ladder:
+ *  - the operation is honestly not backed right now (host not READY, engine
+ *    admission suspended, or the host asked us to wait) → unavailable;
+ *  - the caller aborted → rethrow as a DOMException AbortError so the shared
+ *    client keeps the exact fetch abort semantics (nothing is claimed about
+ *    native execution, which the bridge already reported honestly);
+ *  - anything else (transport, protocol, malformed, deadline, oversize,
+ *    handler failure) → transport failure.
+ */
+function bridgeFailureResponse(error: unknown, path: string): Response {
+  if (isMobileNativeBridgeError(error) && error.code === 'mobile_bridge_cancelled') {
+    throw callerAborted();
+  }
+  if (isMobileNativeBridgeError(error) && error.code === 'mobile_bridge_operation_unavailable') {
+    return runtimeNotReadyResponse(path);
+  }
+  return transportFailureResponse(path);
+}
+
+// -- session stream (SSE semantics over the polled events op) ----------------
+
+/** Mirrors the desktop stream route: poll the durable tail every second. */
+const STREAM_POLL_INTERVAL_MS = 1000;
+const STREAM_IDLE_INTERVAL_MS = 5000;
+// Local hints carry no authority or data; every awakened read still goes through the host.
+const sessionStreamWakes = new Map<string, Set<() => void>>();
+function wakeSessionStreams(sessionId: string) {
+  for (const wake of sessionStreamWakes.get(sessionId) ?? []) wake();
+}
+/** Mirrors the desktop stream route: heartbeat every 15s while connected. */
+const STREAM_HEARTBEAT_MS = 15_000;
+/** Mirrors the desktop route's 2 MiB writable bound: buffered stream bytes. */
+const STREAM_BUFFER_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The `stream=1` response: a text/event-stream body whose frames are the
+ * SAME SessionStreamEnvelope stream the desktop SSE route writes —
+ * `id: <cursor>` + `event: session` + `data: <JSON with \n escaped>` — driven
+ * by the trusted `session.events` poll (durable cursor page + bounded preview
+ * tail in one settlement) instead of a raw socket.
+ *
+ * Semantics preserved from apps/api/src/session-events.ts: the route proves
+ * access BEFORE the stream opens — the pre-poll's null (session gone or
+ * foreign to this account) answers the shared 403 the reader's OWN error
+ * path maps to SESSION_REVOKED, never a 200 stream that closes and makes
+ * the shared reconnect loop spin forever. Then, per frame: an events page
+ * is emitted ONLY when it carries events, with its cursor as the SSE id;
+ * previews are transient frames with NO id (a reconnect never resumes from
+ * a preview); a preview-ring overflow past the poll cursor emits
+ * `resync_required` and STILL delivers the contiguous batch and advances the
+ * preview cursor — the settlement makes progress, and the skipped deltas are
+ * covered by the reader's resync reload, never presented as complete; a
+ * heartbeat every 15s; and a session that vanishes MID-stream closes like a
+ * socket close (the reader's reload policy owns discovery, as on desktop).
+ *
+ * Lifecycle: one owned teardown closure is reachable from caller abort
+ * (including a signal already aborted before subscription), consumer cancel
+ * and any poll failure. Every in-flight poll runs on an OWN AbortController,
+ * so cancel aborts it even when the caller supplied no signal — releaseLock
+ * is not cancel. Polls are serialized by ONE re-arming timer (a slow poll
+ * never queues an unbounded pile of interval followers), and writes respect
+ * bounded stream buffering: a consumer that stops draining past the byte
+ * budget closes the stream instead of buffering without end.
+ */
+async function sessionEventsStreamResponse(
+  bridge: MobileNativeBridge,
+  sessionId: string,
+  startCursor: string | undefined,
+  fromHead: boolean,
+  signal: AbortSignal | undefined,
+  path: string
+): Promise<Response> {
+  const encoder = new TextEncoder();
+  let cursor = startCursor;
+  let previewSeq = 0;
+  let closed = false;
+  let quietRounds = 0;
+  let activeUntil = 0;
+  let removeWake = () => {};
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+  // Frames staged by the pre-poll, before the stream (and its controller)
+  // exists; start() flushes them in order.
+  const staged: string[] = [];
+  // OWN controller: caller abort, consumer cancel and stream teardown all
+  // abort an in-flight poll, even when the caller supplied no signal.
+  const ownAbort = new AbortController();
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    removeWake();
+    if (pollTimer !== undefined) clearTimeout(pollTimer);
+    if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
+    if (linked) signal?.removeEventListener('abort', forwardAbort);
+    ownAbort.abort();
+    try {
+      controllerRef?.close();
+    } catch {
+      // The consumer already tore the stream down; nothing to close.
+    }
+  };
+  // The caller's abort closes the stream DIRECTLY — an abort landing between
+  // two polls (nothing in flight to fail) must still end the read loop, not
+  // wait for a frame that will never come.
+  const forwardAbort = (): void => close();
+  let linked = false;
+  if (signal !== undefined) {
+    if (signal.aborted) close();
+    else {
+      signal.addEventListener('abort', forwardAbort, { once: true });
+      linked = true;
+    }
+  }
+  const requestSignal = ownAbort.signal;
+  const frame = (envelope: unknown, sseId?: string): string => {
+    const id = sseId !== undefined ? `id: ${sseId}\n` : '';
+    return `${id}event: session\ndata: ${JSON.stringify(envelope).replace(/\n/g, '\\n')}\n\n`;
+  };
+  const write = (envelope: unknown, sseId?: string): void => {
+    if (closed) return;
+    if (controllerRef === null) {
+      staged.push(frame(envelope, sseId));
+      return;
+    }
+    // Bounded buffering (the desktop route mirrors it with a 2 MiB
+    // writableLength check): a consumer that stops draining closes the
+    // stream instead of letting the tail buffer without end.
+    if ((controllerRef.desiredSize ?? 1) <= 0) {
+      close();
+      return;
+    }
+    controllerRef.enqueue(encoder.encode(frame(envelope, sseId)));
+  };
+  const applyOutcome = (outcome: Record<string, unknown>): void => {
+    const changed =
+      (Array.isArray(outcome['events']) && outcome['events'].length > 0) ||
+      (Array.isArray(outcome['previews']) && outcome['previews'].length > 0) ||
+      outcome['resyncRequired'] === true;
+    if (changed) {
+      quietRounds = 0;
+      activeUntil = Date.now() + 30_000;
+    } else quietRounds++;
+    const pageCursor = outcome['cursor'];
+    const policyRevision = outcome['policyRevision'];
+    if (typeof pageCursor !== 'string' || typeof policyRevision !== 'number') {
+      throw new Error('session.events poll contract violation');
+    }
+    const resyncRequired = outcome['resyncRequired'] === true;
+    const previewsTruncated = outcome['previewsTruncated'] === true;
+    if (resyncRequired || previewsTruncated) {
+      // Ring overflow past the poll cursor: tell the reader to reload its
+      // snapshot. Cursor advancement is reconciled with the repair below —
+      // the same settlement still delivers its contiguous batch and moves
+      // the preview cursor forward, so a truncated cursor cannot resync
+      // forever.
+      write({ kind: 'resync_required', reason: 'cursor_expired', policyRevision }, pageCursor);
+    }
+    if (!resyncRequired) {
+      // A durable-cursor resync emits the repair only (desktop parity); the
+      // reader reloads the log through its own snapshot path.
+      const events = outcome['events'];
+      if (Array.isArray(events) && events.length > 0) {
+        write(
+          {
+            kind: 'events',
+            page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
+          },
+          pageCursor
+        );
+      }
+    }
+    cursor = pageCursor;
+    const previews = outcome['previews'];
+    if (Array.isArray(previews)) {
+      for (const entry of previews) {
+        if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
+      }
+    }
+    const nextPreviewSeq = outcome['nextPreviewSeq'];
+    if (typeof nextPreviewSeq === 'number' && nextPreviewSeq > previewSeq) {
+      previewSeq = nextPreviewSeq;
+    }
+  };
+  const pollOnce = async (): Promise<'again' | 'done' | 'stop'> => {
+    const outcome = await bridge.request(
+      'session.events',
+      {
+        sessionId,
+        ...(cursor !== undefined ? { cursor } : {}),
+        previewSeq
+      },
+      { signal: requestSignal, timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS }
+    );
+    if (outcome === null) {
+      // Session gone/foreign for this owner MID-stream: close like a socket
+      // close — the reader reloads through its own policy, as on desktop.
+      return 'stop';
+    }
+    if (!isObject(outcome) || outcome['ok'] === false) {
+      // A contract violation or the entry's own typed verdict: close the
+      // stream honestly (never a fake empty success).
+      return 'stop';
+    }
+    applyOutcome(outcome);
+    return outcome['previewPending'] === true || outcome['eventsPending'] === true
+      ? 'again'
+      : 'done';
+  };
+  // Serialized tail: poll bursts and heartbeats keep their sequence.
+  let tail: Promise<void> = Promise.resolve();
+  let tailBusy = false;
+  const run = (step: () => Promise<void> | void): void => {
+    if (closed) return;
+    tailBusy = true;
+    const chain = tail
+      .then(async () => {
+        if (!closed) await step();
+      })
+      .catch(() => close())
+      .finally(() => {
+        if (tail === chain) tailBusy = false;
+      });
+    tail = chain;
+  };
+  const pollBurst = async (): Promise<void> => {
+    // A preview backlog drains in one tick instead of one bounded batch per
+    // second (64 rounds bound a runaway producer inside one tail step).
+    for (let rounds = 0; rounds < 64 && !closed; rounds += 1) {
+      let verdict: 'again' | 'done' | 'stop';
+      try {
+        verdict = await pollOnce();
+      } catch {
+        close();
+        return;
+      }
+      if (verdict === 'stop') {
+        close();
+        return;
+      }
+      if (verdict !== 'again') return;
+    }
+  };
+  const schedulePoll = (delay: number): void => {
+    // ONE armed timer at a time, re-armed only after the previous burst
+    // settled: a slow or deadline-stalled poll can never accumulate an
+    // unbounded queue of interval followers.
+    if (closed || pollTimer !== undefined) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = undefined;
+      run(async () => {
+        await pollBurst();
+        if (!closed)
+          schedulePoll(
+            Date.now() < activeUntil
+              ? STREAM_POLL_INTERVAL_MS
+              : Math.min(
+                  STREAM_IDLE_INTERVAL_MS,
+                  STREAM_POLL_INTERVAL_MS * Math.max(1, quietRounds)
+                )
+          );
+      });
+    }, delay);
+  };
+  // PRE-POLL: prove the session is readable before a 200 stream exists, the
+  // same place the desktop route proves access before streamTail.
+  let opening: unknown;
+  try {
+    opening = await bridge.request(
+      'session.events',
+      {
+        sessionId,
+        ...(cursor !== undefined ? { cursor } : {}),
+        ...(fromHead && cursor === undefined ? { from: 'head' } : {}),
+        previewSeq
+      },
+      { signal: requestSignal, timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS }
+    );
+  } catch (error) {
+    close();
+    if (signal?.aborted) throw callerAborted();
+    return bridgeFailureResponse(error, path);
+  }
+  if (opening === null) {
+    // Defensive wire lane (a settlement that carried nothing): the trusted
+    // domain's PRIMARY missing/foreign verdict is the typed refusal mapped
+    // below — this keeps an honest 403 even if a host ever settles null.
+    close();
+    return jsonResponse(403, {
+      error: { code: 'permission_denied', message: '无权访问该会话。' }
+    });
+  }
+  if (!isObject(opening)) {
+    close();
+    return transportFailureResponse(path);
+  }
+  // The entry's OWN verdict (missing → 404, foreign → 403): the honest status
+  // crosses to the shared reader — 403 takes its revoked-stop path directly,
+  // 404 mirrors the desktop stream-open behavior.
+  const openingRefusal = entryRefusalResponse(opening);
+  if (openingRefusal !== null) {
+    close();
+    return openingRefusal;
+  }
+  try {
+    applyOutcome(opening);
+  } catch {
+    close();
+    return transportFailureResponse(path);
+  }
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        controllerRef = controller;
+        // Teardown may already have run (a caller abort between the pre-poll
+        // and subscription): the fresh body must still END, never hang its
+        // reader on a stream nobody will write to again.
+        const endIfClosed = (): void => {
+          if (!closed) return;
+          try {
+            controller.close();
+          } catch {
+            // Already closed by a concurrent teardown path.
+          }
+        };
+        endIfClosed();
+        if (closed) return;
+        for (const pending of staged.splice(0)) {
+          if (closed) {
+            endIfClosed();
+            return;
+          }
+          controller.enqueue(encoder.encode(pending));
+        }
+        // A caller abort between the pre-poll and subscription is honored
+        // here — addEventListener alone would never fire for it.
+        if (requestSignal.aborted) {
+          close();
+          return;
+        }
+        schedulePoll(STREAM_POLL_INTERVAL_MS);
+        const wake = () => {
+          quietRounds = 0;
+          activeUntil = Date.now() + 30_000;
+          if (!tailBusy) {
+            if (pollTimer !== undefined) {
+              clearTimeout(pollTimer);
+              pollTimer = undefined;
+            }
+            schedulePoll(0);
+          }
+        };
+        const listeners = sessionStreamWakes.get(sessionId) ?? new Set<() => void>();
+        listeners.add(wake);
+        sessionStreamWakes.set(sessionId, listeners);
+        removeWake = () => {
+          listeners.delete(wake);
+          if (!listeners.size) sessionStreamWakes.delete(sessionId);
+        };
+        heartbeatTimer = setInterval(() => {
+          // One heartbeat in flight at a time, and never queued behind a
+          // busy tail (the poll lane keeps its own re-arming cadence).
+          if (closed || tailBusy) return;
+          run(() => {
+            write({ kind: 'heartbeat', at: new Date().toISOString() });
+          });
+        }, STREAM_HEARTBEAT_MS);
+      },
+      cancel() {
+        // Consumer teardown (reader.cancel or page unload): stop every timer
+        // and abort any in-flight poll through the OWN controller.
+        close();
+      }
+    },
+    {
+      highWaterMark: STREAM_BUFFER_BYTES,
+      size: (chunk: Uint8Array) => chunk.byteLength
+    }
+  );
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-keeco-transport': 'mobile-native'
+    }
+  });
+}
+
+/**
+ * A trusted entry's typed refusal crossed as a successful result envelope
+ * (`{ ok: false, code, status, message }` — the service's OWN verdict). Maps
+ * to the shared error wire shape with the service's status code; the code
+ * and message cross verbatim, never softened into a success.
+ */
+function entryRefusalResponse(result: Record<string, unknown>): Response | null {
+  if (result['ok'] !== false) return null;
+  const status = typeof result['status'] === 'number' ? result['status'] : 409;
+  const code = typeof result['code'] === 'string' ? result['code'] : 'session_refused';
+  const message = typeof result['message'] === 'string' ? result['message'] : '暂时无法完成操作。';
+  return jsonResponse(status, { error: { code, message } });
+}
+
+/**
+ * A trusted read answered null (session gone, tombstoned or foreign to this
+ * account): the SAME 404 wire verdict the desktop session routes answer from
+ * `readRole`, so the shared reader takes its revoked-stop path instead of
+ * retrying a generic transport failure forever.
+ */
+function notFoundSessionResponse(): Response {
+  return jsonResponse(404, { error: { code: 'session_not_found', message: '会话不存在。' } });
+}
+
+// -- the transport seam -----------------------------------------------------
+
+/**
+ * Answers one shared-API request from the native trusted host, or null when
+ * this context has no carrier and the request must flow through the original
+ * fetch path (the web/desktop default). Carrier presence is re-read on EVERY
+ * call — absence is never cached, so the web default stays byte-for-byte and
+ * a carrier injected later is honored.
+ *
+ * Mapped paths (finite, each backed by a real trusted operation):
+ *  - GET  /api/public/v1/auth-mode      → the honest posture of this host
+ *  - POST /api/v1/auth/local-default    → trusted `owner.bootstrap`
+ *  - GET  /api/center/v1/me | /api/v1/me → trusted `owner.current`
+ *  - GET  /api/v1/sessions              → trusted `session.list` (durable rows
+ *    from the SAME SqliteSessionStore the desktop composition owns)
+ *  - POST /api/v1/sessions              → trusted `session.create` (authorized,
+ *    idempotent creation including optional project membership)
+ *  - GET  /api/v1/sessions/:id          → trusted `session.detail` (the
+ *    authoritative page useSessionView loads first: owner role, live run,
+ *    pending inputs, event head — the SAME store/admission owners)
+ *  - GET  /api/v1/sessions/:id/items    → trusted `session.items` (the
+ *    semantic timeline: projection advanced BEFORE the read, resumable cursor)
+ *  - GET  /api/v1/sessions/:id/events   → trusted `session.events` (durable
+ *    cursor page + bounded preview tail in ONE settlement; `stream=1`
+ *    emulates the SSE envelope stream over a 1s poll — same SessionStream
+ *    envelopes: events/preview/resync_required/heartbeat, `from=head` mints
+ *    the cursor at the durable head exactly like the desktop stream route)
+ *  - POST /api/v1/sessions/:id/controls → trusted `session.control`
+ *  - POST /api/v1/session-drafts        → trusted `session.draft.create`
+ *  - POST /api/v1/session-inputs        → trusted `session.input.submit` (the
+ *    canonical body forwarded VERBATIM — no field is dropped here; the
+ *    trusted entry parses the same zod contract and the REAL preflight
+ *    authority refuses unsupported selections typed)
+ *  - GET  /api/v1/session-submissions/:token → trusted `session.submission.status`
+ *  - GET  /api/runtime/v1/runtime-modes | /api/v1/runtime-modes → trusted
+ *    `runtime.modes` (the composer's catalog; availability computed from the
+ *    live composition, never asserted)
+ *  - GET  /api/self/v1/models | /api/v1/models/available → trusted
+ *    `model.catalog` (the authorized execution catalog the shared model
+ *    selector lists, with the connected enterprise rows merged under the
+ *    desktop route's condition and the route's own list envelope)
+ *  - GET  /api/self/v1/models/default   → trusted `model.default.get`
+ *  - POST /api/self/v1/models/default   → trusted `model.default.save`
+ *    (the desktop route's split: connected/ identifiers to the shared
+ *    connected-models registrar, personal identifiers to the personal
+ *    preference; the entry reloads the same view dispatch consumes)
+ *  - GET/POST /api/self/v1/maas/providers[/update] → trusted
+ *    `model.settings.get` (list) / `model.provider.save` (create/update; the
+ *    apiKey stays write-only — sealed in the OS keystore by the engine)
+ *  - GET/POST /api/self/v1/maas/models  → trusted `model.settings.get` /
+ *    `model.model.save`
+ *  - GET  /api/self/v1/agent-center/agents → trusted `agent.catalog` (the ONE
+ *    built-in native agent, listed never-selectable: the trusted composition
+ *    resolves no agentId submission, so the row's status stays disabled;
+ *    external agents stay desktop-only)
+ *  - GET  /api/v1/account/connection → trusted `account.connection.list`
+ *    (the SAME SqliteAccountConnections/device-trust owners and flow core the
+ *    desktop route delegates to; the shared ProfileUnifiedConnection view)
+ *  - POST /api/v1/account/connection/authorization/{start,status,cancel} →
+ *    trusted `account.connection.authorization.*` (LocalDeviceAuthorization)
+ *  - POST /api/v1/account/connection/{preview,connect} → trusted
+ *    `account.connection.preview|connect` (the keeco-connect: code lane)
+ *  - POST /api/v1/account/connection/:id/revoke → trusted
+ *    `account.connection.revoke` (durable cancellation proof; 202 pending)
+ * Every other `/api/*` path answers the typed 503 above.
+ */
+export async function handleMobileNativeApiRequest(
+  method: string,
+  path: string,
+  signal?: AbortSignal,
+  body?: unknown,
+  headers?: HeadersInit
+): Promise<Response | null> {
+  if (!path.startsWith('/api/')) return null;
+  // Abort semantics match fetch: an already-aborted caller never reaches the
+  // carrier at all (and a mid-flight abort is propagated from the handshake
+  // and the request paths below, never converted into a 503 verdict).
+  if (signal?.aborted) throw callerAborted();
+  // Re-read every call: no carrier ⇒ the original fetch path (web default,
+  // including local-session recover/replay), never a cached absence verdict.
+  const carrier = readNativeBridgeCarrier(globalThis);
+  if (carrier === null) return null;
+
+  // The cache is valid ONLY for the exact carrier object it was earned from;
+  // a swapped carrier always re-describes (a new, unverified carrier must
+  // never inherit a previous carrier's READY).
+  const cached =
+    readyCache !== undefined && readyCache.carrier === carrier ? readyCache : undefined;
+  if (cached === undefined || Date.now() >= cached.until) {
+    const verdict = await describeTransport(carrier, signal);
+    if (!verdict.ready) {
+      readyCache = { carrier, ready: false, until: Date.now() + REPROBE_INTERVAL_MS };
+      return verdict.transportFailed
+        ? transportFailureResponse(path)
+        : runtimeNotReadyResponse(path);
+    }
+    readyCache = { carrier, ready: true, until: Date.now() + REPROBE_INTERVAL_MS };
+  } else if (!cached.ready) {
+    return runtimeNotReadyResponse(path);
+  }
+
+  const bridge = createMobileNativeBridge({ carrier });
+  const options = {
+    ...(signal !== undefined ? { signal } : {}),
+    timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
+  };
+  // Query parameters travel appended to the path (apiURL); split them off
+  // for route matching and read the few the mapped routes consume.
+  const querySeparator = path.indexOf('?');
+  const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
+  const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
+  const route = `${method} ${barePath}`;
+  if (route === 'GET /api/v1/ui-plugins') {
+    try {
+      return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options));
+    } catch (error) {
+      return bridgeFailureResponse(error, path);
+    }
+  }
+  const controlResponse = await mobileNativeControlResponse(
+    bridge,
+    method,
+    barePath,
+    body,
+    signal,
+    query
+  );
+  if (controlResponse) return controlResponse;
+  const attachmentResponse = await mobileNativeAttachmentResponse(
+    bridge,
+    method,
+    barePath,
+    query,
+    body,
+    signal
+  );
+  if (attachmentResponse) return attachmentResponse;
+  const speechOperation =
+    route === 'GET /api/self/v1/asr-models'
+      ? 'speech.models'
+      : route === 'GET /api/self/v1/asr-preference'
+        ? 'speech.preference.get'
+        : route === 'POST /api/self/v1/asr-preference/update'
+          ? 'speech.preference.save'
+          : null;
+  if (speechOperation) {
+    try {
+      const result = await bridge.request(
+        speechOperation,
+        speechOperation === 'speech.preference.save' && isObject(body) ? body : {},
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return transportFailureResponse(path);
+    }
+  }
+
+  if (
+    method === 'POST' &&
+    (barePath.startsWith('/api/v1/connectors/devices/lan/') ||
+      barePath === '/api/v1/connectors/devices/discovery/interfaces')
+  ) {
+    try {
+      const outcome = await bridge.request(
+        'peer.command',
+        {
+          action: barePath.endsWith('/discovery/interfaces')
+            ? 'interfaces'
+            : barePath.slice('/api/v1/connectors/devices/lan/'.length),
+          input: body ?? {}
+        },
+        options
+      );
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return entryRefusalResponse(outcome) ?? jsonResponse(200, outcome);
+    } catch (error) {
+      return bridgeFailureResponse(error, path);
+    }
+  }
+  try {
+    const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
+    const navigationOperation =
+      route === 'POST /api/v1/projects/session-pages'
+        ? 'project.sessionPages'
+        : route === 'GET /api/v1/projects'
+          ? 'project.list'
+          : route === 'POST /api/v1/projects'
+            ? 'project.create'
+            : method === 'GET' && projectRoute
+              ? projectRoute[2]
+                ? 'project.sessions'
+                : 'project.get'
+              : route === 'POST /api/v1/search/query' &&
+                  isObject(body) &&
+                  (body['category'] === 'sessions' || body['category'] === 'all')
+                ? 'session.search'
+                : null;
+    if (navigationOperation) {
+      const payload =
+        navigationOperation === 'project.list'
+          ? null
+          : navigationOperation === 'project.create' ||
+              navigationOperation === 'project.sessionPages'
+            ? body
+            : navigationOperation === 'session.search' && isObject(body)
+              ? { query: body['query'], offset: body['offset'] ?? 0 }
+              : { projectId: decodeURIComponent(projectRoute![1]!) };
+      const result = await bridge.request(
+        navigationOperation,
+        payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return (
+        entryRefusalResponse(result) ??
+        jsonResponse(navigationOperation === 'project.create' ? 201 : 200, result)
+      );
+    }
+    if (route === 'GET /api/public/v1/auth-mode') {
+      // The trusted host owns the installation identity.
+      return jsonResponse(200, { mode: 'local-host' });
+    }
+    if (route === 'POST /api/v1/auth/local-host' || route === 'POST /api/v1/auth/local-default') {
+      const view = readOwnerView(await bridge.request('owner.bootstrap', null, options));
+      if (view === null) return transportFailureResponse(path);
+      return jsonResponse(200, {
+        kind: view.kind,
+        ownerId: view.ownerId,
+        deviceId: view.deviceId,
+        deviceName: view.deviceName,
+        accountLinks: view.accountLinks
+      });
+    }
+    if (route === 'GET /api/center/v1/me' || route === 'GET /api/v1/me') {
+      const result = await bridge.request('owner.current', null, options);
+      if (result === null) {
+        // No live session in the trusted host: an honest 401, the same wire
+        // verdict an expired cookie produces on the web.
+        return jsonResponse(401, { error: { code: 'unauthenticated', message: '没有有效会话' } });
+      }
+      const view = readOwnerView(result);
+      if (view === null) return transportFailureResponse(path);
+      const me = meResponseFromOwner(view);
+      return me ?? runtimeNotReadyResponse(path);
+    }
+    if (route === 'POST /api/v1/sessions') {
+      const parsed = mobileSessionCreateSchema.safeParse(body);
+      if (!parsed.success || !parsed.data.commandKey)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '会话创建参数无效。' }
+        });
+      const result = await bridge.request('session.create', parsed.data, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      if (refusal) return refusal;
+      if (typeof result['sessionId'] !== 'string') return transportFailureResponse(path);
+      return jsonResponse(201, { sessionId: result['sessionId'] });
+    }
+    if (route === 'GET /api/v1/sessions') {
+      // Durable session rows from the trusted store, mapped to the shared
+      // SessionSummary wire shape — field by field, nothing synthesized. The
+      // shared listSessions paging lane crosses VERBATIM (cursor + limit):
+      // a client following nextCursor must get the next durable page, not a
+      // forever-repeated first page.
+      const listCursor = query.get('cursor');
+      const listLimit = query.get('limit');
+      const page = await bridge.request(
+        'session.list',
+        listCursor === null && listLimit === null
+          ? null
+          : {
+              ...(listCursor !== null && listCursor.length > 0 ? { cursor: listCursor } : {}),
+              ...(listLimit !== null && /^\d+$/u.test(listLimit)
+                ? { limit: Number(listLimit) }
+                : {})
+            },
+        options
+      );
+      if (!isObject(page) || !Array.isArray(page['sessions'])) {
+        return transportFailureResponse(path);
+      }
+      const sessions = page['sessions'].map((raw) => {
+        if (!isObject(raw)) return null;
+        const id = raw['sessionId'];
+        const title = raw['title'];
+        const lifecycle = raw['lifecycle'];
+        const revision = raw['revision'];
+        const mainRunId = raw['mainRunId'];
+        const createdAt = raw['createdAt'];
+        const updatedAt = raw['updatedAt'];
+        if (
+          typeof id !== 'string' ||
+          typeof title !== 'string' ||
+          typeof lifecycle !== 'string' ||
+          typeof revision !== 'number' ||
+          (mainRunId !== null && typeof mainRunId !== 'string') ||
+          typeof createdAt !== 'string' ||
+          typeof updatedAt !== 'string'
+        ) {
+          return null;
+        }
+        return {
+          id,
+          projectId: typeof raw['projectId'] === 'string' ? raw['projectId'] : null,
+          title,
+          lifecycle,
+          revision,
+          mainRunId,
+          createdAt,
+          updatedAt
+        };
+      });
+      // A malformed row is a TRANSPORT failure, not a silently dropped
+      // session — the trusted entry's contract is exact, so anything else
+      // means the seam itself is broken and must be reported.
+      if (sessions.some((session) => session === null)) {
+        return transportFailureResponse(path);
+      }
+      const nextCursor = page['nextCursor'];
+      return jsonResponse(200, {
+        sessions,
+        ...(typeof nextCursor === 'string' ? { nextCursor } : {})
+      });
+    }
+    // The REAL conversation slice the shared session UI drives (useSessionView
+    // → sessionApi): detail page, item timeline, the events stream, controls,
+    // drafts, canonical submit and submission recovery.
+    const segments = barePath.split('/').filter((segment) => segment.length > 0);
+    if (
+      method === 'POST' &&
+      segments.length === 7 &&
+      segments.slice(0, 4).join('/') === 'api/self/v1/plugins' &&
+      decodeURIComponent(segments[4]!) === 'deployment:keeco.office.office' &&
+      segments[5] === 'tools'
+    ) {
+      const operation = decodeURIComponent(segments[6]!);
+      if (!['capabilities', 'open', 'inspect', 'render', 'export'].includes(operation))
+        return jsonResponse(403, {
+          error: { code: 'office_read_only', message: '手机端只支持阅读、预览和导出。' }
+        });
+      if (!isObject(body) || !isObject(body.input))
+        return jsonResponse(400, { error: 'invalid_office_request' });
+      const result = await bridge.request(
+        'office.read',
+        {
+          operation,
+          input: body.input,
+          requestKey: new Headers(headers).get('Idempotency-Key') ?? createClientCorrelationToken()
+        },
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    }
+
+    if (barePath === '/api/v1/meetings' && method === 'GET') {
+      const payload = Object.fromEntries(
+        ['after', 'projectId', 'from', 'until']
+          .filter((key) => query.has(key))
+          .map((key) => [key, query.get(key)])
+      );
+      const result = await bridge.request('meeting.list', payload, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    }
+    if (
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[4] === 'meeting' &&
+      (method === 'GET' || method === 'POST')
+    ) {
+      if (method === 'POST' && !isObject(body))
+        return jsonResponse(400, { error: 'invalid_meeting_command' });
+      const result = await bridge.request(
+        method === 'GET' ? 'meeting.get' : 'meeting.command',
+        {
+          sessionId: segments[3]!,
+          ...(query.has('afterSource') ? { afterSource: query.get('afterSource') } : {}),
+          ...(query.has('meetingId') ? { meetingId: query.get('meetingId') } : {}),
+          ...(method === 'GET'
+            ? { history: ['1', 'true'].includes(query.get('history') ?? '') }
+            : { command: body })
+        },
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      return refusal ?? jsonResponse(200, result);
+    }
+
+    if (
+      method === 'GET' &&
+      segments.length === 4 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[3]!.length > 0
+    ) {
+      const sessionId = segments[3]!;
+      const afterInputSeq = query.get('afterInputSeq');
+      const limit = query.get('limit');
+      const pendingOnly = query.get('pendingOnly');
+      const detail = await bridge.request(
+        'session.detail',
+        {
+          sessionId,
+          ...(afterInputSeq !== null && /^\d+$/u.test(afterInputSeq)
+            ? { afterInputSeq: Number(afterInputSeq) }
+            : {}),
+          ...(limit !== null && /^\d+$/u.test(limit) ? { limit: Number(limit) } : {}),
+          ...(pendingOnly !== null ? { pendingOnly: pendingOnly === 'true' } : {})
+        },
+        options
+      );
+      // The trusted domain's OWN typed verdict for a missing/foreign session
+      // (desktop readRole parity) crosses as the entry's result: map the
+      // honest status/code before anything else — never a 200 carrying a
+      // refusal, never a generic 503 the shared reader would retry forever.
+      if (isObject(detail)) {
+        const refusal = entryRefusalResponse(detail);
+        if (refusal !== null) return refusal;
+      }
+      // null is the defensive wire lane (a settlement that carried nothing):
+      // the honest 404, same as the verdict.
+      if (detail === null) {
+        return notFoundSessionResponse();
+      }
+      if (!isObject(detail)) return transportFailureResponse(path);
+      return jsonResponse(200, detail);
+    }
+    if (
+      method === 'GET' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      (segments[4] === 'items' || segments[4] === 'events')
+    ) {
+      const sessionId = segments[3]!;
+      if (segments[4] === 'items') {
+        const after = query.get('after');
+        const before = query.get('before');
+        const limit = query.get('limit');
+        const page = await bridge.request(
+          'session.items',
+          {
+            sessionId,
+            ...(after !== null && /^\d+$/u.test(after) ? { after: Number(after) } : {}),
+            ...(before !== null && /^\d+$/u.test(before) ? { before: Number(before) } : {}),
+            ...(limit !== null && /^\d+$/u.test(limit) ? { limit: Number(limit) } : {})
+          },
+          options
+        );
+        if (isObject(page)) {
+          const refusal = entryRefusalResponse(page);
+          if (refusal !== null) return refusal;
+        }
+        if (page === null) return notFoundSessionResponse();
+        if (!isObject(page)) return transportFailureResponse(path);
+        return jsonResponse(200, page);
+      }
+      // events: stream=1 emulates the SSE tail; otherwise one durable page.
+      const streamCursor = query.get('cursor');
+      const fromHead = query.get('from') === 'head';
+      if (query.get('stream') === '1') {
+        return await sessionEventsStreamResponse(
+          bridge,
+          sessionId,
+          streamCursor !== null && streamCursor.length > 0 ? streamCursor : undefined,
+          fromHead,
+          signal,
+          path
+        );
+      }
+      const outcome = await bridge.request(
+        'session.events',
+        {
+          sessionId,
+          ...(streamCursor !== null && streamCursor.length > 0 ? { cursor: streamCursor } : {})
+        },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (outcome === null) return notFoundSessionResponse();
+      if (!isObject(outcome) || typeof outcome['cursor'] !== 'string') {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, {
+        events: Array.isArray(outcome['events']) ? outcome['events'] : [],
+        cursor: outcome['cursor'],
+        resyncRequired: outcome['resyncRequired'] === true,
+        policyRevision:
+          typeof outcome['policyRevision'] === 'number' ? outcome['policyRevision'] : 0
+      });
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[4] === 'controls'
+    ) {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '缺少控制指令。' }
+        });
+      }
+      const control = await bridge.request(
+        'session.control',
+        { sessionId: segments[3]!, ...body },
+        options
+      );
+      if (!isObject(control)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(control);
+      if (refusal !== null) return refusal;
+      wakeSessionStreams(segments[3]!);
+      return jsonResponse(200, control);
+    }
+    if (route === 'POST /api/v1/session-drafts') {
+      const draft = await bridge.request('session.draft.create', null, options);
+      if (!isObject(draft)) return transportFailureResponse(path);
+      return jsonResponse(201, draft);
+    }
+    if (route === 'POST /api/v1/session-inputs') {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '提交内容不合法。' }
+        });
+      }
+      // The canonical submission body forwards VERBATIM — the shared zod
+      // contract (validated in the trusted entry) and the REAL preflight
+      // authority decide support; nothing is stripped at this seam.
+      const accepted = await bridge.request('session.input.submit', body, options);
+      if (!isObject(accepted)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(accepted);
+      if (refusal !== null) return refusal;
+      const inputId = accepted['inputId'];
+      const sessionIdResult = accepted['sessionId'];
+      const inputSeq = accepted['inputSeq'];
+      const disposition = accepted['disposition'];
+      const eventCursor = accepted['cursor'];
+      if (
+        typeof inputId !== 'string' ||
+        typeof sessionIdResult !== 'string' ||
+        typeof inputSeq !== 'number' ||
+        typeof disposition !== 'string' ||
+        typeof eventCursor !== 'string'
+      ) {
+        return transportFailureResponse(path);
+      }
+      wakeSessionStreams(sessionIdResult);
+      return jsonResponse(disposition === 'scheduled' ? 202 : 200, {
+        status: 'accepted',
+        commandReceiptId: inputId,
+        sessionId: sessionIdResult,
+        inputId,
+        inputSeq,
+        disposition,
+        eventCursor
+      });
+    }
+    if (method === 'GET' && barePath.startsWith('/api/v1/session-submissions/')) {
+      const token = decodeURIComponent(barePath.slice('/api/v1/session-submissions/'.length));
+      if (token.length === 0 || token.includes('/')) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '提交凭据无效。' }
+        });
+      }
+      const status = await bridge.request('session.submission.status', { token }, options);
+      if (!isObject(status)) return transportFailureResponse(path);
+      if (status['status'] === 'not_found') {
+        return jsonResponse(404, {
+          error: { code: 'submission_not_found', message: '该提交凭据不存在。' }
+        });
+      }
+      return jsonResponse(200, status);
+    }
+    if (route === 'GET /api/runtime/v1/runtime-modes' || route === 'GET /api/v1/runtime-modes') {
+      // The composer's catalog, verbatim from the trusted composition's own
+      // projection — availability is computed from live facts there.
+      const catalog = await bridge.request('runtime.modes', null, options);
+      if (!isObject(catalog)) return transportFailureResponse(path);
+      return jsonResponse(200, catalog);
+    }
+    // -- account connection / device authorization (phase 5d enterprise) ----
+    // The SAME wire the desktop account-connection routes answer, driven by
+    // the trusted account.connection.* entries (the shared device-
+    // authorization flow core over SqliteAccountConnections/
+    // SqliteDeviceTrustStore). The entry's OWN typed refusal verdicts cross
+    // with the desktop status codes; successes cross verbatim.
+    if (route === 'GET /api/v1/account/connection') {
+      const view = await bridge.request('account.connection.list', null, options);
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 6 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      segments[4] === 'authorization' &&
+      (segments[5] === 'start' || segments[5] === 'status' || segments[5] === 'cancel')
+    ) {
+      const action = segments[5];
+      let payload: Record<string, unknown> | null = null;
+      if (action === 'start') {
+        const origin = isObject(body) ? body['origin'] : undefined;
+        if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) {
+          return jsonResponse(400, {
+            error: { code: 'invalid_request', message: '授权地址无效。' }
+          });
+        }
+        payload = { origin };
+      }
+      const outcome = await bridge.request(
+        `account.connection.authorization.${action}`,
+        payload,
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return jsonResponse(200, outcome);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      (segments[4] === 'preview' || segments[4] === 'connect')
+    ) {
+      const authorizationCode = isObject(body) ? body['authorizationCode'] : undefined;
+      if (typeof authorizationCode !== 'string' || authorizationCode.length === 0) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_authorization', message: '授权码格式无效。' }
+        });
+      }
+      const confirmAccountId = isObject(body) ? body['confirmAccountId'] : undefined;
+      const outcome = await bridge.request(
+        `account.connection.${segments[4]}`,
+        {
+          authorizationCode,
+          ...(typeof confirmAccountId === 'string' ? { confirmAccountId } : {})
+        },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return jsonResponse(200, outcome);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 6 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      segments[4] !== 'authorization' &&
+      segments[4]!.length > 0 &&
+      segments[5] === 'revoke'
+    ) {
+      const outcome = await bridge.request(
+        'account.connection.revoke',
+        { connectionId: segments[4]! },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      // Desktop route parity: a cloud still confirming the revocation answers
+      // 202 revocation_pending; a confirmed revoke answers 200 revoked.
+      if (outcome['state'] === 'revocation_pending') {
+        return jsonResponse(202, { state: 'revocation_pending' });
+      }
+      return jsonResponse(200, outcome);
+    }
+    if (route === 'GET /api/self/v1/models' || route === 'GET /api/v1/models/available') {
+      // Desktop `onGETModelsAvailable` semantics over the trusted
+      // composition's OWN authorized catalog: the catalog service's
+      // listModelsForUser rows plus the connected enterprise rows under the
+      // route's exact merge condition (the entry owns that), in the route's
+      // own list envelope — bare {data} without paging params, else the
+      // z.coerce pagination slice. The query vocabulary is the route's: only
+      // a recognized view/operation crosses; anything else drops to the
+      // route's default exactly as the desktop zod schema defaults it.
+      const viewParam = query.get('view');
+      const operationParam = query.get('operation');
+      const catalogPayload: Record<string, unknown> = {};
+      if (viewParam === 'authoring' || viewParam === 'execution') {
+        catalogPayload['view'] = viewParam;
+      }
+      if (operationParam === 'embedding' || operationParam === 'all') {
+        catalogPayload['operation'] = operationParam;
+      }
+      const outcome = await bridge.request(
+        'model.catalog',
+        Object.keys(catalogPayload).length > 0 ? catalogPayload : null,
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome) || !Array.isArray(outcome['models'])) {
+        return transportFailureResponse(path);
+      }
+      const rows = outcome['models'];
+      // Same rule as the other list mappings: one malformed row fails the
+      // whole response typed instead of shrinking the catalog behind the
+      // user's back.
+      if (rows.some((row) => !isObject(row))) return transportFailureResponse(path);
+      const currentParam = query.get('current');
+      const pageSizeParam = query.get('pageSize');
+      if (currentParam !== null || pageSizeParam !== null) {
+        // paginationQuery's own coercion semantics: Number(raw) then the
+        // integer/min/max bounds; an invalid PROVIDED value fails the parse
+        // and the desktop route answers the bare envelope — same rule here.
+        const current = currentParam === null ? 1 : Number(currentParam);
+        const pageSize = pageSizeParam === null ? 20 : Number(pageSizeParam);
+        if (
+          Number.isSafeInteger(current) &&
+          current >= 1 &&
+          Number.isSafeInteger(pageSize) &&
+          pageSize >= 1 &&
+          pageSize <= 100
+        ) {
+          const start = (current - 1) * pageSize;
+          return jsonResponse(200, {
+            data: rows.slice(start, start + pageSize),
+            pagination: { current, pageSize, total: rows.length }
+          });
+        }
+      }
+      return jsonResponse(200, { data: rows });
+    }
+    if (route === 'POST /api/v1/models/check') {
+      if (
+        body != null &&
+        (!isObject(body) ||
+          Object.keys(body).some((key) => key !== 'modelId') ||
+          (body['modelId'] !== undefined &&
+            (typeof body['modelId'] !== 'string' ||
+              !body['modelId'].trim() ||
+              body['modelId'].length > 256)))
+      ) {
+        return jsonResponse(400, { error: { code: 'model_id_invalid', message: '模型 ID 无效' } });
+      }
+      const modelId =
+        isObject(body) && typeof body['modelId'] === 'string' ? body['modelId'] : undefined;
+      const view = await bridge.request('model.check', modelId ? { modelId } : {}, {
+        ...options,
+        timeoutMs: 35_000
+      });
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (
+        !isObject(view) ||
+        !['empty', 'available', 'unavailable'].includes(String(view['status']))
+      ) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, view);
+    }
+    if (route === 'GET /api/self/v1/models/default') {
+      // The chat composition's OWN default-model view — the SAME
+      // defaultPreferenceView / LocalConnectedModels.defaultView answer the
+      // desktop route serves. Availability is the authority's live verdict
+      // (preference resolvable, connection usable), computed there and
+      // crossed verbatim — never asserted here.
+      const view = await bridge.request('model.default.get', null, options);
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
+    }
+    if (route === 'POST /api/self/v1/models/default') {
+      const requested =
+        isObject(body) && typeof body['defaultModelId'] === 'string'
+          ? body['defaultModelId']
+          : null;
+      if (requested === null || requested.length === 0 || requested.length > 256) {
+        return jsonResponse(400, {
+          error: { code: 'model_default_invalid', message: '缺少 defaultModelId' }
+        });
+      }
+      // The desktop route's split, owned by the trusted entry: a connected/
+      // identifier routes to the connected-models registrar (which
+      // re-resolves the LIVE connection and credential), anything else to the
+      // personal preference (the service's own no-dead-defaults policy). The
+      // entry then RELOADS the same view the composer's next read serves, so
+      // the returned identifier is exactly what real dispatch consumes; the
+      // entry's typed refusal verdicts cross with the desktop status codes.
+      const view = await bridge.request(
+        'model.default.save',
+        { defaultModelId: requested },
+        options
+      );
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
+    }
+    if (route === 'GET /api/self/v1/maas/providers' || route === 'GET /api/self/v1/maas/models') {
+      // The SAME service views the desktop catalog routes return, from the
+      // one trusted `model.settings.get` read; wrapped in the shared list
+      // envelope. Nothing is synthesized per-row.
+      const settings = await bridge.request('model.settings.get', null, options);
+      if (!isObject(settings)) return transportFailureResponse(path);
+      const listKey = route.endsWith('/providers') ? 'providers' : 'models';
+      const rows = settings[listKey];
+      if (!Array.isArray(rows) || rows.some((row) => !isObject(row))) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: rows });
+    }
+    if (route === 'POST /api/self/v1/maas/providers') {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '缺少服务商配置' }
+        });
+      }
+      // Frozen bridge vocabulary: forward only the six provider fields the
+      // native protocol defines (the desktop create schema's extra knobs
+      // have no trusted-op equivalent and must not be silently dropped).
+      const payload: Record<string, unknown> = {};
+      for (const field of ['providerKey', 'name', 'baseUrl', 'apiKey', 'status']) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      const created = await bridge.request('model.provider.save', payload, options);
+      if (!isObject(created) || !isObject(created['provider'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(201, { data: created['provider'] });
+    }
+    if (route === 'POST /api/self/v1/maas/providers/update') {
+      const id = query.get('id');
+      if (id === null) {
+        return jsonResponse(400, {
+          error: { code: 'provider_id_required', message: '缺少服务商 id' }
+        });
+      }
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '缺少服务商配置' }
+        });
+      }
+      // The update is addressed by the query id, not the body; forward only
+      // the frozen bridge vocabulary (same rule as create).
+      const payload: Record<string, unknown> = { providerId: id };
+      for (const field of ['name', 'baseUrl', 'apiKey', 'status']) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      const updated = await bridge.request('model.provider.save', payload, options);
+      if (!isObject(updated) || !isObject(updated['provider'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: updated['provider'] });
+    }
+    if (route === 'POST /api/self/v1/maas/providers/discover-models') {
+      if (
+        !isObject(body) ||
+        typeof body['providerId'] !== 'string' ||
+        !body['providerId'] ||
+        (body['protocol'] !== undefined &&
+          body['protocol'] !== 'openai.chat' &&
+          body['protocol'] !== 'anthropic.messages')
+      ) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '模型连接参数无效' }
+        });
+      }
+      const result = await bridge.request(
+        'model.provider.discover',
+        {
+          providerId: body['providerId'],
+          ...(typeof body['protocol'] === 'string' ? { protocol: body['protocol'] } : {})
+        },
+        { ...options, timeoutMs: 35_000 }
+      );
+      if (isObject(result)) {
+        const refusal = entryRefusalResponse(result);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(result) || !Array.isArray(result['data']))
+        return transportFailureResponse(path);
+      return jsonResponse(200, result);
+    }
+    if (
+      route === 'POST /api/self/v1/maas/models' ||
+      route === 'POST /api/self/v1/maas/models/update'
+    ) {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'model_invalid', message: '缺少模型配置' }
+        });
+      }
+      // Frozen bridge vocabulary again (providerId/modelId/displayName/
+      // contextLength/maxOutputTokens); the desktop create schema's extra
+      // fields have no trusted-op equivalent in this slice.
+      const payload: Record<string, unknown> = {};
+      for (const field of [
+        'providerId',
+        'modelId',
+        'upstreamModelId',
+        'protocol',
+        'displayName',
+        'contextLength',
+        'maxOutputTokens'
+      ]) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      if (body['name'] !== undefined) payload['displayName'] = body['name'];
+      const updating = route.endsWith('/update');
+      if (updating) {
+        if (!query.get('id'))
+          return jsonResponse(400, {
+            error: { code: 'model_id_required', message: '缺少模型 id' }
+          });
+        payload['id'] = query.get('id');
+      }
+      const created = await bridge.request('model.model.save', payload, options);
+      if (!isObject(created) || !isObject(created['model'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(updating ? 200 : 201, { data: created['model'] });
+    }
+    if (route === 'GET /api/self/v1/agent-center/agents') {
+      const catalog = await bridge.request('agent.catalog', null, options);
+      if (!isObject(catalog) || !Array.isArray(catalog['agents'])) {
+        return transportFailureResponse(path);
+      }
+      // Presentation-only completion of the shared AgentCatalogView: the
+      // trusted entry owns the IDENTITY facts (id/name/description/builtIn
+      // and the honest executionAvailable/missing report of the NATIVE chat
+      // lane); this mapping owns only the cosmetic catalog fields the shared
+      // card renderer requires. The card's `status` is NEVER 'enabled': the
+      // trusted composition resolves no agentId submission (the session run
+      // port refuses it with `agent_selection_unavailable`), so presenting
+      // this row as a selectable launch would advertise a capability no
+      // submit path has. It stays listed-but-disabled with its honest
+      // readiness report; the real default native chat lane is what the
+      // composer runs. launchQuery carries no agentId — a launch that cannot
+      // honor one must not mint one.
+      const agents = catalog['agents'].map((raw) => {
+        if (!isObject(raw)) return null;
+        const id = raw['id'];
+        const name = raw['name'];
+        const description = raw['description'];
+        const executionAvailable = raw['executionAvailable'];
+        if (
+          typeof id !== 'string' ||
+          typeof name !== 'string' ||
+          typeof description !== 'string' ||
+          typeof executionAvailable !== 'boolean'
+        ) {
+          return null;
+        }
+        return {
+          enterpriseProvided: false,
+          id,
+          key: id,
+          name,
+          subtitle: '内置智能体',
+          description,
+          plugin: 'builtin',
+          department: 'personal',
+          tags: [],
+          listTags: [],
+          icon: 'sparkles',
+          accent: '#3b82f6',
+          // Neutral presentation defaults required by the shared view
+          // shape; no user-facing rating or usage claim exists natively.
+          rating: 0,
+          usageCount: 0,
+          launchMode: 'session',
+          launchRoute: '/session',
+          launchQuery: {},
+          status: 'disabled',
+          source: 'builtin'
+        };
+      });
+      // Same rule as sessions: one malformed row fails the whole response
+      // typed instead of shrinking the catalog behind the user's back.
+      if (agents.some((agent) => agent === null)) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: agents, total: agents.length, hasMore: false });
+    }
+  } catch (error) {
+    return bridgeFailureResponse(error, path);
+  }
+  return unavailableResponse(path);
+}
+
+/**
+ * True when a native bridge carrier object exists in this context,
+ * regardless of readiness. The collaboration runtime uses this to NEVER open
+ * its localhost WebSocket inside the native container — the channel has no
+ * server there and would only produce an endless reconnect loop; the honest
+ * state is a typed refusal until a trusted stream source exists.
+ */
+export function hasMobileNativeCarrier(): boolean {
+  return readNativeBridgeCarrier(globalThis) !== null;
+}
+
+/** Test seam: resets the readiness cache so a fresh probe runs. */
+export function resetMobileNativeTransportForTest(): void {
+  resetReadyCache();
+}

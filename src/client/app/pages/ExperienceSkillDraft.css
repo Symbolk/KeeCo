@@ -1,0 +1,39 @@
+.experience-skill-draft-markdown {
+  margin-top: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.experience-skill-draft-markdown :is(h1, h2, h3) {
+  margin: 20px 0 8px;
+  font-weight: 600;
+}
+.experience-skill-draft-markdown h1 {
+  font-size: 21px;
+}
+.experience-skill-draft-markdown h2 {
+  font-size: 17px;
+}
+.experience-skill-draft-markdown h3 {
+  font-size: 15px;
+}
+.experience-skill-draft-markdown p {
+  margin: 8px 0;
+}
+.experience-skill-draft-markdown :is(ul, ol) {
+  padding-left: 24px;
+  margin: 8px 0;
+}
+.experience-skill-draft-markdown ul {
+  list-style: disc;
+}
+.experience-skill-draft-markdown ol {
+  list-style: decimal;
+}
+.experience-skill-draft-markdown pre {
+  overflow: auto;
+  padding: 12px;
+  background: var(--ant-color-fill-quaternary, #f7f7fa);
+}
+.experience-skill-draft-markdown > :first-child {
+  margin-top: 0;
+}

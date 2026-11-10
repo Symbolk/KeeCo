@@ -1,0 +1,99 @@
+.branding-page {
+  container: branding-page / inline-size;
+}
+
+.branding-advanced-stack {
+  width: 100%;
+  min-width: 0;
+}
+
+.branding-form {
+  width: 100%;
+  min-width: 0;
+}
+
+.branding-color-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: var(--tlaic-brand-theme-color, #3264d6);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--tlaic-color-border, #cbd5e1);
+}
+
+.branding-assets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+
+.branding-asset-card .branding-asset-thumb {
+  margin-bottom: 12px;
+}
+
+.branding-asset-hint {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.branding-asset-thumb {
+  --branding-preview-grid: color-mix(
+    in srgb,
+    var(--tlaic-color-text-tertiary, #94a3b8) 13%,
+    var(--tlaic-color-bg-container, #ffffff)
+  );
+  position: relative;
+  display: grid;
+  min-height: 146px;
+  padding: 18px;
+  place-items: center;
+  overflow: hidden;
+  background:
+    linear-gradient(45deg, var(--branding-preview-grid) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--branding-preview-grid) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--branding-preview-grid) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--branding-preview-grid) 75%),
+    var(--tlaic-color-bg-container, #ffffff);
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-size: 16px 16px;
+  border: 1px solid var(--tlaic-color-split, #e2e8f0);
+  border-radius: 8px;
+}
+
+.branding-asset-thumb.is-dark {
+  background: #071027;
+}
+
+.branding-asset-thumb-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 13px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.branding-asset-thumb:hover .branding-asset-thumb-mask,
+.branding-asset-thumb:focus-within .branding-asset-thumb-mask {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .branding-asset-thumb-mask {
+    inset-block-start: auto;
+    min-height: 40px;
+    opacity: 1;
+  }
+}

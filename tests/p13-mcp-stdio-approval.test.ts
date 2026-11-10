@@ -1,0 +1,285 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { execPath } from 'node:process';
+import {
+  createNodeProcessHost,
+  McpBoundaryError,
+  type InstalledMcpOwner,
+  type NodeProcessHostHandle
+} from '@keeco/protocol-mcp';
+import { startMcpDshToolSync } from '@keeco/execution-plane';
+import {
+  COMPONENT_ID,
+  actor,
+  approveConnection,
+  buildSupply,
+  harness,
+  installPackage,
+  invocationFor,
+  principal,
+  snapshotOf,
+  type Harness
+} from './fixtures/mcp-installed/helpers.js';
+
+// WRITTEN, NOT RUN (未运行) — B06/V89 static suite for the stdio half of the
+// installed-MCP owner: approval of an operator-vouched executable identity
+// (endpoint fields must be empty, the sealed material is the child's ENTIRE
+// environment), fail-closed activation without a composed process host, a
+// real stdio child serving real tools, and revocation that releases the
+// binding, confirms the child exited and drops the model-visible tool
+// registration IMMEDIATELY (the DSH sync is kicked by onCatalogChange, not a
+// poll). The host-level sealed-environment rule is covered by
+// tests/p13-mcp-process-host.test.ts; here the child is the real fixture MCP
+// stdio server from tests/fixtures/mcp-host/server.mjs.
+
+const text = (result: unknown): string =>
+  JSON.stringify((result as { content: { text?: string }[] }).content.map((c) => c.text));
+const code = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    await work;
+    return 'fulfilled';
+  } catch (error) {
+    if (error instanceof McpBoundaryError) return error.code;
+    return (error as { code?: string }).code ?? (error as Error).message;
+  }
+};
+
+/** The composition root's approved executable: node running the stdio fixture server. */
+const stdioServerEntry = fileURLToPath(new URL('./fixtures/mcp-host/server.mjs', import.meta.url));
+const composeHost = (): NodeProcessHostHandle =>
+  createNodeProcessHost({
+    executables: { 'mcp-fixture': { entry: execPath, args: [stdioServerEntry, 'stdio'] } },
+    killGraceMs: 1_000
+  });
+
+/** Install the stdio-declaring package and approve it as an executable identity. */
+const approveStdio = async (
+  h: Harness,
+  overrides: Partial<Parameters<InstalledMcpOwner['approve']>[0]> = {}
+): Promise<Awaited<ReturnType<typeof installPackage>>> => {
+  const { revision, row } = await installPackage(h, buildSupply('', { transport: 'stdio' }), {
+    delivery: 'stdio-delivery',
+    install: 'stdio-install'
+  });
+  await approveConnection(h, row, revision, '', {
+    addresses: [],
+    allowPrivateNetwork: false,
+    headers: {},
+    environment: { MCP_STDIO_LEASED: 'sealed-environment-value' },
+    tools: ['echo/a:b.c'],
+    ...overrides
+  });
+  return { revision, row };
+};
+
+describe('installed MCP owner: stdio approvals (B06/V89)', () => {
+  let h: Harness;
+  let host: NodeProcessHostHandle;
+  let catalogChanges: number;
+  /** Production wiring shape: catalog changes kick whatever projection is hooked (the DSH sync). */
+  let catalogHook: () => void;
+  beforeEach(() => {
+    host = composeHost();
+    catalogChanges = 0;
+    catalogHook = () => undefined;
+    h = harness({
+      limits: { timeoutMs: 5_000, closeTimeoutMs: 2_000 },
+      host,
+      onCatalogChange: () => {
+        catalogChanges += 1;
+        catalogHook();
+      }
+    });
+  });
+  afterEach(async () => {
+    await h.owner.close().catch(() => undefined);
+  });
+
+  it('approves an executable identity only with empty endpoint fields and a sealed environment map', async () => {
+    const { revision, row } = await installPackage(h, buildSupply('', { transport: 'stdio' }), {
+      delivery: 'stdio-delivery',
+      install: 'stdio-install'
+    });
+    // Endpoint material on a stdio approval is refused outright.
+    await expect(
+      approveConnection(h, row, revision, 'http://127.0.0.1:9/mcp')
+    ).rejects.toMatchObject({ code: 'endpoint_not_approved' });
+    await expect(
+      approveConnection(h, row, revision, '', { addresses: ['127.0.0.1'] })
+    ).rejects.toMatchObject({ code: 'endpoint_not_approved' });
+    await expect(
+      approveConnection(h, row, revision, '', { allowPrivateNetwork: true })
+    ).rejects.toMatchObject({ code: 'endpoint_not_approved' });
+    // The stdio seal is the environment; wire headers stay http-only.
+    await expect(
+      approveConnection(h, row, revision, '', {
+        addresses: [],
+        allowPrivateNetwork: false,
+        environment: { MCP_STDIO_LEASED: 'x' },
+        headers: { Authorization: 'Bearer no' }
+      })
+    ).rejects.toMatchObject({ code: 'credential_header_forbidden' });
+    await expect(
+      approveConnection(h, row, revision, '', {
+        addresses: [],
+        allowPrivateNetwork: false,
+        headers: {},
+        environment: { '1BAD_NAME': 'x' }
+      })
+    ).rejects.toMatchObject({ code: 'credential_header_forbidden' });
+    await expect(
+      approveConnection(h, row, revision, '', {
+        addresses: [],
+        allowPrivateNetwork: false,
+        headers: {},
+        environment: { MCP_STDIO_LEASED: 'line1\r\nline2' }
+      })
+    ).rejects.toMatchObject({ code: 'credential_header_forbidden' });
+    // The valid stdio approval records the declared transport identity.
+    const approved = await approveConnection(h, row, revision, '', {
+      addresses: [],
+      allowPrivateNetwork: false,
+      headers: {},
+      environment: { MCP_STDIO_LEASED: 'sealed-environment-value' },
+      tools: ['echo/a:b.c']
+    });
+    expect(approved).toMatchObject({
+      url: '',
+      addresses: [],
+      allowPrivateNetwork: false,
+      transport: { kind: 'stdio', executableId: 'mcp-fixture', isolationProfile: 'default' }
+    });
+    // The sealed material never appears in the view.
+    expect(JSON.stringify(approved)).not.toContain('sealed-environment-value');
+  });
+
+  it('refuses a malformed stdio declaration in the verified bytes', async () => {
+    const { revision, row } = await installPackage(
+      h,
+      buildSupply('', { transport: 'stdio', executableId: '' }),
+      { delivery: 'stdio-malformed', install: 'stdio-malformed' }
+    );
+    await expect(
+      approveConnection(h, row, revision, '', {
+        addresses: [],
+        allowPrivateNetwork: false,
+        headers: {}
+      })
+    ).rejects.toMatchObject({ code: 'invalid_mcp_artifact' });
+  });
+
+  it('fails closed with stdio_host_missing when no process host is composed', async () => {
+    const bare = harness({ limits: { timeoutMs: 5_000, closeTimeoutMs: 2_000 } });
+    try {
+      const { revision, row } = await installPackage(
+        bare,
+        buildSupply('', { transport: 'stdio' }),
+        { delivery: 'stdio-delivery', install: 'stdio-install' }
+      );
+      await approveConnection(bare, row, revision, '', {
+        addresses: [],
+        allowPrivateNetwork: false,
+        headers: {},
+        environment: { MCP_STDIO_LEASED: 'x' },
+        tools: ['echo/a:b.c']
+      });
+      await expect(bare.service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
+        code: 'activation_failed',
+        reason: 'host_unavailable'
+      });
+      const snapshot = await bare.service.inspect(actor, row.id);
+      expect(snapshot.installation.observedState).toBe('failed');
+      expect(snapshot.control.phase).toBe('activation_failed');
+      expect(snapshot.installation.lastError).toBe('host_unavailable');
+      expect(bare.owner.readyComponents()).toEqual([]);
+      expect(snapshotOf(bare).bindings[0]).toMatchObject({
+        state: 'failed',
+        failure: 'stdio_host_missing'
+      });
+    } finally {
+      await bare.owner.close().catch(() => undefined);
+    }
+  });
+
+  it('activates a real stdio child from the sealed approval and serves approved tools', async () => {
+    const { revision, row } = await approveStdio(h);
+    const enabled = await h.service.enable(actor, row.id, row.controlVersion);
+    expect(enabled.observedState).toBe('active');
+    // The composed host spawned exactly one child for the activation probe.
+    expect(host.stats().spawned).toBe(1);
+    const served = h.owner.readyComponents();
+    expect(served).toHaveLength(1);
+    expect(served[0]).toMatchObject({
+      componentId: COMPONENT_ID,
+      tools: [expect.objectContaining({ name: 'echo/a:b.c' })]
+    });
+    // The enable transition advanced the control version; the invocation
+    // must pin the CURRENT one (the CAS contract authorizeComponent enforces).
+    const invocation = invocationFor(row, revision, {
+      operations: ['echo/a:b.c'],
+      controlVersion: enabled.controlVersion
+    });
+    const outcome = await h.owner.call(invocation, COMPONENT_ID, 'echo/a:b.c', {
+      value: 'stdio-served'
+    });
+    expect(outcome.record.state).toBe('succeeded');
+    expect(text(outcome.record.result)).toContain('stdio-served');
+    // A tool outside the approval never reaches the child.
+    expect(await code(h.owner.call(invocation, COMPONENT_ID, 'hang', {}))).not.toBe('fulfilled');
+  });
+
+  it('revocation releases the binding, confirms the child exited and drops the advertised tool immediately', async () => {
+    const { revision, row } = await approveStdio(h);
+    await h.service.enable(actor, row.id, row.controlVersion);
+    expect(h.owner.readyComponents()).toHaveLength(1);
+    // The production wiring: catalog changes kick the DSH sync (pollMs 0 = no
+    // interval; ONLY the kick re-syncs, so the assertion below proves the
+    // immediate path, not a timed poll).
+    const registered: string[] = [];
+    const disposed: string[] = [];
+    const sync = startMcpDshToolSync({
+      owner: h.owner,
+      register: (definitions) => {
+        const names = definitions.map((definition) => definition.name);
+        registered.push(...names);
+        return () => {
+          disposed.push(...names);
+        };
+      },
+      pollMs: 0
+    });
+    try {
+      // Mirror the composition root: from here on, catalog-change
+      // notifications drive the sync — the kick, not a poll.
+      catalogHook = () => sync.resync();
+      sync.resync();
+      expect(registered).toEqual([`mcp.installed-sample.${COMPONENT_ID}.echo/a:b.c`]);
+      const before = catalogChanges;
+      const revoked = await h.owner.revokeApproval({
+        principal,
+        installationId: row.id,
+        componentId: COMPONENT_ID,
+        packageDigest: revision.digest,
+        expectedRevision: 1
+      });
+      expect(revoked.status).toBe('revoked');
+      // onCatalogChange fired for the revocation (not just the sync's own resync).
+      expect(catalogChanges).toBeGreaterThan(before);
+      // The durable binding is released and the advertisement is empty.
+      expect(snapshotOf(h).bindings[0]).toMatchObject({ state: 'released' });
+      expect(h.owner.readyComponents()).toEqual([]);
+      // The kick re-synced: the tool registration was disposed, not re-registered.
+      expect(disposed).toEqual([`mcp.installed-sample.${COMPONENT_ID}.echo/a:b.c`]);
+      expect(sync.registeredCount).toBe(0);
+      // The child is gone and its exit was CONFIRMED — no orphan stdio process.
+      expect(host.stats()).toEqual({ spawned: 1, exited: 1 });
+      // New calls refuse; the sealed environment is dead with the child.
+      const invocation = invocationFor(row, revision, { operations: ['echo/a:b.c'] });
+      expect(
+        await code(h.owner.call(invocation, COMPONENT_ID, 'echo/a:b.c', { value: 'x' }))
+      ).not.toBe('fulfilled');
+    } finally {
+      sync.stop();
+    }
+  });
+});

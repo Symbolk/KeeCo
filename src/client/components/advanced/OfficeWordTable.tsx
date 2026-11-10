@@ -1,0 +1,144 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import type { ReactNode } from 'react';
+import type { DocxBlock } from '../../shared/api/office';
+
+type Cell = NonNullable<DocxBlock['cells']>[number];
+
+/** One renderer for current editing and fixed snapshots, using native grid
+ * positions rather than treating each physical Word cell as one column.
+ */
+export function OfficeWordTable({
+  table,
+  blocks,
+  renderParagraph,
+  ancestors = []
+}: {
+  table: DocxBlock;
+  blocks: readonly DocxBlock[];
+  renderParagraph: (block: DocxBlock) => ReactNode;
+  ancestors?: readonly string[];
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  if (ancestors.length > 32 || ancestors.includes(table.blockId))
+    return <p role="status">{interfaceCopy('此处表格嵌套无法完整展示，请下载查看原件。')}</p>;
+  const paragraphs = blocks.filter(
+    (block) => block.type === 'cell' && block.table === table.blockId
+  );
+  const byId = new Map(blocks.map((block) => [block.blockId, block]));
+  const rows = table.rows ?? Math.max(0, ...paragraphs.map((block) => (block.row ?? 0) + 1));
+  const columns =
+    table.columns ?? Math.max(1, ...paragraphs.map((block) => (block.column ?? 0) + 1));
+  const cells: Cell[] =
+    table.cells ??
+    Array.from({ length: rows }, (_, row) =>
+      Array.from({ length: columns }, (_, column) => ({
+        row,
+        column,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: paragraphs
+          .filter((block) => block.row === row && block.column === column)
+          .map((block) => ({ type: 'paragraph' as const, blockId: block.blockId }))
+      }))
+    ).flat();
+  const byPosition = new Map(cells.map((cell) => [`${cell.row}:${cell.column}`, cell]));
+  const rootCell = (cell: Cell): Cell => {
+    const seen = new Set<Cell>();
+    let current = cell;
+    while (current.mergedInto && !seen.has(current)) {
+      seen.add(current);
+      const next = byPosition.get(`${current.mergedInto.row}:${current.mergedInto.column}`);
+      if (!next) break;
+      current = next;
+    }
+    return current;
+  };
+  const grouped = new Map<Cell, Array<Cell['children'][number]>>();
+  for (const cell of cells) {
+    const root = rootCell(cell);
+    grouped.set(root, [
+      ...(grouped.get(root) ?? []),
+      ...cell.children.filter(
+        (item) =>
+          cell === root ||
+          item.type === 'table' ||
+          Boolean(byId.get(item.blockId)?.text || byId.get(item.blockId)?.images?.length)
+      )
+    ]);
+  }
+  const total = table.gridWidthsPt?.reduce((sum, width) => sum + width, 0);
+  return (
+    <>
+      {table.layoutWarnings?.length ? (
+        <p role="status">
+          {interfaceCopy('表格包含异常合并标记，部分单元格按独立格展示；原件会保留。')}
+        </p>
+      ) : null}
+      <table
+        className="office-word-table"
+        aria-label={interfaceCopy('Word 表格')}
+        style={{ width: table.widthPt ? `${table.widthPt}pt` : undefined, maxWidth: '100%' }}
+      >
+        {total && table.gridWidthsPt?.length === columns ? (
+          <colgroup>
+            {table.gridWidthsPt.map((width, index) => (
+              <col key={index} style={{ width: `${(width / total) * 100}%` }} />
+            ))}
+          </colgroup>
+        ) : null}
+        <tbody>
+          {Array.from({ length: rows }, (_, row) => {
+            const visible = cells.filter((cell) => cell.row === row && !cell.mergedInto);
+            const covered = new Set<number>();
+            for (const cell of cells) {
+              if (cell.mergedInto || cell.row > row || cell.row + cell.rowSpan <= row) continue;
+              for (let col = cell.column; col < cell.column + cell.columnSpan; col++)
+                covered.add(col);
+            }
+            const positions = new Map(visible.map((cell) => [cell.column, cell]));
+            const content: ReactNode[] = [];
+            for (let column = 0; column < columns; column++) {
+              const cell = positions.get(column);
+              if (!cell) {
+                if (!covered.has(column))
+                  content.push(
+                    <td key={`gap:${column}`} className="office-word-grid-gap" aria-hidden />
+                  );
+                continue;
+              }
+              content.push(
+                <td
+                  key={column}
+                  rowSpan={cell.rowSpan}
+                  colSpan={cell.columnSpan}
+                  style={{
+                    background: cell.background ? `#${cell.background}` : undefined,
+                    verticalAlign: cell.verticalAlign
+                  }}
+                >
+                  {(grouped.get(cell) ?? []).map((item) => {
+                    const block = byId.get(item.blockId);
+                    if (!block) return null;
+                    return item.type === 'table' ? (
+                      <OfficeWordTable
+                        key={block.blockId}
+                        table={block}
+                        blocks={blocks}
+                        renderParagraph={renderParagraph}
+                        ancestors={[...ancestors, table.blockId]}
+                      />
+                    ) : (
+                      renderParagraph(block)
+                    );
+                  })}
+                </td>
+              );
+            }
+            return <tr key={row}>{content}</tr>;
+          })}
+        </tbody>
+      </table>
+    </>
+  );
+}

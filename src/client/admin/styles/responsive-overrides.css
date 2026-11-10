@@ -1,0 +1,144 @@
+@container admin-content (max-width: 1320px) {
+  .admin-console-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .admin-ui-kpi-grid,
+  .tenant-endpoints-strip,
+  .tenant-runtime-config-grid,
+  .tenant-runtime-metric-strip,
+  .tenant-runtime-ops-grid,
+  .agent-installed-grid,
+  .tenant-agent-runtime-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tenant-runtime-metric:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .tenant-dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-center-workbench,
+  .agent-center-command-layout,
+  .tenant-agent-runtime-link {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tenant-dashboard-side,
+  .agent-center-side-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container admin-content (max-width: 980px) {
+  .admin-console-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    padding: 12px;
+  }
+
+  .admin-console-header-main {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .admin-console-topbar-actions {
+    align-self: start;
+  }
+
+  .admin-console-content.app-content-scroll {
+    padding: 16px 12px 24px !important;
+  }
+
+  .admin-console-shell .admin-console-content .admin-ui-page-heading,
+  .admin-ui-split-grid,
+  .tenant-agent-extension-grid,
+  .tenant-overview-top-grid,
+  .tenant-dashboard-split,
+  .tenant-dashboard-side,
+  .tenant-model-distribution,
+  .agent-section-head,
+  .agent-registry-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-console-shell .admin-console-content .admin-ui-page-heading {
+    display: grid;
+  }
+
+  .agent-center-side-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tenant-endpoints-table-extra {
+    justify-content: flex-start;
+  }
+}
+
+@container admin-content (max-width: 720px) {
+  .admin-ui-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-ui-card-grid,
+  .admin-ui-split-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-ui-kpi-grid,
+  .tenant-endpoints-strip,
+  .tenant-runtime-config-grid,
+  .tenant-runtime-metric-strip,
+  .tenant-runtime-ops-grid,
+  .tenant-dashboard-side,
+  .agent-installed-grid,
+  .agent-install-two-col,
+  .agent-runtime-profile-strip,
+  .tenant-agent-runtime-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tenant-agent-center-page .agent-center-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tenant-agent-center-page .agent-center-kpi-grid .admin-ui-kpi-card {
+    grid-template-columns: 34px minmax(0, 1fr);
+    min-height: 74px;
+    gap: 9px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .tenant-agent-center-page .agent-center-kpi-grid .admin-ui-kpi-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .tenant-agent-center-page .agent-center-kpi-grid .admin-ui-kpi-card strong {
+    font-size: 18px;
+  }
+
+  .tenant-runtime-metric,
+  .tenant-agent-runtime-stat {
+    border-right: 0;
+    border-bottom: 1px solid #edf2fa;
+  }
+
+  .tenant-runtime-metric:last-child,
+  .tenant-agent-runtime-stat:last-child {
+    border-bottom: 0;
+  }
+
+  .tenant-agent-runtime-copy {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .tenant-watermark-row {
+    grid-template-columns: 28px minmax(0, 1fr) 54px;
+  }
+}

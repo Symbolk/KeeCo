@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget version="1.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+  <name>KeeCo</name>
+  <description>
+    KeeCo personal app (iOS host). The web UI is the bundled shared client;
+    trusted execution, local SQLite data, Keychain secrets and private files
+    belong to the native host, never to the web layer.
+  </description>
+</widget>

@@ -1,0 +1,350 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { RunRecord } from '@keeco/agent-runtime';
+import type { SessionItemView } from '@keeco/contracts';
+import type { CallCorrelationRecord } from '@keeco/harness';
+import { hydrateSessionItems } from '../apps/api/src/session-item-hydration.js';
+
+const scope = { tenantId: 'tenant' };
+const run = (id = 'run', tenantId = 'tenant', sessionId = 'session') =>
+  ({
+    id,
+    tenantId,
+    input: { sessionContext: { sessionId } },
+    output: 'final',
+    status: 'succeeded'
+  }) as RunRecord;
+const item = (callId: string, runId = 'run'): SessionItemView => ({
+  itemId: `message:${runId}:${callId}`,
+  sessionId: 'session',
+  kind: 'agent_message',
+  parentItemId: null,
+  revision: 1,
+  throughCursor: 'cursor',
+  audience: 'members',
+  payload: { runId, callId }
+});
+const call = (callId: string, text: string): CallCorrelationRecord => ({
+  runId: 'run',
+  callId,
+  attemptId: 'attempt',
+  kind: 'model',
+  providerOrTool: 'provider',
+  dispatchState: 'completed',
+  intentRecordedAt: '2026-10-03T00:00:00Z',
+  receipt: {
+    outcome: 'succeeded',
+    blocks: [
+      { type: 'text', text },
+      { type: 'reasoning', text: 'actual summary' }
+    ]
+  }
+});
+function sources() {
+  return {
+    runs: { getRun: vi.fn(async (id: string) => run(id)), listCalls: vi.fn(async () => []) },
+    ledger: {
+      loadCorrelations: vi.fn(async (_id: string): Promise<readonly CallCorrelationRecord[]> => [])
+    },
+    admission: { getInput: vi.fn(async () => null) },
+    resources: { getSurface: vi.fn(async () => null) },
+    runBelongsToSession: vi.fn(async () => false)
+  };
+}
+
+describe('Session item fact hydration', () => {
+  it('decodes a graph string result for display without altering the authoritative output', async () => {
+    const s = sources();
+    const text = '计算结果是 391。\n"引号"仍是正文';
+    const graphRun = {
+      ...run(),
+      output: JSON.stringify(text),
+      binding: { graph: {} }
+    } as RunRecord;
+    s.runs.getRun.mockResolvedValue(graphRun);
+    const completion = { ...item('completion'), payload: { runId: 'run' } };
+    expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({ text });
+    expect(graphRun.output).toBe(JSON.stringify(text));
+    s.runs.getRun.mockResolvedValue({ ...graphRun, tenantId: 'other-tenant' });
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+    s.runs.getRun.mockResolvedValue({
+      ...graphRun,
+      input: { sessionContext: { sessionId: 'other-session' } }
+    } as RunRecord);
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+  });
+
+  it.each(['{"answer":391}', '[391]', '391', 'null', 'legacy plain text', '"unfinished'])(
+    'retains structured and legacy graph output %s verbatim',
+    async (output) => {
+      const s = sources();
+      s.runs.getRun.mockResolvedValue({ ...run(), output, binding: { graph: {} } } as RunRecord);
+      const completion = { ...item('completion'), payload: { runId: 'run' } };
+      expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({
+        text: output
+      });
+    }
+  );
+
+  it('preserves intentional quotes in ordinary output and existing historical messages', async () => {
+    const s = sources();
+    s.runs.getRun.mockResolvedValue({ ...run(), output: '"quoted answer"' });
+    const completion = { ...item('completion'), payload: { runId: 'run' } };
+    expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({
+      text: '"quoted answer"'
+    });
+    s.runs.getRun.mockResolvedValue({
+      ...run(),
+      output: '"new graph output"',
+      binding: { graph: {} }
+    } as RunRecord);
+    const historical = {
+      ...completion,
+      payload: { runId: 'run', historical: true, text: 'old content' }
+    };
+    expect((await hydrateSessionItems(scope, [historical], s))[0]?.payload).toMatchObject(
+      historical.payload
+    );
+  });
+
+  it('hydrates a terminal completion from its pinned control receipt', async () => {
+    const s = sources();
+    const finish: CallCorrelationRecord = {
+      ...call('finish', ''),
+      kind: 'tool',
+      providerOrTool: 'agent.finish',
+      intent: {
+        arguments: {},
+        schemaDigest: 'finalization',
+        sideEffect: 'none',
+        executionPin: { capability: 'agent.finish' }
+      },
+      receipt: {
+        outcome: 'succeeded',
+        result: {
+          isError: false,
+          concludesTurn: true,
+          value: { status: 'completed', summary: '已核验的结果。' }
+        }
+      }
+    };
+    s.ledger.loadCorrelations.mockResolvedValue([finish]);
+    expect((await hydrateSessionItems(scope, [item('finish')], s))[0]?.payload).toMatchObject({
+      text: '已核验的结果。',
+      status: 'succeeded'
+    });
+    s.ledger.loadCorrelations.mockResolvedValue([
+      { ...finish, intent: { ...finish.intent!, executionPin: { capability: 'plugin.finish' } } }
+    ]);
+    expect((await hydrateSessionItems(scope, [item('finish')], s))[0]?.payload).toMatchObject({
+      text: '',
+      status: 'unknown'
+    });
+  });
+  it('removes historical unexecuted approval intents only when their authorized run is terminal', async () => {
+    const s = sources();
+    const pending = {
+      ...item('tool'),
+      kind: 'call' as const,
+      payload: { runId: 'run', callId: 'tool', status: 'intended', approval: { status: 'pending' } }
+    };
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({
+      status: 'canceled'
+    });
+    s.runs.getRun.mockResolvedValue({ ...run(), status: 'running' });
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({
+      status: 'intended'
+    });
+    s.runs.getRun.mockResolvedValue(run('run', 'foreign'));
+    expect(await hydrateSessionItems(scope, [pending], s)).toEqual([pending]);
+  });
+  it('hydrates the sealed agent identity for both live tool activity and the final message', async () => {
+    const s = sources();
+    const agentProfile = { agentId: 'report-agent', name: '行业报告' };
+    s.runs.getRun.mockResolvedValue({ ...run(), agentProfile } as ReturnType<typeof run>);
+    const activity = { ...item('tool'), kind: 'call' as const };
+    const result = await hydrateSessionItems(scope, [activity, item('reply')], s);
+    expect(
+      result.map((entry) => (entry.payload as { agentProfile: unknown }).agentProfile)
+    ).toEqual([agentProfile, agentProfile]);
+    expect(s.runs.getRun).toHaveBeenCalledTimes(1);
+    s.runs.getRun.mockResolvedValue(run());
+    expect((await hydrateSessionItems(scope, [item('reply')], s))[0]?.payload).toMatchObject({
+      agentProfile: null
+    });
+  });
+  it('reads each run and modern ledger once per page, retaining every distinct reply in order', async () => {
+    const s = sources();
+    const items = Array.from({ length: 200 }, (_, i) => item(`call-${i}`));
+    s.ledger.loadCorrelations.mockResolvedValue(
+      items.map((_, i) => call(`call-${i}`, `reply ${i}`))
+    );
+    const result = await hydrateSessionItems(scope, items, s);
+    expect(result.map((value) => (value.payload as { text: string }).text)).toEqual(
+      items.map((_, i) => `reply ${i}`)
+    );
+    expect(result[0]?.payload).toMatchObject({ reasoning: '' });
+    expect(s.runs.getRun).toHaveBeenCalledTimes(1);
+    expect(s.ledger.loadCorrelations).toHaveBeenCalledTimes(1);
+    expect(s.runs.listCalls).not.toHaveBeenCalled();
+    s.ledger.loadCorrelations.mockResolvedValue([call('call-0', 'new receipt')]);
+    expect((await hydrateSessionItems(scope, [items[0]!], s))[0]?.payload).toMatchObject({
+      text: 'new receipt'
+    });
+    expect(s.ledger.loadCorrelations).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds outstanding reads and preserves order even when reads complete out of order', async () => {
+    const s = sources();
+    let active = 0;
+    let peak = 0;
+    s.runs.getRun.mockImplementation(async (id) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, id === 'r0' ? 10 : 1));
+      active--;
+      return run(id);
+    });
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      ...item('call', `r${i}`),
+      payload: { runId: `r${i}` }
+    }));
+    const result = await hydrateSessionItems(scope, items, s);
+    expect(peak).toBe(2);
+    expect(result.map((value) => value.itemId)).toEqual(items.map((value) => value.itemId));
+  });
+
+  it('keeps tenant/session and exact message identity checks ahead of receipt reads', async () => {
+    const s = sources();
+    s.runs.getRun.mockResolvedValue(run('run', 'other-tenant'));
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    s.runs.getRun.mockResolvedValue(run('run', 'tenant', 'other-session'));
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(s.runBelongsToSession).toHaveBeenCalledWith('run', 'session');
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    s.runBelongsToSession.mockResolvedValue(true);
+    const mismatched = { ...item('call'), itemId: 'message:other:call' };
+    expect((await hydrateSessionItems(scope, [mismatched], s))[0]?.payload).toMatchObject({
+      text: '',
+      status: 'unknown'
+    });
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    expect(s.runs.listCalls).not.toHaveBeenCalled();
+  });
+
+  it('queries legacy records only for missing modern receipts and propagates read failures', async () => {
+    const s = sources();
+    await hydrateSessionItems(scope, [item('a'), item('b')], s);
+    expect(s.runs.listCalls).toHaveBeenCalledTimes(1);
+    s.ledger.loadCorrelations.mockRejectedValue(new Error('database unavailable'));
+    await expect(hydrateSessionItems(scope, [item('a')], s)).rejects.toThrow(
+      'database unavailable'
+    );
+  });
+
+  it('still hydrates other item kinds when they also carry a run reference', async () => {
+    const surface = { sessionId: 'session', id: 'surface' };
+    const s = sources();
+    const result = await hydrateSessionItems(
+      scope,
+      [{ ...item('surface'), kind: 'surface', payload: { runId: 'run', surfaceId: 'surface' } }],
+      {
+        ...s,
+        resources: {
+          getSurface: async () =>
+            surface as unknown as NonNullable<
+              Awaited<ReturnType<import('@keeco/genui').GenuiStore['getSurface']>>
+            >
+        }
+      }
+    );
+    expect(result[0]?.payload).toMatchObject({ surface, agentProfile: null });
+  });
+});
+
+it('recovers automatic goal provenance for old projections from the authoritative input', async () => {
+  const s = sources();
+  const input = {
+    id: 'automatic',
+    sessionId: 'session',
+    actorType: 'service',
+    actorId: 'goal-continuation',
+    content: { text: '[goal continuation 1] 检查项目' },
+    attachmentVersionIds: [],
+    status: 'processed'
+  };
+  s.admission.getInput.mockResolvedValue(input as never);
+  const old = {
+    ...item('old'),
+    itemId: 'input:automatic',
+    kind: 'user_message' as const,
+    payload: {}
+  };
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).toMatchObject({
+    origin: 'goal-continuation'
+  });
+  s.admission.getInput.mockResolvedValue({
+    ...input,
+    actorType: 'human',
+    actorId: 'owner'
+  } as never);
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).not.toHaveProperty(
+    'origin',
+    'goal-continuation'
+  );
+});
+
+it('preserves the external presentation owner instead of replacing every message with the run answer', async () => {
+  const s = sources();
+  const external = {
+    ...item('external'),
+    itemId: 'external-item',
+    payload: {
+      runId: 'run',
+      lastEventType: 'external.message.updated',
+      externalActivity: { provider: 'codex' },
+      text: 'progress',
+      phase: 'commentary',
+      status: 'running'
+    }
+  };
+  expect((await hydrateSessionItems(scope, [external], s))[0]?.payload).toMatchObject({
+    text: 'progress',
+    status: 'running'
+  });
+  expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+});
+
+it('removes historic private reasoning even when the referenced run is no longer available', async () => {
+  const s = sources();
+  const runs = { ...s.runs, getRun: async () => null };
+  const historic = {
+    ...item('old'),
+    payload: { runId: 'old', historical: true, text: '公开正文', reasoning: 'private-receipt' }
+  };
+  const [result] = await hydrateSessionItems(scope, [historic], { ...s, runs });
+  expect(result?.payload).toMatchObject({ text: '公开正文', reasoning: '' });
+});
+
+it('recovers the submitter of an old resolved question within its own session', async () => {
+  const getQuestion = vi.fn(
+    async () =>
+      ({ answeredByType: 'human', answeredById: 'recorded-user' }) as NonNullable<
+        Awaited<
+          ReturnType<
+            import('@keeco/plugins/builtin/sessions').SessionDelegationStore['getQuestion']
+          >
+        >
+      >
+  );
+  const resolved = {
+    ...item('question'),
+    kind: 'question' as const,
+    payload: { questionId: 'q', answered: true }
+  };
+  const [result] = await hydrateSessionItems(scope, [resolved], {
+    ...sources(),
+    questions: { getQuestion }
+  });
+  expect(getQuestion).toHaveBeenCalledWith(scope, resolved.sessionId, 'q');
+  expect(result?.payload).toMatchObject({ answeredBy: { type: 'human', id: 'recorded-user' } });
+});

@@ -1,0 +1,87 @@
+.session-monitor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.session-monitor header,
+.session-monitor-timeline li > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.session-monitor h2 {
+  font-size: var(--keeco-font-section);
+  margin: 0;
+}
+.session-monitor-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.session-monitor-timeline {
+  margin-inline-start: var(--keeco-space-2);
+}
+.session-monitor-timeline li {
+  position: relative;
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  border-inline-start: 2px solid var(--tlaic-color-border);
+}
+.session-monitor-timeline li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(0px - var(--keeco-space-1) - 1px);
+  top: var(--keeco-space-5);
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: 50%;
+  background: var(--tlaic-color-text-tertiary);
+}
+.session-monitor-timeline li[data-attention] {
+  border-inline-start-color: var(--tlaic-color-warning);
+  background: var(--tlaic-color-warning-soft);
+}
+.session-monitor-timeline li[data-attention]::before {
+  background: var(--tlaic-color-warning);
+}
+.session-monitor time,
+.session-monitor-meta {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+}
+.session-monitor-meta {
+  padding-top: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+}
+
+.session-monitor-note {
+  margin: var(--keeco-space-1) 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--tlaic-color-text);
+}
+
+.session-monitor-query {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--keeco-width-side), 1fr));
+  gap: var(--keeco-space-3) var(--keeco-space-4);
+}
+.session-monitor-query-actions {
+  align-self: center;
+}
+.session-monitor-query-field {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.session-monitor-authorization-detail {
+  max-width: var(--keeco-width-form);
+  overflow-wrap: anywhere;
+}
+.session-monitor-title {
+  display: block;
+  max-width: var(--keeco-width-side);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

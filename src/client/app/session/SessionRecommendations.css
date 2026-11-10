@@ -1,0 +1,28 @@
+@import '@keeco/components/advanced/styles/presets/app/session/SessionRecommendations.css';
+.session-recommendations {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.session-recommendations strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.session-recommendations small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--ant-color-text-secondary, #777);
+}
+.session-recommendations svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+@media (max-width: 540px) {
+  .session-recommendations {
+    grid-template-columns: 1fr;
+  }
+}

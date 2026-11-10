@@ -1,0 +1,85 @@
+/* Component-owned appearance for the app/session/session.css host. Page CSS contains layout only. */
+.sess-root {
+  --keeco-message-surface: var(--tlaic-color-bg-fill, #f7f7f7);
+  --keeco-message-border: transparent;
+}
+.sess-message[data-role='user'] .sess-message-bubble,
+.sess-round-pin-card {
+  background: var(--keeco-message-surface);
+  border: 1px solid var(--keeco-message-border);
+  color: var(--sess-text);
+}
+.sess-round-pin-mask {
+  background: linear-gradient(to bottom, transparent, var(--keeco-message-surface) 82%);
+}
+.sess-round-pin-card:hover {
+  border-color: var(--ant-color-border);
+}
+.sess-history-search input:not([class*='ant-']) {
+  width: 100%;
+  min-width: 0;
+}
+.sess-dock-reply input:not([class*='ant-']) {
+  flex: 1;
+  min-width: 120px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+/* The compact detail uses the same message and action components. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-header[data-mobile-detail] {
+    border-bottom: 0;
+    background: var(--sess-surface, var(--app-surface));
+  }
+  .sess-header[data-mobile-detail] .sess-header-main h1 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .sess-header[data-mobile-detail] .sess-icon-button {
+    color: var(--sess-text, var(--app-text));
+  }
+  .sess-root .sess-message-bubble,
+  .sess-root .sess-round-pin-card {
+    font-size: max(16px, var(--keeco-font-content, 15px));
+    line-height: 1.75;
+  }
+  .sess-root .sess-message-markdown p {
+    margin-block: 1em;
+  }
+  .sess-root .sess-message[data-role='user'] .sess-message-bubble {
+    border-radius: 20px;
+  }
+}
+
+.ant-dropdown .sess-actions-menu-mobile {
+  width: min(280px, calc(100vw - 24px));
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - 100px - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 24px;
+  background: var(--ant-color-bg-elevated);
+  box-shadow: 0 12px 36px #00000014;
+}
+.ant-dropdown .sess-actions-menu-mobile .ant-dropdown-menu-item {
+  min-height: 46px;
+  padding: 10px 14px;
+  gap: 12px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+.ant-dropdown .sess-actions-menu-mobile .ant-dropdown-menu-item-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.ant-dropdown .sess-actions-menu-mobile .ant-dropdown-menu-item-divider {
+  margin: 8px 12px;
+}
+.sess-goal-pane input:not([class*='ant-']),
+.sess-goal-pane select {
+  width: 100%;
+}

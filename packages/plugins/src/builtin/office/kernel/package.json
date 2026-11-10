@@ -1,0 +1,23 @@
+{
+  "name": "@keeco/office-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node-host": {
+      "types": "./dist/node-host.d.ts",
+      "import": "./dist/node-host.js"
+    }
+  },
+  "files": [
+    "dist",
+    "themes"
+  ],
+  "dependencies": {
+    "unicode-segmenter": "0.17.3"
+  }
+}

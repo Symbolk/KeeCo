@@ -1,0 +1,31 @@
+/* Computer Use 权限引导页 —— 卡片栅格与行块排版（与交互运维页同体系）。 */
+.tenant-computer-use-guide-page .cu-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.tenant-computer-use-guide-page .cu-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--admin-color-border, rgba(5, 5, 5, 0.09));
+  border-radius: 8px;
+  background: var(--admin-color-bg-container, #fff);
+}
+
+.tenant-computer-use-guide-page .cu-guide-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--admin-color-text, rgba(5, 5, 5, 0.88));
+}
+
+.tenant-computer-use-guide-page .cu-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

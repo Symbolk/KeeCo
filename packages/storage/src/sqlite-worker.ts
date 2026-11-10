@@ -1,0 +1,216 @@
+/** Only this dedicated thread imports DatabaseSync. Never imported by the API. */
+import { parentPort, workerData } from 'node:worker_threads';
+import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
+import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
+import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
+import { SqliteStatements } from './sqlite-statements.js';
+
+const port = parentPort!;
+let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
+let statements: SqliteStatements | undefined;
+try {
+  for (const path of [workerData.path, `${workerData.path}.owner`]) {
+    closeSync(openSync(path, 'a', 0o600));
+    if (statSync(path).nlink !== 1) throw new Error('sqlite_hardlink_not_supported');
+    chmodSync(path, 0o600);
+  }
+  // A separate rollback-journal DB supplies an OS-released lifetime owner
+  // lock. Do not delete/rename it: crashes release locks without stale PID files.
+  owner = new DatabaseSync(`${workerData.path}.owner`);
+  owner.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+  db = new DatabaseSync(workerData.path);
+  const version = Number(db.prepare('PRAGMA user_version').get()?.['user_version']);
+  if (version > 1) throw new Error('sqlite_schema_newer_than_runtime');
+  db.exec(
+    'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA wal_autocheckpoint=1000'
+  );
+  if (version === 0) db.exec('PRAGMA user_version=1');
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS keeco_schema_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)'
+  );
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS keeco_domain_migrations (domain TEXT NOT NULL, version INTEGER NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(domain,version))'
+  );
+  chmodSync(workerData.path, 0o600);
+  chmodSync(`${workerData.path}.owner`, 0o600);
+  statements = new SqliteStatements((sql) => db!.prepare(sql));
+  port.postMessage({ ready: true });
+} catch (error) {
+  db?.close();
+  owner?.close();
+  const message = error instanceof Error ? error.message : 'sqlite_open_failed';
+  port.postMessage({
+    ready: false,
+    error: message,
+    code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'open')
+  });
+  port.close();
+}
+let commandTail = Promise.resolve();
+port.on(
+  'message',
+  (request: {
+    id: number;
+    close?: boolean;
+    backupPath?: string;
+    hostFacts?: { diskType?: string };
+    statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
+    transaction?: boolean;
+    lifecycleFences?: Int32Array[];
+  }) => {
+    commandTail = commandTail.then(async () => {
+      try {
+        if (request.backupPath) {
+          await backup(db!, request.backupPath);
+          chmodSync(request.backupPath, 0o600);
+          // The manifest is VERIFIED on the produced file, not assumed: a
+          // second read-only connection proves the snapshot opens, passes
+          // integrity_check and reports its real schema state.
+          const check = new DatabaseSync(request.backupPath, { readOnly: true });
+          try {
+            const integrity = check.prepare('PRAGMA integrity_check').get()?.['integrity_check'];
+            if (integrity !== 'ok') throw new Error('sqlite_corrupt');
+            const userVersion = Number(
+              check.prepare('PRAGMA user_version').get()?.['user_version']
+            );
+            const schemaVersions: Record<string, number> = {};
+            for (const row of check
+              .prepare('SELECT domain, version FROM keeco_schema_versions')
+              .iterate()) {
+              const record = row as { domain: string; version: number };
+              schemaVersions[record.domain] = Number(record.version);
+            }
+            // Durability evidence (delivery doc: SQLite 落盘保障需记录
+            // journaling/synchronous 配置、磁盘类型和备份方式). Pragmas are
+            // read back from the LIVE connection — recorded settings, never
+            // intentions — plus the backup file's own persisted journal mode
+            // and the API that produced the snapshot (a hand copy of the live
+            // file is not this method and cannot claim it).
+            const backupFileJournalMode = String(
+              check.prepare('PRAGMA journal_mode').get()?.['journal_mode']
+            );
+            const durability = {
+              journalMode: String(db!.prepare('PRAGMA journal_mode').get()?.['journal_mode']),
+              synchronous: Number(db!.prepare('PRAGMA synchronous').get()?.['synchronous']),
+              foreignKeys: Number(db!.prepare('PRAGMA foreign_keys').get()?.['foreign_keys']),
+              busyTimeoutMs: Number(db!.prepare('PRAGMA busy_timeout').get()?.['timeout']),
+              walAutocheckpoint: Number(
+                db!.prepare('PRAGMA wal_autocheckpoint').get()?.['wal_autocheckpoint']
+              ),
+              backupFileJournalMode,
+              backupMethod: 'sqlite-online-backup' as const
+            };
+            port.postMessage({
+              id: request.id,
+              result: [],
+              manifest: {
+                path: request.backupPath,
+                createdAt: new Date().toISOString(),
+                integrity: 'ok',
+                userVersion,
+                schemaVersions,
+                bytes: statSync(request.backupPath).size,
+                durability,
+                hostFacts: request.hostFacts
+              }
+            });
+          } finally {
+            check.close();
+          }
+          return;
+        }
+        if (request.close) {
+          statements!.clear();
+          db!.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+          db!.close();
+          owner!.close();
+          port.postMessage({ id: request.id, result: [] });
+          port.close();
+          return;
+        }
+        const assertLifecycle = () => {
+          if (request.lifecycleFences?.some((fence) => Atomics.load(fence, 0) !== 0))
+            throw Error('sqlite_lifecycle_revoked');
+        };
+        assertLifecycle();
+        if (request.transaction) {
+          // query_only forbids acquiring a write transaction even for SELECTs.
+          // Keep one consistent snapshot and all final predicates; SQLite itself
+          // still rejects every write while the owner has selected read-only mode.
+          const readOnly = Number(db!.prepare('PRAGMA query_only').get()?.['query_only']) === 1;
+          db!.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        }
+        const results = [];
+        let bytes = 0;
+        for (const statement of request.statements) {
+          if (statement.script) {
+            if (statement.params?.length || statement.expectRows !== undefined)
+              throw Error('sqlite_script_parameters_forbidden');
+            statements!.clear();
+            db!.exec(statement.sql);
+            results.push({ rows: [], changes: 0 });
+            continue;
+          }
+          const prepared = statements!.prepare(statement.sql);
+          const params = statement.params ?? [];
+          if (prepared.columns().length) {
+            const rows = [];
+            // Exact int64 reads (R22): SQLite INTEGER columns can hold values
+            // beyond the JS safe-integer range — SQL expressions like
+            // revision+1 or MAX(seq) can produce them even when every writer
+            // binds safe numbers. The default driver mode returns those
+            // lossy as Number; instead read every integer as BigInt and
+            // convert back exactly, rejecting the unsafe few loudly instead
+            // of silently corrupting sequence/revision fields.
+            prepared.setReadBigInts(true);
+            for (const row of prepared.iterate(...params)) {
+              for (const key of Object.keys(row)) {
+                const value = (row as Record<string, unknown>)[key];
+                if (typeof value === 'bigint') {
+                  // Number.MAX_SAFE_INTEGER = 2^53-1: the strict bound for an
+                  // exact BigInt→Number round trip.
+                  if (value > 9007199254740991n || value < -9007199254740991n)
+                    throw Error('sqlite_integer_out_of_range');
+                  (row as Record<string, unknown>)[key] = Number(value);
+                }
+              }
+              bytes += Buffer.byteLength(JSON.stringify(row));
+              if (rows.length >= 10_000 || bytes > 16 * 1024 * 1024)
+                throw Error('sqlite_result_limit');
+              rows.push(row);
+            }
+            if (statement.expectRows !== undefined && rows.length !== statement.expectRows)
+              throw Error('sqlite_compare_and_swap_failed');
+            results.push({ rows, changes: 0 });
+          } else {
+            const result = prepared.run(...params);
+            if (
+              statement.expectRows !== undefined &&
+              Number(result.changes) !== statement.expectRows
+            )
+              throw Error('sqlite_compare_and_swap_failed');
+            results.push({ rows: [], changes: Number(result.changes) });
+          }
+        }
+        // Final atomic active check is the commit linearization point. There is
+        // no await before COMMIT; a later revoke cannot undo an accepted commit.
+        assertLifecycle();
+        if (request.transaction) db!.exec('COMMIT');
+        port.postMessage({ id: request.id, result: results });
+      } catch (error) {
+        if (request.transaction)
+          try {
+            db!.exec('ROLLBACK');
+          } catch {
+            /* preserve original failure */
+          }
+        const message = error instanceof Error ? error.message : 'sqlite_query_failed';
+        port.postMessage({
+          id: request.id,
+          error: message,
+          code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query')
+        });
+      }
+    });
+  }
+);

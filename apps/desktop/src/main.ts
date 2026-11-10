@@ -1,0 +1,1567 @@
+import { CompanionWindow } from './companion-window.js';
+import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
+import { CompanionSystemNotifications } from './companion-notifications.js';
+import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
+import { createSystemCalendar } from './system-calendar.js';
+import { createMeetingLauncher } from './meeting-launch.js';
+import { createSystemProxyResolver } from './system-proxy.js';
+import { DesktopCacheMaintenance, HTTP_CACHE_BUDGET } from './cache-maintenance.js';
+/**
+ * KeeCo desktop host — Electron main process.
+ *
+ * Boundaries this file enforces:
+ * - One business runtime only: the managed Node 24 backend process. The main
+ *   process never mounts a Cordis Context and never runs business code.
+ * - The renderer is the existing web client on one loopback origin, with Node
+ *   integration off and sandbox on. Host capabilities reach it only through the
+ *   narrow preload bridge and sender-checked IPC.
+ * - Secrets: the master key lives in the OS keychain (safeStorage) and reaches
+ *   the backend only over the private host-control channel.
+ * - Lifecycle: single instance; window close hides to the tray when a tray
+ *   exists; real quit drains the backend with a bounded timeout.
+ */
+
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  powerMonitor,
+  powerSaveBlocker,
+  safeStorage,
+  session,
+  shell,
+  Tray,
+  type Event as ElectronEvent,
+  type IpcMainInvokeEvent
+} from 'electron';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  BackendSupervisor,
+  buildBackendEnvironment,
+  type BackendExitReport
+} from './backend-supervisor.js';
+import type { ControlFileSelectionPort } from './control-core.js';
+import {
+  DesktopBootstrapError,
+  dataRootLabel,
+  desktopLayout,
+  ensureDesktopDirectories,
+  parseDesktopArgs,
+  prepareDesktopConfig,
+  readDesktopSettings,
+  resolveDataRoot,
+  writeDesktopSettings,
+  writeJsonAtomically,
+  type DesktopArgs,
+  type DesktopLayout,
+  type PreparedDesktopConfig
+} from './config-bootstrap.js';
+import { installSystemAudio, supportsSystemAudio } from './system-audio.js';
+import { installCaptureWakeLocks } from './capture-wake-lock.js';
+import { AgendaNotifications } from './agenda-notifications.js';
+import { HostControlServer } from './host-control.js';
+import {
+  HOST_IPC,
+  HOST_PROTOCOL_VERSION,
+  type BackendSnapshot,
+  type ChosenFile,
+  type DataRootChoice,
+  type DesktopHostStatus,
+  type PickFilesOptions,
+  type VaultSnapshot
+} from './protocol.js';
+import { OsKeyVault, VaultError } from './vault.js';
+import { SecurityScopedFolders } from './security-scoped-folders.js';
+import {
+  createSenderGuard,
+  installLocalBootstrapBroker,
+  installSessionGuards,
+  installWebContentsGuards
+} from './window-security.js';
+
+import { applicationMenu } from './application-menu.js';
+import {
+  RendererRecoveryPolicy,
+  recoveryTimestamp,
+  confirmMissingRenderer
+} from './renderer-recovery.js';
+import { startupDiagnostic } from './startup-diagnostic.js';
+import { createDesktopUpdates } from './updates.js';
+import type { DesktopUpdateController } from './update-controller.js';
+
+const APP_NAME = 'KeeCo';
+const STARTUP_TIMEOUT_MS = 60_000;
+const DRAIN_TIMEOUT_MS = 15_000;
+const MAX_BACKEND_RESTARTS = 3;
+const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
+const MAX_PICKED_FILES = 32;
+const TRAY_ICON_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNgGJSAvyyvBIhPA/FPKAaxS4jRqARV/B8HBskp4TMAn2a4Ific/Z9IXEKu7bhdAQ0sYg34SRMDKPYCZYFIcTRSJSFRnJQHBAAAq6jl/STrkOkAAAAASUVORK5CYII=';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+
+const launchArgs = parseDesktopArgs(process.argv.slice(1));
+if (
+  launchArgs.acceptance &&
+  (!launchArgs.dataRoot || !app.commandLine.hasSwitch('user-data-dir'))
+) {
+  throw new Error('Desktop acceptance requires explicit --data-root and --user-data-dir');
+}
+// An isolated data directory alone does not isolate Chromium's macOS keychain
+// service. Give acceptance runs their own service before app readiness; never
+// ask a test build to read or replace the daily app's Safe Storage key.
+app.setName(
+  launchArgs.acceptance
+    ? `KeeCo Acceptance ${createHash('sha256').update(launchArgs.dataRoot!).digest('hex').slice(0, 16)}`
+    : APP_NAME
+);
+app.enableSandbox();
+app.commandLine.appendSwitch('disk-cache-size', String(HTTP_CACHE_BUDGET));
+
+class FileSelections implements ControlFileSelectionPort {
+  private readonly entries = new Map<string, { path: string; name: string; expiresAt: number }>();
+
+  add(path: string): string {
+    this.prune();
+    const token = `fsel_${randomBytes(16).toString('hex')}`;
+    this.entries.set(token, {
+      path,
+      name: basename(path),
+      expiresAt: Date.now() + FILE_TOKEN_TTL_MS
+    });
+    return token;
+  }
+
+  resolve(token: string): { path: string; name: string } | null {
+    this.prune();
+    const entry = this.entries.get(token);
+    if (entry === undefined) return null;
+    // One-time: a resolved token is gone even if the backend asks again.
+    this.entries.delete(token);
+    return { path: entry.path, name: entry.name };
+  }
+
+  private prune(): void {
+    const now = Date.now();
+    for (const [token, entry] of this.entries) {
+      if (entry.expiresAt <= now) this.entries.delete(token);
+    }
+  }
+}
+
+class DesktopHost {
+  private caches: DesktopCacheMaintenance | undefined;
+  private updates: DesktopUpdateController | null = null;
+  private readonly args: DesktopArgs;
+  private companionWindow: CompanionWindow | null = null;
+  private companionPreferences = desktopCompanionPreferencesSchema.parse({});
+  private companionNotifications: CompanionSystemNotifications | null = null;
+  private window: BrowserWindow | null = null;
+  private tray: Tray | null = null;
+  private trayReason: string | null = null;
+  private supervisor: BackendSupervisor | null = null;
+  private control: HostControlServer | null = null;
+  private vault: OsKeyVault | null = null;
+  private folderGrants: SecurityScopedFolders | null = null;
+  private layout: DesktopLayout | null = null;
+  private config: PreparedDesktopConfig | null = null;
+  private origin: string | null = null;
+  private files = new FileSelections();
+  private settingsPath = '';
+  private language: DesktopLanguage = 'zh-CN';
+  private settingsWrites: Promise<void> = Promise.resolve();
+  private saveSettings(
+    patch: Partial<import('./config-bootstrap.js').DesktopSettings>
+  ): Promise<void> {
+    const write = this.settingsWrites
+      .catch(() => {})
+      .then(async () => {
+        const previous = await readDesktopSettings(this.settingsPath);
+        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, process.platform);
+      });
+    this.settingsWrites = write;
+    return write;
+  }
+  private homeDir = '';
+  private defaultRoot = '';
+  private activeRoot = '';
+  private dataRootCustom = false;
+  private pendingDataRoot: string | null = null;
+  private vaultSnapshot: VaultSnapshot = {
+    state: 'unavailable',
+    backend: 'none',
+    platform: process.platform,
+    keyCount: 0,
+    reason: 'vault_not_initialized'
+  };
+  private fatalError: { code: string; message: string } | null = null;
+  private lastStatus: DesktopHostStatus | null = null;
+  private statusWriteChain: Promise<void> = Promise.resolve();
+  private quitting = false;
+  private shutdownComplete = false;
+  private shutdownPromise: Promise<void> | null = null;
+  private relaunchRequested = false;
+  private exitCode = 0;
+  private rendererRecovery = new RendererRecoveryPolicy(null);
+  private rendererRecoveryPath = '';
+  private rendererRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private cancelRendererExitConfirmation: (() => void) | null = null;
+  private recoveryDialogOpen = false;
+  private navigationReady = false;
+  private pendingCompanionRoute: string | null = null;
+  private pendingAgendaEvent: string | null = null;
+
+  constructor(args: DesktopArgs) {
+    this.args = args;
+  }
+
+  async start(): Promise<void> {
+    // Match electron-builder.yml so installed Windows shortcuts and native toasts share an identity.
+    if (process.platform === 'win32')
+      app.setAppUserModelId(app.isPackaged ? 'com.keeco.desktop' : process.execPath);
+    await app.whenReady();
+    // Packaged apps use their bundle icon; the npm development host otherwise
+    // keeps Electron's default Dock icon. Leave its keychain identity untouched.
+    if (!app.isPackaged && app.dock) {
+      const artwork = nativeImage
+        .createFromPath(fileURLToPath(new URL('../../../public/keeco.png', import.meta.url)))
+        .resize({ width: 824, height: 824, quality: 'best' })
+        .toBitmap();
+      // Keep a 100px transparent inset on a 1024px canvas so the artwork has
+      // the same visual size as neighboring macOS application icons.
+      const canvas = Buffer.alloc(1024 * 1024 * 4);
+      for (let row = 0; row < 824; row++) {
+        artwork.copy(canvas, ((row + 100) * 1024 + 100) * 4, row * 824 * 4, (row + 1) * 824 * 4);
+      }
+      app.dock.setIcon(nativeImage.createFromBitmap(canvas, { width: 1024, height: 1024 }));
+    }
+    this.installMenu();
+    session.defaultSession.setSpellCheckerEnabled(false);
+    const caches = new DesktopCacheMaintenance(
+      session.defaultSession,
+      join(app.getPath('sessionData'), 'Code Cache')
+    );
+    this.caches = caches;
+    // Run once before opening the renderer, then infrequently while the host lives.
+    await caches.enforce().catch(() => undefined);
+    const cacheTimer = setInterval(() => {
+      if (!powerMonitor.isOnBatteryPower()) void caches.enforce().catch(() => undefined);
+    }, 30 * 60_000);
+    cacheTimer.unref();
+    app.once('will-quit', () => clearInterval(cacheTimer));
+    installWebContentsGuards(app, () => this.origin);
+    const systemAudio = installSystemAudio(
+      session.defaultSession,
+      () => this.window?.webContents,
+      () => this.origin,
+      () =>
+        supportsSystemAudio(
+          process.platform,
+          process.platform === 'darwin' ? process.getSystemVersion() : '',
+          app.isPackaged
+        )
+    );
+    installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
+    installLocalBootstrapBroker(session.defaultSession, {
+      origin: () => this.origin,
+      trustedWindow: (contents) =>
+        contents === this.window?.webContents ||
+        contents === this.companionWindow?.window?.webContents,
+      issue: async () => {
+        if (!this.supervisor) throw new Error('local_bootstrap_unavailable');
+        return this.supervisor.requestLocalBootstrapProof();
+      }
+    });
+    this.registerIpc();
+
+    this.updates = await createDesktopUpdates({
+      currentVersion: app.getVersion(),
+      appleStore: process.mas === true,
+      packaged: app.isPackaged,
+      acceptance: this.args.acceptance,
+      resources: process.resourcesPath,
+      openDownload: (url) => shell.openExternal(url),
+      changed: (state) => {
+        const contents = this.window?.webContents;
+        if (contents && !contents.isDestroyed()) contents.send(HOST_IPC.updateChanged, state);
+      },
+      prepareInstall: async () => {
+        if (this.quitting) throw new Error('update_host_stopping');
+        const report = await this.supervisor?.drain();
+        if (!report?.clean) throw new Error('update_backend_drain_failed');
+        this.quitting = true;
+      },
+      recoverInstall: async () => {
+        if (this.shutdownPromise) return;
+        this.quitting = false;
+        await this.startBackend();
+        await this.loadRenderer();
+      }
+    });
+
+    try {
+      await this.prepareHost();
+      await this.startBackend();
+      this.createWindow();
+      await this.loadRenderer();
+      this.companionWindow = new CompanionWindow(this.companionPreferences, {
+        origin: this.origin!,
+        preload: join(HERE, 'preload.cjs'),
+        save: async (companion) => {
+          await this.saveSettings({ companion });
+          this.companionPreferences = companion;
+        },
+        changed: (state) => {
+          if (state.quiet) this.companionNotifications?.clear();
+          if (this.window && !this.window.isDestroyed())
+            this.window.webContents.send(HOST_IPC.companionChanged, state);
+        },
+        open: (route) => {
+          this.pendingCompanionRoute = route;
+          this.show();
+          this.flushCompanionNavigation();
+        },
+        failed: () => this.log('companion_window_unavailable')
+      });
+      // An optional presentation failure must not take down the main application.
+      await this.companionWindow.start().catch(() => this.log('companion_window_unavailable'));
+      this.updates.start();
+    } catch (error) {
+      this.reportFatal(error);
+    }
+    this.publishStatus();
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Startup                                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  private async prepareHost(): Promise<void> {
+    const platform = process.platform;
+    this.homeDir = app.getPath('home');
+    const userData = app.getPath('userData');
+    await mkdir(userData, { recursive: true, mode: 0o700 }).catch(() => undefined);
+    if (process.mas) {
+      this.folderGrants = new SecurityScopedFolders(
+        join(userData, 'folder-grants.encrypted'),
+        safeStorage,
+        (bookmark) => {
+          const stop = app.startAccessingSecurityScopedResource(bookmark);
+          return () => {
+            stop();
+          };
+        },
+        () => this.log('project_folder_grant_unavailable')
+      );
+      await this.folderGrants.restore();
+    }
+    this.settingsPath = join(userData, 'desktop-settings.json');
+    this.rendererRecoveryPath = join(userData, 'renderer-recovery.json');
+    let lastRestart: number | null = null;
+    try {
+      lastRestart = recoveryTimestamp(
+        JSON.parse(await readFile(this.rendererRecoveryPath, 'utf8'))
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') lastRestart = 0;
+    }
+    this.rendererRecovery = new RendererRecoveryPolicy(lastRestart);
+    const settings = await readDesktopSettings(this.settingsPath);
+    this.companionPreferences = settings.companion ?? desktopCompanionPreferencesSchema.parse({});
+    this.language = settings.language ?? desktopLanguage(app.getLocale());
+    this.defaultRoot = join(this.homeDir, '.keeco');
+
+    let resolution = resolveDataRoot({
+      argvValue: this.args.dataRoot,
+      settingsValue: settings.dataRoot,
+      defaultRoot: this.defaultRoot
+    });
+    try {
+      await ensureDesktopDirectories(
+        desktopLayout(resolution.path, platform, app.getPath('temp')),
+        platform
+      );
+    } catch {
+      // A restricted host (read-only HOME, managed device) maps the logical
+      // `.keeco` layout onto the app-private directory instead of failing.
+      if (this.args.dataRoot !== null || resolution.path !== this.defaultRoot) {
+        throw new DesktopBootstrapError(
+          'desktop_data_root_unwritable',
+          'The chosen data root is not writable on this host.'
+        );
+      }
+      const fallback = join(userData, 'data');
+      await ensureDesktopDirectories(
+        desktopLayout(fallback, platform, app.getPath('temp')),
+        platform
+      );
+      resolution = { path: fallback, custom: true };
+    }
+
+    this.activeRoot = resolution.path;
+    this.dataRootCustom = resolution.custom;
+    this.layout = desktopLayout(this.activeRoot, platform, app.getPath('temp'));
+
+    this.vault = new OsKeyVault({
+      directory: this.layout.vault,
+      safeStorage,
+      platform
+    });
+    await this.refreshVault();
+
+    const templatePath = app.isPackaged
+      ? join(process.resourcesPath, 'config.desktop.yaml')
+      : join(app.getAppPath(), 'resources', 'config.desktop.yaml');
+    const templateText = await readFile(templatePath, 'utf8').catch(() => {
+      throw new DesktopBootstrapError(
+        'desktop_template_missing',
+        'The desktop config template is missing.'
+      );
+    });
+
+    const companionNotifications = new CompanionSystemNotifications({
+      legacyQuiet: () => this.companionPreferences.quiet,
+      consumeLegacyQuiet: async () => {
+        if (this.companionWindow) await this.companionWindow.consumeLegacyQuiet();
+        else {
+          const companion = { ...this.companionPreferences, quiet: false };
+          await this.saveSettings({ companion });
+          this.companionPreferences = companion;
+        }
+      },
+      policyChanged: (quiet) => this.companionWindow?.applyNotificationPolicy(quiet),
+      supported: () => Notification.isSupported(),
+      create: (options) => new Notification(options),
+      open: (route) => {
+        if (!this.window || this.window.isDestroyed() || this.quitting || !this.origin) return;
+        this.pendingCompanionRoute = route;
+        this.show();
+        this.flushCompanionNavigation();
+      }
+    });
+    this.companionNotifications = companionNotifications;
+    const companionLease = setInterval(() => companionNotifications.expire(), 10_000);
+    companionLease.unref();
+    app.once('will-quit', () => {
+      clearInterval(companionLease);
+      companionNotifications.dispose();
+    });
+    const agendaNotifications = new AgendaNotifications({
+      supported: () => Notification.isSupported(),
+      create: (options) => new Notification(options),
+      open: (eventId) => {
+        const window = this.window;
+        if (!window || window.isDestroyed() || this.quitting || !this.origin) return;
+        this.pendingAgendaEvent = eventId;
+        this.show();
+        this.flushAgendaNavigation();
+      }
+    });
+    const reminderLease = setInterval(() => agendaNotifications.expire(), 10_000);
+    reminderLease.unref();
+    app.once('will-quit', () => {
+      clearInterval(reminderLease);
+      agendaNotifications.dispose();
+    });
+    const systemCalendar = createSystemCalendar(
+      app.isPackaged
+        ? join(process.resourcesPath, 'native', 'system-calendar')
+        : join(app.getAppPath(), 'dist', 'native', 'system-calendar'),
+      process.platform === 'darwin'
+    );
+    app.once('will-quit', () => systemCalendar.dispose());
+    this.control = await HostControlServer.start({
+      socketPath: this.layout.socketPath,
+      noncePath: this.layout.noncePath,
+      vault: this.vault,
+      files: this.files,
+      onBatteryPower: () => powerMonitor.isOnBatteryPower(),
+      resolveSystemProxy: createSystemProxyResolver((url) =>
+        session.defaultSession.resolveProxy(url)
+      ),
+      openMeeting: createMeetingLauncher({
+        applicationForProtocol: (url) => app.getApplicationNameForProtocol(url),
+        openExternal: (url) => shell.openExternal(url)
+      }),
+      systemCalendar,
+      companionNotificationsAvailable: () => Notification.isSupported(),
+      syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
+      syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
+      chooseProject: async () => {
+        if (!this.window) return null;
+        const result = await dialog.showOpenDialog(this.window, {
+          title: desktopText('选择本地项目文件夹', this.language),
+          buttonLabel: desktopText('选择项目', this.language),
+          securityScopedBookmarks: process.mas === true,
+          properties: ['openDirectory']
+        });
+        const path = result.canceled ? null : (result.filePaths[0] ?? null);
+        if (path && this.folderGrants)
+          await this.folderGrants.remember(path, result.bookmarks?.[0]);
+        return path;
+      },
+      hostInfo: {
+        userTerminals: process.platform === 'darwin' || process.platform === 'win32',
+        appVersion: app.getVersion(),
+        platform,
+        arch: process.arch,
+        packaged: app.isPackaged,
+        protocol: HOST_PROTOCOL_VERSION
+      },
+      platform,
+      log: (event, detail) => this.log(event, detail)
+    });
+
+    this.config = await prepareDesktopConfig({
+      layout: this.layout,
+      templateText: this.args.acceptance
+        ? templateText.replace('cookieName: keeco_desktop', 'cookieName: keeco_desktop_acceptance')
+        : templateText,
+      platform
+    });
+    this.origin = this.config.origin;
+    this.log('host_prepared', this.config.created ? 'config_created' : 'config_existing');
+  }
+
+  private async startBackend(): Promise<void> {
+    const layout = this.requireLayout();
+    const config = this.requireConfig();
+    const control = this.control;
+    if (control === null)
+      throw new DesktopBootstrapError('desktop_start_failed', 'Host control is not running.');
+
+    const platform = process.platform;
+    const runtimeRoot = this.resolveRuntimeRoot();
+    // The managed backend is the personal-local entry, never the PostgreSQL
+    // ingress (`index.js`): the ingress refuses a personal config outright
+    // (persistent identity storage is required) and would never mount the
+    // SQLite owner. One entry, one composition.
+    const backendEntry =
+      this.args.backendEntry ??
+      (app.isPackaged
+        ? join(process.resourcesPath, 'backend', 'apps', 'api', 'dist', 'local-entry.js')
+        : join(runtimeRoot, 'apps', 'api', 'dist', 'local-entry.js'));
+    if (!existsSync(backendEntry)) {
+      throw new DesktopBootstrapError(
+        'desktop_backend_missing',
+        'The bundled personal-local backend entrypoint (local-entry.js) was not found. Build the server before launching the desktop host.'
+      );
+    }
+
+    const nodeBinary = this.args.nodeBinary ?? this.defaultNodeBinary();
+    if (nodeBinary === null || (isAbsolute(nodeBinary) && !existsSync(nodeBinary))) {
+      throw new DesktopBootstrapError(
+        'desktop_node_runtime_missing',
+        'A packaged Node 24 runtime was not found. Pass --node-binary or build the desktop bundle.'
+      );
+    }
+
+    const env = buildBackendEnvironment({
+      platform,
+      homeDir: layout.data,
+      tmpDir: layout.tmp,
+      ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
+    });
+
+    this.supervisor = new BackendSupervisor({
+      nodeBinary,
+      entry: backendEntry,
+      // Startup protocol (frozen with A01): the config file is the only
+      // source of the data root and port — `personal.dataRoot` / `server.port`
+      // are rendered into it before launch, so nothing is passed twice. Host
+      // control is the one channel that must travel on argv (paths only).
+      args: [
+        '--config',
+        config.configPath,
+        '--host-control',
+        control.socketPath,
+        '--host-control-handshake',
+        control.noncePath
+      ],
+      cwd: runtimeRoot,
+      env,
+      port: config.port,
+      logFile: layout.logPath,
+      startupTimeoutMs: this.args.startupTimeoutMs ?? STARTUP_TIMEOUT_MS,
+      drainTimeoutMs: this.args.drainTimeoutMs ?? DRAIN_TIMEOUT_MS,
+      maxRestarts: MAX_BACKEND_RESTARTS,
+      onStatus: () => this.publishStatus(),
+      log: (event, detail) => this.log(event, detail)
+    });
+
+    await this.supervisor.start();
+  }
+
+  private defaultNodeBinary(): string | null {
+    if (app.isPackaged) {
+      return join(
+        process.resourcesPath,
+        'node',
+        process.platform === 'win32' ? 'node.exe' : join('bin', 'node')
+      );
+    }
+    return this.args.nodeBinary;
+  }
+
+  private resolveRuntimeRoot(): string {
+    if (app.isPackaged) return process.resourcesPath;
+    const appPath = app.getAppPath();
+    const parent = join(appPath, '..');
+    const candidate = join(parent, '..');
+    if (existsSync(join(candidate, 'apps', 'api'))) return candidate;
+    if (existsSync(join(parent, 'apps', 'api'))) return parent;
+    return appPath;
+  }
+
+  private windowsSystemRoot(): string {
+    for (const candidate of ['C:\\Windows', 'D:\\Windows']) {
+      if (existsSync(candidate)) return candidate;
+    }
+    throw new DesktopBootstrapError(
+      'desktop_system_root_unknown',
+      'Could not locate the Windows system directory for the managed process environment.'
+    );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Window, tray, menu                                                      */
+  /* ---------------------------------------------------------------------- */
+
+  private createWindow(): void {
+    const window = new BrowserWindow({
+      width: 1280,
+      height: 860,
+      minWidth: 960,
+      minHeight: 640,
+      show: false,
+      backgroundColor: '#0f1115',
+      title: APP_NAME,
+      webPreferences: {
+        preload: join(HERE, 'preload.cjs'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        // The session renderer owns continuous meeting capture/checkpoints even
+        // when a meeting client covers this window or it is hidden to the tray.
+        backgroundThrottling: false,
+        webviewTag: false,
+        spellcheck: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false
+      }
+    });
+    this.window = window;
+    let navigation = 0;
+
+    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) {
+        navigation++;
+        this.cancelRendererExitConfirmation?.();
+        this.cancelRendererExitConfirmation = null;
+        this.setMenuReady(false);
+      }
+    });
+    window.webContents.on('render-process-gone', () => this.setMenuReady(false));
+
+    window.on('close', (event) => {
+      if (this.quitting) return;
+      if (this.tray !== null) {
+        event.preventDefault();
+        window.hide();
+        this.publishStatus();
+      }
+    });
+    window.on('closed', () => {
+      this.cancelRendererExitConfirmation?.();
+      this.cancelRendererExitConfirmation = null;
+      this.window = null;
+      if (!this.quitting) this.requestQuit('main-window-closed');
+    });
+    window.webContents.on('render-process-gone', (_event, details) => {
+      this.cancelRendererExitConfirmation?.();
+      this.cancelRendererExitConfirmation = null;
+      if (this.quitting || this.window !== window || window.isDestroyed()) return;
+      if (details.reason === 'clean-exit') {
+        this.cancelRendererExitConfirmation = confirmMissingRenderer(
+          () => {
+            const destroyed = window.isDestroyed() || window.webContents.isDestroyed();
+            return {
+              currentWindow: this.window === window,
+              destroyed,
+              quitting: this.quitting,
+              navigation,
+              loading: !destroyed && window.webContents.isLoadingMainFrame(),
+              processId: destroyed ? 0 : window.webContents.getOSProcessId()
+            };
+          },
+          (stillMissing) => {
+            this.log('renderer_missing_after_clean_exit');
+            void this.recoverRenderer(window, 'renderer-missing', stillMissing);
+          }
+        );
+        return;
+      }
+      void this.recoverRenderer(window, details.reason);
+    });
+    window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+      if (!isMainFrame || this.quitting || code === -3) return;
+      this.log('renderer_load_failed', String(code));
+      void this.showRecoveryFailure(window, desktopText('界面加载失败', this.language));
+      void description;
+      void url;
+    });
+
+    this.createTray(window);
+  }
+
+  private async recoverRenderer(
+    window: BrowserWindow,
+    reason: string,
+    stillMissing?: () => boolean
+  ): Promise<void> {
+    const canRecover = () =>
+      this.window === window &&
+      !window.isDestroyed() &&
+      !this.quitting &&
+      (!stillMissing || stillMissing());
+    if (!canRecover()) return;
+    const action = this.rendererRecovery.onFailure(reason);
+    if (action.kind === 'ignore') return;
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.log('renderer_recovery', action.kind);
+    if (action.kind === 'reload') {
+      this.rendererRecoveryTimer = setTimeout(() => {
+        this.rendererRecoveryTimer = null;
+        if (canRecover()) window.reload();
+      }, action.delayMs);
+      return;
+    }
+    if (action.kind === 'restart') {
+      try {
+        // Persist before relaunch so a new process cannot repeat the same loop.
+        await writeJsonAtomically(
+          this.rendererRecoveryPath,
+          { lastRestartAt: Date.now() },
+          process.platform
+        );
+        if (!canRecover()) return;
+        this.relaunchRequested = true;
+        this.requestQuit('renderer-recovery');
+        return;
+      } catch {
+        this.log('renderer_recovery_state_unavailable');
+      }
+    }
+    if (canRecover())
+      await this.showRecoveryFailure(window, desktopText('界面无法自动恢复', this.language));
+  }
+
+  private async showRecoveryFailure(window: BrowserWindow, message: string): Promise<void> {
+    if (this.recoveryDialogOpen || this.quitting || window.isDestroyed()) return;
+    this.recoveryDialogOpen = true;
+    try {
+      const choice = await dialog.showMessageBox(window, {
+        type: 'error',
+        message,
+        detail: desktopText(
+          '自动恢复已停止。可以重启应用，或退出后检查安装和本地日志。已保存的数据和可恢复草稿会保留。',
+          this.language
+        ),
+        buttons: [
+          desktopText('暂不处理', this.language),
+          desktopText('重新启动', this.language),
+          desktopText('退出', this.language)
+        ],
+        defaultId: 0,
+        cancelId: 0
+      });
+      if (choice.response === 1) {
+        this.relaunchRequested = true;
+        this.requestQuit('renderer-manual-restart');
+      } else if (choice.response === 2) this.requestQuit('renderer-failure-quit');
+    } finally {
+      this.recoveryDialogOpen = false;
+    }
+  }
+
+  private createTray(window: BrowserWindow): void {
+    if (this.args.noTray) {
+      this.trayReason = 'disabled_by_launch_option';
+      return;
+    }
+    try {
+      const icon = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_PNG, 'base64'));
+      const tray = new Tray(icon);
+      tray.setToolTip(APP_NAME);
+      tray.on('click', () => {
+        this.show();
+      });
+      tray.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
+          {
+            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
+            click: () => {
+              void this.companionWindow
+                ?.command({ action: 'show' })
+                .catch(() => this.log('companion_window_unavailable'));
+            }
+          },
+          { type: 'separator' },
+          { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
+        ])
+      );
+      this.tray = tray;
+    } catch (error) {
+      this.trayReason = 'tray_unavailable';
+      this.log('tray_unavailable', error instanceof Error ? error.name : 'unknown');
+    }
+    void window;
+  }
+
+  private installMenu(): void {
+    app.setAboutPanelOptions({
+      applicationName: APP_NAME,
+      applicationVersion: app.getVersion()
+    });
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        applicationMenu({
+          language: this.language,
+          platform: process.platform,
+          packaged: app.isPackaged,
+          navigate: (path) => {
+            const window = this.window;
+            if (!window || window.isDestroyed() || this.quitting) return;
+            this.show();
+            window.webContents.send(HOST_IPC.navigate, path);
+          },
+          show: () => this.show(),
+          checkUpdate: () => void this.checkUpdateFromMenu(),
+          quit: () => this.requestQuit('menu-quit')
+        })
+      )
+    );
+  }
+
+  private checkingUpdateFromMenu = false;
+
+  private async checkUpdateFromMenu(): Promise<void> {
+    if (this.checkingUpdateFromMenu || this.quitting) return;
+    this.checkingUpdateFromMenu = true;
+    try {
+      const state = await this.updates?.check();
+      if (this.quitting) return;
+      const action =
+        state?.phase === 'available'
+          ? 'download'
+          : state?.phase === 'downloaded'
+            ? 'install'
+            : null;
+      const message =
+        state?.phase === 'available'
+          ? desktopText('发现新版本 {{v0}}', this.language, { v0: state.version })
+          : state?.phase === 'downloaded'
+            ? desktopText('新版本 {{v0}} 已下载', this.language, { v0: state.version })
+            : state?.phase === 'idle'
+              ? desktopText('当前已是最新版本', this.language)
+              : state?.phase === 'disabled'
+                ? desktopText('开发环境使用工作区代码', this.language)
+                : state?.phase === 'downloading'
+                  ? desktopText('正在下载 {{v0}}%', this.language, {
+                      v0: Math.floor(state.percent)
+                    })
+                  : state?.phase === 'checking'
+                    ? desktopText('正在检查更新，请稍后重试', this.language)
+                    : state?.phase === 'installing'
+                      ? desktopText('正在安装更新', this.language)
+                      : desktopText('检查更新失败，请稍后重试', this.language);
+      const result = await dialog.showMessageBox({
+        type: state?.phase === 'error' ? 'warning' : 'info',
+        title: desktopText('KeeCo 更新', this.language),
+        message,
+        detail:
+          action === 'download' && state?.mode === 'manual'
+            ? desktopText('下载完成后，打开安装包完成更新。', this.language)
+            : action === 'install'
+              ? desktopText('请先保存当前工作。', this.language)
+              : desktopText('当前版本 {{v0}}', this.language, { v0: app.getVersion() }),
+        buttons: action
+          ? [
+              action === 'download'
+                ? desktopText('下载更新', this.language)
+                : desktopText('重启更新', this.language),
+              desktopText('稍后', this.language)
+            ]
+          : [desktopText('好', this.language)],
+        defaultId: 0,
+        cancelId: action ? 1 : 0
+      });
+      if (action && result.response === 0 && !this.quitting) {
+        const next = await this.updates?.[action]();
+        if (next?.phase === 'error')
+          await dialog.showMessageBox({
+            type: 'warning',
+            message: desktopText('更新操作未完成，请重试。', this.language)
+          });
+      }
+    } finally {
+      this.checkingUpdateFromMenu = false;
+    }
+  }
+
+  private flushCompanionNavigation(): void {
+    const window = this.window;
+    if (
+      !this.navigationReady ||
+      !this.pendingCompanionRoute ||
+      !window ||
+      window.isDestroyed() ||
+      this.quitting
+    )
+      return;
+    const route = this.pendingCompanionRoute;
+    this.pendingCompanionRoute = null;
+    window.webContents.send(HOST_IPC.navigate, route);
+  }
+
+  private flushAgendaNavigation(): void {
+    const window = this.window;
+    if (
+      !this.navigationReady ||
+      !this.pendingAgendaEvent ||
+      !window ||
+      window.isDestroyed() ||
+      this.quitting
+    )
+      return;
+    const eventId = this.pendingAgendaEvent;
+    this.pendingAgendaEvent = null;
+    window.webContents.send(
+      HOST_IPC.navigate,
+      `/session/agenda?event=${encodeURIComponent(eventId)}`
+    );
+  }
+
+  private setMenuReady(ready: boolean): void {
+    this.navigationReady = ready;
+    this.flushAgendaNavigation();
+    this.flushCompanionNavigation();
+    for (const item of Menu.getApplicationMenu()?.items ?? []) {
+      for (const child of item.submenu?.items ?? []) {
+        if (child.id?.startsWith('navigate:')) child.enabled = ready;
+      }
+    }
+  }
+
+  private async loadRenderer(): Promise<void> {
+    if (this.quitting) return;
+    const window = this.window;
+    const origin = this.origin;
+    if (window === null || origin === null)
+      throw new DesktopBootstrapError('desktop_start_failed', 'No window.');
+    // A ready backend is not the same as a renderable one: the personal-local
+    // entry answers a JSON 404 on `/` until it serves the built client. Loading
+    // that into the window looks like a crash, so the host reports the real
+    // cause instead of showing an error document as the app.
+    const contentType = await this.probeRenderer(origin);
+    if (this.quitting || window.isDestroyed()) return;
+    if (!contentType.startsWith('text/html')) {
+      throw new DesktopBootstrapError(
+        'desktop_renderer_missing',
+        'The local backend is running but does not serve the built web client. Build the client (npm run build:client) and make sure the personal-local entry serves dist/client on the same origin.'
+      );
+    }
+    await window.loadURL(`${origin}/`);
+    if (this.quitting || window.isDestroyed()) return;
+    window.show();
+    window.focus();
+  }
+
+  /** Content type of the renderer entry, or '' when the probe cannot answer. */
+  private async probeRenderer(origin: string): Promise<string> {
+    try {
+      const response = await fetch(`${origin}/`, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5_000)
+      });
+      return response.headers.get('content-type') ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  private reportFatal(error: unknown): void {
+    // A pending navigation can reject while normal shutdown destroys the window.
+    // Do not create a new error window after the user has already quit.
+    if (this.quitting) return;
+    const code =
+      error instanceof DesktopBootstrapError
+        ? error.code
+        : error instanceof Error && /^[a-z0-9_]+$/u.test(error.message)
+          ? error.message
+          : 'desktop_start_failed';
+    const diagnostic = startupDiagnostic(code, this.language);
+    const message = `${diagnostic.message}${this.language === 'en-US' ? '. ' : '。'}${diagnostic.action}`;
+    this.setMenuReady(false);
+    this.fatalError = { code: diagnostic.code, message };
+    this.log('host_fatal', diagnostic.code);
+    this.publishStatus();
+    this.createFatalWindow(diagnostic.code, message);
+  }
+
+  /** Bootstrap failure surface: opaque origin, no preload, no bridge. */
+  private createFatalWindow(code: string, message: string): void {
+    if (this.window !== null && !this.window.isDestroyed()) {
+      void this.window.loadURL(fatalPageUrl(code, message, this.language));
+      this.window.show();
+      return;
+    }
+    const window = new BrowserWindow({
+      width: 720,
+      height: 460,
+      show: false,
+      backgroundColor: '#0f1115',
+      title: desktopText('{{v0}} — 启动失败', this.language, { v0: APP_NAME }),
+      webPreferences: {
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webviewTag: false
+      }
+    });
+    this.window = window;
+    window.on('closed', () => {
+      this.window = null;
+    });
+    void window.loadURL(fatalPageUrl(code, message, this.language)).then(() => window.show());
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* IPC                                                                     */
+  /* ---------------------------------------------------------------------- */
+
+  private registerIpc(): void {
+    const guard = createSenderGuard(
+      () => this.window,
+      () => this.origin
+    );
+    const releaseCaptureWakeLocks = installCaptureWakeLocks(ipcMain, powerSaveBlocker, guard);
+    app.once('will-quit', releaseCaptureWakeLocks);
+
+    const companionGuard = createSenderGuard(
+      () => this.companionWindow?.window ?? null,
+      () => this.origin
+    );
+    const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
+    ipcMain.handle(HOST_IPC.getCompanion, (event: IpcMainInvokeEvent) => {
+      this.assertSender(presentationGuard(event));
+      return this.companionWindow?.snapshot() ?? { ...this.companionPreferences };
+    });
+    ipcMain.handle(HOST_IPC.controlCompanion, (event: IpcMainInvokeEvent, value: unknown) => {
+      this.assertSender(presentationGuard(event));
+      if (!this.companionWindow) throw new Error('companion_window_unavailable');
+      return this.companionWindow.command(value);
+    });
+    ipcMain.handle(HOST_IPC.showCompanionMenu, (event: IpcMainInvokeEvent) => {
+      this.assertSender(companionGuard(event));
+      if (!this.companionWindow) throw new Error('companion_window_unavailable');
+      return this.companionWindow.showMenu();
+    });
+
+    for (const [channel, action] of [
+      [HOST_IPC.getUpdate, 'snapshot'],
+      [HOST_IPC.checkUpdate, 'check'],
+      [HOST_IPC.downloadUpdate, 'download'],
+      [HOST_IPC.installUpdate, 'install']
+    ] as const) {
+      ipcMain.handle(channel, (event: IpcMainInvokeEvent) => {
+        this.assertSender(guard(event));
+        return this.updates?.[action]();
+      });
+    }
+
+    ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
+      this.assertSender(presentationGuard(event));
+      return this.language;
+    });
+    ipcMain.handle(HOST_IPC.setLanguage, async (event: IpcMainInvokeEvent, language: unknown) => {
+      this.assertSender(guard(event));
+      if (language !== 'zh-CN' && language !== 'en-US') throw new Error('invalid_language');
+      await this.saveSettings({ language });
+      this.language = language;
+      this.installMenu();
+      this.setMenuReady(this.navigationReady);
+      this.tray?.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: desktopText('显示 KeeCo', language), click: () => this.show() },
+          {
+            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
+            click: () => {
+              void this.companionWindow
+                ?.command({ action: 'show' })
+                .catch(() => this.log('companion_window_unavailable'));
+            }
+          },
+          { type: 'separator' },
+          { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
+        ])
+      );
+    });
+    ipcMain.on(HOST_IPC.menuReady, (event, ready: unknown) => {
+      if (!guard(event)) return;
+      this.setMenuReady(ready === true);
+    });
+
+    let performanceSample:
+      | { cpuPercent: number; memoryBytes: number; processCount: number; sampledAt: string }
+      | undefined;
+    let measuredAt = 0;
+    ipcMain.handle(HOST_IPC.getPerformance, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      if (!performanceSample || Date.now() - measuredAt >= 5000) {
+        const metrics = app.getAppMetrics();
+        performanceSample = {
+          cpuPercent: metrics.reduce((sum, item) => sum + item.cpu.percentCPUUsage, 0),
+          memoryBytes: metrics.reduce((sum, item) => sum + item.memory.workingSetSize * 1024, 0),
+          processCount: metrics.length,
+          sampledAt: new Date().toISOString()
+        };
+        measuredAt = Date.now();
+      }
+      return performanceSample;
+    });
+    ipcMain.handle(HOST_IPC.getCacheStorage, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      return this.caches!.read();
+    });
+    ipcMain.handle(HOST_IPC.clearCaches, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      return this.caches!.clear();
+    });
+    ipcMain.handle(HOST_IPC.getStatus, (event: IpcMainInvokeEvent) => {
+      this.assertSender(presentationGuard(event));
+      return this.lastStatus ?? this.buildStatus();
+    });
+    ipcMain.handle(
+      HOST_IPC.chooseDataRoot,
+      async (event: IpcMainInvokeEvent): Promise<DataRootChoice> => {
+        this.assertSender(guard(event));
+        return this.chooseDataRoot();
+      }
+    );
+    ipcMain.handle(HOST_IPC.revealDataRoot, async (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      const error = await shell.openPath(this.requireLayout().root);
+      return { opened: error === '' };
+    });
+    ipcMain.handle(
+      HOST_IPC.pickFiles,
+      async (event: IpcMainInvokeEvent, options: unknown): Promise<ChosenFile[]> => {
+        this.assertSender(guard(event));
+        return this.pickFiles(isPickFilesOptions(options) ? options : {});
+      }
+    );
+  }
+
+  private assertSender(allowed: boolean): void {
+    if (!allowed) {
+      throw new Error('host_ipc_denied');
+    }
+  }
+
+  private async chooseDataRoot(): Promise<DataRootChoice> {
+    if (this.args.dataRoot !== null) {
+      return { canceled: true, label: null, requiresRestart: false };
+    }
+    const window = this.window;
+    if (window === null) return { canceled: true, label: null, requiresRestart: false };
+    const result = await dialog.showOpenDialog(window, {
+      title: desktopText('选择 KeeCo 数据目录', this.language),
+      securityScopedBookmarks: process.mas === true,
+      properties: ['openDirectory', 'createDirectory']
+    });
+    const chosen = result.filePaths[0];
+    if (result.canceled || chosen === undefined) {
+      return { canceled: true, label: null, requiresRestart: false };
+    }
+    await this.folderGrants?.remember(chosen, result.bookmarks?.[0]);
+    if (chosen === this.activeRoot) {
+      this.pendingDataRoot = null;
+      this.publishStatus();
+      return {
+        canceled: false,
+        label: dataRootLabel(chosen, this.homeDir),
+        requiresRestart: false
+      };
+    }
+    await this.saveSettings({ dataRoot: chosen });
+    this.pendingDataRoot = chosen;
+    this.publishStatus();
+    const decision = await dialog.showMessageBox(window, {
+      type: 'question',
+      buttons: [desktopText('稍后', this.language), desktopText('立即重启', this.language)],
+      defaultId: 0,
+      cancelId: 0,
+      message: desktopText('数据目录已更改', this.language),
+      detail: desktopText(
+        '新的数据目录将在 KeeCo 重启后生效；当前会话的数据不会被移动或删除。',
+        this.language
+      )
+    });
+    if (decision.response === 1) {
+      this.relaunchRequested = true;
+      this.requestQuit('data-root-restart');
+    }
+    return {
+      canceled: false,
+      label: dataRootLabel(chosen, this.homeDir),
+      requiresRestart: true
+    };
+  }
+
+  private async pickFiles(options: PickFilesOptions): Promise<ChosenFile[]> {
+    const window = this.window;
+    if (window === null) return [];
+    const accept = normalizeAccept(options.accept);
+    const dialogOptions = {
+      title: desktopText('选择要交给 KeeCo 的文件', this.language),
+      properties: (options.multiple === true
+        ? ['openFile', 'multiSelections']
+        : ['openFile']) as Array<'openFile' | 'multiSelections'>,
+      ...(accept.length > 0 ? { filters: [{ name: 'Files', extensions: accept }] } : {})
+    };
+    const result = await dialog.showOpenDialog(window, dialogOptions);
+    if (result.canceled) return [];
+    const paths = result.filePaths.slice(0, MAX_PICKED_FILES);
+    const chosen: ChosenFile[] = [];
+    for (const path of paths) {
+      const size = await stat(path)
+        .then((info) => info.size)
+        .catch(() => 0);
+      chosen.push({
+        token: this.files.add(path),
+        name: basename(path),
+        size,
+        mediaType: mediaTypeFor(path)
+      });
+    }
+    return chosen;
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Status                                                                  */
+  /* ---------------------------------------------------------------------- */
+
+  private buildStatus(): DesktopHostStatus {
+    const backend: BackendSnapshot =
+      this.fatalError !== null
+        ? {
+            phase: 'failed',
+            origin: null,
+            pid: null,
+            restarts: 0,
+            startedAt: null,
+            lastError: this.fatalError
+          }
+        : (this.supervisor?.snapshot() ?? {
+            phase: 'starting',
+            origin: null,
+            pid: null,
+            restarts: 0,
+            startedAt: null,
+            lastError: null
+          });
+    return {
+      version: 1,
+      app: {
+        version: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch,
+        packaged: app.isPackaged
+      },
+      backend,
+      vault: this.vaultSnapshot,
+      dataRoot: {
+        label: this.activeRoot === '' ? '—' : dataRootLabel(this.activeRoot, this.homeDir),
+        custom: this.dataRootCustom,
+        requiresRestart: this.pendingDataRoot !== null && this.pendingDataRoot !== this.activeRoot,
+        locked: this.args.dataRoot !== null
+      },
+      tray: { enabled: this.tray !== null, reason: this.trayReason },
+      capabilities: {
+        localBackend: backend.phase === 'ready',
+        systemAudioCapture: supportsSystemAudio(
+          process.platform,
+          process.platform === 'darwin' ? process.getSystemVersion() : '',
+          app.isPackaged
+        ),
+        osKeychain: this.vaultSnapshot.state === 'available',
+        arbitraryFileSystem: false,
+        shellExecution: false,
+        backgroundService: false,
+        secondCordisRuntime: false
+      },
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  private publishStatus(): void {
+    const status = this.buildStatus();
+    this.lastStatus = status;
+    this.companionWindow?.window?.webContents.send(HOST_IPC.statusChanged, status);
+    const window = this.window;
+    if (window !== null && !window.isDestroyed()) {
+      window.webContents.send(HOST_IPC.statusChanged, status);
+    }
+    const layout = this.layout;
+    if (layout !== null) {
+      this.statusWriteChain = this.statusWriteChain
+        .then(() => writeJsonAtomically(layout.statusPath, status, process.platform))
+        .catch(() => undefined);
+    }
+  }
+
+  private async refreshVault(): Promise<void> {
+    const vault = this.vault;
+    if (vault === null) return;
+    let snapshot: VaultSnapshot;
+    try {
+      const status = await vault.status();
+      snapshot = {
+        state: status.state,
+        backend: 'os-keychain',
+        platform: process.platform,
+        keyCount: status.keyCount,
+        reason: status.reason
+      };
+      if (status.state === 'available' && !(await vault.list()).includes('master')) {
+        await vault.get('master', true);
+        const refreshed = await vault.status();
+        snapshot = {
+          state: refreshed.state,
+          backend: 'os-keychain',
+          platform: process.platform,
+          keyCount: refreshed.keyCount,
+          reason: refreshed.reason
+        };
+      }
+    } catch (error) {
+      snapshot = {
+        state: 'unavailable',
+        backend: 'os-keychain',
+        platform: process.platform,
+        keyCount: 0,
+        reason: error instanceof VaultError ? error.code : 'host_key_storage_failed'
+      };
+    }
+    this.vaultSnapshot = snapshot;
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Lifecycle                                                               */
+  /* ---------------------------------------------------------------------- */
+
+  focus(): void {
+    const window = this.window;
+    if (window === null || window.isDestroyed()) return;
+    if (process.platform === 'darwin') app.show();
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  }
+
+  show(): void {
+    this.focus();
+  }
+
+  onAllWindowsClosed(): void {
+    // No background service survives the last window on any platform: with a
+    // tray the window is hidden rather than closed, so reaching this event
+    // means the user really closed the UI.
+    if (!this.quitting) this.requestQuit('window-closed');
+  }
+
+  onBeforeQuit(event: ElectronEvent): void {
+    if (this.shutdownComplete) return;
+    event.preventDefault();
+    void this.shutdown('before-quit');
+  }
+
+  requestQuit(reason: string): void {
+    if (this.quitting) return;
+    this.quitting = true;
+    this.cancelRendererExitConfirmation?.();
+    this.cancelRendererExitConfirmation = null;
+    this.companionWindow?.dispose();
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.rendererRecoveryTimer = null;
+    this.log('quit_requested', reason);
+    const window = this.window;
+    if (window !== null && !window.isDestroyed()) window.hide();
+    void this.shutdown(reason);
+  }
+
+  private async shutdown(reason: string): Promise<void> {
+    if (this.shutdownPromise !== null) return this.shutdownPromise;
+    this.updates?.stop();
+    this.quitting = true;
+    this.cancelRendererExitConfirmation?.();
+    this.cancelRendererExitConfirmation = null;
+    this.companionWindow?.dispose();
+    this.log('shutdown_begin', reason);
+    this.shutdownPromise = (async () => {
+      const watchdog = setTimeout(() => {
+        this.log('shutdown_watchdog');
+        this.exitCode = 1;
+        app.exit(1);
+      }, DRAIN_TIMEOUT_MS + 10_000);
+      watchdog.unref?.();
+
+      let clean = true;
+      if (this.supervisor !== null) {
+        const report: BackendExitReport = await this.supervisor.drain().catch(() => ({
+          clean: false,
+          code: null,
+          signal: null
+        }));
+        clean = report.clean;
+        if (!report.clean) this.exitCode = 1;
+      }
+      if (this.control !== null) {
+        await this.control.close().catch(() => undefined);
+        this.control = null;
+      }
+      await this.folderGrants?.close();
+      this.publishStatus();
+      await this.statusWriteChain.catch(() => undefined);
+      this.shutdownComplete = true;
+      this.log('shutdown_complete', clean ? 'clean' : 'unclean');
+      // The workspace watcher owns development restarts; relaunching here would
+      // race it and leave an unmanaged desktop process outside hot reload.
+      if (this.relaunchRequested && app.isPackaged) app.relaunch();
+      app.exit(this.exitCode);
+    })();
+    return this.shutdownPromise;
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Helpers                                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  private requireLayout(): DesktopLayout {
+    if (this.layout === null) throw new Error('desktop_layout_missing');
+    return this.layout;
+  }
+
+  private requireConfig(): PreparedDesktopConfig {
+    if (this.config === null) throw new Error('desktop_config_missing');
+    return this.config;
+  }
+
+  private log(event: string, detail?: string): void {
+    // Fixed event names and machine codes only: no payloads, paths or keys.
+    console.log(`[desktop-host] ${event}${detail === undefined ? '' : ` ${detail}`}`);
+  }
+}
+
+function isPickFilesOptions(value: unknown): value is PickFilesOptions {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (record['multiple'] !== undefined && typeof record['multiple'] !== 'boolean') return false;
+  const accept = record['accept'];
+  if (accept !== undefined) {
+    if (!Array.isArray(accept) || accept.length > 16) return false;
+    for (const entry of accept) {
+      if (typeof entry !== 'string' || !/^[A-Za-z0-9]{1,10}$/u.test(entry)) return false;
+    }
+  }
+  return true;
+}
+
+function normalizeAccept(accept: string[] | undefined): string[] {
+  if (accept === undefined) return [];
+  return accept.filter((entry) => /^[A-Za-z0-9]{1,10}$/u.test(entry)).slice(0, 16);
+}
+
+const MEDIA_TYPES: Readonly<Record<string, string>> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.json': 'application/json',
+  '.csv': 'text/csv',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+};
+
+function mediaTypeFor(path: string): string | null {
+  return MEDIA_TYPES[extname(path).toLowerCase()] ?? null;
+}
+
+/** Opaque-origin failure page; values are fixed error codes and messages. */
+function fatalPageUrl(code: string, message: string, language: DesktopLanguage): string {
+  const text = (source: string) => escapeHtml(desktopText(source, language));
+  const html = `<!doctype html>
+<html lang="${language}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>${text('KeeCo 启动失败')}</title>
+<style>
+  :root { color-scheme: dark }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e6e8eb;
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
+  main { max-width: 520px; padding: 32px }
+  h1 { font-size: 20px; margin: 0 0 12px }
+  code { background: #1b1f27; padding: 2px 6px; border-radius: 4px; color: #8ad4c8 }
+  p { color: #aab1bd }
+</style>
+</head>
+<body><main>
+<h1>${text('KeeCo 本地服务未能启动')}</h1>
+<p>${escapeHtml(message)}</p>
+<p>${text('错误代码：')}<code>${escapeHtml(code)}</code></p>
+<p>${text('请退出后重试。若问题持续，请查看数据目录下的')} <code>logs/backend.log</code>.</p>
+</main></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+// Bootstrap last: class declarations above must be initialized before the
+// single-instance lock decides whether to construct the host.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  const host = new DesktopHost(launchArgs);
+  app.on('second-instance', () => host.focus());
+  app.on('activate', () => host.show());
+  app.on('window-all-closed', () => host.onAllWindowsClosed());
+  app.on('before-quit', (event) => host.onBeforeQuit(event));
+  process.on('SIGTERM', () => host.requestQuit('sigterm'));
+  process.on('SIGINT', () => host.requestQuit('sigint'));
+  void host.start();
+}

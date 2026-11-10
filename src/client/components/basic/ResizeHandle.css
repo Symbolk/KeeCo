@@ -1,0 +1,53 @@
+.keeco-resize-handle {
+  --keeco-resize-target: 12px;
+  position: absolute;
+  width: var(--keeco-resize-target);
+  height: var(--keeco-resize-target);
+  touch-action: none;
+  z-index: 3;
+  outline: none;
+}
+.keeco-resize-handle::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ant-color-primary, #3264d6);
+  background: var(--ant-color-bg-container, #fff);
+  border-radius: 1px;
+}
+.keeco-resize-handle:focus-visible::after {
+  outline: 2px solid var(--ant-color-primary, #3264d6);
+  outline-offset: 2px;
+}
+.keeco-resize-handle-nw,
+.keeco-resize-handle-ne {
+  top: calc(var(--keeco-resize-target) / -2);
+}
+.keeco-resize-handle-sw,
+.keeco-resize-handle-se {
+  bottom: calc(var(--keeco-resize-target) / -2);
+}
+.keeco-resize-handle-nw,
+.keeco-resize-handle-sw {
+  left: calc(var(--keeco-resize-target) / -2);
+}
+.keeco-resize-handle-ne,
+.keeco-resize-handle-se {
+  right: calc(var(--keeco-resize-target) / -2);
+}
+.keeco-resize-handle-nw,
+.keeco-resize-handle-se {
+  cursor: nwse-resize;
+}
+.keeco-resize-handle-ne,
+.keeco-resize-handle-sw {
+  cursor: nesw-resize;
+}
+@media (pointer: coarse) {
+  .keeco-resize-handle {
+    --keeco-resize-target: 24px;
+  }
+}

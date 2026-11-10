@@ -1,0 +1,39 @@
+{
+  "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "generation": 1,
+  "capturedAt": "2026-10-14T09:00:00.000Z",
+  "revision": 12,
+  "targetRef": "tab:2",
+  "parts": [
+    {
+      "mode": "dom",
+      "frameRef": "frame:canvas-host",
+      "nodes": [
+        { "ref": "dom:canvas-chart", "role": "img", "name": "数据图表", "actionable": true }
+      ],
+      "truncated": false
+    },
+    {
+      "mode": "image",
+      "attachmentRef": "0192f6a1-2b3c-7d4e-ac7b-923a4b5c6d7e",
+      "frameRef": "frame:main-viewport-7",
+      "mimeType": "image/jpeg",
+      "byteSize": 214512,
+      "widthPx": 1600,
+      "heightPx": 900,
+      "transform": {
+        "transformRevision": 9,
+        "origin": { "x": 8, "y": 88 },
+        "scale": 2,
+        "rotation": "0",
+        "capturedWidthPx": 1600,
+        "capturedHeightPx": 900,
+        "logicalWidth": 800,
+        "logicalHeight": 450
+      }
+    }
+  ],
+  "truncated": false
+}

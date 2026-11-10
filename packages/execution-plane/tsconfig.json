@@ -1,0 +1,143 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../plugins/src/builtin/credentials/service"
+    },
+    {
+      "path": "../plugins/src/builtin/memory/engine"
+    },
+    {
+      "path": "../plugins/src/builtin/websearch/service"
+    },
+    {
+      "path": "../plugins/src/builtin/agents/platform"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../app-store"
+    },
+    {
+      "path": "../artifacts"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../model-gateway"
+    },
+    {
+      "path": "../plugin-platform"
+    },
+    {
+      "path": "../protocol-mcp"
+    },
+    {
+      "path": "../secrets"
+    },
+    {
+      "path": "../plugins/src/builtin/skills/service"
+    },
+    {
+      "path": "../plugins/src/builtin/sessions/service"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../agent-context"
+    },
+    {
+      "path": "../quota"
+    },
+    {
+      "path": "../redis"
+    },
+    {
+      "path": "../usage"
+    },
+    {
+      "path": "../traces"
+    },
+    {
+      "path": "../document"
+    },
+    {
+      "path": "../plugins/src/builtin/office/service"
+    },
+    {
+      "path": "../automation"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../harness"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../cordis-plugin-loader"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/creator-runtime"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/agent-creator"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/skill-creator"
+    },
+    {
+      "path": "../plugins"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/optimization-runtime"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/skill-optimizer"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/agent-optimizer"
+    },
+    {
+      "path": "../plugins/src/builtin/authoring/authoring-guidance"
+    },
+    {
+      "path": "../plugins/src/builtin/interactions/genui"
+    },
+    {
+      "path": "../h2h"
+    },
+    {
+      "path": "../plugins/src/builtin/sessions/intent-router"
+    },
+    {
+      "path": "../evaluation"
+    },
+    {
+      "path": "../bench-skillsbench"
+    },
+    {
+      "path": "../plugins/src/builtin/knowledge/engine"
+    },
+    {
+      "path": "../plugins/src/builtin/connections/service"
+    },
+    {
+      "path": "../asr"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+import { afterEach, expect, it, vi } from 'vitest';
+const response = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api', async () => ({
+  ...(await vi.importActual<typeof import('@keeco/shared/api')>('@keeco/shared/api')),
+  apiResponse: response
+}));
+import { streamSessionEvents } from './sessionApi';
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+it('expires a half-open request so the session hook can reconnect', async () => {
+  vi.useFakeTimers();
+  let connection!: AbortSignal;
+  response.mockImplementation((_path, options) => {
+    connection = options.signal;
+    return new Promise((_, reject) =>
+      connection.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    );
+  });
+  const result = streamSessionEvents(
+    'session',
+    'cursor',
+    { onEnvelope: vi.fn() },
+    new AbortController().signal
+  ).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(45001);
+  expect(connection.aborted).toBe(true);
+  expect(await result).toBeInstanceOf(DOMException);
+});
+
+it('keeps a healthy heartbeat stream and releases its reader after silence', async () => {
+  vi.useFakeTimers();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const cancel = vi.fn();
+  response.mockImplementation(async (_path, options) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+        options.signal.addEventListener('abort', () =>
+          controller.error(new DOMException('aborted', 'AbortError'))
+        );
+      },
+      cancel
+    });
+    return { ok: true, body };
+  });
+  const onEnvelope = vi.fn();
+  const pending = streamSessionEvents(
+    'session',
+    'cursor',
+    { onEnvelope },
+    new AbortController().signal
+  );
+  await vi.advanceTimersByTimeAsync(30000);
+  stream.enqueue(
+    new TextEncoder().encode('event: session\ndata: {"kind":"heartbeat","at":"now"}\n\n')
+  );
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(onEnvelope).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(16000);
+  await pending;
+});

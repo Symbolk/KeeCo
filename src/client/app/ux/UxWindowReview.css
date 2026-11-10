@@ -1,0 +1,70 @@
+.ux-window-resize {
+  position: absolute;
+  z-index: 5;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+.ux-window-resize:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.ux-window-resize:is(:hover, :active) {
+  background: var(--app-primary-soft);
+}
+.ux-window-resize-n,
+.ux-window-resize-s {
+  left: 12px;
+  right: 12px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.ux-window-resize-n {
+  top: 0;
+}
+.ux-window-resize-s {
+  bottom: 0;
+}
+.ux-window-resize-e,
+.ux-window-resize-w {
+  top: 12px;
+  bottom: 12px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.ux-window-resize-e {
+  right: 0;
+}
+.ux-window-resize-w {
+  left: 0;
+}
+.ux-window-resize-ne,
+.ux-window-resize-nw,
+.ux-window-resize-se,
+.ux-window-resize-sw {
+  width: 12px;
+  height: 12px;
+}
+.ux-window-resize-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+.ux-window-resize-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.ux-window-resize-se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+  border-right: 2px solid var(--app-border);
+  border-bottom: 2px solid var(--app-border);
+}
+.ux-window-resize-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}

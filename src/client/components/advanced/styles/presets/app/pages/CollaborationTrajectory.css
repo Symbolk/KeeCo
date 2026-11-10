@@ -1,0 +1,7 @@
+/* Component-owned appearance for the app/pages/CollaborationTrajectory.css host. Page CSS contains layout only. */
+
+.collaboration-trajectory__resources button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

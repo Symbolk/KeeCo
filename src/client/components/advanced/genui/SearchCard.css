@@ -1,0 +1,47 @@
+.genui-search-card {
+  max-width: 640px;
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border, #e5e7eb);
+}
+.genui-search-card header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  color: var(--app-primary, #315efb);
+}
+.genui-search-card label {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.genui-search-controls {
+  min-width: 0;
+}
+.genui-search-controls > * {
+  width: 100%;
+  min-width: 0;
+}
+.genui-search-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 14px;
+}
+.genui-search-actions .keeco-button.ant-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.genui-search-card p {
+  font-size: 12px;
+  color: var(--app-text-secondary, #667085);
+  margin: 12px 0 0;
+}
+@media (max-width: 440px) {
+  .genui-search-card {
+    padding: 16px;
+  }
+}

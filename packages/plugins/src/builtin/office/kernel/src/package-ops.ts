@@ -1,0 +1,1073 @@
+import { chartLayout } from './chart-layout.js';
+import { utf8Encode, utf8Decode } from './bytes.js';
+import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
+import { blankSlideXml } from './create.js';
+import { themedSlideXml } from './templates.js';
+import { isOfficeThemeId, OFFICE_THEME_TABLE_STYLE, officeChartStyle } from './theme-ids.js';
+import { layoutGeometry, placeholderSlideXml, slideLayoutMedia } from './theme-slide.js';
+import { findElement, type DocumentModel, type SlideModel, type ElementModel } from './model.js';
+import { parseChart, type DisplayChart } from './render-chart.js';
+import {
+  OfficeError,
+  type DeleteSlideCommand,
+  type DuplicateSlideCommand,
+  type InsertChartCommand,
+  type InsertImageCommand,
+  type InsertSlideCommand,
+  type InsertTableCommand,
+  type MoveSlideCommand,
+  type OfficeChartKind,
+  type OfficeChartSeries,
+  type SetChartDataCommand,
+  type SetNotesCommand,
+  type SetTableCellCommand,
+  type SetTransformCommand
+} from './protocol.js';
+import {
+  applyBytePatches,
+  attr,
+  directChildren,
+  elementsByNs,
+  NS,
+  parseXml,
+  escapeXmlText,
+  serializeParagraph,
+  type XmlElement
+} from './xml.js';
+
+export type PartMap = Map<string, Uint8Array>;
+const relType = NS.relationships + '/';
+const presentationName = 'ppt/presentation.xml';
+const presentationRels = 'ppt/_rels/presentation.xml.rels';
+const typesName = '[Content_Types].xml';
+const esc = (text: string) =>
+  escapeXmlText(text).replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+
+function requirePart(parts: PartMap, name: string): Uint8Array {
+  const bytes = parts.get(name);
+  if (!bytes) throw new OfficeError('packageInvalid', 'Missing part ' + name);
+  return bytes;
+}
+export function relsPath(part: string): string {
+  const slash = part.lastIndexOf('/');
+  return part.slice(0, slash + 1) + '_rels/' + part.slice(slash + 1) + '.rels';
+}
+export function resolveTarget(source: string, target: string): string {
+  const components: string[] = [];
+  const path = target.startsWith('/')
+    ? target.slice(1)
+    : source.slice(0, source.lastIndexOf('/') + 1) + target;
+  for (const item of path.split('/')) {
+    if (!item || item === '.') continue;
+    if (item === '..') {
+      if (!components.length)
+        throw new OfficeError('packageRejected', 'Relationship escapes package.');
+      components.pop();
+    } else components.push(item);
+  }
+  return components.join('/');
+}
+function relativeTarget(source: string, target: string): string {
+  const left = source.split('/').slice(0, -1),
+    right = target.split('/');
+  while (left.length && left[0] === right[0]) {
+    left.shift();
+    right.shift();
+  }
+  return '../'.repeat(left.length) + right.join('/');
+}
+function relationships(parts: PartMap, source: string): XmlElement[] {
+  const data = parts.get(relsPath(source));
+  return data ? elementsByNs(parseXml(data), NS.packageRelationships, 'Relationship') : [];
+}
+function ensureRels(parts: PartMap, source: string): void {
+  if (!parts.has(relsPath(source)))
+    parts.set(
+      relsPath(source),
+      utf8Encode('<Relationships xmlns="' + NS.packageRelationships + '"></Relationships>')
+    );
+}
+function append(parts: PartMap, name: string, parent: XmlElement, fragment: string): void {
+  const data = requirePart(parts, name);
+  const open = utf8Decode(data.slice(parent.start, parent.openEnd));
+  const patch = open.endsWith('/>')
+    ? {
+        start: parent.start,
+        end: parent.end,
+        bytes: utf8Encode(open.slice(0, -2) + '>' + fragment + '</' + parent.rawName + '>')
+      }
+    : {
+        start: parent.closeStart,
+        end: parent.closeStart,
+        bytes: utf8Encode(fragment)
+      };
+  parts.set(name, applyBytePatches(data, [patch]));
+}
+function appendRoot(parts: PartMap, name: string, fragment: string): void {
+  append(parts, name, parseXml(requirePart(parts, name)), fragment);
+}
+function removeNodes(parts: PartMap, name: string, nodes: XmlElement[]): void {
+  if (nodes.length)
+    parts.set(
+      name,
+      applyBytePatches(
+        requirePart(parts, name),
+        nodes.map((node) => ({
+          start: node.start,
+          end: node.end,
+          bytes: new Uint8Array()
+        }))
+      )
+    );
+}
+function nextPart(parts: PartMap, prefix: string, extension: string): string {
+  let index = 1;
+  while (parts.has(prefix + index + extension)) index++;
+  // IDs are scoped by a baseline version. Reusing a deleted ZIP name is safe:
+  // no command/proposal may apply without its original version precondition.
+  return prefix + index + extension;
+}
+function addRelationship(parts: PartMap, source: string, target: string, type: string): string {
+  ensureRels(parts, source);
+  const ids = new Set(relationships(parts, source).map((item) => attr(item, 'Id')));
+  let number = 1;
+  while (ids.has('rId' + number)) number++;
+  const id = 'rId' + number;
+  appendRoot(
+    parts,
+    relsPath(source),
+    '<Relationship xmlns="' +
+      NS.packageRelationships +
+      '" Id="' +
+      id +
+      '" Type="' +
+      relType +
+      type +
+      '" Target="' +
+      esc(relativeTarget(source, target)) +
+      '"/>'
+  );
+  return id;
+}
+function contentType(parts: PartMap, name: string, type: string): void {
+  const root = parseXml(requirePart(parts, typesName));
+  const found = elementsByNs(root, NS.contentTypes, 'Override').find(
+    (item) => attr(item, 'PartName') === '/' + name
+  );
+  if (found) {
+    if (attr(found, 'ContentType') !== type)
+      throw new OfficeError('packageInvalid', 'Content type conflict.');
+    return;
+  }
+  appendRoot(
+    parts,
+    typesName,
+    '<Override xmlns="' +
+      NS.contentTypes +
+      '" PartName="/' +
+      esc(name) +
+      '" ContentType="' +
+      type +
+      '"/>'
+  );
+}
+function copyContentType(parts: PartMap, source: string, target: string): void {
+  const override = elementsByNs(
+    parseXml(requirePart(parts, typesName)),
+    NS.contentTypes,
+    'Override'
+  ).find((item) => attr(item, 'PartName') === '/' + source);
+  const type = override && attr(override, 'ContentType');
+  if (type) contentType(parts, target, type);
+}
+function slide(model: DocumentModel, id: string): SlideModel {
+  const value = model.slides.find((item) => item.slideId === id);
+  if (!value) throw new OfficeError('targetMissing', 'Slide not found.');
+  return value;
+}
+function slideList(parts: PartMap): XmlElement {
+  const list = elementsByNs(
+    parseXml(requirePart(parts, presentationName)),
+    NS.presentation,
+    'sldIdLst'
+  )[0];
+  if (!list)
+    throw new OfficeError('unsupportedFeature', 'Presentation has no editable slide list.');
+  return list;
+}
+
+function insertPresentationSlide(
+  parts: PartMap,
+  model: DocumentModel,
+  part: string,
+  after?: SlideModel
+): void {
+  const rid = addRelationship(parts, presentationName, part, 'slide');
+  const id = Math.max(255, ...model.slides.map((item) => Number(item.presentationSlideId))) + 1;
+  const tag =
+    '<p:sldId xmlns:p="' +
+    NS.presentation +
+    '" xmlns:r="' +
+    NS.relationships +
+    '" id="' +
+    id +
+    '" r:id="' +
+    rid +
+    '"/>';
+  const data = requirePart(parts, presentationName),
+    list = slideList(parts);
+  const afterTag =
+    after &&
+    directChildren(list, NS.presentation, 'sldId').find(
+      (item) => attr(item, 'id') === after.presentationSlideId
+    );
+  if (afterTag)
+    parts.set(
+      presentationName,
+      applyBytePatches(data, [{ start: afterTag.end, end: afterTag.end, bytes: utf8Encode(tag) }])
+    );
+  else append(parts, presentationName, list, tag);
+  contentType(
+    parts,
+    part,
+    'application/vnd.openxmlformats-officedocument.presentationml.slide+xml'
+  );
+}
+
+export function applyInsertSlide(
+  parts: PartMap,
+  model: DocumentModel,
+  command: InsertSlideCommand
+): PartMap {
+  const part = nextPart(parts, 'ppt/slides/slide', '.xml');
+  const after = command.afterSlideId ? slide(model, command.afterSlideId) : model.slides.at(-1);
+  const source = after ?? model.slides[0];
+  const layout =
+    source &&
+    relationships(parts, source.partName).find(
+      (item) => attr(item, 'Type') === relType + 'slideLayout'
+    );
+  if (!source || !layout)
+    throw new OfficeError('unsupportedFeature', 'A native slide layout is required.');
+  const named = command.layout ? layoutGeometry(parts, command.layout) : undefined;
+  if (!named && command.layout && layoutGeometry(parts, 'cover'))
+    throw new OfficeError('operationInvalid', `这份演示文稿没有版式 ${command.layout}。`);
+  if (!named && isOfficeThemeId(command.theme))
+    throw new OfficeError('unsupportedFeature', '这份演示文稿没有该主题的版式。请先用该主题新建。');
+  const legacyTheme = isOfficeThemeId(command.theme) ? 'business' : (command.theme ?? 'business');
+  parts.set(
+    part,
+    named
+      ? placeholderSlideXml(named, {
+          title: command.title ?? 'Untitled',
+          bodies: command.bullets ?? []
+        })
+      : command.theme || command.layout || command.bullets
+        ? themedSlideXml(
+            command.title ?? 'Untitled',
+            command.bullets ?? [],
+            legacyTheme,
+            command.layout ?? 'bullets',
+            model.pageWidthEmu,
+            model.pageHeightEmu
+          )
+        : blankSlideXml(command.title ?? 'Untitled')
+  );
+  addRelationship(
+    parts,
+    part,
+    named ? named.part : resolveTarget(source.partName, attr(layout, 'Target') ?? ''),
+    'slideLayout'
+  );
+  insertPresentationSlide(parts, model, part, after);
+  return parts;
+}
+
+/** Clone the actual uploaded slide rather than synthesizing a visually similar
+ * replacement. Shared template assets (layout/master/media) remain shared;
+ * mutable chart XML is copied so a later data edit cannot alter the source. */
+export function applyDuplicateSlide(
+  parts: PartMap,
+  model: DocumentModel,
+  command: DuplicateSlideCommand
+): PartMap {
+  const source = slide(model, command.sourceSlideId);
+  const after = command.afterSlideId ? slide(model, command.afterSlideId) : model.slides.at(-1);
+  const part = nextPart(parts, 'ppt/slides/slide', '.xml');
+  parts.set(part, requirePart(parts, source.partName).slice());
+  const rels = relationships(parts, source.partName)
+    .filter((item) => {
+      const type = attr(item, 'Type') ?? '';
+      return !type.endsWith('/notesSlide') && !type.toLowerCase().includes('comment');
+    })
+    .map((item) => {
+      const id = attr(item, 'Id') ?? '';
+      const type = attr(item, 'Type') ?? '';
+      const external = attr(item, 'TargetMode') === 'External';
+      let target = attr(item, 'Target') ?? '';
+      if (!external && type.endsWith('/chart')) {
+        const sourceChart = resolveTarget(source.partName, target);
+        const clonedChart = nextPart(parts, 'ppt/charts/chart', '.xml');
+        parts.set(clonedChart, requirePart(parts, sourceChart).slice());
+        const chartRels = parts.get(relsPath(sourceChart));
+        if (chartRels) parts.set(relsPath(clonedChart), chartRels.slice());
+        copyContentType(parts, sourceChart, clonedChart);
+        target = relativeTarget(part, clonedChart);
+      }
+      return `<Relationship Id="${esc(id)}" Type="${esc(type)}" Target="${esc(target)}"${external ? ' TargetMode="External"' : ''}/>`;
+    })
+    .join('');
+  parts.set(
+    relsPath(part),
+    utf8Encode(`<Relationships xmlns="${NS.packageRelationships}">${rels}</Relationships>`)
+  );
+  insertPresentationSlide(parts, model, part, after);
+  return parts;
+}
+
+function rewriteSlideOrder(parts: PartMap, slides: SlideModel[]): void {
+  const data = requirePart(parts, presentationName),
+    list = slideList(parts);
+  const tags = directChildren(list, NS.presentation, 'sldId');
+  const next = slides
+    .map((item) => {
+      const tag = tags.find((tag) => attr(tag, 'id') === item.presentationSlideId);
+      if (!tag) throw new OfficeError('packageInvalid', 'Slide order has no native entry.');
+      return utf8Decode(data.slice(tag.start, tag.end));
+    })
+    .join('');
+  parts.set(
+    presentationName,
+    applyBytePatches(data, [{ start: list.openEnd, end: list.closeStart, bytes: utf8Encode(next) }])
+  );
+}
+export function applyMoveSlide(
+  parts: PartMap,
+  model: DocumentModel,
+  command: MoveSlideCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  if (command.afterSlideId === command.slideId)
+    throw new OfficeError('operationInvalid', 'Cannot move a slide after itself.');
+  if (command.afterSlideId) slide(model, command.afterSlideId);
+  const order = model.slides.filter((item) => item.slideId !== target.slideId);
+  const index = command.afterSlideId
+    ? order.findIndex((item) => item.slideId === command.afterSlideId)
+    : -1;
+  order.splice(index + 1, 0, target);
+  rewriteSlideOrder(parts, order);
+  return parts;
+}
+export function applyDeleteSlide(
+  parts: PartMap,
+  model: DocumentModel,
+  command: DeleteSlideCommand
+): PartMap {
+  if (model.slides.length <= 1)
+    throw new OfficeError('operationInvalid', 'Keep at least one slide.');
+  const target = slide(model, command.slideId);
+  rewriteSlideOrder(
+    parts,
+    model.slides.filter((item) => item.slideId !== target.slideId)
+  );
+  removeNodes(
+    parts,
+    presentationRels,
+    relationships(parts, presentationName).filter(
+      (item) =>
+        attr(item, 'TargetMode') !== 'External' &&
+        resolveTarget(presentationName, attr(item, 'Target') ?? '') === target.partName
+    )
+  );
+  const removed = new Set<string>();
+  const pending = [target.partName];
+  while (pending.length) {
+    const part = pending.pop()!;
+    if (removed.has(part) || !parts.has(part)) continue;
+    const outgoing = relationships(parts, part)
+      .filter((item) => attr(item, 'TargetMode') !== 'External')
+      .map((item) => resolveTarget(part, attr(item, 'Target') ?? ''));
+    parts.delete(part);
+    parts.delete(relsPath(part));
+    removed.add(part);
+    for (const dependency of outgoing) {
+      if (dependency === presentationName || dependency === typesName) continue;
+      if (!hasIncoming(parts, dependency)) pending.push(dependency);
+    }
+  }
+  if (hasIncoming(parts, target.partName))
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Other slides or custom parts still reference this slide.'
+    );
+  removeNodes(
+    parts,
+    typesName,
+    elementsByNs(parseXml(requirePart(parts, typesName)), NS.contentTypes, 'Override').filter(
+      (item) => removed.has((attr(item, 'PartName') ?? '').replace(/^\//, ''))
+    )
+  );
+  return parts;
+}
+function hasIncoming(parts: PartMap, target: string): boolean {
+  for (const [name, data] of parts) {
+    if (!name.endsWith('.rels')) continue;
+    const source = name.replace(/(^|\/)_rels\//, '$1').replace(/\.rels$/, '');
+    if (
+      elementsByNs(parseXml(data), NS.packageRelationships, 'Relationship').some(
+        (item) =>
+          attr(item, 'TargetMode') !== 'External' &&
+          resolveTarget(source, attr(item, 'Target') ?? '') === target
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
+export function notesPart(parts: PartMap, slidePart: string): string | undefined {
+  const relation = relationships(parts, slidePart).find(
+    (item) => attr(item, 'Type') === relType + 'notesSlide'
+  );
+  return relation ? resolveTarget(slidePart, attr(relation, 'Target') ?? '') : undefined;
+}
+export function notesBody(parts: PartMap, name: string): XmlElement {
+  const shape = elementsByNs(parseXml(requirePart(parts, name)), NS.presentation, 'sp').find(
+    (item) => elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'body')
+  );
+  const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
+  if (!body) throw new OfficeError('unsupportedFeature', 'Notes has no editable body placeholder.');
+  return body;
+}
+function replaceParagraphs(parts: PartMap, name: string, body: XmlElement, text: string): void {
+  const paragraphs = directChildren(body, NS.drawing, 'p');
+  const data = requirePart(parts, name);
+  const prefix = 'a';
+  const paragraph = serializeParagraph(prefix, [{ text }]).replace(
+    '<a:p>',
+    '<a:p xmlns:a="' + NS.drawing + '">'
+  );
+  if (!paragraphs.length) append(parts, name, body, paragraph);
+  else
+    parts.set(
+      name,
+      applyBytePatches(data, [
+        {
+          start: paragraphs[0]!.start,
+          end: paragraphs.at(-1)!.end,
+          bytes: utf8Encode(paragraph)
+        }
+      ])
+    );
+}
+export function applySetNotes(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetNotesCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  let name = notesPart(parts, target.partName);
+  if (!name) {
+    name = nextPart(parts, 'ppt/notesSlides/notesSlide', '.xml');
+    parts.set(
+      name,
+      utf8Encode(
+        '<p:notes xmlns:p="' +
+          NS.presentation +
+          '" xmlns:a="' +
+          NS.drawing +
+          '"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp></p:spTree></p:cSld></p:notes>'
+      )
+    );
+    addRelationship(parts, target.partName, name, 'notesSlide');
+    addRelationship(parts, name, target.partName, 'slide');
+    contentType(
+      parts,
+      name,
+      'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml'
+    );
+  }
+  replaceParagraphs(parts, name, notesBody(parts, name), command.text);
+  return parts;
+}
+
+/** Put the brand mark on every slide master. A later apply replaces the previous mark. */
+export function applyBrandMark(parts: PartMap, bytes: Uint8Array): void {
+  const png =
+    bytes.length >= 24 &&
+    [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte);
+  const jpeg =
+    bytes.length >= 4 &&
+    bytes[0] === 255 &&
+    bytes[1] === 216 &&
+    bytes.at(-2) === 255 &&
+    bytes.at(-1) === 217;
+  if (!png && !jpeg)
+    throw new OfficeError('unsupportedFeature', 'Only native PNG/JPEG images are accepted.');
+  const media = nextPart(parts, 'ppt/media/image', png ? '.png' : '.jpeg');
+  parts.set(media, bytes);
+  contentType(parts, media, png ? 'image/png' : 'image/jpeg');
+  const presentation = parts.get(presentationName);
+  const sldSz = presentation
+    ? elementsByNs(parseXml(presentation), NS.presentation, 'sldSz')[0]
+    : undefined;
+  const pageCx = Number(sldSz ? attr(sldSz, 'cx') : 0) || 12192000;
+  const pageCy = Number(sldSz ? attr(sldSz, 'cy') : 0) || 6858000;
+  const cx = Math.round(pageCx * 0.14);
+  const cy = Math.round(pageCy * 0.08);
+  const x = Math.round(pageCx - cx - pageCx * 0.04);
+  const y = Math.round(pageCy * 0.04);
+  let placed = 0;
+  for (const name of [...parts.keys()]) {
+    if (!/^ppt\/slideMasters\/[^/]+\.xml$/.test(name)) continue;
+    const existing = elementsByNs(
+      parseXml(requirePart(parts, name)),
+      NS.presentation,
+      'pic'
+    ).filter((pic) =>
+      elementsByNs(pic, NS.presentation, 'cNvPr').some((node) => attr(node, 'name') === 'BrandMark')
+    );
+    removeNodes(parts, name, existing);
+    const root = parseXml(requirePart(parts, name));
+    const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+    if (!tree) throw new OfficeError('packageInvalid', 'Slide master has no shape tree.');
+    const rid = addRelationship(parts, name, media, 'image');
+    const id =
+      Math.max(
+        1,
+        ...elementsByNs(root, NS.presentation, 'cNvPr').map((item) => Number(attr(item, 'id') ?? 0))
+      ) + 1;
+    append(
+      parts,
+      name,
+      tree,
+      '<p:pic xmlns:p="' +
+        NS.presentation +
+        '" xmlns:a="' +
+        NS.drawing +
+        '" xmlns:r="' +
+        NS.relationships +
+        '"><p:nvPicPr><p:cNvPr id="' +
+        id +
+        '" name="BrandMark"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="' +
+        rid +
+        '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
+        x +
+        '" y="' +
+        y +
+        '"/><a:ext cx="' +
+        cx +
+        '" cy="' +
+        cy +
+        '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+    );
+    placed += 1;
+  }
+  if (placed === 0) throw new OfficeError('packageInvalid', 'Presentation has no slide master.');
+}
+
+export function applyInsertImage(
+  parts: PartMap,
+  model: DocumentModel,
+  command: InsertImageCommand,
+  host: KernelHost
+): PartMap {
+  const target = slide(model, command.slideId);
+  if (!host.asset)
+    throw new OfficeError('permissionDenied', 'Host has not authorized the image asset.');
+  const bytes = host.asset(command.assetId);
+  const png =
+    bytes.length >= 24 &&
+    [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte);
+  const jpeg =
+    bytes.length >= 4 &&
+    bytes[0] === 255 &&
+    bytes[1] === 216 &&
+    bytes.at(-2) === 255 &&
+    bytes.at(-1) === 217;
+  if (!png && !jpeg)
+    throw new OfficeError('unsupportedFeature', 'Only native PNG/JPEG images are accepted.');
+  const media = nextPart(parts, 'ppt/media/image', png ? '.png' : '.jpeg');
+  parts.set(media, bytes);
+  const rid = addRelationship(parts, target.partName, media, 'image');
+  const root = parseXml(requirePart(parts, target.partName));
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((item) => Number(attr(item, 'id')))
+    ) + 1;
+  const slot =
+    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'pic') : undefined;
+  if (command.xEmu === undefined && command.requirePlaceholder && !slot)
+    throw new OfficeError('operationInvalid', '这页没有图片占位符，需要给出位置和大小。');
+  const x = command.xEmu ?? slot?.x ?? Math.round(model.pageWidthEmu * 0.125);
+  const y = command.yEmu ?? slot?.y ?? Math.round(model.pageHeightEmu * 0.24);
+  const cx = command.cxEmu ?? slot?.cx ?? Math.round(model.pageWidthEmu * 0.5);
+  const cy = command.cyEmu ?? slot?.cy ?? Math.round(model.pageHeightEmu * 0.5);
+  const geom = slot && /^[A-Za-z0-9]+$/.test(slot.geom) ? slot.geom : 'rect';
+  const mark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="pic" idx="${slot.idx}"/>` : '';
+  append(
+    parts,
+    target.partName,
+    tree,
+    '<p:pic xmlns:p="' +
+      NS.presentation +
+      '" xmlns:a="' +
+      NS.drawing +
+      '" xmlns:r="' +
+      NS.relationships +
+      '"><p:nvPicPr><p:cNvPr id="' +
+      id +
+      '" name="' +
+      esc(command.name ?? 'Picture ' + id) +
+      '"/><p:cNvPicPr/><p:nvPr>' +
+      mark +
+      '</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="' +
+      rid +
+      '">' +
+      srcRectXml(slot?.crop) +
+      '</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
+      x +
+      '" y="' +
+      y +
+      '"/><a:ext cx="' +
+      cx +
+      '" cy="' +
+      cy +
+      '"/></a:xfrm><a:prstGeom prst="' +
+      geom +
+      '"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+  );
+  contentType(parts, media, png ? 'image/png' : 'image/jpeg');
+  return parts;
+}
+
+const chartFormula = (column: number, start: number, end: number) =>
+  `Sheet1!$${String.fromCharCode(65 + column)}$${start}:$${String.fromCharCode(65 + column)}$${end}`;
+const chartStringCache = (values: string[]) =>
+  `<c:strCache><c:ptCount val="${values.length}"/>${values.map((value, index) => `<c:pt idx="${index}"><c:v>${esc(value)}</c:v></c:pt>`).join('')}</c:strCache>`;
+const chartNumberCache = (values: number[]) =>
+  `<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${values.map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join('')}</c:numCache>`;
+
+function chartSeriesXml(
+  categories: string[],
+  series: OfficeChartSeries[],
+  kind: OfficeChartKind
+): string {
+  const slots = ['accent1', 'accent3', 'accent4', 'accent5', 'accent6', 'accent2'];
+  return series
+    .map((item, index) => {
+      const points =
+        kind === 'pie' || kind === 'doughnut'
+          ? categories
+              .map(
+                (_, point) =>
+                  `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${slots[point % slots.length]}"/></a:solidFill></c:spPr></c:dPt>`
+              )
+              .join('')
+          : '';
+      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${slots[index % slots.length]}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
+    })
+    .join('');
+}
+
+function packagedChartStyle(parts: PartMap): number {
+  for (const [name, bytes] of parts) {
+    if (!/^ppt\/theme\/theme\d+\.xml$/.test(name)) continue;
+    const themeName = attr(parseXml(bytes), 'name');
+    if (themeName) return officeChartStyle(themeName);
+  }
+  return 10;
+}
+
+function chartXml(
+  kind: OfficeChartKind,
+  title: string | undefined,
+  categories: string[],
+  series: OfficeChartSeries[],
+  style = 10
+): Uint8Array {
+  const body = chartSeriesXml(categories, series, kind);
+  const axis =
+    kind === 'pie' || kind === 'doughnut'
+      ? ''
+      : '<c:axId val="184422312"/><c:axId val="184424376"/>';
+  const plot =
+    kind === 'column' || kind === 'bar'
+      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}<c:gapWidth val="90"/>${axis}</c:barChart>`
+      : kind === 'line'
+        ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}<c:marker val="1"/>${axis}</c:lineChart>`
+        : kind === 'area'
+          ? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}${axis}</c:areaChart>`
+          : kind === 'doughnut'
+            ? `<c:doughnutChart><c:varyColors val="1"/>${body}<c:holeSize val="58"/><c:firstSliceAng val="270"/></c:doughnutChart>`
+            : `<c:pieChart><c:varyColors val="1"/>${body}<c:firstSliceAng val="270"/></c:pieChart>`;
+  const axes =
+    kind === 'pie' || kind === 'doughnut'
+      ? ''
+      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+  const titleXml = title
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1800" b="1"/><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    : '';
+  const legend =
+    series.length > 1 || kind === 'pie' || kind === 'doughnut'
+      ? '<c:legend><c:legendPos val="b"/><c:layout/><c:overlay val="0"/></c:legend>'
+      : '';
+  return utf8Encode(
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${NS.chart}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}"><c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/><c:chart>${titleXml}<c:autoTitleDeleted val="${title ? 0 : 1}"/><c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:style val="${style}"/><c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings></c:chartSpace>`
+  );
+}
+
+function chartPartForElement(parts: PartMap, element: ElementModel): string {
+  const frame = nativeElement(parts, element);
+  const reference = elementsByNs(frame, NS.chart, 'chart')[0];
+  const rid = reference && (attr(reference, 'id', NS.relationships) ?? attr(reference, 'id'));
+  const relation =
+    rid &&
+    relationships(parts, element.partName).find(
+      (item) => attr(item, 'Id') === rid && (attr(item, 'Type') ?? '').endsWith('/chart')
+    );
+  if (!relation) throw new OfficeError('targetMissing', 'Selected object is not a native chart.');
+  return resolveTarget(element.partName, attr(relation, 'Target') ?? '');
+}
+
+export function chartData(parts: PartMap, element: ElementModel): DisplayChart | undefined {
+  if (element.kind !== 'graphicFrame') return undefined;
+  try {
+    return parseChart(parseXml(requirePart(parts, chartPartForElement(parts, element))));
+  } catch {
+    return undefined;
+  }
+}
+
+function srcRectXml(crop: string | undefined): string {
+  if (!crop) return '';
+  const pairs = crop.split(',');
+  const keys = ['l', 't', 'r', 'b'];
+  if (
+    pairs.length !== 4 ||
+    pairs.some((pair, index) => !new RegExp(`^${keys[index]}=\\d+$`).test(pair))
+  )
+    return '';
+  return `<a:srcRect ${pairs.map((pair) => pair.replace('=', '="') + '"').join(' ')}/>`;
+}
+
+export function applyInsertChart(
+  parts: PartMap,
+  model: DocumentModel,
+  command: InsertChartCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const slot =
+    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'chart') : undefined;
+  if (command.xEmu === undefined && !slot)
+    throw new OfficeError('operationInvalid', '这页没有图表占位符，需要给出位置和大小。');
+  const x = command.xEmu ?? slot!.x;
+  const y = command.yEmu ?? slot!.y;
+  const cx = command.cxEmu ?? slot!.cx;
+  const cy = command.cyEmu ?? slot!.cy;
+  chartLayout(
+    cx / 9525,
+    cy / 9525,
+    command.chartType,
+    command.title,
+    command.categories,
+    command.series
+  );
+  const part = nextPart(parts, 'ppt/charts/chart', '.xml');
+  parts.set(
+    part,
+    chartXml(
+      command.chartType,
+      command.title,
+      command.categories,
+      command.series,
+      packagedChartStyle(parts)
+    )
+  );
+  contentType(parts, part, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
+  const rid = addRelationship(parts, target.partName, part, 'chart');
+  const bytes = requirePart(parts, target.partName);
+  const root = parseXml(bytes);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((item) => Number(attr(item, 'id')))
+    ) + 1;
+  const chartMark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="chart" idx="${slot.idx}"/>` : '';
+  const fragment = `<p:graphicFrame xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}" xmlns:c="${NS.chart}"><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Chart ${id}"/><p:cNvGraphicFramePr/><p:nvPr>${chartMark}</p:nvPr></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></p:xfrm><a:graphic><a:graphicData uri="${NS.chart}"><c:chart r:id="${rid}"/></a:graphicData></a:graphic></p:graphicFrame>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(bytes, [
+      {
+        start: tree.closeStart,
+        end: tree.closeStart,
+        bytes: utf8Encode(fragment)
+      }
+    ])
+  );
+  return parts;
+}
+
+export function applySetChartData(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetChartDataCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  chartLayout(
+    element.cxEmu / 9525,
+    element.cyEmu / 9525,
+    command.chartType,
+    command.title,
+    command.categories,
+    command.series
+  );
+  const part = chartPartForElement(parts, element);
+  parts.set(
+    part,
+    chartXml(
+      command.chartType,
+      command.title,
+      command.categories,
+      command.series,
+      packagedChartStyle(parts)
+    )
+  );
+  return parts;
+}
+
+export function nativeElement(parts: PartMap, element: ElementModel): XmlElement {
+  const root = parseXml(requirePart(parts, element.partName));
+  const candidates = ['sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp']
+    .flatMap((kind) => elementsByNs(root, NS.presentation, kind))
+    .filter((shape) => {
+      const property = elementsByNs(shape, NS.presentation, 'cNvPr')[0];
+      return (
+        property &&
+        attr(property, 'id') === element.sourceId &&
+        attr(property, 'name') === element.name
+      );
+    });
+  if (candidates.length !== 1)
+    throw new OfficeError('targetMissing', 'Element identity is missing or ambiguous.');
+  return candidates[0]!;
+}
+export function applySetTransform(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTransformCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const shape = nativeElement(parts, element);
+  const xfrm =
+    elementsByNs(shape, NS.drawing, 'xfrm')[0] ?? elementsByNs(shape, NS.presentation, 'xfrm')[0];
+  const off = xfrm && directChildren(xfrm, NS.drawing, 'off')[0],
+    ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
+  if (!off || !ext)
+    throw new OfficeError('unsupportedFeature', 'Element has no explicit transform.');
+  const pairs: Array<[XmlElement, string, number]> = [
+    [off, 'x', command.xEmu],
+    [off, 'y', command.yEmu],
+    [ext, 'cx', command.cxEmu],
+    [ext, 'cy', command.cyEmu]
+  ];
+  const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
+  if (table) {
+    // Table row heights and grid widths are native dimensions, not children
+    // scaled by the graphic frame. Update both so preview and PowerPoint agree.
+    const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
+    if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
+    for (const [nodes, name, target] of [
+      [directChildren(table, NS.drawing, 'tr'), 'h', command.cyEmu],
+      [directChildren(grid, NS.drawing, 'gridCol'), 'w', command.cxEmu]
+    ] as const) {
+      const sizes = nodes.map((node) => Number(attr(node, name)));
+      const total = sizes.reduce((sum, value) => sum + value, 0);
+      if (
+        !nodes.length ||
+        !Number.isSafeInteger(total) ||
+        sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
+      ) {
+        throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
+      }
+      let cumulative = 0,
+        previous = 0;
+      for (let index = 0; index < nodes.length; index += 1) {
+        cumulative += sizes[index]!;
+        // Rounded cumulative boundaries avoid drift on non-divisible sizes.
+        const boundary =
+          index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
+        const size = boundary - previous;
+        if (size < 1)
+          throw new OfficeError(
+            'operationInvalid',
+            'Table is too small to retain all rows and columns.'
+          );
+        pairs.push([nodes[index]!, name, size]);
+        previous = boundary;
+      }
+    }
+  }
+  parts.set(
+    element.partName,
+    applyBytePatches(
+      requirePart(parts, element.partName),
+      pairs.map(([node, name, value]) => {
+        const attribute = node.attrs.find((item) => item.localName === name);
+        if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
+        return {
+          start: attribute.valueStart,
+          end: attribute.valueEnd,
+          bytes: utf8Encode(String(value))
+        };
+      })
+    )
+  );
+  return parts;
+}
+export function tableCell(
+  parts: PartMap,
+  element: ElementModel,
+  row: number,
+  column: number
+): XmlElement {
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  if (!table)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const lines = directChildren(table, NS.drawing, 'tr');
+  const line = lines[row];
+  const cell = line && directChildren(line, NS.drawing, 'tc')[column];
+  if (!cell)
+    throw new OfficeError(
+      'targetMissing',
+      'Table cell is outside the existing table. Row and column are zero-based; setTableCell does not add rows or columns. Inspect this table before editing. To change its structure, replace the selected table with insertTable or regenerate only the selected page, as authorized by the user.',
+      {
+        elementId: element.elementId,
+        row,
+        column,
+        rowCount: lines.length,
+        columnCount: Math.max(
+          0,
+          ...lines.map((item) => directChildren(item, NS.drawing, 'tc').length)
+        ),
+        indexBase: 0
+      }
+    );
+  if (
+    ['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) ||
+    ['gridSpan', 'rowSpan'].some((name) => Number(attr(cell, name) ?? '1') !== 1)
+  ) {
+    throw new OfficeError('unsupportedFeature', 'Merged cells are preserve-only.');
+  }
+  return cell;
+}
+export function applySetTableCell(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableCellCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const cell = tableCell(parts, element, command.row, command.column);
+  const body = directChildren(cell, NS.drawing, 'txBody')[0];
+  if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
+  replaceParagraphs(parts, element.partName, body, command.text);
+  return parts;
+}
+
+// Native DrawingML table with the standard "Medium Style 2 - Accent 1" GUID so
+// PowerPoint/WPS render a real styled table; cells stay individually editable.
+const DEFAULT_TABLE_STYLE = '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}';
+
+function tableStyleId(parts: PartMap): string {
+  const styled = parts.get('ppt/tableStyles.xml');
+  if (!styled) return DEFAULT_TABLE_STYLE;
+  return new TextDecoder().decode(styled).includes(OFFICE_THEME_TABLE_STYLE)
+    ? OFFICE_THEME_TABLE_STYLE
+    : DEFAULT_TABLE_STYLE;
+}
+
+export function applyInsertTable(
+  parts: PartMap,
+  model: DocumentModel,
+  command: InsertTableCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const slot =
+    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'tbl') : undefined;
+  if (command.xEmu === undefined && !slot)
+    throw new OfficeError('operationInvalid', '这页没有表格占位符，需要给出位置和大小。');
+  const x = command.xEmu ?? slot!.x;
+  const y = command.yEmu ?? slot!.y;
+  const cx = command.cxEmu ?? slot!.cx;
+  const cy = command.cyEmu ?? slot!.cy;
+  const cells = command.rows * command.columns;
+  const estimatedNodes = cells * 6 + command.rows + command.columns + 20;
+  const estimatedBytes = cells * 100 + (command.rows + command.columns) * 64 + 1024;
+  if (
+    !Number.isSafeInteger(cells) ||
+    estimatedNodes > MAX_XML_NODES ||
+    estimatedBytes > MAX_PART_BYTES
+  )
+    throw new OfficeError(
+      'operationInvalid',
+      `PPT 表格需要约 ${estimatedNodes} 个 XML 节点、${estimatedBytes} 字节，超过当前解析器的节点或部件资源预算；文档未保存。`
+    );
+  // An empty editable cell still needs a representable area in the rendered slide.
+  if (cx / command.columns < 9525 || cy / command.rows < 9525)
+    throw new OfficeError(
+      'operationInvalid',
+      `PPT 表格 ${command.rows} 行、${command.columns} 列在指定区域中单元格不足 1 像素；请扩大表格区域或拆分表格，文档未保存。`
+    );
+  const bytes = requirePart(parts, target.partName);
+  const root = parseXml(bytes);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((item) => Number(attr(item, 'id')))
+    ) + 1;
+  const columnWidth = Math.floor(cx / command.columns);
+  const rowHeight = Math.floor(cy / command.rows);
+  const grid = Array.from(
+    { length: command.columns },
+    () => `<a:gridCol w="${columnWidth}"/>`
+  ).join('');
+  const cell = `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>`;
+  const rows = Array.from(
+    { length: command.rows },
+    () => `<a:tr h="${rowHeight}">${cell.repeat(command.columns)}</a:tr>`
+  ).join('');
+  const tableMark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="tbl" idx="${slot.idx}"/>` : '';
+  const fragment = `<p:graphicFrame xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr/><p:nvPr>${tableMark}</p:nvPr></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${tableStyleId(parts)}</a:tableStyleId></a:tblPr><a:tblGrid>${grid}</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(bytes, [
+      {
+        start: tree.closeStart,
+        end: tree.closeStart,
+        bytes: utf8Encode(fragment)
+      }
+    ])
+  );
+  return parts;
+}
+export function nativeText(root: XmlElement): string {
+  return elementsByNs(root, NS.drawing, 't')
+    .map((item) =>
+      item.children
+        .filter((child) => child.kind === 'text')
+        .map((child) => (child.kind === 'text' ? child.text : ''))
+        .join('')
+    )
+    .join('');
+}

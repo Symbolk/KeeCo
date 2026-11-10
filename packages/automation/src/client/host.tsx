@@ -1,0 +1,33 @@
+import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import type { AutomationSection } from './sections';
+export interface AutomationUIHost {
+  Frame: ComponentType<{
+    title: string;
+    section: AutomationSection;
+    sections: { value: AutomationSection; label: string; icon: LucideIcon; count?: number }[];
+    onChange: (section: AutomationSection) => void;
+    children: ReactNode;
+    footer?: ReactNode;
+    compact?: boolean;
+    path?: ReactNode;
+    actions?: ReactNode;
+    className?: string;
+  }>;
+  QueryMessage: ComponentType<{
+    signedIn: boolean;
+    loading: boolean;
+    error: unknown;
+    empty: string;
+    children: ReactNode;
+    count: number;
+    retry: () => unknown;
+  }>;
+  MessageText: ComponentType<{ text: string }>;
+}
+export const AutomationUIHostContext = createContext<AutomationUIHost | null>(null);
+export function useAutomationUIHost() {
+  const value = useContext(AutomationUIHostContext);
+  if (!value) throw new Error('Automation UI host unavailable');
+  return value;
+}

@@ -1,0 +1,798 @@
+import { expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
+import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
+import type { RunSettlementCallback } from '@keeco/execution-plane';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
+import { foldInputProcessing } from '@keeco/harness';
+import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
+import {
+  FixtureSessionTable,
+  MemoryRunLedger,
+  GatedGovernedClient,
+  MemorySessionPersistence,
+  createMemoryPersistencePlugin,
+  fixtureResolver,
+  invocationFor,
+  until,
+  delay
+} from './fixtures/dsh-run-path/helpers.js';
+
+async function loopFixture(callback?: RunSettlementCallback) {
+  const table = new FixtureSessionTable();
+  const ledger = new MemoryRunLedger({ table });
+  const client = new GatedGovernedClient(ledger.events);
+  const backends: MemorySessionPersistence[] = [];
+  const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'audit' });
+  const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+  const runId = newEntityId(),
+    runtimeSessionId = newEntityId(),
+    publicationId = newEntityId();
+  ledger.seedRun(runId);
+  const generation = await bootstrap.mount({
+    role: 'api',
+    ownerId: 'audit',
+    publicationId,
+    entries: [{ id: 'persist', name: 'audit-persistence' }],
+    moduleResolver: fixtureResolver(
+      new Map([
+        ['audit-persistence', createMemoryPersistencePlugin('audit-persistence', backends, table)]
+      ])
+    )
+  });
+  bootstrap.registerGovernedRoutes({
+    routes: { governed: { name: 'isolated audit model' } },
+    clientFor: () => client,
+    resolveInvocation: async (input) => {
+      const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+      return bound ? invocationFor(bound, input.callId) : null;
+    }
+  });
+  const selected = await orchestrator.selectOrCreate(
+    {
+      ownership: {
+        tenantId: newEntityId(),
+        conversationId: newEntityId(),
+        runId,
+        runtimeSessionId,
+        publicationId,
+        generationId: generation.id,
+        createdAt: new Date().toISOString()
+      },
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: false
+    },
+    callback
+  );
+  if (selected.path !== 'bridge') throw Error('bridge required');
+  return {
+    ledger,
+    client,
+    orchestrator,
+    runId,
+    generation,
+    backends,
+    run: selected.run,
+    close: async () => {
+      client.release();
+      await orchestrator.dispose();
+      await bootstrap.close();
+    }
+  };
+}
+
+it('unknown side effect with a durable receipt must block successful settlement', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-state-audit-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+  try {
+    const store = await SqliteRunStore.open(db);
+    await db.query(
+      'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+    );
+    const runId = newEntityId(),
+      runtimeSessionId = newEntityId(),
+      tenantId = newEntityId();
+    const submitted = await store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId,
+      workspaceId: newEntityId(),
+      authority: 'local',
+      idempotencyKey: 'isolated-audit',
+      idempotencyDigest: 'isolated-audit',
+      prompt: 'work',
+      tools: [],
+      budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+      binding: null,
+      principal: null,
+      history: null,
+      now: new Date()
+    });
+    expect(submitted.outcome).toBe('created');
+    const ledger = new SqliteRunLedgerPort(db);
+    const claim = await ledger.claimQueuedRun({
+      tenantId,
+      conversationId: newEntityId(),
+      runId,
+      runtimeSessionId,
+      publicationId: newEntityId(),
+      generationId: newEntityId(),
+      createdAt: new Date().toISOString()
+    });
+    expect(claim.claimed).toBe(true);
+    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+    for (const outcome of ['succeeded', 'external-unknown'] as const) {
+      const callId = newEntityId(),
+        attemptId = newEntityId();
+      const intent = {
+        arguments: {},
+        schemaDigest: 'sha256:' + 'a'.repeat(64),
+        sideEffect: 'external-unknown' as const,
+        executionPin: { capability: 'audit.effect' }
+      };
+      expect(
+        (
+          await ledger.beginDispatch({
+            ownership,
+            callId,
+            attemptId,
+            providerOrTool: 'audit.effect',
+            kind: 'tool',
+            intent
+          })
+        ).state
+      ).toBe('new');
+      await ledger.recordReceipt(
+        {
+          runId,
+          callId,
+          attemptId,
+          providerOrTool: 'audit.effect',
+          kind: 'tool',
+          writerFence: ownership.writerFence,
+          intent
+        },
+        {
+          outcome,
+          result: { text: outcome },
+          ...(outcome === 'external-unknown'
+            ? { reason: 'effect may have happened; outcome unconfirmed' }
+            : {})
+        }
+      );
+    }
+    const verdict = await ledger.settleBridgedRun(runId, {
+      output: null,
+      writerFence: ownership.writerFence
+    });
+    expect((await store.getRun(runId))?.status).toBe('running');
+    expect(
+      (await ledger.loadCorrelations(runId)).filter(
+        (c) => c.receipt?.outcome === 'external-unknown'
+      )
+    ).toHaveLength(1);
+    expect(verdict).toMatchObject({ settled: false, blocked: 'external-unknown' });
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('retries a transient input acknowledgement without another model call or redelivery', async () => {
+  let settlements = 0;
+  const h = await loopFixture(async () => {
+    settlements++;
+  });
+  try {
+    const inputId = newEntityId();
+    h.ledger.failAcknowledgeOnce.add(inputId);
+    await h.orchestrator.deliver(h.runId, inputId, 'one request');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settlements).toBe(1);
+    expect(h.client.calls).toHaveLength(1);
+    expect((await h.ledger.loadRunInputs(h.runId))[0]?.processedAt).toBeTruthy();
+    expect(h.orchestrator.settlementDiagnostics().size).toBe(0);
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+    expect(await h.orchestrator.deliver(h.runId, inputId, 'one request')).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
+it('a followup completed during settlement retry must receive its processing acknowledgement', async () => {
+  let attempts = 0,
+    settled = false;
+  const h: Awaited<ReturnType<typeof loopFixture>> = await loopFixture(async (runId) => {
+    attempts++;
+    if (attempts === 1) throw Error('one transient settlement write failure');
+    const inputs = await h.ledger.loadRunInputs(runId);
+    // Same prerequisite as both production settleBridgedRun implementations.
+    // Fixture records processedAt after validating the stored turn proof;
+    // its public records do not expose the SQL processed_event_seq column.
+    if (inputs.some((row) => !row.processedAt)) throw Error('input-pending');
+    settled = true;
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => attempts === 1);
+    const second = newEntityId();
+    await h.orchestrator.deliver(h.runId, second, 'second');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    // Deliberately do not call BridgedAgentRun.whenIdle ourselves: doing so
+    // would repair the missing acknowledgement and mask the production race.
+    await h.run.agent.whenIdle();
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).toBe(true);
+    expect(attempts).toBe(2);
+    expect(h.client.calls).toHaveLength(2);
+    expect(foldInputProcessing(h.run.agent.session.workingEvents()).completed.has(second)).toBe(
+      true
+    );
+    expect((await h.ledger.loadRunInputs(h.runId)).every((row) => row.processedAt)).toBe(true);
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
+it('cancellation routed through another owner must eventually abort the held native call', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-cancel-owner-audit-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+  const bootstrap = new HarnessBootstrap({
+    role: 'worker',
+    ownerId: 'holder',
+    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+  });
+  const ledger = new SqliteRunLedgerPort(db);
+  const owner = new AgentRunOrchestrator({ bootstrap, ledger });
+  const other = new AgentRunOrchestrator({ bootstrap, ledger });
+  const client = new GatedGovernedClient([]);
+  try {
+    const store = await SqliteRunStore.open(db);
+    await db.query(
+      'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+    );
+    const runId = newEntityId(),
+      runtimeSessionId = newEntityId(),
+      tenantId = newEntityId(),
+      publicationId = newEntityId();
+    const generation = await bootstrap.mount({
+      role: 'worker',
+      ownerId: 'holder',
+      publicationId,
+      entries: [],
+      moduleResolver: fixtureResolver(new Map())
+    });
+    bootstrap.registerGovernedRoutes({
+      routes: { governed: { name: 'isolated cancellable request' } },
+      clientFor: () => client,
+      resolveInvocation: async (input) => {
+        const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+        return bound ? invocationFor(bound, input.callId) : null;
+      }
+    });
+    expect(
+      (
+        await store.submitRun({
+          runId,
+          taskId: newEntityId(),
+          tenantId,
+          workspaceId: newEntityId(),
+          authority: 'local',
+          idempotencyKey: 'cancel-audit',
+          idempotencyDigest: 'cancel-audit',
+          prompt: 'work',
+          tools: [],
+          budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+          binding: null,
+          principal: null,
+          history: null,
+          now: new Date()
+        })
+      ).outcome
+    ).toBe('created');
+    const selected = await owner.selectOrCreate(
+      {
+        ownership: {
+          tenantId,
+          conversationId: newEntityId(),
+          runId,
+          runtimeSessionId,
+          publicationId,
+          generationId: generation.id,
+          createdAt: new Date().toISOString()
+        },
+        agentOptions: { provider: 'governed', model: 'audit' },
+        resume: false,
+        leaseMs: 600
+      },
+      async (id, context) => {
+        const result = await ledger.settleBridgedRun(id, {
+          output: null,
+          writerFence: context.writerFence
+        });
+        if (!result.settled && result.blocked !== 'run-not-running') throw Error(result.blocked);
+      }
+    );
+    if (selected.path !== 'bridge') throw Error('bridge required');
+    await owner.deliver(runId, newEntityId(), 'work');
+    await until(() => client.inFlight);
+    expect((await store.cancelRun(runId, new Date())).outcome).toBe('canceled');
+    expect(await other.cancelBridgedRun(runId)).toBe(false);
+    await delay(850); // More than a complete lease and four renewal intervals.
+    const aborted = client.calls[0]?.signal?.aborted;
+    expect(selected.run.holdState?.().lost).toBeNull();
+    expect(await ledger.renewWriter(selected.run.ownership)).toBe(true);
+    expect(aborted).toBe(true);
+    expect(await owner.deliver(runId, newEntityId(), 'must not start')).toBe(false);
+    client.release();
+    await selected.run.whenIdle();
+    expect(client.calls).toHaveLength(1);
+    const correlations = await ledger.loadCorrelations(runId);
+    expect(correlations).toHaveLength(1);
+    expect(correlations[0]?.receipt?.outcome).toBe('cancelled');
+    expect((await store.getRun(runId))?.status).toBe('canceled');
+    expect(await ledger.claimQueuedRun(selected.run.ownership)).toMatchObject({
+      claimed: false,
+      reason: 'terminal'
+    });
+    expect(
+      await ledger.settleBridgedRun(runId, {
+        output: null,
+        writerFence: selected.run.ownership.writerFence
+      })
+    ).toMatchObject({ settled: false, blocked: 'run-not-running' });
+    await until(() => owner.bridgedRunIds().length === 0);
+    expect(await ledger.renewWriter(selected.run.ownership)).toBe(false);
+  } finally {
+    client.release();
+    await owner.dispose();
+    await other.dispose();
+    await bootstrap.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('latches followup at the final turn microtask and whenIdle follows the next turn exactly once', async () => {
+  const h = await loopFixture();
+  let inserted = false;
+  const detach = h.generation.internalContext().on('session/event', (session, event) => {
+    if (session !== h.run.agent.session || event.type !== 'turn/end' || inserted) return;
+    inserted = true;
+    // turn() has checked the empty inbox by the time this runs, but kick()
+    // has not resumed its await or published idle yet.
+    queueMicrotask(() =>
+      h.run.agent.followup(
+        createUserMessage({
+          source: { kind: 'user' },
+          content: [{ type: 'text', text: 'follow up at convergence' }]
+        })
+      )
+    );
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    let idle = false;
+    const done = h.run.whenIdle().then(() => {
+      idle = true;
+    });
+    h.client.release();
+    await until(() => h.client.calls.length === 2);
+    expect(idle).toBe(false);
+    h.client.release();
+    await done;
+    expect(h.run.agent.inbox.nextTurn).toHaveLength(0);
+    expect(h.run.agent.inbox.nextStep).toHaveLength(0);
+    expect(h.client.calls).toHaveLength(2);
+    expect(h.run.agent.session.workingEvents().filter((e) => e.type === 'turn/end')).toHaveLength(
+      2
+    );
+  } finally {
+    detach();
+    await h.close();
+  }
+});
+
+it('serializes concurrent duplicate deliveries and never starts a second call for the same input', async () => {
+  const h = await loopFixture();
+  try {
+    const input = newEntityId();
+    expect(
+      await Promise.all(
+        Array.from({ length: 6 }, () => h.orchestrator.deliver(h.runId, input, 'once'))
+      )
+    ).toEqual(Array(6).fill(true));
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await h.run.whenIdle();
+    expect(await h.orchestrator.deliver(h.runId, input, 'once')).toBe(true);
+    await h.run.whenIdle();
+    expect(h.client.calls).toHaveLength(1);
+    expect(await h.ledger.loadRunInputs(h.runId)).toHaveLength(1);
+  } finally {
+    await h.close();
+  }
+});
+
+it('refuses a new delivery queued behind a successful final commit', async () => {
+  let complete!: () => void;
+  let entered = false;
+  const commit = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  const h = await loopFixture(async () => {
+    entered = true;
+    await commit;
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => entered);
+    const extra = h.orchestrator.deliver(h.runId, newEntityId(), 'too late');
+    complete();
+    expect(await extra).toBe(false);
+    await until(() => h.orchestrator.bridgedRunIds().length === 0);
+    expect(h.client.calls).toHaveLength(1);
+    expect(await h.ledger.loadRunInputs(h.runId)).toHaveLength(1);
+  } finally {
+    complete();
+    await h.close();
+  }
+});
+
+it('cancels an old settlement retry before resuming the same run under a new fence', async () => {
+  let oldAttempts = 0,
+    newSettlements = 0;
+  const h = await loopFixture(async () => {
+    oldAttempts++;
+    throw Error('transient commit failure');
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => oldAttempts === 1);
+    await h.orchestrator.release(h.runId);
+    const resumed = await h.orchestrator.selectOrCreate(
+      {
+        ownership: h.run.ownership,
+        agentOptions: { provider: 'governed', model: 'audit' },
+        resume: true
+      },
+      async () => {
+        newSettlements++;
+      }
+    );
+    if (resumed.path !== 'bridge') throw Error('bridge required');
+    expect(resumed.run.ownership.writerFence).not.toBe(h.run.ownership.writerFence);
+    await until(() => h.orchestrator.bridgedRunIds().length === 0);
+    await delay(650);
+    expect(oldAttempts).toBe(1);
+    expect(newSettlements).toBe(1);
+    expect(h.client.calls).toHaveLength(1);
+  } finally {
+    await h.close();
+  }
+});
+
+it('automatically recovers exhausted acknowledgement retries without redelivery or execution', async () => {
+  let settlements = 0;
+  const h = await loopFixture(async () => {
+    settlements++;
+  });
+  const ack = vi.spyOn(h.ledger, 'acknowledgeInputProcessed');
+  try {
+    ack.mockRejectedValue(new Error('storage temporarily unavailable'));
+    const inputId = newEntityId();
+    await h.orchestrator.deliver(h.runId, inputId, 'once');
+    await until(() => h.client.inFlight);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    h.client.release();
+    await h.run.agent.whenIdle();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(h.orchestrator.settlementDiagnostics().get(h.runId)?.attempts).toBe(5);
+    expect(settlements).toBe(0);
+    ack.mockRestore();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(h.orchestrator.bridgedRunIds()).toHaveLength(0);
+    expect(settlements).toBe(1);
+    expect(h.client.calls).toHaveLength(1);
+    expect(h.orchestrator.settlementDiagnostics().size).toBe(0);
+  } finally {
+    ack.mockRestore();
+    vi.useRealTimers();
+    await h.close();
+  }
+});
+
+it('retries the actual session flush before confirming inputs or settling', async () => {
+  let settlements = 0;
+  const h = await loopFixture(async () => {
+    settlements++;
+  });
+  const flush = vi.spyOn(h.generation.internalContext().sessions, 'flush');
+  let ended = false;
+  let before = 0;
+  const detach = h.generation.internalContext().on('session/event', (session, event) => {
+    if (session !== h.run.agent.session || event.type !== 'turn/end' || ended) return;
+    ended = true;
+    before = flush.mock.calls.length;
+    h.backends[0]!.failFlushFor.add(h.run.ownership.runtimeSessionId);
+  });
+  try {
+    const input = newEntityId();
+    await h.orchestrator.deliver(h.runId, input, 'persist this completion');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => ended && flush.mock.calls.length > before);
+    expect(settlements).toBe(0);
+    expect((await h.ledger.loadRunInputs(h.runId))[0]?.processedAt).toBeUndefined();
+    h.backends[0]!.failFlushFor.clear();
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settlements).toBe(1);
+    expect((await h.ledger.loadRunInputs(h.runId))[0]?.processedAt).toBeTruthy();
+    expect(h.client.calls).toHaveLength(1);
+  } finally {
+    h.backends[0]!.failFlushFor.clear();
+    detach();
+    flush.mockRestore();
+    await h.close();
+  }
+});
+
+it('cancellation clears a latched followup instead of restarting it during drain', async () => {
+  const h = await loopFixture();
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'queued followup');
+    const cancellation = h.orchestrator.cancelBridgedRun(h.runId);
+    expect(h.client.calls[0]?.signal?.aborted).toBe(true);
+    h.client.release();
+    expect(await cancellation).toBe(true);
+    expect(h.client.calls).toHaveLength(1);
+    expect(h.run.agent.inbox.nextTurn).toHaveLength(0);
+    expect(h.orchestrator.bridgedRunIds()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+it('cancellation during a real tool call preserves its late receipt and never repeats the effect on replay', async () => {
+  const h = await loopFixture();
+  const callId = newEntityId();
+  const model = vi.spyOn(h.client, 'generate').mockResolvedValueOnce({
+    content: '',
+    toolCalls: [{ id: callId, name: 'test.effect', arguments: '{}' }]
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let signal: AbortSignal | undefined;
+  let effects = 0;
+  const ctx = h.generation.internalContext();
+  ctx.provide('approval', {
+    check: async (execution) =>
+      execution.name === 'test.effect'
+        ? { kind: 'allow' as const }
+        : { kind: 'deny' as const, reason: 'outside cancellation fixture grant' },
+    request: async () => {
+      throw new Error('No approval interaction expected');
+    }
+  });
+  ctx.tools.register({
+    name: 'test.effect',
+    description: 'Test effect',
+    sideEffect: 'external-unknown',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: { type: 'null' }, render: () => [] },
+    execute: async (_args, context) => {
+      effects++;
+      signal = context.signal;
+      await gate;
+      // The cancellation arrives after the external effect, before its
+      // confirmation. The tool cannot truthfully assert success or rollback.
+      throw Error('external side effect state unknown');
+    }
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'perform an effect');
+    await until(() => effects === 1);
+    h.ledger.seedRun(h.runId, { status: 'canceled' });
+    await until(() => signal?.aborted === true, 2500);
+    expect(h.run.holdState?.().lost).toBeNull();
+    release();
+    await h.run.whenIdle();
+    const receipt = (await h.ledger.loadCorrelations(h.runId)).find(
+      (row) => row.providerOrTool === 'test.effect'
+    );
+    expect(receipt?.callId).toBe(`tool:${callId}`);
+    expect(receipt?.dispatchState).toBe('external-unknown');
+    expect(receipt?.receipt?.outcome).toBe('external-unknown');
+    for (let replay = 0; replay < 3; replay++) {
+      const result = await h.generation.internalContext().tools.execute({
+        callId: ToolCallId(callId),
+        name: 'test.effect',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(effects).toBe(1);
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(await h.ledger.claimQueuedRun(h.run.ownership)).toMatchObject({
+      claimed: false,
+      reason: 'terminal'
+    });
+  } finally {
+    release();
+    model.mockRestore();
+    await h.close();
+  }
+});
+
+it('repeated disposal of an old handle cannot remove the resumed holder', async () => {
+  const h = await loopFixture();
+  try {
+    await h.orchestrator.release(h.runId);
+    const selected = await h.orchestrator.selectOrCreate({
+      ownership: h.run.ownership,
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: true
+    });
+    if (selected.path !== 'bridge') throw Error('bridge required');
+    expect(selected.run.ownership.writerFence).not.toBe(h.run.ownership.writerFence);
+    await h.run.dispose();
+    expect(await h.orchestrator.deliver(h.runId, newEntityId(), 'resume once')).toBe(true);
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await selected.run.whenIdle();
+    expect(h.client.calls).toHaveLength(1);
+    expect(await h.ledger.renewWriter(selected.run.ownership)).toBe(true);
+  } finally {
+    await h.close();
+  }
+});
+
+it('disposed cancellation never wakes preserved input after the active turn drains', async () => {
+  const h = await loopFixture();
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'first');
+    await until(() => h.client.inFlight);
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'preserve for later recovery');
+    h.run.agent.cancel({ kind: 'disposed' }, { keepInbox: true });
+    h.client.release();
+    await until(() => h.client.calls.length > 1 || h.run.agent.status === 'idle');
+    expect(h.client.calls).toHaveLength(1);
+    expect(h.run.agent.status).toBe('idle');
+    expect(h.run.agent.inbox.nextTurn).toHaveLength(1);
+  } finally {
+    await h.close();
+  }
+});
+
+it('bridge disposal releases its writer, and stale handles never borrow a replacement fence', async () => {
+  const h = await loopFixture();
+  let bridge: AgentRunBridge | undefined;
+  try {
+    await h.orchestrator.release(h.runId);
+    bridge = new AgentRunBridge(h.generation, h.ledger);
+    const next = await bridge.start({
+      ownership: h.run.ownership,
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: true
+    });
+    expect(await bridge.deliver(h.run, newEntityId(), 'stale handle')).toBe('blocked-lost');
+    expect(await h.ledger.loadRunInputs(h.runId)).toHaveLength(0);
+    await bridge.dispose();
+    expect(await h.ledger.renewWriter(next.ownership)).toBe(false);
+    expect(h.client.calls).toHaveLength(0);
+  } finally {
+    await bridge?.dispose();
+    await h.close();
+  }
+});
+
+it.each(['claim', 'setup'] as const)(
+  'bridge teardown waits for a pending %s and leaves no renewed writer',
+  async (stage) => {
+    const h = await loopFixture();
+    let open!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const reached = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let bridge: AgentRunBridge | undefined;
+    const claim = h.ledger.claimQueuedRun.bind(h.ledger);
+    const spy = vi.spyOn(h.ledger, 'claimQueuedRun');
+    try {
+      await h.orchestrator.release(h.runId);
+      bridge = new AgentRunBridge(h.generation, h.ledger);
+      if (stage === 'claim')
+        spy.mockImplementationOnce(async (...args) => {
+          entered();
+          await gate;
+          return claim(...args);
+        });
+      const start = bridge.start({
+        ownership: h.run.ownership,
+        agentOptions: { provider: 'governed', model: 'audit' },
+        resume: true,
+        leaseMs: 150,
+        ...(stage === 'setup'
+          ? {
+              skills: {
+                pinned: [{ skillId: newEntityId(), revisionId: newEntityId() }],
+                load: async () => {
+                  entered();
+                  await gate;
+                  return ['test skill'];
+                }
+              }
+            }
+          : {})
+      });
+      const result = start.then(
+        () => undefined,
+        (error) => error as Error
+      );
+      await reached;
+      let closed = false;
+      const stop = bridge.dispose().then(() => {
+        closed = true;
+      });
+      await delay(50);
+      expect(closed).toBe(false);
+      open();
+      expect((await result)?.message).toBe('run_bridge_closed');
+      await stop;
+      const mapping = await h.ledger.resolveRunForSession(h.run.ownership.runtimeSessionId);
+      expect(await h.ledger.renewWriter(mapping!)).toBe(false);
+      await expect(
+        bridge.start({
+          ownership: h.run.ownership,
+          agentOptions: { provider: 'governed', model: 'audit' },
+          resume: true
+        })
+      ).rejects.toThrow('run_bridge_closed');
+      expect(h.client.calls).toHaveLength(0);
+    } finally {
+      open();
+      spy.mockRestore();
+      await bridge?.dispose();
+      await h.close();
+    }
+  }
+);
+
+it('concurrent and repeated run disposal share a single writer release', async () => {
+  const h = await loopFixture();
+  const release = vi.spyOn(h.ledger, 'releaseWriter');
+  try {
+    await Promise.all([h.run.dispose(), h.run.dispose(), h.run.dispose()]);
+    await h.run.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+  } finally {
+    release.mockRestore();
+    await h.close();
+  }
+});

@@ -1,0 +1,239 @@
+/* 「实例与容器」双面板布局 —— 对齐 AntD 白色卡片 + 主题色体系 */
+
+.ops-instances-runtime-page-master .instances-master {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-height: calc(100vh - 190px);
+}
+
+/* ---------- 左面板 ---------- */
+.instances-left {
+  background: var(--tlaic-color-bg-container, #fff);
+  border-radius: 8px;
+  border: 1px solid var(--ant-color-border-secondary);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 190px);
+}
+
+.instances-left-search {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.instances-left-list {
+  overflow-y: auto;
+  flex: 1;
+  padding: 6px;
+}
+
+.instances-left-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.instances-left-item-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex: none;
+}
+
+.instances-left-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.instances-left-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.instances-left-item-id {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ant-color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+.instances-left-item-meta {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.instances-left-item-resources {
+  margin-top: 6px;
+}
+
+.instances-left-item-resourcebar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ant-color-border-secondary);
+  overflow: hidden;
+}
+
+.instances-left-item-resourcebar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ant-color-primary);
+}
+
+/* ---------- 右面板 ---------- */
+.instances-right {
+  background: var(--tlaic-color-bg-container, #fff);
+  border-radius: 8px;
+  border: 1px solid var(--ant-color-border-secondary);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+}
+
+.instances-right-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+
+.instances-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.instances-head-id {
+  font-size: 15px;
+}
+
+.instances-head-meta {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.instances-head-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.instances-detail-footer {
+  padding-top: 4px;
+}
+
+.instances-detail-footer-time {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+/* ---------- 事件列表 ---------- */
+.instances-events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.instances-event {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.instances-event-body {
+  min-width: 0;
+}
+
+.instances-event-title {
+  font-size: 13px;
+}
+
+.instances-event-meta {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+
+/* ---------- 监控（3 小图 + 放大弹窗） ---------- */
+.instances-monitor-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.instances-monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1200px) {
+  .instances-monitor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.instances-monitor-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.instances-monitor-card-title {
+  font-size: 13px;
+  color: var(--ant-color-text-secondary);
+}
+
+.instances-monitor-zoom {
+  color: var(--ant-color-text-quaternary);
+}
+
+.instances-monitor-value {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--ant-color-text);
+  margin: 4px 0 2px;
+}
+
+.instances-monitor-chart {
+  height: 96px;
+}
+
+.instances-monitor-modal-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---------- 窄屏自适应 ---------- */
+@media (max-width: 900px) {
+  .ops-instances-runtime-page-master .instances-master {
+    grid-template-columns: 1fr;
+  }
+
+  .instances-left,
+  .instances-right {
+    max-height: none;
+  }
+}

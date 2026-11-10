@@ -1,0 +1,270 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/OfficeGenerationProgress.css';
+.office-generation {
+  --generation-accent: var(--app-primary, #3264d6);
+  --generation-soft: color-mix(
+    in srgb,
+    var(--generation-accent) 7%,
+    var(--color-bg-container, #fff)
+  );
+  color: var(--color-text, #293548);
+  border: 1px solid var(--color-border, #dfe5ed);
+  border-radius: 12px;
+  background: var(--color-bg-container, #fff);
+  margin: 10px 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.office-generation > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 8px;
+}
+.office-generation > header > svg {
+  color: var(--generation-accent);
+  flex-shrink: 0;
+}
+.office-generation > header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}
+.office-generation > header > span {
+  white-space: nowrap;
+  color: var(--color-text-secondary, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+.office-generation-meter {
+  height: 3px;
+  background: color-mix(in srgb, var(--generation-accent) 10%, transparent);
+}
+.office-generation-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--generation-accent);
+  transition: width 180ms ease;
+}
+.office-generation ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.office-generation-pages > li + li {
+  border-top: 1px solid var(--color-border, #edf0f5);
+}
+.office-generation-pages summary {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto 14px;
+  align-items: start;
+  gap: 10px;
+}
+.office-generation-page-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--color-bg-layout, #f3f5f8);
+  color: var(--color-text-secondary, #64748b);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.office-generation-page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.office-generation-page-heading,
+.office-generation-page-purpose {
+  display: block;
+}
+.office-generation-page-heading {
+  padding-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.65;
+}
+.office-generation .office-generation-page-purpose {
+  margin-top: 5px;
+  white-space: normal;
+  line-height: 1.6;
+  font-size: 12px;
+}
+.office-generation details:not([open]) .office-generation-page-purpose {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.office-generation-pages small {
+  color: var(--color-text-secondary, #64748b);
+}
+.office-generation-page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.office-generation-page-meta small {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--color-bg-layout, #f3f5f8);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.office-generation-page-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.office-generation-pages [data-state='completed'] .office-generation-page-status {
+  color: #167d57;
+  background: color-mix(in srgb, #167d57 8%, transparent);
+}
+.office-generation-pages [data-state='running'] .office-generation-page-status,
+.office-generation-pages [data-state='running'] .office-generation-page-number {
+  color: var(--generation-accent);
+  background: var(--generation-soft);
+}
+.office-generation-pages [data-state='running'] {
+  background: color-mix(in srgb, var(--generation-accent) 4%, transparent);
+}
+.office-generation-pages [data-state='failed'] .office-generation-page-status {
+  color: #b45309;
+  background: color-mix(in srgb, #b45309 8%, transparent);
+}
+.office-generation-chevron {
+  margin-top: 7px;
+  color: var(--color-text-secondary, #64748b);
+}
+.office-generation details[open] > summary .office-generation-chevron {
+  transform: rotate(90deg);
+}
+.office-generation-purpose {
+  margin: 0 16px 10px 40px;
+  color: var(--color-text-secondary, #64748b);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.office-generation-steps {
+  padding: 0 16px 4px 54px !important;
+}
+.office-generation-steps > li {
+  display: flex;
+  gap: 9px;
+  padding: 0 0 12px;
+}
+.office-generation-steps svg {
+  color: var(--generation-accent);
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.office-generation-steps strong {
+  font-weight: 500;
+}
+.office-generation-steps p {
+  margin: 3px 0 0;
+  line-height: 1.65;
+  color: var(--color-text-secondary, #64748b);
+  overflow-wrap: anywhere;
+}
+.office-generation-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 16px 14px 54px;
+}
+.office-generation.is-compact {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  margin: 8px 12px;
+  flex-shrink: 0;
+}
+.office-generation.is-compact > :not(.office-generation-pages) {
+  flex-shrink: 0;
+}
+.office-generation.is-compact > .office-generation-pages {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.office-generation-page-error {
+  margin: 0 16px 12px 54px;
+  color: #b45309;
+  line-height: 1.7;
+}
+.office-generation-edit {
+  flex-shrink: 0;
+}
+.office-generation .is-spinning {
+  animation: office-generation-spin 1s linear infinite;
+}
+@keyframes office-generation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-generation .is-spinning {
+    animation: none;
+  }
+  .office-generation-meter > span {
+    transition: none;
+  }
+}
+
+.office-generation-steps p {
+  white-space: pre-wrap;
+}
+.office-generation-pages[hidden] {
+  display: none;
+}
+.office-generation-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+.office-generation-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.office-outline-editor {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.office-outline-editor li {
+  display: grid;
+  gap: 10px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+.office-outline-editor header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.office-outline-editor header strong {
+  flex: 1;
+}
+.office-outline-editor label {
+  display: grid;
+  gap: 4px;
+}

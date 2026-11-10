@@ -1,0 +1,118 @@
+import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { modelRoutingSettingsSchema, type ModelRoutingSettings } from '@keeco/contracts';
+import {
+  sealModelDispatchInput,
+  type ModelSelectionInput,
+  type ModelSelectionResult
+} from '@keeco/harness';
+import type { ModelSelectionRequest, SessionModelSelectionPort } from './model-selection-port.js';
+
+export interface RetainedModelRoute {
+  digest: string;
+  mode: 'observe' | 'auto';
+  selected: ModelSelectionResult;
+  applied: ModelSelectionResult;
+  createdAt: string;
+}
+export interface ModelRoutingStore {
+  read(accountId: string): Promise<ModelRoutingSettings>;
+  save(accountId: string, settings: ModelRoutingSettings): Promise<ModelRoutingSettings>;
+  find(accountId: string, key: string): Promise<RetainedModelRoute | null>;
+  retain(accountId: string, key: string, value: RetainedModelRoute): Promise<RetainedModelRoute>;
+  recent(accountId: string): Promise<RetainedModelRoute[]>;
+  /** Verified historical accounts of this installation owner, for checking an immutable receipt. */
+  legacyDigestSubjects?(ownerId: string): Promise<readonly string[]>;
+}
+export interface ModelRoutingOptions {
+  store: ModelRoutingStore;
+  account(request: ModelSelectionRequest): Promise<string>;
+  /** Authorized, currently executable models; credentials never enter this port. */
+  candidates(
+    request: ModelSelectionRequest,
+    settings: ModelRoutingSettings
+  ): Promise<ModelSelectionInput>;
+}
+declare module '@keeco/cordis' {
+  interface Context {
+    modelRouting: ModelRoutingService;
+  }
+}
+export class ModelRoutingService extends Service implements SessionModelSelectionPort {
+  private readonly lifetime = new AbortController();
+  constructor(
+    ctx: Context,
+    private readonly options: ModelRoutingOptions
+  ) {
+    super(ctx, 'modelRouting');
+    ctx.effect(() => () => this.lifetime.abort(new Error('model_routing_unloaded')));
+  }
+  get available() {
+    return !this.lifetime.signal.aborted;
+  }
+  async select(request: ModelSelectionRequest, signal: AbortSignal) {
+    const active = AbortSignal.any([signal, this.lifetime.signal]);
+    active.throwIfAborted();
+    // Explicit session picks remain on the original authority path.
+    if (request.explicitKey && request.explicitKey !== 'auto') return null;
+    const account = await this.options.account(request);
+    const settings = modelRoutingSettingsSchema.parse(await this.options.store.read(account));
+    const digestFor = (subjectId: string) =>
+      sealModelDispatchInput({
+        strategyInput: {
+          account: subjectId,
+          tenant: request.principal.tenantId,
+          subject: request.principal.subject,
+          prompt: request.prompt,
+          session: request.sessionId ?? null,
+          role: request.role
+        }
+      }).requestDigest;
+    const digest = digestFor(account);
+    const previous = await this.options.store.find(account, request.idempotencyKey);
+    if (previous && previous.digest !== digest) {
+      const aliases = await this.options.store.legacyDigestSubjects?.(account);
+      if (!aliases?.some((alias) => digestFor(alias) === previous.digest))
+        throw new Error('model_routing_idempotency_conflict');
+    }
+    if (!previous && settings.mode === 'off') return null;
+    const input = await this.options.candidates(
+      previous ? { ...request, explicitKey: previous.applied.key } : request,
+      previous
+        ? { ...settings, candidates: [...new Set([...settings.candidates, previous.applied.key])] }
+        : settings
+    );
+    active.throwIfAborted();
+    const selection = this.ctx.get('modelSelection');
+    if (!selection) throw new Error('model_selection_unavailable');
+    if (previous) {
+      await selection.select({ ...input, explicitKey: previous.applied.key }, active);
+      return previous.applied;
+    }
+    const selected = await selection.select(input, active);
+    const applied =
+      settings.mode === 'observe'
+        ? await selection.select({ ...input, explicitKey: input.defaultKey }, active)
+        : selected;
+    active.throwIfAborted();
+    const retained = await this.options.store.retain(account, request.idempotencyKey, {
+      digest,
+      mode: settings.mode as 'auto' | 'observe',
+      selected,
+      applied,
+      createdAt: new Date().toISOString()
+    });
+    if (retained.digest !== digest) throw new Error('model_routing_idempotency_conflict');
+    active.throwIfAborted();
+    await selection.select({ ...input, explicitKey: retained.applied.key }, active);
+    return retained.applied;
+  }
+}
+export function createModelRoutingPlugin(options: ModelRoutingOptions): Plugin.Object {
+  return {
+    name: 'model-routing',
+    inject: ['modelSelection'],
+    apply(ctx) {
+      new ModelRoutingService(ctx, options);
+    }
+  };
+}

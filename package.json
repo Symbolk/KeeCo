@@ -1,0 +1,125 @@
+{
+  "name": "keeco",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KeeCo — Node.js backend foundation for the existing frontend",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.19.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "src/client",
+    "packages/plugins/src/builtin/*/*"
+  ],
+  "overrides": {
+    "@a2ui/lit": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz"
+    },
+    "@a2ui/web_core": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz",
+      "zod-to-json-schema": {
+        "zod": "4.6.6"
+      }
+    },
+    "@capacitor/cli": {
+      "rimraf": {
+        "glob": "14.0.4"
+      }
+    },
+    "@docusaurus/core": {
+      "tinypool": "2.1.2"
+    },
+    "@excalidraw/excalidraw": {
+      "nanoid": "3.3.18"
+    },
+    "@excalidraw/mermaid-to-excalidraw": {
+      "nanoid": "5.1.16"
+    },
+    "@flowgram.ai/form-materials": {
+      "zod": "file:vendor/zod-3.25.76-keeco.1.tgz"
+    },
+    "@svgr/webpack": {
+      "@svgr/plugin-svgo": "file:vendor/svgr-plugin-svgo-8.1.0-keeco.1.tgz"
+    },
+    "ajv": {
+      "fast-uri": "3.1.9"
+    },
+    "basic-ftp": "6.2.6",
+    "jsdom": {
+      "undici": "7.30.1"
+    },
+    "lodash-es@4.17.21": "4.18.1",
+    "mermaid": {
+      "katex": "0.18.10"
+    },
+    "minimatch@>=9 <11": "11.0.5",
+    "monaco-editor": {
+      "dompurify": "3.4.17"
+    },
+    "postcss": {
+      "nanoid": "3.3.18"
+    },
+    "serialize-javascript": "7.1.4",
+    "uuid": "11.1.1"
+  },
+  "scripts": {
+    "preview:market-docs:build": "docusaurus build docs/market-detail-preview",
+    "preview:market-docs": "docusaurus serve docs/market-detail-preview --host 127.0.0.1 --port 5184 --no-open",
+    "setup": "node scripts/setup.mjs",
+    "dev": "npm run build:server && tsx scripts/dev.ts",
+    "dev:client": "npm run dev -w @keeco/client",
+    "build:server": "tsc -b packages/cordis-plugin-loader && tsc -b packages/cordis-plugin-include && tsc -b",
+    "build:client": "npm run build -w @keeco/client",
+    "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",
+    "build": "npm run build:server && npm run build:client && npm run build:docs",
+    "release:manifest": "node scripts/release-manifest.mjs",
+    "desktop:package": "node scripts/release/desktop-build.mjs",
+    "desktop:signing:check": "node scripts/release/mac-signing.mjs",
+    "start": "node apps/api/dist/index.js",
+    "api:stage-publication": "node apps/api/dist/stage-publication-cli.js",
+    "cli": "node apps/cli/dist/index.js",
+    "typecheck": "npm run build:test && node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
+    "test": "npm run build:test && vitest run",
+    "test:client": "npm run test -w @keeco/client",
+    "check:documentation": "node scripts/check-documentation-boundaries.mjs",
+    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
+    "db:migrate": "npm run cli -- db migrate",
+    "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
+    "infra:down": "docker compose -f deploy/compose.yaml down",
+    "frontend:import": "node scripts/import-frontend.mjs",
+    "build:test": "npm run build:server",
+    "postinstall": "node scripts/prepare-terminal-runtime.mjs",
+    "check:public-source": "node scripts/check-public-source.mjs",
+    "test:scanner:install": "tsx scripts/install-test-scanner.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.3.0",
+    "@eslint/js": "10.0.1",
+    "@types/js-yaml": "4.0.9",
+    "@types/node": "^24.0.0",
+    "@types/pg": "8.23.1",
+    "@types/semver": "7.8.0",
+    "ajv": "8.20.0",
+    "eslint": "10.10.0",
+    "prettier": "3.9.7",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.70.0",
+    "vitest": "5.0.3",
+    "ws": "8.21.3",
+    "zod": "4.6.6"
+  },
+  "allowScripts": {
+    "core-js@3.50.0": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true,
+    "node-pty@1.1.0": true
+  }
+}

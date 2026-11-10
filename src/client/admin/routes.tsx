@@ -1,0 +1,357 @@
+import { legacyTenantSettingsTarget } from '../shared/menu/resolve';
+import EnterpriseCapabilityPendingPage from './pages/EnterpriseCapabilityPendingPage';
+import RestoredManagementCapabilityPage from './pages/RestoredManagementCapabilityPage';
+import CenterLandingPage from './pages/center/CenterLandingPage';
+import { lazy } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import type { RouteObject } from 'react-router-dom';
+import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
+import { ExternalRedirect } from '@keeco/shared/auth';
+import { useAdminRouteQuery, withRouteQuery } from './routing';
+
+// Shells
+const CenterLayout = lazy(() => import('./shells/CenterLayout'));
+const TenantLayout = lazy(() => import('./shells/TenantLayout'));
+
+// Utilities
+const ForbiddenPage = lazy(() => import('./pages/forbidden/ForbiddenPage'));
+
+// Center
+const TenantsPage = lazy(() => import('./pages/center/TenantsPage'));
+
+const BrandingPage = lazy(() => import('./pages/center/BrandingPage'));
+const LoginHostsPage = lazy(() => import('./pages/center/LoginHostsPage'));
+const ModelSpecsPage = lazy(() => import('./pages/center/ModelSpecsPage'));
+
+// Workspace
+const OverviewPage = lazy(() => import('./pages/tenant/OverviewPage'));
+const TenantTeamsPage = lazy(() => import('./pages/tenant/TeamsPage'));
+const UserManagementPage = lazy(() => import('./pages/tenant/UserManagementPage'));
+const LoginEventsPage = lazy(() => import('./pages/tenant/LoginEventsPage'));
+const EndpointsPage = lazy(() => import('./pages/tenant/EndpointsPage'));
+const ModelsPage = lazy(() => import('./pages/tenant/ModelsPage'));
+const ModelCatalogCreatePage = lazy(() => import('./pages/tenant/ModelCatalogCreatePage'));
+const TagsPage = lazy(() => import('./pages/tenant/TagsPage'));
+const AgentCenterPage = lazy(() => import('./pages/tenant/AgentCenterPage'));
+const AgentWorkbenchPage = lazy(() => import('./pages/tenant/agents/AgentWorkbenchPage'));
+const AgentImportStudioPage = lazy(() => import('./pages/tenant/agents/AgentImportStudioPage'));
+const WorkflowListPage = lazy(() => import('./pages/tenant/agents/WorkflowListPage'));
+const SessionMonitorPage = lazy(() => import('./pages/tenant/agents/SessionMonitorPage'));
+const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObservabilityPage'));
+const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
+const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
+const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
+const WebSearchPolicyPage = lazy(() => import('./pages/tenant/WebSearchPolicyPage'));
+
+const UsagePage = lazy(() => import('./pages/tenant/UsagePage'));
+
+const GatewayRequestTracesPage = lazy(() => import('./pages/tenant/GatewayRequestTracesPage'));
+const TraceDetailPage = lazy(() => import('./pages/tenant/TraceDetailPage'));
+const SpanDetailPage = lazy(() => import('./pages/tenant/SpanDetailPage'));
+const GatewayRequestsRedirect = lazy(() => import('./pages/tenant/GatewayRequestsRedirect'));
+const GatewaySecurityPolicyPage = lazy(() => import('./pages/tenant/GatewaySecurityPolicyPage'));
+
+const EnterpriseIntegrationPage = lazy(() => import('./pages/tenant/EnterpriseIntegrationPage'));
+
+// WP12 步骤 5 运维页：交互资源（sandbox.read，与租户运维族同门）
+const InteractionOpsPage = lazy(() => import('./pages/tenant/InteractionOpsPage'));
+
+// Computer Use 权限引导页（slice ①：驱动 pin + TCC 活探测 + 授权指引）
+const ComputerUseGuidePage = lazy(() => import('./pages/tenant/ComputerUseGuidePage'));
+
+// 企业 attach 端点 / 企业共享设备（slice ②：A23 企业 overlay 配置页）
+const InteractionEndpointsPage = lazy(() => import('./pages/tenant/InteractionEndpointsPage'));
+const InteractionDevicesPage = lazy(() => import('./pages/tenant/InteractionDevicesPage'));
+
+// 节点配对引导页（slice ③：属主签发配对码 + 节点台账/凭据撤销）
+const NodePairingGuidePage = lazy(() => import('./pages/tenant/NodePairingGuidePage'));
+
+const SpeechRecognitionPage = lazy(() => import('./pages/tenant/SpeechRecognitionPage'));
+
+/**
+ * 平台管理（/center）与控制台（/tenant）的页面路由。旧管理站外壳与桌面
+ * 宿主的窗口外壳（ManagementAppShell）共用同一份页面表，保证两边权限
+ * 与行为一致；差异只在外壳元素本身。
+ */
+export const centerPageRoutes: RouteObject[] = [
+  {
+    index: true,
+    element: <CenterLandingPage />
+  },
+  {
+    path: 'risks',
+    element: <RestoredManagementCapabilityPage scope="platform" path="risks" />
+  },
+  {
+    path: 'workspaces',
+    element: (
+      <RequirePermission perm="tenant.manage">
+        <TenantsPage />
+      </RequirePermission>
+    )
+  },
+  { path: 'tenants', element: <Navigate to="../workspaces" replace /> },
+  {
+    path: 'model-specs',
+    element: (
+      <RequirePermission perm="platform.catalog.manage">
+        <ModelSpecsPage />
+      </RequirePermission>
+    )
+  },
+  {
+    path: 'instances',
+    element: <RestoredManagementCapabilityPage scope="platform" path="instances" />
+  },
+  {
+    path: 'sandboxes',
+    element: <RestoredManagementCapabilityPage scope="platform" path="sandboxes" />
+  },
+  {
+    path: 'capacity',
+    element: <RestoredManagementCapabilityPage scope="platform" path="capacity" />
+  },
+  {
+    path: 'observability',
+    element: <RestoredManagementCapabilityPage scope="platform" path="observability" />
+  },
+  {
+    path: 'runtime-events',
+    element: <RestoredManagementCapabilityPage scope="platform" path="runtime-events" />
+  },
+  {
+    path: 'usage',
+    element: <RestoredManagementCapabilityPage scope="platform" path="usage" />
+  },
+  {
+    path: 'audit',
+    element: (
+      <RequirePermission perm="platform.audit.view">
+        <EnterpriseCapabilityPendingPage capability="platform-audit" />
+      </RequirePermission>
+    )
+  },
+  {
+    path: 'login-hosts',
+    element: (
+      <RequirePermission perm="tenant.manage">
+        <LoginHostsPage />
+      </RequirePermission>
+    )
+  },
+  {
+    path: 'branding',
+    element: (
+      <RequirePermission perm="tenant.manage">
+        <BrandingPage />
+      </RequirePermission>
+    )
+  },
+  {
+    path: 'feishu-app',
+    element: <Navigate to="../login-hosts" replace />
+  }
+];
+
+export const tenantPageRoutes: RouteObject[] = [
+  {
+    path: 'capability-policies',
+    element: (
+      <RequirePermission perm="capability.policy.manage">
+        <CapabilityPolicyPage />
+      </RequirePermission>
+    )
+  },
+  { index: true, element: <OverviewPage /> },
+  { path: 'risks', element: <RestoredManagementCapabilityPage scope="tenant" path="risks" /> },
+  { path: 'users', element: <UserManagementPage /> },
+  { path: 'login-events', element: <LoginEventsPage /> },
+  { path: 'teams', element: <TenantTeamsPage /> },
+  // Roles live on the user management page; deep links to /roles land there.
+  { path: 'roles', element: <QueryPreservingNavigate to="../users" /> },
+  // Legacy /sso deep links land on 企业集成 (channel binding + org sync).
+  { path: 'sso', element: <QueryPreservingNavigate to="../enterprise-integration" /> },
+  { path: 'enterprise-integration', element: <EnterpriseIntegrationPage /> },
+  {
+    path: 'default-password',
+    element: (
+      <RequirePermission perm="user.create">
+        <EnterpriseCapabilityPendingPage capability="default-password" />
+      </RequirePermission>
+    )
+  },
+  { path: 'speech-recognition', element: <SpeechRecognitionPage /> },
+  // The old tenant Settings page was dissolved; its sections became
+  // dedicated routes. Keep the redirect for stale links.
+  { path: 'settings', element: <TenantSettingsRedirect /> },
+  { path: 'endpoints', element: <EndpointsPage /> },
+  {
+    path: 'models/new',
+    handle: { adminPageTitle: '新增模型' },
+    element: <ModelCatalogCreatePage />
+  },
+  {
+    path: 'models',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('id')
+          ? '模型详情'
+          : params.get('create') === 'provider-model'
+            ? '新增模型'
+            : undefined
+    },
+    element: <ModelsPage />
+  },
+  { path: 'tags', element: <TagsPage /> },
+  {
+    path: 'agent/studio',
+    handle: { adminPageTitle: '智能体编辑' },
+    element: <AgentWorkbenchPage />
+  },
+  {
+    path: 'agent/git-studio',
+    handle: { adminPageTitle: 'Git 导入' },
+    element: <AgentImportStudioPage kind="git" />
+  },
+  {
+    path: 'agent/source-studio',
+    handle: { adminPageTitle: '源码导入' },
+    element: <AgentImportStudioPage kind="source" />
+  },
+  {
+    path: 'agent/sorcestudio',
+    element: <QueryPreservingNavigate to="/tenant/agent/source-studio" />
+  },
+  { path: 'workflow', handle: { adminPageTitle: '工作流编辑' }, element: <AgentWorkbenchPage /> },
+  { path: 'workflows', element: <WorkflowListPage /> },
+  {
+    path: 'session-monitor',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('session') ? '会话执行过程' : undefined
+    },
+    element: <SessionMonitorPage />
+  },
+  { path: 'agent/observability', element: <AgentObservabilityPage /> },
+  { path: 'agent', element: <AgentCenterPage /> },
+  { path: 'plugins', element: <PluginsPage /> },
+  { path: 'skills', element: <SkillsPage /> },
+  { path: 'websearch', element: <WebSearchPolicyPage /> },
+  {
+    path: 'runtime-policy',
+    element: <QueryPreservingNavigate to="../sandboxes" />
+  },
+  {
+    path: 'instances',
+    element: <RestoredManagementCapabilityPage scope="tenant" path="instances" />
+  },
+  {
+    path: 'sandboxes',
+    element: <RestoredManagementCapabilityPage scope="tenant" path="sandboxes" />
+  },
+  {
+    path: 'capacity',
+    element: <RestoredManagementCapabilityPage scope="tenant" path="capacity" />
+  },
+  { path: 'usage', element: <UsagePage /> },
+  {
+    path: 'exchange-rates',
+    element: <EnterpriseCapabilityPendingPage capability="exchange-rates" />
+  },
+  { path: 'traces', element: <GatewayRequestTracesPage /> },
+  { path: 'traces/span', handle: { adminPageTitle: 'Span 详情' }, element: <SpanDetailPage /> },
+  { path: 'traces/detail', handle: { adminPageTitle: '请求详情' }, element: <TraceDetailPage /> },
+  { path: 'gateway-requests', element: <GatewayRequestsRedirect /> },
+  {
+    path: 'gateway-security',
+    element: (
+      <RequirePermission perm="api.manage" fallback={<QueryPreservingNavigate to=".." />}>
+        <GatewaySecurityPolicyPage />
+      </RequirePermission>
+    )
+  },
+  { path: 'quotas', element: <RestoredManagementCapabilityPage scope="tenant" path="quotas" /> },
+  {
+    path: 'observability',
+    element: <RestoredManagementCapabilityPage scope="tenant" path="observability" />
+  },
+  {
+    path: 'runtime-events',
+    element: <RestoredManagementCapabilityPage scope="tenant" path="runtime-events" />
+  },
+  {
+    path: 'interaction-ops',
+    element: (
+      <RequireAnyPermission perms={['sandbox.read']}>
+        <InteractionOpsPage />
+      </RequireAnyPermission>
+    )
+  },
+  {
+    path: 'computer-use-guide',
+    element: (
+      <RequireAnyPermission perms={['sandbox.read']}>
+        <ComputerUseGuidePage />
+      </RequireAnyPermission>
+    )
+  },
+  { path: 'interaction-endpoints', element: <InteractionEndpointsPage /> },
+  { path: 'interaction-devices', element: <InteractionDevicesPage /> },
+  { path: 'node-pairing', element: <NodePairingGuidePage /> },
+  {
+    path: 'audit',
+    element: (
+      <RequirePermission perm="audit.view">
+        <EnterpriseCapabilityPendingPage capability="tenant-audit" />
+      </RequirePermission>
+    )
+  }
+];
+
+/** Permission-gated management routes mounted directly by the unified app router. */
+export const adminRouteChildren: RouteObject[] = [
+  { path: '/forbidden', element: <ForbiddenPage /> },
+  {
+    path: '/center',
+    element: (
+      // The center shell admits any center operator (workspace manager OR
+      // platform auditor); each page applies its own stricter guard below.
+      <RequireAnyPermission
+        perms={['tenant.manage', 'platform.catalog.manage', 'platform.audit.view']}
+      >
+        <CenterLayout />
+      </RequireAnyPermission>
+    ),
+    children: centerPageRoutes
+  },
+  {
+    path: '/tenant',
+    element: (
+      <RequirePermission perm="workspace.access">
+        <TenantLayout />
+      </RequirePermission>
+    ),
+    children: tenantPageRoutes
+  }
+];
+
+function QueryPreservingNavigate({
+  to,
+  query
+}: {
+  to: string;
+  query?: Record<string, string | undefined>;
+}) {
+  const location = useLocation();
+  return <Navigate to={withRouteQuery(`${to}${location.search}`, query)} replace />;
+}
+
+/** Route the dissolved tenant Settings sections to their new pages. */
+function TenantSettingsRedirect() {
+  const { tid, section } = useAdminRouteQuery();
+  const target = legacyTenantSettingsTarget(section);
+  if (target.startsWith('/settings')) {
+    return <ExternalRedirect to={target} />;
+  }
+  return <Navigate to={withRouteQuery(target, { tid })} replace />;
+}

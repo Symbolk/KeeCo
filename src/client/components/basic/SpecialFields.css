@@ -1,0 +1,103 @@
+.keeco-color-picker-panel {
+  max-width: calc(100vw - 56px);
+  max-height: calc(100dvh - 56px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* A short touch viewport cannot fit the panel on either side of its trigger. */
+@media (max-width: 767px), (max-height: 600px) {
+  .keeco-color-picker-popup {
+    position: fixed !important;
+    inset: 50% auto auto 50% !important;
+    transform: translate(-50%, -50%) !important;
+    max-width: calc(100vw - 24px);
+  }
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper, .ant-radio-wrapper) {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--ant-border-radius);
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+}
+.keeco-choice-input-compact.ant-radio-wrapper {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  margin: 0;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--tlaic-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.keeco-choice-input-compact > .ant-radio {
+  position: absolute;
+  opacity: 0;
+}
+.keeco-choice-input-compact > span:last-child {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-choice-marker {
+  flex: none;
+  min-width: var(--keeco-space-5);
+  text-align: center;
+  border-radius: var(--keeco-radius-sm);
+  background: var(--tlaic-color-bg-fill);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.keeco-choice-input-compact.ant-radio-wrapper-checked {
+  background: var(--tlaic-color-primary-soft);
+}
+.keeco-choice-input-compact.ant-radio-wrapper-checked .keeco-choice-marker {
+  color: var(--tlaic-color-primary);
+  font-weight: var(--keeco-weight-strong);
+}
+.keeco-choice-input-compact:not(.ant-radio-wrapper-disabled):hover {
+  background: var(--tlaic-color-bg-fill);
+}
+.keeco-choice-input-compact:has(input:focus-visible) {
+  outline: 2px solid var(--tlaic-color-primary);
+  outline-offset: 2px;
+}
+.keeco-choice-input-compact.ant-radio-wrapper-disabled {
+  color: var(--tlaic-color-text-tertiary);
+}
+@media (pointer: coarse) {
+  .keeco-choice-input-compact.ant-radio-wrapper {
+    min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  }
+}
+.keeco-choice-input-card > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper-checked, .ant-radio-wrapper-checked) {
+  border-color: transparent;
+  background: var(--ant-color-primary-bg);
+}
+.keeco-choice-input-card:has(input:focus-visible) {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.keeco-choice-input-card:not(.ant-checkbox-wrapper-disabled, .ant-radio-wrapper-disabled):hover {
+  background: var(--ant-control-item-bg-hover);
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper-disabled, .ant-radio-wrapper-disabled) {
+  color: var(--ant-color-text-disabled);
+  background: var(--ant-color-bg-container-disabled);
+  border-color: var(--ant-color-border);
+}

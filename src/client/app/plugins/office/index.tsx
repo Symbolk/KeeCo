@@ -1,0 +1,26 @@
+import type { Plugin } from '@keeco/cordis';
+
+export const OFFICE_UI_VERSIONS = ['0.1.0'] as const;
+
+/** Trusted store section. The host only loads this module while Office is active. */
+export function createOfficeUIPlugin(): Plugin.Object {
+  return {
+    name: 'keeco-office-ui',
+    inject: ['uiSurfaces'],
+    apply(ctx) {
+      ctx.uiSurfaces.register(ctx, {
+        pluginKey: 'keeco.office',
+        version: '0.1.0',
+        contractVersion: 1,
+        id: 'templates',
+        slot: 'market.section',
+        title: '模板',
+        order: 60,
+        load: async () => {
+          const { TemplatesSection } = await import('./TemplatesSection');
+          return () => <TemplatesSection />;
+        }
+      });
+    }
+  };
+}

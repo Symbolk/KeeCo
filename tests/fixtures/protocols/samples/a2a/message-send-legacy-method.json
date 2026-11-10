@@ -1,0 +1,16 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-legacy-1",
+  "method": "message/send",
+  "params": {
+    "message": {
+      "messageId": "msg-legacy-1",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Body is a valid 1.0 SendMessageRequest, but the method name is the 0.3-era wire name; a 1.0 endpoint performs no transparent aliasing."
+        }
+      ]
+    }
+  }
+}

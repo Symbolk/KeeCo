@@ -1,0 +1,89 @@
+import Fastify from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { PgSessionStore } from '@keeco/session';
+import { registerSessionMemoryRoutes } from '../apps/api/src/session-memory.js';
+const TENANT = 'session-note-tenant',
+  WORKSPACE = 'default',
+  OWNER = 'note-owner';
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+suite('task-owned Session notes', () => {
+  it('keeps Session notes separate and denies readers without current history access', async () => {
+    const config = await loadConfig('.local/test-database.yaml');
+    if (!config.database) throw new Error('Test database required');
+    const schema = `session_notes_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    cleanup.push(async () => {
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pool.end();
+    });
+    await migrate(pool, 'migrations', schema);
+    const h = { pool, store: new PgSessionStore(pool) };
+    const session = await h.store.createSession({
+      sessionId: 'session-notes',
+      ownerType: 'human',
+      now: new Date(),
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      ownerId: OWNER,
+      title: 'Notes'
+    });
+    const app = Fastify();
+    let userId = OWNER;
+    app.addHook('onRequest', async (request) => {
+      request.sessionPrincipal = { user: { id: userId, tenantId: TENANT } } as never;
+    });
+    registerSessionMemoryRoutes(app, h.pool);
+    try {
+      const url = `/api/v1/sessions/${session.id}/memory`;
+      const saved = await app.inject({
+        method: 'POST',
+        url,
+        payload: { text: 'Session notes', expectedRevision: 1 }
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect((await app.inject({ url })).json().text).toBe('Session notes');
+      expect(
+        (await app.inject({ method: 'POST', url, payload: { text: 'stale', expectedRevision: 1 } }))
+          .statusCode
+      ).toBe(409);
+      await h.store.addMembership({
+        tenantId: TENANT,
+        sessionId: session.id,
+        principalType: 'human',
+        principalId: 'viewer',
+        role: 'viewer',
+        historyGrant: false,
+        historyFromInputSeq: 2,
+        now: new Date()
+      });
+      userId = 'viewer';
+      expect((await app.inject({ url })).statusCode).toBe(404);
+      await h.store.removeMembership(
+        { tenantId: TENANT },
+        session.id,
+        'human',
+        'viewer',
+        new Date()
+      );
+      expect((await app.inject({ url })).statusCode).toBe(404);
+      expect(
+        (
+          await h.pool.query(
+            "SELECT type FROM session_events WHERE session_id=$1 AND type='session.memory.updated'",
+            [session.id]
+          )
+        ).rows
+      ).toEqual([{ type: 'session.memory.updated' }]);
+    } finally {
+      await app.close();
+    }
+  });
+});

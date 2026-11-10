@@ -1,0 +1,5 @@
+/* Ant Design owns input geometry, nested fields and all interaction states.
+   Keep only the empty-field caret fix; never paint a second input boundary. */
+
+/* Query / toolbar / form actions: one size down from the previous 38px controls.
+   Keep table-row `.ant-btn-sm`, text/link row actions, and icon-only chrome. */

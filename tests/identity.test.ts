@@ -1,0 +1,131 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { existsSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import {
+  DuplicateEmailError,
+  IdentityService,
+  InMemoryIdentityStore,
+  PgIdentityStore,
+  hashPassword,
+  verifyPassword,
+  verifyPasswordDetailed,
+  type IdentityStore
+} from '@keeco/identity';
+
+const BASE_MS = Date.parse('2026-09-17T00:00:00Z');
+
+interface StackHandle {
+  store: IdentityStore;
+  pool?: Pool;
+  cleanup?: () => Promise<void>;
+}
+
+function makeService(handle: StackHandle, clockMs: { value: number }) {
+  return new IdentityService({
+    store: handle.store,
+    tenantId: 'tenant-a',
+    now: () => new Date(clockMs.value),
+    makeId: () => newEntityId()
+  });
+}
+
+function identityContract(
+  backend: string,
+  make: () => Promise<StackHandle> | StackHandle,
+  clean?: () => Promise<void>
+) {
+  describe(`identity store contract (${backend})`, () => {
+    let handle: StackHandle;
+    let clockMs: { value: number };
+    let service: IdentityService;
+    beforeEach(async () => {
+      if (clean) await clean();
+      handle = await make();
+      clockMs = { value: BASE_MS };
+      service = makeService(handle, clockMs);
+    });
+    afterEach(async () => {
+      if (handle.cleanup) await handle.cleanup();
+      else await handle.pool?.end();
+    });
+
+    it('creates users, finds them case-insensitively and rejects duplicates', async () => {
+      const user = await service.createUser({
+        email: 'Alice@Example.com',
+        displayName: 'Alice',
+        password: 'correct-horse-battery'
+      });
+      expect(user.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+      expect(user.email).toBe('alice@example.com');
+      expect(user.roles).toEqual(['member']);
+      expect(user.status).toBe('active');
+      const found = await handle.store.findUserByEmail('tenant-a', 'ALICE@example.COM');
+      expect(found?.id).toBe(user.id);
+      expect(await handle.store.findUserByEmail('tenant-a', 'nobody@example.com')).toBeNull();
+      expect(await handle.store.findUserByEmail('other-tenant', 'alice@example.com')).toBeNull();
+      await expect(
+        service.createUser({
+          email: 'alice@example.com',
+          displayName: 'A2',
+          password: 'long-enough'
+        })
+      ).rejects.toThrow(DuplicateEmailError);
+      const listed = await service.listUsers();
+      expect(listed.map((entry) => entry.email)).toEqual(['alice@example.com']);
+    });
+
+    it('hashes and verifies passwords; unknown formats never authenticate', async () => {
+      const stored = await hashPassword('s3cret-password');
+      expect(stored.startsWith('$pbkdf2-sha256$600000$')).toBe(true);
+      await expect(verifyPassword('s3cret-password', stored)).resolves.toBe(true);
+      const truncated = stored.split('$');
+      truncated[4] = Buffer.from(truncated[4]!, 'base64url').subarray(0, 1).toString('base64url');
+      expect(await verifyPasswordDetailed('s3cret-password', truncated.join('$'))).toBe(false);
+      await expect(verifyPassword('wrong-password', stored)).resolves.toBe(false);
+      await expect(verifyPassword('s3cret-password', '$sha256$deadbeef$cafe')).resolves.toBe(false);
+      await expect(verifyPassword('s3cret-password', 'not-a-hash')).resolves.toBe(false);
+    });
+
+    it('rejects retired weak hashes without any upgrade path', async () => {
+      const legacy = createHash('sha256').update('historical:password').digest('hex');
+      expect(await verifyPasswordDetailed('password', legacy)).toBe(false);
+      const adaptive = await hashPassword('independent-password');
+      expect(await verifyPasswordDetailed('independent-password', adaptive)).toBe('pbkdf2');
+    });
+    // Account sessions, password changes and revocation are exercised through
+    // AccountIdentityService + HTTP in account-identity.pg.test.ts and the
+    // account-auth-cutover isolated acceptance, not the retired member service.
+  });
+}
+
+identityContract('in-memory', () => ({ store: new InMemoryIdentityStore() }));
+
+const databaseConfig = resolve('.local/test-database.yaml');
+if (existsSync(databaseConfig)) {
+  identityContract('PostgreSQL', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `identity_contract_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    const cleanup = async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    };
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+    return { store: new PgIdentityStore(pool), pool, cleanup };
+  });
+}

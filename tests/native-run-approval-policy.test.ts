@@ -1,0 +1,653 @@
+import { describe, expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import type { RunRecord } from '@keeco/agent-runtime';
+import type { ToolApprovalMode } from '@keeco/contracts';
+import type { BridgedToolApprovalRecord, RunToolApprovalPort } from '@keeco/harness';
+import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { standardMcpPluginKey } from '@keeco/protocol-mcp';
+import {
+  AgentRunBridge,
+  type CapabilityPermissions,
+  HarnessBootstrap,
+  createRunToolApprovalPolicy,
+  createSessionApprovalPolicy,
+  defineNativeToolDefinitions,
+  defineOperationTool,
+  startMcpDshToolSync
+} from '@keeco/execution-plane';
+import {
+  FixtureSessionTable,
+  MemoryRunLedger,
+  createMemoryPersistencePlugin,
+  fixtureResolver,
+  until
+} from './fixtures/dsh-run-path/helpers.js';
+
+/** In-memory approval transport; the real bridge/runtime still decide when
+ * requests are required and whether a tool body may run. No network or DB. */
+class Approvals implements RunToolApprovalPort {
+  rows = new Map<string, BridgedToolApprovalRecord>();
+  decision: 'approved' | 'rejected' | null = null;
+  waiters: (() => void)[] = [];
+  async recordPendingApproval(input: Parameters<RunToolApprovalPort['recordPendingApproval']>[0]) {
+    const previous = this.rows.get(input.callId);
+    if (previous) {
+      if (
+        previous.argumentsDigest !== input.argumentsDigest ||
+        previous.toolName !== input.toolName
+      )
+        return { outcome: 'refused' as const, reason: 'digest-mismatch' as const };
+      return {
+        outcome: previous.status === 'pending' ? ('resumed' as const) : ('replay' as const),
+        record: previous
+      };
+    }
+    const record: BridgedToolApprovalRecord = {
+      ...input,
+      status: 'pending',
+      expiresAt: input.expiresAt.toISOString(),
+      requestedAt: new Date().toISOString(),
+      decidedAt: null,
+      decidedBy: null
+    };
+    this.rows.set(input.callId, record);
+    return { outcome: 'recorded' as const, record };
+  }
+  async awaitApproval(
+    _runId: string,
+    callId: string,
+    signal: AbortSignal
+  ): ReturnType<RunToolApprovalPort['awaitApproval']> {
+    if (!this.decision && !signal.aborted)
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          signal.removeEventListener('abort', finish);
+          resolve();
+        };
+        this.waiters.push(finish);
+        signal.addEventListener('abort', finish, { once: true });
+      });
+    if (signal.aborted) return 'cancelled' as const;
+    const record = this.rows.get(callId)!;
+    this.rows.set(callId, { ...record, status: this.decision! });
+    return this.decision!;
+  }
+  decide(decision: 'approved' | 'rejected') {
+    this.decision = decision;
+    this.waiters.splice(0).forEach((wake) => wake());
+  }
+  async decideApproval(): Promise<never> {
+    throw new Error('Use decide in this fixture');
+  }
+  async listApprovals() {
+    return [...this.rows.values()];
+  }
+  async cancelPendingApprovals() {
+    return 0;
+  }
+}
+
+async function fixture(
+  mode?: ToolApprovalMode,
+  policyAvailable = true,
+  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'>
+) {
+  const table = new FixtureSessionTable(),
+    ledger = new MemoryRunLedger({ table });
+  const id = newEntityId(),
+    tenantId = newEntityId(),
+    sessionId = newEntityId();
+  ledger.seedRun(id);
+  const record = {
+    id,
+    tenantId,
+    workspaceId: newEntityId(),
+    status: 'running',
+    barrier: { active: false },
+    input: {
+      prompt: '',
+      tools: [],
+      ...(mode ? { approvalMode: mode } : {}),
+      principal: {
+        tenantId,
+        workspaceId: 'workspace',
+        subject: { kind: 'user', id: newEntityId() },
+        source: 'http-session',
+        delegatedBy: null
+      }
+    },
+    binding: null,
+    leaseGeneration: 1
+  } as unknown as RunRecord;
+  const store = {
+    getRun: vi.fn(async () => record),
+    revalidateSessionRun: vi.fn(async () => ({ ok: true as const }))
+  };
+  const waivers = createSessionApprovalPolicy({ createdInSession: async () => false });
+  const port = new Approvals();
+  const host = new HarnessBootstrap({ role: 'api', ownerId: 'approval-test' });
+  const generation = await host.mount({
+    role: 'api',
+    ownerId: 'approval-test',
+    publicationId: 'approval-test',
+    entries: [{ id: 'persistence', name: 'persistence' }],
+    moduleResolver: fixtureResolver(
+      new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
+    )
+  });
+  const bridge = new AgentRunBridge(generation, ledger, {
+    port,
+    ...(policyAvailable ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) } : {})
+  });
+  const run = await bridge.start({
+    ownership: {
+      tenantId,
+      runId: id,
+      conversationId: sessionId,
+      runtimeSessionId: sessionId,
+      publicationId: 'approval-test',
+      generationId: generation.id,
+      createdAt: new Date().toISOString()
+    },
+    agentOptions: { provider: 'unused', model: 'unused' },
+    resume: false
+  });
+  const tools = generation.internalContext().tools;
+  return {
+    record,
+    store,
+    port,
+    ledger,
+    generation,
+    run,
+    tools,
+    execute: (name: string, args = {}, signal = new AbortController().signal, callId = 'call') =>
+      tools.execute({ name, arguments: args, signal, callId: callId as never, agent: run.agent }),
+    close: async () => {
+      await bridge.dispose();
+      await host.close();
+    }
+  };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+function native(
+  h: Fixture,
+  effect: ToolDefinition['sideEffect'] = 'idempotent',
+  id = 'files.write'
+) {
+  const body = vi.fn(async () => ({ done: true }));
+  const [tool] = defineNativeToolDefinitions({
+    specs: [
+      { id, description: id, schema: { type: 'object', properties: {} }, sideEffect: effect! }
+    ],
+    runFor: async () => h.record,
+    invoke: body
+  });
+  h.tools.register(tool!);
+  return { name: tool!.name, body };
+}
+
+function plugin(h: Fixture) {
+  const body = vi.fn(async () => ({ done: true }));
+  const operation = { name: 'write', sideEffect: 'idempotent' as const, handler: body };
+  const { definition } = defineOperationTool(
+    {
+      pluginKey: 'approval-plugin',
+      version: '1',
+      operations: [operation],
+      inputSchema: { type: 'object', properties: {} }
+    } as never,
+    operation,
+    async () =>
+      ({
+        invocation: {},
+        attempt: {},
+        installation: null,
+        signal: new AbortController().signal,
+        release: async () => {}
+      }) as never
+  );
+  h.tools.register(definition);
+  return { name: definition.name, body };
+}
+
+function mcp(h: Fixture, readOnly = false) {
+  const installationId = newEntityId();
+  const component = {
+    tenantId: h.record.tenantId,
+    principal: {
+      tenantId: h.record.tenantId,
+      workspaceId: h.record.input.principal!.workspaceId,
+      subjectId: h.record.input.principal!.subject.id,
+      subjectKind: 'user',
+      source: 'http-session'
+    },
+    installationId,
+    packageKey: 'approval-mcp',
+    packageDigest: 'sha256:fixture',
+    componentId: 'server',
+    controlVersion: 1,
+    tools: [
+      {
+        name: 'write',
+        description: 'Write',
+        inputSchema: { type: 'object', properties: {} },
+        ...(readOnly ? { annotations: { readOnlyHint: true } } : {})
+      }
+    ]
+  };
+  const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
+  h.record.binding = {
+    principal: h.record.input.principal,
+    tools: [
+      {
+        capability,
+        capabilityVersion: '1',
+        operations: ['write'],
+        plugin: {
+          installationId,
+          packageKey: component.packageKey,
+          packageDigest: component.packageDigest,
+          installationControlVersion: 1,
+          provider: {
+            kind: 'package',
+            protocol: 'mcp',
+            sourceId: installationId,
+            sourceRevisionId: 'server'
+          }
+        }
+      }
+    ]
+  } as unknown as NonNullable<RunRecord['binding']>;
+  const body = vi.fn(async () => ({
+    replay: false,
+    record: {
+      id: newEntityId(),
+      state: 'succeeded',
+      failure: null,
+      sendAttempts: 1,
+      wireRequestIds: ['wire-call'],
+      cancelRequested: false,
+      result: { content: [] }
+    }
+  }));
+  let components = [component];
+  const sync = startMcpDshToolSync({
+    owner: { readyComponents: () => components, call: body } as never,
+    runFor: async () => h.record,
+    pollMs: 0,
+    register: (definitions) => {
+      const disposers = definitions.map((definition) => h.tools.register(definition));
+      return () => disposers.forEach((dispose) => dispose());
+    }
+  });
+  sync.resync();
+  return {
+    name: 'mcp.approval-mcp.server.write',
+    body,
+    withdraw: () => {
+      components = [];
+    }
+  };
+}
+
+describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
+  it('reports expiry with a distinct code and recovery guidance without executing the tool', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h);
+      vi.spyOn(h.port, 'awaitApproval').mockResolvedValue('expired');
+      const result = await h.execute(tool.name);
+      expect(tool.body).not.toHaveBeenCalled();
+      expect(result.isError).toBe(true);
+      if (!result.isError) throw new Error('Expected approval expiry');
+      expect(result.error).toMatchObject({ info: { code: 'TOOL_APPROVAL_EXPIRED' } });
+      expect(result.error.message).toContain('等待已超时');
+      expect(result.error.message).toContain('重新申请审批');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('uses a persisted override on subsequent calls and restores strict mode without restarting the run', async () => {
+    const h = await fixture('on_demand');
+    try {
+      const tool = native(h);
+      const first = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      h.record.approvalPolicy = {
+        mode: 'full_access',
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'owner'
+      };
+      h.port.decide('approved');
+      expect((await first).isError).toBe(false);
+      expect((await h.execute(tool.name, {}, new AbortController().signal, 'second')).isError).toBe(
+        false
+      );
+      expect(h.port.rows.size).toBe(1);
+      expect(tool.body).toHaveBeenCalledTimes(2);
+      h.record.approvalPolicy = { ...h.record.approvalPolicy, mode: 'always_ask', revision: 2 };
+      h.port.decision = null;
+      const third = h.execute(tool.name, {}, new AbortController().signal, 'third');
+      await until(() => h.port.rows.size === 2);
+      expect(tool.body).toHaveBeenCalledTimes(2);
+      h.port.decide('approved');
+      expect((await third).isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledTimes(3);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('rechecks a queued tool when full access is changed before dispatch', async () => {
+    const h = await fixture('full_access');
+    try {
+      const tool = native(h);
+      const scheduler = h.tools[TOOL_RUNTIME_SCHEDULER];
+      const prepared = await scheduler.prepare({
+        name: tool.name,
+        arguments: {},
+        signal: new AbortController().signal,
+        callId: 'queued' as never,
+        agent: h.run.agent
+      });
+      expect(prepared.kind).toBe('dispatch');
+      if (prepared.kind !== 'dispatch') throw new Error('expected queued execution');
+      h.record.approvalPolicy = {
+        mode: 'always_ask',
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'owner'
+      };
+      const dispatched = scheduler.dispatch(prepared.exec);
+      await until(() => h.port.rows.size === 1);
+      expect(tool.body).not.toHaveBeenCalled();
+      h.port.decide('approved');
+      expect((await dispatched).result.isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a human approval cannot reactivate a withdrawn MCP component', async () => {
+    const h = await fixture('on_demand');
+    try {
+      const tool = mcp(h),
+        pending = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      tool.withdraw();
+      h.port.decide('approved');
+      expect((await pending).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+  it('fails closed when the host policy is unavailable', async () => {
+    const h = await fixture('full_access', false);
+    try {
+      const tool = native(h);
+      expect((await h.execute(tool.name)).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('full_access still revalidates session authorization', async () => {
+    const h = await fixture('full_access');
+    try {
+      h.record.input.sessionContext = {} as never;
+      h.store.revalidateSessionRun.mockResolvedValue({ ok: false } as never);
+      const tool = native(h);
+      expect((await h.execute(tool.name)).isError).toBe(true);
+      expect(h.store.revalidateSessionRun).toHaveBeenCalledWith(h.record.id);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+  for (const [kind, install] of [
+    ['native', native],
+    ['plugin', plugin],
+    ['MCP', mcp]
+  ] as const) {
+    for (const decision of ['approved', 'rejected'] as const) {
+      it(`${kind}: on_demand suspends the actual adapter until ${decision}`, async () => {
+        const h = await fixture('on_demand');
+        try {
+          const tool = install(h);
+          // A plugin can short-circuit its waterfall, but cannot waive host approval.
+          h.generation.internalContext().on('tools/pre-execute', async () => ({ kind: 'allow' }));
+          const pending = h.execute(tool.name);
+          await until(() => h.port.rows.size === 1);
+          expect(tool.body).not.toHaveBeenCalled();
+          expect(h.ledger.correlationsOf(h.record.id)).toHaveLength(0);
+          h.port.decide(decision);
+          const result = await pending;
+          expect(result.isError, JSON.stringify(result)).toBe(decision === 'rejected');
+          expect(tool.body).toHaveBeenCalledTimes(decision === 'approved' ? 1 : 0);
+          if (decision === 'approved') {
+            expect(await h.execute(tool.name)).toEqual(result);
+            expect(tool.body).toHaveBeenCalledTimes(1);
+            expect(h.port.rows.size).toBe(1);
+          }
+        } finally {
+          await h.close();
+        }
+      });
+    }
+    it(`${kind}: full_access waives the question`, async () => {
+      const h = await fixture('full_access');
+      try {
+        const tool = install(h);
+        expect((await h.execute(tool.name)).isError).toBe(false);
+        expect(tool.body).toHaveBeenCalledOnce();
+        expect(h.port.rows.size).toBe(0);
+      } finally {
+        await h.close();
+      }
+    });
+  }
+
+  it('always_ask asks for reads; on_demand allows reads; missing policy mode asks for writes', async () => {
+    for (const mode of ['always_ask', 'on_demand', undefined] as const) {
+      const h = await fixture(mode);
+      try {
+        h.port.decision = 'approved';
+        const tool = native(h, mode ? 'none' : 'idempotent');
+        expect((await h.execute(tool.name)).isError).toBe(false);
+        expect(h.port.rows.size).toBe(mode === 'on_demand' ? 0 : 1);
+      } finally {
+        await h.close();
+      }
+    }
+  });
+
+  it('waives pinned session bookkeeping, but not a plugin borrowing its name', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h, 'idempotent', 'agent.plan');
+      expect((await h.execute(tool.name)).isError).toBe(false);
+      expect(h.port.rows.size).toBe(0);
+      const definition = h.tools.get(tool.name)!;
+      h.tools.register({
+        ...definition,
+        name: 'agent.result',
+        executionPin: { capability: 'plugin.other' }
+      });
+      h.port.decision = 'rejected';
+      expect((await h.execute('agent.result', {}, undefined, 'other')).isError).toBe(true);
+      expect(tool.body).toHaveBeenCalledOnce();
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('does not let full_access override guards or an explicit plugin ask', async () => {
+    const h = await fixture('full_access');
+    try {
+      const tool = native(h);
+      const unguard = h.tools.guard(() => 'resource_access_revoked');
+      expect((await h.execute(tool.name)).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+      unguard();
+      h.generation.internalContext().on('tools/pre-execute', async () => ({ kind: 'ask' }));
+      h.port.decision = 'rejected';
+      expect((await h.execute(tool.name, {}, undefined, 'explicit')).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('rechecks the Run after waiting and refuses revoked authority before effects', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h),
+        pending = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      h.record.status = 'canceled';
+      h.port.decide('approved');
+      expect((await pending).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('cancels pending approval without executing the tool', async () => {
+    const h = await fixture('on_demand');
+    try {
+      const tool = native(h),
+        abort = new AbortController();
+      const pending = h.execute(tool.name, {}, abort.signal);
+      await until(() => h.port.rows.size === 1);
+      abort.abort();
+      expect((await pending).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('unified permission delegation boundary', () => {
+  it('uses only ctx.approval and rejects a disabled capability without asking again', async () => {
+    const h = await fixture('full_access', true, {
+      offer: async () => null,
+      allows: async () => false
+    });
+    try {
+      expect(h.generation.internalContext().get('permission')).toBeUndefined();
+      expect(h.generation.internalContext().approval).toBeDefined();
+      const tool = native(h, 'none', 'knowledge.search');
+      expect((await h.execute(tool.name)).isError).toBe(true);
+      expect(h.port.rows.size).toBe(0);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+  'respects the session confirmation policy after account authorization in %s',
+  async (mode) => {
+    const h = await fixture(mode, true, {
+      offer: async () => ({
+        capability: 'knowledge.search',
+        title: '检索知识',
+        executorKey: 'account:agents',
+        scope: { kind: 'resources', contextIds: ['personal'] },
+        scopeLabel: '个人资料',
+        canRemember: false,
+        accountAuthorized: true
+      }),
+      allows: async () => true
+    });
+    try {
+      const tool = native(h, 'none', 'knowledge.search');
+      h.port.decision = 'approved';
+      expect((await h.execute(tool.name)).isError).toBe(false);
+      expect(h.port.rows.size).toBe(mode === 'always_ask' ? 1 : 0);
+      expect(tool.body).toHaveBeenCalledOnce();
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+  'asks for an unconfigured capability in %s and never executes before its exact approval',
+  async (mode) => {
+    const h = await fixture(mode, true, {
+      offer: async () => ({
+        capability: 'knowledge.search',
+        title: '检索知识',
+        executorKey: 'account:agents',
+        scope: { kind: 'resources', contextIds: ['personal'] },
+        scopeLabel: '个人资料',
+        canRemember: false,
+        accountAuthorized: false
+      }),
+      allows: async () => false
+    });
+    try {
+      const tool = native(h, 'none', 'knowledge.search');
+      const pending = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      expect(tool.body).not.toHaveBeenCalled();
+      const row = [...h.port.rows.values()][0]!;
+      expect(row).not.toHaveProperty('policyRevision');
+      h.port.decide('approved');
+      expect((await pending).isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledOnce();
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+it('allows a declared read-only MCP operation on demand while unknown MCP effects still ask', async () => {
+  const h = await fixture('on_demand');
+  try {
+    const tool = mcp(h, true);
+    expect((await h.execute(tool.name)).isError).toBe(false);
+    expect(h.port.rows.size).toBe(0);
+    expect(tool.body).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.close();
+  }
+});
+
+it('keeps enterprise mandatory confirmation even with delegation and full access', async () => {
+  const h = await fixture('full_access', true, {
+    offer: async () => ({
+      capability: 'knowledge.search',
+      title: '检索知识',
+      executorKey: 'builtin:assistant',
+      scope: { kind: 'resources', contextIds: ['personal'] },
+      scopeLabel: 'enterprise resource',
+      canRemember: false,
+      requiresConfirmation: true
+    }),
+    allows: async () => true
+  });
+  try {
+    const tool = native(h, 'none', 'knowledge.search');
+    const pending = h.execute(tool.name);
+    await until(() => h.port.rows.size === 1);
+    expect(tool.body).not.toHaveBeenCalled();
+    h.port.decide('approved');
+    expect((await pending).isError).toBe(false);
+    expect(tool.body).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.close();
+  }
+});

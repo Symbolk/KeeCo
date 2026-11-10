@@ -1,0 +1,214 @@
+/**
+ * Browser-use plugin definition (WP05) — the capability bundle the
+ * composition root (apps/api runtime / worker profile) mounts. It now lives
+ * in the browser builtin module: the module owns the bundle assembly and the
+ * Cordis lifecycle (`cordis.ts`), while the service, provider registry,
+ * router and driver stay in `@keeco/browser-use` /
+ * `@keeco/browser-use-playwright` (driver isolation unchanged).
+ *
+ * What mounting means here: one PlaywrightProvider (pinned driver), one
+ * provider-registry entry under the `playwright` alias, one BrowserUseService
+ * over the shared interaction store + WP04 authority, and the fixed tool
+ * whitelist registered on the host's tool runtime through the host-provided
+ * registrar — never a second registry or parallel runtime.
+ */
+
+import type {
+  BrowserDriverProvider,
+  InteractionStore,
+  OwnedAttachmentPort
+} from '@keeco/interaction-runtime';
+import { InteractionAuthority } from '@keeco/interaction-runtime';
+import {
+  BrowserUseService,
+  ProviderRouter,
+  type EnterpriseAttachResolver,
+  type ProviderRegistry,
+  type RemoteNodeEntitlementResolver,
+  type ScreencastCapableProvider
+} from '@keeco/browser-use';
+import { BROWSER_TOOL_WHITELIST, createBrowserUseToolAccess } from './tools.js';
+
+export const BROWSER_USE_PLUGIN_ID = 'browser-use';
+
+export interface BrowserUsePluginDeps {
+  readonly store: InteractionStore;
+  readonly authoritySource: ConstructorParameters<typeof InteractionAuthority>[0]['source'];
+  readonly launchRoot: string;
+  readonly attachments: OwnedAttachmentPort;
+  readonly devServices?: ReadonlyArray<{ host: string; port: number; label: string }>;
+  readonly node: { nodeId: string; authorityDomain: string };
+  /** Operator launch overrides beyond the root (headless/viewport/close grace). */
+  readonly launch?: {
+    readonly headless?: boolean;
+    readonly viewport?: { width: number; height: number };
+    readonly closeTimeoutMs?: number;
+  };
+  /**
+   * Host-registered CDP attach endpoints (§10.3, WP09). Empty/omitted = the
+   * attach path stays off (every attachRef refuses as unregistered).
+   */
+  readonly attachEndpoints?: ReadonlyArray<{ ref: string; url: string }>;
+  /**
+   * WP12 step 1 enterprise overlay: DB-backed attach endpoints resolved
+   * through the caller's LIVE memberships. Omitted = config registry only
+   * (the pre-overlay behavior, e.g. worker-less small setups).
+   */
+  readonly enterpriseAttach?: EnterpriseAttachResolver;
+  /**
+   * WP12 step 2 remote-node entitlement: the live node-id set an account may
+   * dispatch to (own paired nodes ∪ enterprise-dispatched devices). Omitted =
+   * remote resources fail closed at every use boundary, mirroring the
+   * enterpriseAttach rule.
+   */
+  readonly remoteNodeEntitlement?: RemoteNodeEntitlementResolver;
+  /** Alias → owning node id for REGISTERED remotes (null = local/unknown). */
+  readonly remoteNodeOf?: (alias: string) => string | null;
+  /** Agent lease TTL; the service default applies when omitted. */
+  readonly leaseTtlMs?: number;
+  /** WP12 step 5 capacity limit; omitted = unlimited. */
+  readonly capacity?: { maxLive: number };
+}
+
+export interface BrowserUsePlugin {
+  readonly id: string;
+  readonly providerId: 'playwright';
+  readonly tools: typeof BROWSER_TOOL_WHITELIST;
+  readonly service: BrowserUseService;
+  /**
+   * The composed driver — the composition root builds BrowserHumanPort and the
+   * BrowserFrameSource on it, so it must carry the screencast surface too
+   * (PlaywrightProvider satisfies both).
+   */
+  readonly provider: BrowserDriverProvider & ScreencastCapableProvider;
+  /**
+   * The routing seam over the local driver (WP11 remote-provider slice):
+   * remote-node providers register here under their pairing aliases as their
+   * capabilities arrive. Present whenever the plugin composed — the service
+   * consumes it through `provider`, so absence just means no remotes yet.
+   */
+  readonly router: ProviderRouter;
+  readonly invoke: ReturnType<typeof createBrowserUseToolAccess>;
+  /** True once disposal started; the bundle refuses new work from then on. */
+  readonly closed: boolean;
+  /**
+   * Host-shutdown disposal: kills every live driver session. The composition
+   * root and the module's Cordis plugin both call it; the underlying dispose
+   * runs exactly once and every caller observes the same result. Resource
+   * rows stay as-is (lease TTL / recovery owns their expiry, same as a
+   * crash).
+   */
+  close(): Promise<{ disposed: number; leftovers: number }>;
+  /** Host-driven registration: the host owns the tool runtime, not this plugin. */
+  registerTools(
+    register: (
+      definitions: ReadonlyArray<{
+        id: string;
+        description: string;
+        sideEffect: string;
+        schema: Record<string, unknown>;
+      }>
+    ) => () => void
+  ): () => void;
+}
+
+/**
+ * Assemble the browser-use capability. The PlaywrightProvider import is
+ * deferred so contract-only consumers of this package do not pay for the
+ * driver's browser dependency at load time.
+ */
+export async function defineBrowserUsePlugin(
+  deps: BrowserUsePluginDeps,
+  registry: ProviderRegistry
+): Promise<BrowserUsePlugin> {
+  const { PlaywrightProvider } = await import('@keeco/browser-use-playwright');
+  const provider = new PlaywrightProvider({
+    launch: {
+      rootDir: deps.launchRoot,
+      ...(deps.launch?.headless === undefined ? {} : { headless: deps.launch.headless }),
+      ...(deps.launch?.viewport === undefined ? {} : { viewport: deps.launch.viewport }),
+      ...(deps.launch?.closeTimeoutMs === undefined
+        ? {}
+        : { closeTimeoutMs: deps.launch.closeTimeoutMs }),
+      ...(deps.devServices === undefined ? {} : { devServices: deps.devServices })
+    },
+    attachments: deps.attachments,
+    ...(deps.attachEndpoints === undefined || deps.attachEndpoints.length === 0
+      ? {}
+      : { attach: { endpoints: [...deps.attachEndpoints] } })
+  });
+  const removeProvider = registry.register('playwright', provider);
+  const router = new ProviderRouter({ default: provider, defaultAlias: 'playwright' });
+  const authority = new InteractionAuthority({ source: deps.authoritySource });
+  const service = new BrowserUseService({
+    store: deps.store,
+    provider: router,
+    resolveProvider: (alias) => router.resolve(alias),
+    authority,
+    node: deps.node,
+    ...(deps.leaseTtlMs === undefined ? {} : { leaseTtlMs: deps.leaseTtlMs }),
+    ...(deps.enterpriseAttach === undefined ? {} : { enterpriseAttach: deps.enterpriseAttach }),
+    ...(deps.remoteNodeEntitlement === undefined
+      ? {}
+      : { remoteNodeEntitlement: deps.remoteNodeEntitlement }),
+    ...(deps.remoteNodeOf === undefined ? {} : { remoteNodeOf: deps.remoteNodeOf }),
+    ...(deps.capacity === undefined ? {} : { capacity: deps.capacity })
+  });
+  const invoke = createBrowserUseToolAccess(service);
+  let closed = false;
+  let closing: Promise<{ disposed: number; leftovers: number }> | null = null;
+  const registrations = new Set<() => void>();
+  const close = (): Promise<{ disposed: number; leftovers: number }> => {
+    closed = true;
+    closing ??= (async () => {
+      const failures: unknown[] = [];
+      for (const dispose of [...registrations]) {
+        try {
+          dispose();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      const result = await provider.dispose();
+      if (!result.leftovers) removeProvider();
+      if (failures.length)
+        throw new AggregateError(failures, 'browser-use_registration_cleanup_failed');
+      return result;
+    })();
+    return closing;
+  };
+  return {
+    id: BROWSER_USE_PLUGIN_ID,
+    providerId: 'playwright',
+    tools: BROWSER_TOOL_WHITELIST,
+    service,
+    provider,
+    router,
+    get closed() {
+      return closed;
+    },
+    async invoke(...args) {
+      if (closed) throw new Error('browser-use_plugin_closed');
+      return invoke(...args);
+    },
+    close,
+    registerTools(register) {
+      if (closed) throw new Error('browser-use_plugin_closed');
+      const retract = register(
+        BROWSER_TOOL_WHITELIST.map((tool) => ({
+          id: tool.id,
+          description: tool.description,
+          sideEffect: tool.sideEffect,
+          schema: tool.schema
+        }))
+      );
+      const dispose = () => {
+        if (!registrations.has(dispose)) return;
+        retract();
+        registrations.delete(dispose);
+      };
+      registrations.add(dispose);
+      return dispose;
+    }
+  };
+}

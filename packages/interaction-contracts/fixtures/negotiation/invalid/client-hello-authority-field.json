@@ -1,0 +1,17 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "kind": "request",
+  "role": "client",
+  "clientKind": "web",
+  "accountId": "0192f6a1-2b3c-7d4e-ad9d-a4b5c6d7e8f9",
+  "leaseId": "0192f6a1-2b3c-7d4e-8eae-b5c6d7e8f9ab",
+  "grantRef": "grant:self-declared-admin",
+  "presentation": {
+    "pointer": true,
+    "keyboard": true,
+    "touch": false,
+    "viewport": { "width": 1440, "height": 900 },
+    "rendersImages": true
+  },
+  "issuedAt": "2026-10-14T09:00:00.000Z"
+}

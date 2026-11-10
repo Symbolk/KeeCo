@@ -1,0 +1,197 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/model-adapters"
+    },
+    {
+      "path": "../../packages/interaction-node"
+    },
+    {
+      "path": "../../packages/interaction-view"
+    },
+    {
+      "path": "../../packages/interaction-runtime"
+    },
+    {
+      "path": "../../packages/interaction-contracts"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/cua"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/creator-runtime"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/agent-creator"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/skill-creator"
+    },
+    {
+      "path": "../../packages/agent-context"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/agents/platform"
+    },
+    {
+      "path": "../../packages/artifacts"
+    },
+    {
+      "path": "../../packages/asr"
+    },
+    {
+      "path": "../../packages/channels"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/credentials/service"
+    },
+    {
+      "path": "../../packages/config"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/document"
+    },
+    {
+      "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/ids"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/knowledge/engine"
+    },
+    {
+      "path": "../../packages/legacy-history"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/memory/engine"
+    },
+    {
+      "path": "../../packages/highlights"
+    },
+    {
+      "path": "../../packages/model-gateway"
+    },
+    {
+      "path": "../../packages/monitor"
+    },
+    {
+      "path": "../../packages/notifications"
+    },
+    {
+      "path": "../../packages/secrets"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/sessions/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/skills/service"
+    },
+    {
+      "path": "../../packages/storage"
+    },
+    {
+      "path": "../../packages/traces"
+    },
+    {
+      "path": "../../packages/agent-runtime"
+    },
+    {
+      "path": "../../packages/execution-plane"
+    },
+    {
+      "path": "../../packages/imports"
+    },
+    {
+      "path": "../../packages/usage"
+    },
+    {
+      "path": "../../packages/quota"
+    },
+    {
+      "path": "../../packages/redis"
+    },
+    {
+      "path": "../../packages/plugin-platform"
+    },
+    {
+      "path": "../../packages/plugins"
+    },
+    {
+      "path": "../../packages/protocol-a2a"
+    },
+    {
+      "path": "../../packages/protocol-mcp"
+    },
+    {
+      "path": "../../packages/branding"
+    },
+    {
+      "path": "../../packages/tags"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/office/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/websearch/service"
+    },
+    {
+      "path": "../../packages/conversion"
+    },
+    {
+      "path": "../../packages/automation"
+    },
+    {
+      "path": "../../packages/cordis"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/optimization-runtime"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/skill-optimizer"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/agent-optimizer"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/interactions/genui"
+    },
+    {
+      "path": "../../packages/h2h"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/sessions/intent-router"
+    },
+    {
+      "path": "../../packages/evaluation"
+    },
+    {
+      "path": "../../packages/bench-skillsbench"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/connections/service"
+    },
+    {
+      "path": "../../packages/plugin-metadata"
+    },
+    {
+      "path": "../../packages/app-store"
+    }
+  ]
+}

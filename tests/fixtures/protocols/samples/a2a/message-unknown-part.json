@@ -1,0 +1,17 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-4",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "msg-9",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "kind": "not-a-proto-part-content",
+          "text": "Parts are a oneof; a kind discriminator is not a proto field."
+        }
+      ]
+    }
+  }
+}

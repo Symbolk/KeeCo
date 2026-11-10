@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keeco.dev/schemas/interaction/capability/v1.json",
+  "title": "KeeCo interaction provider capabilities (WP02)",
+  "description": "Language-independent form of @keeco/interaction-contracts capabilities. Static manifest plus runtime probe per provider per node. Capability lists never imply grants; background abilities are declared per application, never as one platform-wide boolean.",
+  "$defs": {
+    "externalToken": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "providerAlias": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+    "providerVersion": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]{1,64})?(?:\\+[0-9A-Za-z.-]{1,64})?$"
+    },
+    "protocolVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["major", "minor"],
+      "properties": {
+        "major": { "type": "integer", "minimum": 1, "maximum": 999 },
+        "minor": { "type": "integer", "minimum": 0, "maximum": 999 }
+      }
+    },
+    "surfaceKind": { "enum": ["web", "document", "native-window", "mobile-screen"] },
+    "observationMode": { "enum": ["dom", "ax", "image"] },
+    "executionMode": { "enum": ["foreground", "background"] },
+    "viewTransport": { "enum": ["cdp-screencast", "native-frame", "remote-desktop", "none"] },
+    "inputModality": { "enum": ["mouse", "keyboard", "touch", "voice"] },
+    "hostPermission": {
+      "enum": [
+        "accessibility",
+        "screen_capture",
+        "input_monitoring",
+        "notifications",
+        "filesystem_scoped",
+        "other"
+      ]
+    },
+    "permissionState": { "enum": ["granted", "denied", "prompt", "not_applicable", "unknown"] },
+    "actionKind": {
+      "enum": ["activate", "set_text", "select", "scroll", "key", "pointer", "drag"]
+    },
+    "actionKindList": {
+      "type": "array",
+      "maxItems": 7,
+      "items": { "$ref": "#/$defs/actionKind" }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocolVersion",
+    "providerId",
+    "providerVersion",
+    "surfaceKinds",
+    "observationModes",
+    "actions",
+    "executionModes",
+    "backgroundActions",
+    "viewTransports",
+    "fileTransfer",
+    "inputModalities",
+    "platform",
+    "permissionStates",
+    "available"
+  ],
+  "properties": {
+    "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+    "providerId": { "$ref": "#/$defs/providerAlias" },
+    "providerVersion": { "$ref": "#/$defs/providerVersion" },
+    "surfaceKinds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/surfaceKind" }
+    },
+    "observationModes": {
+      "type": "array",
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/observationMode" }
+    },
+    "actions": { "$ref": "#/$defs/actionKindList" },
+    "executionModes": {
+      "type": "array",
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/executionMode" }
+    },
+    "backgroundActions": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["appRef", "actions"],
+        "properties": {
+          "appRef": { "$ref": "#/$defs/externalToken" },
+          "actions": { "$ref": "#/$defs/actionKindList", "minItems": 1 }
+        }
+      }
+    },
+    "viewTransports": {
+      "type": "array",
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/viewTransport" }
+    },
+    "fileTransfer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["download", "upload"],
+      "properties": {
+        "download": { "type": "boolean" },
+        "upload": { "type": "boolean" }
+      }
+    },
+    "inputModalities": {
+      "type": "array",
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/inputModality" }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["os", "arch"],
+      "properties": {
+        "os": { "enum": ["macos", "windows", "linux", "android", "ios", "other"] },
+        "arch": { "enum": ["x64", "arm64", "other"] }
+      }
+    },
+    "permissionStates": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["permission", "state"],
+        "properties": {
+          "permission": { "$ref": "#/$defs/hostPermission" },
+          "state": { "$ref": "#/$defs/permissionState" }
+        }
+      }
+    },
+    "available": { "type": "boolean" },
+    "availabilityReason": { "type": "string", "maxLength": 500 }
+  }
+}

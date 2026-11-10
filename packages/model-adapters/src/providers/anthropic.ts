@@ -1,0 +1,262 @@
+import { materializeModelInput } from './content.js';
+import type { ModelClient } from '@keeco/agent-protocol';
+import { completeProviderTurn } from './complete.js';
+import { ProviderHttpError, classifyAbort } from './errors.js';
+import { versionedBase } from './http.js';
+import {
+  asArray,
+  asRecord,
+  classifyFinishReason,
+  mergeUsage,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
+import { parseJsonData } from './sse.js';
+import { anthropicInput } from './request-input.js';
+import type {
+  AdapterGenerateRequest,
+  ProviderModelOptions,
+  ProviderTurn,
+  ResolvedProviderOptions
+} from './types.js';
+import { DEFAULT_MAX_TOKENS, resolveProviderOptions } from './types.js';
+
+function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
+  const content = asArray(body['content']);
+  if (!content)
+    throw new ProviderHttpError(
+      'provider_invalid_response',
+      200,
+      'model provider response carried no content blocks'
+    );
+  const text = content
+    .map((raw) => asRecord(raw))
+    .filter((block) => block?.['type'] === 'text' && typeof block['text'] === 'string')
+    .map((block) => block!['text'] as string)
+    .join('');
+  const toolCalls = content.flatMap((raw) => {
+    const block = asRecord(raw);
+    if (
+      !block ||
+      block['type'] !== 'tool_use' ||
+      typeof block['id'] !== 'string' ||
+      typeof block['name'] !== 'string'
+    )
+      return [];
+    return [
+      {
+        id: block['id'] as string,
+        name: block['name'] as string,
+        arguments: JSON.stringify(block['input'] ?? {})
+      }
+    ];
+  });
+  const stop =
+    typeof body['stop_reason'] === 'string' ? (body['stop_reason'] as string) : undefined;
+  const usage = usageFromUnknown(body['usage'], 'anthropic');
+  return settleTurn({
+    content: text || null,
+    toolCalls,
+    finishReason: classifyFinishReason(stop, toolCalls.length > 0),
+    ...(usage ? { usage } : {})
+  });
+}
+
+async function consumeAnthropicSse(
+  frames: AsyncIterable<{ event: string; data: string }>,
+  onDelta?: AdapterGenerateRequest['onDelta']
+): Promise<ProviderTurn> {
+  let text = '';
+  const blocks = new Map<
+    number,
+    { type: string; id: string; name: string; arguments: string; text: string }
+  >();
+  let stop: string | undefined;
+  let stopped = false;
+  let usage = usageFromUnknown(undefined, 'anthropic');
+  // Anthropic splits usage across frames: message_start carries input_tokens,
+  // message_delta carries only cumulative output_tokens. Merge field-wise so
+  // prompt tokens are not lost when the later frame replaces the usage object.
+  const mergeAnthropicUsage = (raw: unknown): void => {
+    const next = usageFromUnknown(raw, 'anthropic');
+    if (!next) return;
+    const promptTokens = next.promptTokens || usage?.promptTokens || 0;
+    const completionTokens = next.completionTokens || usage?.completionTokens || 0;
+    usage = {
+      ...mergeUsage(usage, next),
+      promptTokens,
+      completionTokens,
+      totalTokens: promptTokens + completionTokens
+    };
+  };
+  for await (const frame of frames) {
+    const payload = parseJsonData(frame.data);
+    if (!payload) continue;
+    const type =
+      frame.event || (typeof payload['type'] === 'string' ? (payload['type'] as string) : '');
+    if (type === 'message_start') {
+      const message = asRecord(payload['message']);
+      mergeAnthropicUsage(message?.['usage']);
+      continue;
+    }
+    if (type === 'content_block_start') {
+      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const block = asRecord(payload['content_block']);
+      blocks.set(index, {
+        type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
+        id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
+        name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
+        arguments: JSON.stringify(block?.['input'] ?? {}),
+        text: typeof block?.['text'] === 'string' ? (block['text'] as string) : ''
+      });
+      continue;
+    }
+    if (type === 'content_block_delta') {
+      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const delta = asRecord(payload['delta']);
+      const current = blocks.get(index) ?? {
+        type: 'text',
+        id: '',
+        name: '',
+        arguments: '',
+        text: ''
+      };
+      if (delta?.['type'] === 'text_delta' && typeof delta['text'] === 'string') {
+        current.text += delta['text'];
+        text += delta['text'];
+        onDelta?.({ text: delta['text'] as string });
+      }
+      if (delta?.['type'] === 'input_json_delta' && typeof delta['partial_json'] === 'string') {
+        current.arguments =
+          current.arguments === '{}'
+            ? (delta['partial_json'] as string)
+            : current.arguments + (delta['partial_json'] as string);
+        onDelta?.({
+          toolCall: {
+            index,
+            ...(current.id ? { id: current.id } : {}),
+            arguments: delta['partial_json'] as string
+          }
+        });
+      }
+      blocks.set(index, current);
+      continue;
+    }
+    if (type === 'message_delta') {
+      const delta = asRecord(payload['delta']);
+      if (typeof delta?.['stop_reason'] === 'string') stop = delta['stop_reason'] as string;
+      mergeAnthropicUsage(payload['usage']);
+    }
+    if (type === 'message_stop') stopped = true;
+  }
+  const toolCalls = [...blocks.values()]
+    .filter((block) => block.type === 'tool_use' && block.id && block.name)
+    .map((block) => ({
+      id: block.id,
+      name: block.name,
+      arguments: block.arguments || '{}'
+    }));
+  const joinedText = text || [...blocks.values()].map((block) => block.text).join('');
+  return settleTurn(
+    {
+      content: joinedText || null,
+      toolCalls,
+      finishReason: classifyFinishReason(stop, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    stopped || stop !== undefined
+  );
+}
+
+/** Anthropic Messages adapter: X-Api-Key + version header, {base}/v1/messages. */
+export class AnthropicMessagesModelAdapter implements ModelClient {
+  readonly id: string;
+  private readonly options: ResolvedProviderOptions;
+  private modelMaxTokens: number | undefined;
+
+  constructor(options: ProviderModelOptions) {
+    this.id = options.id ?? `anthropic-messages:${options.model}`;
+    this.options = resolveProviderOptions(options);
+  }
+
+  async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const rendered = await materializeModelInput(request);
+    const body: Record<string, unknown> = {
+      ...anthropicInput(rendered, this.options.model),
+      max_tokens:
+        request.callBudget?.maxOutputTokens ??
+        this.options.requestedOutputTokens ??
+        (await this.outputCapacity(request.signal)),
+      stream: request.stream === true
+    };
+    return completeProviderTurn({
+      protocol: 'anthropic.messages',
+      url: `${versionedBase(this.options.baseUrl)}/messages`,
+      headers: {
+        'x-api-key': this.options.apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body,
+      options: this.options,
+      request,
+      parseJson: parseAnthropicBody,
+      consumeSse: consumeAnthropicSse
+    });
+  }
+
+  /** Messages requires max_tokens. Use the provider's advertised model capacity,
+   * never an invented application default such as 8192. */
+  private async outputCapacity(signal?: AbortSignal): Promise<number> {
+    if (this.modelMaxTokens !== undefined) return this.modelMaxTokens;
+    const advertised = this.options.modelOutputCapacity;
+    if (advertised !== undefined) {
+      if (!Number.isSafeInteger(advertised) || advertised <= 0)
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          0,
+          'The model catalog contains an invalid output capacity.'
+        );
+      return advertised;
+    }
+    const timeout = AbortSignal.timeout(this.options.timeoutMs);
+    const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    try {
+      const response = await fetch(
+        `${versionedBase(this.options.baseUrl)}/models/${encodeURIComponent(this.options.model)}`,
+        {
+          headers: { 'x-api-key': this.options.apiKey, 'anthropic-version': '2023-06-01' },
+          signal: active,
+          redirect: 'error'
+        }
+      );
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (response.status === 404 || response.status === 405) return DEFAULT_MAX_TOKENS;
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          response.status,
+          'Cannot resolve the provider-advertised model output capacity.'
+        );
+      }
+      const body = asRecord(await response.json());
+      const capacity = body?.['max_tokens'] ?? DEFAULT_MAX_TOKENS;
+      if (typeof capacity !== 'number' || !Number.isSafeInteger(capacity) || capacity <= 0)
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          200,
+          'Provider did not advertise a model output capacity.'
+        );
+      this.modelMaxTokens = capacity;
+      return capacity;
+    } catch (error) {
+      if (error instanceof ProviderHttpError) throw error;
+      if (active.aborted) throw classifyAbort(active, this.options.timeoutMs);
+      throw new ProviderHttpError(
+        'provider_unreachable',
+        0,
+        'Cannot retrieve model output capacity.'
+      );
+    }
+  }
+}

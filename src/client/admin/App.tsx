@@ -1,0 +1,315 @@
+import { enUS, zhCN } from '@keeco/components/basic/locales';
+import {
+  App as AntApp,
+  ComponentsProvider as ConfigProvider,
+  Empty,
+  theme as antdTheme
+} from '@keeco/components/basic';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Outlet } from 'react-router-dom';
+import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
+import {
+  applyThemeToDocument,
+  applyTypographyToDocument,
+  coerceThemePackageId,
+  createThemePackageCssVars,
+  createThemeCssVars,
+  customThemePalette,
+  defaultCustomThemeColor,
+  getCustomThemeHalf,
+  normalizeCustomThemeColor,
+  createTypographyCssVars,
+  defaultAppearanceFontId,
+  defaultAppearanceFontSizeLevel,
+  defaultThemePackageId,
+  getThemeHalf,
+  isThemeMode,
+  normalizeAppearanceFontId,
+  normalizeAppearanceFontSizeLevel,
+  normalizeThemeSelectionId,
+  resolveAppearanceFontSizePx,
+  resolveAppearanceFontStack,
+  resolveThemeMode,
+  themeClass,
+  themePackagePalette,
+  type AppearanceFontId,
+  type AppearanceFontSizeLevel,
+  type ThemeMode,
+  type ThemeSelectionId
+} from '@keeco/shared/theme';
+import { BrandLoading } from '@keeco/components/basic';
+import { AdminSitePreferencesContext } from './sitePreferences';
+
+// Appearance is owned by the user-home settings surface. Every console reads
+// the same persisted keys and no longer maintains console-specific choices.
+const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
+const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
+const CUSTOM_THEME_COLOR_STORAGE_KEY = 'tlaic.app.customThemeColor';
+const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
+const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
+const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
+const antdLocaleMap = {
+  'zh-CN': zhCN,
+  'en-US': enUS
+} satisfies Record<LanguageCode, typeof zhCN>;
+
+function readStoredThemeMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'system';
+  try {
+    const value = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return isThemeMode(value) ? value : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function readStoredThemePackageId(): ThemeSelectionId {
+  if (typeof window === 'undefined') return defaultThemePackageId;
+  try {
+    const value = window.localStorage.getItem(THEME_PACKAGE_STORAGE_KEY);
+    const normalized = normalizeThemeSelectionId(value);
+    if (normalized) return normalized;
+    // Legacy palette preference is ignored; fall back to the platform default package.
+    window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
+    return defaultThemePackageId;
+  } catch {
+    return defaultThemePackageId;
+  }
+}
+
+function readStoredCustomThemeColor(): string {
+  try {
+    return normalizeCustomThemeColor(window.localStorage.getItem(CUSTOM_THEME_COLOR_STORAGE_KEY));
+  } catch {
+    return defaultCustomThemeColor;
+  }
+}
+
+function readStoredFontId(): AppearanceFontId {
+  if (typeof window === 'undefined') return defaultAppearanceFontId;
+  try {
+    return (
+      normalizeAppearanceFontId(window.localStorage.getItem(FONT_ID_STORAGE_KEY)) ??
+      defaultAppearanceFontId
+    );
+  } catch {
+    return defaultAppearanceFontId;
+  }
+}
+
+function readStoredFontSize(): AppearanceFontSizeLevel {
+  if (typeof window === 'undefined') return defaultAppearanceFontSizeLevel;
+  try {
+    return (
+      normalizeAppearanceFontSizeLevel(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)) ??
+      defaultAppearanceFontSizeLevel
+    );
+  } catch {
+    return defaultAppearanceFontSizeLevel;
+  }
+}
+
+function readSystemPrefersDark() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+}
+
+function useSystemPrefersDark() {
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => readSystemPrefersDark());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+
+    setSystemPrefersDark(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  return systemPrefersDark;
+}
+
+/**
+ * Admin 应用根。仅负责：
+ *   - AntD ConfigProvider（主题、token）
+ *   - 全局主题模式、主题包与自定义颜色偏好
+ *   - 全局字体与字号偏好
+ *   - Suspense fallback
+ *   - 渲染当前路由的 Outlet
+ */
+export default function AdminApp() {
+  const { i18n } = useTranslation();
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
+  const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
+    readStoredThemePackageId()
+  );
+  const [customThemeColor, setCustomThemeColor] = useState(readStoredCustomThemeColor);
+  const [fontId, setFontId] = useState<AppearanceFontId>(() => readStoredFontId());
+  const [fontSize, setFontSize] = useState<AppearanceFontSizeLevel>(() => readStoredFontSize());
+  const systemPrefersDark = useSystemPrefersDark();
+  const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
+  const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
+    ? (i18n.language as LanguageCode)
+    : 'zh-CN';
+
+  useEffect(() => {
+    const reloadPreference = (event: StorageEvent) => {
+      const changed = (key: string) => event.key === null || event.key === key;
+      if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
+      if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
+      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY))
+        setCustomThemeColor(readStoredCustomThemeColor());
+      if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
+      if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
+    };
+    window.addEventListener('storage', reloadPreference);
+    return () => window.removeEventListener('storage', reloadPreference);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_PACKAGE_STORAGE_KEY, themePackageId);
+      window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [themePackageId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FONT_ID_STORAGE_KEY, fontId);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [fontId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(fontSize));
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [fontSize]);
+
+  useEffect(() => {
+    if (themePackageId === 'custom') return;
+    const next = coerceThemePackageId(themePackageId, resolvedThemeMode);
+    if (next !== themePackageId) setThemePackageId(next);
+  }, [resolvedThemeMode, themePackageId]);
+
+  useEffect(() => {
+    document.documentElement.lang = currentLanguage;
+  }, [currentLanguage]);
+
+  const algorithms = useMemo(() => {
+    return [resolvedThemeMode === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
+  }, [resolvedThemeMode]);
+
+  const themeCssVars = useMemo(
+    () =>
+      themePackageId === 'custom'
+        ? createThemeCssVars(
+            customThemePalette(customThemeColor, resolvedThemeMode),
+            resolvedThemeMode
+          )
+        : createThemePackageCssVars(themePackageId, resolvedThemeMode),
+    [resolvedThemeMode, themePackageId, customThemeColor]
+  );
+
+  const typographyCssVars = useMemo(
+    () => createTypographyCssVars(fontId, fontSize),
+    [fontId, fontSize]
+  );
+
+  useEffect(() => applyTypographyToDocument(fontId, fontSize), [fontId, fontSize]);
+
+  const rootStyle = useMemo(
+    () => ({ ...themeCssVars, ...typographyCssVars }),
+    [themeCssVars, typographyCssVars]
+  );
+
+  useEffect(
+    () => applyThemeToDocument(themeCssVars, resolvedThemeMode),
+    [resolvedThemeMode, themeCssVars]
+  );
+
+  const themeHalf =
+    themePackageId === 'custom'
+      ? getCustomThemeHalf(customThemeColor, resolvedThemeMode)
+      : getThemeHalf(themePackageId, resolvedThemeMode);
+  const themePalette =
+    themePackageId === 'custom'
+      ? customThemePalette(customThemeColor, resolvedThemeMode)
+      : themePackagePalette(themePackageId, resolvedThemeMode);
+  const adminTokens = themeHalf.surfaces;
+  const fontFamily = resolveAppearanceFontStack(fontId);
+  const fontSizePx = resolveAppearanceFontSizePx(fontSize);
+
+  return (
+    <ConfigProvider
+      density="compact"
+      empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
+      locale={antdLocaleMap[currentLanguage]}
+      variant="outlined"
+      theme={{
+        algorithm: algorithms,
+        token: {
+          colorPrimary: themePalette.primary,
+          colorInfo: themePalette.info,
+          colorSuccess: themePalette.success,
+          colorWarning: themePalette.warning,
+          colorError: themePalette.error,
+          colorLink: themePalette.info,
+          colorBgLayout: adminTokens.bgContainer,
+          colorBgContainer: adminTokens.bgContainer,
+          colorBgElevated: adminTokens.bgElevated,
+          colorFillTertiary: adminTokens.bgFill,
+          colorTextBase: adminTokens.textHeading,
+          colorText: adminTokens.textBody,
+          colorTextSecondary: adminTokens.textSecondary,
+          colorTextDescription: adminTokens.textSecondary,
+          colorBorder: adminTokens.border,
+          colorSplit: adminTokens.split,
+          fontFamily,
+          fontSize: fontSizePx
+        }
+      }}
+    >
+      <AntApp>
+        <AdminSitePreferencesContext.Provider
+          value={{
+            themeMode,
+            resolvedThemeMode,
+            themePackageId,
+            customThemeColor,
+            fontId,
+            fontSize,
+            setThemeMode,
+            setThemePackageId,
+            setFontId,
+            setFontSize
+          }}
+        >
+          <div className={`app-theme ${themeClass(resolvedThemeMode)}`} style={rootStyle}>
+            <Suspense fallback={<BrandLoading />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </AdminSitePreferencesContext.Provider>
+      </AntApp>
+    </ConfigProvider>
+  );
+}

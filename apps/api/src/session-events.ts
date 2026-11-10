@@ -1,0 +1,923 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { SessionPreviewPoll } from './session-preview-poll.js';
+import {
+  sessionApplicationFor,
+  sessionApplicationFailureOf,
+  type SessionHttpApplication,
+  type SessionApplicationPermission
+} from './session-application-policy.js';
+import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
+import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
+import {
+  SessionEventReader,
+  withSessionActivity,
+  SessionItemProjection,
+  SessionPreviewHub,
+  readingPositionOf,
+  type SessionEventAccess,
+  type SessionRecord,
+  type SessionProjectionStore,
+  type SessionStore,
+  type SessionTenantScope
+} from '@keeco/plugins/builtin/sessions';
+
+/**
+ * US06 session event surface (contract §12.8 / UX §12): the durable tail with
+ * opaque audience/policy-bound cursors, the rebuildable item projection, and
+ * the SSE envelope stream that separates durable events from droppable
+ * preview frames and resync notices.
+ *
+ * The routes stay thin: the reader owns cursor semantics, the projection owns
+ * item folding, the hub owns transient frames. Nothing here writes execution
+ * facts. Access is membership-derived per request AND re-derived per poll —
+ * a membership change must narrow an open stream, not just future ones.
+ */
+
+interface RouteFailure {
+  status: number;
+  code: string;
+  message: string;
+}
+
+export interface SessionEventRouteOptions extends SessionHttpApplication {
+  /** Same authenticated principal and interaction owner as the Run routes. */
+  connectionRequests?: {
+    principalOf: (
+      request: FastifyRequest,
+      actor: { tenantId: string; userId: string }
+    ) => import('@keeco/agent-runtime').ExecutionPrincipal | null;
+    interactions: Pick<
+      import('@keeco/plugins/builtin/interactions').GenuiConnectionInteractionsPort,
+      'listSession'
+    >;
+  };
+  /** Read-only observation owned by a mounted adapter; never starts external work. */
+  observeActivity?: (
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ) => Promise<unknown>;
+  memoryCalls?: () => MemoryCallReader | undefined;
+  /** Reconcile existing execution receipts into rebuildable Session events. */
+  reconcileMessages?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
+  /** Read-model refresh independent of the long-running dispatch pump. */
+  refreshActivity?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
+  previewVisible?: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    frame: import('@keeco/contracts').SessionPreviewFrame,
+    access: SessionEventAccess
+  ) => Promise<boolean>;
+  /** Authorized items are hydrated from their existing fact owners. */
+  hydrateItems?: (
+    scope: SessionTenantScope,
+    items: import('@keeco/contracts').SessionItemView[]
+  ) => Promise<import('@keeco/contracts').SessionItemView[]>;
+  workspaceId?: string;
+  store: SessionStore & SessionProjectionStore;
+  reader: SessionEventReader;
+  projection: SessionItemProjection;
+  hub: SessionPreviewHub;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  /** Revalidate the specific credential that opened a live subscription. */
+  streamCredentialActive?: (request: FastifyRequest) => Promise<boolean>;
+  /** Run the synchronous wire write under the host's live credential and policy locks. */
+  discloseStreamContent?: (
+    request: FastifyRequest,
+    actor: { tenantId: string; userId: string },
+    publish: () => void
+  ) => Promise<void>;
+  /** Concurrent SSE streams this process admits (default 200). */
+  maxStreams?: number;
+  /** Durable-tail poll cadence in ms (default 1000). */
+  pollIntervalMs?: number;
+  /** Heartbeat cadence in ms (default 15000). */
+  heartbeatMs?: number;
+  now?: () => Date;
+}
+
+export function registerSessionEventRoutes(
+  app: FastifyInstance,
+  options: SessionEventRouteOptions
+): void {
+  const { store, reader, projection, hub, resolveActor } = options;
+  app.get('/api/v1/sessions/:sessionId/memory-calls/:itemId', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const actor = resolveActor(request);
+    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const denied = await applicationDenied(request, actor, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
+    const service = options.memoryCalls?.();
+    if (!service) return reply.code(503).send({ error: { code: 'memory_call_unavailable' } });
+    const { sessionId, itemId } = request.params as { sessionId: string; itemId: string };
+    try {
+      const result = await sessionApplicationFor(options, request).withPermissions(
+        actor,
+        ['sessions.read'],
+        () => service.read(actor, sessionId, itemId)
+      );
+      const revoked = await applicationDenied(request, actor, ['sessions.read']);
+      return revoked ? failure(request, reply, revoked) : result;
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return failure(request, reply, application);
+      if (!(error instanceof MemoryCallError)) throw error;
+      return reply
+        .code(
+          error.code === 'memory_call_denied'
+            ? 403
+            : error.code === 'memory_call_unavailable'
+              ? 503
+              : 409
+        )
+        .send({ error: { code: error.code, message: '无法读取本次记忆记录，请刷新后重试。' } });
+    }
+  });
+  const maxStreams = options.maxStreams ?? 200;
+  const pollIntervalMs = options.pollIntervalMs ?? 1_000;
+  const heartbeatMs = options.heartbeatMs ?? 15_000;
+  const streams = new Set<() => void>();
+  const previewPoll = new SessionPreviewPoll(hub);
+  app.addHook('onClose', async () => previewPoll.close());
+  // Message reconciliation is recovery for receipts the live path missed. It
+  // scans the session's runs, so concurrent readers share one pass and a pass
+  // finished in the last few seconds stands for the next read.
+  const reconciles = new Map<string, { at: number; pending?: Promise<void> }>();
+  const reconcileMessages = (scope: SessionTenantScope, sessionId: string): Promise<void> => {
+    if (!options.reconcileMessages) return Promise.resolve();
+    const key = `${scope.tenantId}\u0000${sessionId}`;
+    const state = reconciles.get(key);
+    if (state?.pending) return state.pending;
+    if (state && Date.now() - state.at < 3_000) return Promise.resolve();
+    const pending = options.reconcileMessages(scope, sessionId).finally(() => {
+      reconciles.set(key, { at: Date.now() });
+      if (reconciles.size > 4096) reconciles.clear();
+    });
+    reconciles.set(key, { at: state?.at ?? 0, pending });
+    return pending;
+  };
+
+  const failure = (request: FastifyRequest, reply: FastifyReply, error: RouteFailure) => {
+    reply.code(error.status).send({
+      error: { code: error.code, message: error.message, requestId: request.id }
+    });
+  };
+
+  /**
+   * Task8 §4: current-application check for the event/timeline surfaces. The
+   * principal is the already-resolved route identity; non-application errors
+   * keep their original propagation.
+   */
+  const applicationDenied = async (
+    request: FastifyRequest,
+    principal: { tenantId: string; userId: string },
+    permissions: readonly SessionApplicationPermission[]
+  ): Promise<RouteFailure | undefined> => {
+    try {
+      await sessionApplicationFor(options, request).withPermissions(principal, permissions, () =>
+        Promise.resolve()
+      );
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return application;
+      throw error;
+    }
+    return undefined;
+  };
+
+  /**
+   * Membership-derived reader access, via the ONE shared derivation (US08
+   * policy.ts): routes, context assembly, summaries and exports all decide
+   * visibility through `readingPositionOf`, so this stream can never disagree
+   * with the model-input gate or the export scope.
+   */
+  const accessFor = async (
+    scope: SessionTenantScope,
+    userId: string,
+    sessionId: string
+  ): Promise<
+    | {
+        ok: true;
+        access: SessionEventAccess;
+        policyRevision: number;
+        head: number;
+        session: SessionRecord;
+      }
+    | RouteFailure
+  > => {
+    const session = await store.getSession(scope, sessionId);
+    if (!session || session.lifecycle === 'tombstoned') {
+      return { status: 404, code: 'session_not_found', message: '会话不存在。' };
+    }
+    const memberships = await store.listMemberships(scope, sessionId);
+    const position = readingPositionOf(session, memberships, 'human', userId);
+    if (!position) {
+      return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
+    }
+    // Event zero is a real event. An empty log must subscribe before it.
+    return {
+      ok: true,
+      access: position,
+      policyRevision: session.policyRevision,
+      head: session.nextEventSeq - 1,
+      session
+    };
+  };
+
+  // A dashboard read must not reconcile and download every session's history.
+  // Select candidates in storage, then use the same audience/history gate as the timeline.
+  app.get('/api/v1/session-attention', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const principal = resolveActor(request);
+    if (!principal)
+      return failure(request, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: '需要登录后使用会话。'
+      });
+    const denied = await applicationDenied(request, principal, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
+    const query = request.query as Record<string, string | undefined>;
+    if (
+      (query['sessionIds'] !== undefined && typeof query['sessionIds'] !== 'string') ||
+      (query['cursor'] !== undefined && typeof query['cursor'] !== 'string')
+    )
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_query',
+        message: '查询参数无效。'
+      });
+    const sessionIds =
+      query['sessionIds'] === undefined
+        ? undefined
+        : query['sessionIds'].split(',').filter(Boolean);
+    if (sessionIds && sessionIds.length > 200)
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_session_filter',
+        message: '一次最多查询 200 个会话。'
+      });
+    const subjects = request.resourceActors ?? [principal];
+    const page = await store.listSessions(
+      { tenantId: principal.tenantId, workspaceId: options.workspaceId ?? 'default' },
+      principal.userId,
+      {
+        subjects,
+        attentionOnly: true,
+        limit: 20,
+        ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
+        ...(sessionIds ? { sessionIds } : {})
+      }
+    );
+    const sessions: import('@keeco/contracts').SessionAttentionPage['sessions'] = [];
+    let failed = 0;
+    for (let offset = 0; offset < page.sessions.length; offset += 4) {
+      await Promise.all(
+        page.sessions.slice(offset, offset + 4).map(async (session) => {
+          const subject = subjects.find((candidate) => candidate.tenantId === session.tenantId);
+          if (!subject) return;
+          const scope = { tenantId: session.tenantId };
+          try {
+            const access = await accessFor(scope, subject.userId, session.id);
+            if (!('ok' in access)) return;
+            // Viewers cannot answer questions or approve operations.
+            if (access.access.audience === 'members') return;
+            await options.refreshActivity?.(scope, session.id);
+            await projection.advance(scope, session.id);
+            let through = -1;
+            const items: import('@keeco/contracts').SessionItemView[] = [];
+            for (;;) {
+              const result = await reader.items(scope, session.id, access.access, store, {
+                afterSeq: through,
+                attentionOnly: true,
+                limit: 200
+              });
+              items.push(...result.items);
+              through = result.through;
+              if (!result.hasMore) break;
+            }
+            const connectionOwner = options.connectionRequests;
+            const executionPrincipal = connectionOwner?.principalOf(request, subject);
+            const connections =
+              connectionOwner &&
+              executionPrincipal &&
+              executionPrincipal.tenantId === session.tenantId &&
+              executionPrincipal.subject.kind === 'user' &&
+              executionPrincipal.subject.id === subject.userId
+                ? (
+                    (await connectionOwner.interactions.listSession({
+                      sessionId: session.id,
+                      principal: executionPrincipal
+                    })) ?? []
+                  ).filter(
+                    (row) =>
+                      ['pending', 'selected'].includes(row.status) &&
+                      Date.parse(row.expiresAt) > Date.now()
+                  )
+                : [];
+            if (!items.length && !connections.length) return;
+            const hydrated = options.hydrateItems
+              ? await options.hydrateItems(scope, items)
+              : items;
+            const current = await accessFor(scope, subject.userId, session.id);
+            if (!('ok' in current)) return;
+            if (
+              current.policyRevision !== access.policyRevision ||
+              current.access.audience !== access.access.audience ||
+              current.access.historyFromInputSeq !== access.access.historyFromInputSeq
+            ) {
+              failed++;
+              return;
+            }
+            if (current.session.lifecycle !== 'open') return;
+            sessions.push({
+              detail: {
+                session: {
+                  id: session.id,
+                  title: current.session.title,
+                  lifecycle: current.session.lifecycle,
+                  stopEpoch: current.session.stopEpoch
+                },
+                role: current.access.audience === 'owner' ? 'owner' : 'editor'
+              },
+              items: hydrated,
+              ...(connections.length ? { connections } : {})
+            });
+          } catch (error) {
+            request.log.warn(
+              { err: error, sessionId: session.id },
+              'Session attention read failed'
+            );
+            failed++;
+          }
+        })
+      );
+    }
+    const order = new Map(page.sessions.map((session, index) => [session.id, index]));
+    sessions.sort((a, b) => order.get(a.detail.session.id)! - order.get(b.detail.session.id)!);
+    // Complete-projection recheck: titles/items were hydrated across awaits.
+    const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
+    if (deniedAfter) return failure(request, reply, deniedAfter);
+    return { sessions, failed, nextCursor: page.nextCursor };
+  });
+
+  // ---- Durable tail: JSON pages + SSE stream on one path -----------------------------
+
+  app.get('/api/v1/sessions/:sessionId/events', async (request, reply) => {
+    const principal = resolveActor(request);
+    if (!principal) {
+      return failure(request, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: '需要登录后使用会话。'
+      });
+    }
+    // Covers both the JSON page and the SSE subscription start (D14).
+    const denied = await applicationDenied(request, principal, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
+    const { sessionId } = request.params as { sessionId: string };
+    const scope: SessionTenantScope = { tenantId: principal.tenantId };
+    const probed = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in probed)) return failure(request, reply, probed);
+    const query = request.query as Record<string, string | undefined>;
+    const previewSeq = query['previewSeq'] === undefined ? undefined : Number(query['previewSeq']);
+    if (previewSeq !== undefined && (!Number.isSafeInteger(previewSeq) || previewSeq < 0))
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_preview_cursor',
+        message: '预览游标无效。'
+      });
+    if (previewSeq !== undefined) previewPoll.capture(sessionId);
+    const accept = String(request.headers.accept ?? '');
+    if (query['stream'] === '1' || accept.includes('text/event-stream')) {
+      // A reader that loads its item snapshot after subscribing asks for the
+      // live head: replaying the whole log first would delay every new fact.
+      const startCursor =
+        query['cursor'] ??
+        (query['from'] === 'head'
+          ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
+          : undefined);
+      return streamTail(
+        request,
+        reply,
+        scope,
+        sessionId,
+        startCursor,
+        probed.access,
+        principal.userId
+      );
+    }
+    const limit = Number(query['limit']);
+    const startCursor =
+      query['cursor'] ??
+      (query['from'] === 'head'
+        ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
+        : undefined);
+    const { page } = await reader.pageWithReason(scope, sessionId, probed.access, {
+      ...(startCursor !== undefined ? { cursor: startCursor } : {}),
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+    });
+    const previews =
+      previewSeq === undefined
+        ? undefined
+        : await previewPoll.read(
+            sessionId,
+            query['from'] === 'head' ? previewPoll.capture(sessionId).seq : previewSeq,
+            Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
+            (frame) =>
+              options.previewVisible
+                ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
+                : Promise.resolve(
+                    probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner'
+                  )
+          );
+    const current = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in current)) return failure(request, reply, current);
+    if (
+      current.access.audience !== probed.access.audience ||
+      current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
+    )
+      return failure(request, reply, {
+        status: 409,
+        code: 'policy_changed',
+        message: '会话权限已变化，请重新读取。'
+      });
+    // D14: the page and previews were hydrated across awaits — recheck before
+    // the complete projection leaves the process.
+    const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
+    if (deniedAfter) return failure(request, reply, deniedAfter);
+    return reply.send(previews ? { ...page, ...previews } : (page satisfies SessionEventsPage));
+  });
+
+  // ---- Items: the semantic timeline (rebuildable projection) --------------------------
+
+  app.get('/api/v1/sessions/:sessionId/items', async (request, reply) => {
+    const started = performance.now();
+    const stages: Record<string, number> = {};
+    const measure = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
+      const at = performance.now();
+      try {
+        return await read();
+      } finally {
+        stages[name] = Math.round(performance.now() - at);
+      }
+    };
+    try {
+      const principal = resolveActor(request);
+      if (!principal) {
+        return failure(request, reply, {
+          status: 401,
+          code: 'AUTHENTICATION_REQUIRED',
+          message: '需要登录后使用会话。'
+        });
+      }
+      const denied = await applicationDenied(request, principal, ['sessions.read']);
+      if (denied) return failure(request, reply, denied);
+      const { sessionId } = request.params as { sessionId: string };
+      const scope: SessionTenantScope = { tenantId: principal.tenantId };
+      const probed = await measure('authorize', () =>
+        accessFor(scope, principal.userId, sessionId)
+      );
+      if (!('ok' in probed)) return failure(request, reply, probed);
+      // Catch the fold up before reading: items must never trail the log the
+      // client just paged through.
+      await Promise.all([
+        measure('reconcile', () => reconcileMessages(scope, sessionId)),
+        measure('activity', () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve())
+      ]);
+      const projected = await measure('projection', () => projection.advance(scope, sessionId));
+      const query = request.query as Record<string, string | undefined>;
+      const after = Number(query['after']);
+      const before = Number(query['before']);
+      const limit = Number(query['limit']);
+      const page = await measure('page', () =>
+        reader.items(scope, sessionId, probed.access, store, {
+          ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
+          ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+        })
+      );
+      const items = await measure('hydrate', () =>
+        options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items)
+      );
+      const current = await accessFor(scope, principal.userId, sessionId);
+      if (!('ok' in current)) return failure(request, reply, current);
+      if (
+        current.access.audience !== probed.access.audience ||
+        current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
+      )
+        return failure(request, reply, {
+          status: 409,
+          code: 'policy_changed',
+          message: '会话权限已变化，请重新读取。'
+        });
+      // D14: finish the complete projection and its metadata/cursor first, then
+      // check the current permission at the final disclosure seam.
+      const finalPolicyRevision = (await store.getSession(scope, sessionId))?.policyRevision;
+      const finalCursor = await reader.cursorAt(
+        scope,
+        sessionId,
+        probed.access,
+        projected.throughSeq
+      );
+      const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
+      if (deniedAfter) return failure(request, reply, deniedAfter);
+      return reply.send({
+        ...page,
+        ...(Number.isSafeInteger(before) && before >= 0
+          ? { through: Math.max(page.through, projected.throughSeq) }
+          : {}),
+        items: items.map(withSessionActivity),
+        policyRevision: finalPolicyRevision,
+        cursor: finalCursor
+      });
+    } finally {
+      request.log.info(
+        {
+          metric: 'session.items.read',
+          elapsedMs: Math.round(performance.now() - started),
+          stages
+        },
+        'Session items read'
+      );
+    }
+  });
+
+  // ---- SSE stream ---------------------------------------------------------------------
+
+  const streamTail = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    scope: SessionTenantScope,
+    sessionId: string,
+    startCursor: string | undefined,
+    initialAccess: SessionEventAccess,
+    userId: string
+  ): Promise<FastifyReply> => {
+    if (streams.size >= maxStreams) {
+      return reply.code(503).send({
+        error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id }
+      });
+    }
+    let access: SessionEventAccess = initialAccess;
+    let cursor: string | undefined = startCursor;
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-accel-buffering': 'no',
+      'x-request-id': request.id
+    });
+    reply.raw.flushHeaders();
+
+    let closed = false;
+    let lastHead: number | undefined;
+    let lastPolicyRevision: number | undefined;
+    let lastDataRead = 0;
+    let lastActivityRefresh = 0;
+    let previewActiveUntil = 0;
+    let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
+    let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
+    let unsubscribe: () => void = () => {};
+    let observing = false;
+    // D14: while the Sessions application permission is denied this stream
+    // carries only non-content control frames (heartbeat/resync); previews and
+    // durable event pages stop until the permission is granted again.
+    let applicationClosed = false;
+    const pendingPreviews = new Map<
+      string,
+      { frame: import('@keeco/contracts').SessionPreviewFrame; bytes: number }
+    >();
+    let previewBytes = 0;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      unsubscribe();
+      pendingPreviews.clear();
+      previewBytes = 0;
+      streams.delete(close);
+      reply.raw.end();
+      const destroy = setTimeout(() => {
+        if (!reply.raw.destroyed) reply.raw.destroy();
+      }, 1000);
+      destroy.unref();
+    };
+
+    /** Synchronous whole-frame write, so frames never interleave on the wire.
+     * A short burst may exceed the socket buffer; a reader that falls this far
+     * behind reconnects from its durable cursor instead of growing memory. */
+    const emit = (envelope: SessionStreamEnvelope, sseId?: string) => {
+      if (closed) return;
+      const id = sseId !== undefined ? `id: ${sseId}\n` : '';
+      const frame = `${id}event: session\ndata: ${JSON.stringify(envelope).replace(/\n/g, '\\n')}\n\n`;
+      reply.raw.write(frame);
+      if (reply.raw.writableLength > 2 * 1024 * 1024) close();
+    };
+
+    // Serialized tail: durable reads and their writes run in order, so pages
+    // and heartbeats keep their sequence.
+    let tail: Promise<void> = Promise.resolve();
+    const enqueue = (step: () => Promise<void>): void => {
+      if (closed) return;
+      tail = tail.then(() => deadline(step())).catch(() => close());
+    };
+
+    const credentialActive = async () => {
+      if (closed) return false;
+      if (options.streamCredentialActive && !(await options.streamCredentialActive(request))) {
+        close();
+        return false;
+      }
+      return !closed;
+    };
+    const disclose = async (envelope: SessionStreamEnvelope, id?: string) => {
+      if (options.discloseStreamContent) {
+        try {
+          await options.discloseStreamContent(request, { tenantId: scope.tenantId, userId }, () =>
+            emit(envelope, id)
+          );
+        } catch (error) {
+          // An application denial is resumable; a dead credential ends the subscription.
+          if (!sessionApplicationFailureOf(error)) close();
+        }
+      } else if (await credentialActive()) emit(envelope, id);
+    };
+    const poll = async (): Promise<void> => {
+      if (!(await credentialActive())) return;
+      // Re-derive access every poll: revocation narrows an OPEN stream, and a
+      // policy change surfaces as resync instead of silent re-scoping.
+      const rederived = await accessFor(scope, userId, sessionId);
+      if (!('ok' in rederived)) {
+        close();
+        return;
+      }
+      // D14: the application permission is re-checked on every beat. A revoke
+      // surfaces through the existing resync contract and the stream keeps
+      // only non-content control frames; a later grant resumes from a fresh
+      // cursor so the client rebuilds through the guarded JSON reads.
+      const applicationFailure = await applicationDenied(
+        request,
+        { tenantId: scope.tenantId, userId },
+        ['sessions.read']
+      );
+      if (applicationFailure) {
+        if (!applicationClosed) {
+          applicationClosed = true;
+          previewRuns.clear();
+          pendingPreviews.clear();
+          previewBytes = 0;
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: rederived.policyRevision
+          });
+        }
+        return;
+      }
+      if (applicationClosed) {
+        applicationClosed = false;
+        cursor = undefined;
+        previewRuns.clear();
+        lastHead = undefined;
+        lastPolicyRevision = undefined;
+        emit({
+          kind: 'resync_required',
+          reason: 'policy_changed',
+          policyRevision: rederived.policyRevision
+        });
+      }
+      const accessChanged =
+        rederived.access.audience !== access.audience ||
+        rederived.access.historyFromInputSeq !== access.historyFromInputSeq;
+      if (accessChanged) previewRuns.clear();
+      access = rederived.access;
+      if (!observing && options.observeActivity) {
+        observing = true;
+        // Collection can exceed an SSE heartbeat. The plugin coalesces readers;
+        // a later tail poll picks up persisted facts, with access checked again.
+        void options
+          .observeActivity({ ...scope, userId }, sessionId)
+          .catch(() => {})
+          .finally(() => {
+            observing = false;
+          });
+      }
+      const now = Date.now();
+      if (now - lastActivityRefresh >= (now < previewActiveUntil ? pollIntervalMs : 5_000)) {
+        await options.refreshActivity?.(scope, sessionId);
+        lastActivityRefresh = now;
+      }
+      const head = rederived.head;
+      // Revocation is still checked every beat. Skip expensive projection reads
+      // only when the durable head and access are unchanged; periodic repair remains.
+      if (
+        !accessChanged &&
+        rederived.policyRevision === lastPolicyRevision &&
+        head === lastHead &&
+        now - lastDataRead < 15_000
+      )
+        return;
+      lastHead = head;
+      lastPolicyRevision = rederived.policyRevision;
+      lastDataRead = now;
+      // Drain a backlog in one tick instead of one bounded page per second.
+      for (let pages = 0; pages < 20 && !closed; pages++) {
+        const { page, resync } = await reader.pageWithReason(
+          scope,
+          sessionId,
+          access,
+          cursor !== undefined ? { cursor } : {}
+        );
+        if (closed) return;
+        // Membership may change while the durable page is being read.
+        const confirmed = await accessFor(scope, userId, sessionId);
+        if (!('ok' in confirmed)) {
+          close();
+          return;
+        }
+        if (
+          confirmed.access.audience !== access.audience ||
+          confirmed.access.historyFromInputSeq !== access.historyFromInputSeq
+        ) {
+          cursor = undefined;
+          previewRuns.clear();
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: page.policyRevision
+          });
+          return;
+        }
+        if (resync !== undefined) {
+          emit(
+            { kind: 'resync_required', reason: resync, policyRevision: page.policyRevision },
+            page.cursor
+          );
+          cursor = page.cursor;
+          return;
+        }
+        // D14 final disclosure seam: the page and the re-derived membership
+        // were awaited above, so the permission is checked again here — a
+        // revoke that landed after the poll-entry check must still fence this
+        // emit. Authoritative data is not erased: the cursor keeps advancing
+        // and only the disclosure stops, with one resync notice.
+        const seamDenied = await applicationDenied(request, { tenantId: scope.tenantId, userId }, [
+          'sessions.read'
+        ]);
+        if (seamDenied) {
+          if (!applicationClosed) {
+            applicationClosed = true;
+            previewRuns.clear();
+            emit({
+              kind: 'resync_required',
+              reason: 'policy_changed',
+              policyRevision: page.policyRevision
+            });
+          }
+          cursor = page.cursor;
+          return;
+        }
+        if (applicationClosed) {
+          applicationClosed = false;
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: page.policyRevision
+          });
+        }
+        if (page.events.length > 0) await disclose({ kind: 'events', page }, page.cursor);
+        // The reader advances over hidden facts too; retain that progress even
+        // when there is no visible envelope to send.
+        const advanced = page.cursor !== cursor;
+        cursor = page.cursor;
+        if (page.events.length < 100 || !advanced) return;
+      }
+      // A full batch may leave a backlog; continue next beat even if the head is unchanged.
+      lastHead = undefined;
+    };
+
+    // Live preview frames ride their own subscription; they are transient and
+    // carry NO SSE id — a reconnect must never resume from a preview. Access
+    // is the one re-derived on every poll; a run's visibility is fixed by its
+    // source input, so it is decided once per run and access revision.
+    // Frames never wait behind a durable page read.
+    const previewRuns = new Map<string, { at: number; pending: Promise<boolean> }>();
+    const previewAllowed = (frame: import('@keeco/contracts').SessionPreviewFrame) => {
+      if (!options.previewVisible)
+        return Promise.resolve(access.historyFromInputSeq === 0 && access.audience === 'owner');
+      // Decisions are shared only by frames of the same run and item family
+      // (the item id up to its run id, e.g. `message:{runId}`).
+      const at = frame.itemId.indexOf(`:${frame.runId}:`);
+      const key = at > 0 ? frame.itemId.slice(0, at + frame.runId.length + 1) : undefined;
+      const known = key !== undefined ? previewRuns.get(key) : undefined;
+      if (known && Date.now() - known.at < 1000) return known.pending;
+      const decided = deadline(options.previewVisible(scope, sessionId, frame, access));
+      if (key !== undefined) {
+        if (previewRuns.size >= 128) previewRuns.delete(previewRuns.keys().next().value!);
+        previewRuns.set(key, { at: Date.now(), pending: decided });
+      }
+      return decided;
+    };
+    let previewRunning = false;
+    const drainPreviews = async () => {
+      if (previewRunning || closed) return;
+      previewRunning = true;
+      try {
+        while (!closed && pendingPreviews.size) {
+          const [key, entry] = pendingPreviews.entries().next().value!;
+          pendingPreviews.delete(key);
+          previewBytes -= entry.bytes;
+          const position = access;
+          if (await previewAllowed(entry.frame)) {
+            const confirmed = await accessFor(scope, userId, sessionId);
+            if (!('ok' in confirmed)) {
+              close();
+              return;
+            }
+            if (
+              position.audience === confirmed.access.audience &&
+              position.historyFromInputSeq === confirmed.access.historyFromInputSeq
+            ) {
+              // D14 final disclosure seam for previews: previewAllowed decided
+              // on member access across an await, so a frame already in flight
+              // when the permission was revoked is checked again here. The
+              // applicationClosed enqueue gate above is only an optimization.
+              const seamDenied = await applicationDenied(
+                request,
+                { tenantId: scope.tenantId, userId },
+                ['sessions.read']
+              );
+              if (!seamDenied) await disclose({ kind: 'preview', frame: entry.frame });
+            }
+          }
+        }
+      } catch {
+        close();
+      } finally {
+        previewRunning = false;
+      }
+    };
+    unsubscribe = hub.subscribe(sessionId, (frame) => {
+      if (closed || applicationClosed) return;
+      previewActiveUntil = Date.now() + 5_000;
+      const key = JSON.stringify([
+        frame.itemId,
+        frame.attemptId,
+        frame.streamEpoch,
+        frame.contentKind
+      ]);
+      const bytes = Buffer.byteLength(JSON.stringify(frame));
+      previewBytes += bytes - (pendingPreviews.get(key)?.bytes ?? 0);
+      pendingPreviews.set(key, { frame, bytes });
+      // Preview is disposable; retain the newest frame per item while access
+      // is pending. Durable facts continue to resume only through their cursor.
+      if (pendingPreviews.size > 32 || previewBytes > 256 * 1024) {
+        close();
+        return;
+      }
+      void drainPreviews();
+    });
+
+    streams.add(close);
+    reply.raw.on('close', close);
+    let pollPending = false;
+    const schedulePoll = () => {
+      if (closed || pollPending) return;
+      pollPending = true;
+      enqueue(async () => {
+        try {
+          await poll();
+        } finally {
+          pollPending = false;
+        }
+      });
+    };
+    schedulePoll();
+    pollTimer = setInterval(schedulePoll, pollIntervalMs);
+    let heartbeatPending = false;
+    heartbeatTimer = setInterval(() => {
+      if (closed || heartbeatPending) return;
+      heartbeatPending = true;
+      enqueue(async () => {
+        emit({ kind: 'heartbeat', at: new Date().toISOString() });
+        heartbeatPending = false;
+      });
+    }, heartbeatMs);
+    return reply;
+  };
+}
+
+async function deadline<T>(pending: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('session_stream_deadline')), 5000);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

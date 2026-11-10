@@ -1,0 +1,159 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useEffect } from 'react';
+import { useRuntimeExecution, useRuntimeExecutionObservation } from '@keeco/shared/hooks';
+import { WorkflowPendingActions } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions';
+import {
+  buildWorkflowNodeRunDisplayLabels,
+  workflowExecutionStatusPresentation,
+  workflowNodeRuntimePresentation
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+import type { SessionViewState } from './sessionReducer';
+
+const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);
+
+/** References are emitted by the workflow projection, never derived from display text. */
+export function workflowExecutionOf(state: SessionViewState): string | undefined {
+  for (const id of state.itemOrder) {
+    const item = state.items[id];
+    if (!item || item.sessionId !== state.session?.id) continue;
+    const payload = item.payload as { workflowExecutionId?: unknown } | null;
+    if (typeof payload?.workflowExecutionId === 'string') return payload.workflowExecutionId;
+  }
+  return undefined;
+}
+
+export default function WorkflowSessionActions({
+  sessionId,
+  executionId,
+  readOnly,
+  onSettled
+}: {
+  sessionId: string;
+  executionId: string;
+  readOnly: boolean;
+  onSettled: () => Promise<unknown>;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const execution = useRuntimeExecution(executionId, {
+    refetchInterval: (query) =>
+      terminalStatuses.has(query.state.data?.status ?? '') ? false : 2000
+  });
+  // A fork/import may carry an old reference. Never offer its parent's actions.
+  const ownsExecution = execution.data?.sessionId === sessionId;
+  const terminal = terminalStatuses.has(execution.data?.status ?? '');
+  const observation = useRuntimeExecutionObservation(executionId, {
+    enabled: ownsExecution,
+    refetchInterval: terminal ? false : 3000
+  });
+  const { refetch } = observation;
+  useEffect(() => {
+    if (ownsExecution && terminal) void refetch();
+  }, [ownsExecution, terminal, refetch]);
+  const refresh = async () => {
+    await Promise.all([execution.refetch(), observation.refetch(), onSettled()]);
+  };
+  if (execution.isError || (ownsExecution && observation.isError))
+    return (
+      <div role="alert" className="sess-notice">
+        {interfaceCopy('工作流状态读取失败。')}
+        <ControlButton
+          htmlType="button"
+          className="sess-chip-button"
+          onClick={() => void refresh()}
+        >
+          {interfaceCopy('重试')}
+        </ControlButton>
+      </div>
+    );
+  if (!ownsExecution || !observation.data) return null;
+  const data = observation.data;
+  const answered = data.waits.filter(
+    (wait) => wait.requiresAnswer && typeof wait.answer === 'string'
+  );
+  const nodeLabels = buildWorkflowNodeRunDisplayLabels(data.nodeRuns);
+  const approvalStatuses: Record<string, string> = {
+    approved: '已通过',
+    rejected: '已拒绝',
+    timed_out: '已超时',
+    cancelled: '已取消'
+  };
+  const approvals = data.humanTasks.filter(
+    (task) => approvalStatuses[task.status] || (task.status === 'pending' && task.decisionCount > 0)
+  );
+  return (
+    <section aria-label={interfaceCopy('工作流待办')} style={{ marginBlock: 12 }}>
+      {data.nodeRuns.length ? (
+        <Disclosure className="sess-notice">
+          <Disclosure.Summary>
+            {interfaceCopy('工作流步骤 · ')}
+            {data.nodeRuns.length}
+            {interfaceCopy(' 项记录')}
+          </Disclosure.Summary>
+          <ol aria-label={interfaceCopy('已记录的工作流步骤')}>
+            {data.nodeRuns.map((node) => (
+              <li key={node.id}>
+                {nodeLabels.byRunId.get(node.id)}：
+                {workflowNodeRuntimePresentation(node.status).label}
+                {node.attemptNumber > 1
+                  ? interfaceCopy('（第 {{v0}} 次尝试）', { v0: node.attemptNumber })
+                  : ''}
+              </li>
+            ))}
+          </ol>
+        </Disclosure>
+      ) : null}
+      {!terminal ? (
+        <WorkflowPendingActions
+          executionId={executionId}
+          nodeRuns={data.nodeRuns}
+          waits={data.waits}
+          humanTasks={data.humanTasks}
+          readOnly={readOnly}
+          onActionSettled={refresh}
+        />
+      ) : null}
+      {answered.map((wait) => (
+        <div key={wait.id} className="sess-notice">
+          {wait.question ? <p>{wait.question}</p> : null}
+          <p>
+            {interfaceCopy('已回答：')}
+            {wait.answer}
+          </p>
+        </div>
+      ))}
+      {approvals.map((task) => (
+        <div key={task.id} className="sess-notice">
+          <p>
+            {task.displayName ||
+              nodeLabels.byRunId.get(task.nodeRunId) ||
+              interfaceCopy('人工审批')}
+            ：{approvalStatuses[task.status] ?? interfaceCopy('等待其他审批人')}
+          </p>
+          {task.decisionCount > 0 ? (
+            <p>
+              {interfaceCopy('已提交 ')}
+              {task.decisionCount}
+              {interfaceCopy(' 项决定')}
+            </p>
+          ) : null}
+        </div>
+      ))}
+      {terminal && execution.data?.status !== 'succeeded' ? (
+        <p role="status" className="sess-notice">
+          {execution.data?.status === 'failed' &&
+          data.humanTasks.some((task) => task.status === 'rejected')
+            ? interfaceCopy('审批已拒绝，工作流已停止')
+            : interfaceCopy('工作流{{v0}}', {
+                v0: workflowExecutionStatusPresentation(
+                  execution.data?.status ?? '',
+                  execution.data?.attention
+                ).label
+              })}
+        </p>
+      ) : null}
+    </section>
+  );
+}

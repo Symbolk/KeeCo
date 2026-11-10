@@ -1,0 +1,177 @@
+import { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { PeerConnectionView, PeerNetworkService } from '@keeco/contracts';
+import { Alert, Button, Modal, Select } from '@keeco/components/basic';
+import { apiRequest } from '@keeco/shared/api/client';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+
+const command = <T,>(action: string, body: unknown = {}) =>
+  apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
+export function PeerNetworkDialog({
+  pair,
+  onClose,
+  onChanged
+}: {
+  pair: PeerConnectionView;
+  onClose(): void;
+  onChanged(): void;
+}) {
+  const [serviceId, setServiceId] = useState(
+    pair.networkServiceId ?? pair.relayRoutes?.[0]?.connectionId ?? ''
+  );
+  const [ttl, setTtl] = useState(3600);
+  const [mode, setMode] = useState<'direct-preferred' | 'relay-only'>(
+    pair.connectionMode === 'direct-preferred' ? 'direct-preferred' : 'relay-only'
+  );
+  const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [authorizing, setAuthorizing] = useState(false);
+  const services = useQuery({
+    queryKey: ['peer-network-services'],
+    queryFn: () => command<{ services: PeerNetworkService[] }>('remote-services'),
+    retry: false
+  });
+  const options = services.data?.services ?? [];
+  const selected =
+    options.find((service) => service.id === serviceId) ??
+    (options.length === 1 ? options[0] : undefined);
+  const save = async (enabled: boolean) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await command<{ ready: boolean }>('remote-configure', {
+        pairingId: pair.id,
+        connectionId: enabled ? selected!.id : null,
+        ttlSeconds: ttl,
+        mode
+      });
+      onChanged();
+      setNotice(
+        interfaceCopy(
+          !enabled
+            ? '已停止跨网络连接。'
+            : result.ready
+              ? '已允许跨网络连接。'
+              : '已保存。请在另一台设备上选择同一服务并允许连接；双方断开后需要重新交换连接码。'
+        )
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : interfaceCopy('保存失败，请重试'));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Modal
+        open
+        title={pair.label}
+        overlaySize="compact"
+        footer={null}
+        onCancel={() => {
+          if (!busy) onClose();
+        }}
+      >
+        <div className="local-peer-form">
+          {error && <Alert type="error" title={error} />}
+          {notice && <p role="status">{notice}</p>}
+          {services.isError ? (
+            <Alert
+              type="error"
+              title={interfaceCopy('连接服务读取失败')}
+              action={
+                <Button type="text" onClick={() => void services.refetch()}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
+            />
+          ) : (
+            <label>
+              {interfaceCopy('连接服务')}
+              <Select
+                aria-label={interfaceCopy('连接服务')}
+                loading={services.isPending}
+                disabled={busy}
+                value={selected?.id}
+                onChange={setServiceId}
+                options={options.map((service) => ({ value: service.id, label: service.name }))}
+              />
+            </label>
+          )}
+          <Button type="text" disabled={busy} onClick={() => setAuthorizing(true)}>
+            {interfaceCopy('连接其他服务')}
+          </Button>
+          <label>
+            {interfaceCopy('连接方式')}
+            <Select
+              aria-label={interfaceCopy('连接方式')}
+              disabled={busy}
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'direct-preferred', label: interfaceCopy('自动直连') },
+                { value: 'relay-only', label: interfaceCopy('通过连接服务') }
+              ]}
+            />
+          </label>
+          <label>
+            {interfaceCopy('允许连接多久')}
+            <Select
+              aria-label={interfaceCopy('允许连接多久')}
+              disabled={busy}
+              value={ttl}
+              onChange={setTtl}
+              options={[
+                { value: 900, label: '15 分钟' },
+                { value: 3600, label: '1 小时' },
+                { value: 86400, label: '24 小时' }
+              ]}
+            />
+          </label>
+          <p>
+            {interfaceCopy(
+              mode === 'direct-preferred'
+                ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。'
+                : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。'
+            )}
+          </p>
+          {pair.networkExpiresAt && (
+            <p>
+              {interfaceCopy('当前许可到期：')}
+              {new Date(pair.networkExpiresAt).toLocaleString()}
+            </p>
+          )}
+          <Button
+            type="primary"
+            loading={busy}
+            disabled={!selected}
+            onClick={() => void save(true)}
+          >
+            {interfaceCopy('允许跨网络连接')}
+          </Button>
+          <Button type="text" disabled={busy} onClick={() => void save(false)}>
+            {interfaceCopy('停止跨网络连接')}
+          </Button>
+        </div>
+      </Modal>
+      {authorizing && (
+        <LocalDeviceAuthorization
+          open
+          initialOrigin=""
+          onClose={() => setAuthorizing(false)}
+          onConnected={() => {
+            setAuthorizing(false);
+            void services.refetch();
+          }}
+        />
+      )}
+    </>
+  );
+}

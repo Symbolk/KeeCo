@@ -1,0 +1,8 @@
+/* Component-owned appearance for the app/pages/knowledge/KnowledgeSourcePicker.css host. Page CSS contains layout only. */
+
+.knowledge-source-references button {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

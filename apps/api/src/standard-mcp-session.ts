@@ -1,0 +1,226 @@
+import {
+  executorSealFacts,
+  type BoundTool,
+  type ExecutionPrincipal,
+  type ExecutionTarget
+} from '@keeco/agent-runtime';
+import type { SessionPluginSelection } from '@keeco/contracts';
+import type { StandardPluginService } from '@keeco/plugin-platform';
+import {
+  describeMcpPluginCapability,
+  digest,
+  standardMcpPluginKey,
+  type InstalledMcpOwner,
+  type InstalledMcpStore
+} from '@keeco/protocol-mcp';
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import { standardPluginDisplay } from './standard-plugin-display.js';
+const standardActor = (actor: { tenantId: string; userId: string }) => ({
+  tenantId: actor.tenantId,
+  subjectId: actor.userId,
+  subjectKind: 'user' as const
+});
+
+const hash = (value: unknown) => `sha256:${digest(value)}`;
+/** One session projection for both storage adapters. No package bytes are executed here. */
+export class StandardMcpSession {
+  constructor(
+    readonly service: StandardPluginService,
+    readonly owner: InstalledMcpOwner,
+    readonly store: InstalledMcpStore,
+    readonly target: ExecutionTarget,
+    readonly workspaceId: string
+  ) {}
+
+  async handles(actor: { tenantId: string; userId: string }, selection: SessionPluginSelection) {
+    if (!('installationId' in selection)) return false;
+    return (await this.service.listInstallations(standardActor(actor))).some(
+      (row) =>
+        row.installation.id === selection.installationId &&
+        row.revision.components.some((c) => c.kind === 'mcp-server')
+    );
+  }
+  async catalog(actor: { tenantId: string; userId: string }): Promise<CordisPluginDocument[]> {
+    const rows = await this.service.listInstallations(standardActor(actor));
+    const ready = await this.owner.availableComponents({
+      tenantId: actor.tenantId,
+      workspaceId: this.workspaceId,
+      subjectKind: 'user',
+      subjectId: actor.userId,
+      source: 'http-session'
+    });
+    return rows
+      .filter(
+        (row) =>
+          row.installation.observedState !== 'tombstoned' &&
+          row.revision.components.length &&
+          row.revision.components.some((c) => c.kind === 'mcp-server')
+      )
+      .map((row) => {
+        const components = ready.filter(
+          (c) =>
+            c.tenantId === actor.tenantId &&
+            c.installationId === row.installation.id &&
+            c.principal?.subjectId === actor.userId &&
+            c.principal.subjectKind === 'user' &&
+            c.principal.workspaceId === this.workspaceId
+        );
+        const operations = components.flatMap((c) =>
+          c.tools.map((t) => `${c.componentId}#${t.name}`)
+        );
+        const available =
+          row.installation.observedState === 'active' &&
+          row.control.phase === 'idle' &&
+          operations.length > 0;
+        const display = standardPluginDisplay(row.revision)
+          .display as unknown as CordisPluginDocument;
+        return {
+          ...display,
+          sessionInstallation: {
+            id: row.installation.id,
+            controlVersion: row.installation.controlVersion,
+            scopeKind: row.installation.scopeKind
+          },
+          actions: [],
+          context: {
+            ...display.context,
+            kind: 'public',
+            installation: 'installed',
+            health: available ? 'available' : 'unavailable',
+            admission: available ? 'session_available' : 'session_unavailable'
+          },
+          ...(available
+            ? {
+                sessionExecution: {
+                  selection: {
+                    installationId: row.installation.id,
+                    controlVersion: row.installation.controlVersion,
+                    operations
+                  }
+                }
+              }
+            : {})
+        } as CordisPluginDocument;
+      });
+  }
+  async compose(
+    principal: ExecutionPrincipal,
+    selection: SessionPluginSelection
+  ): Promise<BoundTool[]> {
+    if (
+      !('installationId' in selection) ||
+      principal.subject.kind !== 'user' ||
+      principal.workspaceId !== this.workspaceId
+    )
+      throw new Error('MCP session principal or selection invalid');
+    const actor = {
+      tenantId: principal.tenantId,
+      subjectId: principal.subject.id,
+      subjectKind: 'user' as const
+    };
+    const snapshot = await this.service.inspect(actor, selection.installationId);
+    if (
+      selection.versionPolicy === 'pinned' &&
+      selection.controlVersion !== snapshot.installation.controlVersion
+    )
+      throw new Error('MCP installation selection changed');
+    selection = {
+      ...selection,
+      controlVersion: snapshot.installation.controlVersion,
+      versionPolicy: 'pinned'
+    };
+    if (
+      !selection.operations.length ||
+      new Set(selection.operations).size !== selection.operations.length
+    )
+      throw new Error('MCP operations required');
+    const components = (
+      await this.owner.availableComponents({
+        tenantId: principal.tenantId,
+        workspaceId: principal.workspaceId,
+        subjectKind: 'user',
+        subjectId: principal.subject.id,
+        source: principal.source
+      })
+    ).filter(
+      (c) =>
+        c.tenantId === actor.tenantId &&
+        c.installationId === selection.installationId &&
+        c.controlVersion === selection.controlVersion &&
+        c.packageDigest === snapshot.revision.digest &&
+        c.principal?.subjectId === actor.subjectId &&
+        c.principal.subjectKind === 'user' &&
+        c.principal.workspaceId === principal.workspaceId
+    );
+    const tools: BoundTool[] = [];
+    for (const component of components) {
+      const selected = component.tools.filter((t) =>
+        selection.operations.includes(`${component.componentId}#${t.name}`)
+      );
+      if (!selected.length) continue;
+      await this.service.authorizeComponent(
+        actor,
+        component.installationId,
+        component.componentId,
+        component.controlVersion,
+        component.packageDigest
+      );
+      const approval = await this.store.transact(actor.tenantId, (state) =>
+        state.approvals.find(
+          (a) =>
+            a.status === 'approved' &&
+            a.installationId === component.installationId &&
+            a.componentId === component.componentId &&
+            a.packageDigest === component.packageDigest &&
+            a.principal.subjectId === actor.subjectId &&
+            a.principal.subjectKind === 'user' &&
+            a.principal.workspaceId === principal.workspaceId
+        )
+      );
+      if (!approval || selected.some((t) => !approval.tools.includes(t.name)))
+        throw new Error('MCP approval unavailable');
+      const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
+      const declaration = describeMcpPluginCapability(component);
+      const schema = hash(
+        component.tools.map((t) => ({
+          name: t.name,
+          inputSchema: t.inputSchema,
+          ...(t.outputSchema ? { outputSchema: t.outputSchema } : {})
+        }))
+      );
+      tools.push({
+        sessionPlugin: structuredClone(selection),
+        capability,
+        capabilityVersion: declaration.version,
+        operations: selected.map((t) => t.name),
+        // MCP execution is pinned by durable approval, component and owner lease;
+        // a Cordis executor epoch is process-local and cannot travel to a Worker.
+        ...executorSealFacts([], declaration),
+        plugin: {
+          installationId: component.installationId,
+          installationControlVersion: component.controlVersion,
+          packageKey: component.packageKey,
+          packageVersion: snapshot.revision.originalVersion ?? `content:${component.packageDigest}`,
+          packageDigest: component.packageDigest,
+          provider: {
+            kind: 'package',
+            protocol: 'mcp',
+            // The approval row is the authority for this direct session provider revision.
+            providerRevisionId: approval.id,
+            providerRevisionDigest: hash([approval.id, approval.revision]),
+            definitionRevisionDigest: schema,
+            interfaceSchemaDigest: schema,
+            policyDigest: hash([approval.id, approval.revision, approval.tools]),
+            sourceId: component.installationId,
+            sourceRevisionId: component.componentId,
+            sourceRevisionDigest: component.packageDigest
+          }
+        }
+      });
+    }
+    const granted = components.flatMap((c) => c.tools.map((t) => `${c.componentId}#${t.name}`));
+    if (selection.operations.some((op) => !granted.includes(op)) || !tools.length)
+      throw new Error('MCP selected tool unavailable');
+    return tools;
+  }
+}

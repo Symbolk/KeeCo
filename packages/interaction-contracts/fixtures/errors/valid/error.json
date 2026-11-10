@@ -1,0 +1,6 @@
+{
+  "code": "fence_rejected",
+  "message": "controller token superseded by a newer takeover",
+  "recovery": "stop",
+  "retryable": false
+}

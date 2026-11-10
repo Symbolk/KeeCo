@@ -1,0 +1,110 @@
+.agent-launch-progress-shell {
+  width: 36%;
+  min-width: 0;
+}
+
+.agent-launch-progress {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+}
+
+.agent-launch-progress-loading.brand-loading-inline {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.agent-launch-progress-loading .brand-loading-stage {
+  width: 100%;
+  gap: 16px;
+}
+
+.agent-launch-progress-loading .brand-loading-mark {
+  gap: 18px;
+}
+
+.agent-launch-progress-loading .brand-loading-logo-orbit {
+  width: 68%;
+}
+
+.agent-launch-progress-loading .brand-loading-bar {
+  width: 48%;
+}
+
+.agent-launch-progress-loading .brand-loading-tip {
+  width: 100%;
+  max-width: none;
+  color: var(--app-heading, #0f172a);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.agent-launch-progress-error {
+  --brand-loading-bar: var(--app-error, #dc2626);
+}
+
+.agent-launch-progress-warning {
+  --brand-loading-bar: var(--app-warning, #fa8c16);
+}
+
+.agent-launch-progress-finish {
+  --brand-loading-bar: var(--app-success, #16a34a);
+}
+
+.agent-launch-progress-error .brand-loading-logo-pulse,
+.agent-launch-progress-warning .brand-loading-logo-pulse,
+.agent-launch-progress-finish .brand-loading-logo-pulse {
+  animation: none;
+}
+
+.agent-launch-progress-error .brand-loading-bar::after,
+.agent-launch-progress-warning .brand-loading-bar::after,
+.agent-launch-progress-finish .brand-loading-bar::after {
+  width: 100%;
+  background: var(--brand-loading-bar);
+  opacity: 0.78;
+  transform: none;
+  animation: none;
+}
+
+.agent-launch-step-warning-icon {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 1600px) {
+  .agent-launch-progress-shell {
+    width: 44%;
+  }
+}
+
+@media (max-width: 1199px) {
+  .agent-launch-progress-shell {
+    width: 56%;
+  }
+}
+
+@media (max-width: 767px) {
+  .agent-launch-progress-shell {
+    width: 76%;
+  }
+}
+
+@media (max-width: 575px) {
+  .agent-launch-progress-shell {
+    width: 100%;
+  }
+
+  .agent-launch-progress-loading .brand-loading-logo-orbit {
+    width: 76%;
+  }
+
+  .agent-launch-progress-loading .brand-loading-bar {
+    width: 64%;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "protocol": "mcp",
+  "type": "stdio",
+  "command": "npx",
+  "args": ["-y", "@example/filesystem-server", "/srv/data"],
+  "cwd": "/srv",
+  "environment": { "API_TOKEN": "super-secret-value" },
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Read a file from the local filesystem.",
+      "inputSchema": { "type": "object" },
+      "outputSchema": { "type": "object" },
+      "effect": "none"
+    }
+  ]
+}

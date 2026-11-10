@@ -1,0 +1,25 @@
+.keeco-search-autocomplete.ant-select {
+  width: 100%;
+  min-width: 0;
+}
+.keeco-search-autocomplete .ant-select-prefix {
+  display: inline-flex;
+  color: var(--tlaic-color-text-secondary);
+}
+.keeco-search-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 20px;
+  padding: 0 6px;
+  color: var(--ant-color-text-tertiary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  background: var(--ant-color-fill-tertiary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-sm, 6px);
+  pointer-events: none;
+  user-select: none;
+}

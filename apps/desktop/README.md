@@ -1,0 +1,475 @@
+# KeeCo desktop host (`@keeco/desktop`)
+
+Electron host for KeeCo's local-first mode. The desktop app is a **host**, not a
+second backend: it reuses the existing web client and API, runs the backend as a
+separate official Node 24 process, and keeps the master key in the OS keychain.
+
+```
+Renderer (existing src/client build, same-origin loopback)
+  │  window.keecoHost (preload, sandbox + contextIsolation)
+Electron main (window, tray, permissions, process lifecycle, keychain)
+  │  private line protocol over UDS/named pipe (0700 dir, 0600 nonce)
+Managed Node 24 backend (same Cordis/Session/Run/domain code)
+  │  SQLite owner + FsBlobStore + OS keychain key port
+Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
+```
+
+## App downloads and updates (2026-10-20)
+
+**Mac full-desktop testing uses DMG**.
+iPhone/iPad continue through TestFlight. The iOS-on-Mac compatibility app is not
+the desktop product. No separate companion host or Mac TestFlight release is planned.
+The retained `mas-dev`/`mas` paths are experimental signing research, not supported
+release channels.
+
+Web users can open **我的 → 下载应用** or go directly to `/download`. To enable
+downloads, set the optional `downloadPublisher` section in the API's YAML
+configuration and restart the service. This example uses a reserved domain:
+
+```yaml
+downloadPublisher:
+  origin: https://downloads.example.com
+  channel: beta
+  mobilePlatforms: [android, ios]
+```
+
+Supply a canonical HTTPS origin with no trailing slash, credentials, path, query
+or fragment. Publish the desktop catalog at
+`/downloads/desktop/channels/<stable-or-beta>/downloads.json` and its immutable
+installers at the paths produced by `desktop-channel.mjs`. For cross-origin
+deployments, allow unauthenticated catalog GETs from the Web application's
+origin using CORS. Only the configured desktop directory is added to the API's
+`connect-src` policy. If a reverse proxy also sets CSP, allow that exact HTTPS
+desktop directory in its `connect-src` directive as well (including the
+optional Nginx or Caddy edge templates). A catalog request failure offers retry and the download
+directory. Without a configured publisher, the page shows downloads as unavailable.
+
+Serve the Android release page at `/downloads/mobile/android/` and the iPhone/iPad
+TestFlight information at `/downloads/mobile/ios/` on that origin. List only
+platforms with an actual published page in `mobilePlatforms`. Omit the field for
+desktop-only distribution. Each enabled mobile card opens its release page and
+includes a QR code for that exact URL. Desktop hosts redirect `/download` to
+Settings → About.
+
+Update-enabled installed hosts check after startup and every four hours. Only a
+new version shows **下载更新** at the lower left; a click starts differential
+download (full download fallback), progress replaces the label, and completion
+shows **重启更新**. The second click drains the backend and starts native install.
+Closing the app does not opt into installing. Development hosts and ordinary
+`--acceptance` runs never install updates. Old hosts without this bridge require
+one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
+with explicit results.
+
+For manual installer notifications, build the direct-distribution desktop app
+with `--manual-publisher-origin https://downloads.example.com`. The build
+bundles this trusted origin and selects the beta catalog for prerelease versions
+or stable for release versions. The packaged host checks at startup and every
+30 minutes. It offers a newer compatible installer from the exact versioned
+path on that origin. Clicking **下载更新** opens the installer in the system
+browser for the user to install. This option is exclusive with `--update-config`
+and Apple Store distribution. Without either packaged channel, checks are
+disabled. Development and normal acceptance runs do not poll the release catalog.
+
+The updater verifies an Ed25519-signed JSON envelope against a **bundled public
+key**, then checks platform, architecture, channel, HTTPS origin and SHA-512.
+Native package signature verification stays enabled. The renderer supplies no
+URL or path. Personal data and keychain entries are outside the installation.
+
+Prepare a public-only configuration outside the source tree:
+
+```json
+{
+  "schemaVersion": 1,
+  "feedUrl": "https://downloads.example.com/downloads/desktop/channels/beta/darwin-arm64.json",
+  "channel": "beta",
+  "platform": "darwin",
+  "arch": "arm64",
+  "publicKey": "<PEM Ed25519 PUBLIC KEY>"
+}
+```
+
+Run `npm run desktop:package -- --platform darwin --arch arm64 --version <version>
+--signed --update-config /absolute/public-config.json`. The signed mode requires
+real publisher credentials in the release environment. macOS builds add ZIP and
+blockmap alongside DMG, require Developer ID signing and notarization. Windows
+uses NSIS with differential packages; set `KEECO_WINDOWS_PUBLISHER` to the exact
+certificate publisher for update verification. Missing signing resources fail
+the signed build. The existing ad-hoc/unsigned test pipeline remains available
+without these flags. To enable manual catalog checks, specify the manual publisher option above.
+Do not bundle a
+private signing key or create a development key for a public release.
+
+### Mac Developer ID signing and notarization
+
+Use the current Node 24 workspace and the pinned electron-builder 26.17.0.
+For the DMG download channel, use **Developer ID Application**, not Apple
+Development, Apple Distribution, or Developer ID Installer. The private key
+must remain in the macOS keychain (or the existing controlled CI credential
+store); never put certificate exports, app-specific passwords or API keys in
+source, release assets, logs or ordinary configuration exports.
+
+1. Confirm that the Apple Developer account shows an active paid membership
+   and Team ID. A receipt, “待处理”, or “你将很快收到相关邮件” is not activation.
+   After payment, the account page may state processing takes up to 48 hours;
+   do not purchase again while it is pending.
+2. Open Xcode and review/accept its license and complete first-launch setup.
+   Add the enrolled Apple account in Xcode Settings → Accounts, then use
+   Manage Certificates to create a **Developer ID Application** certificate.
+   Confirm the certificate has its matching private key in the keychain:
+   `security find-identity -v -p codesigning`.
+3. Once the team is active, create an app-specific password at
+   <https://account.apple.com/> and store it directly in the keychain using
+   the interactive command below. Enter the Apple account, Team ID and password
+   only at the local prompts, not in chat, shell history or a checked-in file:
+
+   ```sh
+   xcrun notarytool store-credentials keeco-notary
+   ```
+
+   This validates credentials with Apple before storing them. Use the same
+   team as the signing certificate. Configure only the non-secret profile name
+   for each release shell:
+
+   ```sh
+   export APPLE_KEYCHAIN_PROFILE=keeco-notary
+   npm run desktop:signing:check
+   ```
+
+   If several signing teams are present, set `CSC_NAME` to the certificate's
+   name/team qualifier. `APPLE_KEYCHAIN` optionally selects a specific keychain.
+   Do not combine keychain credentials with `APPLE_ID`/password or API-key env
+   variables: electron-builder gives those other methods precedence. Existing
+   CI may instead use the complete `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
+   `APPLE_TEAM_ID` set, or `APPLE_API_KEY` (private file outside the repository),
+   `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` set. The local check never prints secrets
+   and is only a prerequisite check, not proof of successful notarization.
+
+4. Build the current workspace into a fresh isolated output directory:
+
+   ```sh
+   npm run desktop:package -- --platform darwin --arch arm64 --signed
+   ```
+
+   Use `--arch x64` for Intel. If that version's output directory already exists,
+   provide a new `--work /absolute/fresh-directory`; do not overwrite a previous
+   release. Add the existing public `--update-config` only when preparing the
+   separately governed automatic update channel. Ordinary signed DMG delivery
+   does not require TestFlight or that channel.
+
+Signed Mac builds check prerequisites before compiling or creating staging.
+The `afterSign` hook requires strict code-signature verification, Developer ID
+Application authority, hardened runtime, a valid stapled notarization ticket,
+and Gatekeeper's `Notarized Developer ID` acceptance before producing DMG/ZIP.
+This is necessary because the pinned builder can otherwise skip notarization
+when credentials are absent, even with `mac.notarize: true`.
+
+A successful signing build does not prove installation, permissions, keychain,
+backend startup or update behavior. Run the existing isolated acceptance flow
+before publishing; do not run it against the daily personal data root. Keep publication credentials and environment-specific steps outside Git.
+
+Prepare local publication metadata with
+`node scripts/release/desktop-channel.mjs --plan /absolute/plan.json --output
+/absolute/new-output-directory [--private-key /private/ed25519.pem]`:
+
+```json
+{
+  "schemaVersion": 1,
+  "channel": "beta",
+  "version": "0.0.9-beta",
+  "downloadRoot": "https://downloads.example.com/downloads/desktop/",
+  "targets": [
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "directory": "/absolute/build/release",
+      "acceptance": "填写真实的安装与更新验收结果及未完成项目",
+      "updateAccepted": false
+    }
+  ]
+}
+```
+
+Without a private key this creates only the installer catalog. With a key it
+also validates builder metadata and artifact hashes and produces per-target
+signed feeds; public promotion requires `updateAccepted: true` for every target.
+For pre-promotion installed testing use `candidateName` (a unique lowercase
+hyphenated label): the publication plan points to a separate
+`desktop/channels/acceptance/<candidateName>/` directory and marks it candidate
+only. The test build must pin that isolated feed URL. Test native installation
+and relaunch in a disposable VM/OS account so an installer's default relaunch
+cannot accidentally open the daily profile. Normal acceptance flags deliberately
+disable updates. Do not publish candidate feeds to the active channel.
+
+The script does not upload. Its `publication-plan.json` includes local paths and
+**must not be published**. Upload listed immutable assets first, verify HTTPS,
+hashes and Range, then atomically replace catalog and signed target JSON files.
+Keep published links and actual acceptance records in sync. Retain the existing old
+release cleanup policy: missing old blockmaps/cache means a full download,
+never a reason to install an unverified patch. Key rotation requires shipping
+the next trusted public key through a version authenticated by the existing key
+before switching channels; do not replace a pinned key in a remote response.
+
+`node scripts/acceptance/desktop-updates.mjs` tests the actual current-workspace
+host/preload/UI using disposable SQLite, attachments, cookie/profile and keychain
+identity. Update transport is explicitly simulated and no installer runs. It
+does not count as Windows/macOS signed installation or bandwidth acceptance.
+For release acceptance, add `--app /absolute/test/KeeCo.app --live-catalog
+--publisher-origin https://downloads.example.com --channel beta --evidence /absolute/evidence`. This launches the installed app with isolated
+data and reads the real HTTPS catalog before any network interception, so CSP
+and CORS failures cannot be hidden by UI mocks. It still simulates update
+transport and does not install an update.
+
+Add `--catalog-only --version <version>` to that live invocation to verify only the
+published download cards and require all installer links to target that version,
+without simulated update transport.
+
+## Test installer pipeline (2026-10-19)
+
+The current desktop version comes from `apps/desktop/package.json`. Use canonical SemVer
+`MAJOR.MINOR.PATCH[-prerelease][+build]`, with each numeric core component from
+0 to 999 and no leading zeroes. The version in `apps/desktop/package.json` is
+the default for packaging and installed-app acceptance. The host, installer
+filenames, download catalogs and signed updater metadata all use this exact
+version; there is no display alias or custom comparison rule. For example,
+`KeeCo-0.0.9-beta-mac-arm64.dmg` is published under `desktop/v0.0.9-beta/`.
+Subsequent patch betas can use `0.0.10-beta`; iterations for the same release
+can use `0.0.9-beta.1`, and its stable release is `0.0.9`.
+
+Historical `0.1.0-beta.N` records remain unchanged and sort above `0.0.9-beta`
+under standard SemVer. Moving those installations to the reset version series
+requires a complete installer and separate installed-upgrade acceptance; do not
+reinterpret their versions or enable automatic downgrades.
+
+`npm run desktop:package -- --platform darwin --arch arm64 --version <version>`
+builds the current workspace in a fresh `.local/desktop-release/<version>/<target>`
+directory. Use `--platform win32 --arch x64` for NSIS and `--platform darwin --arch x64`
+for Intel DMG. `--work <new-directory>` chooses a new build directory; existing
+directories are never overwritten. `--skip-build` is only for a workspace whose
+server and client have already been built for the current sources.
+
+The pipeline downloads SHA-256-pinned official Node archives, runs a scoped
+`npm ci --omit=dev` in isolation, preserves runtime assets and physical workspace
+module URLs without shipping symlinks, validates native architectures, and checks
+every staged backend/runtime file against the actual application before signing.
+Build output stays separate from the daily desktop process and data. The release
+command never uploads automatically. macOS tests use ad-hoc signing; Windows
+tests are unsigned. Neither counts as publisher signature verification.
+
+Mount the DMG read-only, copy KeeCo.app into a temporary installation directory,
+unmount it, then run:
+
+```sh
+node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version <version> --evidence .local/desktop-acceptance
+```
+
+This launches the **installed binary** without a development backend override,
+with isolated SQLite/attachments/cookies/browser profile/keychain service. It
+checks startup, local account, built assets, settings, shutdown and restart,
+then removes the disposable data and its own keychain item. `--hold` keeps the
+test open for visual inspection until `<evidence>/continue` exists. Windows
+installation is a separate real-machine gate owned by the tester, never inferred
+from a successful cross-build. See [the manual acceptance checklist](MANUAL-ACCEPTANCE.md).
+
+Publish complete installers with installation instructions, known issues, checksums
+and accurately scoped acceptance results. Keep signing keys, personal configuration,
+tokens, server details and private evidence outside Git and release bundles.
+Retain a working previous version until new installation, HTTPS downloads and catalog
+links have been verified. Environment-specific publication instructions are local only.
+
+## Layout and permissions
+
+### Renderer recovery
+
+The host reloads a crashed renderer with bounded backoff. A repeated crash may
+escalate to one drained application restart, with a timestamp persisted in the
+isolated Chromium profile to prevent restart loops across processes. Unreadable
+recovery state disables automatic relaunch. Development restarts remain owned by
+`scripts/dev.ts`; packaged hosts use the application relaunch path.
+
+Startup failures use fixed diagnostic codes and repair guidance without exposing
+raw exception payloads. Recovery never deletes business data or keychain entries.
+Run `node scripts/acceptance/desktop-recovery.mjs` after building to smoke-test the
+current workspace on macOS with disposable storage and a separate keychain identity.
+This is development-host verification, not installer or other-platform acceptance.
+
+| Path                                                            | Purpose                                       | Mode                  |
+| --------------------------------------------------------------- | --------------------------------------------- | --------------------- |
+| `<dataRoot>/run/host-control.sock`                              | private control channel (Windows: named pipe) | 0700 dir, 0600 socket |
+| `<dataRoot>/run/host-control.nonce`                             | one-time handshake nonce (path only on argv)  | 0600                  |
+| `<dataRoot>/run/desktop-status.json`                            | sanitized status for diagnostics              | 0600                  |
+| `<dataRoot>/vault/<keyId>.key`                                  | `safeStorage` ciphertext entries              | 0600                  |
+| `<dataRoot>/logs/backend.log`                                   | managed backend stdout/stderr, 5 MiB rotation | 0600                  |
+| `<dataRoot>/data`, `objects`, `work`, `cache`, `backups`, `tmp` | local profile storage                         | 0700                  |
+
+Default data root is `~/.keeco`. On restricted hosts where HOME is read-only the
+host maps the same layout to the app-private directory and says so in status;
+an explicitly chosen (`--data-root` or settings) unwritable root is a startup
+failure, never a silent fallback.
+
+## Security invariants
+
+- `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`,
+  `webviewTag: false`; the web client is served from one loopback origin.
+- Preload exposes five operations only: status read, status subscription,
+  data-root picker, reveal data root, file-selection tokens. No generic IPC, no
+  shell, no paths, no fetch proxy.
+- Every IPC handler checks `event.sender === mainWindow.webContents` and
+  `senderFrame.parent === null` and the frame URL's origin.
+- Navigation to another origin is blocked (https links open in the system
+  browser); downloads and permissions are allowed only from the trusted origin;
+  clipboard-sanitized-write and fullscreen are granted from that origin;
+  microphone capture additionally requires an explicit audio-only request from
+  the trusted main frame. Camera, mixed media and embedded-frame capture remain denied.
+  macOS packages declare microphone usage and the audio-input entitlement; the
+  operating system still requires the user's consent.
+
+- The master key never enters argv, URLs, renderer memory, YAML, logs or
+  messages. The backend fetches it through `vault.get` on the private channel;
+  when the OS keychain is unavailable the vault reports `unavailable` and the
+  capability is locked (no dev-key fallback).
+- One business runtime only: the managed backend. The Electron main process
+  mounts no Cordis Context and runs no business code.
+- Single instance lock prevents two SQLite owners. Closing the window hides to
+  the tray when a tray exists; real quit drains the backend (SIGTERM, bounded
+  grace, then SIGKILL) and reports an unclean drain with exit code 1. No
+  background service is installed.
+
+### 语音输入的当前边界
+
+个人本地后端已接入 ASR。在「设置 → 语音输入」填写自己的供应商配置并保存，即可在输入框轻点麦克风开始、再次轻点停止，或长按说话、松开停止。配置默认采用流式识别，保存后输入框立即读取最新偏好。
+Electron 中存在 Web Speech API 构造函数不代表识别服务可用，因此桌面端不调用浏览器识别。
+配置以统一 accountId 保存在本机 SQLite，凭据经系统密钥库保护的密钥加密；不自动接入企业语音服务或复制云端凭据。点击录音后，音频发送到用户选择的第三方服务。未配置时提示配置；系统密钥库不可用时拒绝解密。
+macOS 需在系统隐私设置允许 KeeCo 使用麦克风。隔离验收见 `scripts/acceptance/personal-local-asr.mjs`：默认使用协议模拟服务，`--real` 等待用户在隔离应用填写真实凭据。两种模式均通过合成中文音频测试应用采集链路，不替代安装包首次授权或物理麦克风验收。
+
+## Platform support (honest matrix)
+
+| Platform                            | Host code                                                                                                                                                                          | OS keychain                                                                                                                                 | Evidence                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| macOS 14+ (arm64/x64)               | implemented                                                                                                                                                                        | Keychain via `safeStorage`                                                                                                                  | development host verified; installed package and signing need separate acceptance |
+| Windows 11 (x64/arm64)              | implemented                                                                                                                                                                        | DPAPI via `safeStorage`                                                                                                                     | **not verified**; no signing certificate                                          |
+| Linux (AppImage/deb)                | implemented                                                                                                                                                                        | libsecret/kwallet only; `basic_text` is refused                                                                                             | **not verified**                                                                  |
+| Mobile (iOS/Android)                | not Electron; see `apps/mobile` (M0 entry + shell surface; M1 driver bridge, offline queue, drafts, authorization cache, local default and host composition; M2 ledger adaptation) | platform keystore required; the M1 loop and M2 execution are written but **unverified on a device**, blocked on toolchain/device validation |
+| Wearable / restricted IoT / gateway | see `apps/device-host`                                                                                                                                                             | device-specific                                                                                                                             | hardware models unknown; protocol work continues                                  |
+
+Desktop support is not "macOS only": Windows/Linux code paths exist and are
+listed as unverified until run on real machines.
+
+## Build and run
+
+```sh
+npm run build:server                      # packages + apps/api dist
+npm run build:client                      # dist/client
+tsc -b apps/desktop
+cp apps/desktop/src/preload.cjs apps/desktop/dist/preload.cjs
+electron apps/desktop --node-binary /path/to/node-24/bin/node
+```
+
+`--node-binary` is required in development on purpose: Electron's embedded Node
+is not assumed to match Node 24 / `node:sqlite` ABI. In a packaged build the
+bundled runtime is used.
+
+日常本地开发使用根目录的 `scripts/dev.ts`。它从当前工作区启动桌面应用，
+自动复制并监听 sandbox preload，继续负责 TypeScript 编译、后端重启与 Vite 热更新。
+macOS 启动时只调整 npm Electron 开发运行时未密封的 `Info.plist` 显示名。
+保持原始可执行文件、路径和签名，避免改变既有钥匙串访问身份；依赖重装后自动重新应用。
+若运行时已经密封签名则明确报错，不修改签名。业务源码与编译产物始终来自当前工作区。
+开发启动会刷新当前运行时的 Launch Services 注册，使 Dock 悬停名称同步为 KeeCo。
+开发宿主就绪后使用工作区 `public/keeco.png` 设置 macOS Dock 图标，并将图案放在
+1024px 画布中央的 824px 区域，四周各留 100px 透明边距；安装版使用应用包图标。
+
+原生菜单为 KeeCo、编辑、前往、视图、窗口。设置和前往使用现有前端路由，
+页面订阅桥接后才启用，刷新或崩溃时停用；浏览器访问无需桌面桥接。
+编辑、缩放、全屏和窗口操作使用系统角色，退出沿用宿主的后端清理流程。
+开发者工具和界面重载只在开发版显示。
+
+Launch flags owned by the host:
+
+| Flag                                                  | Meaning                                         |
+| ----------------------------------------------------- | ----------------------------------------------- |
+| `--data-root <abs>`                                   | pin the data root (also disables the UI picker) |
+| `--backend-entry <file>`                              | override the backend entrypoint (development)   |
+| `--node-binary <file>`                                | official Node 24 runtime for the backend        |
+| `--startup-timeout-ms <n>` / `--drain-timeout-ms <n>` | readiness / drain bounds                        |
+| `--no-tray`                                           | disable tray hiding                             |
+| `--acceptance`                                        | reserved for isolated acceptance runs           |
+
+## Packaging
+
+Use the default `--distribution direct` for Mac DMG releases. Signed releases
+require Developer ID, notarization and actual installed-package acceptance.
+The retained `mas-dev`/`mas` options are experimental.
+
+`electron-builder.yml` consumes staged inputs produced by the release step:
+`staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
+`staging/backend` (production-only install of the backend workspace, native
+modules rebuilt for the bundled Node ABI).
+
+```sh
+node apps/desktop/scripts/verify-package.mjs --resources <staged-resources> [--app <bundle>] [--strict]
+```
+
+Mac signing uses `scripts/release/mac-code-sign.cjs` to identify actual Mach-O
+code and deduplicate framework symlinks; static fonts, images and locale files
+are sealed by the enclosing app signature. Strict recursive verification,
+notarization and Gatekeeper assessment remain required.
+
+The verifier checks the bundled Node version, a real `node:sqlite` create +
+`VACUUM INTO` restore drill, backend entrypoint, numbered migrations, client
+assets, the sealed config template, signature state and update-channel state.
+Missing certificates or an installed build are reported as `blocked`, never
+`pass`.
+
+Update policy: no feed is configured. When one exists it must be signed and a
+failed update must leave the current version runnable; the installed-build
+drill is listed as blocked until a signed release exists. Backups live under
+`<dataRoot>/backups`; restore is performed against a **new** isolated data root
+and takes effect only after explicit user enablement (no overwrite of the live
+personal database).
+
+## Host acceptance drills
+
+The host-side half of the failure/upgrade/recovery drills. Backend-run
+semantics belong to the shared execution ledger; the host verifies process, permissions and
+honest status around them:
+
+- crash mid-run → the supervisor reports `restarting` then `ready` with a
+  restart count; the UI never shows "completed" based on process liveness;
+- real quit during work → SIGTERM, bounded drain, SIGKILL only after the
+  grace; an unclean drain exits non-zero and is reported as failed;
+- upgrade while running → old version drains before the new one starts; a
+  failed update leaves the current version runnable (update feed unconfigured
+  today, so this stays `blocked` in the verifier);
+- backup/restore → restore goes to a new isolated data root and takes effect
+  only after explicit enablement; the live personal database is never
+  overwritten;
+- keychain becomes unavailable mid-session → vault reports `unavailable`,
+  credential features lock, no dev-key fallback;
+- budget reconciliation is displayed from backend receipts, never recomputed
+  or released by the host.
+
+Each drill requires its own isolated acceptance result. Procedures and evidence
+rules are in `MANUAL-ACCEPTANCE.md`; `manual` and `blocked` never count as passed.
+
+## Runtime versions
+
+| Component        | Version                                                     | Verification                                                                  |
+| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Electron         | `44.5.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
+| electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                          |
+| Bundled Node     | official Node 24.x matching `.nvmrc`/`engines` (`>=24 <25`) | `node --version` on the bundled binary; `verify-package.mjs` refuses non-24   |
+| SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                  |
+| Client build     | existing `src/client` toolchain, unchanged                  | `dist/client/index.html` asset check                                          |
+
+The package manifests and lockfile are authoritative. A version that cannot be
+verified on a platform stays unverified in that platform's acceptance results.
+
+## Known external blockers
+
+- Windows/macOS signing certificates and notarization credentials.
+- Windows and Linux real-machine runs (including tray/keychain backends).
+
+### 工作区系统日历
+
+macOS 的 scripts/dev.ts 在启动宿主前编译 apps/desktop/native/system-calendar.swift 至工作区 apps/desktop/dist/native/system-calendar；Swift、内嵌 plist 或构建脚本变化后自动重编译与重启。源码及架构摘要用于跳过未变化的构建，构建失败不能启动旧辅助程序。开发 Electron 仅在确认 Info.plist 未绑定签名且资源未封装后添加日历用途声明，不重新签名或更换钥匙串身份。安装包沿用 resources/native 路径。
+
+用户点击“授权系统日历”后才请求许可。权限发现隔离验收：node scripts/acceptance/meeting-agenda-dev-calendar.mjs，要求本机日历尚未授权，使用临时 SQLite、附件、cookie、浏览器 profile 和独立钥匙串条目，结束清理，不创建来源或触发权限弹窗。此检查不等于真实日历读取或安装包验收。

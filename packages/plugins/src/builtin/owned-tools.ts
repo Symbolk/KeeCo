@@ -1,0 +1,63 @@
+import type { Context } from '@keeco/cordis';
+import type { BuiltinToolContribution } from './types.js';
+
+/** Bind handlers and their registrations to the same Cordis fiber. */
+export function ownBuiltinTools(
+  ctx: Context,
+  tools: readonly BuiltinToolContribution[]
+): readonly BuiltinToolContribution[] {
+  let active = true;
+  const controller = new AbortController();
+  const disposers = new Set<() => void>();
+  const jobs = new Set<Promise<unknown>>();
+  const lifecycle = {
+    get active() {
+      return active;
+    },
+    onDispose(dispose: () => void) {
+      if (!active) {
+        dispose();
+        return () => {};
+      }
+      disposers.add(dispose);
+      return () => {
+        disposers.delete(dispose);
+      };
+    }
+  };
+  ctx.effect(() => async () => {
+    active = false;
+    controller.abort(new Error('builtin_plugin_disposed'));
+    const failures: unknown[] = [];
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    disposers.clear();
+    await Promise.allSettled([...jobs]);
+    if (failures.length) throw new AggregateError(failures, 'builtin_tool_cleanup_failed');
+  });
+  return tools.map((tool) => ({
+    ...tool,
+    lifecycle,
+    async run(args, run, signal, dispatch) {
+      if (!active) throw new Error('builtin_plugin_disposed');
+      const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      const job = Promise.resolve().then(async () => {
+        effective.throwIfAborted();
+        const result = await tool.run(args, run, effective, dispatch);
+        effective.throwIfAborted();
+        return result;
+      });
+      jobs.add(job);
+      try {
+        return await job;
+      } finally {
+        jobs.delete(job);
+      }
+    }
+  }));
+}

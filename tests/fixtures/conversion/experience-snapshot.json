@@ -1,0 +1,50 @@
+{
+  "comment": "Pinned by the legacy Go capabilityconversion SealExperience (encoding/json of the domain struct, sha256). Generated 2026-09-19 with Go 1.26 encoding/json; the TypeScript sealer must reproduce id/digest byte-exactly.",
+  "input": {
+    "tenantId": "tenant-1",
+    "ownerUserId": "user-1",
+    "matterId": "matter-9",
+    "rowVersion": 3,
+    "factRevision": 7,
+    "title": "费用报销治理 <v2> & 复核",
+    "description": "含引号\"与\n换行\t制表  分隔",
+    "memory": "记住：先审批 > 后付款",
+    "memoryRevision": 2,
+    "goals": [
+      {
+        "goalId": "goal-1",
+        "runId": "run-1",
+        "checkpointVersion": 4,
+        "goalRevision": 2,
+        "goalDigest": "sha256:aaaa",
+        "bindingId": "bind-1",
+        "bindingRevision": 1,
+        "bindingDigest": "sha256:bbbb",
+        "criteria": ["金额 > 1000 需复核", "票据齐全"]
+      },
+      {
+        "goalId": "goal-2",
+        "runId": "run-2",
+        "checkpointVersion": 0,
+        "goalRevision": 0,
+        "goalDigest": "",
+        "bindingId": "",
+        "bindingRevision": 0,
+        "bindingDigest": "",
+        "criteria": []
+      }
+    ],
+    "acceptance": {
+      "eventId": "evt-1",
+      "sequence": 12,
+      "actorId": "user-1",
+      "occurredAt": "2026-01-02T03:04:05.6Z",
+      "summary": "已验收",
+      "evidenceRefs": ["run-1", "run-2"]
+    }
+  },
+  "expected": {
+    "id": "experience:cd5eb6a84c65bbff495f24570a623c64",
+    "digest": "sha256:cd5eb6a84c65bbff495f24570a623c64ab551872e9c06d7f675a3cd375cdcb49"
+  }
+}

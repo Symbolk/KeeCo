@@ -1,0 +1,531 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Plus, Server } from 'lucide-react';
+import { Alert, App, Button, Form, Input, Modal, Select, Spin } from '@keeco/components/basic';
+import {
+  useSelfExecutionModels,
+  useSelfMaasProviders,
+  useSelfMaasModels,
+  useUpdateSelfMaasProvider,
+  useDeleteSelfMaasProvider,
+  useDeleteSelfMaasModel
+} from '@keeco/shared/hooks';
+import type { AuthorizedModel, SelfMaasProviderView } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
+import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import './PersonalModelSettings.css';
+
+const serviceState = (service: SelfMaasProviderView) =>
+  service.status === 'disabled'
+    ? '已停用'
+    : service.credentialStatus === 'missing'
+      ? '需要填写密钥'
+      : service.credentialStatus === 'unavailable'
+        ? '密钥暂不可用'
+        : '已配置';
+const addressLabel = (value: string) => {
+  try {
+    return new URL(value).host;
+  } catch {
+    return '地址无效';
+  }
+};
+export function PersonalModelSettings() {
+  const { user } = useAuth();
+  const available = useSelfExecutionModels({
+    scopeKey: authSubjectId(user),
+    enabled: !!authSubjectId(user)
+  });
+  const providers = useSelfMaasProviders();
+  const models = useSelfMaasModels();
+  const defaults = useUserDefaultModel();
+  const remove = useDeleteSelfMaasProvider();
+  const removeModel = useDeleteSelfMaasModel();
+  const { modal, message } = App.useApp();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState<{ provider?: SelfMaasProviderView }>();
+  const [choosing, setChoosing] = useState<{ modelId?: string }>();
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const services = providers.data ?? [];
+  const filteredServices = services.filter((service) =>
+    [service.name, addressLabel(service.baseUrl)].some((value) =>
+      value.toLowerCase().includes(search.trim().toLowerCase())
+    )
+  );
+  const selected = services.find((service) => service.id === selectedId);
+  const refresh = () => {
+    void providers.refetch();
+    void models.refetch();
+    void defaults.refetch();
+    void available.refetch();
+  };
+  const openDefault = () => setChoosing({});
+  const deleteService = (service: SelfMaasProviderView) => {
+    const count = (models.data ?? []).filter((model) => model.providerId === service.id).length;
+    modal.confirm({
+      title: interfaceCopy('删除服务'),
+      content: `删除“${service.name}”及其 ${count} 个模型后，将无法继续使用此连接。`,
+      okText: interfaceCopy('删除'),
+      cancelText: interfaceCopy('取消'),
+      okType: 'danger',
+      onOk: async () => {
+        try {
+          await remove.mutateAsync(service.id);
+          setSelectedId(undefined);
+          refresh();
+        } catch {
+          void message.error(interfaceCopy('删除失败，请重试'));
+          throw new Error('delete_failed');
+        }
+      }
+    });
+  };
+  return (
+    <div className="personal-model-settings">
+      {defaults.isError && (
+        <Alert
+          type="error"
+          title={interfaceCopy('默认模型读取失败')}
+          action={
+            <Button type="text" onClick={() => void defaults.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {error && <Alert type="error" title={error} />}
+      {selected ? (
+        <>
+          <div className="personal-model-toolbar">
+            <Button
+              type="text"
+              icon={<ChevronLeft size={16} />}
+              onClick={() => {
+                setSelectedId(undefined);
+                setError('');
+              }}
+            >
+              {interfaceCopy('全部服务')}
+            </Button>
+            <Button type="text" onClick={() => setEditing(true)}>
+              {interfaceCopy('编辑连接')}
+            </Button>
+          </div>
+          <div className="personal-model-service-heading">
+            <Server size={24} aria-hidden />
+            <div>
+              <h2>{selected.name}</h2>
+              <span>
+                {addressLabel(selected.baseUrl)} · {interfaceCopy(serviceState(selected))}
+              </span>
+            </div>
+          </div>
+          <div className="personal-model-toolbar">
+            <h2>{interfaceCopy('模型')}</h2>
+            <Button
+              type="text"
+              icon={<Plus size={16} />}
+              disabled={selected.status !== 'active'}
+              onClick={() => setAdding({ provider: selected })}
+            >
+              {interfaceCopy('添加模型')}
+            </Button>
+          </div>
+          {models.isError ? (
+            <Alert
+              type="error"
+              title={interfaceCopy('模型读取失败')}
+              action={
+                <Button type="text" onClick={() => void models.refetch()}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
+            />
+          ) : models.isPending ? (
+            <Spin />
+          ) : (
+            <ul className="personal-model-list">
+              {(models.data ?? [])
+                .filter((model) => model.providerId === selected.id)
+                .map((model) => (
+                  <li key={model.id} className="personal-model-row">
+                    <div className="personal-model-row-copy">
+                      <strong>
+                        {model.displayName || model.upstreamModelName || model.upstreamModelId}
+                      </strong>
+                      <span>
+                        {model.id === defaults.data?.defaultModelId
+                          ? interfaceCopy(defaults.data.available ? '默认模型' : '默认模型暂不可用')
+                          : model.status === 'disabled'
+                            ? interfaceCopy('已停用')
+                            : ''}
+                      </span>
+                    </div>
+                    <Button type="text" onClick={() => setChoosing({ modelId: model.id })}>
+                      {interfaceCopy('选择使用')}
+                    </Button>
+                    <Button
+                      type="text"
+                      disabled={removeModel.isPending}
+                      onClick={() =>
+                        modal.confirm({
+                          title: interfaceCopy('删除模型'),
+                          content: `删除“${model.displayName || model.upstreamModelId}”后，将无法在会话中选择它。`,
+                          okText: interfaceCopy('删除'),
+                          cancelText: interfaceCopy('取消'),
+                          okType: 'danger',
+                          onOk: async () => {
+                            try {
+                              await removeModel.mutateAsync(model.id);
+                              refresh();
+                            } catch {
+                              setError(interfaceCopy('模型删除失败，请重试'));
+                              throw new Error('delete_failed');
+                            }
+                          }
+                        })
+                      }
+                    >
+                      {interfaceCopy('删除')}
+                    </Button>
+                  </li>
+                ))}
+              {!(models.data ?? []).some((model) => model.providerId === selected.id) && (
+                <li className="personal-model-no-models">{interfaceCopy('尚未添加模型')}</li>
+              )}
+            </ul>
+          )}
+          <Button
+            className="personal-model-delete"
+            type="text"
+            danger
+            disabled={remove.isPending}
+            onClick={() => deleteService(selected)}
+          >
+            {interfaceCopy('删除服务')}
+          </Button>
+        </>
+      ) : (
+        <>
+          <div className="personal-model-default-row">
+            <div>
+              <span>{interfaceCopy('会话默认模型')}</span>
+              <strong>
+                {defaults.isError
+                  ? interfaceCopy('读取失败')
+                  : defaults.isPending
+                    ? interfaceCopy('正在读取')
+                    : defaults.data?.displayName || interfaceCopy('尚未选择')}
+                {(defaults.data?.effectiveModelId ||
+                  (defaults.data?.defaultModelId && defaults.data.defaultModelId !== 'auto')) &&
+                !defaults.data?.available
+                  ? ` · ${interfaceCopy('暂不可用')}`
+                  : ''}
+              </strong>
+              {defaults.data?.available && (
+                <span>{interfaceCopy(modelSourceLabel(defaults.data.modelAccessSource))}</span>
+              )}
+            </div>
+            <Button type="text" onClick={openDefault}>
+              {interfaceCopy('更换')}
+            </Button>
+          </div>
+          <div className="personal-model-toolbar personal-model-source-actions">
+            {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
+              <Input
+                type="search"
+                aria-label={interfaceCopy('搜索模型或服务')}
+                placeholder={interfaceCopy('搜索模型或服务')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                allowClear
+              />
+            )}
+            <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
+              {interfaceCopy('连接服务')}
+            </Button>
+          </div>
+          <AuthorizedModelSources
+            models={available.data ?? []}
+            pending={available.isPending}
+            failed={available.isError}
+            search={search}
+            retry={() => void available.refetch()}
+            choose={(model) =>
+              setChoosing({
+                modelId: model.modelId.startsWith('connected/')
+                  ? model.modelId
+                  : model.modelCatalogId || model.id || model.modelId
+              })
+            }
+          />
+          <div className="personal-model-toolbar">
+            <h2>{interfaceCopy('自行连接')}</h2>
+          </div>
+          {providers.isError ? (
+            <Alert
+              type="error"
+              title={interfaceCopy('模型服务读取失败')}
+              action={
+                <Button type="text" onClick={() => void providers.refetch()}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
+            />
+          ) : providers.isPending ? (
+            <Spin />
+          ) : (
+            <ul className="personal-model-list">
+              {filteredServices.map((service) => (
+                <li key={service.id}>
+                  <button
+                    className="personal-model-service-row"
+                    onClick={() => setSelectedId(service.id)}
+                  >
+                    <Server size={21} aria-hidden />
+                    <span className="personal-model-row-copy">
+                      <strong>{service.name}</strong>
+                      <span>{addressLabel(service.baseUrl)}</span>
+                    </span>
+                    <span className="personal-model-status">
+                      {interfaceCopy(serviceState(service))}
+                    </span>
+                    <ChevronRight size={16} aria-hidden />
+                  </button>
+                </li>
+              ))}
+              {!filteredServices.length && (
+                <li className="personal-model-no-models">
+                  {interfaceCopy(services.length ? '没有匹配的服务' : '尚未连接服务')}
+                </li>
+              )}
+            </ul>
+          )}
+        </>
+      )}
+      {adding && (
+        <ModelSetupWizard
+          initialProvider={adding.provider}
+          storageKey="model-service-settings"
+          onClose={() => setAdding(undefined)}
+          onConnected={() => {
+            setAdding(undefined);
+            refresh();
+          }}
+        />
+      )}
+      {choosing && (
+        <DefaultModelSetup
+          initialModelId={choosing.modelId}
+          onClose={() => setChoosing(undefined)}
+          onReady={() => {
+            setChoosing(undefined);
+            refresh();
+          }}
+        />
+      )}
+      {editing && selected && (
+        <EditService
+          service={selected}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+const modelSourceLabel = (source?: import('@keeco/contracts').ModelAccessSource) =>
+  source === 'self-connected'
+    ? '自行连接'
+    : source === 'account-authorized'
+      ? '账号授权'
+      : source === 'enterprise'
+        ? '企业提供'
+        : '来源未确认';
+
+function AuthorizedModelSources({
+  models,
+  pending,
+  failed,
+  search,
+  retry,
+  choose
+}: {
+  models: AuthorizedModel[];
+  pending: boolean;
+  failed: boolean;
+  search: string;
+  retry(): void;
+  choose(model: AuthorizedModel): void;
+}) {
+  const groups = [
+    'account-authorized',
+    'enterprise',
+    ...(models.some((model) => !model.modelAccessSource) ? ['unknown'] : [])
+  ] as const;
+  return (
+    <>
+      {failed && (
+        <Alert
+          type="error"
+          title={interfaceCopy('授权模型读取失败')}
+          action={
+            <Button type="text" onClick={retry}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {groups.map((source) => {
+        const owned = models.filter((model) => (model.modelAccessSource ?? 'unknown') === source);
+        const rows = owned.filter((model) =>
+          [model.displayName, model.providerName, model.modelId].some((value) =>
+            value?.toLowerCase().includes(search.trim().toLowerCase())
+          )
+        );
+        return (
+          <section
+            key={source}
+            aria-label={interfaceCopy(
+              source === 'unknown'
+                ? '来源未确认'
+                : modelSourceLabel(source as import('@keeco/contracts').ModelAccessSource)
+            )}
+          >
+            <div className="personal-model-toolbar">
+              <h2>
+                {interfaceCopy(
+                  source === 'unknown'
+                    ? '来源未确认'
+                    : modelSourceLabel(source as import('@keeco/contracts').ModelAccessSource)
+                )}
+              </h2>
+            </div>
+            {pending ? (
+              <Spin />
+            ) : (
+              <ul className="personal-model-list">
+                {rows.map((model) => (
+                  <li key={model.modelId}>
+                    <button className="personal-model-service-row" onClick={() => choose(model)}>
+                      <span className="personal-model-row-copy">
+                        <strong>{model.displayName || model.modelId}</strong>
+                        {model.providerName && <span>{model.providerName}</span>}
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </button>
+                  </li>
+                ))}
+                {!rows.length && (
+                  <li className="personal-model-no-models">
+                    {interfaceCopy(failed ? '未能读取' : search ? '没有匹配的模型' : '暂无模型')}
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function EditService({
+  service,
+  onClose,
+  onSaved
+}: {
+  service: SelfMaasProviderView;
+  onClose(): void;
+  onSaved(): void;
+}) {
+  const update = useUpdateSelfMaasProvider();
+  const [form] = Form.useForm();
+  const working = useRef(false);
+  const [error, setError] = useState('');
+  return (
+    <Modal
+      open
+      title={interfaceCopy('编辑连接')}
+      overlaySize="compact"
+      okText={interfaceCopy('保存')}
+      cancelText={interfaceCopy('取消')}
+      confirmLoading={update.isPending}
+      onOk={() => form.submit()}
+      onCancel={() => {
+        if (!update.isPending) onClose();
+      }}
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        initialValues={{ name: service.name, baseUrl: service.baseUrl, status: service.status }}
+        disabled={update.isPending}
+        onFinish={async (values) => {
+          if (working.current) return;
+          working.current = true;
+          setError('');
+          try {
+            await update.mutateAsync({
+              id: service.id,
+              body: {
+                name: values.name.trim(),
+                baseUrl: values.baseUrl.trim(),
+                status: values.status,
+                ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
+              }
+            });
+            onSaved();
+          } catch {
+            setError(interfaceCopy('保存失败，请检查连接信息后重试'));
+          } finally {
+            working.current = false;
+          }
+        }}
+      >
+        {error && <Alert type="error" title={error} />}
+        <Form.Item
+          name="name"
+          label={interfaceCopy('服务名称')}
+          rules={[{ required: true, whitespace: true }]}
+        >
+          <Input maxLength={128} />
+        </Form.Item>
+        <Form.Item
+          name="baseUrl"
+          label={interfaceCopy('服务地址')}
+          rules={[
+            { required: true },
+            { type: 'url', message: interfaceCopy('请输入完整的服务地址') }
+          ]}
+        >
+          <Input spellCheck={false} />
+        </Form.Item>
+        <Form.Item
+          name="apiKey"
+          label={interfaceCopy('访问密钥')}
+          extra={interfaceCopy('留空保留已保存的密钥')}
+        >
+          <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        <Form.Item name="status" label={interfaceCopy('状态')}>
+          <Select
+            options={[
+              { value: 'active', label: interfaceCopy('启用') },
+              { value: 'disabled', label: interfaceCopy('停用') }
+            ]}
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}

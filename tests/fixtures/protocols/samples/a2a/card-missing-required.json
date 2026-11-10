@@ -1,0 +1,7 @@
+{
+  "name": "Broken Card Agent",
+  "description": "Card missing required supportedInterfaces, capabilities and skills.",
+  "version": "0.1.0",
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"]
+}

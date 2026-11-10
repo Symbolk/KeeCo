@@ -1,0 +1,184 @@
+import { repositoryComparisonReferenceSchema } from '@keeco/contracts';
+import { repositoryComparisonTab } from './repositoryComparisonTab';
+import type { SessionTab } from './useWorkspaceTabs';
+import { readResourceTab } from './workspaceResourceRegistry';
+import { repositoryReviewReferenceSchema } from '@keeco/contracts';
+import { repositoryReviewTab } from './repositoryReviewTab';
+import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
+
+export type WorkspaceLayout = {
+  tabs: SessionTab[];
+  active: string | null;
+  full: boolean;
+  lastActive?: string;
+  ratio?: number;
+};
+export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
+const text = (value: unknown, max = 2048): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= max;
+const object = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** Persist resource descriptors only. Never serialize draft text, HTML or signed download URLs. */
+function descriptor(value: unknown): SessionTab | undefined {
+  if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
+  const { key, title, kind } = value;
+  if (kind === 'plugin') return readPluginWorkspaceTab(value);
+  // Read-only compatibility for persisted tabs created before plugin contributions.
+  if (kind === 'meeting')
+    return {
+      key,
+      title: '会议记录',
+      kind: 'plugin',
+      pluginKey: 'keeco.meeting',
+      view: 'record',
+      version: 1
+    };
+  if (kind === 'resource') return readResourceTab(value);
+  if (kind === 'repository-comparison') {
+    const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
+    return reference.success ? repositoryComparisonTab(reference.data) : undefined;
+  }
+  if (kind === 'repository-review') {
+    const reference = repositoryReviewReferenceSchema.safeParse(value.reference);
+    return reference.success ? repositoryReviewTab(reference.data) : undefined;
+  }
+  if (kind === 'whiteboard' && (value.boardId === undefined || text(value.boardId, 100)))
+    return {
+      key,
+      title,
+      kind,
+      ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {})
+    };
+  // Legacy file-manager tabs are retired; resource tabs remain recoverable.
+  if (kind === 'artifacts') return;
+  if (
+    ['changes', 'goals', 'participants', 'fork', 'start', 'browser', 'computer'].includes(
+      String(kind)
+    )
+  )
+    return { key, title, kind } as SessionTab;
+  if (
+    kind === 'interaction-resource' &&
+    text(value.resourceId) &&
+    ['browser', 'computer'].includes(String(value.resourceKind))
+  )
+    return {
+      key: `interaction:${value.resourceId}`,
+      title,
+      kind,
+      resourceId: value.resourceId,
+      resourceKind: value.resourceKind as 'browser' | 'computer'
+    };
+  if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
+    return {
+      key,
+      title,
+      kind,
+      projectId: value.projectId,
+      path: value.path,
+      ...(value.preview === true ? { preview: true } : {})
+    };
+  if (
+    (kind === 'git' || kind === 'project-files' || kind === 'project-environment') &&
+    text(value.projectId)
+  )
+    return { key, title, kind, projectId: value.projectId };
+  if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
+    return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
+  if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
+    return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
+  if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
+    const { documentId, attachmentId, name } = value.file;
+    if (text(documentId)) return { key, title, kind, file: { name, documentId } };
+    if (text(attachmentId)) return { key, title, kind, file: { name, attachmentId } };
+  }
+  if (kind === 'file' && object(value.entry)) {
+    const entry = value.entry;
+    if (
+      text(entry.id) &&
+      text(entry.name, 1024) &&
+      ['document', 'attachment'].includes(String(entry.kind)) &&
+      text(entry.mediaType, 256)
+    )
+      return {
+        key,
+        title,
+        kind,
+        entry: {
+          id: entry.id,
+          name: entry.name,
+          kind: entry.kind as 'document' | 'attachment',
+          ...(typeof entry.parentId === 'string' || entry.parentId === null
+            ? { parentId: entry.parentId }
+            : {}),
+          mediaType: entry.mediaType,
+          ...(typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes)
+            ? { sizeBytes: entry.sizeBytes }
+            : {}),
+          version:
+            typeof entry.version === 'number' && Number.isFinite(entry.version)
+              ? entry.version
+              : null,
+          ...(typeof entry.updatedAt === 'string' && entry.updatedAt
+            ? { updatedAt: entry.updatedAt.slice(0, 64) }
+            : {})
+        }
+      };
+  }
+}
+export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined {
+  try {
+    const raw = localStorage.getItem(workspaceLayoutKey(scope));
+    if (!raw || raw.length > 512_000) return;
+    const value: unknown = JSON.parse(raw);
+    if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
+    const seen = new Set<string>();
+    const decoded = value.tabs.slice(0, 200).flatMap((item) => {
+      const tab = descriptor(item);
+      if (!tab || seen.has(tab.key)) return [];
+      seen.add(tab.key);
+      return [tab];
+    });
+    const tabs = decoded.filter(
+      (tab) =>
+        tab.kind !== 'start' ||
+        tab.key === value.active ||
+        (value.active === null && tab.key === value.lastActive)
+    );
+    const active =
+      value.active === null
+        ? null
+        : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
+    return {
+      tabs,
+      active,
+      ...(tabs.some((tab) => tab.key === value.lastActive)
+        ? { lastActive: value.lastActive as string }
+        : {}),
+      full: Boolean(active && value.full === true),
+      ratio:
+        typeof value.ratio === 'number' &&
+        Number.isFinite(value.ratio) &&
+        value.ratio > 0 &&
+        value.ratio < 1
+          ? value.ratio
+          : undefined
+    };
+  } catch {
+    return;
+  }
+}
+export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayout) {
+  try {
+    localStorage.setItem(
+      workspaceLayoutKey(scope),
+      JSON.stringify({
+        version: 1,
+        ...layout,
+        tabs: layout.tabs.flatMap((tab) => descriptor(tab) ?? [])
+      })
+    );
+  } catch {
+    /* Storage restrictions must not break file editing or closing. */
+  }
+}

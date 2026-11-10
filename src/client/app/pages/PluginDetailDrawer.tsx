@@ -1,0 +1,104 @@
+import { Alert, Button, Drawer } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { type ExecutionPluginCatalogItemView } from '@keeco/shared/api';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { PluginProductDetail, executionItemToDisplay } from '@keeco/shared/pluginPresentation';
+import { ArrowLeft, Check, Plug } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import './CollaborationPluginModal.css';
+import { pluginAvailabilityLabel } from './pluginConfigurationPresentation';
+
+export function PluginDetailDrawer({
+  plugin,
+  onClose
+}: {
+  plugin?: ExecutionPluginCatalogItemView | null;
+  onClose: () => void;
+}) {
+  useInterfaceLanguage();
+  return (
+    <Drawer
+      className="plugin-detail-drawer"
+      open={Boolean(plugin)}
+      onClose={onClose}
+      overlaySize="standard"
+      destroyOnHidden
+      title={interfaceCopy('插件详情')}
+    >
+      {plugin ? <PluginDetailPanel plugin={plugin} onClose={onClose} /> : null}
+    </Drawer>
+  );
+}
+
+export function PluginDetailPanel({
+  plugin,
+  onClose,
+  executionRecord = false
+}: {
+  plugin: ExecutionPluginCatalogItemView;
+  onClose: () => void;
+  executionRecord?: boolean;
+}) {
+  useInterfaceLanguage();
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    back.current?.focus();
+  }, [plugin.id]);
+
+  return (
+    <section
+      className="plugin-detail-panel"
+      aria-label={interfaceCopy('{{v0}} · 插件详情', { v0: plugin.name })}
+    >
+      <div className="plugin-detail-panel__navigation">
+        <ControlButton
+          ref={back}
+          htmlType="button"
+          onClick={onClose}
+          className="plugin-detail-back"
+        >
+          <ArrowLeft size={16} aria-hidden />
+          {interfaceCopy('返回插件目录')}
+        </ControlButton>
+      </div>
+      <PluginProductDetail
+        document={executionItemToDisplay(plugin)}
+        documentationFiles={plugin.documentationFiles}
+      >
+        <div className="plugin-detail-settings">
+          {!executionRecord && pluginAvailabilityLabel(plugin) ? (
+            <Alert
+              type="warning"
+              showIcon
+              title={pluginAvailabilityLabel(plugin)}
+              description={interfaceCopy('请检查插件的启用状态和访问权限。')}
+            />
+          ) : null}
+          {executionRecord ? (
+            <div className="plugin-detail-ready">
+              <h3>{interfaceCopy('本轮装载的能力')}</h3>
+              <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
+            </div>
+          ) : plugin.configurationRequired ? (
+            <Alert type="warning" title={interfaceCopy('此插件的配置入口尚未接通')} />
+          ) : (
+            <div className="plugin-detail-ready">
+              <span>
+                <Check size={24} aria-hidden />
+              </span>
+              <h3>{interfaceCopy('无需额外配置')}</h3>
+              <p>
+                {plugin.selectable
+                  ? interfaceCopy('返回目录，将此插件添加到当前会话即可使用。')
+                  : interfaceCopy('插件目前不可添加，请等待服务就绪。')}
+              </p>
+              <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
+                {interfaceCopy('返回目录')}
+              </Button>
+            </div>
+          )}
+        </div>
+      </PluginProductDetail>
+    </section>
+  );
+}

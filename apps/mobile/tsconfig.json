@@ -1,0 +1,44 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts", "host/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/execution-plane"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/connections/service"
+    },
+    {
+      "path": "../../packages/agent-runtime"
+    },
+    {
+      "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/plugin-platform"
+    },
+    {
+      "path": "../../packages/storage"
+    },
+    {
+      "path": "../../packages/interaction-contracts"
+    },
+    {
+      "path": "../../packages/interaction-runtime"
+    },
+    {
+      "path": "../../packages/app-store"
+    },
+    {
+      "path": "../../packages/interaction-view"
+    },
+    {
+      "path": "../../packages/contracts"
+    }
+  ]
+}

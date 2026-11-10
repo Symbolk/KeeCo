@@ -1,0 +1,9 @@
+{
+  "operationId": "0192f6a1-2b3c-7d4e-bb5f-7a81923a4b5c",
+  "execution": "rejected",
+  "effect": "none",
+  "verification": "not_checked",
+  "attachmentIds": [],
+  "errorCode": "observation_stale",
+  "errorDetail": "quoted revision 4 predates current revision 7"
+}

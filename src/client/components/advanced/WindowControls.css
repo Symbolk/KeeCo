@@ -1,0 +1,35 @@
+.system-window-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0;
+}
+.system-window-controls > button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.system-window-controls > button:hover {
+  background: #8491a426;
+}
+.system-window-controls > .system-window-close:hover {
+  background: #c42b1c;
+  color: white;
+}
+.system-window-controls > button:focus-visible {
+  outline: 2px solid var(--app-primary, #7257e8);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .system-window-controls > button {
+    transition: background-color 120ms ease;
+  }
+}

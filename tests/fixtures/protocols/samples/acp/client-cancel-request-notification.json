@@ -1,0 +1,6 @@
+{
+  "method": "$/cancel_request",
+  "params": {
+    "requestId": 3
+  }
+}

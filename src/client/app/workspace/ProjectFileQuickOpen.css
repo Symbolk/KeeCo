@@ -1,0 +1,37 @@
+.project-file-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.project-file-picker-results {
+  max-height: 360px;
+  overflow: auto;
+}
+.project-file-picker-results [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.project-file-picker-results [aria-selected='true'] {
+  background: var(--app-primary-soft, #f0eaff);
+}
+.project-file-picker-results [role='option'] > span {
+  min-width: 0;
+  flex: 1;
+}
+.project-file-picker-results strong,
+.project-file-picker-results small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.project-file-picker small {
+  color: var(--app-text-secondary, #68758b);
+}
+.project-file-picker mark {
+  background: transparent;
+  color: var(--app-primary, #3264d6);
+  font-weight: 600;
+}

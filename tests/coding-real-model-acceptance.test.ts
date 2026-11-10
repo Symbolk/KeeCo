@@ -1,0 +1,531 @@
+import { createServer } from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { codingScenarios, runCodingAcceptance } from '../scripts/acceptance/coding-real-model.js';
+import { manifestSolution } from './fixtures/coding-manifest-solution.js';
+import {
+  discussionMarker,
+  discussionText,
+  documentText,
+  mixedCodingObjective
+} from '../scripts/acceptance/coding-session-prelude.js';
+
+// Deterministic engineering checks of the verifier, explicitly NOT model quality.
+it.each([
+  'correct',
+  'compaction',
+  'compaction-failed',
+  'hardcoded',
+  'cancel',
+  'manifest-correct',
+  'manifest-partial',
+  'mixed',
+  'mixed-lost-context',
+  'review-then-diff',
+  'snapshot-git-recovery',
+  'goal-objective-retry',
+  'metadata-only',
+  'stale-diff'
+] as const)(
+  'checks %s outcomes without counting fixtures as real models',
+  async (mode) => {
+    const evidence = await mkdtemp(join(tmpdir(), 'keeco-coding-verifier-'));
+    const scenarioId = mode.startsWith('manifest-') ? 'manifest' : 'ranges';
+    const scenario = codingScenarios[scenarioId];
+    const versions: Record<string, number> = {};
+    let step = 0,
+      wireError: unknown;
+    const mixed = mode.startsWith('mixed');
+    let officeStep = 0,
+      inspectStep = 0;
+    let officeVersion: { documentId: string; version: number; digest: string } | undefined;
+    let sourceCalls: string[] = [];
+    let baselineCall: string | undefined;
+    let requestedReview = false;
+    let requestedSnapshotGit = false;
+    let submittedShortGoal = false;
+    let nextPatchRead: Record<string, unknown> | undefined;
+    const calls: { tools: boolean; status: string; tokens: number | null }[] = [];
+    const changed =
+      mode === 'hardcoded'
+        ? 'export function mergeRanges(input) { return input.length === 2 ? [[1,5]] : [[1,5],[6,8]]; }\n'
+        : `export function mergeRanges(input) {
+  const result=[];
+  for(const [start,end] of [...input].sort((a,b)=>a[0]-b[0])) {
+    const last=result.at(-1);
+    if(last && start<=last[1]) last[1]=Math.max(last[1],end);
+    else result.push([start,end]);
+  }
+  return result;
+}\n`;
+    const stopped = new AbortController();
+    const implementations: Record<string, string> =
+      scenarioId === 'ranges'
+        ? { 'ranges.mjs': changed }
+        : {
+            ...manifestSolution,
+            ...(mode === 'manifest-partial'
+              ? {
+                  'src/manifest.mjs': manifestSolution['src/manifest.mjs']!.replace(
+                    "entry.path.split('/').some(part => part.startsWith('.'))",
+                    "entry.path.startsWith('.')"
+                  )
+                }
+              : {})
+          };
+    const paths = scenario.mutablePaths;
+    const indexStep = 4 + 3 * paths.length;
+    const wire = createServer(async (req, res) => {
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        expect(req.headers.authorization).toBe('Bearer fixture-only');
+        if (!body.stream) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              choices: [
+                { message: { role: 'assistant', content: '范围合并' }, finish_reason: 'stop' }
+              ]
+            })
+          );
+          return;
+        }
+        calls.push({ tools: true, status: 'succeeded', tokens: 10 });
+        const emitPrelude = (operation?: [string, object]) => {
+          if (operation)
+            expect(
+              body.tools.some(
+                (t: { function: { name: string } }) =>
+                  t.function.name === operation[0].replaceAll('.', '_')
+              )
+            ).toBe(true);
+          const delta = operation
+            ? {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `mixed-${officeStep}-${inspectStep}`,
+                    type: 'function',
+                    function: {
+                      name: operation[0].replaceAll('.', '_'),
+                      arguments: JSON.stringify(operation[1])
+                    }
+                  }
+                ]
+              }
+            : { content: `已保留需求 ${discussionMarker}。` };
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: operation ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`
+          );
+        };
+        if (mixed && !officeStep && !JSON.stringify(body.messages).includes(documentText)) {
+          expect(JSON.stringify(body.messages)).toContain(discussionText);
+          emitPrelude();
+          return;
+        }
+        if (mixed && officeStep < 4) {
+          expect(JSON.stringify(body.messages)).toContain(discussionMarker);
+          const lastTool = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
+          const findVersion = (value: unknown): typeof officeVersion => {
+            if (typeof value === 'string') {
+              try {
+                return findVersion(JSON.parse(value));
+              } catch {
+                return;
+              }
+            }
+            if (!value || typeof value !== 'object') return;
+            const row = value as Record<string, unknown>;
+            if (
+              typeof row.documentId === 'string' &&
+              typeof row.version === 'number' &&
+              typeof row.digest === 'string'
+            )
+              return row as NonNullable<typeof officeVersion>;
+            return Object.values(row).map(findVersion).find(Boolean);
+          };
+          if (officeStep >= 2) officeVersion = findVersion(lastTool?.content) ?? officeVersion;
+          const operations: ([string, object] | undefined)[] = [
+            ['agent.capabilities', { names: ['session.office'] }],
+            [
+              'session.office',
+              { operation: 'create', arguments: { title: '区间合并需求.txt', format: 'text' } }
+            ],
+            [
+              'session.office',
+              {
+                operation: 'transact',
+                arguments: {
+                  documentId: officeVersion?.documentId,
+                  baseVersion: officeVersion?.version,
+                  baseDigest: officeVersion?.digest,
+                  commands: [
+                    {
+                      type: 'patchSourceRange',
+                      startCharacter: 0,
+                      endCharacter: 1,
+                      expectedText: '\n',
+                      replacement:
+                        mode === 'mixed-lost-context' ? 'ranges.mjs\n' : `${discussionText}\n`
+                    }
+                  ]
+                }
+              }
+            ],
+            undefined
+          ];
+          emitPrelude(operations[officeStep++]);
+          return;
+        }
+        if (mixed && inspectStep < 2) {
+          expect(officeVersion?.version).toBe(2);
+          const operations: [string, object][] = [
+            ['agent.capabilities', { names: ['session.office'] }],
+            [
+              'session.office',
+              { operation: 'inspect', arguments: { documentId: officeVersion!.documentId } }
+            ]
+          ];
+          emitPrelude(operations[inspectStep++]);
+          return;
+        }
+        const summarizing = body.messages.some(
+          (message: { role: string; content?: string }) =>
+            message.role === 'system' && message.content?.includes('运行记录压缩器')
+        );
+        if (summarizing) {
+          calls.at(-1)!.tools = false;
+          if (mode === 'compaction-failed') {
+            calls.at(-1)!.status = 'failed';
+            res.writeHead(400, { 'content-type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: { type: 'invalid_request_error', message: 'Fixture summary failure' }
+              })
+            );
+            return;
+          }
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '正在按原约束修复 ranges.mjs；保留原测试，检查实际回执后再完成。' }, finish_reason: null }] })}\n\n` +
+              `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 } })}\n\ndata: [DONE]\n\n`
+          );
+          return;
+        }
+        if (mode === 'cancel') {
+          stopped.abort();
+          res.writeHead(503).end();
+          return;
+        }
+        const last = body.messages
+          .filter((message: { role: string }) => message.role === 'tool')
+          .at(-1);
+        if (mode === 'snapshot-git-recovery' && step === 5) {
+          if (!requestedSnapshotGit) {
+            requestedSnapshotGit = true;
+            emitPrelude(['project.process.run', { command: ['git', 'diff'], timeoutMs: 10000 }]);
+            return;
+          }
+          const receipt = JSON.parse(last.content);
+          expect(receipt.status).toBe('completed');
+          expect(receipt.result.exitCode).not.toBe(0);
+          expect(receipt.result.stderr.text).toBeTruthy();
+          expect(receipt.executionContext).toMatchObject({
+            kind: 'source-snapshot',
+            gitMetadataIncluded: false,
+            writesPersisted: false
+          });
+          const next = receipt.executionContext.nextReads.find(
+            (read: { arguments: { staged: boolean } }) => !read.arguments.staged
+          );
+          expect(next.tool).toBe('project.git.diff');
+          nextPatchRead = next.arguments;
+        }
+        if (mode === 'review-then-diff' && step === 5) {
+          if (!requestedReview) {
+            requestedReview = true;
+            emitPrelude(['project.git.review', { view: 'index' }]);
+            return;
+          }
+          const review = JSON.parse(last.content);
+          expect(review).toMatchObject({ reviewScope: 'metadata', patchIncluded: false });
+          expect(review).not.toHaveProperty('patch');
+          const next = review.nextReads.find(
+            (read: { arguments: { staged: boolean } }) => !read.arguments.staged
+          );
+          expect(next.tool).toBe('project.git.diff');
+          nextPatchRead = next.arguments;
+        }
+        if (step >= 2 && step < 2 + paths.length)
+          versions[paths[step - 2]!] = JSON.parse(last.content).file.version;
+        if (step === indexStep)
+          sourceCalls = JSON.parse(last.content)
+            .calls.filter(
+              (entry: { tool: string; goalEvidenceEligible: boolean }) =>
+                entry.goalEvidenceEligible &&
+                [
+                  'project.process.run',
+                  mode === 'metadata-only' ? 'project.git.review' : 'project.git.diff'
+                ].includes(entry.tool)
+            )
+            .map((entry: { callId: string }) => entry.callId);
+        if (step === indexStep) {
+          expect(sourceCalls).toHaveLength(1 + paths.length);
+          // The index is newest first. The baseline test predates any later
+          // failed Git command; do not relabel that failure as the baseline.
+          baselineCall = JSON.parse(last.content).calls.findLast(
+            (entry: {
+              tool: string;
+              goalEvidenceEligible: boolean;
+              goalObservationEligible: boolean;
+            }) =>
+              entry.tool === 'project.process.run' &&
+              !entry.goalEvidenceEligible &&
+              entry.goalObservationEligible
+          )?.callId;
+          expect(baselineCall).toBeTruthy();
+        }
+        const operations = [
+          [
+            'agent.capabilities',
+            {
+              names: [
+                'project.files.read',
+                'project.files.edit',
+                'project.process.run',
+                'project.git.diff',
+                'project.git.review',
+                'agent.result',
+                'agent.plan',
+                'agent.finish'
+              ]
+            }
+          ],
+          ...paths.map((path) => ['project.files.read', { path }] as const),
+          ['project.process.run', { command: scenario.testCommand, timeoutMs: 10000 }],
+          ...paths.map(
+            (path) =>
+              [
+                'project.files.edit',
+                {
+                  path,
+                  expectedVersion: versions[path],
+                  oldString: scenario.files[path],
+                  newString: implementations[path]
+                }
+              ] as const
+          ),
+          ['project.process.run', { command: scenario.testCommand, timeoutMs: 10000 }],
+          ...paths.map((path) =>
+            mode === 'metadata-only'
+              ? (['project.git.review', { view: 'index' }] as const)
+              : (['project.git.diff', nextPatchRead ?? { path }] as const)
+          ),
+          ['agent.result', { part: 'index' }],
+          ['agent.plan', { steps: [{ text: '交付已验收结果', status: 'in_progress' }] }],
+          [
+            'agent.finish',
+            {
+              status: 'completed',
+              completedStepIndexes: [0],
+              summary: '已修复并核对测试和差异。',
+              goalCompletion: {
+                objective: mixed
+                  ? mixedCodingObjective(officeVersion!.documentId)
+                  : scenario.objective,
+                summary: '代码修改与公开测试完成。',
+                criteria: [
+                  { requirement: '已复现原故障', purpose: 'observation', callIds: [baselineCall!] },
+                  { requirement: '公开测试与最终差异已核验', callIds: sourceCalls }
+                ]
+              }
+            }
+          ]
+        ] as const;
+        const ordered: (readonly [string, unknown])[] = [...operations];
+        if (mode === 'stale-diff') {
+          // Observe the real, empty initial diff, then edit. A tool name alone
+          // must not prove that the final code changes were actually read.
+          const diff = ordered.splice(5, 1)[0]!;
+          ordered.splice(3, 0, diff);
+        }
+        if (mode === 'goal-objective-retry' && step === indexStep + 1) {
+          if (!submittedShortGoal) {
+            submittedShortGoal = true;
+            const finish = ordered[step]![1] as { goalCompletion: object };
+            emitPrelude([
+              'agent.finish',
+              {
+                ...finish,
+                goalCompletion: { ...finish.goalCompletion, objective: 'Fix ranges' }
+              }
+            ]);
+            return;
+          }
+          expect(last.content).toContain('goal_completion_objective_mismatch');
+          expect(last.content).toContain(JSON.stringify(scenario.objective));
+        }
+        const operation = ordered[step++];
+        expect(operation, 'a successful finalization must end inference').toBeDefined();
+        if (operation)
+          expect(
+            body.tools.some(
+              (tool: { function: { name: string } }) =>
+                tool.function.name === operation[0].replaceAll('.', '_')
+            )
+          ).toBe(true);
+        const delta = operation
+          ? {
+              role: 'assistant',
+              ...(mode.startsWith('compaction') && step === 1
+                ? { content: 'Fixture inspection context; preserve original tests. '.repeat(1000) }
+                : {}),
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `verify-${step}`,
+                  type: 'function',
+                  function: {
+                    name: operation[0].replaceAll('.', '_'),
+                    arguments: JSON.stringify(operation[1])
+                  }
+                }
+              ]
+            }
+          : { role: 'assistant', content: '已完成。' };
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: operation ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 } })}\n\ndata: [DONE]\n\n`
+        );
+      } catch (error) {
+        wireError = error;
+        res.writeHead(500).end('fixture failed');
+      }
+    });
+    await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+    try {
+      const report = await runCodingAcceptance(
+        {
+          baseUrl: `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`,
+          apiKey: 'fixture-only',
+          model: {
+            id: 'fixture',
+            name: 'Fixture',
+            modelId: 'fixture',
+            source: { id: 'fixture', name: 'Fixture', kind: 'test' },
+            contextLength: 100000
+          },
+          calls
+        },
+        {
+          evidence,
+          provenance: 'protocol-fixture',
+          // A Goal following an ordinary turn may wait for the normal 30s
+          // busy-session retry; do not shorten the product scheduler here.
+          timeoutMs: mixed ? 60000 : 20000,
+          signal: stopped.signal,
+          compactContext: mode.startsWith('compaction'),
+          scenario: scenarioId,
+          mixedSession: mixed,
+          preludeTurnTimeoutMs: 20000
+        }
+      );
+      expect(wireError).toBeUndefined();
+      expect(report.realModel).toBe(false);
+      expect(report.cleaned, JSON.stringify(report)).toBe(true);
+      if (mode !== 'cancel' && mode !== 'mixed-lost-context')
+        expect(step, JSON.stringify(report)).toBe(6 + 3 * paths.length);
+      expect(report.passed, JSON.stringify(report)).toBe(
+        [
+          'correct',
+          'compaction',
+          'manifest-correct',
+          'mixed',
+          'review-then-diff',
+          'snapshot-git-recovery',
+          'goal-objective-retry'
+        ].includes(mode)
+      );
+      expect(report.scenario).toBe(scenarioId);
+      if (mode === 'goal-objective-retry') {
+        expect(
+          report.tools.filter((tool) => tool.name === 'agent.finish').map((tool) => tool.outcome)
+        ).toEqual(['failed', 'succeeded']);
+        expect(report.executions).toHaveLength(2);
+      }
+      if (mode === 'metadata-only' || mode === 'stale-diff') {
+        expect(report.goalStatus).toBe('complete');
+        expect(report.failure).toBe(
+          mode === 'metadata-only'
+            ? 'real file read, versioned edit and diff receipts'
+            : 'model inspected the complete final diff for ranges.mjs'
+        );
+        expect(report.independentExitCode).toBeNull();
+      }
+      if (mixed) {
+        expect(report.stages).toHaveLength(2);
+        expect(new Set(report.stages.map((stage) => stage.sessionId)).size).toBe(1);
+        expect(report.stages.every((stage) => stage.status === 'succeeded')).toBe(true);
+      }
+      if (mode === 'mixed-lost-context') {
+        expect(report.failure).toBe(
+          'Office retained previous-turn marker and implementation constraint'
+        );
+        expect(report.goalStatus).toBeNull();
+        expect(step).toBe(0);
+      }
+      if (mode === 'compaction') {
+        expect(report.compactions.some((entry) => entry.consumedBySuccessfulModel)).toBe(true);
+        expect(report.compactionAttempts).toContainEqual(
+          expect.objectContaining({
+            runId: expect.any(String),
+            sequence: expect.any(Number),
+            metrics: expect.objectContaining({
+              reason: 'committed',
+              replacementBytes: expect.any(Number)
+            })
+          })
+        );
+        expect(calls.some((entry) => !entry.tools)).toBe(true);
+      }
+      if (mode === 'compaction-failed') {
+        expect(report.goalStatus).toBe('complete');
+        expect(report.compactions).toEqual([]);
+        expect(report.compactionAttempts).toContainEqual(
+          expect.objectContaining({
+            metrics: expect.objectContaining({ reason: 'provider_failure', replacementBytes: null })
+          })
+        );
+        expect(report.failure).toBe(
+          'persisted compaction was consumed by a successful task inference'
+        );
+      }
+      expect(JSON.parse(await readFile(join(evidence, 'report.json'), 'utf8')).cleaned).toBe(true);
+      if (mode === 'hardcoded' || mode === 'manifest-partial') {
+        expect(report.goalStatus).toBe('complete');
+        expect(
+          report.checks.find(
+            (check) => check.name === 'tests first failed then passed on current source'
+          )?.passed
+        ).toBe(true);
+        expect(report.failure).toBe('independent held-out checks passed inside sandbox');
+        expect(report.independentExitCode).not.toBe(0);
+      }
+      if (mode === 'correct' || mode === 'manifest-correct') {
+        expect(report.independentExitCode).toBe(0);
+        expect(Object.keys(report.sourceDigests).sort()).toEqual([...paths].sort());
+      }
+    } finally {
+      wire.closeAllConnections();
+      await new Promise<void>((done) => wire.close(() => done()));
+      await rm(evidence, { recursive: true, force: true });
+    }
+  },
+  60000
+);

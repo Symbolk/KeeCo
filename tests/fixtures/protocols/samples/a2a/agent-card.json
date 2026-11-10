@@ -1,0 +1,30 @@
+{
+  "name": "Fixture Protocol Agent",
+  "description": "Agent card fixture aligned with the pinned a2a.proto v1.0.0 fields.",
+  "supportedInterfaces": [
+    {
+      "url": "https://agents.example.com/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "provider": {
+    "url": "https://example.com",
+    "organization": "Example"
+  },
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "protocol-reports",
+      "name": "Protocol reports",
+      "description": "Produces protocol baseline reports from pinned fixtures.",
+      "tags": ["protocols", "reports"]
+    }
+  ]
+}

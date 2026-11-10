@@ -1,0 +1,29 @@
+{
+  "extends": "../../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../../../../cordis"
+    },
+    {
+      "path": "../../../../../ids"
+    },
+    {
+      "path": "../optimization-runtime"
+    },
+    {
+      "path": "../authoring-guidance"
+    },
+    {
+      "path": "../../../../../evaluation"
+    },
+    {
+      "path": "../../../../../agent-protocol"
+    }
+  ]
+}

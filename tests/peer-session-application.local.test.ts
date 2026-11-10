@@ -1,0 +1,172 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
+import type { PeerGrantView } from '@keeco/contracts';
+import { createIsolatedPeerHost } from './helpers/peer-host.js';
+
+it('keeps application and peer session revocation effective across actual TLS requests and host restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-peer-application-'));
+  const hosts: Awaited<ReturnType<typeof createIsolatedPeerHost>>[] = [];
+  const failures: unknown[] = [];
+  try {
+    const reader = await createIsolatedPeerHost(root, 'reader');
+    hosts.push(reader);
+    const owner = await createIsolatedPeerHost(root, 'owner');
+    hosts.push(owner);
+    const invitation = await owner.command<{ code: string }>('invite');
+    const { pairingId } = await reader.command<{ pairingId: string }>('join', {
+      code: invitation.code
+    });
+    await owner.command('decide', { pairingId, approve: true });
+    await reader.command('sync', { pairingId });
+    const pair = await reader.service.trust.owned(reader.token, pairingId);
+    const localOwner = await owner.runtime.owners.current();
+    if (!localOwner) throw new Error('Expected original device owner');
+    const sessionId = newEntityId();
+    await owner.runtime.runtime.context.personalLocalSessions.store.createSession({
+      sessionId,
+      tenantId: localOwner.tenantId,
+      workspaceId: configSchema.parse({}).runtime.workspaceId,
+      ownerType: 'human',
+      ownerId: localOwner.userId,
+      title: 'Private retained peer history',
+      now: new Date()
+    });
+    const grantRead = () =>
+      owner.command<PeerGrantView>('grant', {
+        pairingId,
+        resourceId: pair.peerDeviceId,
+        action: 'session.access',
+        session: { sessionIds: [sessionId], actions: ['read', 'control.stop'] },
+        purpose: 'isolated application boundary',
+        ttlSeconds: 3600
+      });
+    let grant = await grantRead();
+    const read = () =>
+      reader.post('/api/v1/connectors/devices/lan/sessions-request', {
+        version: 1,
+        pairingId,
+        grantId: grant.id,
+        targetDeviceId: pair.peerDeviceId,
+        sessionId,
+        path: `/api/v1/sessions/${sessionId}`,
+        method: 'GET',
+        query: {}
+      });
+    const get = (url: string) => owner.runtime.app.inject({ url, headers: owner.headers });
+    const items = await get('/api/v1/app-store/items?category=builtin-app');
+    expect(items.statusCode, items.body).toBe(200);
+    const sessions = items
+      .json()
+      .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
+    expect(sessions).toBeTruthy();
+    const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+    const mode = async (mode: 'allow' | 'deny') => {
+      const state = await get(permissionPath);
+      expect(state.statusCode, state.body).toBe(200);
+      const row = state
+        .json()
+        .capabilities.find((capability: { id: string }) => capability.id === 'sessions.read');
+      const result = await owner.post(`${permissionPath}/mode`, {
+        capability: 'sessions.read',
+        mode,
+        revision: row.settingsRevision,
+        definitionDigest: row.definitionDigest
+      });
+      expect(result.statusCode, result.body).toBe(200);
+    };
+    const expectRead = async () => {
+      const response = await read();
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().status, response.body).toBe(200);
+      expect(response.body).toContain('Private retained peer history');
+      const directory = await reader.command<{
+        groups: { sessions: { id: string; title: string }[] }[];
+      }>('sessions-list');
+      expect(directory.groups.flatMap((group) => group.sessions)).toEqual([
+        expect.objectContaining({ id: sessionId, title: 'Private retained peer history' })
+      ]);
+    };
+    const expectApplicationDenied = async () => {
+      const response = await read();
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().status, response.body).toBe(403);
+      expect(response.body).not.toContain('Private retained peer history');
+      const directory = await reader.command<{ groups: { sessions: unknown[] }[] }>(
+        'sessions-list'
+      );
+      expect(directory.groups.flatMap((group) => group.sessions)).toEqual([]);
+    };
+    const stop = (controlToken: string, expectedControlRevision: number) =>
+      reader.post('/api/v1/connectors/devices/lan/sessions-request', {
+        version: 1,
+        pairingId,
+        grantId: grant.id,
+        targetDeviceId: pair.peerDeviceId,
+        sessionId,
+        path: `/api/v1/sessions/${sessionId}/controls`,
+        method: 'POST',
+        query: {},
+        body: { controlToken, action: 'stop', expectedControlRevision }
+      });
+    await mode('allow');
+    await expectRead();
+    await mode('deny');
+    await expectApplicationDenied();
+    const stopped = await stop('peer-denied-read-stop', 0);
+    expect(stopped.statusCode, stopped.body).toBe(200);
+    expect(stopped.json().status, stopped.body).toBe(202);
+    const replay = await stop('peer-denied-read-stop', 0);
+    expect(replay.json().status, replay.body).toBe(202);
+    const stale = await stop('peer-denied-read-stale', 0);
+    expect(stale.json().status, stale.body).toBe(409);
+    expect(stale.json().body.error.code, stale.body).toBe('control_revision_conflict');
+    expect(stale.body).not.toContain('Private retained peer history');
+    const revision = stale.json().body.error.controlRevision;
+    expect(revision).toBeGreaterThan(0);
+    const recovered = await stop('peer-denied-read-recovered', revision);
+    expect(recovered.json().status, recovered.body).toBe(202);
+    await owner.restart();
+    expect((await owner.runtime.owners.current())?.ownerId).toBe(localOwner.ownerId);
+    await expectApplicationDenied();
+    await mode('allow');
+    await expectRead();
+    await owner.command('revoke-grant', { pairingId, grantId: grant.id });
+    const denied = await read();
+    expect(denied.statusCode, denied.body).toBe(403);
+    expect(denied.body).not.toContain('Private retained peer history');
+    grant = await grantRead();
+    await expectRead();
+    await reader.restart();
+    await expectRead();
+    for (const host of hosts) {
+      const db = host.runtime.runtime.context.sqliteDatabase;
+      expect((await db.query('SELECT count(*) AS n FROM identity_accounts')).rows[0]?.n).toBe(0);
+      expect((await db.query('SELECT count(*) AS n FROM agent_runs')).rows[0]?.n).toBe(0);
+      expect((await db.query('SELECT count(*) AS n FROM session_inputs')).rows[0]?.n).toBe(0);
+    }
+    expect(
+      (
+        await reader.runtime.runtime.context.sqliteDatabase.query(
+          'SELECT count(*) AS n FROM sessions'
+        )
+      ).rows[0]?.n
+    ).toBe(0);
+    expect(
+      (await owner.runtime.runtime.context.sqliteDatabase.query('SELECT id,title FROM sessions'))
+        .rows
+    ).toEqual([{ id: sessionId, title: 'Private retained peer history' }]);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    const closed = await Promise.allSettled(hosts.reverse().map((host) => host.close()));
+    for (const result of closed) if (result.status === 'rejected') failures.push(result.reason);
+    await rm(root, { recursive: true, force: true }).catch((error) => {
+      failures.push(error);
+    });
+  }
+  if (failures.length) throw new AggregateError(failures, 'Peer application verification failed');
+}, 120_000);

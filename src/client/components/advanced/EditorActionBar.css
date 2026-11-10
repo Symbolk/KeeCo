@@ -1,0 +1,33 @@
+.keeco-editor-action-bar {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  padding: 3px 8px;
+  background: var(--ant-color-bg-container);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+.keeco-editor-action-bar[hidden],
+.keeco-editor-action-bar:empty {
+  display: none;
+}
+.keeco-editor-action-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.keeco-editor-action-group[data-priority='primary'] {
+  order: 0;
+}
+.keeco-editor-action-group[data-priority='secondary'] {
+  order: 1;
+  margin-inline-start: auto;
+}

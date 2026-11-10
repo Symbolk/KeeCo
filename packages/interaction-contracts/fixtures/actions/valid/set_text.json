@@ -1,0 +1,10 @@
+{
+  "kind": "set_text",
+  "target": {
+    "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+    "targetRef": "dom:input-name",
+    "revision": 12
+  },
+  "text": "张三的日常任务清单",
+  "mode": "replace"
+}

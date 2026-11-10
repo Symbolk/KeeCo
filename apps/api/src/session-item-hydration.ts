@@ -1,0 +1,78 @@
+import type { Pool } from 'pg';
+import type { SessionItemView } from '@keeco/contracts';
+import type { SessionTenantScope } from '@keeco/plugins/builtin/sessions';
+import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
+export { hydrateSessionItems } from '@keeco/execution-plane';
+
+type MessageRun = NonNullable<Awaited<ReturnType<HydrationSources['runs']['getRun']>>>;
+type NativeMessageCall = Awaited<
+  ReturnType<HydrationSources['ledger']['loadCorrelations']>
+>[number];
+type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls']>>[number];
+
+/** Read this page's receipts and the sealed agent's public name, never model
+ * prompts or full bindings. Every batch is fenced by tenant and session. */
+export async function hydratePgSessionItems(
+  pool: Pool,
+  scope: SessionTenantScope,
+  items: SessionItemView[],
+  sources: Pick<HydrationSources, 'admission' | 'resources' | 'questions'>
+): Promise<SessionItemView[]> {
+  const requested = items.flatMap((item) => {
+    const payload = item.payload as Record<string, unknown> | null;
+    return typeof payload?.['runId'] === 'string'
+      ? [{ runId: payload['runId'], sessionId: item.sessionId, callId: payload['callId'] ?? null }]
+      : [];
+  });
+  if (!requested.length)
+    return hydrateSessionItems(scope, items, {
+      ...sources,
+      runs: { getRun: async () => null, listCalls: async () => [] },
+      ledger: { loadCorrelations: async () => [] },
+      runBelongsToSession: async () => false
+    });
+  const bound = `r.tenant_id=$1 AND EXISTS (
+    SELECT 1 FROM jsonb_to_recordset($2::jsonb) q("runId" text, "sessionId" text, "callId" text)
+    WHERE q."runId"=r.id AND (r.session_id=q."sessionId" OR r.input#>>'{sessionContext,sessionId}'=q."sessionId")`;
+  const args = [scope.tenantId, JSON.stringify(requested)];
+  const [runs, native, legacy] = await Promise.all([
+    pool.query<MessageRun & { sessionId: string | null }>(
+      `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.output, r.status, r.failure,
+       jsonb_build_object('graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb) AS binding,
+       CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
+         'agentId', r.binding#>>'{agent,agentId}',
+         'name', COALESCE(NULLIF(a.canonical_spec#>>'{metadata,name}', ''), '智能体')
+       ) ELSE NULL END AS "agentProfile",
+       jsonb_build_object('sessionContext', jsonb_build_object('sessionId', r.input#>>'{sessionContext,sessionId}')) AS input
+       FROM agent_runs r LEFT JOIN agent_revisions a
+         ON a.id=r.binding#>>'{agent,revisionId}' AND a.tenant_id=r.tenant_id
+         AND a.agent_id=r.binding#>>'{agent,agentId}'
+         AND a.revision_digest=r.binding#>>'{agent,revisionDigest}'
+       WHERE ${bound})`,
+      args
+    ),
+    pool.query<NativeMessageCall & { runId: string }>(
+      `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt,
+        jsonb_build_object('executionPin', c.intent->'executionPin') AS intent
+       FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
+       WHERE ${bound} AND q."callId"=c.call_id)`,
+      args
+    ),
+    pool.query<LegacyMessageCall & { runId: string }>(
+      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error
+       FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+       WHERE ${bound} AND q."callId"=c.id)`,
+      args
+    )
+  ]);
+  return hydrateSessionItems(scope, items, {
+    ...sources,
+    runs: {
+      getRun: async (id) => runs.rows.find((run) => run.id === id) ?? null,
+      listCalls: async (id) => legacy.rows.filter((call) => call.runId === id)
+    },
+    ledger: { loadCorrelations: async (id) => native.rows.filter((call) => call.runId === id) },
+    runBelongsToSession: async (id, sessionId) =>
+      runs.rows.some((run) => run.id === id && run.sessionId === sessionId)
+  });
+}

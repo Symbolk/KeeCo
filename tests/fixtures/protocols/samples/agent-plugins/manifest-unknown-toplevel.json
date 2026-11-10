@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unknown-field-fixture",
+  "version": "0.3.0",
+  "privateTools": [
+    {
+      "name": "inline-tool"
+    }
+  ],
+  "experimentalFlags": {
+    "dangerous": true
+  }
+}

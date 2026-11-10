@@ -1,0 +1,127 @@
+/**
+ * Sandboxed preload bridge.
+ *
+ * This file is intentionally CommonJS (`.cjs`): Electron requires CommonJS
+ * preload scripts while `sandbox: true`, and ESM preloads are not available in
+ * the sandboxed renderer. The build copies it next to `main.js`; it is not
+ * compiled by tsc.
+ *
+ * The bridge is deliberately tiny: status reads, native menu navigation, a data-root picker, revealing
+ * the data root, and file-selection tokens. There is no generic IPC, no shell,
+ * no path access and no fetch proxy.
+ */
+'use strict';
+
+// The sandboxed preload has no module loader: CommonJS `require` is the only
+// way to reach `electron`, and the `require` free variable is the sandbox's
+// own, not Node's. Both rules are therefore disabled for this one line.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
+const { contextBridge, ipcRenderer } = require('electron');
+
+const CHANNELS = Object.freeze({
+  acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
+  releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
+  getCompanion: 'keeco-host:get-companion',
+  controlCompanion: 'keeco-host:control-companion',
+  showCompanionMenu: 'keeco-host:show-companion-menu',
+  companionChanged: 'keeco-host:companion-changed',
+  getLanguage: 'keeco-host:get-language',
+  setLanguage: 'keeco-host:set-language',
+  getUpdate: 'keeco-host:get-update',
+  checkUpdate: 'keeco-host:check-update',
+  downloadUpdate: 'keeco-host:download-update',
+  installUpdate: 'keeco-host:install-update',
+  updateChanged: 'keeco-host:update-changed',
+  getStatus: 'keeco-host:get-status',
+  getPerformance: 'keeco-host:get-performance',
+  getCacheStorage: 'keeco-host:get-cache-storage',
+  clearCaches: 'keeco-host:clear-caches',
+  statusChanged: 'keeco-host:status-changed',
+  navigate: 'keeco-host:navigate',
+  menuReady: 'keeco-host:menu-ready',
+  chooseDataRoot: 'keeco-host:choose-data-root',
+  revealDataRoot: 'keeco-host:reveal-data-root',
+  pickFiles: 'keeco-host:pick-files'
+});
+
+function sanitizePickOptions(options) {
+  if (options === null || typeof options !== 'object') return {};
+  const result = {};
+  if (typeof options.multiple === 'boolean') result.multiple = options.multiple;
+  if (Array.isArray(options.accept)) {
+    result.accept = options.accept
+      .filter((entry) => typeof entry === 'string' && /^[A-Za-z0-9]{1,10}$/.test(entry))
+      .slice(0, 16);
+  }
+  return result;
+}
+
+const api = {
+  getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
+  controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
+  showCompanionMenu: () => ipcRenderer.invoke(CHANNELS.showCompanionMenu),
+  onCompanion: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on(CHANNELS.companionChanged, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.companionChanged, wrapped);
+  },
+  getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
+  setLanguage: (language) => {
+    if (language !== 'zh-CN' && language !== 'en-US')
+      return Promise.reject(new Error('invalid_language'));
+    return ipcRenderer.invoke(CHANNELS.setLanguage, language);
+  },
+  getUpdate: () => ipcRenderer.invoke(CHANNELS.getUpdate),
+  checkUpdate: () => ipcRenderer.invoke(CHANNELS.checkUpdate),
+  downloadUpdate: () => ipcRenderer.invoke(CHANNELS.downloadUpdate),
+  installUpdate: () => ipcRenderer.invoke(CHANNELS.installUpdate),
+  onUpdate: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on(CHANNELS.updateChanged, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.updateChanged, wrapped);
+  },
+  version: 1,
+  onNavigate: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, path) => {
+      if (typeof path === 'string') listener(path);
+    };
+    ipcRenderer.on(CHANNELS.navigate, wrapped);
+    ipcRenderer.send(CHANNELS.menuReady, true);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.navigate, wrapped);
+      ipcRenderer.send(CHANNELS.menuReady, false);
+    };
+  },
+  getPerformance: () => ipcRenderer.invoke(CHANNELS.getPerformance),
+  getCacheStorage: () => ipcRenderer.invoke(CHANNELS.getCacheStorage),
+  clearCaches: () => ipcRenderer.invoke(CHANNELS.clearCaches),
+  acquireCaptureWakeLock: () => ipcRenderer.invoke(CHANNELS.acquireCaptureWakeLock),
+  releaseCaptureWakeLock: (id) => {
+    if (!Number.isSafeInteger(id) || id < 0)
+      return Promise.reject(new Error('invalid_capture_lock'));
+    return ipcRenderer.invoke(CHANNELS.releaseCaptureWakeLock, id);
+  },
+  getStatus: () => ipcRenderer.invoke(CHANNELS.getStatus),
+  onStatus: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, status) => {
+      try {
+        listener(status);
+      } catch {
+        // Renderer listener failures must not break the host bridge.
+      }
+    };
+    ipcRenderer.on(CHANNELS.statusChanged, wrapped);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.statusChanged, wrapped);
+    };
+  },
+  chooseDataRoot: () => ipcRenderer.invoke(CHANNELS.chooseDataRoot),
+  revealDataRoot: () => ipcRenderer.invoke(CHANNELS.revealDataRoot),
+  pickFiles: (options) => ipcRenderer.invoke(CHANNELS.pickFiles, sanitizePickOptions(options))
+};
+
+contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));

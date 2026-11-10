@@ -1,0 +1,295 @@
+@import '@keeco/components/advanced/styles/presets/app/session/SessionHighlightsCard.css';
+/* Highlights (重点) side card — mirrors the Changes card's floating panel. */
+.sess-hl-card {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 12;
+  width: min(340px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--sess-border);
+  border-radius: 18px;
+  background: var(--tlaic-color-bg-container, #fff);
+  box-shadow: 0 6px 24px #22252b12;
+}
+.sess-hl-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sess-hl-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.sess-hl-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.sess-hl-tab {
+  display: inline-flex;
+  align-items: center;
+}
+.sess-hl-search {
+  flex: 1;
+  min-width: 96px;
+}
+.sess-hl-types {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.sess-hl-type {
+  border: 1px solid var(--sess-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: transparent;
+  color: var(--sess-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.sess-hl-type[data-active] {
+  border-color: var(--sess-accent);
+  color: var(--sess-accent);
+}
+.sess-hl-empty {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--sess-muted);
+  line-height: 1.6;
+}
+.sess-hl-row {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sess-border);
+  min-width: 0;
+}
+.sess-hl-open {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.sess-hl-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.sess-hl-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.sess-hl-heading time {
+  flex-shrink: 0;
+  color: var(--sess-muted);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.sess-hl-excerpt {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sess-muted);
+  font-size: 12px;
+  line-height: 22px;
+}
+.sess-hl-row > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sess-hl-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--sess-muted);
+  font-size: 11px;
+}
+.sess-hl-source {
+  font-size: 11px;
+  color: var(--sess-muted);
+}
+.sess-hl-more {
+  display: inline-flex;
+}
+.sess-hl-more-link {
+  display: block;
+  margin: 12px auto 0;
+}
+.sess-hl-error {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #cf1322;
+}
+
+/* Source reveal flash. */
+[data-item-id].sess-highlight-flash {
+  animation: sess-highlight-flash 2.4s ease-out 1;
+}
+@keyframes sess-highlight-flash {
+  0%,
+  60% {
+    background: color-mix(in srgb, var(--sess-accent) 14%, transparent);
+    border-radius: 8px;
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* Source navigation notice. */
+.sess-hl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sess-border);
+  background: var(--tlaic-color-bg-container, #fff);
+  box-shadow: 0 6px 24px #22252b1f;
+  font-size: 13px;
+}
+/* Shared compact list: quiet secondary controls, readable provenance. */
+.sess-hl-card {
+  width: min(380px, calc(100% - 32px));
+}
+.sess-hl-filters > [role='group'] {
+  display: flex;
+  width: 100%;
+  gap: 6px;
+}
+.sess-hl-type {
+  border: 0;
+  min-height: 32px;
+}
+.sess-hl-tab,
+.sess-hl-link,
+.sess-hl-more-link {
+  min-height: 32px;
+}
+.sess-hl-more {
+  min-width: 36px;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+}
+.sess-hl-source {
+  overflow-wrap: anywhere;
+}
+.sess-hl-discovery {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--sess-muted);
+}
+.sess-hl-discovery {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 11px;
+}
+.sess-hl-select-popup {
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--sess-border, #ececf1);
+  box-shadow: 0 8px 28px #22252b14;
+}
+.highlight-detail {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.highlight-detail blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--sess-accent, #376ee7);
+  white-space: pre-wrap;
+}
+.highlight-detail dl {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 6px;
+}
+.highlight-detail dd {
+  margin: 0;
+}
+.sess-hl-save {
+  margin-top: 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sess-accent, #376ee7);
+  color: #fff;
+  padding: 8px 18px;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .sess-hl-card {
+    right: 8px;
+    width: calc(100% - 16px);
+    padding: 14px;
+  }
+  .sess-hl-more {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-item-id].sess-highlight-flash {
+    animation: none;
+    outline: 2px solid var(--sess-accent);
+  }
+}
+
+.sess-hl-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+.sess-hl-status-bar > .ant-tabs {
+  flex: 1;
+  min-width: 0;
+}
+.sess-hl-status-bar .ant-tabs-nav {
+  margin-bottom: 0;
+}
+.sess-hl-open {
+  justify-content: stretch;
+  justify-items: stretch;
+}
+.sess-hl-status-bar .ant-tabs-nav::before {
+  border-bottom: 0;
+}

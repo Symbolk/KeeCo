@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "escape-fixture-plugin",
+  "version": "0.1.0",
+  "description": "Negative fixture: MCP command escapes the plugin root and one skill is a symlink outside it."
+}

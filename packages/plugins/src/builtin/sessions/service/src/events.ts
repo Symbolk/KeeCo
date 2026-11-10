@@ -1,0 +1,464 @@
+/**
+ * US06 durable event tail: opaque cursors, audience-filtered paging and the
+ * transient preview channel (contract §9 / runtime/UNIFIED-SESSION-CONTRACTS.md
+ * §12.8). Facts live in session_events; this module only READS them and mints
+ * the wire shapes from @keeco/contracts. Cursors are audience- and
+ * policy-bound and encode the last SCANNED seq (not the last visible event
+ * seq), so ACL filtering can never make a client rescan filtered events or
+ * misread a policy gap as data loss (E02): the next page always continues
+ * strictly after everything the previous page already considered.
+ */
+
+import type {
+  SessionCursor,
+  SessionEvent,
+  SessionEventsPage,
+  SessionPreviewFrame
+} from '@keeco/contracts';
+import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
+import { decodeBase64UrlBytes, encodeBase64UrlText, utf8Codec } from './codec.js';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { contentVisible, contentSourceInputSeq } from './policy.js';
+import type { SessionProjectionStore } from './projection.js';
+import type { SessionItemView } from '@keeco/contracts';
+
+/** What one reader (a member connection) is allowed to see. */
+export interface SessionEventAccess {
+  readonly audience: 'members' | 'editors' | 'owner';
+  /** First input seq visible under the membership's history grant; 0 = full. */
+  readonly historyFromInputSeq: number;
+}
+
+const CURSOR_VERSION = 1;
+
+interface CursorPayload {
+  v: number;
+  /** Session the cursor was minted for. */
+  s: string;
+  /** Audience it was minted for — a different reader must resync, not reuse. */
+  a: 'members' | 'editors' | 'owner';
+  /** Policy revision it was minted under. */
+  p: number;
+  /** Last seq the server already scanned for this reader (inclusive). */
+  q: number;
+}
+
+function mintCursor(payload: CursorPayload): SessionCursor {
+  return encodeBase64UrlText(JSON.stringify(payload));
+}
+
+function parseCursor(cursor: string): CursorPayload | null {
+  let decoded: unknown;
+  try {
+    const bytes = decodeBase64UrlBytes(cursor);
+    if (bytes === null) return null;
+    decoded = JSON.parse(utf8Codec().decode(bytes));
+  } catch {
+    return null;
+  }
+  if (typeof decoded !== 'object' || decoded === null) return null;
+  const candidate = decoded as Partial<CursorPayload>;
+  if (
+    candidate.v !== CURSOR_VERSION ||
+    typeof candidate.s !== 'string' ||
+    (candidate.a !== 'members' && candidate.a !== 'editors' && candidate.a !== 'owner') ||
+    typeof candidate.p !== 'number' ||
+    typeof candidate.q !== 'number' ||
+    !Number.isSafeInteger(candidate.q) ||
+    candidate.q < -1
+  )
+    return null;
+  return {
+    v: candidate.v,
+    s: candidate.s,
+    a: candidate.a,
+    p: candidate.p,
+    q: candidate.q
+  };
+}
+
+/** Why a page could not continue from the presented cursor. */
+export type SessionResyncReason =
+  'policy_changed' | 'cursor_expired' | 'retention_window' | 'unknown_schema';
+
+const toWireEvent = (row: SessionEventRow): SessionEvent => ({
+  eventId: row.eventId,
+  sessionId: row.sessionId,
+  seq: String(row.seq),
+  schemaVersion: row.schemaVersion,
+  source: {
+    kind: ['run', 'document', 'artifact'].includes(row.source.kind)
+      ? (row.source.kind as 'run' | 'document' | 'artifact')
+      : 'session',
+    id: ['run', 'document', 'artifact'].includes(row.source.kind) ? row.source.id : row.sessionId,
+    eventId: row.source.eventId
+  },
+  actor: { type: row.actor.type, id: row.actor.id },
+  ...(row.cause !== undefined && row.cause !== null ? { cause: row.cause as never } : {}),
+  type: row.type,
+  ...(row.itemId !== undefined && row.itemId !== null ? { itemId: row.itemId } : {}),
+  ...(row.itemRevision !== undefined && row.itemRevision !== null
+    ? { itemRevision: row.itemRevision }
+    : {}),
+  ...(row.audience !== undefined ? { audience: row.audience } : {}),
+  payload: row.payload
+});
+
+export interface SessionEventPageInput {
+  /** Continue after this cursor; absent = from the beginning. */
+  cursor?: string;
+  limit?: number;
+  /**
+   * Oldest seq the store still guarantees (retention floor). A cursor below
+   * the floor cannot be continued — resync, never gap-fill.
+   */
+  retentionFloorSeq?: number;
+}
+
+/**
+ * Reads the durable tail for one reader. Stateless besides the store; every
+ * call validates the cursor against the session's CURRENT policy revision, so
+ * a membership change between pages surfaces as `resync_required` instead of
+ * silently widening or narrowing what the next page returns.
+ */
+export class SessionEventReader {
+  private readonly store: SessionStore;
+
+  constructor(deps: { store: SessionStore }) {
+    this.store = deps.store;
+  }
+
+  /** Legacy adapters retain row metadata while sharing the canonical visibility gate. */
+  async rows(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    input: { afterSeq?: number; limit?: number } = {}
+  ): Promise<SessionEventRow[]> {
+    const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
+    const visible: SessionEventRow[] = [];
+    let afterSeq = input.afterSeq ?? -1;
+    while (visible.length < limit) {
+      const batch = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
+      for (const row of batch.events) {
+        afterSeq = row.seq;
+        if (this.eventVisible(row, access)) visible.push(row);
+        if (visible.length === limit) return visible;
+      }
+      if (batch.events.length < 200) break;
+    }
+    return visible;
+  }
+
+  async cursorAt(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    through: number
+  ): Promise<SessionCursor> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) throw new Error('session_not_found');
+    return mintCursor({
+      v: CURSOR_VERSION,
+      s: sessionId,
+      a: access.audience,
+      p: session.policyRevision,
+      q: through
+    });
+  }
+
+  /** Filter before pagination, using exactly the durable-stream policy. */
+  async items(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    projection: SessionProjectionStore,
+    options: { afterSeq?: number; beforeSeq?: number; limit?: number; attentionOnly?: boolean } = {}
+  ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
+    const items: SessionItemView[] = [];
+    if (options.beforeSeq !== undefined) {
+      let before = options.beforeSeq;
+      let hasMore = false;
+      while (items.length <= limit) {
+        const batchSize = Math.min(200, limit + 1 - items.length);
+        const batch = await projection.listItems(scope, sessionId, {
+          beforeSeq: before,
+          limit: batchSize
+        });
+        if (!batch.length) break;
+        for (const item of batch) {
+          if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload))) {
+            if (items.length === limit) {
+              hasMore = true;
+              break;
+            }
+            items.push(item);
+          }
+          before = Number(item.throughCursor);
+        }
+        if (hasMore || batch.length < batchSize) break;
+      }
+      const through = Math.max(-1, ...items.map((item) => Number(item.throughCursor)));
+      // Old unanswered questions/approvals must remain reachable even when
+      // their timeline position falls outside the recent message window.
+      let after = -1;
+      for (;;) {
+        const active = await projection.listItems(scope, sessionId, {
+          afterSeq: after,
+          actionableOnly: true,
+          limit: 200
+        });
+        for (const item of active) {
+          after = Number(item.throughCursor);
+          if (
+            !items.some((known) => known.itemId === item.itemId) &&
+            contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
+          )
+            items.push(item);
+        }
+        if (active.length < 200) break;
+      }
+      return {
+        items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),
+        before,
+        through,
+        hasMore
+      };
+    }
+    let through = options.afterSeq ?? -1;
+    for (;;) {
+      const batchSize = Math.min(200, limit - items.length);
+      const batch = await projection.listItems(scope, sessionId, {
+        afterSeq: through,
+        ...(options.attentionOnly ? { attentionOnly: true } : {}),
+        limit: batchSize
+      });
+      if (!batch.length) return { items, through, hasMore: false };
+      for (const item of batch) {
+        through = Number(item.throughCursor);
+        if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload)))
+          items.push(item);
+        if (items.length === limit) return { items, through, hasMore: true };
+      }
+      if (batch.length < batchSize) return { items, through, hasMore: false };
+    }
+  }
+
+  async page(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    input: SessionEventPageInput = {}
+  ): Promise<SessionEventsPage> {
+    return (await this.pageWithReason(scope, sessionId, access, input)).page;
+  }
+
+  /**
+   * The page plus the resync reason when one applies. The JSON wire shape
+   * exposes only `resyncRequired`; the SSE envelope carries the reason so a
+   * client can tell a policy change from a lost cursor.
+   */
+  async pageWithReason(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    input: SessionEventPageInput = {}
+  ): Promise<{ page: SessionEventsPage; resync?: SessionResyncReason }> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) {
+      // Absent sessions have no policy revision to bind; the reader reports an
+      // empty terminal page rather than a resync loop.
+      return {
+        page: {
+          events: [],
+          cursor: mintCursor({ v: CURSOR_VERSION, s: sessionId, a: access.audience, p: 0, q: -1 }),
+          resyncRequired: true,
+          policyRevision: 0
+        },
+        resync: 'cursor_expired'
+      };
+    }
+    const limit = Math.max(1, Math.min(input.limit ?? 100, 500));
+    const parsed = input.cursor !== undefined ? parseCursor(input.cursor) : null;
+    if (input.cursor !== undefined && parsed === null) {
+      return this.resync(session.policyRevision, 'unknown_schema', sessionId, access);
+    }
+    if (parsed !== null) {
+      if (parsed.s !== sessionId || parsed.a !== access.audience) {
+        return this.resync(session.policyRevision, 'cursor_expired', sessionId, access);
+      }
+      if (parsed.p !== session.policyRevision) {
+        return this.resync(session.policyRevision, 'policy_changed', sessionId, access);
+      }
+      const floor = input.retentionFloorSeq ?? 0;
+      if (parsed.q + 1 < floor) {
+        return this.resync(session.policyRevision, 'retention_window', sessionId, access);
+      }
+    }
+    const afterSeq = parsed?.q ?? -1;
+    const head = await this.store.eventHead(scope, sessionId);
+    if (afterSeq > head) {
+      return this.resync(session.policyRevision, 'cursor_expired', sessionId, access);
+    }
+    // Scan in bounded windows until the page fills or the log is exhausted.
+    // Within a window the cursor advances over EVERY examined event (visible
+    // or filtered), so a filtered stretch is never re-examined; when the page
+    // fills mid-window the cursor rewinds to the last RETURNED event — the
+    // events after it were not consumed and must remain eligible. Filtered
+    // events before that point stay skipped on the next page (they can never
+    // produce output), which is what makes ACL filtering gap-free (E02).
+    const events: SessionEvent[] = [];
+    let scanned = afterSeq;
+    let lastReturnedSeq = afterSeq;
+    while (events.length < limit && scanned < head) {
+      const batch = await this.store.listEvents(scope, sessionId, {
+        afterSeq: scanned,
+        limit: Math.max(limit * 2, 64)
+      });
+      if (batch.events.length === 0) break;
+      for (const row of batch.events) {
+        if (events.length >= limit) break;
+        scanned = row.seq;
+        if (this.eventVisible(row, access)) {
+          events.push(toWireEvent(row));
+          lastReturnedSeq = row.seq;
+        }
+      }
+      if (events.length >= limit) {
+        scanned = lastReturnedSeq;
+        break;
+      }
+    }
+    return {
+      page: {
+        events,
+        cursor: mintCursor({
+          v: CURSOR_VERSION,
+          s: sessionId,
+          a: access.audience,
+          p: session.policyRevision,
+          q: scanned
+        }),
+        ...(parsed !== null ? { previousCursor: input.cursor } : {}),
+        resyncRequired: false,
+        policyRevision: session.policyRevision
+      }
+    };
+  }
+
+  private resync(
+    policyRevision: number,
+    reason: SessionResyncReason,
+    sessionId: string,
+    access: SessionEventAccess
+  ): { page: SessionEventsPage; resync: SessionResyncReason } {
+    // A resync page carries no events and a cursor bound to the CURRENT
+    // policy revision; the client restarts from it after refetching its
+    // snapshot (the reason rides the SSE envelope, not the JSON page).
+    return {
+      page: {
+        events: [],
+        cursor: mintCursor({
+          v: CURSOR_VERSION,
+          s: sessionId,
+          a: access.audience,
+          p: policyRevision,
+          q: -1
+        }),
+        resyncRequired: true,
+        policyRevision
+      },
+      resync: reason
+    };
+  }
+
+  /**
+   * Audience rank plus the history grant: input-derived facts (itemId
+   * `input:{id}`) are visible only from the granted input seq onward. The
+   * input seq is read from the event payload the admission transaction wrote
+   * (`input.accepted` always carries it); an input-derived event without one
+   * predates this reader contract and stays visible under the audience check
+   * alone rather than being silently dropped.
+   */
+  private eventVisible(row: SessionEventRow, access: SessionEventAccess): boolean {
+    return contentVisible(access, row.audience ?? 'members', contentSourceInputSeq(row.payload));
+  }
+}
+
+// ---- Transient preview channel -----------------------------------------------------------
+
+/** Exact frame identity — replays of the same frame are dropped, not re-sent. */
+const frameKey = (frame: SessionPreviewFrame): string =>
+  [frame.itemId, frame.attemptId, frame.streamEpoch, frame.chunkIndex].join('\u0000');
+
+const MAX_FRAMES_PER_SESSION = 512;
+
+/**
+ * In-process, droppable preview frames (contract §9). Nothing here is durable
+ * and nothing here is authoritative: a lost frame is invisible after the next
+ * committed item revision, and the hub deliberately serves ONLY live
+ * subscribers — reconnecting clients rebuild from durable events. Stream
+ * epochs keep an old attempt from appending after a final item: publishers
+ * stop publishing when their stream ends; consumers additionally discard
+ * frames whose epoch they have already seen superseded.
+ */
+export class SessionPreviewHub {
+  private readonly frames = new Map<string, SessionPreviewFrame[]>();
+  private readonly keys = new Map<string, Set<string>>();
+  private readonly subscribers = new Map<string, Set<(frame: SessionPreviewFrame) => void>>();
+
+  /** Publish one frame; duplicate frame identities are dropped. */
+  publish(frame: SessionPreviewFrame): void {
+    // Publishers are internal too: schema validation at HTTP is insufficient.
+    if (utf8ByteLength(JSON.stringify(frame)) > 16 * 1024) return;
+    const sessionKey = frame.sessionId;
+    if (!this.frames.has(sessionKey) && this.frames.size >= 128)
+      this.clear(this.frames.keys().next().value!);
+    let buffer = this.frames.get(sessionKey);
+    let seen = this.keys.get(sessionKey);
+    if (buffer === undefined || seen === undefined) {
+      buffer = [];
+      seen = new Set();
+      this.frames.set(sessionKey, buffer);
+      this.keys.set(sessionKey, seen);
+    }
+    const key = frameKey(frame);
+    if (seen.has(key)) return;
+    seen.add(key);
+    buffer.push(frame);
+    if (buffer.length > Math.min(MAX_FRAMES_PER_SESSION, 32)) {
+      const dropped = buffer.splice(0, buffer.length - Math.min(MAX_FRAMES_PER_SESSION, 32));
+      for (const item of dropped) seen.delete(frameKey(item));
+    }
+    const listeners = this.subscribers.get(sessionKey);
+    if (listeners !== undefined) for (const listener of listeners) listener(frame);
+  }
+
+  /**
+   * Observe live frames for one session. Returns the exact disposer; a
+   * disposer after cleanup is a no-op. Late subscribers do NOT receive the
+   * retained buffer — retained frames exist for diagnostics only.
+   */
+  subscribe(sessionId: string, listener: (frame: SessionPreviewFrame) => void): () => void {
+    let listeners = this.subscribers.get(sessionId);
+    if (listeners === undefined) {
+      listeners = new Set();
+      this.subscribers.set(sessionId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      listeners?.delete(listener);
+      if (listeners?.size === 0) {
+        this.subscribers.delete(sessionId);
+        this.clear(sessionId);
+      }
+    };
+  }
+
+  /** Drop all retained frames for a session (tombstone / test teardown). */
+  clear(sessionId: string): void {
+    this.frames.delete(sessionId);
+    this.keys.delete(sessionId);
+  }
+}

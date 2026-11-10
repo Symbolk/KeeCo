@@ -1,0 +1,37 @@
+{
+  "name": "@keeco/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.js",
+      "import": "./dist/index.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.js",
+      "import": "./dist/portable.js"
+    },
+    "./graph-plan": {
+      "types": "./dist/graph/plan.d.ts",
+      "import": "./dist/graph/plan.js"
+    },
+    "./graph": {
+      "types": "./dist/graph/index.d.ts",
+      "import": "./dist/graph/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@alibaba-group/opensandbox": "1.1.1",
+    "@keeco/agent-protocol": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/model-adapters": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "pg": "8.23.0",
+    "zod": "4.6.6"
+  }
+}

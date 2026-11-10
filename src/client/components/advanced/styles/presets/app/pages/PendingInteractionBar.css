@@ -1,0 +1,10 @@
+/* Component-owned appearance for the app/pages/PendingInteractionBar.css host. Page CSS contains layout only. */
+
+.agent-pending-interaction-bar > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  min-height: 44px;
+}

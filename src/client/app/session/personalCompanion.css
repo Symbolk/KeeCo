@@ -1,0 +1,68 @@
+.personal-companion-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  box-sizing: border-box;
+  width: min(100% - 32px, 920px);
+  margin: 8px auto 0;
+  padding: 0 4px;
+}
+.personal-companion-invite {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  box-sizing: border-box;
+  margin-top: 16px;
+  padding: 16px 20px;
+  color: var(--tlaic-color-text-heading, #282538);
+  text-decoration: none;
+  line-height: 1.5;
+  border-radius: 16px;
+  background: var(--tlaic-color-bg-fill);
+}
+.personal-companion-invite:hover {
+  color: var(--tlaic-color-text-heading, #282538);
+  background: color-mix(in srgb, var(--tlaic-color-primary, #7861ac) 11%, transparent);
+}
+.personal-companion-invite:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #7861ac);
+  outline-offset: 2px;
+}
+.personal-companion-invite-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--tlaic-color-primary, #7861ac);
+  background: color-mix(in srgb, var(--tlaic-color-bg-container, #fff) 65%, transparent);
+}
+.personal-companion-invite-copy {
+  flex: 1;
+  min-width: 0;
+}
+.personal-companion-invite strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.personal-companion-invite small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--tlaic-color-text-secondary, #726c80);
+}
+.personal-companion-invite-arrow {
+  flex-shrink: 0;
+  color: var(--tlaic-color-text-secondary, #726c80);
+}
+@media (max-width: 600px) {
+  .personal-companion-panel {
+    padding: 0;
+  }
+  .personal-companion-invite {
+    gap: 12px;
+    padding: 14px 16px;
+  }
+}

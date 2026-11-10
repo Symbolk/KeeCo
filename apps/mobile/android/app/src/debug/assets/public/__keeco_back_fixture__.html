@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>KeeCo back-navigation fixture</title>
+</head>
+<body>
+<input id="keeco-fixture-input" type="text" autocomplete="off" aria-label="fixture input">
+<script>
+(function () {
+  'use strict';
+  // TEST-ONLY controlled document (debug builds only — this file lives in the
+  // debug source set, so release builds never bundle it and the product UI
+  // never links it). It is served by the REAL local server at the SAME
+  // verified origin the product UI uses, so the hardened boundary (document-
+  // start carrier shim, named channel, load lifecycle, generation fencing)
+  // governs it exactly like a product page. It contains no product code,
+  // records what the real carrier delivered, earns the push proxy through a
+  // real host.describe, and NEVER answers a back intent by itself.
+  //
+  // __fixtureDiag keeps the readiness evidence bounded (URL, origin, carrier
+  // presence, document state, one-line error — never page content or any
+  // secret) so a failed load reports WHY instead of a generic timeout.
+  var diag = {
+    href: String(location.href),
+    origin: String(location.origin),
+    readyState: String(document.readyState),
+    carrier: typeof window.__keecoNativeBridge,
+    error: ''
+  };
+  window.__fixtureDiag = diag;
+  window.__backIntents = [];
+  window.__imeStates = [];
+  window.__fixtureReady = '';
+  // Test-only load barrier (the pageStillLoading proof): when the installed
+  // probe offers a gate, this SYNCHRONOUS call holds the document's script —
+  // and with it the load completion — until the test releases it, so the
+  // real load lifecycle provably stays inside the LOADING window while a
+  // back press happens. Probes without a gate return immediately; the load
+  // is never blocked on gate trouble.
+  if (window.keecoTestProbe && typeof window.keecoTestProbe.holdGate === 'function') {
+    try {
+      window.keecoTestProbe.holdGate();
+    } catch (gateError) {
+      diag.error = 'gate: ' + String(gateError).slice(0, 60);
+    }
+  }
+  if (!window.__keecoNativeBridge || typeof window.__keecoNativeBridge.onEvent !== 'function' ||
+      typeof window.__keecoNativeBridge.request !== 'function') {
+    diag.error = 'carrier missing at document script';
+    window.__fixtureReady = 'failed';
+    return;
+  }
+  window.__keecoNativeBridge.onEvent(function (event) {
+    if (!event || typeof event.kind !== 'string') return;
+    if (event.kind === 'navigation.back' && event.requestId) {
+      window.__backIntents.push(String(event.requestId));
+    }
+    if (event.kind === 'ime.visibility' && typeof event.open === 'boolean') {
+      window.__imeStates.push(event.open);
+    }
+  });
+  window.__keecoNativeBridge.request({
+    kind: 'request', protocol: { major: 1, minor: 4 },
+    key: 'nb-0000000000000001', operation: 'host.describe', payload: null
+  }).then(function () {
+    diag.readyState = String(document.readyState);
+    window.__fixtureReady = 'true';
+  }, function (err) {
+    diag.error = 'describe rejected: ' + String((err && err.kind) || err).slice(0, 80);
+    window.__fixtureReady = 'failed';
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Dropdown, Modal } from '@keeco/components/basic';
+import { MoreHorizontal } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import type { ProjectView } from '@keeco/contracts';
+import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
+import { projectMessage } from './ProjectControls';
+import { useSharedSessionLayout } from './SessionLayout';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+
+/** The tree and pinned shortcuts expose the same context and keyboard menu. */
+export function ProjectActionsMenu({
+  project,
+  relatedProjects = [],
+  pinned,
+  onPin,
+  onMoveUp,
+  onMoveDown,
+  beforeNavigate,
+  onOpen,
+  children
+}: {
+  project: ProjectView;
+  relatedProjects?: ProjectView[];
+  pinned: boolean;
+  onPin: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  beforeNavigate: () => boolean;
+  onOpen: () => void;
+  children: (trigger: ReactNode) => ReactElement;
+}) {
+  useInterfaceLanguage();
+  const navigate = useNavigate();
+  const layout = useSharedSessionLayout();
+  const [modal, modalHolder] = Modal.useModal();
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(project.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  async function save(changes: Partial<Pick<ProjectView, 'name' | 'lifecycle'>>) {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const latest = await getProject(project.id);
+      await updateProject(latest.project, changes);
+      setRenaming(false);
+      announceProjectsChanged();
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {modalHolder}
+      <Dropdown
+        trigger={['contextMenu']}
+        open={open}
+        onOpenChange={setOpen}
+        menu={{
+          items: [
+            ...(relatedProjects.length > 1
+              ? [
+                  {
+                    key: 'folder-projects',
+                    label: interfaceCopy('同目录的项目'),
+                    children: relatedProjects.map((member) => ({
+                      key: `project:${member.id}`,
+                      label: (
+                        <>
+                          <NativeAgentBadge iconOnly source={member.externalAgent} />
+                          {member.name}
+                        </>
+                      )
+                    }))
+                  },
+                  { type: 'divider' as const },
+                  {
+                    key: 'current-project',
+                    label: interfaceCopy('当前操作项目：{{v0}}', { v0: project.name }),
+                    disabled: true
+                  }
+                ]
+              : []),
+            {
+              key: 'compose',
+              label: interfaceCopy('新建会话'),
+              disabled: project.lifecycle !== 'active'
+            },
+            { key: 'overview', label: interfaceCopy('项目概览') },
+            { key: 'files', label: interfaceCopy('浏览文件') },
+            {
+              key: 'sessions',
+              label:
+                relatedProjects.length > 1
+                  ? interfaceCopy('查看此项目会话')
+                  : interfaceCopy('查看全部会话')
+            },
+            { key: 'memory', label: interfaceCopy('查看项目记忆') },
+            { type: 'divider' },
+            { key: 'pin', label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶项目') },
+            { key: 'rename', label: interfaceCopy('重命名项目') },
+            { key: 'settings', label: interfaceCopy('项目设置') },
+            { type: 'divider' },
+            { key: 'up', label: interfaceCopy('上移项目'), disabled: !onMoveUp },
+            { key: 'down', label: interfaceCopy('下移项目'), disabled: !onMoveDown },
+            { type: 'divider' },
+            {
+              key: 'archive',
+              label:
+                project.lifecycle === 'active'
+                  ? interfaceCopy('归档项目')
+                  : interfaceCopy('恢复项目'),
+              danger: project.lifecycle === 'active',
+              disabled: busy
+            }
+          ],
+          onClick: ({ key }) => {
+            setOpen(false);
+            setError('');
+            if (key.startsWith('project:') && beforeNavigate()) {
+              navigate(projectHref(key.slice('project:'.length)));
+              onOpen();
+              return;
+            }
+            if (key === 'files' && layout?.openProjectFiles) {
+              layout.openProjectFiles(project.id, project.name);
+              onOpen();
+              return;
+            }
+            if (
+              ['compose', 'overview', 'sessions', 'files', 'memory'].includes(key) &&
+              beforeNavigate()
+            ) {
+              navigate(
+                projectHref(project.id) +
+                  (key === 'overview' ? '' : key === 'compose' ? '&compose=1' : '&tab=' + key)
+              );
+              onOpen();
+            }
+            if (key === 'pin') onPin();
+            if (key === 'up') onMoveUp?.();
+            if (key === 'down') onMoveDown?.();
+            if (key === 'rename') {
+              setName(project.name);
+              setRenaming(true);
+            }
+            if (key === 'settings' && beforeNavigate()) {
+              navigate(projectHref(project.id) + '&tab=settings');
+              onOpen();
+            }
+            if (key === 'archive') {
+              if (project.lifecycle === 'archived') void save({ lifecycle: 'active' });
+              else
+                modal.confirm({
+                  title: interfaceCopy('归档“{{v0}}”？', { v0: project.name }),
+                  content: interfaceCopy(
+                    '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。'
+                  ),
+                  okText: interfaceCopy('归档项目'),
+                  cancelText: interfaceCopy('取消'),
+                  okButtonProps: { danger: true },
+                  onOk: () => save({ lifecycle: 'archived' })
+                });
+            }
+          }
+        }}
+      >
+        <div
+          onKeyDown={(event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(true);
+            }
+          }}
+        >
+          {children(
+            <SidebarIconButton
+              htmlType="button"
+              className="sess-icon-button sess-project-menu-trigger"
+              aria-label={interfaceCopy('{{v0}} 的更多操作', { v0: project.name })}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <MoreHorizontal size={15} />
+            </SidebarIconButton>
+          )}
+        </div>
+      </Dropdown>
+      {error && !renaming ? (
+        <p role="alert" className="sess-project-empty">
+          {error}
+        </p>
+      ) : null}
+      <Modal
+        open={renaming}
+        title={interfaceCopy('重命名项目')}
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
+        onCancel={() => {
+          if (!working.current) setRenaming(false);
+        }}
+        onOk={() => {
+          if (name.trim()) void save({ name: name.trim() });
+        }}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: !name.trim() }}
+      >
+        <div className="sess-project-form">
+          <label>
+            {interfaceCopy('项目名称')}
+            <TextInput
+              autoFocus
+              maxLength={120}
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && name.trim()) {
+                  event.preventDefault();
+                  void save({ name: name.trim() });
+                }
+              }}
+            />
+          </label>
+          {error ? <p role="alert">{error}</p> : null}
+        </div>
+      </Modal>
+    </>
+  );
+}

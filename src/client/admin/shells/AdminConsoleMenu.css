@@ -1,0 +1,8 @@
+.admin-console-nav {
+  display: flex;
+  padding: 10px 10px 14px;
+}
+
+.admin-console-sider-collapsed .admin-console-nav {
+  padding-inline: 10px;
+}

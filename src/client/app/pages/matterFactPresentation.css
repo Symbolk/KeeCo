@@ -1,0 +1,63 @@
+.matter-fact-validity {
+  flex: 0 0 auto;
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: var(--app-text-secondary, var(--app-muted));
+  background: var(--app-surface-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.matter-fact-validity[data-validity='effective'] {
+  color: var(--app-success);
+  background: color-mix(in srgb, var(--app-success) 9%, transparent);
+}
+
+.matter-fact-validity[data-validity='pending_verification'] {
+  color: var(--app-warning);
+  background: color-mix(in srgb, var(--app-warning) 9%, transparent);
+}
+
+.matter-fact-validity[data-validity='candidate'] {
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 7%, transparent);
+}
+
+.matter-fact-details {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--app-text-secondary, var(--app-muted));
+}
+
+.matter-fact-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+}
+
+.matter-fact-details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.matter-fact-details dl {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--app-surface-soft);
+}
+
+.matter-fact-details dl > div {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: 8px;
+}
+
+.matter-fact-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

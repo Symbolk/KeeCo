@@ -1,0 +1,37 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@keeco/shared/auth';
+import { apiCommand } from '../../shared/api';
+import { useHostFeature } from '../../shared/host/useHostFeature';
+
+export type RemoteSessionGroup = {
+  deviceId: string;
+  pairingId: string;
+  label: string;
+  state: string;
+  sessions: { id: string; title: string; pairingId?: string; grantId: string; actions: string[] }[];
+};
+
+/** The same authorized directory backs the home filter and session navigation. */
+export function useRemoteSessionGroups(refresh = 0) {
+  const { user, status } = useAuth();
+  const supported = useHostFeature('lanSessions');
+  const enabled = supported && status === 'authenticated';
+  const query = useQuery({
+    queryKey: [
+      'peer-session-navigation',
+      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`,
+      refresh
+    ],
+    queryFn: () =>
+      apiCommand<{ groups: RemoteSessionGroup[] }>(
+        '/api/v1/connectors/devices/lan/sessions-list',
+        {}
+      ),
+    staleTime: 15000,
+    refetchInterval: 15000,
+    retry: false,
+    enabled
+  });
+  return { ...query, enabled };
+}

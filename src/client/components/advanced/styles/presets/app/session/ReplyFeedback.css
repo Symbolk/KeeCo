@@ -1,0 +1,6 @@
+/* Component-owned appearance for the app/session/ReplyFeedback.css host. Page CSS contains layout only. */
+.sess-feedback-reasons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

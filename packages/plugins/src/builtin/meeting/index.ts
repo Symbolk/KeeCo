@@ -1,0 +1,45 @@
+import type { Context, Plugin } from '@keeco/cordis';
+import type { SkillService } from '@keeco/skills';
+import { provideMeetingSkills, type MeetingSkillDefinition } from './skills.js';
+export { meetingSkillDefinitions, MEETING_SKILL_ACTOR } from './skills.js';
+export type { MeetingSkillDefinition, MeetingSkillsCatalog } from './skills.js';
+import {
+  createMeetingService,
+  type MeetingService,
+  type MeetingServiceOptions
+} from './service.js';
+export * from './service.js';
+export * from './store.js';
+export { createSqliteMeetingStore } from './sqlite.js';
+export { createPgMeetingStore } from './pg.js';
+
+declare module '@keeco/cordis' {
+  interface Context {
+    meeting: MeetingService;
+  }
+}
+export { MEETING_PLUGIN_VERSION, meetingProjection } from './projection.js';
+export interface MeetingPluginOptions extends MeetingServiceOptions {
+  /** Same publication owner used by the shared skill/session system. */
+  skills?: SkillService;
+  skillDefinitions?: readonly MeetingSkillDefinition[];
+}
+export function createMeetingPlugin(options: MeetingPluginOptions): Plugin.Object {
+  return {
+    name: 'keeco-meeting',
+    provide: ['meeting', ...(options.skills ? ['meetingSkills'] : [])],
+    async apply(ctx: Context) {
+      const service = await createMeetingService(options);
+      const timer = setInterval(() => {
+        void service.recoverResearch().catch(() => undefined);
+      }, 5_000);
+      timer.unref();
+      ctx.effect(() => () => {
+        clearInterval(timer);
+        return service.dispose();
+      });
+      ctx.provide('meeting', service);
+      if (options.skills) provideMeetingSkills(ctx, options.skills, options.skillDefinitions);
+    }
+  };
+}

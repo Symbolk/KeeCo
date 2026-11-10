@@ -1,0 +1,90 @@
+name: keeco
+services:
+  postgres:
+    image: postgres:17-alpine
+    # S16 lagging-watermark proof (A03 §8): cloudSyncHorizon asserts at boot
+    # that this server enforces a finite transaction_timeout <= the declared
+    # 60s horizon — PG 17's default is disabled (0), which would fail-close
+    # the cloud sync face at startup.
+    command: ['postgres', '-c', 'transaction_timeout=60s']
+    environment:
+      # Official image initialization only; platform configuration remains YAML.
+      POSTGRES_DB: keeco
+      POSTGRES_USER: keeco
+      POSTGRES_PASSWORD: keeco_dev_only
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U keeco -d keeco']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  # S3-compatible object storage for the trace archive plane (RustFS; the
+  # S3ObjectStore client also targets Alibaba Cloud OSS in deployments).
+  # Dev credentials only — real deployments set their own and keep them in
+  # gitignored YAML.
+  rustfs:
+    image: rustfs/rustfs:1.0.0
+    environment:
+      RUSTFS_ACCESS_KEY: keeco_traces_dev
+      RUSTFS_SECRET_KEY: keeco_traces_dev_only
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY wget -q -O /dev/null http://127.0.0.1:9000/health/live || exit 1'
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    profiles: ['platform']
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      ['node', 'apps/cli/dist/index.js', 'db', 'migrate', '--config', 'deploy/container.yaml']
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    profiles: ['platform']
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ['node', 'apps/api/dist/index.js', '--config', 'deploy/container.yaml']
+    ports:
+      - '127.0.0.1:4310:4310'
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4310/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+volumes:
+  postgres-data:
+  rustfs-data:

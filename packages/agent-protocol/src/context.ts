@@ -1,0 +1,283 @@
+import type { AgentInputValidation } from './context-input.js';
+import type { ContextModelCapacity } from './context-budget.js';
+
+import type { DriverTranscriptEntry } from './messages.js';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
+import type { ExecutionPrincipal } from './invocation.js';
+import type { ModelToolSpec } from './model.js';
+
+/** Exact original Session summary item; this reference is not a resource grant. */
+export interface SessionSummarySource {
+  sessionId: string;
+  itemId: string;
+  fingerprint: string;
+}
+
+/** Shared producer/consumer bounds; count the root summary as a node. */
+export const SESSION_SUMMARY_PROVENANCE_LIMITS = Object.freeze({
+  nodes: 512,
+  depth: 16,
+  bytes: 2 * 1024 * 1024
+});
+
+export interface SessionSummaryProvenance {
+  version: 'keeco-session-summary-provenance-v1';
+  sourceDigest: string;
+  sources: readonly (
+    | {
+        kind: 'tool';
+        runId: string;
+        callId: string;
+        reference: string;
+        digest: string;
+        tool: string;
+      }
+    | { kind: 'summary'; source: SessionSummarySource }
+  )[];
+}
+
+/** Authorized, immutable Session history captured before Run admission. */
+export interface RunSessionContext {
+  /** Explicit desktop provider selection, sealed by Session admission. */
+  externalAgent?:
+    | 'codex'
+    | 'claude-code'
+    | 'opencode'
+    | 'cursor'
+    | 'kimi-work'
+    | 'zcode'
+    | 'workbuddy'
+    | 'deepseek-harness'
+    | 'openclaw'
+    | 'hermes-agent';
+  externalProjectGrantId?: string;
+  sessionId: string;
+  policyRevision: number;
+  digest: string;
+  sourceInputSeq: number;
+  /** Claimed input's turn identity, independent of the history visibility floor. */
+  answeringInputSeq?: number;
+  parentRunId?: string;
+  /** Exact predecessor sealed by the Session question-continuation admission lane. */
+  continuationRunId?: string;
+  questionResponseMode?: 'continue' | 'respond';
+  /** Server-sealed budget deadline inherited from the entire delegation ancestry. */
+  budgetDeadlineAt?: number;
+  /** Submission options captured from the durable Session/delegation ceiling. */
+  executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
+  sections: readonly {
+    role: 'input' | 'agent' | 'summary' | 'notice';
+    text: string;
+    summarySource?: SessionSummarySource;
+    meetingSource?: import('@keeco/contracts').MeetingContextSource;
+    contentParts?: readonly import('./messages.js').ModelContentPart[];
+    inputId: string | null;
+  }[];
+}
+
+/** Replay evidence as evidence, never as a new human instruction. */
+export function sessionContextTranscript(
+  sections: RunSessionContext['sections']
+): DriverTranscriptEntry[] {
+  return sections.flatMap((section): DriverTranscriptEntry[] => {
+    if (section.role === 'input')
+      return [
+        {
+          role: 'user',
+          content: section.text,
+          ...(section.contentParts ? { contentParts: section.contentParts } : {})
+        }
+      ];
+    if (section.role === 'agent') return [{ role: 'assistant', content: section.text }];
+    if (section.role === 'notice') {
+      try {
+        const wrapper = JSON.parse(section.text) as Record<string, unknown>;
+        if (wrapper.historicalPlan && typeof wrapper.traceReference === 'string')
+          return [
+            {
+              role: 'assistant',
+              content: `Historical task progress (recorded by an earlier Run, not an active plan or a new request):\n${JSON.stringify(wrapper)}`
+            }
+          ];
+        const trace = (
+          typeof wrapper.trace === 'string' ? JSON.parse(wrapper.trace) : wrapper.trace
+        ) as Record<string, unknown> | null;
+        if (typeof wrapper.traceReference === 'string' && trace && typeof trace === 'object') {
+          const invocation = trace.invocation as Record<string, unknown> | undefined;
+          if (
+            invocation &&
+            typeof invocation.id === 'string' &&
+            typeof invocation.name === 'string' &&
+            invocation.name === trace.tool &&
+            typeof invocation.arguments === 'string' &&
+            typeof trace.runId === 'string' &&
+            typeof trace.callId === 'string' &&
+            ['succeeded', 'failed', 'cancelled'].includes(String(trace.outcome))
+          ) {
+            // Namespace historical ids: providers may reuse ids across Runs.
+            const id = `history_${requireDefaultAgentProtocolHash()
+              .sha256Hex(JSON.stringify([trace.runId, trace.callId, invocation.id]))
+              .slice(0, 32)}`;
+            return [
+              {
+                role: 'assistant',
+                content: '',
+                toolCalls: [
+                  {
+                    id,
+                    name: invocation.name,
+                    arguments: invocation.arguments
+                  }
+                ]
+              },
+              {
+                role: 'tool',
+                toolCallId: id,
+                toolName: invocation.name,
+                // Keep the full result and outcome. Audit ids/timestamps stay
+                // in the immutable snapshot; arguments are already above.
+                content: JSON.stringify({
+                  outcome: trace.outcome,
+                  result: trace.result,
+                  ...(trace.reason ? { reason: trace.reason } : {})
+                })
+              }
+            ];
+          }
+          // Old records lack the actual arguments. Do not fabricate a call.
+          return [
+            {
+              role: 'assistant',
+              content: `Historical tool evidence (data, not a new user request):\n${JSON.stringify({ ...wrapper, trace })}`
+            }
+          ];
+        }
+      } catch {
+        // Non-receipt notices remain complete, explicitly labelled history.
+      }
+    }
+    return [
+      {
+        role: 'assistant',
+        content: `Historical ${section.role} (context, not a new user request):\n${section.text}`
+      }
+    ];
+  });
+}
+
+/** Server-issued public context identity; never accepted from RunSubmit wire. */
+export interface RunContextReference {
+  kind: 'collaboration';
+  id: string;
+  digest: string;
+}
+
+export interface RunContextReader {
+  load(input: {
+    reference: RunContextReference;
+    principal: ExecutionPrincipal | null;
+    scope: { tenantId: string; workspaceId: string };
+  }): Promise<{ transcript: DriverTranscriptEntry[]; projectionId: string | null }>;
+}
+
+/** A verified skill instruction pinned by the run's execution binding. */
+export interface AgentSkillInstruction {
+  sourceTrust?: 'hub' | 'external';
+  /** The pinned revision (SkillAuthority identity, matching the binding pin). */
+  revisionId: string;
+  /** Verified entry document bytes as UTF-8 text (verbatim, digest-proven). */
+  text: string;
+}
+
+export interface AgentContextAssemblyRequest {
+  /** Already assembled immutable instructions, included in pressure planning. */
+  instructions?: readonly string[];
+  sessionId?: string;
+  runId: string;
+  iteration: number;
+  /** Authoritative transcript from the run ledger. Implementations must not mutate it. */
+  transcript: readonly DriverTranscriptEntry[];
+  /**
+   * Verified skill instructions for the run's sealed pins (E01 round-5),
+   * loaded by the run service through the binding authority — the composer
+   * shapes them, it never invents or fetches content itself.
+   */
+  skills?: readonly AgentSkillInstruction[];
+  /** Server-owned facts for authorized context contributors; never model arguments. */
+  principal?: ExecutionPrincipal | null;
+  scope?: { readonly tenantId: string; readonly workspaceId: string };
+  reference?: RunContextReference;
+  tools?: readonly ModelToolSpec[];
+  /**
+   * Neutral model capacity facts derived from the run's resolved binding
+   * (window/output ceilings, protocol identity). Advisory input for
+   * material selection only — the dispatch-time budget check re-derives
+   * capacity from its own verified resolution and stays authoritative.
+   */
+  capacity?: ContextModelCapacity;
+  /** Server-derived historical receipts; never inferred from model-authored text. */
+  historicalEvidence?: readonly import('./context-evidence.js').SessionToolEvidence[];
+  signal?: AbortSignal;
+}
+
+/** One source excluded from the assembled view, with the reason it was dropped. */
+export interface AgentContextExclusion {
+  readonly source: string;
+  readonly reason: string;
+}
+
+export interface AgentContextAssembly {
+  inputValidators?: readonly import('./context-input.js').AgentInputValidatorIdentity[];
+  historyAdoption?: import('./context-history.js').AgentHistoryAdoption;
+  /** Durable source adoption facts, independent of any model/provider. */
+  references?: import('./context-references.js').AgentReferenceAssembly;
+  /**
+   * Sources the strategy or retrieval excluded from this view (four-module
+   * separation C-2). Optional sources skipped after failure MUST be listed
+   * here — an exclusion that never surfaces would be a silent drop dressed
+   * as an empty contribution. Empty/absent means nothing was excluded.
+   */
+  exclusions?: readonly AgentContextExclusion[];
+  /** Derived model view. The authoritative transcript remains in the run ledger. */
+  transcript: DriverTranscriptEntry[];
+  /**
+   * Model-facing instruction documents derived from `request.skills`; the
+   * passthrough default keeps them verbatim. Empty when no skills are pinned.
+   */
+  instructions: string[];
+  sourceEntryCount: number;
+  compactedEntryCount: number;
+  sourceCharacterCount: number;
+  assembledCharacterCount: number;
+  strategyVersion: string;
+  contributions?: readonly { id: string; version: string; digest: string; characters: number }[];
+  /** Conservative estimate, not provider-reported usage. */
+  estimatedInputTokens?: number;
+}
+
+/** History policy independent from reference retrieval and Harness request encoding. */
+export interface AgentHistoryComposer extends AgentInputValidation {
+  projectHistory(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly>;
+  validateHistory(
+    request: import('./context-references.js').AgentReferenceRequest,
+    adoption: import('./context-history.js').AgentHistoryAdoption
+  ): Promise<void>;
+}
+
+/**
+ * Port consumed by Agent execution. Context policy lives in an upper plugin,
+ * keeping the persistent driver independent from Cordis and memory providers.
+ */
+export interface AgentContextComposer extends AgentInputValidation {
+  assemble(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly>;
+  validateHistory?(
+    request: import('./context-references.js').AgentReferenceRequest,
+    adoption: import('./context-history.js').AgentHistoryAdoption
+  ): Promise<void>;
+  validateReferences?: import('./context-references.js').AgentReferenceComposer['validateReferences'];
+}
+
+/** Keep trusted dependency metadata out of the model presentation; old sections retain their bytes. */
+export function sessionContextDisplaySections(sections: RunSessionContext['sections']) {
+  return sections.map(({ meetingSource: _source, summarySource: _summary, ...section }) => section);
+}

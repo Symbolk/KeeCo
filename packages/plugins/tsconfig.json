@@ -1,0 +1,171 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../app-store"
+    },
+    {
+      "path": "./src/builtin/skills/service"
+    },
+    {
+      "path": "./src/builtin/sessions/service"
+    },
+    {
+      "path": "../agent-context"
+    },
+    {
+      "path": "./src/builtin/agents/platform"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../artifacts"
+    },
+    {
+      "path": "../automation"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../conversion"
+    },
+    {
+      "path": "../document"
+    },
+    {
+      "path": "./src/builtin/interactions/genui"
+    },
+    {
+      "path": "./src/builtin/knowledge/engine"
+    },
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../harness"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "./src/builtin/sessions/intent-router"
+    },
+    {
+      "path": "./src/builtin/memory/engine"
+    },
+    {
+      "path": "../model-gateway"
+    },
+    {
+      "path": "../monitor"
+    },
+    {
+      "path": "./src/builtin/office/service"
+    },
+    {
+      "path": "../tags"
+    },
+    {
+      "path": "./src/builtin/websearch/service"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../cordis-plugin-loader"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../plugin-platform"
+    },
+    {
+      "path": "./src/builtin/authoring/authoring-guidance"
+    },
+    {
+      "path": "./src/builtin/authoring/creator-runtime"
+    },
+    {
+      "path": "./src/builtin/authoring/optimization-runtime"
+    },
+    {
+      "path": "./src/builtin/browser/service"
+    },
+    {
+      "path": "./src/builtin/browser/playwright"
+    },
+    {
+      "path": "./src/builtin/computer/service"
+    },
+    {
+      "path": "./src/builtin/computer/cua"
+    },
+    {
+      "path": "../interaction-contracts"
+    },
+    {
+      "path": "../interaction-runtime"
+    },
+    {
+      "path": "src/builtin/connections/service"
+    },
+    {
+      "path": "src/builtin/credentials/service"
+    },
+    {
+      "path": "../asr"
+    },
+    {
+      "path": "../protocol-acp"
+    },
+    {
+      "path": "../plugin-metadata"
+    },
+    {
+      "path": "../notifications"
+    }
+  ],
+  "exclude": [
+    "src/builtin/knowledge/engine/**",
+    "src/builtin/websearch/service/**",
+    "src/builtin/memory/engine/**",
+    "src/builtin/office/service/**",
+    "src/builtin/office/kernel/**",
+    "src/builtin/browser/service/**",
+    "src/builtin/browser/playwright/**",
+    "src/builtin/browser/mcp/**",
+    "src/builtin/computer/service/**",
+    "src/builtin/computer/cua/**",
+    "src/builtin/skills/service/**",
+    "src/builtin/agents/platform/**",
+    "src/builtin/interactions/genui/**",
+    "src/builtin/sessions/service/**",
+    "src/builtin/sessions/intent-router/**",
+    "src/builtin/authoring/optimization-runtime/**",
+    "src/builtin/authoring/authoring-guidance/**",
+    "src/builtin/authoring/agent-optimizer/**",
+    "src/builtin/authoring/skill-optimizer/**",
+    "src/builtin/authoring/agent-creator/**",
+    "src/builtin/authoring/creator-runtime/**",
+    "src/builtin/authoring/skill-creator/**",
+    "src/builtin/credentials/service/**",
+    "src/builtin/connections/service/**",
+    "src/builtin/meeting/client",
+    "src/builtin/meeting-agenda/client",
+    "src/builtin/whiteboard/client",
+    "src/builtin/memory/client",
+    "src/builtin/model-routing/client"
+  ]
+}

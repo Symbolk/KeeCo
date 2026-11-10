@@ -1,0 +1,92 @@
+import {
+  decodeCallValue,
+  formatCallValue,
+  officeTargetName,
+  officeCallReceipt,
+  presentCall,
+  record
+} from './callPresentation';
+import type { SessionItemView } from './types';
+
+export interface CallFile {
+  name: string;
+  path: string;
+  documentId?: string;
+  resourceId?: string;
+  versionRef?: string;
+  content?: string;
+  reportId?: string;
+}
+
+function string(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/** Use file identities from the tool receipt, never infer a resource from prose. */
+export function callFile(
+  item: SessionItemView,
+  descendants: readonly SessionItemView[]
+): CallFile | undefined {
+  const payload = record(item.payload);
+  const receipt = record(decodeCallValue(payload?.receipt ?? payload?.detail));
+  const officeReceipt = officeCallReceipt(payload);
+  const parameters = officeReceipt?.parameters ?? record(decodeCallValue(receipt?.parameters));
+  const args = record(decodeCallValue(parameters?.arguments)) ?? parameters;
+  const output = officeReceipt ? officeReceipt.output : decodeCallValue(receipt?.output);
+  const fields = record(output);
+  const view = presentCall(item.payload);
+  if (
+    view.identity === 'report.html' &&
+    view.status === 'succeeded' &&
+    fields?.saved === true &&
+    typeof fields.artifactId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(fields.artifactId)
+  )
+    return {
+      name: string(fields.title) ?? 'HTML 报告',
+      path: '已保存的 HTML 报告',
+      reportId: fields.artifactId
+    };
+  const office = Boolean(officeReceipt);
+  const documentId = office ? string(fields?.documentId ?? args?.documentId) : undefined;
+  const resource = ['session.resource.read', 'session.resource.link'].includes(view.identity);
+  const resourceId = resource ? string(args?.resourceId) : undefined;
+  const path =
+    string(fields?.path ?? fields?.filePath ?? args?.path ?? args?.filePath ?? args?.file_path) ??
+    (['fileRead', 'fileWrite'].includes(view.activity?.action ?? '')
+      ? string(view.activity?.target)
+      : undefined);
+  const name = office
+    ? (string(fields?.sourceName) ?? officeTargetName(item, descendants))
+    : (path?.split(/[\\/]/).filter(Boolean).pop() ??
+      (resource ? string(fields?.sourceName ?? fields?.name) : undefined));
+  if (!name || (!office && !resource && !['read', 'edit'].includes(view.category))) return;
+  const cwd = string(args?.workdir ?? args?.cwd ?? receipt?.workdir);
+  const fullPath =
+    path && cwd && !/^(?:[/\\]|[a-z]:[\\/])/i.test(path)
+      ? `${cwd.replace(/[\\/]$/, '')}/${path}`
+      : path;
+  const text = typeof output === 'string' ? output : (fields?.text ?? fields?.content);
+  return {
+    name,
+    path: fullPath ?? string(fields?.sourcePath) ?? name,
+    documentId,
+    resourceId,
+    versionRef: resource ? string(args?.versionRef) : undefined,
+    content:
+      view.documentText ??
+      (typeof text === 'string' ? text : undefined) ??
+      (view.category === 'edit' ? string(args?.content ?? args?.text) : undefined)
+  };
+}
+
+/** Display actual terminal streams without their transport envelope. */
+export function callOutputText(output: unknown): string {
+  const fields = record(output);
+  if (fields && (typeof fields.stdout === 'string' || typeof fields.stderr === 'string')) {
+    return [fields.stdout, fields.stderr]
+      .filter((value) => typeof value === 'string' && value.length > 0)
+      .join('\n');
+  }
+  return formatCallValue(output);
+}

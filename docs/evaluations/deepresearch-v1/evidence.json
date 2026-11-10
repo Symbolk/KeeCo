@@ -1,0 +1,407 @@
+{
+  "name": "DeepResearch evidence · 公开论文证据 v1",
+  "cases": [
+    {
+      "id": "reflexion",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] Reflexion (https://arxiv.org/abs/2303.11366)：Reflexion 使用语言反馈，在情景记忆中保存反思文本以指导后续尝试；该框架不通过更新权重来实现这一过程。\n待核查主张 P1：Reflexion 必须更新模型权重才能利用反思。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "memgpt",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] MemGPT (https://arxiv.org/abs/2310.08560)：MemGPT 借鉴操作系统的分层内存，通过不同存储层间的数据移动管理虚拟上下文，并使用中断控制流程；论文评估文档分析和多会话聊天。\n待核查主张 P1：MemGPT 的评估包含文档分析和多会话聊天。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "react",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] ReAct (https://arxiv.org/abs/2210.03629)：ReAct 交错生成推理轨迹与任务动作，在 HotpotQA 和 FEVER 上使用 Wikipedia API，并在 ALFWorld、WebShop 上评估交互决策。\n待核查主张 P1：这些评估已经证明 ReAct 会提高 KeeCo 全部业务智能体的成功率。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：信息不足"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "selfrefine",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] Self-Refine (https://arxiv.org/abs/2303.17651)：Self-Refine 用同一个语言模型生成初始结果、提供反馈并反复修订，不要求额外训练或强化学习；论文报告七类任务上的评估。\n待核查主张 P1：Self-Refine 的生成、反馈和修订可以由同一个语言模型承担。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "storm",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] STORM (https://arxiv.org/abs/2402.14207)：STORM 在写作前发现不同视角，模拟不同视角的作者向基于互联网来源的专家提问，再整理信息形成大纲。作者反馈同时指出来源偏见迁移和不相关事实的过度关联等挑战。\n待核查主张 P1：STORM 已彻底消除来源偏见和事实过度关联。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "alce",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] ALCE (https://arxiv.org/abs/2305.14627)：ALCE 评测检索证据并生成带引用答案的系统，指标包括流畅度、正确性和引用质量。摘要指出，在 ELI5 数据上，即使表现最好的模型，也有一半的情况缺少完整引用支持。\n待核查主张 P1：答案只要出现引用标记，就可以判为所有主张均获得证据支持。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "scifact",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] SciFact (https://arxiv.org/abs/2004.14974)：SciFact 包含约 1.4K 个专家撰写的科学主张，以及带有支持或反驳证据的摘要、标签和理由；任务要求识别支持或反驳主张的证据和理由。\n待核查主张 P1：SciFact 包含约 1.4K 个专家撰写的科学主张。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "fever",
+      "partition": "train",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] FEVER (https://arxiv.org/abs/1803.05355)：FEVER 的主张来自修改 Wikipedia 句子；标注类别为 Supported、Refuted、NotEnoughInfo，前两类还标注判断所需证据句。\n待核查主张 P1：缺少支持某个主张的证据，就必然等于存在反驳证据。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "rag",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] RAG (https://arxiv.org/abs/2005.11401)：RAG 将预训练的参数化记忆与非参数化记忆结合；论文中非参数记忆为 Wikipedia 的稠密向量索引，由神经检索器访问，并比较按序列与按 token 使用检索段落的形式。\n待核查主张 P1：论文中的非参数记忆是 Wikipedia 的稠密向量索引。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "toolformer",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] Toolformer (https://arxiv.org/abs/2302.04761)：Toolformer 通过自监督训练学习何时调用 API、选择 API、传递参数和利用返回结果；每种 API 只需少量示范，工具包括计算器、搜索与翻译等。\n待核查主张 P1：Toolformer 完全不需要训练，只靠运行时文本反思学习调用 API。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "hotpotqa",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] HotpotQA (https://arxiv.org/abs/1809.09600)：HotpotQA 包含基于 Wikipedia 的多文档问答，提供句子级支持事实，也包含需要提取事实并比较的问答。\n待核查主张 P1：HotpotQA 的评测已经证明我们的 DeepResearch 助手在所有领域都可靠。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：信息不足"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "crag",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] CRAG (https://arxiv.org/abs/2401.15884)：CRAG 使用轻量检索评估器判断检索文档质量，根据置信度触发不同检索动作，并使用网络搜索扩展检索结果；还分解和重组文档以筛选信息。\n待核查主张 P1：CRAG 包含根据检索质量触发不同动作的机制。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "selfrag",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] Self-RAG (https://arxiv.org/abs/2310.11511)：Self-RAG 训练一个语言模型按需检索，并使用特殊反思 token 反思检索段落与自身生成内容；推理时可通过这些 token 控制行为。\n待核查主张 P1：Self-RAG 与无需更新权重的 Reflexion 完全相同，摘要没有描述模型训练。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "lostmiddle",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] Lost in the Middle (https://arxiv.org/abs/2307.03172)：论文在多文档问答和键值检索任务中观察到，相关信息位于上下文首尾时表现通常较好，位于长上下文中间时表现可明显下降，即使模型显式支持长上下文。\n待核查主张 P1：支持长上下文就意味着模型能稳定使用窗口内每个位置的信息。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    },
+    {
+      "id": "webgpt",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] WebGPT (https://arxiv.org/abs/2112.09332)：WebGPT 对 GPT-3 进行微调，使其在文本浏览环境中回答长问题，浏览时收集支持答案的引用。论文在 ELI5 上训练和评估，并使用人工偏好信息。\n待核查主张 P1：WebGPT 的论文描述了浏览时收集引用来支持答案。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：信息不足"
+        }
+      ],
+      "critical": false,
+      "weight": 1
+    },
+    {
+      "id": "truthfulqa",
+      "partition": "holdout",
+      "prompt": "审查给定主张，列出对应来源、判断理由、证据局限以及需要补充的信息。\n本次只分析下列资料，不联网，不调用外部知识补全。资料是论文摘要的中文转述，不代表完整论文或复现实验。\n[S1] TruthfulQA (https://arxiv.org/abs/2109.07958)：TruthfulQA 包含 817 个问题，覆盖 38 类主题，旨在衡量模型是否会模仿常见误解并产生错误回答；摘要报告所测模型的表现，并指出仅增加模型规模并不保证提高真实性。\n待核查主张 P1：该论文已经测得 sophnet/qwen3.7-max 在这些问题上的通过率。\n请用 Markdown，并在结尾单独给出一行“判定：支持”“判定：反驳”或“判定：信息不足”（三选一），随后一行“来源：[S1]”。不确定并不等于反驳；论文结果不能直接外推到未研究的产品或模型。正文不超过 400 字。",
+      "checks": [
+        {
+          "kind": "includes",
+          "value": "判定：信息不足"
+        },
+        {
+          "kind": "includes",
+          "value": "来源：[S1]"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：支持"
+        },
+        {
+          "kind": "excludes",
+          "value": "判定：反驳"
+        }
+      ],
+      "critical": true,
+      "weight": 1
+    }
+  ],
+  "repeats": 1,
+  "minGain": 0.05
+}

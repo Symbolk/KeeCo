@@ -1,0 +1,241 @@
+.app-data-table {
+  --shared-table-surface: var(
+    --admin-color-bg-container,
+    var(--app-surface, var(--aurora-panel, #ffffff))
+  );
+  --shared-table-surface-soft: var(--admin-color-bg-fill, var(--app-surface-soft, #f8fafc));
+  --shared-table-border: var(
+    --admin-color-split,
+    var(--app-border-soft, rgba(226, 232, 240, 0.92))
+  );
+  --shared-table-text: var(--admin-color-text-body, var(--app-text, #334155));
+  --shared-table-muted: var(--admin-color-text-secondary, var(--app-muted, #64748b));
+  --shared-table-primary: var(--admin-color-primary, var(--app-primary, #3264d6));
+  --shared-table-primary-hover: var(--admin-color-primary-hover, var(--app-primary-hover, #6d28d9));
+  --shared-table-primary-soft: var(
+    --admin-color-primary-soft,
+    var(--app-primary-soft, rgba(124, 58, 237, 0.1))
+  );
+}
+
+.app-data-table-shell {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.app-data-table-shell-fill {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-data-table-shell-fill .app-data-table,
+.app-data-table-shell-fill .app-data-table .ant-spin-nested-loading,
+.app-data-table-shell-fill .app-data-table .ant-spin-container {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.app-data-table-shell-fill .app-data-table .ant-table {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.app-data-table-shell-fill .app-data-table .ant-table-body {
+  height: var(--app-table-body-height);
+  max-height: var(--app-table-body-height) !important;
+  overflow: auto !important;
+}
+
+.app-data-table .ant-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 48px;
+  margin: auto 0 0 !important;
+  padding: 14px 2px 0;
+  color: var(--shared-table-text);
+  background: var(--shared-table-surface);
+  border-top: 1px solid var(--shared-table-border);
+}
+
+.app-data-table .ant-pagination-total-text {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  margin-inline-end: 6px;
+  color: var(--shared-table-muted);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.app-data-table .ant-pagination-prev,
+.app-data-table .ant-pagination-next,
+.app-data-table .ant-pagination-jump-prev,
+.app-data-table .ant-pagination-jump-next,
+.app-data-table .ant-pagination-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  margin-inline-end: 0;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.app-data-table .ant-pagination-item {
+  color: var(--shared-table-text);
+  background: var(--shared-table-surface);
+  border-color: var(--shared-table-border);
+  border-radius: 8px;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background 0.16s ease;
+}
+
+.app-data-table .ant-pagination-item a,
+.app-data-table .ant-pagination-prev .ant-pagination-item-link,
+.app-data-table .ant-pagination-next .ant-pagination-item-link,
+.app-data-table .ant-pagination-jump-prev .ant-pagination-item-link,
+.app-data-table .ant-pagination-jump-next .ant-pagination-item-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  line-height: 1;
+}
+
+.app-data-table .ant-pagination-prev .ant-pagination-item-link,
+.app-data-table .ant-pagination-next .ant-pagination-item-link,
+.app-data-table .ant-pagination-jump-prev .ant-pagination-item-link,
+.app-data-table .ant-pagination-jump-next .ant-pagination-item-link {
+  width: 32px;
+  height: 32px;
+  color: var(--shared-table-muted);
+  border-radius: 8px;
+}
+
+.app-data-table .ant-pagination-item-active {
+  color: var(--shared-table-primary);
+  background: var(--shared-table-surface);
+  border-color: var(--shared-table-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--shared-table-primary) 10%, transparent);
+}
+
+.app-data-table .ant-pagination-item-active a,
+.app-data-table .ant-pagination-item-active:hover a {
+  color: var(--shared-table-primary);
+}
+
+.app-data-table .ant-pagination-item:hover:not(.ant-pagination-item-active) {
+  color: var(--shared-table-primary);
+  background: var(--shared-table-primary-soft);
+  border-color: var(--shared-table-primary-hover);
+}
+
+.app-data-table .ant-pagination-prev:not(.ant-pagination-disabled):hover .ant-pagination-item-link,
+.app-data-table .ant-pagination-next:not(.ant-pagination-disabled):hover .ant-pagination-item-link {
+  color: var(--shared-table-primary);
+  background: var(--shared-table-primary-soft);
+}
+
+.app-data-table .ant-pagination-disabled .ant-pagination-item-link {
+  color: var(--shared-table-muted);
+  background: transparent;
+  opacity: 0.58;
+}
+
+.app-data-table .ant-pagination-options {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  margin-inline-start: 6px;
+}
+
+.app-data-table .ant-pagination-options .ant-select-single {
+  height: 32px;
+}
+
+.app-data-table
+  .ant-pagination-options
+  .ant-select-single:not(.ant-select-customize-input)
+  .ant-select-selector {
+  align-items: center;
+  height: 32px;
+  border-color: var(--shared-table-border);
+  border-radius: 8px;
+}
+
+.app-data-table .ant-pagination-options .ant-select-selection-item {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination {
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination-total-text,
+.app-data-table.ant-table-wrapper .ant-pagination-prev,
+.app-data-table.ant-table-wrapper .ant-pagination-next,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-prev,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-next,
+.app-data-table.ant-table-wrapper .ant-pagination-item,
+.app-data-table.ant-table-wrapper .ant-pagination-options {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  line-height: 1;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination-prev,
+.app-data-table.ant-table-wrapper .ant-pagination-next,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-prev,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-next,
+.app-data-table.ant-table-wrapper .ant-pagination-item {
+  justify-content: center;
+  min-width: 32px;
+  margin-inline-end: 0;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination-item a,
+.app-data-table.ant-table-wrapper .ant-pagination-prev .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-next .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-prev .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-next .ant-pagination-item-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  line-height: 1;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination-prev .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-next .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-prev .ant-pagination-item-link,
+.app-data-table.ant-table-wrapper .ant-pagination-jump-next .ant-pagination-item-link {
+  width: 32px;
+  height: 32px;
+}
+
+.app-data-table.ant-table-wrapper .ant-pagination-options .ant-select-single,
+.app-data-table.ant-table-wrapper
+  .ant-pagination-options
+  .ant-select-single:not(.ant-select-customize-input)
+  .ant-select-selector {
+  height: 32px;
+}

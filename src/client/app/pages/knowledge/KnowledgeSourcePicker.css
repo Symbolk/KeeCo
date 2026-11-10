@@ -1,0 +1,14 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/knowledge/KnowledgeSourcePicker.css';
+
+.knowledge-source-picker {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.knowledge-source-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}

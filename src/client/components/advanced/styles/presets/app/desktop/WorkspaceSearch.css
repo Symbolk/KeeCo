@@ -1,0 +1,43 @@
+/* Component-owned appearance for the app/desktop/WorkspaceSearch.css host. Page CSS contains layout only. */
+.os-search-input-row input::-webkit-search-cancel-button {
+  display: none;
+}
+.os-search-toolbar > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+}
+.os-search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  text-align: left;
+}
+.os-search-result > svg {
+  flex-shrink: 0;
+  color: var(--app-muted, #64748b);
+}
+@media (max-width: 600px) {
+  .os-search-result {
+    min-height: 44px;
+  }
+}
+
+.os-search-categories > button {
+  height: 36px;
+  padding-inline: 10px;
+  color: var(--app-muted, #64748b);
+}
+.os-search-categories > button[aria-selected='true'] {
+  color: var(--ant-color-primary, var(--app-primary, #3264d6));
+}
+@media (max-width: 600px) {
+  .os-search-categories > button,
+  .os-search-toolbar > button {
+    min-height: 44px;
+  }
+}

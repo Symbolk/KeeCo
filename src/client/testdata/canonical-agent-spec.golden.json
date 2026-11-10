@@ -1,0 +1,347 @@
+{
+  "canonical": {
+    "apiVersion": "agent.tlaic.io/v1alpha1",
+    "pluginBindings": [
+      {
+        "pluginDependencyId": "cap-search",
+        "id": "search",
+        "operations": ["query", "retrieve"]
+      }
+    ],
+    "dependencyRequirements": [
+      {
+        "id": "artifact-worker",
+        "kind": "artifact",
+        "revisionDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      {
+        "id": "cap-search",
+        "kind": "plugin",
+        "revisionDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "model-primary",
+        "kind": "model",
+        "revisionDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "evaluationPolicy": {
+      "requiredSuites": ["quality", "safety"]
+    },
+    "executionRequirements": {
+      "maxNodeRuns": 100,
+      "maxWallTimeSeconds": 300,
+      "networkPolicy": "declared",
+      "sandbox": true
+    },
+    "experience": {
+      "surfaces": [
+        {
+          "id": "chat",
+          "kind": "chat",
+          "title": "Chat"
+        }
+      ]
+    },
+    "graph": {
+      "controlEdges": [
+        {
+          "from": {
+            "nodeId": "classify",
+            "port": "success"
+          },
+          "to": {
+            "nodeId": "end",
+            "port": "control"
+          }
+        },
+        {
+          "from": {
+            "nodeId": "start",
+            "port": "success"
+          },
+          "to": {
+            "nodeId": "classify",
+            "port": "control"
+          }
+        }
+      ],
+      "entryNodeId": "start",
+      "limits": {
+        "maxNodeRuns": 100,
+        "maxWallTimeSeconds": 300
+      },
+      "nodes": [
+        {
+          "config": {
+            "agentStep": {
+              "instructions": "Classify the request and return a concise answer.",
+              "maxTurns": 6,
+              "modelDependencyId": "model-primary",
+              "tools": [
+                {
+                  "pluginBindingId": "search",
+                  "description": "Search the admitted knowledge source.",
+                  "operation": "query"
+                }
+              ]
+            }
+          },
+          "failurePolicy": {
+            "mode": "fail"
+          },
+          "id": "classify",
+          "inputs": [
+            {
+              "expression": {
+                "kind": "ref",
+                "ref": {
+                  "reference": "start.request.question"
+                }
+              },
+              "name": "prompt",
+              "schemaRef": "#/schemas/Text"
+            }
+          ],
+          "kind": "AgentStep",
+          "kindVersion": "v1",
+          "outputs": [
+            {
+              "name": "response",
+              "schemaRef": "#/schemas/ModelResponse"
+            }
+          ]
+        },
+        {
+          "config": {},
+          "failurePolicy": {
+            "mode": "fail"
+          },
+          "id": "end",
+          "inputs": [
+            {
+              "expression": {
+                "kind": "object",
+                "object": {
+                  "fields": [
+                    {
+                      "name": "answer",
+                      "value": {
+                        "kind": "ref",
+                        "ref": {
+                          "reference": "classify.response.text"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "name": "result",
+              "schemaRef": "#/schemas/Response"
+            }
+          ],
+          "kind": "End",
+          "kindVersion": "v1",
+          "outputs": []
+        },
+        {
+          "config": {},
+          "failurePolicy": {
+            "mode": "fail"
+          },
+          "id": "start",
+          "inputs": [],
+          "kind": "Start",
+          "kindVersion": "v1",
+          "outputs": [
+            {
+              "name": "request",
+              "schemaRef": "#/schemas/Request"
+            }
+          ]
+        }
+      ],
+      "schemaVersion": "agent-graph.tlaic.io/v1alpha1",
+      "schemas": [
+        {
+          "name": "ConversationState",
+          "schema": {
+            "enum": [],
+            "properties": [
+              {
+                "name": "turns",
+                "schema": {
+                  "enum": [],
+                  "properties": [],
+                  "required": [],
+                  "type": "integer"
+                }
+              }
+            ],
+            "required": ["turns"],
+            "type": "object"
+          }
+        },
+        {
+          "name": "ModelResponse",
+          "schema": {
+            "enum": [],
+            "properties": [
+              {
+                "name": "text",
+                "schema": {
+                  "enum": [],
+                  "properties": [],
+                  "required": [],
+                  "type": "string"
+                }
+              },
+              {
+                "name": "tool_calls",
+                "schema": {
+                  "enum": [],
+                  "items": {
+                    "enum": [],
+                    "properties": [
+                      {
+                        "name": "arguments",
+                        "schema": {
+                          "enum": [],
+                          "properties": [],
+                          "required": [],
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "name": "id",
+                        "schema": {
+                          "enum": [],
+                          "properties": [],
+                          "required": [],
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "name": "name",
+                        "schema": {
+                          "enum": [],
+                          "properties": [],
+                          "required": [],
+                          "type": "string"
+                        }
+                      }
+                    ],
+                    "required": ["arguments", "id", "name"],
+                    "type": "object"
+                  },
+                  "properties": [],
+                  "required": [],
+                  "type": "array"
+                }
+              }
+            ],
+            "required": ["text"],
+            "type": "object"
+          }
+        },
+        {
+          "name": "Request",
+          "schema": {
+            "enum": [],
+            "properties": [
+              {
+                "name": "question",
+                "schema": {
+                  "enum": [],
+                  "properties": [],
+                  "required": [],
+                  "type": "string"
+                }
+              }
+            ],
+            "required": ["question"],
+            "type": "object"
+          }
+        },
+        {
+          "name": "Response",
+          "schema": {
+            "enum": [],
+            "properties": [
+              {
+                "name": "answer",
+                "schema": {
+                  "enum": [],
+                  "properties": [],
+                  "required": [],
+                  "type": "string"
+                }
+              }
+            ],
+            "required": ["answer"],
+            "type": "object"
+          }
+        },
+        {
+          "name": "Text",
+          "schema": {
+            "enum": [],
+            "properties": [],
+            "required": [],
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "instructions": {
+      "guardrails": ["Do not expose secrets.", "Use admitted dependencies only."],
+      "system": "Classify the request and return a concise answer."
+    },
+    "interface": {
+      "inputSchemaRef": "#/schemas/Request",
+      "outputSchemaRef": "#/schemas/Response"
+    },
+    "kind": "Agent",
+    "metadata": {
+      "description": "Routes urgent requests to an admitted artifact.",
+      "key": "support-agent",
+      "name": "Support Agent",
+      "tags": ["production", "support"]
+    },
+    "observabilityPolicy": {
+      "logRetentionDays": 30,
+      "metrics": ["cost", "latency", "tokens"],
+      "traceLevel": "node"
+    },
+    "stateContract": {
+      "slots": [
+        {
+          "id": "conversation",
+          "persistence": "durable",
+          "schemaRef": "#/schemas/ConversationState"
+        }
+      ]
+    },
+    "triggerContract": {
+      "triggers": [
+        {
+          "id": "conversation",
+          "inputSchemaRef": "#/schemas/Request",
+          "kind": "conversation"
+        },
+        {
+          "http": {
+            "method": "POST",
+            "path": "/invoke"
+          },
+          "id": "invoke",
+          "inputSchemaRef": "#/schemas/Request",
+          "kind": "http"
+        }
+      ]
+    }
+  },
+  "compilerVersion": "agent-spec-canonicalizer/v1",
+  "digest": "sha256:4ae603a08d5c8b8b38d03d20aa6739773a694019143931aff051448e29d67580",
+  "schemaVersion": "agent.tlaic.io/v1alpha1"
+}

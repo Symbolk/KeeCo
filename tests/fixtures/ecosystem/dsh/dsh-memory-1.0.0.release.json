@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "tlaic.plugin.release/v1",
+  "packageRef": {
+    "sourceNamespace": "community",
+    "publisher": "haitang1",
+    "packageKey": "community.dsh-memory"
+  },
+  "version": "1.0.0",
+  "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "descriptorClosureDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "artifacts": [
+    {
+      "purpose": "package",
+      "mediaType": "application/vnd.tlaic.plugin-package+zip",
+      "bytes": 18432,
+      "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "contracts": ["harness.memory.v1", "harness.tool.v1"],
+  "compatibility": { "hostMin": "1.0.0", "platforms": ["linux/amd64"] },
+  "configurationSchemaRef": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "dependencies": [],
+  "license": { "spdx": "Apache-2.0" },
+  "publishedAt": "2026-09-16T00:00:00.000Z",
+  "delivery": "remote",
+  "protocol": "mcp",
+  "permissionSummary": ["memory_read", "memory_add"]
+}

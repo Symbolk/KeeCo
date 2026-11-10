@@ -1,0 +1,333 @@
+import type { Pool } from 'pg';
+import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
+import type {
+  ResourceAuthority,
+  SessionResourceStore,
+  SessionResources
+} from '@keeco/plugins/builtin/sessions';
+import { SESSION_OFFICE_CAPABILITY } from './collaboration-office.js';
+import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/builtin/office';
+
+/**
+ * Recover artifact links from successful native or plugin Office receipts. The document
+ * authority must confirm the exact owner/version/digest before a link is made.
+ * Assistant prose and read-only inspections never create artifact facts.
+ *
+ * Evidence is read through a port (`OfficeCallEvidenceSource`) so the cloud PG
+ * ledger and the desktop SQLite ledger reconcile identically; the host is the
+ * only difference. `capabilityVersion: null` fails closed — a call whose
+ * version cannot be proven never becomes an artifact fact.
+ */
+
+const OFFICE_OPERATIONS = [
+  'create',
+  'transact',
+  'compose',
+  'confirm',
+  'undo',
+  'export',
+  'startgeneration',
+  'generatepage',
+  'updateoutline'
+] as const;
+const OFFICE_CAPABILITIES = [SESSION_OFFICE_CAPABILITY, `plugin.${OFFICE_PLUGIN_KEY}`] as const;
+const PAGE = 100;
+
+export interface OfficeCallEvidence {
+  id: string;
+  runId: string;
+  capabilityId: string;
+  capabilityVersion: string | null;
+  operation: string;
+  binding: unknown;
+  sourceInputSeq: number | null;
+  answeringInputSeq: number | null;
+  result: unknown;
+}
+
+export interface OfficeCallEvidenceQuery {
+  afterId: string;
+  limit: number;
+  capabilityIds: readonly string[];
+  operations: readonly string[];
+}
+
+/** Read-only evidence port. It never writes the ledger and never links. */
+export interface OfficeCallEvidenceSource {
+  listSucceededCalls(
+    scope: { tenantId: string },
+    sessionId: string,
+    query: OfficeCallEvidenceQuery
+  ): Promise<OfficeCallEvidence[]>;
+}
+
+/** Postgres ledger implementation (the cloud composition). */
+export class PgOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
+  constructor(private readonly pool: Pool) {}
+
+  async listSucceededCalls(
+    scope: { tenantId: string },
+    sessionId: string,
+    query: OfficeCallEvidenceQuery
+  ): Promise<OfficeCallEvidence[]> {
+    const page = await this.pool.query<{
+      id: string;
+      run_id: string;
+      capability_id: string;
+      capability_version: string | null;
+      operation: string | null;
+      binding: ExecutionBinding | null;
+      source_input_seq: number | null;
+      answering_input_seq: number | null;
+      result: unknown;
+    }>(
+      `SELECT c.id,c.run_id,c.capability_id,c.capability_version,c.input->>'operation' AS operation,r.binding,
+         r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,
+         r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq,c.result
+       FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+       WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.run_role<>'child'
+         AND c.id>$3 AND c.kind='tool' AND c.status='succeeded' AND c.capability_id=ANY($4::text[])
+         AND c.input->>'operation' IN (${query.operations.map((_, index) => `$${5 + index}`).join(',')})
+         AND NOT EXISTS (SELECT 1 FROM session_resource_links l
+           WHERE l.tenant_id=$1 AND l.session_id=$2 AND l.source_ref='call:' || c.id
+             AND l.relation='artifact_delivery')
+       ORDER BY c.id LIMIT $${5 + query.operations.length}`,
+      [
+        scope.tenantId,
+        sessionId,
+        query.afterId,
+        [...query.capabilityIds],
+        ...query.operations,
+        query.limit
+      ]
+    );
+    return page.rows.map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      capabilityId: row.capability_id,
+      capabilityVersion: row.capability_version,
+      operation: row.operation ?? '',
+      binding: row.binding,
+      sourceInputSeq: row.source_input_seq,
+      answeringInputSeq: row.answering_input_seq,
+      result: row.result
+    }));
+  }
+}
+
+export type EvidenceSqlValue = string | number | null;
+
+/** Structural slice of the desktop's sole SQLite owner. Read-only. */
+export interface EvidenceSqlite {
+  query(
+    sql: string,
+    params?: EvidenceSqlValue[]
+  ): Promise<{ rows: Array<Record<string, unknown>> }>;
+}
+
+/**
+ * Desktop ledger implementation over A04's `agent_runs`/`agent_calls` and
+ * A03's `session_resource_links`. Missing tables mean "no evidence yet":
+ * the reconciler must not invent links before either owner initialized.
+ */
+export class SqliteOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
+  constructor(private readonly sqlite: EvidenceSqlite) {}
+
+  async listSucceededCalls(
+    scope: { tenantId: string },
+    sessionId: string,
+    query: OfficeCallEvidenceQuery
+  ): Promise<OfficeCallEvidence[]> {
+    const probe = await this.sqlite.query(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('agent_runs','agent_calls','session_resource_links')"
+    );
+    const tables = new Set(probe.rows.map((row) => String(row['name'])));
+    if (
+      !tables.has('agent_runs') ||
+      !tables.has('agent_calls') ||
+      !tables.has('session_resource_links')
+    )
+      return [];
+    const operations = [...query.operations];
+    const result = await this.sqlite.query(
+      `SELECT c.id, c.run_id, c.capability_id, c.capability_version,
+         json_extract(c.input,'$.operation') AS operation, r.binding,
+         json_extract(r.input,'$.sessionContext.sourceInputSeq') AS source_input_seq,
+         json_extract(r.input,'$.sessionContext.answeringInputSeq') AS answering_input_seq,
+         c.result
+       FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+       WHERE r.tenant_id=? AND r.session_id=? AND r.run_role<>'child'
+         AND c.id>? AND c.kind='tool' AND c.status='succeeded'
+         AND c.capability_id IN (${query.capabilityIds.map(() => '?').join(',')})
+         AND json_extract(c.input,'$.operation') IN (${operations.map(() => '?').join(',')})
+         AND NOT EXISTS (SELECT 1 FROM session_resource_links l
+           WHERE l.tenant_id=? AND l.session_id=? AND l.source_ref='call:' || c.id
+             AND l.relation='artifact_delivery')
+       ORDER BY c.id LIMIT ?`,
+      [
+        scope.tenantId,
+        sessionId,
+        query.afterId,
+        ...query.capabilityIds,
+        ...operations,
+        scope.tenantId,
+        sessionId,
+        query.limit
+      ]
+    );
+    return result.rows.map((row) => ({
+      id: String(row['id']),
+      runId: String(row['run_id']),
+      capabilityId: String(row['capability_id']),
+      capabilityVersion:
+        typeof row['capability_version'] === 'string' ? row['capability_version'] : null,
+      operation: typeof row['operation'] === 'string' ? row['operation'] : '',
+      binding: parseJson(row['binding']),
+      sourceInputSeq: numericOrNull(row['source_input_seq']),
+      answeringInputSeq: numericOrNull(row['answering_input_seq']),
+      result: parseJson(row['result'])
+    }));
+  }
+}
+
+const parseJson = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value ?? null;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+const numericOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
+
+const officeProduct = (
+  value: unknown
+): { documentId: string; version: number; digest: string } | null => {
+  if (!value || typeof value !== 'object') return null;
+  const result = value as { documentId?: unknown; version?: unknown; digest?: unknown };
+  if (
+    typeof result.documentId !== 'string' ||
+    !result.documentId ||
+    typeof result.version !== 'number' ||
+    !Number.isSafeInteger(result.version) ||
+    result.version < 1 ||
+    typeof result.digest !== 'string' ||
+    !/^(?:sha256:)?[a-f0-9]{64}$/.test(result.digest)
+  )
+    return null;
+  return { documentId: result.documentId, version: result.version, digest: result.digest };
+};
+
+/** Host-neutral reconciler. */
+export class SessionArtifacts {
+  constructor(
+    private readonly resources: SessionResources,
+    private readonly authority: Pick<ResourceAuthority, 'describe'>,
+    private readonly evidence: OfficeCallEvidenceSource
+  ) {}
+
+  async reconcile(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    let afterId = '';
+    for (;;) {
+      const page = await this.evidence.listSucceededCalls(scope, sessionId, {
+        afterId,
+        limit: PAGE,
+        capabilityIds: OFFICE_CAPABILITIES,
+        operations: OFFICE_OPERATIONS
+      });
+      for (const call of page) {
+        const binding = (call.binding ?? null) as ExecutionBinding | null;
+        const tool = binding?.tools.find((value) => value.capability === call.capabilityId);
+        const nativeOffice = call.capabilityId === SESSION_OFFICE_CAPABILITY;
+        if (
+          !binding ||
+          !isBindingIntact(binding) ||
+          binding.principal.tenantId !== scope.tenantId ||
+          binding.principal.subject.kind !== 'user' ||
+          !tool ||
+          (nativeOffice
+            ? tool.plugin !== null || tool.operations.length !== 0
+            : tool.plugin?.packageKey !== OFFICE_PLUGIN_KEY ||
+              !tool.plugin.installationId ||
+              !tool.operations.includes(call.operation)) ||
+          call.capabilityVersion === null ||
+          tool.capabilityVersion !== call.capabilityVersion
+        )
+          continue;
+        const product = officeProduct(call.result);
+        if (!product) continue;
+        const actor = { type: 'human' as const, id: binding.principal.subject.id };
+        const resourceId = `document:${product.documentId}`;
+        const versionRef = `v${product.version}`;
+        const description = await this.authority.describe({
+          ...scope,
+          actor,
+          validate: () => this.resources.assertAccess(scope, actor, sessionId, 'resource.bind'),
+          resourceId,
+          versionRef
+        });
+        if (description?.digest !== `sha256:${product.digest.replace(/^sha256:/, '')}`) continue;
+        await this.resources.link(scope, actor, sessionId, {
+          relation: 'artifact_delivery',
+          resourceId,
+          versionRef,
+          sourceRef: `call:${call.id}`,
+          audience: 'members',
+          ...(call.sourceInputSeq !== null && call.sourceInputSeq > 0
+            ? { sourceInputSeq: call.sourceInputSeq }
+            : {}),
+          ...(call.answeringInputSeq !== null && call.answeringInputSeq > 0
+            ? { answeringInputSeq: call.answeringInputSeq }
+            : {})
+        });
+      }
+      if (page.length < PAGE) return;
+      afterId = page[page.length - 1]!.id;
+    }
+  }
+}
+
+/** Compatibility wrapper for existing cloud composition (same behavior as before). */
+export class PgSessionArtifacts extends SessionArtifacts {
+  constructor(
+    pool: Pool,
+    resources: SessionResources,
+    authority: Pick<ResourceAuthority, 'describe'>
+  ) {
+    super(resources, authority, new PgOfficeCallEvidenceSource(pool));
+  }
+}
+
+/**
+ * Byte-retention guard for the artifact service: while any session still has
+ * an ACTIVE link to an artifact, deleting the artifact row must not free its
+ * bytes. Links are checked tenant-wide but only as a boolean — this is not an
+ * enumeration and authorizes no read.
+ *
+ * Structural types keep this file independent of the artifacts package index
+ * (`references.js` is an A01 export request); the shape matches
+ * `ArtifactReferenceRetainer`.
+ */
+export interface ArtifactReferenceFactLike {
+  tenantId: string;
+  artifactId: string;
+  digest: string | null;
+  blobKey: string | null;
+}
+
+export interface ArtifactReferenceRetainerLike {
+  retained(fact: ArtifactReferenceFactLike): Promise<boolean>;
+}
+
+export class SessionResourceArtifactRetainer implements ArtifactReferenceRetainerLike {
+  constructor(private readonly links: Pick<SessionResourceStore, 'isResourceLinked'>) {}
+
+  async retained(fact: ArtifactReferenceFactLike): Promise<boolean> {
+    return this.links.isResourceLinked(fact.tenantId, [
+      `artifact:${fact.artifactId}`,
+      fact.artifactId
+    ]);
+  }
+}

@@ -1,0 +1,226 @@
+import { useState } from 'react';
+import { ConfigProvider } from 'antd';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
+import { SessionConnectionRequiredCard } from './SessionConnectionRequiredCard';
+
+const mocks = vi.hoisted(() => ({ begin: vi.fn(), cancel: vi.fn(), continue: vi.fn() }));
+vi.mock('./connectionAttempt', () => ({
+  beginConnectionAttempt: mocks.begin,
+  viewConnectionAttempt: vi.fn(),
+  continueConnectionAttempt: mocks.continue,
+  cancelConnectionAttempt: mocks.cancel,
+  listConnections: vi.fn(),
+  listConnectionProviders: vi.fn(),
+  disconnectConnection: vi.fn(),
+  updateConnectionOperations: vi.fn()
+}));
+const request: ConnectionInteractionView = {
+  id: 'request',
+  runId: 'child-run',
+  callId: 'tool:read',
+  requestDigest: 'sha256:' + 'a'.repeat(64),
+  revision: 1,
+  status: 'pending',
+  selection: null,
+  ready: false,
+  expiresAt: '2030-01-01T00:00:00Z',
+  requirement: {
+    providerId: 'github',
+    providerTitle: 'GitHub',
+    connectorId: 'github',
+    operationId: 'issue.create',
+    operationTitle: '创建议题',
+    operationVersion: '1.0.0',
+    requestedScopes: ['repo'],
+    reason: 'choose',
+    candidates: [
+      { kind: 'local', connectionId: 'work', label: '工作账号' },
+      { kind: 'local', connectionId: 'personal', label: '个人账号' }
+    ]
+  }
+};
+function Card({
+  value = request,
+  respond
+}: {
+  value?: ConnectionInteractionView;
+  respond: (response: ConnectionInteractionResponse) => Promise<void>;
+}) {
+  const [selected, select] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <SessionConnectionRequiredCard
+        request={value}
+        selectedConnectionId={selected}
+        onSelect={select}
+        busy={busy}
+        error={error}
+        onRespond={async (answer) => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            await respond(answer);
+          } catch (e) {
+            setError((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </ConfigProvider>
+  );
+}
+beforeEach(() => {
+  mocks.cancel.mockReset().mockResolvedValue({ canceled: true });
+  mocks.continue.mockReset();
+  mocks.begin.mockReset().mockResolvedValue({
+    attemptId: 'attempt-1',
+    providerId: 'github',
+    appId: null,
+    authMethod: 'secret-input',
+    requestedScopes: ['repo'],
+    connectionId: null,
+    status: 'pending',
+    step: { kind: 'secret-form', fields: [{ name: 'token', label: '访问令牌', secret: true }] },
+    failureCode: null,
+    expiresAt: null,
+    returnTo: 'session'
+  });
+});
+it('preserves the explicit connection choice after a failed answer and retries without new authorization', async () => {
+  const respond = vi.fn().mockRejectedValueOnce(new Error('提交失败')).mockResolvedValue(undefined);
+  render(<Card respond={respond} />);
+  expect((screen.getByRole('button', { name: '使用此连接' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.click(screen.getByRole('radio', { name: '个人账号' }));
+  fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('提交失败');
+  expect((screen.getByRole('radio', { name: '个人账号' }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+  await act(async () => {});
+  expect(respond.mock.calls).toEqual([
+    [{ kind: 'selected', selection: { kind: 'local', connectionId: 'personal' } }],
+    [{ kind: 'selected', selection: { kind: 'local', connectionId: 'personal' } }]
+  ]);
+  expect(mocks.begin).not.toHaveBeenCalled();
+});
+
+it('shows and requests authentication scopes without rewriting the tool scope or existing choice', async () => {
+  const respond = vi.fn();
+  const value = {
+    ...request,
+    requirement: {
+      ...request.requirement,
+      authorizationScopes: ['offline_access', 'repo'],
+      scopeTitles: { repo: '读取仓库', offline_access: '离线访问（刷新令牌）' },
+      reason: 'reauth' as const
+    }
+  };
+  render(<Card respond={respond} value={value} />);
+  expect(screen.getByText('离线访问（刷新令牌）')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '个人账号' }));
+  fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
+  expect(await screen.findByLabelText('访问令牌')).toBeTruthy();
+  expect(mocks.begin).toHaveBeenCalledWith({
+    providerId: 'github',
+    connectionId: 'personal',
+    requestedScopes: ['offline_access', 'repo'],
+    returnTo: { kind: 'session' }
+  });
+  expect(value.requirement.requestedScopes).toEqual(['repo']);
+  expect(respond).not.toHaveBeenCalled();
+});
+it('reauthorizes the already selected connection without replacing or resubmitting its decision', async () => {
+  const respond = vi.fn();
+  render(
+    <Card
+      respond={respond}
+      value={{
+        ...request,
+        status: 'selected',
+        revision: 2,
+        selection: { kind: 'local', connectionId: 'personal' },
+        requirement: { ...request.requirement, reason: 'scope' }
+      }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '补充授权' }));
+  expect(await screen.findByLabelText('访问令牌')).toBeTruthy();
+  expect(mocks.begin).toHaveBeenCalledWith({
+    providerId: 'github',
+    connectionId: 'personal',
+    requestedScopes: ['repo'],
+    returnTo: { kind: 'session' }
+  });
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(respond).not.toHaveBeenCalled();
+});
+it('keeps a newly connected choice available if its request answer fails', async () => {
+  const respond = vi.fn().mockRejectedValue(new Error('答复未送达'));
+  mocks.continue.mockResolvedValue({
+    completed: true,
+    connection: {
+      connectionId: 'new-connection',
+      providerId: 'github',
+      appId: null,
+      externalAccountId: null,
+      authMethod: 'secret-input',
+      grantedScopes: ['repo'],
+      enabledOperations: [],
+      status: 'active',
+      credentialRevision: 1,
+      expiresAt: null
+    }
+  });
+  render(
+    <Card
+      respond={respond}
+      value={{
+        ...request,
+        requirement: { ...request.requirement, reason: 'none', candidates: [] }
+      }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '连接并继续' }));
+  fireEvent.change(await screen.findByLabelText('访问令牌'), {
+    target: { value: 'isolated-token' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '连接' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('答复未送达');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+  await act(async () => {});
+  expect(respond).toHaveBeenLastCalledWith({
+    kind: 'selected',
+    selection: { kind: 'local', connectionId: 'new-connection' }
+  });
+  expect(mocks.begin).toHaveBeenCalledTimes(1);
+});
+
+it('shows provider scope titles while submitting the original scope identifiers for authorization', async () => {
+  render(
+    <Card
+      respond={vi.fn()}
+      value={{
+        ...request,
+        requirement: {
+          ...request.requirement,
+          reason: 'none',
+          candidates: [],
+          scopeTitles: { repo: '访问仓库' }
+        }
+      }}
+    />
+  );
+  expect(within(screen.getByRole('list')).getByText('访问仓库')).toBeTruthy();
+  expect(screen.queryByText('repo')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '连接并继续' }));
+  await waitFor(() =>
+    expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({ requestedScopes: ['repo'] }))
+  );
+});

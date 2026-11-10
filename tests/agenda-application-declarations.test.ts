@@ -1,0 +1,562 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
+import { newEntityId } from '@keeco/ids';
+import { configSchema } from '@keeco/config';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
+import {
+  CapabilityPermissions,
+  SqliteCapabilityPermissionStorage,
+  SqliteApplicationInvocation,
+  createRunPrincipalReader
+} from '@keeco/execution-plane';
+import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { installFeishuTestSource } from './helpers/installed-feishu.js';
+
+it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-declarations-'));
+  const key = randomBytes(32);
+  const host = await startPersonalLocal(
+    configSchema.parse({
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_declarations'
+      },
+      personal: { dataRoot: join(root, 'data') },
+      artifacts: { directory: join(root, 'attachments') },
+      logging: { level: 'silent' }
+    }),
+    {
+      admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
+      hostKey: {
+        id: 'isolated',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'isolated', key }),
+        historical: async () => null,
+        close: async () => {}
+      }
+    }
+  );
+  try {
+    const owner = (await host.owners.current())!;
+    const db = host.runtime.context.sqliteDatabase;
+    const feishu = await installFeishuTestSource(host, 'isolated_declarations', {
+      grantedScopes: [
+        'calendar:calendar:read',
+        'calendar:calendar.event:read',
+        'calendar:calendar.event:update',
+        'calendar:calendar.event:delete'
+      ]
+    });
+    const store = await SqliteRunStore.open(db);
+    const proof = await (
+      await SqliteAuthorityCeilingSource.open(db)
+    ).ceiling({
+      subject: { kind: 'local-owner', ownerId: owner.ownerId },
+      workspaceId: 'personal'
+    });
+    if (!proof.ok || !proof.facts.localOwnerAuthentication) throw new Error('owner proof missing');
+    const principal = {
+      tenantId: owner.tenantId,
+      workspaceId: 'personal',
+      subject: { kind: 'user' as const, id: owner.userId },
+      source: 'trusted-local' as const,
+      delegatedBy: null,
+      localOwnerAuthentication: proof.facts.localOwnerAuthentication
+    };
+    const capability = 'agenda.events.read';
+    const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+    const binding = buildExecutionBinding({
+      principal,
+      agent: null,
+      model: null,
+      skills: [],
+      budget,
+      tools: [
+        capability,
+        'agenda.events.create',
+        'agenda.events.update',
+        'agenda.events.delete'
+      ].map((capability) => ({
+        capability,
+        capabilityVersion: '1.0.0',
+        plugin: null,
+        operations: [],
+        applicationSources: capability === 'agenda.events.create' ? [] : [feishu.pin]
+      })),
+      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+      compilerVersion: 'execution-binding-compiler/v1'
+    });
+    const runId = newEntityId();
+    await store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId: owner.tenantId,
+      workspaceId: 'personal',
+      authority: 'isolated',
+      idempotencyKey: runId,
+      idempotencyDigest: runId,
+      prompt: '',
+      tools: [capability, 'agenda.events.create', 'agenda.events.update', 'agenda.events.delete'],
+      budget,
+      binding,
+      principal,
+      history: null,
+      executionKind: 'harness',
+      approvalMode: 'full_access',
+      now: new Date()
+    });
+    // This protocol test drives dispatch directly, without Harness's heartbeat.
+    // Keep its real writer lease long enough for several guarded source calls.
+    const ledger = new SqliteRunLedgerPort(db, { leaseMs: 120_000 }),
+      runtimeSessionId = newEntityId();
+    expect(
+      (
+        await ledger.claimQueuedRun({
+          runId,
+          runtimeSessionId,
+          tenantId: owner.tenantId,
+          workspaceId: 'personal',
+          conversationId: newEntityId(),
+          publicationId: 'isolated',
+          generationId: 'isolated',
+          createdAt: new Date().toISOString()
+        })
+      ).claimed
+    ).toBe(true);
+    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+    const run = (await store.getRun(runId))!;
+    const reference = {
+      kind: 'native-tool-preparation' as const,
+      runId,
+      runtimeSessionId,
+      writerFence: ownership.writerFence,
+      callId: 'tool:agenda-read',
+      generation: run.leaseGeneration,
+      bindingDigest: binding.closureDigest
+    };
+    const apps = host.runtime.context.appStore;
+    const actor = { kind: 'local-owner' as const, id: owner.ownerId };
+    // Use the real management catalog projection to retain immutable source/version evidence.
+    const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
+    const row = catalog.find((row) => row.item.name === '日程')!;
+    await expect.poll(async () => !!(await apps.agendaHost!.admitted())).toBe(true);
+    const ready = (await apps.agendaHost!.admitted())!;
+    const installed = { installation: ready.installation };
+    const policyKey = `application:${row.item.id}`;
+    const definition = host.runtime.harness.capabilityCatalog
+      .list()
+      .find((item) => item.id === capability)!;
+    expect(definition.registered).toBe(true);
+    const declarations = await SqliteApplicationPermissionDeclarations.open(
+      db,
+      store,
+      async (_run, capability) => {
+        const current = await apps.agendaHost!.admitted();
+        return current
+          ? {
+              ownerId: owner.ownerId,
+              installationId: current.installation.id,
+              revisionId: current.revision.id,
+              versionId: current.plan.versionId,
+              controlRevision: current.installation.controlRevision,
+              destination: ['agenda.events.update', 'agenda.events.delete'].includes(capability)
+                ? '已授权的外部日历'
+                : '本机个人日程'
+            }
+          : null;
+      },
+      { ownerId: owner.ownerId, itemId: row.item.id }
+    );
+    const args = { from: '2026-12-01T00:00:00+08:00', until: '2026-12-02T00:00:00+08:00' };
+    const permissions = new CapabilityPermissions(
+      await SqliteCapabilityPermissionStorage.open(db, store),
+      () => host.runtime.harness.capabilityCatalog.list()
+    );
+    permissions.attachApplications(declarations);
+    const offer = (await permissions.offer(run, capability, args))!;
+    expect(offer).toBeTruthy();
+    expect(await permissions.allowsTaskDelegation(run, offer, args)).toBe(false);
+    await expect(
+      declarations.declare({ ...reference, writerFence: 'wrong' }, run, definition, args, offer)
+    ).rejects.toThrow();
+    expect(await declarations.list(owner.ownerId, 'builtin:assistant')).toEqual([]);
+    const bridgeReference = { ...reference, callId: 'tool:agenda-bridge' };
+    const approve = createRunToolApprovalPolicyCore(
+      store,
+      { waiver: async () => null },
+      permissions
+    );
+    expect(
+      await approve({
+        preparation: bridgeReference,
+        runId,
+        tenantId: owner.tenantId,
+        callId: 'agenda-bridge',
+        capabilityId: capability,
+        toolName: capability,
+        toolSchema: definition.schema,
+        arguments: args,
+        sideEffect: definition.sideEffect,
+        signal: new AbortController().signal
+      })
+    ).toMatchObject({ kind: 'allow' });
+    const basis = () =>
+      db.query(
+        'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
+        [runId]
+      );
+    expect((await basis()).rows).toEqual([
+      {
+        run_id: runId,
+        call_id: 'agenda-bridge',
+        executor_key: 'builtin:assistant',
+        basis: 'task-full-access'
+      }
+    ]);
+    await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
+    await permissions.recordDelegation(run, offer, 'undeclared', args);
+    await permissions.recordDelegation(run, offer, 'agenda-bridge', {
+      ...args,
+      until: '2026-12-03T00:00:00+08:00'
+    });
+    expect((await basis()).rows).toHaveLength(1);
+    const display = applicationDeclarationOf(bridgeReference);
+    expect(display).toMatchObject({ capability, destination: '本机个人日程' });
+    const saved = await declarations.declare(reference, run, definition, args, offer);
+    expect(
+      (await declarations.list(owner.ownerId, 'builtin:assistant')).some(
+        (row) => row.id === display?.id
+      )
+    ).toBe(true);
+    expect((await declarations.declare(reference, run, definition, args, offer)).id).toBe(saved.id);
+    expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(true);
+    expect(
+      await declarations.matches(
+        run,
+        capability,
+        { ...args, until: '2026-12-03T00:00:00+08:00' },
+        offer,
+        reference.callId
+      )
+    ).toBe(false);
+    await expect(
+      declarations.declare(
+        reference,
+        run,
+        definition,
+        { ...args, until: '2026-12-03T00:00:00+08:00' },
+        offer
+      )
+    ).rejects.toThrow();
+    expect(await permissions.allowsTaskDelegation(run, offer, args)).toBe(true);
+    const native = { ...reference, kind: 'native-tool' as const, attemptId: newEntityId() };
+    expect(
+      await ledger.beginDispatch({
+        ownership,
+        callId: native.callId,
+        attemptId: native.attemptId,
+        providerOrTool: capability,
+        kind: 'tool',
+        intent: {
+          executionPin: { capability },
+          arguments: args,
+          sideEffect: definition.sideEffect,
+          schemaDigest:
+            'sha256:' + createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')
+        }
+      })
+    ).toMatchObject({ state: 'new' });
+    const invocation = new SqliteApplicationInvocation(
+      db,
+      store,
+      permissions,
+      createRunPrincipalReader({
+        store,
+        hostAuthority: 'device',
+        proofActive: async (principal) => {
+          const actual = await host.owners.current();
+          return (
+            principal.localOwnerAuthentication?.ownerId === actual?.ownerId &&
+            principal.localOwnerAuthentication?.deviceId === actual?.deviceId
+          );
+        }
+      }),
+      async (accepted, action) => {
+        expect(
+          accepted.tools.find((tool) => tool.capability === capability)?.applicationSources
+        ).toEqual([feishu.pin]);
+        const source = await apps.feishuHost!.resolve(
+          actor,
+          feishu.pin.installationId,
+          feishu.pin.revisionId
+        );
+        return apps.installations.withUseCommitGuard!(
+          source.installation,
+          source.scope,
+          action,
+          source.revision.id
+        );
+      }
+    );
+    await expect(
+      invocation.invocation(run, capability, args, { ...native, writerFence: 'wrong' })
+    ).rejects.toThrow();
+    await expect(
+      invocation.invocation(
+        run,
+        capability,
+        { ...args, until: '2026-12-04T00:00:00+08:00' },
+        native
+      )
+    ).rejects.toThrow();
+    const access = await invocation.invocation(run, capability, args, native);
+    expect(
+      (
+        await host.runtime.context.meetingAgenda
+          .forInvocation(access.invocation)
+          .snapshot(access.ownerId)
+      ).events
+    ).toEqual([]);
+    const remote = await host.runtime.context.meetingAgenda
+      .forInvocation(access.invocation)
+      .snapshot(access.ownerId, args);
+    expect(remote.events).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: 'Native source event' })])
+    );
+    expect(feishu.send).toHaveBeenCalledOnce();
+    const egress = await db.query(
+      'SELECT payload FROM connection_egress_audit WHERE connection_id=?',
+      [feishu.connection.connectionId]
+    );
+    expect(egress.rows.length).toBeGreaterThan(0);
+    for (const row of egress.rows)
+      expect(JSON.parse(String(row.payload))).toMatchObject({ runId, callId: native.callId });
+    const observedEvent = remote.events.find((event) => event.title === 'Native source event')!;
+    const updateArgs = {
+      sourceId: observedEvent.sourceId,
+      eventId: observedEvent.id,
+      expectedRevisionAt: observedEvent.revisionAt,
+      changes: { title: 'Updated native source event' }
+    };
+    const prepareWrite = async (
+      capability: string,
+      args: Record<string, unknown>,
+      call: string
+    ) => {
+      const definition = host.runtime.harness.capabilityCatalog
+        .list()
+        .find((entry) => entry.id === capability)!;
+      const offer = (await permissions.offer(run, capability, args))!;
+      expect(offer).toBeTruthy();
+      const preparation = { ...reference, callId: `tool:${call}` };
+      await declarations.declare(preparation, run, definition, args, offer);
+      const dispatch = { ...preparation, kind: 'native-tool' as const, attemptId: newEntityId() };
+      expect(
+        await ledger.beginDispatch({
+          ownership,
+          callId: dispatch.callId,
+          attemptId: dispatch.attemptId,
+          providerOrTool: capability,
+          kind: 'tool',
+          intent: {
+            executionPin: { capability },
+            arguments: args,
+            sideEffect: definition.sideEffect,
+            schemaDigest:
+              'sha256:' +
+              createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')
+          }
+        })
+      ).toMatchObject({ state: 'new' });
+      return invocation.invocation(run, capability, args, dispatch);
+    };
+    const update = await prepareWrite('agenda.events.update', updateArgs, 'update-external');
+    const updateBody = {
+      kind: 'update',
+      commandKey: `${run.id}:update-external`,
+      expectedRevisionAt: updateArgs.expectedRevisionAt,
+      changes: updateArgs.changes
+    };
+    await expect(
+      host.runtime.context.meetingAgenda
+        .forInvocation(update.invocation)
+        .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, {
+          ...updateBody,
+          changes: { title: 'not the approved input' }
+        })
+    ).rejects.toThrow();
+    expect(feishu.send).toHaveBeenCalledOnce();
+    feishu.send.mockImplementationOnce(async (request) => {
+      expect(request.method).toBe('PATCH');
+      expect(request.url).toContain('/calendars/native-calendar/events/native-external-event');
+      expect(await request.json()).toMatchObject({
+        summary: updateArgs.changes.title,
+        need_notification: false
+      });
+      return Response.json({
+        code: 0,
+        data: { event: { event_id: 'native-external-event', summary: updateArgs.changes.title } }
+      });
+    });
+    const updated = await host.runtime.context.meetingAgenda
+      .forInvocation(update.invocation)
+      .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, updateBody);
+    expect(updated).toMatchObject({
+      receipt: { runId, callId: 'tool:update-external', outcome: 'updated' },
+      synchronization: 'required'
+    });
+    expect(feishu.send).toHaveBeenCalledTimes(2);
+    // A successful response does not forge a synchronized cache observation.
+    expect(
+      (
+        await host.runtime.context.meetingAgenda
+          .forInvocation(access.invocation)
+          .snapshot(owner.ownerId)
+      ).events.find((event) => event.id === observedEvent.id)?.title
+    ).toBe('Native source event');
+    const deletionArgs = {
+      sourceId: observedEvent.sourceId,
+      eventId: observedEvent.id,
+      expectedRevisionAt: observedEvent.revisionAt
+    };
+    const deletion = await prepareWrite('agenda.events.delete', deletionArgs, 'delete-external');
+    feishu.send.mockImplementationOnce(async (request) => {
+      expect(request.method).toBe('DELETE');
+      throw new Error('protocol fixture: response lost after send');
+    });
+    await expect(
+      host.runtime.context.meetingAgenda
+        .forInvocation(deletion.invocation)
+        .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, {
+          kind: 'delete',
+          commandKey: `${run.id}:delete-external`,
+          expectedRevisionAt: observedEvent.revisionAt
+        })
+    ).rejects.toMatchObject({ code: 'agenda_write_unconfirmed' });
+    expect(feishu.send).toHaveBeenCalledTimes(3);
+    feishu.restore();
+    const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
+      (entry) => entry.id === capability
+    )!;
+    await permissions.setMode(
+      owner.userId,
+      {
+        capability,
+        revision: setting.settingsRevision,
+        definitionDigest: setting.definitionDigest
+      },
+      'deny',
+      policyKey
+    );
+    await expect(
+      host.runtime.context.meetingAgenda.forInvocation(access.invocation).snapshot(access.ownerId)
+    ).rejects.toThrow();
+    const createCapability = 'agenda.events.create';
+    const createArgs = {
+      title: '真实派发日程',
+      startsAt: '2026-12-01T10:00:00+08:00',
+      endsAt: '2026-12-01T11:00:00+08:00'
+    };
+    const prepareCreate = async (call: string) => {
+      const definition = host.runtime.harness.capabilityCatalog
+        .list()
+        .find((item) => item.id === createCapability)!;
+      const offer = (await permissions.offer(run, createCapability, createArgs))!;
+      const preparation = { ...reference, callId: `tool:${call}` };
+      await declarations.declare(preparation, run, definition, createArgs, offer);
+      const dispatch = { ...preparation, kind: 'native-tool' as const, attemptId: newEntityId() };
+      expect(
+        await ledger.beginDispatch({
+          ownership,
+          callId: dispatch.callId,
+          attemptId: dispatch.attemptId,
+          providerOrTool: createCapability,
+          kind: 'tool',
+          intent: {
+            executionPin: { capability: createCapability },
+            arguments: createArgs,
+            sideEffect: definition.sideEffect,
+            schemaDigest:
+              'sha256:' +
+              createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')
+          }
+        })
+      ).toMatchObject({ state: 'new' });
+      return invocation.invocation(run, createCapability, createArgs, dispatch);
+    };
+    const firstCreate = await prepareCreate('create-agenda');
+    const event = await host.runtime.context.meetingAgenda
+      .forInvocation(firstCreate.invocation)
+      .createPersonalEvent(owner.ownerId, 'native-create', createArgs);
+    expect(event.title).toBe(createArgs.title);
+    const lateCreate = await prepareCreate('late-create');
+    let resume!: () => void;
+    let paused = false;
+    const wait = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const query = db.query.bind(db);
+    const transaction = db.transaction.bind(db);
+    const intercepted = vi.spyOn(db, 'transaction').mockImplementation(async (statements) => {
+      if (statements.some(({ sql }) => sql.includes('INSERT INTO meeting_agenda_events'))) {
+        paused = true;
+        await wait;
+      }
+      return transaction(statements);
+    });
+    const pending = host.runtime.context.meetingAgenda
+      .forInvocation(lateCreate.invocation)
+      .createPersonalEvent(owner.ownerId, 'late-native-create', createArgs)
+      .then(
+        (value) => ({ value }),
+        (error) => ({ error })
+      );
+    try {
+      await expect.poll(() => paused).toBe(true);
+      const currentSetting = (
+        await permissions.snapshot(owner.userId, policyKey)
+      ).capabilities.find((entry) => entry.id === createCapability)!;
+      await permissions.setMode(
+        owner.userId,
+        {
+          capability: createCapability,
+          revision: currentSetting.settingsRevision,
+          definitionDigest: currentSetting.definitionDigest
+        },
+        'deny',
+        policyKey
+      );
+      resume();
+      expect(await pending).toHaveProperty('error');
+      expect((await query('SELECT id FROM meeting_agenda_events')).rows).toHaveLength(1);
+    } finally {
+      resume();
+      await pending;
+      intercepted.mockRestore();
+    }
+    await apps.installations.control(actor, installed.installation.id, {
+      action: 'disable',
+      expectedRevision: installed.installation.controlRevision,
+      idempotencyKey: 'declaration-stop'
+    });
+    expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(false);
+    expect(
+      (await declarations.list(owner.ownerId, 'builtin:assistant')).find(
+        (record) => record.id === saved.id
+      )
+    ).toMatchObject({ id: saved.id, destination: '本机个人日程', capability });
+  } finally {
+    await host.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 90_000);

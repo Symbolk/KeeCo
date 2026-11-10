@@ -1,0 +1,3 @@
+/** Exact migration bytes; shared by Node and trusted portable hosts. */
+export const RUNTIME_SESSION_SCHEMA =
+  'CREATE TABLE runtime_sessions (\n  id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),\n  event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),\n  materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,\n  checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT\n);\nCREATE TABLE runtime_session_events (\n  session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,\n  seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,\n  PRIMARY KEY(session_id,seq)\n);\n';

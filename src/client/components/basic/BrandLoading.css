@@ -1,0 +1,201 @@
+.brand-loading {
+  --brand-loading-fg: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  --brand-loading-bar: var(--app-primary, var(--admin-color-primary, #3264d6));
+  --brand-loading-track: color-mix(in srgb, var(--brand-loading-bar) 16%, transparent);
+  --brand-loading-logo-max-width: min(320px, 68vw);
+  --brand-loading-logo-max-height: 96px;
+  display: grid;
+  place-items: center;
+  place-content: center;
+  min-width: 0;
+  color: var(--brand-loading-fg);
+  background: transparent;
+}
+
+.brand-loading-page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  width: 100%;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--app-bg, var(--admin-color-bg-layout, transparent));
+}
+
+.brand-loading-inline {
+  position: relative;
+  width: 100%;
+  min-height: 220px;
+  padding: 32px 16px;
+  --brand-loading-logo-max-width: min(260px, 72vw);
+  --brand-loading-logo-max-height: 72px;
+}
+
+.brand-loading-bar-only.brand-loading-inline {
+  min-height: 0;
+  padding: 8px 0;
+}
+
+.brand-loading-stage {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 18px;
+  width: min(360px, 86vw);
+}
+
+.brand-loading-mark {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  width: 100%;
+}
+
+.brand-loading-bar-only .brand-loading-mark {
+  gap: 12px;
+  width: min(168px, 64vw);
+}
+
+.brand-loading-logo-orbit {
+  display: grid;
+  place-items: center;
+  width: var(--brand-loading-logo-max-width);
+  min-height: var(--brand-loading-logo-max-height);
+}
+
+.brand-loading-logo-pulse {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  transform-origin: center;
+  animation: brand-loading-pulse 2.8s ease-in-out infinite;
+}
+
+.brand-loading-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--brand-loading-logo-max-height);
+  object-fit: contain;
+}
+
+.brand-loading-logo-dark {
+  display: none;
+}
+
+.theme-dark .brand-loading-logo-light,
+.self-theme.theme-dark .brand-loading-logo-light,
+.app-theme.theme-dark .brand-loading-logo-light {
+  display: none;
+}
+
+.theme-dark .brand-loading-logo-dark,
+.self-theme.theme-dark .brand-loading-logo-dark,
+.app-theme.theme-dark .brand-loading-logo-dark {
+  display: block;
+}
+
+.brand-loading-bar {
+  display: block;
+  width: min(168px, 48vw);
+  height: 2px;
+  overflow: hidden;
+  background: var(--brand-loading-track);
+  border-radius: 999px;
+}
+
+.brand-loading-bar::after {
+  display: block;
+  width: 38%;
+  height: 100%;
+  content: '';
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--brand-loading-bar) 78%, transparent),
+    transparent
+  );
+  border-radius: inherit;
+  animation: brand-loading-slide 1.9s ease-in-out infinite;
+}
+
+.brand-loading-tip {
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--brand-loading-fg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: brand-loading-tip-roll 260ms ease-out;
+}
+
+.brand-loading-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes brand-loading-pulse {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.92;
+  }
+
+  50% {
+    transform: translateY(-2px) scale(1.008);
+    opacity: 1;
+  }
+}
+
+@keyframes brand-loading-slide {
+  0% {
+    transform: translateX(-130%);
+  }
+
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@keyframes brand-loading-tip-roll {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-loading-logo-pulse,
+  .brand-loading-bar::after,
+  .brand-loading-tip {
+    animation: none;
+  }
+
+  .brand-loading-logo-pulse {
+    opacity: 0.96;
+    transform: none;
+  }
+
+  .brand-loading-bar::after {
+    width: 100%;
+    transform: none;
+    opacity: 0.45;
+  }
+}

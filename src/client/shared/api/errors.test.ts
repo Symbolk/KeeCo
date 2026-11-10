@@ -1,0 +1,182 @@
+import { readErrorMessage } from './errors';
+import { describe, expect, it } from 'vitest';
+import { setupI18n } from '../i18n';
+import {
+  ApiError,
+  apiLoginAttempt,
+  apiOrgValidationIssues,
+  apiProblemCode,
+  localizedApiErrorMessage
+} from './errors';
+
+describe('apiProblemCode', () => {
+  it('reads the stable gateway problem identifier', () => {
+    expect(
+      apiProblemCode(
+        new ApiError(400, 'retry without streaming', {
+          code: 'gateway_protocol_fallback_required'
+        })
+      )
+    ).toBe('gateway_protocol_fallback_required');
+  });
+
+  it('prefers the gateway classification without overwriting the upstream code', () => {
+    const body = {
+      code: 'upstream_busy',
+      error: { message: 'private upstream failure', code: 'provider_overloaded' }
+    };
+
+    expect(
+      apiProblemCode(
+        new ApiError(503, 'private upstream failure', body, { gatewayCode: 'E200006' })
+      )
+    ).toBe('E200006');
+    expect(body.code).toBe('upstream_busy');
+    expect(body.error.code).toBe('provider_overloaded');
+  });
+});
+
+describe('apiOrgValidationIssues', () => {
+  it('reads public organization snapshot issues', () => {
+    expect(
+      apiOrgValidationIssues(
+        new ApiError(422, 'Organization data contains validation errors. [invalid_org_snapshot]', {
+          code: 'invalid_org_snapshot',
+          issues: [
+            {
+              code: 'unknown_parent_department',
+              path: 'departments.d1.parentExternalId',
+              message: 'parent missing'
+            },
+            { code: 1, path: 'bad', message: 'ignored' }
+          ]
+        })
+      )
+    ).toEqual([
+      {
+        code: 'unknown_parent_department',
+        path: 'departments.d1.parentExternalId',
+        message: 'parent missing'
+      }
+    ]);
+  });
+
+  it('returns no issues when the problem has none', () => {
+    expect(
+      apiOrgValidationIssues(
+        new ApiError(503, 'unavailable', { code: 'feishu_org_request_failed' })
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('localizedApiErrorMessage', () => {
+  it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    for (const [code, phrase] of [
+      ['feishu_registration_failed', '账号初始化'],
+      ['external_identity_org_mismatch', '飞书企业身份'],
+      ['oauth_state_invalid', '重新发起飞书登录'],
+      ['bound_user_inactive', '已停用']
+    ]) {
+      const message = localizedApiErrorMessage(
+        new ApiError(403, 'Forbidden', { error: { code } }),
+        i18n.t.bind(i18n),
+        '统一身份认证失败'
+      );
+      expect(message).toContain(phrase);
+      expect(message).not.toContain('Forbidden');
+    }
+  });
+  const translations: Record<string, string> = {
+    'errors.E100002': '密码错误，请重新输入'
+  };
+  const translate = (key: string, options: { defaultValue: string }) =>
+    translations[key] ?? options.defaultValue;
+
+  it('uses the localized message for a known backend error code', () => {
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002'
+    });
+
+    expect(localizedApiErrorMessage(error, translate, '登录失败')).toBe('密码错误，请重新输入');
+  });
+
+  it('uses the backend message when the error code has no translation', () => {
+    const error = new ApiError(409, 'The account requires manual review.', {
+      code: 'manual_review_required'
+    });
+
+    expect(localizedApiErrorMessage(error, translate, '登录失败')).toBe(
+      'The account requires manual review.'
+    );
+  });
+
+  it('uses the caller fallback for non-API errors', () => {
+    expect(localizedApiErrorMessage(new Error('boom'), translate, '登录失败')).toBe('登录失败');
+  });
+
+  it('appends server-authoritative login attempts inside the localized error sentence', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: 3, maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(
+      localizedApiErrorMessage(error, (key, options) => i18n.t(key, options), '登录失败')
+    ).toBe('密码错误，请重新输入，剩余重试次数（3/5），896 秒后重置');
+  });
+
+  it('keeps the localized base message when login attempt feedback is malformed', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: '3', maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(apiLoginAttempt(error)).toBeUndefined();
+    expect(
+      localizedApiErrorMessage(error, (key, options) => i18n.t(key, options), '登录失败')
+    ).toBe('密码错误，请重新输入');
+  });
+
+  it('rejects impossible login attempt ranges', () => {
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: 6, maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(apiLoginAttempt(error)).toBeUndefined();
+  });
+});
+
+describe('structured API failure messages', () => {
+  it('shows a top-level debug refusal instead of only the HTTP status', () => {
+    expect(
+      readErrorMessage(
+        { code: 'sandbox_unavailable', message: '当前环境未提供智能体调试沙箱。' },
+        '请求失败 (422)'
+      )
+    ).toBe('当前环境未提供智能体调试沙箱。');
+    expect(readErrorMessage({ code: 'invalid_request', message: '' }, '请求失败 (422)')).toBe(
+      '请求失败 (422)'
+    );
+  });
+  it('shows the Session refusal message', () => {
+    expect(
+      readErrorMessage(
+        { error: { code: 'invalid_request', message: '提交内容不合法。' } },
+        'Bad Request'
+      )
+    ).toBe('提交内容不合法。');
+  });
+  it('shows the Fastify cause instead of the HTTP label', () => {
+    expect(
+      readErrorMessage({ error: 'Bad Request', message: 'Invalid request' }, 'Bad Request')
+    ).toBe('Invalid request');
+  });
+});

@@ -1,0 +1,103 @@
+.app-header-topbar .app-header-search-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px;
+}
+
+.app-header-topbar .app-header-search-slot:not(.app-header-search-slot-active) {
+  pointer-events: none;
+}
+
+.app-header-topbar .app-header-search-slot-active {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transform-origin: center top;
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.app-header-topbar .app-header-search-slot-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.app-header-topbar .app-header-search-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 20px;
+  padding: 0 6px;
+  color: var(--app-subtle, #94a3b8);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  background: var(--app-surface-soft, #f8fafc);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.app-docs-search-popup .rc-virtual-list-holder-inner {
+  gap: 2px;
+}
+
+.app-docs-search-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-docs-search-option > svg {
+  margin-top: 2px;
+  color: var(--app-subtle, #94a3b8);
+}
+
+.app-docs-search-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-docs-search-option-title {
+  overflow: hidden;
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-docs-search-option-meta {
+  overflow: hidden;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 992px) {
+  .app-header-topbar .app-header-search-kbd {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header-topbar .app-header-search-slot-active {
+    transition: none;
+    transform: none;
+  }
+}

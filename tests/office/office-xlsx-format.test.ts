@@ -1,0 +1,1595 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { attr, directChildren, parseXml, parseZip, zipFromParts } from '@keeco/office-kernel';
+import { draftTemplateManifest } from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import { scopesAuthorize } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
+import { XlsxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+
+const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
+const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
+
+function fixture(sheetXml?: string): Uint8Array {
+  return zipFromParts({
+    '[Content_Types].xml': bytes(
+      `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet9.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+    ),
+    'xl/workbook.xml': bytes(
+      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets></workbook>`
+    ),
+    'xl/_rels/workbook.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId8" Type="${REL}/worksheet" Target="worksheets/sheet9.xml"/><Relationship Id="rId9" Type="${REL}/styles" Target="styles.xml"/></Relationships>`
+    ),
+    'xl/worksheets/sheet9.xml': bytes(
+      sheetXml ??
+        `<worksheet xmlns="${SHEET}"><sheetViews><sheetView><pane state="frozen" ySplit="1" xSplit="2"/></sheetView></sheetViews><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><f>A2+1</f><v>3</v></c><c r="C1" s="1" t="inlineStr"><is><t>Inline</t></is></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData><mergeCells><mergeCell ref="D1:E1"/></mergeCells></worksheet>`
+    ),
+    'xl/styles.xml': bytes(
+      `<styleSheet xmlns="${SHEET}"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts><fonts count="2"><font><name val="Calibri"/></font><font><b/><i/><sz val="12"/><name val="Arial"/><color rgb="FF336699"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FA"/></patternFill></fill></fills><borders count="1"><border/></borders><cellXfs count="2"><xf fontId="0" fillId="0" borderId="0" numFmtId="0"/><xf fontId="1" fillId="1" borderId="0" numFmtId="164"><alignment horizontal="center" wrapText="1"/></xf></cellXfs></styleSheet>`
+    ),
+    'xl/sharedStrings.xml': bytes(
+      `<sst xmlns="${SHEET}"><si><r><t>Hel</t></r><r><t>lo</t></r></si></sst>`
+    ),
+    'custom/unknown.bin': Uint8Array.from([7, 8, 9])
+  });
+}
+
+describe('XLSX native formatting', () => {
+  const engine = new XlsxFormatEngine();
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
+    const original = fixture();
+    const saved = engine.apply(original, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:C2',
+        style: { bold: true, underline: true, textColor: '#123456' }
+      }
+    ]);
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'A1',
+              value: 'Hello',
+              format: expect.objectContaining({
+                fontName: 'Calibri',
+                bold: true,
+                underline: true,
+                textColor: '#123456'
+              })
+            }),
+            expect.objectContaining({
+              cell: 'C1',
+              value: 'Inline',
+              format: expect.objectContaining({
+                fontName: 'Arial',
+                fontSizePt: 12,
+                italic: true,
+                fillColor: '#EEF3FA',
+                align: 'center',
+                wrapText: true,
+                numberFormat: '0.00',
+                bold: true
+              })
+            }),
+            expect.objectContaining({
+              cell: 'B2',
+              value: '',
+              format: expect.objectContaining({ bold: true })
+            })
+          ])
+        }
+      ]
+    });
+    expect(partText(saved.document, 'xl/worksheets/sheet9.xml')).toContain('<f>A2+1</f><v>3</v>');
+    expect(partText(saved.document, 'xl/styles.xml')).toContain(
+      '<font><b/><i/><sz val="12"/><name val="Arial"/><color rgb="FF336699"/></font>'
+    );
+    for (const part of ['xl/sharedStrings.xml', 'xl/workbook.xml', 'custom/unknown.bin'])
+      expect(
+        parseZip(saved.document).entries.find((entry) => entry.name === part)?.localRecord
+      ).toEqual(parseZip(original).entries.find((entry) => entry.name === part)?.localRecord);
+    expect(engine.inspect(saved.document).metadata).toMatchObject(saved.metadata);
+    const repeated = engine.apply(saved.document, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:C2',
+        style: { bold: true, underline: true, textColor: '#123456' }
+      }
+    ]);
+    expect(partText(repeated.document, 'xl/styles.xml')).toBe(
+      partText(saved.document, 'xl/styles.xml')
+    );
+  });
+
+  test('changes individual properties and can explicitly clear them without losing other formatting', () => {
+    const saved = engine.apply(fixture(), [
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'C1',
+        bold: false,
+        underline: false,
+        fillColor: 'transparent',
+        fontName: '思源黑体',
+        fontSizePt: 16,
+        align: 'right',
+        vertical: 'top',
+        wrapText: false,
+        border: 'thin',
+        numberFormat: '0.000'
+      }
+    ]);
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'C1',
+              format: {
+                bold: false,
+                italic: true,
+                underline: false,
+                fontName: '思源黑体',
+                fontSizePt: 16,
+                textColor: '#336699',
+                align: 'right',
+                vertical: 'top',
+                wrapText: false,
+                border: 'thin',
+                numberFormat: '0.000'
+              }
+            })
+          ])
+        }
+      ]
+    });
+    const cleared = engine.apply(saved.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: '', numberFormat: '' }
+    ]);
+    const cell = (
+      cleared.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((cell) => cell.cell === 'C1')!;
+    expect(cell.format['border']).toBeUndefined();
+    expect(cell.format['numberFormatId']).toBe(0);
+    expect(cell.format['italic']).toBe(true);
+  });
+
+  test('keeps schema order, protection and extension data when adding absent style children', () => {
+    const archive = new OoxmlPackage(fixture());
+    const source = archive.replace(
+      'xl/styles.xml',
+      bytes(
+        `<styleSheet xmlns="${SHEET}"><fonts><font/></fonts><fills><fill><patternFill patternType="none"/></fill></fills><borders><border><bottom style="double"/><diagonal/></border></borders><cellXfs><xf fontId="0" fillId="0" borderId="0"><protection locked="0"/><extLst><ext uri="test"><custom xmlns="urn:test">keep</custom></ext></extLst></xf><xf/></cellXfs></styleSheet>`
+      )
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', border: 'thin', align: 'right' }
+    ]);
+    const root = parseXml(new OoxmlPackage(saved.document).part('xl/styles.xml'));
+    const xfs = directChildren(directChildren(root, SHEET, 'cellXfs')[0]!, SHEET, 'xf');
+    expect(
+      xfs
+        .at(-1)!
+        .children.filter((node) => node.kind === 'element')
+        .map((node) => node.localName)
+    ).toEqual(['alignment', 'protection', 'extLst']);
+    expect(partText(saved.document, 'xl/styles.xml')).toContain('<protection locked="0"/>');
+    expect(partText(saved.document, 'xl/styles.xml')).toContain(
+      '<custom xmlns="urn:test">keep</custom>'
+    );
+    const borders = directChildren(directChildren(root, SHEET, 'borders')[0]!, SHEET, 'border');
+    expect(
+      borders
+        .at(-1)!
+        .children.filter((node) => node.kind === 'element')
+        .map((node) => node.localName)
+    ).toEqual(['left', 'right', 'top', 'bottom', 'diagonal']);
+  });
+
+  test('retains local namespace declarations when inheriting alignment from a named style', () => {
+    const original = new OoxmlPackage(fixture());
+    const source = original.replace(
+      'xl/styles.xml',
+      bytes(
+        `<styleSheet xmlns="${SHEET}"><fonts><font/></fonts><fills><fill><patternFill patternType="none"/></fill></fills><borders><border/></borders><cellStyleXfs xmlns:s="${SHEET}" xmlns:custom="urn:test"><xf><s:alignment wrapText="1" custom:hint="keep"/></xf></cellStyleXfs><cellXfs><xf xfId="0" applyAlignment="0"/><xf/></cellXfs></styleSheet>`
+      )
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', align: 'right' }
+    ]);
+    expect(engine.inspect(saved.document, { sheetId: 's5', cell: 'A1' }).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            expect.objectContaining({
+              format: expect.objectContaining({ align: 'right', wrapText: true })
+            })
+          ]
+        }
+      ]
+    });
+    expect(partText(saved.document, 'xl/styles.xml')).toContain('custom:hint="keep"');
+  });
+
+  test('formats 5000 blank cells using one shared style and reads inherited styles before editing', () => {
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="2" max="2" style="1"/></cols><sheetData><row r="1" s="1" customFormat="1"><c r="A1"><v>12</v></c></row><row r="2"><c r="B2"><v>8</v></c></row></sheetData></worksheet>`
+    );
+    expect(engine.inspect(source).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'A1',
+              format: expect.objectContaining({ bold: true, fontName: 'Arial' })
+            }),
+            expect.objectContaining({
+              cell: 'B2',
+              format: expect.objectContaining({ bold: true, fontName: 'Arial' })
+            })
+          ])
+        }
+      ]
+    });
+    const saved = engine.apply(fixture(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`), [
+      { type: 'setRangeStyle', sheetId: 's5', range: 'A1:CV50', style: { bold: true } }
+    ]);
+    const root = parseXml(new OoxmlPackage(saved.document).part('xl/styles.xml'));
+    expect(directChildren(directChildren(root, SHEET, 'cellXfs')[0]!, SHEET, 'xf')).toHaveLength(3);
+    expect(engine.inspect(saved.document, { sheetId: 's5', cell: 'CV50' }).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            expect.objectContaining({
+              cell: 'CV50',
+              format: expect.objectContaining({ bold: true })
+            })
+          ]
+        }
+      ]
+    });
+  });
+
+  test('initializes a stylesheet through OPC metadata when the imported file has none', () => {
+    let source = new OoxmlPackage(fixture()).removeParts(['xl/styles.xml']);
+    const archive = new OoxmlPackage(source);
+    source = archive.replace(
+      'xl/_rels/workbook.xml.rels',
+      bytes(
+        partText(source, 'xl/_rels/workbook.xml.rels').replace(
+          `<Relationship Id="rId9" Type="${REL}/styles" Target="styles.xml"/>`,
+          ''
+        )
+      )
+    );
+    source = new OoxmlPackage(source).replace(
+      'xl/worksheets/sheet9.xml',
+      bytes(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`)
+    );
+    const saved = engine.apply(source, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'B2:C3',
+        style: { fontName: '宋体', fillColor: '#ffeeaa', numberFormat: 'yyyy-mm-dd' }
+      }
+    ]);
+    expect(partText(saved.document, 'xl/_rels/workbook.xml.rels')).toContain(
+      `Type="${REL}/styles"`
+    );
+    expect(partText(saved.document, '[Content_Types].xml')).toContain('spreadsheetml.styles+xml');
+    const root = parseXml(new OoxmlPackage(saved.document).part('xl/styles.xml'));
+    expect(
+      root.children
+        .filter((node) => node.kind === 'element')
+        .map((node) => node.kind === 'element' && node.localName)
+    ).toEqual(['numFmts', 'fonts', 'fills', 'borders', 'cellStyleXfs', 'cellXfs']);
+    for (const [group, member] of [
+      ['fonts', 'font'],
+      ['fills', 'fill'],
+      ['cellXfs', 'xf']
+    ]) {
+      const container = directChildren(root, SHEET, group!)[0]!;
+      expect(Number(attr(container, 'count'))).toBe(
+        directChildren(container, SHEET, member!).length
+      );
+    }
+    expect(engine.inspect(saved.document, { sheetId: 's5', cell: 'C3' }).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            {
+              cell: 'C3',
+              format: { fontName: '宋体', fillColor: '#FFEEAA', numberFormat: 'yyyy-mm-dd' }
+            }
+          ]
+        }
+      ]
+    });
+  });
+
+  test('honors relocated stylesheet relationships, inherited row/column styles and prefixed XML', () => {
+    const archive = new OoxmlPackage(fixture());
+    let source = archive.replaceParts({
+      'xl/custom/format.xml': archive.part('xl/styles.xml'),
+      'xl/_rels/workbook.xml.rels': bytes(
+        partText(fixture(), 'xl/_rels/workbook.xml.rels').replace(
+          'Target="styles.xml"',
+          'Target="custom/format.xml"'
+        )
+      ),
+      'xl/worksheets/sheet9.xml': bytes(
+        `<s:worksheet xmlns:s="${SHEET}"><s:cols><s:col min="2" max="2" style="1"/></s:cols><s:sheetData><s:row r="3" s="1" customFormat="1"><s:c r="A3"><s:v>5</s:v></s:c></s:row><s:row><s:c><s:v>6</s:v></s:c></s:row></s:sheetData></s:worksheet>`
+      )
+    });
+    source = new OoxmlPackage(source).removeParts(['xl/styles.xml']);
+    const saved = engine.apply(source, [
+      { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B3', style: { bold: false } }
+    ]);
+    expect(new OoxmlPackage(saved.document).has('xl/styles.xml')).toBe(false);
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'B1',
+              format: expect.objectContaining({ fontName: 'Arial', italic: true, bold: false })
+            }),
+            expect.objectContaining({
+              cell: 'A3',
+              value: '5',
+              displayValue: '5.00',
+              format: expect.objectContaining({ fontName: 'Arial', bold: false })
+            }),
+            expect.objectContaining({ cell: 'A4', value: '6' })
+          ])
+        }
+      ]
+    });
+  });
+
+  const invalidStyles: Array<{ style: unknown }> = [
+    { bold: 'true' },
+    { fontSizePt: 0 },
+    { fontName: '' },
+    { textColor: 'red' },
+    { border: [] },
+    { numberFormat: '\u0000' },
+    { unknown: 1 },
+    { toString: 'bad' },
+    {}
+  ].map((style) => ({ style }));
+  test.each(invalidStyles)('rejects invalid style patches: %j', ({ style }) => {
+    expect(() =>
+      engine.apply(fixture(), [{ type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style }])
+    ).toThrow(/style property/);
+  });
+
+  test('accepts resource-bounded ranges and retains existing protection guards', () => {
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:Z1000', style: { bold: true } }
+      ])
+    ).not.toThrow();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData/><sheetProtection sheet="1"/></worksheet>`
+    );
+    expect(() =>
+      engine.apply(source, [{ type: 'setCellStyle', sheetId: 's5', cell: 'A1', bold: true }])
+    ).toThrow(/Protected/);
+  });
+});
+
+describe('XLSX read computation', () => {
+  test('recalculates imported IF/OR budget formulas and exports correctly typed caches', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>16.5</v></c><c r="B1"><v>14</v></c><c r="C1"><f aca="0">=IF(OR(A1=&quot;&quot;,B1=&quot;&quot;),&quot;&quot;,A1*B1)</f><v>999</v></c><c r="D1"><f t="normal" ca="1">SUM(C1:C2)</f><v>999</v></c></row></sheetData></worksheet>`
+    );
+    const changed = engine.apply(source, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'B1', number: 16 }
+    ]);
+    expect(changed.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'C1', value: '264', calculation: 'calculated' }),
+            expect.objectContaining({ cell: 'D1', value: '264', calculation: 'calculated' })
+          ])
+        }
+      ]
+    });
+    let xml = new TextDecoder().decode(
+      new OoxmlPackage(changed.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<v>264</v>');
+    expect(xml).not.toContain('<v>999</v>');
+    const empty = engine.apply(changed.document, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'B1', value: '' }
+    ]);
+    xml = new TextDecoder().decode(
+      new OoxmlPackage(empty.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('r="C1" t="str"');
+    expect(engine.inspect(empty.document).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'C1', value: '', calculation: 'calculated' }),
+            expect.objectContaining({ cell: 'D1', value: '0', calculation: 'calculated' })
+          ])
+        }
+      ]
+    });
+  });
+
+  test('defers external, volatile, oversized and cyclic dependencies even under IFERROR', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><f>INDIRECT(&quot;B1&quot;)</f></c><c r="B1"><f>IFERROR(A1,0)</f></c><c r="C1"><f>WEBSERVICE(&quot;https://example.invalid&quot;)</f></c><c r="D1"><f>RAND()</f></c><c r="E1"><f>SUM(A1:A1048576)</f></c><c r="F1"><f>IFERROR(F1,0)</f></c></row></sheetData></worksheet>`
+    );
+    expect(engine.inspect(source).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining(
+            ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].map((cell) =>
+              expect.objectContaining({ cell, calculation: 'deferred' })
+            )
+          )
+        }
+      ]
+    });
+  });
+
+  test.each(['', ' lockStructure="0" lockWindows="false" lockRevision="off"'])(
+    'preserves inactive workbook protection metadata while allowing cell edits: %s',
+    (attributes) => {
+      const engine = new XlsxFormatEngine();
+      const archive = new OoxmlPackage(fixture());
+      const xml = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+      const source = archive.replace(
+        'xl/workbook.xml',
+        bytes(xml.replace('<sheets>', `<workbookProtection${attributes}/><sheets>`))
+      );
+      const changed = engine.apply(source, [
+        { type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 14 }
+      ]);
+      expect(changed.metadata).toMatchObject({ editable: true });
+      expect(
+        new TextDecoder().decode(new OoxmlPackage(changed.document).part('xl/workbook.xml'))
+      ).toContain(`<workbookProtection${attributes}/>`);
+      const locked = new OoxmlPackage(source).replace(
+        'xl/workbook.xml',
+        bytes(xml.replace('<sheets>', '<workbookProtection lockStructure="1"/><sheets>'))
+      );
+      expect(() =>
+        engine.apply(locked, [{ type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 14 }])
+      ).toThrow(/protected/);
+    }
+  );
+
+  test('edits paired empty worksheet elements without treating them as self-closing tags', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetViews></sheetViews><cols></cols><sheetData></sheetData><mergeCells></mergeCells></worksheet>`
+    );
+    const edited = engine.apply(source, [
+      { type: 'freezePanes', sheetId: 's5', frozenRows: 1, frozenColumns: 0 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'B', width: 18 },
+      { type: 'setRowHeight', sheetId: 's5', row: 2, height: 24 },
+      { type: 'setTableCell', sheetId: 's5', cell: 'B2', value: '现场验收' },
+      { type: 'mergeCells', sheetId: 's5', range: 'C1:D1' }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [{ cell: 'B2', value: '现场验收' }],
+          frozenRows: 1,
+          mergedCells: ['C1:D1'],
+          rowHeights: { 2: 24 },
+          columnWidths: { B: 18 }
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<sheetData><row r="2"');
+    expect(xml).toContain('<cols><col min="2"');
+    expect(xml).toContain('<mergeCells count="1"><mergeCell ref="C1:D1"/></mergeCells>');
+    expect(engine.inspect(edited.document).metadata).toMatchObject(edited.metadata);
+
+    const pairedRow = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"></row></sheetData></worksheet>`
+    );
+    expect(
+      engine.apply(pairedRow, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 7 }])
+        .metadata
+    ).toMatchObject({ sheets: [{ cells: [{ cell: 'A1', value: '7' }] }] });
+  });
+
+  test('creates an interoperable blank workbook and preserves it through edit and export', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('  Q3 & <预算>  ');
+    expect(created.metadata).toEqual({ kind: 'xlsx', title: 'Q3 & <预算>', state: 'created' });
+    const archive = new OoxmlPackage(created.document);
+    expect(archive.names()).toEqual(
+      expect.arrayContaining([
+        '[Content_Types].xml',
+        '_rels/.rels',
+        'docProps/core.xml',
+        'xl/workbook.xml',
+        'xl/_rels/workbook.xml.rels',
+        'xl/worksheets/sheet1.xml',
+        'xl/styles.xml'
+      ])
+    );
+    expect(new TextDecoder().decode(archive.part('docProps/core.xml'))).toContain(
+      '<dc:title>Q3 &amp; &lt;预算&gt;</dc:title>'
+    );
+    expect(engine.inspect(created.document).metadata).toMatchObject({
+      sheets: [
+        {
+          sheetId: 's1',
+          name: '数据',
+          rowCount: 1,
+          cells: [{ cell: 'A1', value: 'Q3 & <预算>', format: { fontName: '宋体' } }]
+        }
+      ]
+    });
+    const edited = engine.apply(created.document, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 42 }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: 'Q3 & <预算>' },
+            { cell: 'B2', value: '42' }
+          ]
+        }
+      ]
+    });
+    expect(engine.export(edited.document)).toMatchObject({
+      document: edited.document,
+      metadata: { kind: 'xlsx', title: 'Q3 & <预算>' }
+    });
+    expect(engine.create('').metadata).toMatchObject({ title: '未命名工作簿' });
+    expect(() => engine.create('bad\u0000title')).toThrow(/invalid XML text/);
+    expect(engine.capabilities()).toMatchObject({
+      available: true,
+      commands: expect.arrayContaining(['setTableCell', 'setCellFormula', 'setRangeValues'])
+    });
+  });
+
+  test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
+    const content = fixture();
+    const engine = new XlsxFormatEngine();
+    const inspected = engine.inspect(content);
+    expect(inspected.document).toBe(content);
+    expect(inspected.metadata).toMatchObject({
+      kind: 'xlsx',
+      partial: true,
+      statistics: { sheets: 1, rows: 2 },
+      sheets: [
+        {
+          sheetId: 's5',
+          name: 'Data',
+          rowCount: 2,
+          columnCount: 3,
+          cells: [
+            { cell: 'A1', value: 'Hello', formula: '' },
+            { cell: 'B1', value: '3', formula: 'A2+1', calculation: 'calculated' },
+            {
+              cell: 'C1',
+              value: 'Inline',
+              format: {
+                bold: true,
+                italic: true,
+                fontName: 'Arial',
+                fontSizePt: 12,
+                textColor: '#336699',
+                fillColor: '#EEF3FA',
+                align: 'center',
+                wrapText: true,
+                numberFormat: '0.00'
+              }
+            },
+            { cell: 'A2', value: '2' }
+          ],
+          mergedCells: ['D1:E1'],
+          frozenRows: 1,
+          frozenColumns: 2
+        }
+      ]
+    });
+    const selected = engine.inspect(content, {
+      sheetId: 's5',
+      rowStart: 2,
+      columnStart: 1,
+      rowCount: 1,
+      columnCount: 2
+    });
+    expect(selected.metadata).toMatchObject({
+      sheets: [
+        {
+          window: { rowStart: 2, columnStart: 1, rowCount: 1, columnCount: 2 },
+          cells: [{ cell: 'A2', value: '2' }]
+        }
+      ]
+    });
+    expect(engine.search(content, 'Hello').metadata).toMatchObject({
+      textSearch: {
+        coverage: 'workbook',
+        matchCount: 1,
+        replaceable: false,
+        locations: [{ sheetId: 's5', cell: 'A1', value: 'Hello' }]
+      }
+    });
+    expect(engine.search(content, '3', { sheetId: 's5', cell: 'B1' }).metadata).toMatchObject({
+      textSearch: {
+        coverage: 'selectedWindow',
+        matchCount: 1,
+        locations: [{ cell: 'B1', formula: 'A2+1', calculation: 'cachedUnverified' }]
+      }
+    });
+    expect(engine.search(content, 'Hello', { sheetId: 's5', cell: 'B1' }).metadata).toMatchObject({
+      textSearch: { matchCount: 0 }
+    });
+    expect(engine.export(content).document).toBe(content);
+    expect(
+      parseZip(engine.export(content).document).entries.find(
+        (entry) => entry.name === 'custom/unknown.bin'
+      )?.localRecord
+    ).toEqual(
+      parseZip(content).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('calculates safe live formulas without trusting stale caches or unsupported expressions', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>3</v></c><c r="B1"><v>50</v></c><c r="C1"><f>A1*B1</f><v>999</v></c><c r="D1"><f>(C1+5)/5</f></c><c r="E1"><f>SUM(A1:B1)</f><v>53</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>4</t></is></c><c r="B2"><f>A2*2</f><v>8</v></c><c r="C2"><f>D2+1</f></c><c r="D2"><f>C2+1</f></c><c r="E2"><f>1/0</f></c></row></sheetData></worksheet>`
+    );
+    expect(engine.inspect(source).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '3' },
+            { cell: 'B1', value: '50' },
+            { cell: 'C1', value: '150', rawValue: '999', calculation: 'calculated' },
+            { cell: 'D1', value: '31', calculation: 'calculated' },
+            { cell: 'E1', value: '53', calculation: 'calculated' },
+            { cell: 'A2', value: '4' },
+            { cell: 'B2', value: '8', calculation: 'calculated' },
+            { cell: 'C2', calculation: 'deferred' },
+            { cell: 'D2', calculation: 'deferred' },
+            { cell: 'E2', calculation: 'deferred' }
+          ]
+        }
+      ]
+    });
+    const edited = engine.apply(source, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 4 }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<f>A1*B1</f><v>200</v>');
+    expect(xml).toContain('<f>(C1+5)/5</f><v>41</v>');
+    expect(xml).toContain('<f>SUM(A1:B1)</f><v>54</v>');
+    const cells = (
+      edited.metadata['sheets'] as Array<{ cells: Array<Record<string, unknown>> }>
+    )[0]!.cells;
+    expect(cells.find((cell) => cell['cell'] === 'C1')).toMatchObject({
+      value: '200',
+      rawValue: '200',
+      calculation: 'calculated'
+    });
+  });
+
+  test('sums ranges and nested numeric arguments without trusting unsupported or cyclic inputs', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1" t="inlineStr"><is><t>99</t></is></c><c r="C1" t="b"><v>1</v></c><c r="D1" t="e"><v>#VALUE!</v></c></row><row r="2"><c r="A2"><v>5</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    const formulas = [
+      ['F1', 'SUM($A$1:$A$3)', '10'],
+      ['F2', 'sum(A1:C3, SUM(1,2), A1*2)', '17'],
+      ['F3', 'SUM(B1,C1,A4)', '0'],
+      ['F4', 'SUM(D1)'],
+      ['F5', 'SUM(F5)'],
+      ['F6', 'SUM(A1:A5001)', '10'],
+      ['F7', 'SUM(Data!A1)'],
+      ['F8', 'SUM(AVERAGE(A1:A3))', '3.33333333333333'],
+      ['F9', 'SUM(A1,)', '2'],
+      ['F10', 'SUM()'],
+      ['F11', 'SUM(A1:A3)+SUM(2,3)', '15']
+    ];
+    const saved = engine.apply(
+      source,
+      formulas.map(([cell, formula]) => ({
+        type: 'setCellFormula',
+        sheetId: 's5',
+        cell,
+        formula
+      }))
+    );
+    const cells = (saved.metadata['sheets'] as Array<{ cells: Array<Record<string, unknown>> }>)[0]!
+      .cells;
+    for (const [address, formula, value] of formulas) {
+      expect(cells.find((cell) => cell['cell'] === address)).toMatchObject({
+        formula,
+        calculation: value === undefined ? 'deferred' : 'calculated',
+        ...(value === undefined ? {} : { value, rawValue: value })
+      });
+    }
+  });
+
+  test('reports structure operations from the same constraints enforced by writes', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('Session workbook').document;
+    expect(engine.inspect(created).metadata).toMatchObject({ sheetStructureEditable: true });
+    const renamed = engine.apply(created, [
+      { type: 'renameSheet', sheetId: 's1', name: '验证数据' }
+    ]);
+    expect(renamed.metadata).toMatchObject({
+      sheetStructureEditable: true,
+      sheets: [{ name: '验证数据' }]
+    });
+    const withFormula = engine.apply(renamed.document, [
+      { type: 'setCellFormula', sheetId: 's1', cell: 'B5', formula: 'SUM(B2:B4)' }
+    ]);
+    expect(withFormula.metadata).toMatchObject({
+      sheetStructureEditable: false,
+      sheetStructureConstraint: 'formula_references'
+    });
+    expect(() =>
+      engine.apply(withFormula.document, [{ type: 'renameSheet', sheetId: 's1', name: 'Other' }])
+    ).toThrow();
+  });
+
+  test('rejects invalid worksheet targets while allowing sparse sheets', () => {
+    const engine = new XlsxFormatEngine();
+    const content = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="100001"><c r="A100001"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    expect(engine.inspect(content).metadata).toMatchObject({
+      sheets: [
+        {
+          editable: true,
+          truncated: false,
+          cells: [expect.objectContaining({ cell: 'A100001' })]
+        }
+      ]
+    });
+    expect(() => engine.inspect(content, { sheetId: 's5', cell: 'A100001' })).not.toThrow();
+    expect(() => engine.inspect(content, { sheetId: 's99' })).toThrow(/not found/);
+    expect(() => engine.inspect(content, { sheetId: 's5', rowStart: 0 })).toThrow(/window/);
+  });
+
+  test('rejects worksheet relationships that escape the package', () => {
+    const content = zipFromParts({
+      'xl/workbook.xml': bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Unsafe" sheetId="1" r:id="rId1"/></sheets></workbook>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="../../outside.xml"/></Relationships>`
+      )
+    });
+    expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
+  });
+
+  test('refuses to replace a formula cell with a value', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    expect(() =>
+      engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'B1', number: 9 }])
+    ).toThrow(/单元格 B1 含有公式，没有改写/);
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'A1:B1', values: [['Hello', 9]] }
+      ])
+    ).toThrow(/单元格 B1 含有公式，没有改写/);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(original).part('xl/worksheets/sheet9.xml'))
+    ).toContain('<f>A2+1</f>');
+  });
+
+  test('reports a cached formula result that does not match recalculation', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const sheet = new TextDecoder().decode(
+      new OoxmlPackage(original).part('xl/worksheets/sheet9.xml')
+    );
+    const broken = new OoxmlPackage(original).replace(
+      'xl/worksheets/sheet9.xml',
+      bytes(sheet.replace('<f>A2+1</f><v>3</v>', '<f>A2+1</f><v>9</v>'))
+    );
+    const cellsOf = (content: Uint8Array) =>
+      (
+        engine.inspect(content).metadata['sheets'] as Array<{
+          cells: Array<Record<string, unknown>>;
+        }>
+      )[0]?.cells;
+    expect(cellsOf(broken)?.find((cell) => cell['cell'] === 'B1')).toMatchObject({
+      formula: 'A2+1',
+      calculation: 'calculated',
+      calculationMismatch: true
+    });
+    expect(cellsOf(original)?.find((cell) => cell['cell'] === 'B1')?.['calculationMismatch']).toBe(
+      undefined
+    );
+  });
+
+  test('writes only the named input area on the summary template', () => {
+    const engine = new XlsxFormatEngine();
+    const summary = readFileSync(
+      new URL(
+        '../../packages/plugins/src/builtin/office/kernel/templates/summary.xlsx',
+        import.meta.url
+      )
+    );
+    expect(() =>
+      engine.apply(summary, [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '科目' }])
+    ).toThrow(/单元格 A1 不在可填写区域「输入」内/);
+    expect(() =>
+      engine.apply(summary, [
+        { type: 'setRangeValues', sheetId: 's1', range: 'A2:B2', values: [['成本', 9]] }
+      ])
+    ).toThrow(/单元格 A2 不在可填写区域「输入」内/);
+    const before = engine.inspect(summary).metadata['styleParts'] as Record<string, string>;
+    expect(before['xl/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
+    const written = engine.apply(summary, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 12 },
+      { type: 'setCellFormula', sheetId: 's1', cell: 'D2', formula: 'B2-C2' }
+    ]);
+    expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
+    expect(written.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'A1', value: '项目' }),
+            expect.objectContaining({ cell: 'B2', value: '12' }),
+            expect.objectContaining({ cell: 'D2', formula: 'B2-C2' })
+          ])
+        }
+      ]
+    });
+  });
+
+  test('edits simple cells and formulas while preserving styles and unknown ZIP records', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const edited = engine.apply(original, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'C1', value: 'Updated' },
+      { type: 'setTableCell', sheetId: 's5', cell: 'B2', number: 4 },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'D2', formula: 'B2*2' }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: 'Hello' },
+            { cell: 'B1', value: '3', rawValue: '3', formula: 'A2+1', calculation: 'calculated' },
+            { cell: 'C1', value: 'Updated', format: { bold: true, fontName: 'Arial' } },
+            { cell: 'A2', value: '2' },
+            { cell: 'B2', value: '4' },
+            { cell: 'D2', value: '8', rawValue: '8', formula: 'B2*2', calculation: 'calculated' }
+          ]
+        }
+      ]
+    });
+    const sheetXml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(sheetXml).toContain('r="C1" s="1"');
+    expect(sheetXml).toContain('<f>B2*2</f>');
+    expect(sheetXml).toContain('<f>A2+1</f><v>3</v>');
+    expect(sheetXml).toContain('<f>B2*2</f><v>8</v>');
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(edited.document).part('xl/workbook.xml'))
+    ).toContain('calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"');
+    const priorUnknown = parseZip(original).entries.find(
+      (entry) => entry.name === 'custom/unknown.bin'
+    );
+    const laterUnknown = parseZip(edited.document).entries.find(
+      (entry) => entry.name === 'custom/unknown.bin'
+    );
+    expect(laterUnknown?.localRecord).toEqual(priorUnknown?.localRecord);
+  });
+
+  test('edits column widths and row heights without changing neighboring dimensions', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetFormatPr defaultColWidth="9" defaultRowHeight="17"/><cols><col min="1" max="3" width="12" hidden="1"/></cols><sheetData><row r="1" spans="1:3"><c r="A1"><v>7</v></c></row><row r="4"><c r="A4"><v>8</v></c></row></sheetData></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      { type: 'setColumnWidth', sheetId: 's5', column: 'B', width: 24 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'D', width: 30 },
+      { type: 'setRowHeight', sheetId: 's5', row: 1, height: 28 },
+      { type: 'setRowHeight', sheetId: 's5', row: 3, height: 21 }
+    ]);
+    const inspected = engine.inspect(edited.document, {
+      sheetId: 's5',
+      rowStart: 1,
+      rowCount: 4,
+      columnStart: 1,
+      columnCount: 5
+    });
+    expect(inspected.metadata).toMatchObject({
+      sheets: [
+        {
+          columnWidths: { A: 12, B: 24, C: 12, D: 30, E: 9 },
+          rowHeights: { 1: 28, 2: 17, 3: 21, 4: 17 },
+          cells: [
+            { cell: 'A1', value: '7' },
+            { cell: 'A4', value: '8' }
+          ]
+        }
+      ]
+    });
+    const sheetXml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(sheetXml).toContain('min="1" max="1" width="12" hidden="1"');
+    expect(sheetXml).toContain('min="2" max="2" width="24" hidden="1" customWidth="1"');
+    expect(sheetXml).toContain('r="1" spans="1:3" ht="28" customHeight="1"');
+    expect(sheetXml).toContain('r="3" ht="21" customHeight="1"');
+    expect(
+      parseZip(edited.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('handles empty dimension containers and rejects invalid sizes or overlapping ranges', () => {
+    const engine = new XlsxFormatEngine();
+    const empty = fixture(`<worksheet xmlns="${SHEET}"><cols/><sheetData/></worksheet>`);
+    const edited = engine.apply(empty, [
+      { type: 'setColumnWidth', sheetId: 's5', column: 'A', width: 0 },
+      { type: 'setRowHeight', sheetId: 's5', row: 1, height: 0 }
+    ]);
+    expect(engine.inspect(edited.document).metadata).toMatchObject({
+      sheets: [{ columnWidths: { A: 0 }, rowHeights: { 1: 0 } }]
+    });
+    expect(() =>
+      engine.apply(empty, [{ type: 'setColumnWidth', sheetId: 's5', column: 'XFE', width: 20 }])
+    ).toThrow(/column width/);
+    expect(() =>
+      engine.apply(empty, [{ type: 'setRowHeight', sheetId: 's5', row: 1, height: 410 }])
+    ).toThrow(/row height/);
+    const overlap = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="1" max="3"/><col min="3" max="4"/></cols><sheetData/></worksheet>`
+    );
+    expect(() => engine.inspect(overlap)).toThrow(/column range/);
+  });
+
+  test('merges, unmerges and freezes through the original sheet-tool command shapes', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const merged = engine.apply(original, [
+      { type: 'mergeCells', sheetId: 's5', range: 'A3:B3' },
+      { type: 'freezePanes', sheetId: 's5', frozenRows: 2, frozenColumns: 1 }
+    ]);
+    expect(merged.metadata).toMatchObject({
+      sheets: [{ mergedCells: ['D1:E1', 'A3:B3'], frozenRows: 2, frozenColumns: 1 }]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(merged.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('count="2"');
+    expect(xml).toContain('ref="A3:B3"');
+    expect(xml).toContain('topLeftCell="B3"');
+    expect(xml).toContain('activePane="bottomRight"');
+    expect(xml).toContain('<f>A2+1</f><v>3</v>');
+    const restored = engine.apply(merged.document, [
+      { type: 'unmergeCells', sheetId: 's5', range: 'A3:B3' },
+      { type: 'freezePanes', sheetId: 's5', frozenRows: 0, frozenColumns: 0 }
+    ]);
+    expect(restored.metadata).toMatchObject({
+      sheets: [{ mergedCells: ['D1:E1'], frozenRows: 0, frozenColumns: 0 }]
+    });
+    expect(
+      parseZip(restored.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('refuses overlapping or destructive merges and complex pane structures', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    expect(() =>
+      engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:B1' }])
+    ).toThrow(/overwrite cell content/);
+    expect(() =>
+      engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'E1:F1' }])
+    ).toThrow(/overlaps/);
+    expect(() =>
+      engine.apply(original, [{ type: 'unmergeCells', sheetId: 's5', range: 'D1:D1' }])
+    ).toThrow(/overlaps/);
+    expect(() =>
+      engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:A5001' }])
+    ).toThrow(/overwrite cell content/);
+    const complex = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0"><extLst/></sheetView></sheetViews><sheetData/></worksheet>`
+    );
+    expect(() =>
+      engine.apply(complex, [
+        { type: 'freezePanes', sheetId: 's5', frozenRows: 1, frozenColumns: 0 }
+      ])
+    ).toThrow(/unsupported content/);
+  });
+
+  test('inserts absent view and merge groups in worksheet schema order', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetFormatPr defaultRowHeight="16"/><sheetData/><autoFilter ref="A1:B2"/><conditionalFormatting sqref="A1"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      { type: 'freezePanes', sheetId: 's5', frozenRows: 1, frozenColumns: 0 },
+      { type: 'mergeCells', sheetId: 's5', range: 'A2:B2' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml.indexOf('<sheetViews>')).toBeLessThan(xml.indexOf('<sheetFormatPr'));
+    expect(xml.indexOf('<autoFilter')).toBeLessThan(xml.indexOf('<mergeCells'));
+    expect(xml.indexOf('<mergeCells')).toBeLessThan(xml.indexOf('<conditionalFormatting'));
+    expect(edited.metadata).toMatchObject({
+      sheets: [{ frozenRows: 1, frozenColumns: 0, mergedCells: ['A2:B2'] }]
+    });
+  });
+
+  test('enables and disables auto filters together with workbook-local filter names', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><definedNames><definedName name="Other">Data!$A$1</definedName></definedNames></workbook>`
+      )
+    );
+    const enabled = engine.apply(original, [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:C20', enabled: true }
+    ]);
+    const enabledBook = new TextDecoder().decode(
+      new OoxmlPackage(enabled.document).part('xl/workbook.xml')
+    );
+    const enabledSheet = new TextDecoder().decode(
+      new OoxmlPackage(enabled.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(enabledSheet).toContain('<autoFilter ref="A1:C20"/>');
+    expect(enabledBook).toContain('name="_xlnm._FilterDatabase" localSheetId="0" hidden="1"');
+    expect(enabledBook).toContain("'Data'!$A$1:$C$20");
+    expect(enabledBook).toContain('name="Other"');
+    const disabled = engine.apply(enabled.document, [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:C20', enabled: false }
+    ]);
+    const disabledBook = new TextDecoder().decode(
+      new OoxmlPackage(disabled.document).part('xl/workbook.xml')
+    );
+    const disabledSheet = new TextDecoder().decode(
+      new OoxmlPackage(disabled.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(disabledSheet).not.toContain('<autoFilter');
+    expect(disabledBook).not.toContain('_xlnm._FilterDatabase');
+    expect(disabledBook).toContain('name="Other"');
+    expect(
+      parseZip(disabled.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('turns manual workbook calculation back on after a value edit', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><calcPr calcId="191029" calcMode="manual"></calcPr></workbook>`
+      )
+    );
+    const edited = engine.apply(original, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 4 }
+    ]);
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain(
+      '<calcPr calcId="191029" calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/>'
+    );
+  });
+
+  test('applies a rectangular paste with nulls, booleans and optional formulas in one sheet rewrite', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const edited = engine.apply(original, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's5',
+        range: 'A1:C2',
+        parseFormulas: true,
+        values: [
+          ['Changed', null, true],
+          [42, '=A2*2', false]
+        ]
+      }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: 'Changed' },
+            { cell: 'C1', value: 'TRUE', format: { bold: true, fontName: 'Arial' } },
+            { cell: 'A2', value: '42' },
+            { cell: 'B2', value: '84', rawValue: '84', formula: 'A2*2', calculation: 'calculated' },
+            { cell: 'C2', value: 'FALSE' }
+          ]
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<c r="B1"/>');
+    expect(xml).toContain('<c r="C1" s="1" t="b"><v>1</v></c>');
+    expect(xml).toContain('<f>A2*2</f>');
+    expect(
+      parseZip(edited.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+    const literal = engine.apply(original, [
+      { type: 'setRangeValues', sheetId: 's5', range: 'A2', values: [['=not a formula']] }
+    ]);
+    const literalCells = (literal.metadata['sheets'] as Array<{ cells: unknown[] }>)[0]?.cells;
+    expect(literalCells).toContainEqual(
+      expect.objectContaining({ cell: 'A2', value: '=not a formula', formula: '' })
+    );
+  });
+
+  test('accepts a bounded 5000-cell paste and rejects ragged, unsafe or merged targets', () => {
+    const engine = new XlsxFormatEngine();
+    const empty = fixture(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`);
+    const values = Array.from({ length: 50 }, (_, row) =>
+      Array.from({ length: 100 }, (_, column) => row * 100 + column)
+    );
+    const edited = engine.apply(empty, [
+      { type: 'setRangeValues', sheetId: 's5', range: 'A1:CV50', values }
+    ]);
+    expect(engine.inspect(edited.document, { sheetId: 's5', cell: 'CV50' }).metadata).toMatchObject(
+      {
+        sheets: [{ rowCount: 50, columnCount: 100, cells: [{ cell: 'CV50', value: '4999' }] }]
+      }
+    );
+    expect(() =>
+      engine.apply(empty, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'A1:B2', values: [[1, 2], [3]] }
+      ])
+    ).toThrow(/range values/);
+    expect(() =>
+      engine.apply(empty, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'A1', values: [[{ invalid: true }]] }
+      ])
+    ).toThrow(/range values/);
+    expect(() =>
+      engine.apply(empty, [
+        {
+          type: 'setRangeValues',
+          sheetId: 's5',
+          range: 'A1',
+          parseFormulas: true,
+          values: [['= ']]
+        }
+      ])
+    ).toThrow(/range values/);
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeValues', sheetId: 's5', range: 'D1:E1', values: [[1, 2]] }
+      ])
+    ).toThrow(/merged cell/);
+  });
+
+  test('preserves implicit cell coordinates when inserting into an existing row', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c><c><v>2</v></c><c r="D1"><v>4</v></c></row></sheetData></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      { type: 'setRangeValues', sheetId: 's5', range: 'C1', values: [[3]] }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '1' },
+            { cell: 'B1', value: '2' },
+            { cell: 'C1', value: '3' },
+            { cell: 'D1', value: '4' }
+          ]
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<c r="B1"><v>2</v></c>');
+  });
+
+  test('does not silently replace an active filter criterion', () => {
+    const engine = new XlsxFormatEngine();
+    const content = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData/><autoFilter ref="A1:B2"><filterColumn colId="0"><filters><filter val="x"/></filters></filterColumn></autoFilter></worksheet>`
+    );
+    expect(() =>
+      engine.apply(content, [
+        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B2', enabled: true }
+      ])
+    ).toThrow(/criteria/);
+    expect(() =>
+      engine.apply(content, [
+        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B2', enabled: 'true' }
+      ])
+    ).toThrow(/range/);
+  });
+
+  test('rejects invalid and protected cell edits before producing a revision', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setTableCell', sheetId: 's5', cell: 'XFE1', value: 'overflow' }
+      ])
+    ).toThrow(/cell target/);
+    expect(() =>
+      engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', value: null }])
+    ).toThrow(/cell value/);
+    const protectedBook = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+    );
+    expect(() =>
+      engine.apply(protectedBook, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 2 }])
+    ).toThrow(/read-only/);
+    expect(() =>
+      engine.apply(original, [
+        {
+          type: 'sortRange',
+          sheetId: 's5',
+          range: 'A1:B2',
+          column: 'A',
+          direction: 'ascending'
+        }
+      ])
+    ).toThrow(/not implemented/);
+  });
+});
+
+describe('XLSX worksheet structure edits', () => {
+  const blank = `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`;
+
+  test('adds a worksheet with matching workbook, relationship and content type parts', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(blank);
+    const result = engine.apply(original, [
+      { type: 'addSheet', name: 'Budget & Plan' },
+      { type: 'setTableCell', sheetId: 's6', cell: 'A1', number: 42 }
+    ]);
+    expect(result.metadata).toMatchObject({
+      statistics: { sheets: 2 },
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's6', name: 'Budget & Plan', cells: [{ cell: 'A1', value: '42' }] }
+      ]
+    });
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string): string => new TextDecoder().decode(archive.part(part));
+    expect(decode('xl/workbook.xml')).toContain('name="Budget &amp; Plan" sheetId="6" r:id="rId1"');
+    expect(decode('xl/_rels/workbook.xml.rels')).toContain('Id="rId1"');
+    expect(decode('[Content_Types].xml')).toContain('PartName="/xl/worksheets/sheet1.xml"');
+    expect(decode('xl/worksheets/sheet1.xml')).toContain('defaultRowHeight="16.8"');
+    expect(decode('xl/worksheets/sheet9.xml')).toBe(blank);
+    expect([...archive.part('custom/unknown.bin')]).toEqual([7, 8, 9]);
+    const originalUnknown = parseZip(original).entries.find(
+      (item) => item.name === 'custom/unknown.bin'
+    );
+    const updatedUnknown = parseZip(result.document).entries.find(
+      (item) => item.name === 'custom/unknown.bin'
+    );
+    expect(updatedUnknown?.compressedData).toEqual(originalUnknown?.compressedData);
+  });
+
+  test('renames a worksheet and updates its local filter reference', () => {
+    const engine = new XlsxFormatEngine();
+    const filtered = engine.apply(fixture(blank), [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:A2', enabled: true }
+    ]);
+    const result = engine.apply(filtered.document, [
+      { type: 'renameSheet', sheetId: 's5', name: "Q1's Plan" }
+    ]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's5', name: "Q1's Plan" }] });
+    const archive = new OoxmlPackage(result.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(workbook).toContain('name="Q1\'s Plan"');
+    expect(workbook).toContain("'Q1''s Plan'!$A$1:$A$2");
+    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(
+      new OoxmlPackage(filtered.document).part('xl/worksheets/sheet9.xml')
+    );
+  });
+
+  test('deletes a standalone worksheet and remaps workbook views and filter indexes', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(blank);
+    const added = engine.apply(original, [{ type: 'addSheet', name: 'Keep' }]);
+    const filtered = engine.apply(added.document, [
+      { type: 'setAutoFilter', sheetId: 's6', range: 'A1:B2', enabled: true }
+    ]);
+    const archive = new OoxmlPackage(filtered.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    const withView = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        workbook.replace(
+          '<sheets>',
+          '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>'
+        )
+      )
+    );
+    const result = engine.apply(withView, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      statistics: { sheets: 1 },
+      sheets: [{ sheetId: 's6', name: 'Keep' }]
+    });
+    const updated = new OoxmlPackage(result.document);
+    expect(updated.has('xl/worksheets/sheet9.xml')).toBe(false);
+    expect(updated.has('xl/worksheets/sheet1.xml')).toBe(true);
+    const updatedBook = new TextDecoder().decode(updated.part('xl/workbook.xml'));
+    expect(updatedBook).toContain('activeTab="0" firstSheet="0"');
+    expect(updatedBook).toContain('localSheetId="0"');
+    expect(updatedBook).not.toContain('name="Data"');
+    expect(new TextDecoder().decode(updated.part('xl/_rels/workbook.xml.rels'))).not.toContain(
+      'rId8'
+    );
+    expect(new TextDecoder().decode(updated.part('[Content_Types].xml'))).not.toContain(
+      '/xl/worksheets/sheet9.xml'
+    );
+    expect(
+      parseZip(result.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('deleting a filtered worksheet removes its local name but preserves other sheets', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Temporary' }]);
+    const filtered = engine.apply(added.document, [
+      { type: 'setAutoFilter', sheetId: 's6', range: 'A1:B2', enabled: true }
+    ]);
+    const result = engine.apply(filtered.document, [{ type: 'deleteSheet', sheetId: 's6' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's5', name: 'Data' }] });
+    const archive = new OoxmlPackage(result.document);
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).not.toContain(
+      '_xlnm._FilterDatabase'
+    );
+    expect(archive.has('xl/worksheets/sheet1.xml')).toBe(false);
+  });
+
+  test('rejects duplicate, invalid and reference-bearing structure edits', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(blank);
+    expect(() => engine.apply(original, [{ type: 'addSheet', name: 'data' }])).toThrow(
+      /already exists/
+    );
+    expect(() => engine.apply(original, [{ type: 'addSheet', name: 'Bad/Name' }])).toThrow(
+      /invalid/
+    );
+    expect(() =>
+      engine.apply(original, [{ type: 'renameSheet', sheetId: 's99', name: 'Other' }])
+    ).toThrow(/not found/);
+    expect(
+      engine.apply(original, [{ type: 'renameSheet', sheetId: 's5', name: 'Data' }]).document
+    ).toBe(original);
+    expect(
+      engine.apply(original, [{ type: 'renameSheet', sheetId: 's5', name: 'DATA' }]).metadata
+    ).toMatchObject({ sheets: [{ name: 'DATA' }] });
+    expect(engine.apply(fixture(), [{ type: 'addSheet', name: 'Other' }]).metadata).toMatchObject({
+      statistics: { sheets: 2 }
+    });
+    expect(() =>
+      engine.apply(fixture(), [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
+    ).toThrow(/formulas/);
+    const protectedBook = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
+    );
+    expect(() =>
+      engine.apply(protectedBook, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
+    ).toThrow(/protected/);
+    expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /visible worksheet/
+    );
+    const withHidden = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Hidden' }]).document
+    );
+    const hiddenBook = new TextDecoder()
+      .decode(withHidden.part('xl/workbook.xml'))
+      .replace('name="Hidden" sheetId="6"', 'name="Hidden" sheetId="6" state="hidden"');
+    expect(() =>
+      engine.apply(withHidden.replace('xl/workbook.xml', bytes(hiddenBook)), [
+        { type: 'deleteSheet', sheetId: 's5' }
+      ])
+    ).toThrow(/visible worksheet/);
+    expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's99' }])).toThrow(
+      /not found/
+    );
+    expect(() => engine.apply(fixture(), [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /formulas/
+    );
+    const related = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Related' }]).document
+    ).replaceParts({
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`)
+    });
+    expect(() => engine.apply(related, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
+      /related parts/
+    );
+    const sharedPart = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Shared' }]).document
+    ).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/><sheet name="Shared" sheetId="6" r:id="rId8"/></sheets></workbook>`
+      )
+    );
+    expect(() => engine.apply(sharedPart, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
+      /shared/
+    );
+  });
+
+  test('turns a theme range into a table and still accepts a later value', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]).document;
+    const tabledResult = engine.apply(filled, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '汇总表' }
+    ]);
+    const tabled = tabledResult.document;
+    expect(tabledResult.metadata).toMatchObject({
+      editable: true,
+      sheets: [{ tables: [{ name: '汇总表', ref: 'A1:B3', style: 'ThemeTable' }] }]
+    });
+    expect(JSON.parse(draftTemplateManifest('xlsx', tabledResult.metadata))).toMatchObject({
+      sheets: [{ tables: [{ name: '汇总表', ref: 'A1:B3', style: 'ThemeTable' }] }]
+    });
+    const table = partText(tabled, 'xl/tables/table1.xml');
+    expect(table).toContain('displayName="汇总表"');
+    expect(table).toContain('name="项目"');
+    expect(table).toContain('name="金额"');
+    expect(table).toContain('name="ThemeTable"');
+    expect(partText(tabled, 'xl/worksheets/sheet1.xml')).toContain('rIdTable1');
+    const edited = engine.apply(tabled, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 20 }
+    ]).document;
+    expect(partText(edited, 'xl/tables/table1.xml')).toContain('name="ThemeTable"');
+    expect(() =>
+      engine.apply(edited, [{ type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '另一张' }])
+    ).toThrow(/已经有表格/);
+    expect(() =>
+      engine.apply(created, [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B2', styleName: '没有这种样式' }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+  });
+
+  test('charts a range with the theme accent and keeps the cells editable', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]).document;
+    const chartedResult = engine.apply(filled, [
+      { type: 'insertChart', sheetId: 's1', range: 'A1:B3', title: '收支' }
+    ]);
+    const charted = chartedResult.document;
+    expect(chartedResult.metadata).toMatchObject({
+      editable: true,
+      sheets: [
+        {
+          sheetId: 's1',
+          editable: true,
+          charts: [{ name: 'Chart 1', style: '10', title: '收支', values: "'数据'!$B$2:$B$3" }]
+        }
+      ]
+    });
+    const chart = partText(charted, 'xl/charts/chart1.xml');
+    expect(chart).toContain('<c:style val="10"/>');
+    expect(chart).toContain('schemeClr val="accent1"');
+    expect(chart).toContain("'数据'!$B$2:$B$3");
+    expect(chart).toContain('收支');
+    const edited = engine.apply(charted, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 20 }
+    ]).document;
+    const saved = partText(edited, 'xl/charts/chart1.xml');
+    expect(saved).toContain('<c:style val="10"/>');
+    expect(saved).toContain('<c:v>20</c:v>');
+    expect(saved).not.toContain('<c:v>12</c:v>');
+    const stale = new OoxmlPackage(charted).replace(
+      'xl/charts/chart1.xml',
+      new TextEncoder().encode(chart.replace('<c:v>12</c:v>', '<c:v>99</c:v>'))
+    );
+    expect(engine.inspect(stale).metadata).toMatchObject({
+      sheets: [{ charts: [{ calculationMismatch: true }] }]
+    });
+    expect(() =>
+      engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:C3', chartType: 'pie' }
+      ])
+    ).toThrow(/Spreadsheet chart is invalid/);
+  });
+
+  test('allows a table or chart only inside the sealed range', () => {
+    const scope = {
+      documentId: 'doc',
+      version: 1,
+      digest: 'abc',
+      format: 'xlsx',
+      sheetId: 's1',
+      range: 'A1:C4'
+    };
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3' }
+      ])
+    ).toBe(true);
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3' }
+      ])
+    ).toBe(true);
+    expect(
+      scopesAuthorize([scope], 'doc', 'transact', [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:D3' }
+      ])
+    ).toBe(false);
+  });
+});

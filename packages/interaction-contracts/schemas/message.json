@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keeco.dev/schemas/interaction/message/v1.json",
+  "title": "KeeCo interaction protocol messages and client negotiation (WP02)",
+  "description": "Language-independent form of the versioned interaction envelope and ClientPort negotiation. Presentation facts only in hello messages — authority fields (accountId, leaseId, fence, grantRef, endpoints) are structurally absent and rejected. Version negotiation: unknown major is refused before payload interpretation; unknown optional capabilities are never auto-enabled.",
+  "$defs": {
+    "entityId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "protocolVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["major", "minor"],
+      "properties": {
+        "major": { "type": "integer", "minimum": 1, "maximum": 999 },
+        "minor": { "type": "integer", "minimum": 0, "maximum": 999 }
+      }
+    },
+    "optionalCapabilityToken": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+    },
+    "clientPresentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pointer", "keyboard", "touch", "viewport", "rendersImages"],
+      "properties": {
+        "pointer": { "type": "boolean" },
+        "keyboard": { "type": "boolean" },
+        "touch": { "type": "boolean" },
+        "viewport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height"],
+          "properties": {
+            "width": { "type": "integer", "minimum": 1, "maximum": 32768 },
+            "height": { "type": "integer", "minimum": 1, "maximum": 32768 }
+          }
+        },
+        "rendersImages": { "type": "boolean" },
+        "locale": { "type": "string", "maxLength": 32 }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Generic envelope for request/result/event/cancel/query exchanges.",
+      "required": ["protocolVersion", "kind", "issuedAt"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "kind": { "enum": ["request", "result", "event", "cancel", "query"] },
+        "requestKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ClientPort hello: presentation facts only, never authority.",
+      "required": ["protocolVersion", "kind", "role", "clientKind", "presentation", "issuedAt"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "kind": { "const": "request" },
+        "role": { "const": "client" },
+        "clientKind": { "enum": ["web", "desktop", "mobile", "cli"] },
+        "presentation": { "$ref": "#/$defs/clientPresentation" },
+        "wants": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/optionalCapabilityToken" }
+        },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Server negotiation result; `effective` is authority-derived and identical across client kinds.",
+      "required": [
+        "protocolVersion",
+        "kind",
+        "presentationFeatures",
+        "effective",
+        "resyncRequired",
+        "issuedAt"
+      ],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "kind": { "const": "result" },
+        "presentationFeatures": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/optionalCapabilityToken" }
+        },
+        "effective": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["providerId", "actions", "observationModes", "surfaceKinds", "exclusions"],
+          "properties": {
+            "providerId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+            "actions": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "enum": ["activate", "set_text", "select", "scroll", "key", "pointer", "drag"]
+              }
+            },
+            "observationModes": {
+              "type": "array",
+              "maxItems": 3,
+              "items": { "enum": ["dom", "ax", "image"] }
+            },
+            "surfaceKinds": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "enum": ["web", "document", "native-window", "mobile-screen"]
+              }
+            },
+            "exclusions": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["capability", "reason"],
+                "properties": {
+                  "capability": { "type": "string", "maxLength": 64 },
+                  "reason": {
+                    "enum": [
+                      "provider_unsupported",
+                      "permission_missing",
+                      "grant_missing",
+                      "model_capability_missing",
+                      "node_offline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "resyncRequired": { "type": "boolean" },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  ]
+}

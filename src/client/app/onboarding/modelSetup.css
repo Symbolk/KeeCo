@@ -1,0 +1,109 @@
+.model-setup-form,
+.model-setup-done {
+  margin-top: var(--keeco-space-6);
+}
+.model-setup-note {
+  font-size: var(--keeco-font-caption);
+  color: var(--tlaic-color-text-secondary);
+  margin: var(--keeco-space-3) 0 0;
+  text-align: center;
+  line-height: 1.6;
+}
+.model-setup-actions {
+  display: flex;
+  gap: var(--keeco-space-3);
+  margin: var(--keeco-space-3) 0 0;
+}
+
+.model-setup-model-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+}
+.model-setup-model-select {
+  flex: 1;
+  min-width: 0;
+}
+.model-setup-discovery-notice {
+  margin: var(--keeco-space-2) 0 0;
+}
+@media (max-width: 767px) {
+  .model-setup-model-row {
+    flex-direction: column;
+  }
+  .model-setup-model-select {
+    width: 100%;
+  }
+  .model-setup-model-row > button {
+    align-self: flex-end;
+  }
+}
+
+.model-setup-url-field {
+  position: relative;
+}
+.model-setup-url-field > button {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: -3px;
+}
+.model-setup-optional {
+  margin-left: var(--keeco-space-2);
+  padding: 0 var(--keeco-space-2);
+  color: var(--tlaic-color-text-secondary);
+  background: var(--tlaic-color-bg-fill);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.default-model-picker {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.default-model-picker > p {
+  margin: 0;
+}
+.default-model-back {
+  justify-self: start;
+}
+.default-model-select {
+  width: 100%;
+}
+.default-model-selection {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+  padding: var(--keeco-space-5);
+  border-radius: var(--keeco-radius-md);
+  background: var(--tlaic-color-bg-fill);
+}
+.default-model-selection h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.default-model-selection p {
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+  color: var(--tlaic-color-text-secondary);
+}
+.default-model-empty {
+  border-radius: var(--keeco-radius-md);
+  background: var(--tlaic-color-bg-fill);
+}
+.default-model-actions,
+.default-model-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.default-model-links {
+  border-top: 1px solid var(--tlaic-color-split);
+  padding-top: var(--keeco-space-4);
+  font-size: var(--keeco-font-label);
+}
+.default-model-links a {
+  padding-block: var(--keeco-space-2);
+}

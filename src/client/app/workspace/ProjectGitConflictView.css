@@ -1,0 +1,56 @@
+.project-conflict {
+  min-width: 0;
+  container-type: inline-size;
+}
+.project-conflict-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.project-conflict-toolbar > strong {
+  flex: 1 1 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.project-conflict-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.project-conflict-sides > :first-child {
+  border-right: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.project-conflict-version {
+  min-width: 0;
+  border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.project-conflict-version > header {
+  display: flex;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--app-surface-soft, #f5f7fb);
+  font-size: 12px;
+}
+.project-conflict-code {
+  height: 200px;
+  min-height: 0;
+}
+.project-conflict-caption {
+  padding: 6px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--app-text-secondary, #68758b);
+}
+.project-conflict-markers {
+  padding: 8px 16px 16px;
+  font-size: 13px;
+}
+
+.project-conflict-source-tabs > .ant-tabs-nav {
+  padding: 0 16px;
+  margin: 0;
+}

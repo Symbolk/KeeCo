@@ -1,0 +1,144 @@
+{
+  "agent": {
+    "spec": {
+      "apiVersion": "agent.tlaic.io/v1alpha1",
+      "kind": "Agent",
+      "metadata": {
+        "key": "historical",
+        "name": "Historical",
+        "description": "",
+        "tags": []
+      },
+      "interface": {
+        "inputSchemaRef": "",
+        "outputSchemaRef": ""
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "b",
+            "kind": "end",
+            "name": "End",
+            "config": {}
+          },
+          {
+            "id": "a",
+            "kind": "start",
+            "name": "Start",
+            "config": {}
+          }
+        ],
+        "controlEdges": [
+          {
+            "id": "edge",
+            "from": "a",
+            "to": "b",
+            "condition": ""
+          }
+        ],
+        "schemas": []
+      },
+      "instructions": {
+        "system": "Keep legacy bytes.",
+        "guardrails": []
+      },
+      "conversation": null,
+      "pluginBindings": [],
+      "stateContract": {
+        "slots": []
+      },
+      "triggerContract": {
+        "triggers": []
+      },
+      "executionRequirements": {
+        "networkPolicy": "isolated",
+        "deploymentTarget": "sandbox",
+        "sandboxProvider": ""
+      },
+      "experience": {
+        "surfaces": []
+      },
+      "evaluationPolicy": {
+        "requiredSuites": []
+      },
+      "observabilityPolicy": {
+        "traceLevel": "execution",
+        "logRetentionDays": 30,
+        "metrics": []
+      },
+      "dependencyRequirements": []
+    },
+    "canonical": {
+      "compilerVersion": "agent-spec-canonicalizer/v1",
+      "json": "{\"apiVersion\":\"agent.tlaic.io/v1alpha1\",\"conversation\":null,\"dependencyRequirements\":[],\"evaluationPolicy\":{\"requiredSuites\":[]},\"executionRequirements\":{\"deploymentTarget\":\"sandbox\",\"networkPolicy\":\"isolated\",\"sandboxProvider\":\"\"},\"experience\":{\"surfaces\":[]},\"graph\":{\"controlEdges\":[{\"condition\":\"\",\"from\":\"a\",\"id\":\"edge\",\"to\":\"b\"}],\"nodes\":[{\"config\":{},\"id\":\"a\",\"kind\":\"start\",\"name\":\"Start\"},{\"config\":{},\"id\":\"b\",\"kind\":\"end\",\"name\":\"End\"}],\"schemas\":[]},\"instructions\":{\"guardrails\":[],\"system\":\"Keep legacy bytes.\"},\"interface\":{\"inputSchemaRef\":\"\",\"outputSchemaRef\":\"\"},\"kind\":\"Agent\",\"metadata\":{\"description\":\"\",\"key\":\"historical\",\"name\":\"Historical\",\"tags\":[]},\"observabilityPolicy\":{\"logRetentionDays\":30,\"metrics\":[],\"traceLevel\":\"execution\"},\"pluginBindings\":[],\"stateContract\":{\"slots\":[]},\"triggerContract\":{\"triggers\":[]}}",
+      "digest": "sha256:a9498b4f567784aff2edd2c2490d55a3d33c73c2c4ae72235d520f75473c1d4e"
+    }
+  },
+  "workflow": {
+    "spec": {
+      "apiVersion": "workflow.tlaic.io/v1alpha1",
+      "kind": "Workflow",
+      "metadata": {
+        "key": "historical-flow",
+        "name": "Historical flow",
+        "description": "",
+        "tags": []
+      },
+      "interface": {
+        "inputSchemaRef": "",
+        "outputSchemaRef": ""
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "b",
+            "kind": "end",
+            "name": "End",
+            "config": {}
+          },
+          {
+            "id": "a",
+            "kind": "start",
+            "name": "Start",
+            "config": {}
+          }
+        ],
+        "controlEdges": [
+          {
+            "id": "edge",
+            "from": "a",
+            "to": "b",
+            "condition": ""
+          }
+        ],
+        "schemas": []
+      },
+      "pluginBindings": [],
+      "stateContract": {
+        "slots": []
+      },
+      "triggerContract": {
+        "triggers": []
+      },
+      "executionRequirements": {
+        "networkPolicy": "isolated",
+        "deploymentTarget": "sandbox",
+        "sandboxProvider": ""
+      },
+      "evaluationPolicy": {
+        "requiredSuites": []
+      },
+      "observabilityPolicy": {
+        "traceLevel": "execution",
+        "logRetentionDays": 30,
+        "metrics": []
+      },
+      "dependencyRequirements": []
+    },
+    "canonical": {
+      "compilerVersion": "workflow-spec-canonicalizer/v1",
+      "json": "{\"apiVersion\":\"workflow.tlaic.io/v1alpha1\",\"dependencyRequirements\":[],\"evaluationPolicy\":{\"requiredSuites\":[]},\"executionRequirements\":{\"deploymentTarget\":\"sandbox\",\"networkPolicy\":\"isolated\",\"sandboxProvider\":\"\"},\"graph\":{\"controlEdges\":[{\"condition\":\"\",\"from\":\"a\",\"id\":\"edge\",\"to\":\"b\"}],\"nodes\":[{\"config\":{},\"id\":\"a\",\"kind\":\"start\",\"name\":\"Start\"},{\"config\":{},\"id\":\"b\",\"kind\":\"end\",\"name\":\"End\"}],\"schemas\":[]},\"interface\":{\"inputSchemaRef\":\"\",\"outputSchemaRef\":\"\"},\"kind\":\"Workflow\",\"metadata\":{\"description\":\"\",\"key\":\"historical-flow\",\"name\":\"Historical flow\",\"tags\":[]},\"observabilityPolicy\":{\"logRetentionDays\":30,\"metrics\":[],\"traceLevel\":\"execution\"},\"pluginBindings\":[],\"stateContract\":{\"slots\":[]},\"triggerContract\":{\"triggers\":[]}}",
+      "digest": "sha256:7a7d074b35c31084e3922afb42dab7aab8447840dcd90334f84e57899c87c59c"
+    }
+  }
+}

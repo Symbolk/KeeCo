@@ -1,0 +1,839 @@
+import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/portable';
+/**
+ * US06 goal continuation: a goal produces CONTROLLED follow-on inputs only —
+ * never a hidden loop, never a side channel around admission (contract §5.2,
+ * R09/G02). Every wake goes through SessionService.submit with a deterministic
+ * token (`goal:{goalId}:wake:{n}`), so a crash between submit, event and goal
+ * update heals on the next pass: the token dedups the input, the event dedups
+ * by id, and the goal row moves under revision CAS. Waits and wakes are
+ * durable (session_goals.next_wake); the session's stop epoch gates revival —
+ * a goal carved before a stop/continue cycle never silently comes back.
+ */
+
+import { requireDefaultSessionsHash } from './platform-hash.js';
+import { isEntityId } from '@keeco/ids';
+import {
+  sessionGoalExecutionSchema,
+  sessionGoalSourceSchema,
+  type SessionGoalExecution,
+  type SessionGoalSource,
+  type SessionGoalAttention,
+  type SessionGoalCompletion,
+  type LocalOwnerExecutionProof
+} from '@keeco/contracts';
+import type {
+  AppendEventInput,
+  SessionEventRow,
+  SessionStore,
+  SessionTenantScope
+} from './ports.js';
+import type { SessionActorRef } from './admission.js';
+import { SessionError, stopEpochMatches, effectiveRole, roleAllows } from './domain.js';
+import { contentVisible, readingPositionOf } from './policy.js';
+import type { SessionService } from './service.js';
+
+export type SessionGoalStatus = 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
+
+export interface SessionGoalQuota {
+  maxWakes?: number;
+  /** Lifetime native language-model tokens, shared by continuations and children. */
+  maxTokens?: number;
+  /** Maximum elapsed time for admitting continuations, including pauses.
+   * Does not cancel an already admitted run or imply a model token budget. */
+  maxElapsedMs?: number;
+}
+
+export interface SessionGoalAuthorization {
+  /** Non-secret trusted-host proof retained with the original human delegation. */
+  localOwnerAuthentication?: LocalOwnerExecutionProof;
+  /** Captured by the trusted companion owner, never accepted from a goal request. */
+  companionPolicy?: PersonalDataOwner & { revision: number; continuous?: true };
+  /** Retained user selections; reauthorized at each wake, never copied as a binding. */
+  execution?: SessionGoalExecution;
+  executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
+  principalId: string;
+  historyFromInputSeq: number;
+  sourceInputSeq: number;
+  policyRevision: number;
+  creationDigest?: string;
+}
+
+export interface SessionGoalRecord {
+  completion?: SessionGoalCompletion | null;
+  attention?: SessionGoalAttention | null;
+  id: string;
+  sessionId: string;
+  tenantId: string;
+  /** Optimistic concurrency: updates must present the revision they read. */
+  revision: number;
+  objective: string;
+  status: SessionGoalStatus;
+  nextWake: Date | null;
+  /** Session stop epoch at creation — the revival gate (start-epoch rule). */
+  stopEpoch: number;
+  quota: SessionGoalQuota | null;
+  continuationPolicy: { intervalMs?: number; maxWakes?: number } | null;
+  authorization?: SessionGoalAuthorization | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateGoalInput {
+  execution?: SessionGoalExecution;
+  sourceInput?: SessionGoalSource;
+  /** Server-issued one-use credential, consumed with the goal row. */
+  creationToken?: string;
+  goalId: string;
+  objective: string;
+  /** Session stop epoch carved at creation — the revival gate. */
+  stopEpoch: number;
+  /** First wake; absent = the goal waits for an explicit nudge. */
+  nextWake?: Date | null;
+  quota?: SessionGoalQuota | null;
+  continuationPolicy?: { intervalMs?: number; maxWakes?: number } | null;
+  authorization?: SessionGoalAuthorization | null;
+  now: Date;
+}
+
+export interface UpdateGoalPatch {
+  authorization?: SessionGoalAuthorization;
+  completion?: SessionGoalCompletion | null;
+  /** Fence automated completion against new inputs and concurrent session controls. */
+  sessionFence?: {
+    policyRevision: number;
+    controlRevision: number;
+    stopEpoch: number;
+    nextInputSeq: number;
+  };
+  attention?: SessionGoalAttention | null;
+  /** Persisted atomically with the goal CAS. */
+  event?: AppendEventInput;
+  events?: readonly AppendEventInput[];
+  expectedRevision: number;
+  status?: SessionGoalStatus;
+  nextWake?: Date | null;
+  now: Date;
+}
+
+/**
+ * Goal persistence. Implemented by the same PgSessionStore /
+ * InMemorySessionStore that implements the session stores.
+ */
+export interface SessionGoalStore {
+  createGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CreateGoalInput
+  ): Promise<SessionGoalRecord>;
+  /** CAS on revision; a stale revision refuses rather than overwriting. */
+  updateGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goalId: string,
+    patch: UpdateGoalPatch
+  ): Promise<SessionGoalRecord>;
+  getGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goalId: string
+  ): Promise<SessionGoalRecord | null>;
+  listGoals(scope: SessionTenantScope, sessionId: string): Promise<SessionGoalRecord[]>;
+  /** Scheduler scan across sessions — the caller receives each goal's scope. */
+  listDueGoals(
+    now: Date,
+    limit: number
+  ): Promise<Array<{ tenantId: string; sessionId: string; goal: SessionGoalRecord }>>;
+}
+
+export interface GoalWakeOutcome {
+  readonly goalId: string;
+  readonly outcome:
+    | 'woken'
+    | 'skipped_not_due'
+    | 'waiting_for_idle'
+    | 'skipped_lifecycle'
+    | 'skipped_stop_epoch'
+    | 'complete'
+    | 'budget_exhausted'
+    | 'submit_refused'
+    /** Another worker won the goal row's revision CAS — it owns this wake. */
+    | 'conflict'
+    /** Unexpected store failure; the next pass retries the same token. */
+    | 'error';
+  readonly message?: string;
+}
+
+const GOAL_ACTOR: SessionActorRef = { type: 'service', id: 'goal-continuation' };
+
+const wakeToken = (goalId: string, wake: number): string => `goal:${goalId}:wake:${wake}`;
+
+const wakeText = (goal: SessionGoalRecord, wake: number): string =>
+  `[goal continuation ${wake}] ${goal.objective}`;
+
+/**
+ * The wake engine. One pass wakes every due goal at most once; steady-state
+ * callers (the pump's scheduler lane, US11's worker loop) re-invoke on their
+ * own cadence — this class owns no timers of its own.
+ */
+export class SessionGoalContinuation {
+  private readonly store: SessionStore;
+  private readonly goals: SessionGoalStore;
+  private readonly sessions: SessionService;
+  private readonly now: () => Date;
+  private readonly canWake: (goal: SessionGoalRecord) => boolean;
+  private readonly capturePolicy:
+    | ((
+        scope: SessionTenantScope,
+        actor: SessionActorRef,
+        sessionId: string
+      ) => Promise<SessionGoalAuthorization['companionPolicy']>)
+    | undefined;
+
+  constructor(deps: {
+    store: SessionStore;
+    goals: SessionGoalStore;
+    sessions: SessionService;
+    now?: () => Date;
+    /** Composition-owned residency selection; never supplied by a goal request. */
+    canWake?: (goal: SessionGoalRecord) => boolean;
+    capturePolicy?: (
+      scope: SessionTenantScope,
+      actor: SessionActorRef,
+      sessionId: string
+    ) => Promise<SessionGoalAuthorization['companionPolicy']>;
+  }) {
+    this.store = deps.store;
+    this.goals = deps.goals;
+    this.sessions = deps.sessions;
+    this.now = deps.now ?? (() => new Date());
+    this.canWake = deps.canWake ?? (() => true);
+    this.capturePolicy = deps.capturePolicy;
+  }
+
+  /** A creation credential reserves its backend-issued identity. Old records
+   * retain their original identity; never rewrite their history references. */
+  async creationId(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    token: string
+  ) {
+    if (actor.type !== 'human')
+      throw new SessionError('goal_authorization_required', '目标需要用户授权。');
+    const legacy = await this.goals.getGoal(scope, sessionId, `goal:${token}`);
+    if (legacy?.authorization?.principalId === actor.id) return legacy.id;
+    const id = await this.store.getDraftId(scope, actor.id, token);
+    if (!id || !isEntityId(id)) throw new SessionError('draft_expired', '目标创建凭据已失效。');
+    return id;
+  }
+
+  /** Create a goal and record the durable `goal.created` fact. */
+  async createGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CreateGoalInput & {
+      actor: SessionActorRef;
+      expectedCompanionPolicy?: PersonalDataOwner & { revision: number };
+    }
+  ): Promise<SessionGoalRecord> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) throw new Error('goal creation requires a live session');
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(memberships, input.actor.type, input.actor.id);
+    const position = readingPositionOf(session, memberships, input.actor.type, input.actor.id);
+    if (input.actor.type !== 'human' || !role || !roleAllows(role, 'input.submit') || !position)
+      throw new SessionError('goal_authorization_required', '目标需要当前成员的明确授权。');
+    if (session.lifecycle !== 'open' || session.dispatchPaused)
+      throw new SessionError('session_not_writable', '会话当前不能开启目标续行。');
+    if (
+      input.creationToken &&
+      input.goalId !== (await this.creationId(scope, input.actor, sessionId, input.creationToken))
+    )
+      throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
+    const maxWakes = input.quota?.maxWakes ?? 1;
+    const parsedExecution = sessionGoalExecutionSchema.optional().safeParse(input.execution);
+    const parsedSource = sessionGoalSourceSchema.optional().safeParse(input.sourceInput);
+    if (!parsedExecution.success || !parsedSource.success)
+      throw new SessionError('goal_authorization_required', '目标执行选项不合法。');
+    const execution = parsedExecution.data;
+    const sourceInput = parsedSource.data;
+    if (sourceInput) {
+      if (!contentVisible(position, 'members', sourceInput.inputSeq))
+        throw new SessionError('goal_authorization_required', '目标来源已不可读取。');
+      await this.sessions.requireGoalSource(scope, input.actor, sessionId, sourceInput);
+    }
+    const maxElapsedMs = input.quota?.maxElapsedMs;
+    const maxTokens = input.quota?.maxTokens;
+    const plannedWakes = input.continuationPolicy?.maxWakes;
+    const interval = input.continuationPolicy?.intervalMs;
+    if (
+      !Number.isSafeInteger(maxWakes) ||
+      maxWakes < 1 ||
+      maxWakes > 1000 ||
+      (maxTokens !== undefined &&
+        (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
+      (maxElapsedMs !== undefined &&
+        (!Number.isSafeInteger(maxElapsedMs) ||
+          maxElapsedMs < 60_000 ||
+          maxElapsedMs > 2_592_000_000)) ||
+      (plannedWakes !== undefined &&
+        (!Number.isSafeInteger(plannedWakes) || plannedWakes < 1 || plannedWakes > maxWakes)) ||
+      (interval !== undefined &&
+        (!Number.isSafeInteger(interval) || interval < 1000 || interval > 86_400_000))
+    )
+      throw new SessionError(
+        'goal_authorization_required',
+        '目标必须有明确且有限的续行配额和间隔。'
+      );
+    const quota = {
+      maxWakes,
+      ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
+      ...(maxTokens === undefined ? {} : { maxTokens })
+    };
+    const creationDigest = requireDefaultSessionsHash().sha256Hex(
+      JSON.stringify({
+        objective: input.objective,
+        nextWake: input.nextWake?.toISOString() ?? null,
+        quota,
+        continuationPolicy: input.continuationPolicy ?? null,
+        ...(execution === undefined ? {} : { execution }),
+        ...(sourceInput === undefined ? {} : { sourceInput })
+      })
+    );
+    const existing = await this.goals.getGoal(scope, sessionId, input.goalId);
+    if (existing) {
+      if (
+        existing.authorization?.principalId !== input.actor.id ||
+        existing.authorization.creationDigest !== creationDigest
+      )
+        throw new SessionError('goal_revision_conflict', '同一创建凭据不能创建不同目标。');
+    }
+    const executionOptions = existing
+      ? undefined
+      : execution !== undefined
+        ? execution.executionOptions
+        : await this.sessions.recordedExecutionOptions(scope, sessionId);
+    const companionPolicy = existing
+      ? existing.authorization?.companionPolicy
+      : await this.capturePolicy?.(scope, input.actor, sessionId);
+    if (
+      input.expectedCompanionPolicy &&
+      (!companionPolicy ||
+        JSON.stringify(personalDataOwnerRef(companionPolicy)) !==
+          JSON.stringify(personalDataOwnerRef(input.expectedCompanionPolicy)) ||
+        companionPolicy?.revision !== input.expectedCompanionPolicy.revision)
+    )
+      throw new SessionError(
+        'goal_authorization_required',
+        '分身授权在目标准备期间发生变化，请重试。'
+      );
+    const localOwnerAuthentication = (
+      input.actor.authorityCeiling as {
+        localOwnerAuthentication?: LocalOwnerExecutionProof;
+      } | null
+    )?.localOwnerAuthentication;
+    const goal =
+      existing ??
+      (await this.goals.createGoal(scope, sessionId, {
+        ...input,
+        quota,
+        authorization: {
+          ...(localOwnerAuthentication
+            ? { localOwnerAuthentication: structuredClone(localOwnerAuthentication) }
+            : {}),
+          ...(companionPolicy ? { companionPolicy } : {}),
+          principalId: input.actor.id,
+          historyFromInputSeq: position.historyFromInputSeq,
+          sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
+          policyRevision: session.policyRevision,
+          creationDigest,
+          ...(execution === undefined ? {} : { execution: structuredClone(execution) }),
+          ...(executionOptions !== undefined ? { executionOptions } : {})
+        },
+        // Carve the CURRENT stop epoch: a later stop/continue must gate this
+        // goal out instead of letting a pre-stop objective revive.
+        stopEpoch: session.stopEpoch,
+        nextWake:
+          input.nextWake && maxElapsedMs !== undefined
+            ? new Date(Math.min(input.nextWake.getTime(), input.now.getTime() + maxElapsedMs))
+            : (input.nextWake ?? null),
+        now: input.now
+      }));
+    if (
+      goal.authorization?.principalId !== input.actor.id ||
+      goal.authorization.creationDigest !== creationDigest
+    )
+      throw new SessionError('goal_revision_conflict', '同一创建凭据不能创建不同目标。');
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `goal:${goal.id}:created:0`,
+        type: 'goal.created',
+        source: {
+          kind: 'session',
+          id: sessionId,
+          eventId: `goal:${goal.id}:created:0`
+        },
+        actor: { type: input.actor.type, id: input.actor.id },
+        itemId: `goal:${goal.id}`,
+        payload: {
+          goalId: goal.id,
+          objective: goal.objective,
+          status: goal.status,
+          sourceInputSeq: goal.authorization?.sourceInputSeq,
+          stopEpoch: session.stopEpoch
+        },
+        occurredAt: goal.createdAt
+      }
+    ]);
+    return goal;
+  }
+
+  async listForActor(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string
+  ): Promise<SessionGoalRecord[] | null> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) return null;
+    const position = readingPositionOf(
+      session,
+      await this.store.listMemberships(scope, sessionId),
+      actor.type,
+      actor.id
+    );
+    if (!position) return null;
+    return (await this.goals.listGoals(scope, sessionId)).filter((goal) =>
+      contentVisible(position, 'members', goal.authorization?.sourceInputSeq ?? null)
+    );
+  }
+
+  async controlGoal(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    goalId: string,
+    input: { expectedRevision: number; status: 'active' | 'paused' | 'complete' | 'stopped' }
+  ): Promise<SessionGoalRecord> {
+    const session = await this.store.getSession(scope, sessionId);
+    const members = session ? await this.store.listMemberships(scope, sessionId) : [];
+    const role = effectiveRole(members, actor.type, actor.id);
+    const visible = await this.listForActor(scope, actor, sessionId);
+    const goal = visible?.find((candidate) => candidate.id === goalId);
+    if (!session || !goal) throw new SessionError('goal_not_found', '目标不存在。');
+    if (actor.type !== 'human' || !role || !roleAllows(role, 'input.submit'))
+      throw new SessionError('goal_authorization_required', '无权控制目标。');
+    const permitted =
+      goal.status === input.status ||
+      (goal.status === 'active' && ['paused', 'complete', 'stopped'].includes(input.status)) ||
+      (goal.status === 'paused' && ['active', 'complete', 'stopped'].includes(input.status)) ||
+      // The last admitted run may finish after continuation has exhausted its
+      // budget. Only this explicit human control can then attest completion.
+      (goal.status === 'budget_exhausted' && input.status === 'complete');
+    if (!permitted)
+      throw new SessionError(
+        'goal_revision_conflict',
+        '已结束的目标不能重新开启，请创建新的目标。'
+      );
+    if (
+      input.status === 'active' &&
+      (session.dispatchPaused ||
+        session.lifecycle !== 'open' ||
+        goal.stopEpoch !== session.stopEpoch ||
+        !goal.authorization ||
+        goal.authorization.principalId !== actor.id)
+    )
+      throw new SessionError('goal_authorization_required', '目标需要重新授权，请创建新的目标。');
+    if (input.expectedRevision !== goal.revision)
+      throw new SessionError('goal_revision_conflict', '目标已更新，请刷新后重试。');
+    if (input.status === 'active' && this.expired(goal, this.now())) {
+      await this.stopGoal(
+        scope,
+        sessionId,
+        goal,
+        'budget_exhausted',
+        'quota_elapsed_time',
+        this.now()
+      );
+      return (await this.goals.getGoal(scope, sessionId, goalId))!;
+    }
+    const now = this.now();
+    const completion: SessionGoalCompletion | null =
+      input.status === 'complete'
+        ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() }
+        : null;
+    const companionPolicy =
+      input.status === 'active' ? await this.capturePolicy?.(scope, actor, sessionId) : undefined;
+    const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
+      ...(companionPolicy && goal.authorization
+        ? { authorization: { ...goal.authorization, companionPolicy } }
+        : {}),
+      completion,
+      expectedRevision: input.expectedRevision,
+      status: input.status,
+      attention: null,
+      nextWake: input.status === 'active' ? now : null,
+      now,
+      event: {
+        eventId: `goal:${goalId}:updated:${goal.revision + 1}`,
+        type: 'goal.updated',
+        source: {
+          kind: 'session',
+          id: sessionId,
+          eventId: `goal:${goalId}:updated:${goal.revision + 1}`
+        },
+        actor: { type: actor.type, id: actor.id },
+        itemId: `goal:${goalId}`,
+        payload: {
+          goalId,
+          status: input.status,
+          attention: null,
+          completion,
+          sourceInputSeq: goal.authorization?.sourceInputSeq
+        },
+        occurredAt: now
+      }
+    });
+    return updated;
+  }
+
+  /** Wake every due goal (bounded). Returns per-goal outcomes in scan order. */
+  async wakeDue(limit = 50): Promise<GoalWakeOutcome[]> {
+    const now = this.now();
+    const due = await this.goals.listDueGoals(now, limit);
+    const outcomes: GoalWakeOutcome[] = [];
+    for (const entry of due) {
+      if (!this.canWake(entry.goal)) continue;
+      const scope: SessionTenantScope = { tenantId: entry.tenantId };
+      try {
+        const result = await this.wakeOne(scope, entry.sessionId, entry.goal, now);
+        outcomes.push(result);
+      } catch (error) {
+        // A revision CAS loss means another worker owns this wake; anything
+        // else is reported, never swallowed — the next pass retries the same
+        // deterministic token, so nothing multiplies.
+        if (error instanceof SessionError && error.code === 'goal_revision_conflict') {
+          outcomes.push({ goalId: entry.goal.id, outcome: 'conflict' });
+          continue;
+        }
+        outcomes.push({
+          goalId: entry.goal.id,
+          outcome: 'error',
+          message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+    return outcomes;
+  }
+
+  /**
+   * Wake one goal through the full gate chain: lifecycle → stop epoch → quota
+   * → admission. Every refusal is durable and terminal-ish for THIS pass; a
+   * paused goal stays paused, a stop-epoch mismatch stops the goal.
+   */
+  async wakeOne(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goal: SessionGoalRecord,
+    now: Date
+  ): Promise<GoalWakeOutcome> {
+    if (goal.status !== 'active') {
+      return { goalId: goal.id, outcome: 'skipped_lifecycle' };
+    }
+    if (goal.nextWake === null || goal.nextWake.getTime() > now.getTime()) {
+      return { goalId: goal.id, outcome: 'skipped_not_due' };
+    }
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session)
+      return { goalId: goal.id, outcome: 'skipped_lifecycle', message: 'session missing' };
+    if (this.expired(goal, now)) {
+      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'quota_elapsed_time', now);
+      return { goalId: goal.id, outcome: 'budget_exhausted' };
+    }
+    if (session.dispatchPaused) {
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        nextWake: this.boundedWake(goal, now.getTime() + 30_000),
+        now
+      });
+      return { goalId: goal.id, outcome: 'skipped_lifecycle' };
+    }
+    if (session.lifecycle !== 'open') {
+      await this.stopGoal(scope, sessionId, goal, 'stopped', 'session_not_open', now);
+      return { goalId: goal.id, outcome: 'skipped_lifecycle', message: session.lifecycle };
+    }
+    if (!stopEpochMatches(goal.stopEpoch, session.stopEpoch)) {
+      // The session stopped (and possibly continued) after this goal was
+      // carved: pre-stop objectives do not ride the new epoch uninvited.
+      await this.stopGoal(scope, sessionId, goal, 'stopped', 'stop_epoch_advanced', now);
+      return { goalId: goal.id, outcome: 'skipped_stop_epoch' };
+    }
+    const grant = goal.authorization;
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = grant ? effectiveRole(memberships, 'human', grant.principalId) : null;
+    const position = grant
+      ? readingPositionOf(session, memberships, 'human', grant.principalId)
+      : null;
+    if (
+      !grant ||
+      !role ||
+      !roleAllows(role, 'input.submit') ||
+      !position ||
+      position.historyFromInputSeq > grant.sourceInputSeq
+    ) {
+      await this.stopGoal(scope, sessionId, goal, 'stopped', 'goal_authorization_revoked', now);
+      return { goalId: goal.id, outcome: 'submit_refused', message: '目标授权已失效。' };
+    }
+
+    // Idempotent wake number: count durable wake facts, never a counter row.
+    const priorWakes = await this.countWakes(scope, sessionId, goal.id);
+    const hardCap = goal.quota?.maxWakes ?? 1;
+    if (hardCap !== undefined && priorWakes >= hardCap) {
+      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'quota_max_wakes', now);
+      return { goalId: goal.id, outcome: 'budget_exhausted' };
+    }
+    const plannedCap = goal.continuationPolicy?.maxWakes;
+    if (plannedCap !== undefined && priorWakes >= plannedCap) {
+      // A continuation count is a budget, not evidence that the objective was met.
+      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'policy_max_wakes', now);
+      return { goalId: goal.id, outcome: 'budget_exhausted' };
+    }
+
+    const wake = priorWakes + 1;
+    const text = wakeText(goal, wake);
+    const submitted = await this.sessions.submit(
+      { tenantId: scope.tenantId, workspaceId: session.workspaceId },
+      {
+        ...GOAL_ACTOR,
+        authorityCeiling: {
+          tenantId: scope.tenantId,
+          historyFromInputSeq: grant.historyFromInputSeq,
+          onBehalfOf: { userId: grant.principalId, source: 'automation' },
+          ...(grant.localOwnerAuthentication
+            ? { localOwnerAuthentication: structuredClone(grant.localOwnerAuthentication) }
+            : {}),
+          goalContinuation: {
+            goalId: goal.id,
+            revision: goal.revision,
+            wake,
+            policyRevision: session.policyRevision,
+            controlRevision: session.controlRevision
+          }
+        }
+      },
+      {
+        // Parse the persisted selection contract as well: a wake may not gain
+        // submission identity/control fields from a stale or malformed record.
+        ...(grant.execution ? sessionGoalExecutionSchema.parse(grant.execution) : {}),
+        submissionToken: wakeToken(goal.id, wake),
+        sessionId,
+        kind: 'advance',
+        ...(grant.executionOptions ? { executionOptions: grant.executionOptions } : {}),
+        content: { text, goalId: goal.id, wake }
+      }
+    );
+    if (!submitted.ok) {
+      if (submitted.code === 'goal_state_changed') return { goalId: goal.id, outcome: 'conflict' };
+      if (submitted.code === 'session_busy') {
+        // Busy is a durable wait, including for one-shot goals. No input or
+        // wake fact was accepted, so the same wake token and quota survive.
+        await this.goals.updateGoal(scope, sessionId, goal.id, {
+          expectedRevision: goal.revision,
+          nextWake: this.boundedWake(goal, now.getTime() + 30_000),
+          now
+        });
+        return { goalId: goal.id, outcome: 'waiting_for_idle' };
+      }
+      // Explicit admission refusal needs a person's intervention. Keep the
+      // SAME unconsumed wake/token and budget, but remove it from scheduling.
+      // Never persist raw provider/error text in the user-visible record.
+      const attention: SessionGoalAttention = {
+        kind: 'admission_refused',
+        reason: goalRefusalReason(submitted.message),
+        occurredAt: now.toISOString()
+      };
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        status: 'paused',
+        nextWake: null,
+        attention,
+        now,
+        event: {
+          eventId: `goal:${goal.id}:updated:${goal.revision + 1}`,
+          type: 'goal.updated',
+          source: {
+            kind: 'session',
+            id: sessionId,
+            eventId: `goal:${goal.id}:updated:${goal.revision + 1}`
+          },
+          actor: GOAL_ACTOR,
+          itemId: `goal:${goal.id}`,
+          payload: {
+            goalId: goal.id,
+            status: 'paused',
+            attention,
+            sourceInputSeq: grant.sourceInputSeq
+          },
+          occurredAt: now
+        }
+      });
+      return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
+    }
+    const nextWakes = priorWakes + 1;
+    const event: AppendEventInput = {
+      eventId: `goal:${goal.id}:wake:${nextWakes}`,
+      type: 'goal.woken',
+      source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:wake:${nextWakes}` },
+      actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
+      itemId: `goal:${goal.id}`,
+      payload: {
+        goalId: goal.id,
+        sourceInputSeq: grant.sourceInputSeq,
+        wake: nextWakes,
+        inputId: submitted.inputId,
+        disposition: submitted.disposition
+      },
+      occurredAt: now
+    };
+    const reachedPlan = plannedCap !== undefined && nextWakes >= plannedCap;
+    const reachedQuota = hardCap !== undefined && nextWakes >= hardCap;
+    if (reachedQuota) {
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        status: 'budget_exhausted',
+        nextWake: null,
+        now,
+        events: [
+          event,
+          this.stoppedEvent(sessionId, goal, 'budget_exhausted', 'quota_max_wakes', now)
+        ]
+      });
+      return { goalId: goal.id, outcome: 'woken' };
+    }
+    if (reachedPlan) {
+      // The final wake has only been admitted; its work may not even have started.
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        status: 'budget_exhausted',
+        nextWake: null,
+        now,
+        events: [
+          event,
+          this.stoppedEvent(sessionId, goal, 'budget_exhausted', 'policy_max_wakes', now)
+        ]
+      });
+      return { goalId: goal.id, outcome: 'woken' };
+    }
+    await this.goals.updateGoal(scope, sessionId, goal.id, {
+      expectedRevision: goal.revision,
+      nextWake: this.nextWakeAfter(goal, now),
+      event,
+      now
+    });
+    // A repeat submit with the same token replays the original input and
+    // returns it — indistinguishable from the first send, which is exactly
+    // the crash-recovery behavior the deterministic token buys.
+    return { goalId: goal.id, outcome: 'woken' };
+  }
+
+  /**
+   * Wake number n for a goal = the count of `goal.woken` facts already
+   * durable. This is the same evidence the event tail exposes, so an operator
+   * auditing wakes and the engine counting them can never disagree.
+   */
+  private async countWakes(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goalId: string
+  ): Promise<number> {
+    let afterSeq = -1;
+    let wakes = 0;
+    for (;;) {
+      const batch = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
+      if (batch.events.length === 0) break;
+      for (const row of batch.events as SessionEventRow[]) {
+        if (row.type !== 'goal.woken') continue;
+        const payload = (row.payload ?? {}) as { goalId?: unknown };
+        if (payload.goalId === goalId) wakes += 1;
+      }
+      afterSeq = batch.lastSeq;
+      if (batch.events.length < 200) break;
+    }
+    return wakes;
+  }
+
+  private nextWakeAfter(goal: SessionGoalRecord, now: Date): Date | null {
+    const interval = goal.continuationPolicy?.intervalMs;
+    if (interval === undefined) return null; // one-shot unless a policy paces it
+    return this.boundedWake(goal, now.getTime() + interval);
+  }
+
+  private expired(goal: SessionGoalRecord, now: Date): boolean {
+    const elapsed = goal.quota?.maxElapsedMs;
+    return elapsed !== undefined && now.getTime() >= goal.createdAt.getTime() + elapsed;
+  }
+
+  private boundedWake(goal: SessionGoalRecord, time: number): Date {
+    const elapsed = goal.quota?.maxElapsedMs;
+    return new Date(
+      elapsed === undefined ? time : Math.min(time, goal.createdAt.getTime() + elapsed)
+    );
+  }
+
+  private stoppedEvent(
+    sessionId: string,
+    goal: SessionGoalRecord,
+    status: SessionGoalStatus,
+    reason: string,
+    now: Date
+  ): AppendEventInput {
+    return {
+      eventId: `goal:${goal.id}:stopped:${status}`,
+      type: 'goal.stopped',
+      source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:stopped:${status}` },
+      actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
+      itemId: `goal:${goal.id}`,
+      payload: {
+        goalId: goal.id,
+        status,
+        reason,
+        attention: null,
+        sourceInputSeq: goal.authorization?.sourceInputSeq
+      },
+      occurredAt: now
+    };
+  }
+
+  /** Terminal transition + durable `goal.stopped` fact share the same CAS. */
+  private async stopGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goal: SessionGoalRecord,
+    status: SessionGoalStatus,
+    reason: string,
+    now: Date
+  ): Promise<void> {
+    await this.goals.updateGoal(scope, sessionId, goal.id, {
+      expectedRevision: goal.revision,
+      status,
+      attention: null,
+      nextWake: null,
+      now,
+      event: this.stoppedEvent(sessionId, goal, status, reason, now)
+    });
+  }
+}
+
+/** Only bounded classifications cross into durable product diagnostics. */
+function goalRefusalReason(reason: string): SessionGoalAttention['reason'] {
+  if (/^(model_|default_model_|connected_model_)/.test(reason)) return 'model_unavailable';
+  if (/^(project_|local_project_)/.test(reason)) return 'project_unavailable';
+  if (/^(resource_|attachment_|document_|knowledge_)/.test(reason)) return 'resources_unavailable';
+  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason))
+    return 'capability_unavailable';
+  if (
+    /^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) ||
+    /(_not_authorized|_authorization_changed)$/.test(reason)
+  )
+    return 'authorization_required';
+  return 'execution_unavailable';
+}

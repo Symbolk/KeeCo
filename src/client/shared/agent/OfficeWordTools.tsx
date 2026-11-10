@@ -1,0 +1,696 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { Button as TextButton, OutlineButton, Dropdown } from '@keeco/components/basic';
+import {
+  Menu,
+  ChevronDown,
+  ListTree,
+  Replace,
+  Search,
+  ScanLine,
+  File,
+  RectangleHorizontal,
+  Hash,
+  PanelTop,
+  SeparatorHorizontal,
+  Bookmark,
+  Ruler,
+  Columns3,
+  Settings2,
+  List,
+  Minus,
+  MessageSquarePlus,
+  ArrowUp,
+  ArrowDown,
+  AlignLeft,
+  Maximize,
+  Globe,
+  Files,
+  FileText,
+  ZoomIn,
+  Percent,
+  Play
+} from 'lucide-react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { DocxBlock } from '../api/office';
+import type { OfficeSession } from './useOfficeSession';
+import { wordStructuralDraft, wordDraftText } from './officeWordEditing';
+import { OfficeToolbarTabs } from './OfficeToolbarChrome';
+import { OfficeViewActive } from './officeViewState';
+import './OfficeWordChrome.css';
+import { OfficeWordPageSettings } from './OfficeWordPageSettings';
+import {
+  wordInsertItems,
+  wordDropdownItems,
+  wordBreakItems,
+  wordHeaderFooterItems,
+  wordPageNumberItems,
+  type WordMenuItem
+} from './OfficeWordInsertMenu';
+
+export function officeWordPages(blocks: DocxBlock[]): DocxBlock[][] {
+  const pages: DocxBlock[][] = [[]];
+  for (const block of blocks) {
+    if (block.pageBreakBefore && pages.at(-1)!.length) pages.push([]);
+    pages.at(-1)!.push(block);
+  }
+  return pages;
+}
+
+export function OfficeWordTools({
+  session,
+  onFocusBlock,
+  activeBlock,
+  toolbar,
+  toolbarMore,
+  expandedToolbar,
+  expanded = false,
+  hidden = false,
+  expandedPanelId,
+  pictureTool,
+  tableTool,
+  toolbarToggle,
+  linkTools,
+  pageBreakTool,
+  toolbarNotice,
+  statusActionsContainer,
+  children
+}: {
+  session: OfficeSession;
+  onFocusBlock: (id: string) => void;
+  activeBlock?: string;
+  toolbar?: ReactNode;
+  toolbarMore?: ReactNode;
+  expandedToolbar?: ReactNode;
+  expanded?: boolean;
+  hidden?: boolean;
+  expandedPanelId?: string;
+  pictureTool?: ReactNode;
+  tableTool?: ReactNode;
+  toolbarToggle?: ReactNode;
+  linkTools?: ReactNode;
+  pageBreakTool?: ReactNode;
+  toolbarNotice?: ReactNode;
+  statusActionsContainer?: HTMLElement | null;
+  children?: ReactNode;
+}) {
+  useInterfaceLanguage();
+  const active = useContext(OfficeViewActive);
+  const [ribbonTab, setRibbonTab] = useState('开始');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const pageSettingsTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(
+    () => setPageSettingsOpen(false),
+    [active, expanded, hidden, session.document?.documentId]
+  );
+  useEffect(() => setMenuOpen(false), [active, expanded, hidden, session.document?.documentId]);
+  useEffect(() => {
+    setRibbonTab('开始');
+  }, [expanded, session.document?.documentId]);
+  const [query, setQuery] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [panel, setPanel] = useState<'find' | 'outline' | undefined>();
+  const [notice, setNotice] = useState('');
+  const inspect = session.document?.result?.inspect;
+  const blocks = wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks;
+  const layout = inspect?.pageLayout;
+  const locked = Boolean(
+    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+  );
+  const textOf = (block: DocxBlock) => wordDraftText(block, session.values);
+  const matches = query
+    ? blocks.filter((block) => block.text !== undefined && textOf(block).includes(query))
+    : [];
+  const matchCount = matches.reduce((total, block) => {
+    const text = textOf(block);
+    return total + (text.length - text.split(query).join('').length) / query.length;
+  }, 0);
+  const unsafeMatch = matches.some((block) => block.editable === false || block.truncated);
+  const replaceAll = async () => {
+    const document = session.document;
+    if (!document || !query || !matchCount || locked) return;
+    if (session.dirty) {
+      setNotice(interfaceCopy('请先保存当前段落草稿，再执行整篇替换。'));
+      return;
+    }
+    if (unsafeMatch) {
+      setNotice(interfaceCopy('命中包含不可安全替换或未完整读取的段落，请缩小范围。'));
+      return;
+    }
+    setNotice(interfaceCopy('正在核对命中并保存…'));
+    const saved = await session.run('transact', {
+      baseVersion: document.version,
+      baseDigest: document.digest,
+      commands: [{ type: 'replaceAllText', find: query, replacement, expectedMatches: matchCount }]
+    });
+    setNotice(
+      saved
+        ? interfaceCopy('已保存替换 {{v0}} 处', { v0: matchCount })
+        : interfaceCopy('替换未保存，请核对文档状态后重试。')
+    );
+  };
+  const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
+    items: [
+      {
+        key: 'insert',
+        label: interfaceCopy('插入'),
+        children: wordInsertItems({ pictureTool, tableTool, linkTool: linkTools, pageBreakTool })
+      },
+      {
+        key: 'page',
+        label: interfaceCopy('页面'),
+        children: [
+          {
+            key: 'margin',
+            label: interfaceCopy('页边距'),
+            icon: ScanLine,
+            disabled: locked,
+            children: [
+              { key: 'margin:72', label: interfaceCopy('常规 · 上下 2.54 / 左右 3.18 cm') },
+              { key: 'margin:36', label: interfaceCopy('窄 · 1.27 cm') },
+              { key: 'margin:108', label: interfaceCopy('宽 · 3.81 cm') }
+            ]
+          },
+          {
+            key: 'size',
+            label: interfaceCopy('页面大小'),
+            icon: File,
+            disabled: locked,
+            children: ['A4', 'Letter'].map((value) => ({
+              key: 'size:' + value,
+              label: (layout?.pageSize === value ? '✓ ' : '') + value
+            }))
+          },
+          {
+            key: 'orientation',
+            label: interfaceCopy('页面方向'),
+            icon: RectangleHorizontal,
+            disabled: locked,
+            children: [
+              { key: 'orientation:portrait', label: interfaceCopy('纵向') },
+              { key: 'orientation:landscape', label: interfaceCopy('横向') }
+            ]
+          },
+          {
+            key: 'page-number',
+            label: interfaceCopy('页码'),
+            icon: Hash,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'header-footer',
+            label: interfaceCopy('页眉页脚'),
+            icon: PanelTop,
+            disabled: true
+          },
+          {
+            key: 'breaks',
+            label: interfaceCopy('分隔符'),
+            icon: SeparatorHorizontal,
+            children: wordBreakItems(pageBreakTool)
+          },
+          { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
+          { key: 'bookmark', label: interfaceCopy('书签'), icon: Bookmark, disabled: true },
+          { key: 'ruler', label: interfaceCopy('标尺'), icon: Ruler, disabled: true },
+          {
+            key: 'columns',
+            label: interfaceCopy('分栏'),
+            icon: Columns3,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'page-settings',
+            label: interfaceCopy('页面设置'),
+            icon: Settings2,
+            groupStart: true
+          }
+        ]
+      },
+      {
+        key: 'reference',
+        label: interfaceCopy('引用'),
+        children: [
+          { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+          { key: 'update-toc', label: interfaceCopy('更新目录'), icon: ListTree, disabled: true },
+          {
+            key: 'toc-settings',
+            label: interfaceCopy('设置目录'),
+            icon: Settings2,
+            disabled: true
+          },
+          {
+            key: 'footnote',
+            label: interfaceCopy('插入脚注'),
+            icon: FileText,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'previous-footnote',
+            label: interfaceCopy('上一条脚注'),
+            icon: ArrowUp,
+            disabled: true
+          },
+          {
+            key: 'next-footnote',
+            label: interfaceCopy('下一条脚注'),
+            icon: ArrowDown,
+            disabled: true
+          },
+          {
+            key: 'endnote',
+            label: interfaceCopy('插入尾注'),
+            icon: FileText,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'previous-endnote',
+            label: interfaceCopy('上一条尾注'),
+            icon: ArrowUp,
+            disabled: true
+          },
+          {
+            key: 'next-endnote',
+            label: interfaceCopy('下一条尾注'),
+            icon: ArrowDown,
+            disabled: true
+          },
+          {
+            key: 'split-line',
+            label: interfaceCopy('分隔线'),
+            icon: Minus,
+            disabled: true,
+            groupStart: true
+          },
+          { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true }
+        ]
+      },
+      {
+        key: 'view',
+        label: interfaceCopy('视图'),
+        children: [
+          { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+          { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
+          { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
+          { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
+          {
+            key: 'outline',
+            label: expanded
+              ? interfaceCopy('大纲')
+              : panel === 'outline'
+                ? interfaceCopy('隐藏大纲')
+                : interfaceCopy('显示大纲'),
+            icon: ListTree
+          },
+          {
+            key: 'scale',
+            label: interfaceCopy('显示比例'),
+            icon: ZoomIn,
+            disabled: true,
+            groupStart: true
+          },
+          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: true },
+          {
+            key: 'presentation',
+            label: interfaceCopy('开始演示'),
+            icon: Play,
+            disabled: true,
+            groupStart: true
+          }
+        ]
+      }
+    ],
+    onClick: ({ key: rawKey }: { key: string }) => {
+      const key = rawKey.split('/').at(-1)!;
+      if (key === 'page-settings') {
+        setPageSettingsOpen(true);
+        return;
+      }
+      if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      if (locked) return;
+      const [kind, value] = key.split(':');
+      const pageLayout =
+        kind === 'size'
+          ? { pageSize: value }
+          : kind === 'orientation'
+            ? { orientation: value }
+            : kind === 'margin'
+              ? {
+                  marginTopPt: Number(value),
+                  marginBottomPt: Number(value),
+                  marginLeftPt: value === '72' ? 90 : Number(value),
+                  marginRightPt: value === '72' ? 90 : Number(value)
+                }
+              : undefined;
+      if (pageLayout)
+        void session.run('transact', {
+          commands: [{ type: 'setPageLayout', pageLayout }]
+        });
+    }
+  };
+  // Compact menus follow the reference; professional page controls retain existing actions.
+  const compactMenuItems: WordMenuItem[] = [
+    wordMenu.items[0]!,
+    {
+      key: 'page',
+      label: interfaceCopy('页面'),
+      children: [
+        {
+          key: 'outline',
+          label: panel === 'outline' ? interfaceCopy('隐藏大纲') : interfaceCopy('显示大纲'),
+          icon: ListTree
+        },
+        { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
+        {
+          key: 'comments',
+          label: interfaceCopy('显示批注'),
+          icon: MessageSquarePlus,
+          disabled: true
+        },
+        { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+        { key: 'bookmarks', label: interfaceCopy('查看全部书签'), icon: Bookmark, disabled: true },
+        {
+          key: 'page-settings',
+          label: interfaceCopy('页面设置'),
+          icon: Settings2,
+          groupStart: true
+        },
+        { key: 'columns', label: interfaceCopy('分栏'), icon: Columns3, disabled: true },
+        {
+          key: 'page-number',
+          label: interfaceCopy('页码'),
+          icon: Hash,
+          children: wordPageNumberItems
+        },
+        {
+          key: 'header-footer',
+          label: interfaceCopy('页眉页脚'),
+          icon: PanelTop,
+          children: wordHeaderFooterItems
+        }
+      ]
+    },
+    {
+      key: 'reference',
+      label: interfaceCopy('引用'),
+      children: [
+        { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+        { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
+        { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
+        { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },
+        {
+          key: 'locate-note',
+          label: interfaceCopy('定位到脚注尾注'),
+          disabled: true,
+          groupStart: true
+        }
+      ]
+    },
+    {
+      ...wordMenu.items[3]!,
+      children: wordMenu.items[3]!.children!.filter((item) => item.key !== 'outline')
+    }
+  ];
+  const quickActions = (
+    <>
+      <TextButton
+        type="text"
+        size="small"
+        aria-label={interfaceCopy('查找替换')}
+        title={interfaceCopy('查找和替换')}
+        icon={<Search size={14} />}
+        aria-pressed={panel === 'find'}
+        onClick={() => setPanel(panel === 'find' ? undefined : 'find')}
+      />
+      {toolbarToggle}
+    </>
+  );
+  const ribbonItems =
+    wordMenu.items.find((item) => item.label === interfaceCopy(ribbonTab))?.children ?? [];
+  return (
+    <>
+      {statusActionsContainer
+        ? createPortal(
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('大纲')}
+              aria-pressed={panel === 'outline'}
+              onClick={() => setPanel(panel === 'outline' ? undefined : 'outline')}
+            >
+              <ListTree size={14} />
+              {interfaceCopy('大纲')}
+            </TextButton>,
+            statusActionsContainer
+          )
+        : null}
+      {active ? (
+        <section className="office-word-chrome" aria-label={interfaceCopy('Word 工具栏')}>
+          {hidden ? (
+            <div className="office-word-hidden-toolbar" aria-label={interfaceCopy('已隐藏工具栏')}>
+              {toolbarToggle}
+            </div>
+          ) : expanded ? (
+            <div className="office-word-full-toolbar" id={expandedPanelId}>
+              <OfficeToolbarTabs
+                label={interfaceCopy('Word 完整工具栏')}
+                tabs={['开始', '插入', '页面', '引用', '视图']}
+                active={ribbonTab}
+                onChange={setRibbonTab}
+              >
+                {ribbonTab === '开始' ? (
+                  <>
+                    <div
+                      className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
+                      role="toolbar"
+                      aria-label={interfaceCopy('开始编辑工具')}
+                    >
+                      {toolbar}
+                    </div>
+                    {expandedToolbar}
+                  </>
+                ) : (
+                  <div
+                    className="office-word-ribbon-commands"
+                    role="toolbar"
+                    aria-label={interfaceCopy('{{v0}}工具', { v0: interfaceCopy(ribbonTab) })}
+                  >
+                    {ribbonItems.map((item) => (
+                      <div
+                        className={`office-word-ribbon-command${item.icon ? ' has-icon' : ''}${item.groupStart ? ' starts-group' : ''}`}
+                        key={item.key}
+                      >
+                        {item.children ? (
+                          <Dropdown
+                            trigger={['click']}
+                            menu={{
+                              items: wordDropdownItems(item.children),
+                              onClick: wordMenu.onClick
+                            }}
+                          >
+                            <TextButton
+                              type="text"
+                              disabled={item.disabled}
+                              onMouseDown={(event) => event.preventDefault()}
+                            >
+                              {item.icon ? <item.icon size={21} aria-hidden /> : null}
+                              <span>{item.label}</span>
+                              <ChevronDown className="office-ribbon-dropdown-arrow" size={12} />
+                            </TextButton>
+                          </Dropdown>
+                        ) : typeof item.label === 'string' ? (
+                          <TextButton
+                            type="text"
+                            ref={item.key === 'page-settings' ? pageSettingsTrigger : undefined}
+                            aria-haspopup={item.key === 'page-settings' ? 'dialog' : undefined}
+                            disabled={item.disabled}
+                            title={item.disabled ? interfaceCopy('此功能暂未接入') : item.label}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => wordMenu.onClick({ key: item.key })}
+                          >
+                            {item.icon ? <item.icon size={21} aria-hidden /> : null}
+                            <span>{item.label}</span>
+                          </TextButton>
+                        ) : (
+                          item.label
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </OfficeToolbarTabs>
+              <div className="office-word-ribbon-quick-actions">{quickActions}</div>
+            </div>
+          ) : (
+            <div
+              className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
+              aria-label={interfaceCopy('文档导航与页面布局')}
+              role="toolbar"
+            >
+              <Dropdown
+                trigger={['click']}
+                destroyOnHidden
+                open={menuOpen}
+                onOpenChange={(open, info) => {
+                  if (info.source === 'trigger') setMenuOpen(open);
+                }}
+                menu={{
+                  items: wordDropdownItems(compactMenuItems),
+                  onClick: (event) => {
+                    wordMenu.onClick(event);
+                    // Keep the nested table form / file input mounted while it is in use.
+                    if (!['table', 'picture'].includes(event.key.split('/').at(-1)!))
+                      setMenuOpen(false);
+                  }
+                }}
+              >
+                <TextButton
+                  type="text"
+                  size="small"
+                  ref={menuTrigger}
+                  aria-label={interfaceCopy('菜单')}
+                  aria-expanded={menuOpen}
+                  title={interfaceCopy('菜单')}
+                  className="office-toolbar-menu-trigger"
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  <Menu size={14} />
+                  <span className="office-toolbar-command-label">{interfaceCopy('菜单')}</span>
+                  <ChevronDown size={12} />
+                </TextButton>
+              </Dropdown>
+              <div className="office-word-scroll-tools">{toolbar}</div>
+              <div className="office-word-compact-quick-actions">
+                {toolbarMore}
+                {quickActions}
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+      {pageSettingsOpen && active ? (
+        <OfficeWordPageSettings
+          layout={layout}
+          onClose={() => {
+            setPageSettingsOpen(false);
+            requestAnimationFrame(() =>
+              (pageSettingsTrigger.current ?? menuTrigger.current)?.focus()
+            );
+          }}
+        />
+      ) : null}
+      {toolbarNotice}
+      <div className="office-word-workspace">
+        {panel === 'outline' ? (
+          <nav className="office-word-outline" aria-label={interfaceCopy('文档大纲')}>
+            <strong>{interfaceCopy('目录')}</strong>
+            {!blocks.some((block) =>
+              block.outlineLevel !== undefined
+                ? block.outlineLevel < 9
+                : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
+            ) ? (
+              <p>{interfaceCopy('暂无目录。将段落设为标题样式后，会在这里显示。')}</p>
+            ) : null}
+            {blocks
+              .filter((block) =>
+                block.outlineLevel !== undefined
+                  ? block.outlineLevel < 9
+                  : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
+              )
+              .map((block) => (
+                <OutlineButton
+                  autoInsertSpace={false}
+                  htmlType="button"
+                  key={block.blockId}
+                  aria-current={activeBlock === block.blockId ? 'location' : undefined}
+                  depth={
+                    block.outlineLevel ??
+                    Math.max(0, Number(block.style?.match(/Heading([1-6])/i)?.[1] ?? 1) - 1)
+                  }
+                  onClick={() => onFocusBlock(block.blockId)}
+                  type="text"
+                >
+                  {textOf(block) || interfaceCopy('空标题')}
+                </OutlineButton>
+              ))}
+          </nav>
+        ) : null}
+        {panel === 'find' ? (
+          <div
+            className="office-word-find"
+            role="search"
+            aria-label={interfaceCopy('查找替换文档文字')}
+          >
+            <TextInput
+              aria-label={interfaceCopy('查找内容')}
+              placeholder={interfaceCopy('查找文档文字')}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setNotice('');
+              }}
+            />
+            <TextInput
+              aria-label={interfaceCopy('替换内容')}
+              placeholder={interfaceCopy('替换为')}
+              value={replacement}
+              onChange={(event) => setReplacement(event.target.value)}
+            />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={!matches.length}
+              onClick={() => onFocusBlock(matches[0]!.blockId)}
+              type="text"
+            >
+              {interfaceCopy('定位结果 · ')}
+              {matches.length}
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={
+                locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
+              }
+              onClick={() => void replaceAll()}
+              type="text"
+            >
+              <Replace size={14} />
+              {interfaceCopy('全部替换 · ')}
+              {matchCount}
+            </TextButton>
+            {session.dirty ? (
+              <span role="status">{interfaceCopy('请先保存当前段落草稿')}</span>
+            ) : null}
+            {unsafeMatch ? (
+              <span role="status">{interfaceCopy('包含不可安全替换或未完整读取的段落')}</span>
+            ) : null}
+            {notice ? <span role="status">{notice}</span> : null}
+            {matches.map((block) => (
+              <TextButton
+                autoInsertSpace={false}
+                key={block.blockId}
+                htmlType="button"
+                className="office-word-search-result"
+                onClick={() => onFocusBlock(block.blockId)}
+                type="text"
+              >
+                {textOf(block).slice(
+                  Math.max(0, textOf(block).indexOf(query) - 16),
+                  textOf(block).indexOf(query) + query.length + 60
+                )}
+              </TextButton>
+            ))}
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </>
+  );
+}

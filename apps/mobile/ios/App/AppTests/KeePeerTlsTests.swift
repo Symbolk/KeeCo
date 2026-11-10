@@ -1,0 +1,67 @@
+import Foundation
+import Security
+import XCTest
+@testable import App
+
+final class KeePeerTlsTests: XCTestCase {
+  private func call(_ peer: KeePeerTls, _ operation: String, _ input: [String: Any] = [:]) throws -> [String: Any] {
+    let data = try JSONSerialization.data(withJSONObject: input)
+    return try JSONSerialization.jsonObject(with: Data(peer.call(operation, String(data: data, encoding: .utf8)!).utf8)) as! [String: Any]
+  }
+  private func event(_ peer: KeePeerTls, kind: String, id: Int? = nil) async throws -> [String: Any] {
+    for _ in 0..<220 {
+      let events = try call(peer, "poll")["value"] as? [[String: Any]] ?? []
+      if let found = events.first(where: { ($0["kind"] as? String) == kind && (id == nil || ($0["id"] as? Int) == id) }) { return found }
+      if let failure = events.first(where: { ($0["kind"] as? String) == "error" }) { throw KeePeerTls.Refusal(code: failure["code"] as? String ?? "test_failure") }
+      try await Task.sleep(nanoseconds: 50_000_000)
+    }
+    throw KeePeerTls.Refusal(code: "test_timeout")
+  }
+  func testMutualPinnedTlsAndOpaqueKeys() async throws {
+    let ids = ["019a1234-0000-7000-8000-000000000101", "019a1234-0000-7000-8000-000000000102", "019a1234-0000-7000-8000-000000000103"]
+    let namespace = "test.keeco.peer.\(ProcessInfo.processInfo.globallyUniqueString)"
+    let a = KeePeerTls(namespace: namespace), b = KeePeerTls(namespace: namespace)
+    defer {
+      a.close(); b.close()
+      for id in ids {
+        SecItemDelete([kSecClass: kSecClassKey, kSecAttrApplicationTag: Data("\(namespace).\(id)".utf8)] as CFDictionary)
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: namespace, kSecAttrAccount: id] as CFDictionary)
+      }
+    }
+    let certA = try XCTUnwrap(call(a, "certificate-create", ["deviceId": ids[0]])["value"] as? [String: Any])
+    let certB = try XCTUnwrap(call(b, "certificate-create", ["deviceId": ids[1]])["value"] as? [String: Any])
+    XCTAssertEqual(certA["privateKey"] as? String, "\(namespace).\(ids[0])")
+    XCTAssertEqual(try call(a, "certificate-create", ["deviceId": ids[0]])["value"] as? NSDictionary, certA as NSDictionary)
+    XCTAssertNotNil(try call(a, "certificate-read", ["certificate": certA["certificate"]!, "now": 0])["error"])
+    let listening = try XCTUnwrap(call(b, "listen", ["device": certB, "privateKey": certB["privateKey"]!, "address": "127.0.0.1", "port": 0])["value"] as? [String: Any])
+    let listener = try XCTUnwrap(listening["id"] as? Int)
+    let ready = try await event(b, kind: "result", id: listener)
+    let port = try XCTUnwrap((ready["value"] as? [String: Any])?["port"] as? Int)
+    let input = certA.merging(["endpoint": "https://127.0.0.1:\(port)", "peerCertificate": certB["certificate"]!, "path": "/v1/hello", "body": ["version": 1]]) { _, b in b }
+    let request = try XCTUnwrap(call(a, "request", input)["value"] as? Int)
+    let incoming = try await event(b, kind: "incoming")
+    XCTAssertEqual((incoming["peer"] as? [String: Any])?["deviceId"] as? String, ids[0])
+    _ = try call(b, "respond", ["id": incoming["id"]!, "status": 200, "value": ["accepted": true]])
+    let response = try await event(a, kind: "result", id: request)
+    XCTAssertEqual((response["value"] as? [String: Any])?["accepted"] as? Bool, true)
+    var compactInput = input
+    compactInput.removeValue(forKey: "peerCertificate")
+    compactInput["peerFingerprint"] = certB["fingerprint"]!
+    compactInput["path"] = "/v1/pair/invitation"
+    compactInput["body"] = ["secret": "isolated-qr-secret"]
+    let compactRequest = try XCTUnwrap(call(a, "request", compactInput)["value"] as? Int)
+    let compactIncoming = try await event(b, kind: "incoming")
+    XCTAssertEqual(compactIncoming["path"] as? String, "/v1/pair/invitation")
+    _ = try call(b, "respond", ["id": compactIncoming["id"]!, "status": 200, "value": ["accepted": true]])
+    _ = try await event(a, kind: "result", id: compactRequest)
+    compactInput["peerFingerprint"] = String(repeating: "0", count: 64)
+    _ = try call(a, "request", compactInput)
+    do { _ = try await event(a, kind: "result"); XCTFail("wrong fingerprint was accepted") } catch { }
+    XCTAssertEqual((try call(b, "poll")["value"] as? [Any])?.count, 0)
+    let wrong = try XCTUnwrap(call(a, "certificate-create", ["deviceId": ids[2]])["value"] as? [String: Any])
+    _ = try call(a, "request", input.merging(["peerCertificate": wrong["certificate"]!]) { _, b in b })
+    do { _ = try await event(a, kind: "result"); XCTFail("wrong pin was accepted") } catch { }
+    XCTAssertEqual((try call(b, "poll")["value"] as? [Any])?.count, 0)
+    _ = try call(b, "stop", ["id": listener])
+  }
+}

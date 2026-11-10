@@ -1,0 +1,15 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "kind": "request",
+  "role": "client",
+  "clientKind": "web",
+  "presentation": {
+    "pointer": true,
+    "keyboard": true,
+    "touch": false,
+    "viewport": { "width": 1440, "height": 900 },
+    "rendersImages": true
+  },
+  "wants": ["view.live_frames", "view.cdp_screencast", "files.receive"],
+  "issuedAt": "2026-10-14T09:00:00.000Z"
+}

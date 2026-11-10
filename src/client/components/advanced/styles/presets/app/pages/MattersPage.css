@@ -1,0 +1,6 @@
+/* Component-owned appearance for the app/pages/MattersPage.css host. Page CSS contains layout only. */
+.matter-list-link:focus-visible,
+.matters-start-link:focus-visible {
+  outline: 2px solid var(--coll-accent, var(--app-primary));
+  outline-offset: 3px;
+}

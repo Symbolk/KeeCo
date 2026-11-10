@@ -1,0 +1,930 @@
+import { describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import { SecretsBox } from '@keeco/secrets';
+import {
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  type CatalogActor
+} from '@keeco/model-gateway';
+import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
+
+/**
+ * REST-surface tests for the model catalog. buildApp wiring belongs to P00,
+ * so these register the routes on a bare Fastify instance with an explicit
+ * dev-fixture actor resolver (header-driven; production identity is P01's).
+ */
+
+const CANARY = 'sk-live-do-not-leak-1234';
+
+function fixtureActor(header: string | undefined): CatalogActor {
+  // Dev fixture only: x-test-user names the acting user; "admin-1" carries
+  // the tenant-admin bit. Real actor resolution is injected by P00/P01.
+  const userId = header ?? 'admin-1';
+  return { tenantId: 't1', userId, admin: userId === 'admin-1' };
+}
+
+async function server(
+  fakeFetch: { impl: typeof fetch } = { impl: fetch }
+): Promise<FastifyInstance> {
+  const app = Fastify({ logger: false });
+  const store = new InMemoryModelCatalogStore();
+  const credentials = new ProviderCredentialResolver(
+    new SecretsBox({ masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' })
+  );
+  const probe = new ProviderProbe({
+    store,
+    credentials,
+    fetchImpl: ((input: string | URL | Request, init?: RequestInit) =>
+      fakeFetch.impl(input, init)) as typeof fetch
+  });
+  const service = new ModelCatalogService(
+    store,
+    credentials,
+    probe,
+    new TenantScopeModelAccessPolicy(store)
+  );
+  registerModelCatalogRoutes(app, {
+    service,
+    resolveActor: (request) => fixtureActor(request.headers['x-test-user'] as string | undefined)
+  });
+  return app;
+}
+
+const admin = { 'x-test-user': 'admin-1' };
+const userA = { 'x-test-user': 'user-a' };
+const userB = { 'x-test-user': 'user-b' };
+
+describe('model catalog API', () => {
+  it.each(['platform', 'own'])(
+    'returns stored pricing to management, user and documentation views (%s)',
+    async (scope) => {
+      const app = await server();
+      try {
+        const headers = scope === 'own' ? userA : admin;
+        const provider = await app.inject({
+          method: 'POST',
+          url: `/api/v1/model-providers?scope=${scope}`,
+          headers,
+          payload: {
+            providerKey: 'pricing',
+            name: 'Pricing',
+            baseUrl: 'https://example.invalid/v1'
+          }
+        });
+        expect(provider.statusCode).toBe(201);
+        const pricing = {
+          currency: 'USD',
+          inputPer1k: '0.002',
+          outputPer1k: '0.006',
+          implicitCacheHitPer1k: '0',
+          explicitCacheReadPer1k: '0.0002',
+          cacheCreationPer1k: '0.0025',
+          timeOfDayPricing: {
+            version: 1,
+            timeZone: 'Asia/Shanghai',
+            bands: [{ start: '00:00', end: '08:00', prices: { inputPer1k: '0.001' } }]
+          }
+        };
+        const created = await app.inject({
+          method: 'POST',
+          url: `/api/v1/models?scope=${scope}`,
+          headers,
+          payload: {
+            providerId: provider.json().data.id,
+            modelId: 'priced-model',
+            upstreamModelId: 'priced-model',
+            name: 'Priced model',
+            pricing
+          }
+        });
+        expect(created.statusCode).toBe(201);
+        const id = created.json().data.id;
+        if (scope === 'platform') {
+          const grant = await app.inject({
+            method: 'POST',
+            url: '/api/v1/model-grants',
+            headers: admin,
+            payload: { modelCatalogId: id, scope: 'tenant', subjectId: 't1' }
+          });
+          expect(grant.statusCode).toBe(201);
+        }
+        const expected = {
+          id,
+          pricing,
+          priceCurrency: 'USD',
+          inputPriceCurrency: 'USD',
+          inputPricePer1k: 0.002,
+          inputPriceCentsPer1k: 0.2,
+          outputPricePer1k: 0.006,
+          outputPriceCentsPer1k: 0.6,
+          implicitCacheHitPricePer1k: 0,
+          explicitCacheReadPricePer1k: 0.0002,
+          cacheCreationPricePer1k: 0.0025
+        };
+        for (const url of [
+          `/api/v1/models?scope=${scope}`,
+          '/api/self/v1/models',
+          '/api/v1/models/available'
+        ]) {
+          const result = await app.inject({
+            url,
+            headers: url.includes('?scope=') ? headers : userA
+          });
+          expect(result.statusCode).toBe(200);
+          expect(result.json().data).toEqual([expect.objectContaining(expected)]);
+        }
+        const detail = await app.inject({
+          url: `/api/self/v1/models/detail?modelId=${id}`,
+          headers: userA
+        });
+        expect(detail.statusCode).toBe(200);
+        expect(detail.json().data).toMatchObject(expected);
+        const cleared = await app.inject({
+          method: 'POST',
+          url: `/api/v1/models/update?id=${id}&scope=${scope}`,
+          headers,
+          payload: { pricing: null }
+        });
+        expect(cleared.statusCode).toBe(200);
+        expect(cleared.json().data.pricing).toBeNull();
+        expect(cleared.json().data).not.toHaveProperty('inputPricePer1k');
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
+  it('tests the actual personal model without admin access and protects other owners', async () => {
+    const requests: { url: string; body: unknown }[] = [];
+    const app = await server({
+      impl: (async (url, init) => {
+        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch
+    });
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: userA,
+        payload: {
+          providerKey: 'setup-1',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: CANARY
+        }
+      });
+      const providerId = created.json().data.id;
+      const payload = {
+        providerId,
+        protocol: 'anthropic.messages',
+        upstreamModelId: 'actual-model'
+      };
+      const result = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection?scope=platform',
+        headers: userA,
+        payload
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data.status).toBe('passed');
+      expect(requests).toEqual([
+        {
+          url: 'https://example.invalid/v1/messages',
+          body: {
+            model: 'actual-model',
+            max_tokens: 1,
+            messages: [{ role: 'user', content: 'ping' }]
+          }
+        }
+      ]);
+      expect(result.body).not.toContain(CANARY);
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userB,
+        payload
+      });
+      expect([403, 404]).toContain(denied.statusCode);
+      expect(requests).toHaveLength(1);
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userA,
+        payload: { ...payload, upstreamModelId: ' ' }
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(requests).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('reports rejected credentials without leaking upstream content', async () => {
+    const app = await server({
+      impl: (async () => new Response(CANARY, { status: 401 })) as typeof fetch
+    });
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: userA,
+        payload: {
+          providerKey: 'setup-1',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: CANARY
+        }
+      });
+      const result = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userA,
+        payload: {
+          providerId: created.json().data.id,
+          protocol: 'openai.chat',
+          upstreamModelId: 'actual-model'
+        }
+      });
+      expect(result.json().data).toMatchObject({
+        status: 'failed',
+        failureKind: 'auth_rejected',
+        statusCode: 401
+      });
+      expect(result.body).not.toContain(CANARY);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps personal ownership when the same person also manages shared models', async () => {
+    const app = await server();
+    try {
+      const personal = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: admin,
+        payload: {
+          providerKey: 'personal-admin',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1'
+        }
+      });
+      expect(personal.statusCode).toBe(201);
+      const provider = personal.json().data;
+      expect(provider.ownerUserId).toBe('admin-1');
+      const ownList = await app.inject({
+        url: '/api/v1/model-providers?scope=own',
+        headers: admin
+      });
+      expect(ownList.statusCode).toBe(200);
+      expect(ownList.json().data.map((row: { id: string }) => row.id)).toEqual([provider.id]);
+      const shared = await app.inject({ url: '/api/v1/model-providers', headers: admin });
+      expect(shared.json().data).toEqual([]);
+      const model = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=own',
+        headers: admin,
+        payload: {
+          providerId: provider.id,
+          modelId: 'personal-admin',
+          upstreamModelId: 'upstream',
+          name: 'Personal'
+        }
+      });
+      expect(model.statusCode).toBe(201);
+      expect(model.json().data.ownerUserId).toBe('admin-1');
+      const modelId = model.json().data.id;
+      const routes = await app.inject({
+        url: `/api/v1/models/routes?scope=own&id=${modelId}`,
+        headers: admin
+      });
+      expect(routes.json().data).toMatchObject([
+        { providerId: provider.id, routeKind: 'catalog_default' }
+      ]);
+      const renamed = await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/models/update?id=${modelId}`,
+        headers: admin,
+        payload: { name: 'Renamed' }
+      });
+      expect(renamed.statusCode).toBe(200);
+      expect(renamed.json().data.ownerUserId).toBe('admin-1');
+      // The legacy path fixes its mapping even if a caller supplies a conflicting scope.
+      const legacy = await app.inject({
+        url: '/api/self/v1/maas/models?scope=platform',
+        headers: admin
+      });
+      expect(legacy.json().data).toMatchObject([{ id: modelId, name: 'Renamed' }]);
+      const removed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/models/delete?scope=own&id=${modelId}`,
+        headers: admin
+      });
+      expect(removed.statusCode).toBe(200);
+      const removeProvider = await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/providers/delete?id=${provider.id}`,
+        headers: admin
+      });
+      expect(removeProvider.statusCode).toBe(200);
+      expect(
+        (await app.inject({ url: '/api/self/v1/maas/providers', headers: admin })).json().data
+      ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('authorizes an explicit target and rejects foreign provider rebinding before mutation', async () => {
+    const app = await server();
+    try {
+      const providers: string[] = [];
+      for (const headers of [userA, userB]) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers?scope=own',
+          headers,
+          payload: { providerKey: 'mine', name: 'Mine', baseUrl: 'https://example.invalid/v1' }
+        });
+        expect(response.statusCode).toBe(201);
+        providers.push(response.json().data.id);
+      }
+      const forbiddenShared = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers?scope=platform',
+        headers: userA,
+        payload: { providerKey: 'shared', name: 'Shared', baseUrl: 'https://example.invalid/v1' }
+      });
+      expect(forbiddenShared.statusCode).toBe(403);
+      const invalid = await app.inject({
+        url: '/api/v1/model-providers?scope=everyone',
+        headers: admin
+      });
+      expect(invalid.statusCode).toBe(400);
+      const model = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=own',
+        headers: userA,
+        payload: {
+          providerId: providers[0],
+          modelId: 'mine',
+          upstreamModelId: 'before',
+          name: 'Mine'
+        }
+      });
+      expect(model.statusCode).toBe(201);
+      const modelId = model.json().data.id;
+      const hijack = await app.inject({
+        method: 'POST',
+        url: `/api/v1/models/update?scope=own&id=${modelId}`,
+        headers: userA,
+        payload: { providerId: providers[1], upstreamModelId: 'stolen', name: 'Changed' }
+      });
+      expect(hijack.statusCode).toBe(404);
+      const readBack = await app.inject({ url: '/api/v1/models?scope=own', headers: userA });
+      expect(readBack.json().data).toMatchObject([
+        { id: modelId, providerId: providers[0], upstreamModelId: 'before', name: 'Mine' }
+      ]);
+      const routes = await app.inject({
+        url: `/api/v1/models/routes?scope=own&id=${modelId}`,
+        headers: userA
+      });
+      expect(routes.json().data).toMatchObject([
+        { providerId: providers[0], upstreamModelId: 'before' }
+      ]);
+      // Shared-model management does not authorize using somebody else's private credential.
+      const stolen = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models',
+        headers: admin,
+        payload: {
+          providerId: providers[1],
+          modelId: 'stolen',
+          upstreamModelId: 'upstream',
+          name: 'Stolen'
+        }
+      });
+      expect(stolen.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('creates providers with write-only keys and masked views', async () => {
+    const app = await server();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers',
+      headers: admin,
+      payload: {
+        providerKey: 'openai-main',
+        name: 'OpenAI',
+        baseUrl: 'https://provider.example.com/v1',
+        apiKey: CANARY
+      }
+    });
+    expect(created.statusCode).toBe(201);
+    const provider = (created.json() as { data: Record<string, unknown> }).data;
+    expect(provider['hasCredential']).toBe(true);
+    expect(provider['credentialStatus']).toBe('ok');
+    expect(provider['apiKeyPreview']).toBe('sk***34');
+    expect(JSON.stringify(provider)).not.toContain(CANARY);
+    expect(provider['credentialRef']).toBeUndefined();
+
+    const update = await app.inject({
+      method: 'POST',
+      url: `/api/v1/model-providers/update?id=${provider['id']}`,
+      headers: admin,
+      payload: { name: 'Renamed' }
+    });
+    expect(update.statusCode).toBe(200);
+    expect((update.json() as { data: { apiKeyPreview: string } }).data.apiKeyPreview).toBe(
+      'sk***34'
+    );
+    await app.close();
+  });
+
+  it('rejects non-admin access to the admin surface and validates bodies', async () => {
+    const app = await server();
+    const forbidden = await app.inject({
+      method: 'GET',
+      url: '/api/v1/model-providers',
+      headers: userA
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toMatchObject({
+      error: { code: 'modelhub_unauthorized' }
+    });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers',
+      headers: admin,
+      payload: { providerKey: '', name: 'x', baseUrl: 'not-a-url' }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({
+      error: { code: 'modelhub_invalid_request', requestId: expect.any(String) }
+    });
+    await app.close();
+  });
+
+  it('lists models with the legacy pagination envelope', async () => {
+    const app = await server();
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers',
+          headers: admin,
+          payload: {
+            providerKey: 'openai-main',
+            name: 'OpenAI',
+            baseUrl: 'https://provider.example.com/v1',
+            apiKey: 'sk-admin'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    for (const modelId of ['m-one', 'm-two', 'm-three']) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/models',
+        headers: admin,
+        payload: {
+          providerId: provider.id,
+          modelId,
+          upstreamModelId: `${modelId}-up`,
+          name: modelId
+        }
+      });
+    }
+    const plain = await app.inject({ method: 'GET', url: '/api/v1/models', headers: admin });
+    expect(plain.json()).not.toHaveProperty('pagination');
+    expect((plain.json() as { data: unknown[] }).data).toHaveLength(3);
+
+    const paged = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models?current=2&pageSize=2',
+      headers: admin
+    });
+    const body = paged.json() as {
+      data: unknown[];
+      pagination: { current: number; pageSize: number; total: number };
+    };
+    expect(body.data).toHaveLength(1);
+    expect(body.pagination).toEqual({ current: 2, pageSize: 2, total: 3 });
+
+    const firstModelId = (plain.json() as { data: { id: string }[] }).data[0]!.id;
+    const routes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/models/routes?id=${firstModelId}`,
+      headers: admin
+    });
+    expect(routes.statusCode).toBe(200);
+    const routeList = (routes.json() as { data: { routeKind: string }[] }).data;
+    expect(routeList.map((r) => r.routeKind)).toEqual(['catalog_default']);
+    await app.close();
+  });
+
+  it('serves self views: execution includes platform, authoring is own only', async () => {
+    const app = await server();
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers',
+          headers: admin,
+          payload: {
+            providerKey: 'openai-main',
+            name: 'OpenAI',
+            baseUrl: 'https://provider.example.com/v1',
+            apiKey: 'sk-admin'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      headers: admin,
+      payload: {
+        providerId: provider.id,
+        modelId: 'gpt-pro',
+        upstreamModelId: 'gpt-pro-up',
+        name: 'GPT Pro'
+      }
+    });
+    const own = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/maas/providers',
+      headers: userA,
+      payload: {
+        providerKey: 'mine',
+        name: 'Mine',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine-0011'
+      }
+    });
+    expect(own.statusCode).toBe(201);
+    const ownProvider = (own.json() as { data: { id: string; ownerUserId: string } }).data;
+    expect(ownProvider.ownerUserId).toBe('user-a');
+    const privateModel = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: ownProvider.id,
+            modelId: 'private-a',
+            upstreamModelId: 'private-a-up',
+            name: 'Private A'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+
+    const execution = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/models?view=execution',
+      headers: userA
+    });
+    const execIds = (execution.json() as { data: { modelId: string }[] }).data
+      .map((m) => m.modelId)
+      .sort();
+    expect(execIds).toEqual(['gpt-pro', 'private-a']);
+
+    const authoring = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/models?view=authoring',
+      headers: userA
+    });
+    expect(
+      (authoring.json() as { data: { modelId: string }[] }).data.map((m) => m.modelId)
+    ).toEqual(['private-a']);
+
+    const bExecution = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/models?view=execution',
+      headers: userB
+    });
+    expect(
+      (bExecution.json() as { data: { modelId: string }[] }).data.map((m) => m.modelId)
+    ).toEqual(['gpt-pro']);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/self/v1/models/detail?modelId=${privateModel.id}`,
+      headers: userB
+    });
+    expect(detail.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('owns the maas model lifecycle: create, list own, update and delete by query id', async () => {
+    const app = await server();
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'mine',
+            name: 'Mine',
+            baseUrl: 'https://mine.example.com/v1',
+            apiKey: 'sk-mine-0011'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    const model = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: provider.id,
+            modelId: 'private-a',
+            upstreamModelId: 'private-a-up',
+            name: 'Private A'
+          }
+        })
+      ).json() as { data: { id: string; ownerUserId: string } }
+    ).data;
+    expect(model.ownerUserId).toBe('user-a');
+
+    const mine = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/maas/models',
+      headers: userA
+    });
+    expect((mine.json() as { data: { id: string }[] }).data.map((m) => m.id)).toEqual([model.id]);
+    const theirs = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/maas/models',
+      headers: userB
+    });
+    expect((theirs.json() as { data: unknown[] }).data).toHaveLength(0);
+
+    const renamed = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/update?id=${model.id}`,
+      headers: userA,
+      payload: { name: 'Private A v2' }
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect((renamed.json() as { data: { name: string } }).data.name).toBe('Private A v2');
+
+    // Another user cannot touch A's row even with the id in hand.
+    const hijack = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${model.id}`,
+      headers: userB
+    });
+    expect(hijack.statusCode).toBe(404);
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${model.id}`,
+      headers: userA
+    });
+    expect(removed.statusCode).toBe(200);
+    expect((removed.json() as { data: { status: string } }).data.status).toBe('deleted');
+    await app.close();
+  });
+
+  it('runs discovery and protocol checks against the provider, recording evidence', async () => {
+    const fakeFetch = { impl: fetch as typeof fetch };
+    const app = await server(fakeFetch);
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers',
+          headers: admin,
+          payload: {
+            providerKey: 'openai-main',
+            name: 'OpenAI',
+            baseUrl: 'https://provider.example.com/v1',
+            apiKey: 'sk-admin'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    fakeFetch.impl = (async () =>
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'disc-1', context_length: 1000000, max_output_tokens: 48000 },
+            { id: 'disc-2' }
+          ]
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }
+      )) as typeof fetch;
+    const discovered = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/discover-models',
+      headers: admin,
+      payload: { providerId: provider.id }
+    });
+    expect(discovered.statusCode).toBe(200);
+    const discoveryBody = discovered.json() as {
+      data: { id: string; ownedBy: string | null }[];
+      models: { id: string }[];
+      pagination: { total: number; hasMore: boolean };
+    };
+    expect(discoveryBody.data).toEqual([
+      {
+        id: 'disc-1',
+        displayName: null,
+        ownedBy: null,
+        contextLength: 1000000,
+        maxOutputTokens: 48000,
+        createdAt: null
+      },
+      { id: 'disc-2', displayName: null, ownedBy: null, contextLength: null, createdAt: null }
+    ]);
+    expect(discoveryBody.models.map((m) => m.id)).toEqual(['disc-1', 'disc-2']);
+    expect(discoveryBody.pagination).toMatchObject({ total: 2, hasMore: false });
+
+    // models/check is the same discovery, addressed by query id.
+    const checked = await app.inject({
+      method: 'POST',
+      url: `/api/v1/model-providers/models/check?id=${provider.id}`,
+      headers: admin
+    });
+    expect((checked.json() as { data: { id: string }[] }).data).toHaveLength(2);
+
+    fakeFetch.impl = (async () =>
+      new Response('{"error":"denied"}', { status: 401 })) as typeof fetch;
+    const check = await app.inject({
+      method: 'POST',
+      url: `/api/v1/model-providers/protocols/check?id=${provider.id}&protocol=openai.chat`,
+      headers: admin
+    });
+    expect(check.statusCode).toBe(200);
+    const record = (check.json() as { data: Record<string, unknown> }).data;
+    expect(record['status']).toBe('failed');
+    expect(record['failureKind']).toBe('auth_rejected');
+    expect(record['endpointPath']).toBe('/v1/chat/completions');
+
+    const history = await app.inject({
+      method: 'GET',
+      url: `/api/v1/model-providers/protocol-checks?id=${provider.id}`,
+      headers: admin
+    });
+    expect((history.json() as { data: unknown[] }).data).toHaveLength(1);
+
+    const badProtocol = await app.inject({
+      method: 'POST',
+      url: `/api/v1/model-providers/protocols/check?id=${provider.id}&protocol=made.up`,
+      headers: admin
+    });
+    expect(badProtocol.statusCode).toBe(400);
+    await app.close();
+  });
+
+  it('round-trips runtime preferences for the acting user', async () => {
+    const app = await server();
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers',
+          headers: admin,
+          payload: {
+            providerKey: 'openai-main',
+            name: 'OpenAI',
+            baseUrl: 'https://provider.example.com/v1',
+            apiKey: 'sk-admin'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      headers: admin,
+      payload: {
+        providerId: provider.id,
+        modelId: 'gpt-pro',
+        upstreamModelId: 'gpt-pro-up',
+        name: 'GPT Pro'
+      }
+    });
+    const saved = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/runtime/model-preference/update',
+      headers: userA,
+      payload: { modelScope: 'personal', defaultModelId: 'gpt-pro', defaultModelName: 'GPT Pro' }
+    });
+    expect(saved.statusCode).toBe(200);
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/runtime/model-preference?modelScope=personal',
+      headers: userA
+    });
+    const pref = (read.json() as { data: { defaultModelId: string; defaultModelName: string } })
+      .data;
+    expect(pref.defaultModelId).toBe('gpt-pro');
+    expect(pref.defaultModelName).toBe('GPT Pro');
+
+    // A preference for a model the user cannot run is rejected.
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/runtime/model-preference/update',
+      headers: userA,
+      payload: { modelScope: 'personal', defaultModelId: 'no-such-model' }
+    });
+    expect(denied.statusCode).toBe(404);
+    await app.close();
+  });
+});
+
+describe('account default model API', () => {
+  it('uses one effective default for settings and admission, preserves unavailable choices and clears to auto', async () => {
+    const app = await server();
+    try {
+      const provider = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'personal-default',
+            name: 'Personal',
+            baseUrl: 'https://example.invalid/v1',
+            apiKey: 'test-secret'
+          }
+        })
+      ).json().data;
+      expect(provider?.id).toBeTruthy();
+      const model = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: provider.id,
+            modelId: 'preferred',
+            upstreamModelId: 'preferred',
+            name: 'Preferred'
+          }
+        })
+      ).json().data;
+      const saved = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userA,
+        payload: { defaultModelId: model.id }
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json()).toMatchObject({
+        defaultModelId: model.id,
+        effectiveModelId: model.id,
+        available: true,
+        displayName: 'Preferred'
+      });
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userB,
+        payload: { defaultModelId: model.id }
+      });
+      expect(denied.statusCode).toBe(403);
+      await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/models/update?id=${model.id}`,
+        headers: userA,
+        payload: { status: 'disabled' }
+      });
+      const unavailable = await app.inject({ url: '/api/self/v1/models/default', headers: userA });
+      expect(unavailable.json()).toMatchObject({
+        defaultModelId: model.id,
+        effectiveModelId: model.id,
+        available: false
+      });
+      const cleared = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userA,
+        payload: { defaultModelId: 'auto' }
+      });
+      expect(cleared.statusCode).toBe(200);
+      expect(cleared.json()).toMatchObject({ defaultModelId: 'auto' });
+    } finally {
+      await app.close();
+    }
+  });
+});

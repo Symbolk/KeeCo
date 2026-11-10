@@ -1,0 +1,511 @@
+.wb-editor {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  color: var(--text-primary, #222);
+  background: var(--bg-primary, #fff);
+}
+.wb-header {
+  position: absolute;
+  inset: 12px 12px auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 3;
+}
+.wb-heading,
+.wb-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+.wb-save-state {
+  display: flex;
+  color: var(--text-secondary, #888);
+  opacity: 0.6;
+}
+.wb-save-state[aria-label='已保存'] svg {
+  visibility: hidden;
+}
+.wb-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.wb-canvas-wrap {
+  position: absolute;
+  inset: 0;
+}
+.wb-canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline-offset: -3px;
+}
+.wb-canvas:focus,
+.wb-canvas:focus-visible {
+  outline: none;
+}
+.wb-canvas:focus-visible:not([data-pointer-focus='true']) + .wb-viewport span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.wb-editor-dialog .wb-heading {
+  margin-left: 40px;
+}
+.wb-editor-dialog {
+  border-radius: inherit;
+}
+.wb-canvas[data-pointer-focus='true'] {
+  outline: none;
+}
+.wb-tools {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  background: var(--bg-primary, #fff);
+  box-shadow:
+    0 1px 6px #00000010,
+    0 0 0 1px #88888814;
+  border-radius: 28px;
+}
+.wb-tools .ant-btn {
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+}
+.wb-tools [aria-pressed='true'] {
+  color: var(--primary-color, #19805c);
+  position: relative;
+}
+.wb-tools [aria-pressed='true']:after {
+  content: '';
+  height: 2px;
+  width: 12px;
+  background: currentColor;
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.wb-editor button,
+.wb-library button {
+  cursor: pointer;
+}
+.wb-editor button:not(.ant-btn),
+.wb-library-list button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.wb-editor button:not(.ant-btn):hover {
+  background-color: var(--bg-secondary, #f3f4f5);
+}
+.wb-editor button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.wb-editor button:focus-visible,
+.wb-library button:focus-visible,
+.wb-custom-color:focus-within {
+  outline: 2px solid var(--primary-color, #19805c);
+  outline-offset: 2px;
+}
+.wb-colors {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 24px;
+  background: var(--bg-primary, #fff);
+  max-width: calc(100% - 128px);
+  overflow-x: auto;
+}
+.wb-colors button {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 34px;
+  padding: 0;
+  position: relative;
+  border-radius: 50%;
+}
+.wb-colors button::before {
+  content: '';
+  position: absolute;
+  width: 23px;
+  height: 23px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--wb-swatch);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #00000018;
+}
+.wb-colors button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border: 2px solid var(--primary-color, #19805c);
+  border-radius: 50%;
+}
+.wb-custom-color {
+  display: block;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 50%;
+  margin: 0 5px;
+  overflow: hidden;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+.wb-custom-color input {
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  padding: 0;
+}
+.wb-line-width {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.wb-line-width input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px;
+  height: 160px;
+  accent-color: var(--text-secondary, #999);
+}
+.wb-editor .wb-done {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 44px;
+  height: 44px;
+  color: var(--primary-color, #19805c);
+  padding: 10px;
+}
+.wb-viewport {
+  position: absolute;
+  right: 14px;
+  bottom: 72px;
+  display: flex;
+  align-items: center;
+  background: var(--bg-primary, #fff);
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+}
+.wb-viewport button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  min-width: 32px;
+  height: 32px;
+}
+.wb-context {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-primary, #fff);
+  box-shadow: 0 2px 10px #0000000d;
+  border-radius: 8px;
+}
+.wb-text-edit,
+.wb-rename {
+  position: absolute;
+  top: 116px;
+  left: 16px;
+  right: 16px;
+  max-width: 440px;
+  padding: 14px;
+  background: var(--bg-primary, #fff);
+  box-shadow: 0 8px 32px #183b2320;
+  border-radius: 8px;
+  z-index: 4;
+}
+.wb-rename {
+  top: 60px;
+  display: flex;
+  gap: 4px;
+}
+.wb-rename input {
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-color, #ddd);
+  padding: 6px;
+}
+.wb-text-edit label {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.wb-text-edit textarea {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  background: var(--bg-primary, #fff);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--border-color, #ddd);
+  padding: 8px;
+  box-sizing: border-box;
+}
+.wb-object-list,
+.wb-history,
+.wb-notes {
+  position: absolute;
+  top: 68px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  width: 320px;
+  max-height: calc(100% - 160px);
+  overflow: auto;
+  background: var(--bg-primary, #fff);
+  box-shadow: 0 8px 32px #183b2320;
+  padding: 12px;
+  z-index: 3;
+}
+.wb-object-list button,
+.wb-notes .ant-btn {
+  display: block;
+  padding: 8px;
+  text-align: left;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-object-list [aria-pressed='true'] {
+  color: var(--primary-color, #19805c) !important;
+}
+.wb-history > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 0;
+}
+.wb-error {
+  position: absolute;
+  top: 74px;
+  left: 12px;
+  right: 12px;
+  z-index: 5;
+  padding: 8px 14px;
+  background: #fff5e9;
+  color: #8c4d14;
+  font-size: 12px;
+}
+.wb-library {
+  padding: var(--keeco-page-padding);
+  overflow: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+.wb-library header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+}
+.wb-library header > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.wb-library h2 {
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  margin: 0;
+}
+.wb-library-list {
+  margin-top: var(--keeco-space-5);
+}
+.wb-library-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  text-align: left;
+  padding: var(--keeco-space-4) var(--keeco-space-2);
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.wb-library-list button:hover {
+  background: var(--tlaic-color-bg-fill);
+}
+.wb-library-list button svg {
+  flex-shrink: 0;
+}
+.wb-library-list button span {
+  margin-left: auto;
+  font-size: var(--keeco-font-caption);
+  color: var(--tlaic-color-text-secondary);
+  flex-shrink: 0;
+}
+.wb-library-list strong {
+  font-weight: var(--keeco-weight-medium);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-note {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding-top: 60px;
+}
+.wb-note-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-color, #eee);
+}
+.wb-note-bar span {
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+}
+.wb-note-content {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.wb-note-content textarea {
+  width: 100%;
+  min-height: 300px;
+  resize: none;
+  border: 0;
+  outline-offset: 4px;
+  box-sizing: border-box;
+  line-height: 1.8;
+  padding: 8px;
+  background: var(--bg-primary, #fff);
+  color: inherit;
+  font: inherit;
+}
+.wb-note-content img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  align-self: start;
+  background: white;
+}
+@media (max-width: 640px) {
+  .wb-header {
+    inset: 8px 6px auto;
+  }
+  .wb-tools {
+    top: 52px;
+  }
+  .wb-context {
+    top: 108px;
+  }
+  .wb-colors {
+    left: 10px;
+    transform: none;
+    bottom: 14px;
+    max-width: calc(100% - 70px);
+  }
+  .wb-line-width {
+    left: 10px;
+  }
+  .wb-line-width input {
+    height: 120px;
+  }
+  .wb-text-edit {
+    top: 152px;
+  }
+  .wb-note-content {
+    grid-template-columns: 1fr;
+  }
+  .wb-library-list button span {
+    display: none;
+  }
+}
+.wb-line-width input {
+  appearance: none;
+  background: transparent;
+}
+.wb-line-width input::-webkit-slider-runnable-track {
+  width: 3px;
+  background: var(--border-color, #ddd);
+  border-radius: 0;
+}
+.wb-line-width input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-left: -7.5px;
+  border-radius: 50%;
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-color, #ddd);
+  box-shadow: 0 2px 5px #00000018;
+}
+.wb-line-width input::-moz-range-track {
+  width: 3px;
+  background: var(--border-color, #ddd);
+}
+.wb-line-width input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 50%;
+}
+
+/* The shared toolbar owns all commands; only the embedded drawing surface is shown. */
+.wb-engine .excalidraw .layer-ui__wrapper,
+.wb-engine .excalidraw .App-top-bar,
+.wb-engine .excalidraw .App-bottom-bar {
+  display: none;
+}
+.wb-engine .excalidraw,
+.wb-engine .excalidraw .excalidraw__canvas {
+  outline: none;
+}
+.wb-engine[data-tool='stroke'] .excalidraw .excalidraw__canvas {
+  cursor: var(--wb-dot-cursor) !important;
+}
+.wb-engine .wb-viewport {
+  z-index: 2;
+}
+/* Floating controls belong to the shared editor, above the canvas engine. */
+.wb-tools,
+.wb-colors,
+.wb-line-width,
+.wb-done,
+.wb-context {
+  z-index: 3;
+}

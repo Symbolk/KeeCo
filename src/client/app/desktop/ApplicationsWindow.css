@@ -1,0 +1,171 @@
+/* “更多”桌面应用窗口（2026-09-30 设计方案 §2）：窗口正文即内容区，
+   常规文档流布局；分组网格 + 搜索结果列表。网格用 minmax()，不使用
+   固定像素宽（前端标准化规则）。 */
+
+.applications-window {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 18px;
+  overflow: hidden;
+}
+
+.applications-window-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 9px 12px;
+  color: var(--app-muted, #77819c);
+}
+
+.applications-window-groups {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 24px;
+  overflow: auto;
+}
+
+.applications-window-groups > section {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.applications-window-groups section > h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-heading, #1a2045);
+  letter-spacing: 0.02em;
+}
+
+.applications-window-groups section > h3 > span {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--app-muted);
+}
+
+.applications-window-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+
+.applications-window-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.applications-window-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 60px;
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.applications-window-card .desktop-application-symbol {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.applications-window-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.applications-window-card-text strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-heading, #1a2045);
+  white-space: nowrap;
+}
+
+.applications-window-card-text strong > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applications-window-card-text small {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--app-muted, #77819c);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applications-window-card-text em,
+.applications-window-result-title em {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--app-warning, #d9a13c) 45%, transparent);
+  color: var(--app-warning, #b07a1e);
+  font-size: 10px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.applications-window-pin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  transition: opacity 120ms ease;
+}
+
+.applications-window-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.applications-window-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.applications-window-result-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-heading, #1a2045);
+}
+
+.applications-window-result small {
+  font-size: 11px;
+  color: var(--app-muted, #77819c);
+}
+
+.applications-window-empty {
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--app-muted, #77819c);
+}

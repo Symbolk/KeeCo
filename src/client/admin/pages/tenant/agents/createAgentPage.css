@@ -1,0 +1,31 @@
+.agent-create-import-result {
+  display: grid;
+  gap: 12px;
+  margin-bottom: var(--ant-margin-lg);
+}
+
+.agent-create-diagnostic {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.agent-create-diagnostic-list {
+  overflow: hidden;
+}
+
+.agent-create-diagnostic-item {
+  padding: 10px 0;
+  border-block-end: 1px solid var(--admin-color-split);
+}
+
+.agent-create-diagnostic-item:last-child {
+  border-block-end: 0;
+}
+
+.agent-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}

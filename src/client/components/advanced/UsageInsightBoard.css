@@ -1,0 +1,694 @@
+.usage-insight-board {
+  container: usage-insight-board / inline-size;
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.usage-insight-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.usage-insight-metric-layout-stacked .usage-insight-metric-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.usage-insight-metric-card {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+  padding: 12px 0 16px;
+  color: var(--app-text, var(--admin-color-text-body, #334155));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+  border-bottom: 2px solid var(--tlaic-color-split);
+}
+
+.usage-insight-metric-card:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--usage-insight-metric-accent, #3264d6) 28%,
+    var(--tlaic-color-split, #e2e8f0)
+  );
+  background: var(--tlaic-color-bg-fill);
+}
+
+.usage-insight-metric-card:focus-visible {
+  border-color: var(--usage-insight-metric-accent, #3264d6);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--usage-insight-metric-accent, #3264d6) 18%, transparent);
+}
+
+.usage-insight-metric-card-tokens {
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
+}
+
+.usage-insight-metric-layout-stacked .usage-insight-metric-card-tokens {
+  grid-column: 1 / -1;
+}
+
+.usage-insight-metric-card-cost {
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
+}
+
+.usage-insight-metric-card-requests {
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
+}
+
+.usage-insight-metric-card-active {
+  background: transparent;
+  border-color: var(--tlaic-color-primary);
+  box-shadow: none;
+}
+
+.usage-insight-metric-card-loading {
+  opacity: 0.72;
+}
+
+.usage-insight-metric-header {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.usage-insight-metric-icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  color: var(--tlaic-color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+}
+
+.usage-insight-metric-label {
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.usage-insight-metric-value {
+  overflow-wrap: anywhere;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-insight-metric-card-tokens .usage-insight-metric-value {
+  font-size: 28px;
+}
+
+.usage-insight-metric-detail {
+  align-self: end;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-metric-breakdown {
+  display: grid;
+  align-self: end;
+  min-width: 0;
+  gap: 0;
+}
+
+.usage-insight-metric-breakdown-inline {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.usage-insight-metric-breakdown-split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.usage-insight-metric-breakdown-token {
+  gap: 0;
+  padding-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--usage-insight-metric-accent) 12%, #e8eef7);
+}
+
+.usage-insight-token-column {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 10px 2px 0;
+}
+
+.usage-insight-token-column + .usage-insight-token-column {
+  padding-left: 12px;
+  border-left: 1px solid color-mix(in srgb, var(--usage-insight-metric-accent) 14%, #e8eef7);
+}
+
+.usage-insight-token-primary,
+.usage-insight-token-nested {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.usage-insight-token-primary em,
+.usage-insight-token-nested em,
+.usage-insight-metric-breakdown-item em {
+  font-style: normal;
+  font-weight: 640;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.usage-insight-token-primary b,
+.usage-insight-metric-breakdown-item b {
+  overflow: hidden;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-token-nested {
+  padding: 4px 8px;
+  background: color-mix(
+    in srgb,
+    var(--usage-insight-metric-accent-soft) 55%,
+    var(--admin-color-bg-container, #ffffff)
+  );
+  border-radius: 8px;
+}
+
+.usage-insight-token-nested em {
+  font-size: 11px;
+}
+
+.usage-insight-token-nested b {
+  overflow: hidden;
+  color: color-mix(
+    in srgb,
+    var(--usage-insight-metric-accent) 72%,
+    var(--tlaic-color-text-heading, #0f172a)
+  );
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-metric-breakdown-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-right: 12px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.usage-insight-metric-breakdown-item + .usage-insight-metric-breakdown-item {
+  padding-left: 12px;
+  border-left: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+}
+
+.usage-insight-metric-breakdown-success b {
+  color: #13c2c2;
+}
+
+.usage-insight-metric-breakdown-danger b {
+  color: var(--app-danger, var(--admin-color-error, #dc2626));
+}
+
+.usage-insight-trend-panel {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.usage-insight-trend-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 12px;
+}
+
+.usage-insight-trend-heading h3 {
+  margin: 0;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.usage-insight-trend-heading h3 span {
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 13px;
+  font-weight: 640;
+}
+
+.usage-insight-analysis-grid {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.usage-insight-analysis-grid-with-breakdown {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.usage-insight-secondary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.usage-insight-trend-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 16px;
+  padding: 0 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.usage-insight-period-control {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+}
+
+.usage-insight-period-control-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+
+.usage-insight-natural-period-control {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.usage-insight-natural-period-control.usage-natural-period-control-inline,
+.usage-insight-natural-period-control.usage-natural-period-control-toolbar {
+  width: 100%;
+}
+
+.usage-insight-natural-period-control .usage-natural-period-picker {
+  width: 220px;
+}
+
+.usage-insight-natural-period-control
+  .usage-natural-period-toolbar-date.usage-natural-period-picker,
+.usage-insight-natural-period-control
+  .usage-natural-period-toolbar-date.usage-natural-period-picker.ant-picker {
+  width: min(300px, 46vw);
+  min-height: 44px;
+}
+
+.usage-insight-natural-period-control .usage-natural-period-picker.ant-picker {
+  min-height: 42px;
+  padding-inline: 14px;
+}
+
+.usage-insight-natural-period-control .usage-natural-period-picker .ant-picker-input > input {
+  font-size: 14px;
+}
+
+.usage-insight-detail-action {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.usage-insight-detail-action :where(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 2px;
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.usage-insight-detail-action :where(a, button):hover {
+  color: var(--app-primary-hover, var(--admin-color-primary-hover, #6d28d9));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.usage-insight-detail-action svg {
+  flex: 0 0 auto;
+}
+
+.usage-insight-chart-canvas,
+.usage-insight-chart-state,
+.usage-insight-chart-fallback,
+.usage-insight-breakdown-fallback {
+  width: 100%;
+  min-width: 0;
+  height: var(--usage-insight-chart-height, 292px);
+  min-height: var(--usage-insight-chart-height, 292px);
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.usage-insight-chart-state {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 18px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  text-align: center;
+}
+
+.usage-insight-chart-state.is-empty {
+  height: auto;
+  min-height: 128px;
+}
+
+.usage-insight-chart-state > strong {
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-insight-chart-state-deferred {
+  gap: 10px;
+}
+
+.usage-insight-chart-state-deferred .ant-typography {
+  max-width: 360px;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.usage-insight-chart-state .ant-alert {
+  width: min(100%, 520px);
+  text-align: left;
+}
+
+.usage-insight-chart-canvas-clickable {
+  cursor: pointer;
+}
+
+.usage-insight-empty-text {
+  font-size: 13px;
+}
+
+.usage-insight-chart-fallback {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.usage-insight-breakdown-panel {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.usage-insight-breakdown-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  gap: 10px;
+}
+
+.usage-insight-breakdown-heading h3 {
+  margin: 0;
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.usage-insight-breakdown-heading span {
+  flex: 0 0 auto;
+  color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.usage-insight-breakdown-fallback {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.usage-insight-breakdown-fallback-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 8px 10px;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-insight-breakdown-fallback-row .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-breakdown-fallback-row .ant-typography:last-child {
+  color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
+  font-weight: 600;
+}
+
+button.usage-insight-breakdown-fallback-row-clickable {
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+button.usage-insight-breakdown-fallback-row-clickable:hover,
+button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
+  border-color: var(--admin-color-primary, #3264d6);
+  outline: none;
+}
+
+.usage-insight-chart-fallback-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.76fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 7px 8px;
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+  border-radius: var(--app-control-radius, 8px);
+}
+
+.usage-insight-chart-fallback-row-clickable {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.usage-insight-chart-fallback-row-clickable:hover,
+.usage-insight-chart-fallback-row-clickable:focus-visible {
+  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
+}
+
+.usage-insight-chart-fallback-row .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-insight-tooltip-title {
+  margin-bottom: 6px;
+  color: var(--app-heading, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.usage-insight-tooltip-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 140px;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.usage-insight-tooltip-row strong {
+  color: var(--app-heading, #0f172a);
+  font-weight: 600;
+  text-align: right;
+}
+
+@container usage-insight-board (max-width: 600px) {
+  .usage-insight-natural-period-control .usage-natural-period-toolbar-picker {
+    flex-basis: 100%;
+  }
+}
+
+@container usage-insight-board (max-width: 900px) {
+  .usage-insight-metric-layout-row .usage-insight-metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-insight-analysis-grid-with-breakdown {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-insight-trend-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 0 0 12px;
+  }
+
+  .usage-insight-period-control-main {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .usage-insight-natural-period-control {
+    width: 100%;
+  }
+
+  .usage-insight-natural-period-control .usage-natural-period-picker,
+  .usage-insight-natural-period-control
+    .usage-natural-period-toolbar-date.usage-natural-period-picker,
+  .usage-insight-natural-period-control
+    .usage-natural-period-toolbar-date.usage-natural-period-picker.ant-picker {
+    width: 100%;
+  }
+
+  .usage-insight-detail-action {
+    justify-content: flex-start;
+  }
+
+  .usage-insight-metric-card {
+    padding: 12px 0 16px;
+    border-bottom: 2px solid var(--tlaic-color-split);
+  }
+
+  .usage-insight-metric-value {
+    font-size: 24px;
+  }
+
+  .usage-insight-metric-card-tokens .usage-insight-metric-value {
+    font-size: 26px;
+  }
+
+  .usage-insight-metric-breakdown-inline,
+  .usage-insight-metric-breakdown-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-insight-metric-breakdown-item {
+    padding-right: 0;
+  }
+
+  .usage-insight-metric-breakdown-item + .usage-insight-metric-breakdown-item {
+    padding-top: 8px;
+    padding-left: 0;
+    border-top: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
+    border-left: 0;
+  }
+
+  .usage-insight-chart-fallback-row {
+    grid-template-columns: minmax(64px, 0.7fr) minmax(0, 1fr);
+  }
+
+  .usage-insight-chart-fallback-row .ant-typography:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container usage-insight-board (max-width: 640px) {
+  .usage-insight-metric-layout-stacked .usage-insight-metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-insight-metric-layout-stacked .usage-insight-metric-card-tokens {
+    grid-column: auto;
+  }
+}
+
+/* Dark mode: keep metric cards on theme surfaces instead of light soft mixes */

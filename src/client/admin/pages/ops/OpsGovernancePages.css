@@ -1,0 +1,130 @@
+/* Ops Governance Pages */
+.ops-governance-page {
+  display: grid;
+  gap: 16px;
+}
+
+.ops-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.ops-metric-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--admin-color-text-heading);
+}
+
+.ops-metric-value span {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ops-metric-value small {
+  color: var(--tlaic-color-text-secondary, #64748b);
+  font-size: 12px;
+}
+
+.ops-split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
+  gap: 16px;
+}
+
+.ops-resource-stack {
+  width: 100%;
+}
+
+.ops-drawer-stack {
+  width: 100%;
+}
+
+.ops-check-row {
+  display: grid;
+  grid-template-columns: 82px minmax(90px, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--tlaic-color-split, #e2e8f0);
+}
+
+.ops-action-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ops-heatmap {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.ops-heatmap-cell {
+  display: grid;
+  gap: 4px;
+  min-height: 92px;
+  padding: 10px;
+  border: 1px solid var(--tlaic-color-border, #cbd5e1);
+  border-radius: 8px;
+  background: var(--admin-color-bg-fill);
+}
+
+.ops-heatmap-cell b {
+  color: var(--admin-color-text-heading);
+  font-size: 20px;
+}
+
+.ops-heatmap-cell span,
+.ops-heatmap-cell small {
+  color: var(--tlaic-color-text-secondary, #64748b);
+}
+
+.ops-heatmap-cell-green {
+  border-color: #22c55e;
+}
+
+.ops-heatmap-cell-orange {
+  border-color: #fa8c16;
+}
+
+.ops-heatmap-cell-red {
+  border-color: #f5222d;
+}
+
+.ops-payload {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--tlaic-color-split, #e2e8f0);
+  border-radius: 8px;
+  background: var(--tlaic-color-bg-layout, #0f172a);
+  color: var(--tlaic-color-text-body, #e2e8f0);
+  font-size: 12px;
+}
+
+.theme-dark .ops-metric-value,
+.theme-dark .ops-heatmap-cell b {
+  color: var(--admin-color-text-heading);
+}
+
+.theme-dark .ops-metric-value small,
+.theme-dark .ops-heatmap-cell span,
+.theme-dark .ops-heatmap-cell small {
+  color: var(--admin-color-text-secondary);
+}
+
+.theme-dark .ops-heatmap-cell {
+  background: var(--admin-color-bg-fill);
+  border-color: var(--admin-color-border);
+}
+
+@container admin-content (max-width: 960px) {
+  .ops-split-layout {
+    grid-template-columns: 1fr;
+  }
+}

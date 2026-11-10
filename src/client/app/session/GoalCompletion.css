@@ -1,0 +1,16 @@
+.sess-goal-completion {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sess-goal-completion p {
+  margin: 8px 0;
+}
+.sess-goal-completion summary {
+  cursor: pointer;
+  color: var(--app-text);
+}
+.sess-goal-completion ol {
+  padding-inline-start: 24px;
+}

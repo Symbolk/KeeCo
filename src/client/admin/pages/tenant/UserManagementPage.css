@@ -1,0 +1,23 @@
+.tenant-access-list-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tenant-access-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tenant-access-list-heading h2 {
+  margin: 0;
+  color: var(--tlaic-color-text-heading);
+  font-size: 24px;
+}
+
+.tenant-access-list-card .tm-data-table-bar {
+  margin-bottom: 12px;
+}

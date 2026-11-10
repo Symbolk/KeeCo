@@ -1,0 +1,136 @@
+.collaboration-copy-modal-header {
+  padding: 16px 44px 12px 20px;
+  border-bottom: 1px solid var(--agent-home-soft-line);
+}
+
+.collaboration-copy-modal-header strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.collaboration-copy-modal-error,
+.collaboration-copy-modal-status {
+  margin: 12px 20px 0;
+  font-size: 13px;
+}
+
+.collaboration-copy-modal-error {
+  color: var(--ant-color-error, #cf1322);
+}
+
+.collaboration-copy-modal-status,
+.collaboration-copy-modal-empty {
+  color: var(--agent-home-muted);
+}
+
+.collaboration-copy-modal-sections {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px 4px;
+}
+
+.collaboration-copy-modal-section {
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.collaboration-copy-modal-section + .collaboration-copy-modal-section {
+  border-top: 1px solid var(--agent-home-soft-line);
+}
+
+.collaboration-copy-modal-section header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.collaboration-copy-modal-section header > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--agent-home-muted);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.collaboration-copy-modal-section header small {
+  color: var(--agent-home-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.collaboration-copy-select-all {
+  height: auto;
+  padding: 0;
+  color: var(--app-primary, #3264d6);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.collaboration-copy-modal-choices {
+  display: grid;
+}
+
+.collaboration-copy-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 2px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.collaboration-copy-item.is-locked {
+  cursor: default;
+}
+
+.collaboration-copy-item > span:nth-child(2) {
+  min-width: 0;
+}
+
+.collaboration-copy-item b {
+  overflow: hidden;
+  color: var(--app-heading, #0f172a);
+  font-size: 14px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collaboration-copy-modal-empty {
+  margin: 0;
+  padding: 6px 2px 2px;
+  font-size: 13px;
+}
+
+.collaboration-copy-item em {
+  color: var(--agent-home-muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.collaboration-copy-plugin-mark,
+.collaboration-copy-memory-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  color: var(--agent-home-muted);
+}
+
+.collaboration-copy-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--agent-home-soft-line);
+}

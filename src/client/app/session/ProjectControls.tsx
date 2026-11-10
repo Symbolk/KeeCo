@@ -1,0 +1,648 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
+import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
+import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, PickerPopover } from '@keeco/components/basic';
+import {
+  Check,
+  ChevronDown,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  Monitor,
+  Plus,
+  X
+} from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  announceProjectsChanged,
+  chooseProjectFolder,
+  createFolderProject,
+  createProject,
+  getProject,
+  getProjectBranches,
+  listProjects,
+  type LocalFolderSelection
+} from './projectApi';
+import { ProjectGitBranchDialog } from '../workspace/ProjectGitBranchDialog';
+import { useSharedSessionLayout } from './SessionLayout';
+import './projects.css';
+
+export const projectMessage = (error: unknown) =>
+  error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
+
+export function useProjectsCatalog() {
+  useInterfaceLanguage();
+  const [projects, setProjects] = useState<ProjectView[]>([]);
+  const [available, setAvailable] = useState(false);
+  const [unavailableReason, setUnavailableReason] =
+    useState<ProjectCatalogView['unavailableReason']>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [localFoldersAvailable, setLocalFoldersAvailable] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => setRevision((value) => value + 1);
+    window.addEventListener('keeco-projects-changed', changed);
+    return () => window.removeEventListener('keeco-projects-changed', changed);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void listProjects()
+      .then((result) => {
+        if (active) {
+          setProjects(result.projects);
+          setAvailable(result.available);
+          setLocalFoldersAvailable(result.localFoldersAvailable === true);
+          setUnavailableReason(result.unavailableReason);
+        }
+      })
+      .catch((error) => {
+        if (active) setError(projectMessage(error));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision]);
+  return {
+    projects,
+    available,
+    localFoldersAvailable,
+    unavailableReason,
+    loading,
+    error,
+    revision,
+    retry: () => setRevision((value) => value + 1)
+  };
+}
+
+/** Shared by sidebar and composer; the callback runs only with the server's project ID. */
+export function CreateProjectDialog({
+  open,
+  onClose,
+  onCreated,
+  onAfterClose,
+  useImmediately = false,
+  initialName = ''
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (project: ProjectView) => void;
+  onAfterClose?: () => void;
+  useImmediately?: boolean;
+  initialName?: string;
+}) {
+  useInterfaceLanguage();
+  const [name, setName] = useState('');
+  const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
+  const [operation, setOperation] = useState<'choose' | 'save' | null>(null);
+  const [error, setError] = useState('');
+  const [folderError, setFolderError] = useState('');
+  const [folder, setFolder] = useState<LocalFolderSelection>();
+  const [folderCapability, setFolderCapability] = useState<
+    'loading' | 'available' | 'unavailable' | 'error'
+  >('loading');
+  const [capabilityRevision, setCapabilityRevision] = useState(0);
+  const commandKey = useRef('');
+  const working = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const nameFieldId = useId();
+  const folderLabelId = useId();
+  const initialNameRef = useRef(initialName);
+  const autoName = useRef('');
+  const generation = useRef(0);
+  const busy = operation !== null;
+  const choosing = operation === 'choose';
+  const addFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('添加');
+  const changeFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('更换文件夹');
+  useEffect(() => {
+    initialNameRef.current = initialName;
+  }, [initialName]);
+  useEffect(() => {
+    if (!open) return;
+    setName(initialNameRef.current.slice(0, 120));
+    setAppearance(defaultProjectAppearance);
+    setError('');
+    setFolderError('');
+    setFolder(undefined);
+    setOperation(null);
+    working.current = false;
+    autoName.current = '';
+    commandKey.current = createClientIdempotencyKey('create-project');
+    return () => {
+      generation.current += 1;
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setFolderCapability('loading');
+    let active = true;
+    void listProjects()
+      .then((catalog) => {
+        if (active)
+          setFolderCapability(catalog.localFoldersAvailable === true ? 'available' : 'unavailable');
+      })
+      .catch(() => {
+        if (active) setFolderCapability('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, capabilityRevision]);
+  function edited() {
+    setError('');
+    commandKey.current = createClientIdempotencyKey('create-project');
+  }
+  async function chooseFolder() {
+    if (working.current) return;
+    const requestGeneration = generation.current;
+    working.current = true;
+    setOperation('choose');
+    setFolderError('');
+    try {
+      const { selection } = await chooseProjectFolder();
+      if (requestGeneration !== generation.current) return;
+      if (selection) {
+        if (!name.trim() || name === autoName.current) {
+          autoName.current = selection.name.slice(0, 120);
+          setName(autoName.current);
+        }
+        setFolder(selection);
+        edited();
+      }
+    } catch (cause) {
+      if (requestGeneration === generation.current) setFolderError(projectMessage(cause));
+    } finally {
+      if (requestGeneration === generation.current) {
+        working.current = false;
+        setOperation(null);
+      }
+    }
+  }
+  async function save() {
+    if (working.current || !name.trim()) return;
+    const requestGeneration = generation.current;
+    working.current = true;
+    setOperation('save');
+    setError('');
+    try {
+      const body = {
+        name: name.trim(),
+        description: '',
+        appearance,
+        commandKey: commandKey.current
+      };
+      const { project } = folder
+        ? await createFolderProject({ ...body, selectionToken: folder.token })
+        : await createProject(body);
+      announceProjectsChanged();
+      if (requestGeneration === generation.current) onCreated(project);
+    } catch (cause) {
+      if (requestGeneration === generation.current) setError(projectMessage(cause));
+    } finally {
+      if (requestGeneration === generation.current) {
+        working.current = false;
+        setOperation(null);
+      }
+    }
+  }
+  return (
+    <Modal
+      className="sess-project-create"
+      title={interfaceCopy('创建项目')}
+      overlaySize="compact"
+      open={open}
+      afterClose={onAfterClose}
+      onCancel={() => {
+        if (!working.current) onClose();
+      }}
+      afterOpenChange={(visible) => {
+        if (visible) nameInput.current?.focus();
+      }}
+      mask={{ closable: false }}
+      closable={!busy}
+      keyboard={!busy}
+      onOk={() => void save()}
+      okText={useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目')}
+      cancelText={interfaceCopy('取消')}
+      confirmLoading={operation === 'save'}
+      cancelButtonProps={{ disabled: busy }}
+      okButtonProps={{
+        'aria-label': useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目'),
+        disabled: busy || !name.trim(),
+        type: 'text',
+        className: 'sess-project-submit'
+      }}
+    >
+      <div className="sess-project-form">
+        <div className="sess-project-name-field">
+          <TextInput
+            id={nameFieldId}
+            ref={nameInput}
+            autoFocus
+            aria-label={interfaceCopy('项目名称')}
+            prefix={
+              <ProjectAppearancePicker
+                value={appearance}
+                disabled={busy}
+                onChange={(value) => {
+                  setAppearance(value);
+                  edited();
+                }}
+              />
+            }
+            placeholder={interfaceCopy('项目名称')}
+            maxLength={120}
+            value={name}
+            disabled={busy}
+            onChange={(event) => {
+              setName(event.target.value);
+              autoName.current = '';
+              edited();
+            }}
+            onPressEnter={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              void save();
+            }}
+          />
+        </div>
+        {folderCapability !== 'unavailable' ? (
+          <div className="sess-project-folder-selection">
+            <span className="sess-project-field-label" id={folderLabelId}>
+              {interfaceCopy('源文件夹')}
+            </span>
+            <div
+              className="sess-project-folder-panel"
+              role="group"
+              aria-labelledby={folderLabelId}
+              data-filled={folder ? 'true' : undefined}
+            >
+              {folderCapability === 'loading' ? (
+                <p role="status" className="sess-muted">
+                  {interfaceCopy('正在读取文件夹选项…')}
+                </p>
+              ) : folderCapability === 'error' ? (
+                <div role="alert" className="sess-project-folder-panel-status">
+                  <p>{interfaceCopy('文件夹选项读取失败')}</p>
+                  <ControlButton
+                    disabled={busy}
+                    onClick={() => setCapabilityRevision((value) => value + 1)}
+                  >
+                    {interfaceCopy('重试')}
+                  </ControlButton>
+                </div>
+              ) : (
+                <>
+                  {folder ? (
+                    <>
+                      <p className="sess-project-folder-path" title={folder.path}>
+                        {folder.path}
+                      </p>
+                      <p className="sess-muted">{interfaceCopy('项目文件操作会读写此文件夹。')}</p>
+                      <div className="sess-project-folder-panel-actions">
+                        <ControlButton
+                          htmlType="button"
+                          className="sess-text-button"
+                          disabled={busy}
+                          loading={choosing}
+                          onClick={() => void chooseFolder()}
+                        >
+                          {changeFolderLabel}
+                        </ControlButton>
+                        <ControlButton
+                          className="sess-text-button"
+                          aria-label={interfaceCopy('取消关联文件夹')}
+                          title={interfaceCopy('取消关联文件夹')}
+                          disabled={busy}
+                          onClick={() => {
+                            setFolder(undefined);
+                            setFolderError('');
+                            edited();
+                          }}
+                        >
+                          <X size={16} />
+                        </ControlButton>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="sess-project-folder-source-label">
+                        {interfaceCopy('在此电脑上添加文件夹')}
+                      </p>
+                      <ControlButton
+                        htmlType="button"
+                        className="sess-project-folder-add"
+                        icon={<FolderPlus size={16} aria-hidden="true" />}
+                        disabled={busy}
+                        loading={choosing}
+                        onClick={() => void chooseFolder()}
+                      >
+                        {addFolderLabel}
+                      </ControlButton>
+                    </>
+                  )}
+                  {folderError ? <p role="alert">{folderError}</p> : null}
+                </>
+              )}
+            </div>
+          </div>
+        ) : null}
+        {error ? <p role="alert">{error}</p> : null}
+      </div>
+    </Modal>
+  );
+}
+
+export function ProjectPicker({
+  projectId,
+  disabled,
+  onSelect,
+  label = interfaceCopy('选择项目'),
+  triggerLabel,
+  allowCreate = true
+}: {
+  projectId: string | null;
+  disabled?: boolean;
+  onSelect: (project: ProjectView | null) => void;
+  label?: string;
+  triggerLabel?: string;
+  allowCreate?: boolean;
+}) {
+  useInterfaceLanguage();
+  const catalog = useProjectsCatalog();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [current, setCurrent] = useState<ProjectView>();
+  const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  useEffect(() => {
+    let active = true;
+    setCurrent(undefined);
+    if (projectId)
+      void getProject(projectId)
+        .then((result) => {
+          if (active) setCurrent(result.project);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projectId, catalog.revision]);
+  const selected = catalog.projects.find((project) => project.id === projectId) ?? current;
+  const candidates = catalog.projects.filter(
+    (project) =>
+      project.lifecycle === 'active' &&
+      project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  );
+  function choose(project: ProjectView | null) {
+    setOpen(false);
+    setSearch('');
+    onSelect(project);
+  }
+  return (
+    <>
+      <PickerPopover
+        overlaySize="compact"
+        open={open && !disabled}
+        onOpenChange={setOpen}
+        trigger="click"
+        placement="topLeft"
+        content={
+          <div
+            className="sess-project-picker"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setOpen(false);
+            }}
+          >
+            <label className="sess-project-search">
+              <UnifiedSearchInput
+                variant="borderless"
+                autoFocus
+                aria-label={interfaceCopy('搜索项目')}
+                placeholder={interfaceCopy('搜索项目')}
+                value={search}
+                onChange={(value) => setSearch(value)}
+              />
+            </label>
+            <div
+              className="sess-project-picker-list"
+              role="group"
+              aria-label={interfaceCopy('可用项目')}
+            >
+              {catalog.loading ? (
+                <p role="status" className="sess-muted">
+                  {interfaceCopy('读取项目…')}
+                </p>
+              ) : null}
+              {catalog.error ? (
+                <p role="alert">
+                  {catalog.error}
+                  <ControlButton className="sess-text-button" onClick={catalog.retry}>
+                    {interfaceCopy('重试')}
+                  </ControlButton>
+                </p>
+              ) : null}
+              {candidates.map((project) => (
+                <ControlButton
+                  key={project.id}
+                  htmlType="button"
+                  className="sess-project-option"
+                  aria-pressed={project.id === projectId}
+                  onClick={() => choose(project)}
+                >
+                  <ProjectMark appearance={project.appearance} />
+                  <span>{project.name}</span>
+                  {project.id === projectId ? <Check size={16} /> : null}
+                </ControlButton>
+              ))}
+              {!catalog.loading && !catalog.error && !catalog.available ? (
+                <p role="status" className="sess-muted">
+                  {interfaceCopy('项目暂不可用，请稍后重试。')}
+                </p>
+              ) : !catalog.loading && !catalog.error && !candidates.length ? (
+                <p className="sess-muted">{interfaceCopy('没有找到项目')}</p>
+              ) : null}
+            </div>
+            <div className="sess-project-picker-footer">
+              {selected ? (
+                <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
+              ) : null}
+              {allowCreate && catalog.available ? (
+                <ControlButton
+                  htmlType="button"
+                  className="sess-project-option"
+                  onClick={() => {
+                    setOpen(false);
+                    setCreating(true);
+                  }}
+                >
+                  <Plus size={16} />
+                  {interfaceCopy('新建项目')}
+                </ControlButton>
+              ) : null}
+              {projectId ? (
+                <ControlButton
+                  htmlType="button"
+                  className="sess-project-option"
+                  onClick={() => choose(null)}
+                >
+                  <X size={16} />
+                  <span>{interfaceCopy('清除项目选择')}</span>
+                </ControlButton>
+              ) : null}
+            </div>
+          </div>
+        }
+      >
+        <ControlButton
+          htmlType="button"
+          className="sess-project-trigger"
+          ref={triggerRef}
+          aria-label={label}
+          aria-expanded={open}
+          disabled={disabled}
+        >
+          <ProjectMark appearance={selected?.appearance} />
+          <span>
+            {triggerLabel ??
+              (projectId
+                ? (selected?.name ?? interfaceCopy('项目不可用'))
+                : interfaceCopy('选择项目'))}
+          </span>
+          <ChevronDown size={13} />
+        </ControlButton>
+      </PickerPopover>
+      {selected ? (
+        selected.localFolder ? (
+          <LocalProjectContext
+            key={`${selected.id}:${selected.localFolder.path}`}
+            project={selected}
+          />
+        ) : (
+          <span
+            className="sess-project-local-context"
+            title={catalog.localFoldersAvailable ? undefined : window.location.host}
+          >
+            <Monitor size={14} />
+            {catalog.loading
+              ? interfaceCopy('读取环境…')
+              : catalog.error
+                ? interfaceCopy('环境未知')
+                : catalog.localFoldersAvailable
+                  ? interfaceCopy('当前设备')
+                  : interfaceCopy('远程环境')}
+          </span>
+        )
+      ) : null}
+      <CreateProjectDialog
+        open={creating}
+        useImmediately
+        initialName={search}
+        onClose={() => setCreating(false)}
+        onAfterClose={() => triggerRef.current?.focus()}
+        onCreated={(project) => {
+          setCreating(false);
+          choose(project);
+        }}
+      />
+    </>
+  );
+}
+
+function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: () => void }) {
+  useInterfaceLanguage();
+  const layout = useSharedSessionLayout();
+  return layout?.openProjectFiles ? (
+    <ControlButton
+      className="sess-project-option"
+      onClick={() => {
+        onOpen();
+        layout.openProjectFiles?.(project.id, project.name);
+      }}
+    >
+      <FolderOpen size={15} />
+      {interfaceCopy('浏览项目文件')}
+    </ControlButton>
+  ) : null;
+}
+
+function LocalProjectContext({ project }: { project: ProjectView }) {
+  useInterfaceLanguage();
+  const [branches, setBranches] = useState<ProjectGitBranchesReview>();
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === project.id) setRevision((value) => value + 1);
+    };
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener('keeco-project-files-changed', changed);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('keeco-project-files-changed', changed);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [project.id]);
+  useEffect(() => {
+    let active = true;
+    void getProjectBranches(project.id)
+      .then((review) => {
+        if (active) setBranches(review);
+      })
+      .catch(() => {
+        if (active) setBranches(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id, project.localFolder?.path, revision]);
+  return (
+    <div className="sess-project-local-context">
+      <span>
+        <Monitor size={14} />
+        {interfaceCopy('当前设备')}
+      </span>
+      {branches?.branches.length ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-text-button"
+          aria-label={interfaceCopy('当前分支：{{v0}}，切换分支', {
+            v0: branches.current ?? interfaceCopy('游离 HEAD')
+          })}
+          aria-haspopup="dialog"
+          aria-expanded={branchOpen}
+          onClick={() => setBranchOpen(true)}
+          title={branches.current ?? interfaceCopy('游离 HEAD')}
+        >
+          <GitBranch size={14} />
+          <span className="sess-project-git-summary">
+            {branches.current ?? interfaceCopy('游离 HEAD')}
+          </span>
+          <ChevronDown size={13} />
+        </ControlButton>
+      ) : null}
+      <ProjectGitBranchDialog
+        projectId={project.id}
+        open={branchOpen}
+        allowCreate={false}
+        onClose={() => setBranchOpen(false)}
+        onComplete={(result) => {
+          setBranches(
+            (review) => review && { ...review, current: result.branch, head: result.head }
+          );
+          setBranchOpen(false);
+        }}
+      />
+    </div>
+  );
+}

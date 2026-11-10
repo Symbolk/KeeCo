@@ -1,0 +1,93 @@
+.app-notifications-page {
+  container: notifications-page / inline-size;
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-4);
+  width: min(100%, var(--keeco-width-page));
+  min-height: 100%;
+  margin: 0 auto;
+  padding: var(--keeco-space-6);
+}
+.app-notifications-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-4);
+  padding-bottom: var(--keeco-space-3);
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.app-notifications-header h1 {
+  margin: 0;
+  color: var(--tlaic-color-text-heading);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
+}
+.app-notifications-header > span,
+.app-notifications-actions small {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.app-notifications-empty-state {
+  display: grid;
+  justify-items: center;
+  align-content: safe center;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-12) var(--keeco-space-4);
+  color: var(--tlaic-color-text-secondary);
+  text-align: center;
+  overflow: auto;
+}
+.app-notifications-list {
+  display: grid;
+}
+.app-notifications-row {
+  display: grid;
+  grid-template-columns: var(--keeco-space-2) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding: var(--keeco-space-3) 0;
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.app-notifications-row:last-child {
+  border-bottom: 0;
+}
+.app-notifications-row > :not(.app-notifications-dot) {
+  grid-column: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-notifications-row > strong {
+  color: var(--tlaic-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.app-notifications-row > span:not(.app-notifications-dot) {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.app-notifications-row > .app-notifications-action-error {
+  color: var(--tlaic-color-error);
+}
+.app-notifications-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.app-notifications-dot {
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  background: var(--tlaic-color-primary);
+  border-radius: var(--keeco-radius-round);
+}
+.app-notifications-dot.is-warning {
+  background: var(--tlaic-color-warning);
+}
+.app-notifications-dot.is-error {
+  background: var(--tlaic-color-error);
+}

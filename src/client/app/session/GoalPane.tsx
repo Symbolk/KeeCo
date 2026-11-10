@@ -1,0 +1,521 @@
+import { useSessionApi } from './SessionAccess';
+import { CompanionGoalCloud } from '../settings/CompanionGoalCloud';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
+import type { CreateSessionGoalRequest } from './sessionApi';
+import type { SessionGoalView } from './types';
+import './GoalPane.css';
+import { GoalCompletion } from './GoalCompletion';
+import { goalStatusLabels as statusLabels, goalAttentionText } from './goalPresentation';
+
+interface GoalPaneProps {
+  sessionId: string;
+  role: string | null;
+  revision: number;
+  paused: boolean;
+  companion?: boolean;
+  heading?: boolean;
+}
+
+function validLimit(value: unknown, maximum: number, minimum = 1): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+  );
+}
+
+function pendingGoal(value: unknown): value is CreateSessionGoalRequest {
+  if (!value || typeof value !== 'object') return false;
+  const body = value as Partial<CreateSessionGoalRequest>;
+  return (
+    typeof body.creationToken === 'string' &&
+    body.creationToken.length >= 16 &&
+    typeof body.objective === 'string' &&
+    body.objective.trim().length > 0 &&
+    !!body.quota &&
+    validLimit(body.quota.maxWakes, 1000) &&
+    (body.quota.maxElapsedMs === undefined ||
+      validLimit(body.quota.maxElapsedMs, 2_592_000_000, 60_000)) &&
+    (body.quota.maxTokens === undefined || validLimit(body.quota.maxTokens, 1_000_000_000)) &&
+    (!body.continuationPolicy || validLimit(body.continuationPolicy.intervalMs, 86_400_000, 1000))
+  );
+}
+
+/** Goal state belongs to one account/session, including in-flight retry receipts. */
+export default function GoalPane(props: GoalPaneProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const { user } = useAuth();
+  return (
+    <GoalPaneContent
+      key={`${user?.id ?? 'guest'}:${props.sessionId}`}
+      {...props}
+      userId={user?.id}
+    />
+  );
+}
+
+function GoalPaneContent({
+  sessionId,
+  role,
+  revision,
+  paused,
+  userId,
+  companion,
+  heading = true
+}: GoalPaneProps & { userId: string | undefined }) {
+  const { controlSessionGoal, createSessionDraft, createSessionGoal, listSessionGoals } =
+    useSessionApi();
+
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const [goals, setGoals] = useState<SessionGoalView[]>([]);
+  const [objective, setObjective] = useState('');
+  const [maxWakes, setMaxWakes] = useState(3);
+  const [intervalMinutes, setIntervalMinutes] = useState(10);
+  const [validMinutes, setValidMinutes] = useState(60);
+  const [maxTokens, setMaxTokens] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const lock = useRef(false);
+  const pending = useRef<CreateSessionGoalRequest | null>(null);
+  const storageKey = `keeco.session.goal.${userId ?? 'guest'}:${sessionId}`;
+  const active = useRef<string | null>(storageKey);
+  const readVersion = useRef(0);
+  useEffect(() => {
+    active.current = storageKey;
+    return () => {
+      active.current = null;
+    };
+  }, [storageKey]);
+  const canWrite = role === 'owner' || role === 'editor';
+  const reload = useCallback(
+    async (clearError = false) => {
+      const version = ++readVersion.current;
+      const result = await listSessionGoals(sessionId);
+      if (active.current !== storageKey || readVersion.current !== version) return;
+      setGoals(result.goals);
+      setLoading(false);
+      if (clearError) setError(undefined);
+      if (
+        pending.current &&
+        result.goals.some(
+          (goal) =>
+            goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
+        )
+      ) {
+        pending.current = null;
+        try {
+          window.sessionStorage.removeItem(storageKey);
+        } catch {
+          /* memory acknowledgement remains valid */
+        }
+        setObjective('');
+        setError(undefined);
+      }
+    },
+    [sessionId, storageKey]
+  );
+  useEffect(() => {
+    let closed = false;
+    const version = ++readVersion.current;
+    void listSessionGoals(sessionId)
+      .then((result) => {
+        if (closed || readVersion.current !== version) return;
+        setGoals(result.goals);
+        setLoading(false);
+        if (
+          pending.current &&
+          result.goals.some(
+            (goal) =>
+              goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
+          )
+        ) {
+          pending.current = null;
+          setObjective('');
+          setError(undefined);
+          try {
+            window.sessionStorage.removeItem(storageKey);
+          } catch {
+            /* best effort */
+          }
+        }
+      })
+      .catch(() => {
+        if (!closed && readVersion.current === version) {
+          setLoading(false);
+          setError('无法读取目标，请稍后重试。');
+        }
+      });
+    return () => {
+      closed = true;
+    };
+  }, [sessionId, revision, storageKey]);
+  useEffect(() => {
+    pending.current = null;
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      if (raw) {
+        const body: unknown = JSON.parse(raw);
+        if (pendingGoal(body)) {
+          pending.current = body;
+          setObjective(pending.current.objective);
+          setMaxWakes(pending.current.quota.maxWakes);
+          setValidMinutes((pending.current.quota.maxElapsedMs ?? 3_600_000) / 60_000);
+          setIntervalMinutes((pending.current.continuationPolicy?.intervalMs ?? 600_000) / 60_000);
+          setMaxTokens(
+            pending.current.quota.maxTokens === undefined
+              ? ''
+              : String(pending.current.quota.maxTokens)
+          );
+          setError('有一个目标创建结果待确认，重试会复用原配置。');
+        }
+      }
+    } catch {
+      /* A missing cache cannot create a target or grant. */
+    }
+  }, [storageKey]);
+
+  const create = async () => {
+    if (lock.current || !canWrite || paused || !objective.trim()) return;
+    if (
+      !pending.current &&
+      (!validLimit(maxWakes, 1000) ||
+        !validLimit(validMinutes, 43200) ||
+        !validLimit(intervalMinutes, 1440) ||
+        (maxTokens.trim() && !validLimit(Number(maxTokens), 1_000_000_000)))
+    ) {
+      setError('请填写范围内的整数预算；Token 上限可以留空。');
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError(undefined);
+    const recovering = pending.current !== null;
+    try {
+      const draft = pending.current ? undefined : await createSessionDraft();
+      const body = pending.current ?? {
+        creationToken: draft!.submissionToken,
+        draftId: draft!.draftId,
+        objective: objective.trim(),
+        nextWake: new Date().toISOString(),
+        quota: {
+          maxWakes,
+          maxElapsedMs: validMinutes * 60_000,
+          ...(maxTokens.trim() ? { maxTokens: Number(maxTokens) } : {})
+        },
+        continuationPolicy: { intervalMs: intervalMinutes * 60_000, maxWakes }
+      };
+      if (active.current !== storageKey) return;
+      pending.current = body;
+      try {
+        window.sessionStorage.setItem(storageKey, JSON.stringify(body));
+      } catch {
+        /* memory retry is still available */
+      }
+      await createSessionGoal(sessionId, body);
+      try {
+        window.sessionStorage.removeItem(storageKey);
+      } catch {
+        /* memory acknowledgement remains valid */
+      }
+      if (active.current !== storageKey) return;
+      pending.current = null;
+      setObjective('');
+      await reload();
+    } catch (cause) {
+      if (active.current === storageKey) {
+        if (
+          !recovering &&
+          cause instanceof ApiError &&
+          [400, 403, 404, 410].includes(cause.status)
+        ) {
+          pending.current = null;
+          try {
+            window.sessionStorage.removeItem(storageKey);
+          } catch {
+            /* best effort */
+          }
+        }
+        setError(cause instanceof Error ? cause.message : '目标创建结果待确认，可重试原配置。');
+      }
+    } finally {
+      lock.current = false;
+      if (active.current === storageKey) setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!companion) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !lock.current)
+        void reload().catch(() => setError('无法刷新目标状态。'));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [companion, reload]);
+
+  const control = async (
+    goal: SessionGoalView,
+    status: 'active' | 'paused' | 'complete' | 'stopped'
+  ) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await controlSessionGoal(sessionId, goal.id, { expectedRevision: goal.revision, status });
+      await reload();
+    } catch (cause) {
+      if (active.current === storageKey) {
+        setError(cause instanceof Error ? cause.message : '操作结果待确认，请刷新目标状态。');
+        await reload().catch(() => {});
+      }
+    } finally {
+      lock.current = false;
+      if (active.current === storageKey) setBusy(false);
+    }
+  };
+
+  return (
+    <section className="sess-goal-pane" aria-label={interfaceCopy('目标续行')}>
+      <header className="sess-goal-heading">
+        <div>{heading && <h2>{interfaceCopy('持续目标')}</h2>}</div>
+        <ControlButton
+          htmlType="button"
+          disabled={busy || loading}
+          onClick={() => void reload(true).catch(() => setError('无法刷新目标状态。'))}
+        >
+          {interfaceCopy('刷新状态')}
+        </ControlButton>
+      </header>
+      {loading ? <p role="status">{interfaceCopy('正在读取目标…')}</p> : null}
+      {!loading && !goals.length && !error ? (
+        <p className="sess-goal-empty">
+          {interfaceCopy('还没有持续目标。写下结果要求，再设置续行预算。')}
+        </p>
+      ) : null}
+      {goals.map((goal) => (
+        <article key={goal.id} className="sess-goal-card">
+          <div className="sess-goal-card-heading">
+            <strong>{goal.objective}</strong>
+            <span className="sess-goal-status" data-status={goal.status}>
+              {goal.status === 'complete' && goal.completion?.kind === 'agent_reported'
+                ? interfaceCopy('智能体报告完成')
+                : goal.status === 'paused' && goalAttentionText(goal.attention)
+                  ? interfaceCopy('等待处理')
+                  : statusLabels[goal.status]}
+            </span>
+          </div>
+          <p className="sess-goal-schedule">
+            {goal.status === 'active' && goal.nextWake
+              ? interfaceCopy('下次检查 {{v0}}', {
+                  v0: new Date(goal.nextWake).toLocaleString(interfaceLocale())
+                })
+              : null}
+            {goal.status === 'budget_exhausted'
+              ? interfaceCopy('预算限制已停止继续推进，目标尚未完成。')
+              : null}
+          </p>
+          {goal.status === 'paused' && goalAttentionText(goal.attention) ? (
+            <p className="sess-goal-attention" role="status">
+              {goalAttentionText(goal.attention)}
+            </p>
+          ) : null}
+          {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
+          {companion && canWrite && (
+            <CompanionGoalCloud goal={goal} sessionId={sessionId} onMoved={() => reload()} />
+          )}
+          <dl className="sess-goal-limits">
+            <div>
+              <dt>{interfaceCopy('最多续行')}</dt>
+              <dd>
+                {goal.quota?.maxWakes ?? 1}
+                {interfaceCopy(' 次')}
+              </dd>
+            </div>
+            {goal.quota?.maxElapsedMs ? (
+              <div>
+                <dt>{interfaceCopy('有效时长')}</dt>
+                <dd>
+                  {Math.round(goal.quota.maxElapsedMs / 60_000)}
+                  {interfaceCopy(' 分钟')}
+                </dd>
+              </div>
+            ) : null}
+            {goal.quota?.maxTokens !== undefined ? (
+              <div>
+                <dt>{interfaceCopy('模型 Token 上限')}</dt>
+                <dd>{goal.quota.maxTokens.toLocaleString(interfaceLocale())}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {goal.quota?.maxTokens !== undefined ? (
+            <div className="sess-goal-budget" aria-label={interfaceCopy('模型 Token 额度')}>
+              {goal.tokenUsage?.status === 'available' ? (
+                <>
+                  <dl className="sess-goal-limits">
+                    <div>
+                      <dt>{interfaceCopy('已计入')}</dt>
+                      <dd>{goal.tokenUsage.charged.toLocaleString(interfaceLocale())}</dd>
+                    </div>
+                    <div>
+                      <dt>{interfaceCopy('待结算预留')}</dt>
+                      <dd>{goal.tokenUsage.reserved.toLocaleString(interfaceLocale())}</dd>
+                    </div>
+                    <div>
+                      <dt>{interfaceCopy('可用额度')}</dt>
+                      <dd>{goal.tokenUsage.remaining.toLocaleString(interfaceLocale())}</dd>
+                    </div>
+                  </dl>
+                  {goal.tokenUsage.reserved > 0 ? (
+                    <p>{interfaceCopy('预留包含进行中或缺少用量回执的调用，不能当作实际消耗。')}</p>
+                  ) : null}
+                  <p>{interfaceCopy('下一次调用须有足够的输入与输出预留额度。')}</p>
+                </>
+              ) : (
+                <p role="status">{interfaceCopy('用量暂不可用，请刷新重试。')}</p>
+              )}
+            </div>
+          ) : null}
+          {canWrite && ['active', 'paused', 'budget_exhausted'].includes(goal.status) ? (
+            <div className="sess-header-actions">
+              {goal.status === 'active' ? (
+                <ControlButton
+                  htmlType="button"
+                  disabled={busy}
+                  onClick={() => void control(goal, 'paused')}
+                >
+                  {interfaceCopy('暂停')}
+                </ControlButton>
+              ) : goal.status === 'paused' ? (
+                <ControlButton
+                  htmlType="button"
+                  disabled={busy || paused || goal.authorization?.principalId !== userId}
+                  onClick={() => void control(goal, 'active')}
+                >
+                  {goalAttentionText(goal.attention)
+                    ? interfaceCopy('重试续行')
+                    : interfaceCopy('继续')}
+                </ControlButton>
+              ) : null}
+              <ControlButton
+                htmlType="button"
+                disabled={busy}
+                onClick={() => void control(goal, 'complete')}
+              >
+                {interfaceCopy('标记完成')}
+              </ControlButton>
+              {goal.status !== 'budget_exhausted' ? (
+                <ControlButton
+                  htmlType="button"
+                  disabled={busy}
+                  onClick={() => void control(goal, 'stopped')}
+                >
+                  {interfaceCopy('停止目标')}
+                </ControlButton>
+              ) : null}
+            </div>
+          ) : null}
+        </article>
+      ))}
+      {canWrite ? (
+        <form
+          className="sess-goal-create"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+        >
+          <h2>{interfaceCopy('新目标')}</h2>
+          {paused ? (
+            <p role="status">
+              {interfaceCopy(
+                companion
+                  ? '保存并启用持续推进后可开启目标。'
+                  : '会话已暂停，继续会话后可开启目标。'
+              )}
+            </p>
+          ) : null}
+          <label>
+            {interfaceCopy('目标内容')}
+            <MultilineInput
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              required
+              value={objective}
+              maxLength={20_000}
+              disabled={busy || Boolean(pending.current)}
+              onChange={(event) => setObjective(event.target.value)}
+            />
+          </label>
+          <div className="sess-goal-fields">
+            <label>
+              {interfaceCopy('最多续行次数')}
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={1000}
+                value={maxWakes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setMaxWakes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {interfaceCopy('续行有效时长（分钟，含暂停）')}
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={43200}
+                value={validMinutes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setValidMinutes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {interfaceCopy('间隔（分钟）')}
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={1440}
+                value={intervalMinutes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setIntervalMinutes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {interfaceCopy('模型 Token 上限（可选）')}
+              <TextInput
+                type="number"
+                min={1}
+                max={1_000_000_000}
+                step={1}
+                placeholder={interfaceCopy('不额外限制')}
+                value={maxTokens}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setMaxTokens(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="sess-goal-help">
+            {interfaceCopy(
+              '时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo 管理的模型调用，不包含外部智能体的自有调用。'
+            )}
+          </p>
+          <ControlButton htmlType="submit" disabled={busy || paused || !objective.trim()}>
+            {pending.current ? interfaceCopy('重试原配置') : interfaceCopy('开启目标')}
+          </ControlButton>
+        </form>
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+    </section>
+  );
+}

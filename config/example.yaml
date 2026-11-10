@@ -1,0 +1,226 @@
+# Generic Web/server template. Use npm run setup for local desktop development.
+# Application settings are YAML-only; real environment files stay outside Git.
+# Optional self-hosted releases. Omit to disable downloads. List only published mobile pages.
+# downloadPublisher:
+#   origin: https://downloads.example.com
+#   channel: beta
+#   mobilePlatforms: [android, ios]
+server:
+  host: 127.0.0.1
+  port: 4310
+  # Forwarded client IPs are accepted only from these exact proxy addresses.
+  # Add your reverse proxy's address when it is not on loopback.
+  trustedProxyAddresses: ['127.0.0.1', '::1']
+logging:
+  level: info
+# Web tools run on the execution host (API or worker), not the user's browser.
+# auto: explicit proxyUrl > standard proxy environment > direct when unset.
+# direct: ignore all proxy environment variables; omit proxyUrl.
+# proxy: require proxyUrl; failures never silently fall back to direct.
+websearch:
+  proxyMode: auto
+  # proxyUrl: http://proxy.example.com:3128
+  # Additional bypass hosts, merged with NO_PROXY; these do not grant network access.
+  noProxy: ''
+  # Direct connections use this host's DNS unless explicitly overridden.
+  dnsServers: []
+monitor:
+  capacity: 300
+# Optional ordered Cordis startup overlays. Restart API/worker after editing.
+# Only already trusted rows can be configured, disabled, or isolated here;
+# executable plugins are added through verified publication, not YAML names.
+# API and worker are separate profiles; Office call scopes use `office`.
+# composition:
+#   api:
+#     - id: keeco-monitor
+#       config:
+#         capacity: 300
+#   worker: []
+#   office: []
+runtime:
+  # Invocation authority identity for the ledger; also the dispatch worker id.
+  authority: keeco-local
+  workerId: gateway-local
+  # single-process-trial: API only, database + local artifacts required.
+  # Set maxConcurrentAttempts to 1; stop all old writers before migration.
+  deploymentMode: standard
+  leaseTtlMs: 120000
+  # Bounded dispatch concurrency (O05): attempts this process executes at once.
+  maxConcurrentAttempts: 4
+  # Lease renewal cadence for in-flight attempts; null = leaseTtlMs/3 (floor 500ms).
+  leaseRenewIntervalMs: null
+  # Local-trusted tenant/workspace scope until real authentication arrives (S2).
+  tenantId: local
+  workspaceId: default
+  # Full context remains the default; no implicit character/token truncation.
+  # context:
+  #   strategy: auto # pressure-based recoverable tool views; full preserves all originals
+  #   contributorTimeoutMs: 10000
+# Enable explicitly to use the isolated development PostgreSQL service.
+# Tables live inside the configured schema only — safe even when the database
+# is shared with an existing system (its public tables stay untouched).
+# database:
+#   connectionString: postgresql://keeco:keeco_dev_only@127.0.0.1:55432/keeco
+#   schema: keeco
+#   maxConnections: 5
+database: null # Configure PostgreSQL before running the API; null is only for in-memory tests.
+# Session-cookie identity (requires database above). Users and sessions live
+# in PostgreSQL — never in YAML. Bootstrap the first account with:
+#   npm run cli -- users create --email you@example.com --name "You"
+# Defaults shown below; uncomment to tune. cookieSecure belongs behind TLS.
+# identity:
+#   mode: managed                 # local-default: one persistent default account, no login UI
+#   localOrigin: http://127.0.0.1:4310 # local-default requires PostgreSQL and a loopback listener/origin
+#   cookieName: keeco_session
+#   cookieSecure: false
+#   sessionTtlMs: 28800000        # 8h
+#   rememberMeTtlMs: 2592000000   # 30d
+#   maxLoginAttempts: 5
+#   lockoutMs: 900000             # 15min
+#   customRoles:
+#     enabled: false              # L2 tenant custom roles are expert mode; keep off
+# Provider-credential sealing for the database model catalog. With a database
+# configured, the catalog (providers/models/routes/grants in PostgreSQL) is the
+# model authority and this master key seals provider credentials at rest
+# (AES-256-GCM, compatible with the legacy platform's ciphertext format).
+# Generate a key with:  npm run cli -- secrets generate-key
+# Keep the real key in gitignored local.yaml only — never commit it.
+# secrets:
+#   masterKey: paste-base64-32-byte-key-in-local-yaml
+#   previousMasterKeys: []     # retired keys stay readable during rotation
+#   allowDevFallback: false    # legacy fixed-seed dev key; local-only, never real data
+secrets: null
+# Artifact plane (P13): the shared content-addressed byte store behind
+# attachments, office renders/exports and future knowledge/plugin/skill
+# assets. Metadata lives in PostgreSQL (requires database above); bytes go to
+# exactly one backend — a confined local directory, or S3-compatible object
+# storage (RustFS / Alibaba Cloud OSS, same client as the trace archive).
+# artifacts:
+#   directory: /var/lib/keeco/artifacts   # local packages; blob backend only without s3
+#   s3:
+#     endpoint: http://127.0.0.1:9000     # RustFS path-style; OSS uses
+#                                         # https://oss-<region>.aliyuncs.com
+#     region: us-east-1                   # OSS: the bucket region, e.g. cn-hangzhou
+#     bucket: keeco-artifacts
+#     prefix: artifacts
+#     forcePathStyle: true                # false for Alibaba OSS
+#     accessKeyId: paste-in-local-yaml    # operator secret; never commit
+#     secretAccessKey: paste-in-local-yaml
+#     timeoutMs: 30000
+#     partSizeBytes: 8388608              # multipart part size; >= 5 MiB
+artifacts: null
+# Development-only model override for environments WITHOUT the database
+# catalog. Ignored when database + secrets are configured — the catalog is the
+# model authority. Omit (models: null) to keep the local echo adapter, which
+# answers without credentials and is NOT a model integration.
+# Protocol identifiers and URL/auth conventions match the legacy platform's
+# gateway, so its provider records (protocol/base URL) transfer as-is:
+#   openai.chat          {base}/v1/chat/completions  · Authorization: Bearer
+#   anthropic.messages   {base}/v1/messages          · x-api-key + anthropic-version
+# A base URL already ending in a version segment (/v1, /v3, /v1beta) is used
+# verbatim; otherwise /v1 is appended. Keys belong in gitignored local YAML.
+# models:
+#   default:
+#     protocol: openai.chat
+#     baseUrl: https://api.example.com
+#     model: example-model
+#     apiKey: paste-a-real-key-in-local-yaml
+#     timeoutMs: 120000
+models: null
+# Optional additional input counting on explicitly approved provider endpoints.
+# This sends the selected model input to the same provider once before generation.
+# Only openai.responses and anthropic.messages expose supported count APIs.
+# Claude counts are estimates; they cannot prove that a strict background budget fits.
+# modelGateway:
+#   contextBudget:
+#     providerCountingBaseUrls: [https://api.openai.com/v1, https://api.anthropic.com/v1] # match catalog bases exactly
+#     countingTimeoutMs: 5000
+#     reservedOutputTokens: 4096 # planning reservation only; no generation-length override
+# Tool execution outside the gateway process. Omit (sandbox: null) and no
+# out-of-process tool code runs anywhere. Each tool is a module exporting
+# run(input) => output; it executes in a separate Node process with a scrubbed
+# environment and answers over a dedicated channel.
+#
+# Security model: a scrubbed env does NOT make secrets unreachable — a
+# same-user child could read operator files (a 0600 local.yaml included).
+# Every tool therefore declares trust:
+#   trust: trusted    first-party code you vouch for; runs on the plain
+#                     process boundary (default isolation: process).
+#   trust: untrusted  (default) requires real OS isolation:
+#                     isolation: os sandboxes file writes, network and
+#                     subprocesses via macOS Seatbelt; other platforms refuse
+#                     untrusted execution until a verified adapter exists.
+# Under isolation: os, reads of denyReadPaths (plus container/database socket
+# defaults) are blocked; list the directory holding this YAML there.
+# sandbox:
+#   timeoutMs: 30000
+#   isolation: os
+#   denyReadPaths:
+#     - /absolute/path/to/config-directory
+#   tools:
+#     - id: calc.basic
+#       entry: /absolute/path/to/calc-basic.mjs
+#       description: Arithmetic helper registered as an untrusted tool
+#       timeoutMs: 5000
+#       version: 1.0.0
+#       trust: untrusted
+sandbox: null
+# Single-port development. Uncommenting makes `npm run dev` also start the
+# client dev server and serve it through the gateway on server.port — the
+# browser only ever talks to http://127.0.0.1:4310 (pages, modules, HMR
+# WebSocket all proxied). Do not run `npm run dev:client` separately in this
+# mode: both would fight for the same Vite port. Leave unset (dev: ui: null)
+# to develop against the built bundle in dist/client, or run the client dev
+# server standalone for two-port work.
+# dev:
+#   ui:
+#     upstream: http://127.0.0.1:5173
+# Redis infrastructure for throttles and rate limits (login security, gateway
+# quotas). Omit (redis: null) and those consumers stay on their documented
+# process-local fallbacks. Sessions, queues and business state never move to
+# Redis. All keys are namespaced `<keyPrefix>:<tenant>:…`; point this at a
+# dedicated logical database, never at an instance another system owns.
+# redis:
+#   address: 127.0.0.1:6379
+#   password: ''
+#   database: 0
+#   tls: false
+#   connectTimeoutMs: 5000
+#   keyPrefix: keeco
+redis: null
+# ACP stdio (P25c). Omit (acp: null) and `keeco acp serve` / `acp connect`
+# refuse — a local process is not a principal. Isolation is required to
+# spawn untrusted peers; memoryBytes is not a field (macOS cannot prove it).
+# Credential values belong in gitignored local.yaml only.
+# acp:
+#   serve:
+#     agentKey: keeco-local
+#     agentInfo:
+#       name: keeco
+#       version: 0.1.0
+#     subject:
+#       kind: user
+#       id: local-operator
+#   isolation:
+#     workspaceRoot: /absolute/path/to/approved-workspace
+#     network: none
+#     credentialRefs: []
+#     credentials: {}
+#     allowedEnvKeys: []
+#     limits:
+#       cpuSeconds: 30
+#       wallClockMs: 600000
+#       maxProcesses: 1
+#   peers: []
+acp: null
+
+# Community is the authority for public model definitions, not execution or billing.
+# Set the browser-facing publicUrl to the community URL users can actually reach.
+# modelHub:
+#   origin: http://127.0.0.1:3000
+#   publicUrl: http://localhost:8081/hub/models
+#   cacheFile: /absolute/path/to/persistent/model-hub/catalog.json
+#   timeoutMs: 3000
+#   freshMs: 60000
+#   maxStaleMs: 86400000
+modelHub: null

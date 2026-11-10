@@ -1,0 +1,306 @@
+import { ComposerCommandCatalog } from './ComposerCommandCatalog';
+import { App } from '@keeco/components/basic';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
+
+vi.mock('../../shared/hooks/useCompactViewport', () => ({ useCompactViewport: () => true }));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+const base: AgentInputComposerProps = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn() };
+const view = (props: Partial<AgentInputComposerProps> = {}) => (
+  <App>
+    <ComposerCommandCatalog
+      commands={[
+        {
+          id: 'plan',
+          command: '/plan',
+          name: '计划',
+          description: '先制定方案',
+          plugin: 'test-plan',
+          version: '1',
+          action: { type: 'task-mode', mode: 'plan' }
+        },
+        {
+          id: 'permission',
+          command: '/permission',
+          name: '权限',
+          description: '调整批准方式',
+          plugin: 'test-permission',
+          version: '1',
+          action: { type: 'permission' }
+        }
+      ]}
+    >
+      <AgentInputComposer {...base} {...props} />
+    </ComposerCommandCatalog>
+  </App>
+);
+
+it('opens the native file selection from the shared menu without changing the draft', () => {
+  const selectFiles = vi.fn();
+  render(view({ value: '保留草稿', onFilesSelected: vi.fn(), onSelectFiles: selectFiles }));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: '文件' }));
+  expect(selectFiles).toHaveBeenCalledOnce();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留草稿'
+  );
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+});
+
+it('expands on input focus and collapses only after leaving an empty composer', () => {
+  const { container } = render(view());
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  const composer = container.querySelector('.agent-input-composer')!;
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
+  expect(screen.queryByRole('button', { name: '配置模型与执行偏好' })).toBeNull();
+  act(() => input.focus());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  // Mouse focus must not dismiss the keyboard before the synthesized tap click.
+  expect(fireEvent.mouseDown(model)).toBe(false);
+  fireEvent.click(model);
+  expect(screen.getByRole('menu', { name: '任务偏好' })).toBeTruthy();
+  act(() => model.focus());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  fireEvent.keyDown(model, { key: 'Escape' });
+  expect(document.activeElement).toBe(input);
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  act(() => input.blur());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
+});
+
+it('keeps the same input and caret through options and retains a draft after blur', () => {
+  const { container } = render(view({ value: '保留这份草稿' }));
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  act(() => input.focus());
+  input.setSelectionRange(2, 4);
+  const permission = screen.getByRole('button', { name: '选择执行权限' });
+  fireEvent.mouseDown(permission);
+  fireEvent.click(permission);
+  fireEvent.keyDown(permission, { key: 'Escape' });
+  expect(screen.getByRole('textbox', { name: '消息输入' })).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+  act(() => input.blur());
+  expect(container.querySelector('[data-mobile-expanded]')).toBeTruthy();
+  expect(input.value).toBe('保留这份草稿');
+});
+
+it('keeps task selection in the extension menu and preserves the mobile draft', () => {
+  const changeMode = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState('保留这份草稿');
+    return view({
+      value,
+      onValueChange: setValue,
+      taskMode: { value: 'execute', onChange: changeMode }
+    });
+  }
+  render(<Harness />);
+  expect(screen.queryByRole('group', { name: '会话上下文' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '任务方式：执行' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
+  expect(changeMode).toHaveBeenCalledWith('plan');
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留这份草稿'
+  );
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+});
+
+it('retains the input focus and caret when opening the touch menu, with keyboard entry and dismissal', () => {
+  render(view({ value: '保留草稿', onFilesSelected: vi.fn() }));
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  act(() => input.focus());
+  input.setSelectionRange(1, 3);
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(document.activeElement).toBe(input);
+  expect(fireEvent.mouseDown(screen.getByRole('option', { name: '照片' }))).toBe(false);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: '相机' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(input.value).toBe('保留草稿');
+});
+
+it('uses distinct camera, native photos and file actions and respects picker busy state', () => {
+  const upload = vi.fn();
+  const photos = vi.fn();
+  const files = vi.fn();
+  const { container, rerender } = render(
+    view({ onFilesSelected: upload, onSelectPhotos: photos, onSelectFiles: files })
+  );
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  const camera = container.querySelector<HTMLInputElement>('input[capture="environment"]')!;
+  const clickCamera = vi.spyOn(camera, 'click');
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '相机' }));
+  expect(clickCamera).toHaveBeenCalledOnce();
+  const picture = new File(['image'], 'camera.jpg', { type: 'image/jpeg' });
+  fireEvent.change(camera, { target: { files: [picture] } });
+  expect(upload).toHaveBeenCalledWith([picture]);
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '照片' }));
+  expect(photos).toHaveBeenCalledOnce();
+  expect(files).not.toHaveBeenCalled();
+  rerender(view({ onFilesSelected: upload, attachmentPickerBusy: true }));
+  open();
+  for (const name of ['相机', '照片', '文件'])
+    expect((screen.getByRole('option', { name }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('uses task controls without a command catalog and exposes unavailable capabilities honestly', () => {
+  const mode = vi.fn(),
+    goal = vi.fn(),
+    plugins = vi.fn();
+  const props = {
+    ...base,
+    value: '原草稿',
+    taskMode: { value: 'plan' as const, onChange: mode, goal: { active: false, onSelect: goal } }
+  };
+  const { rerender } = render(
+    <App>
+      <AgentInputComposer {...props} />
+    </App>
+  );
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  open();
+  expect(
+    (screen.getByRole('option', { name: /插件.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
+  expect(mode).toHaveBeenCalledWith('execute');
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '追求目标' }));
+  expect(goal).toHaveBeenCalledOnce();
+  rerender(
+    <App>
+      <AgentInputComposer {...props} pluginControl={{ count: 0, onOpen: plugins }} />
+    </App>
+  );
+  open();
+  fireEvent.click(screen.getByRole('option', { name: '插件' }));
+  expect(plugins).toHaveBeenCalledOnce();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '原草稿'
+  );
+});
+
+it('bounds multiline mobile drafts to three readable rows without losing content', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+  const computedStyle = window.getComputedStyle;
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+    if (element.tagName !== 'TEXTAREA') return computedStyle(element);
+    const result = document.createElement('div').style;
+    result.cssText = 'display:block; line-height:24px; padding:6px 2px; border-width:0px;';
+    return result;
+  });
+  const value = '第一行\n第二行\n第三行';
+  render(view({ value }));
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  expect(input.value).toBe(value);
+  // maxRows=3: three scaled rows (3 × 24px) plus 12px padding cap the box at
+  // 84px; longer drafts scroll inside instead of being clipped to one line.
+  expect(parseFloat(input.style.height)).toBe(84);
+  expect(input.style.overflowY).toBe('auto');
+  expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
+  expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
+  expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe(value);
+});
+
+it('keeps stop on the input row and pause/resume in expanded options during a full execution', () => {
+  const pause = vi.fn(),
+    resume = vi.fn(),
+    stop = vi.fn();
+  render(
+    view({
+      execution: {
+        busy: true,
+        pause: { visible: true, onAction: pause },
+        continue: { visible: true, onAction: resume },
+        stop: { onAction: stop }
+      }
+    })
+  );
+  expect(screen.queryByRole('button', { name: '暂停执行' })).toBeNull();
+  act(() => screen.getByRole('textbox', { name: '消息输入' }).focus());
+  fireEvent.click(screen.getByRole('button', { name: '暂停执行' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续执行' }));
+  expect(pause).toHaveBeenCalledOnce();
+  expect(resume).toHaveBeenCalledOnce();
+  fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: '停止当前执行' }));
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('preserves single-action send/interrupt and composition guards on mobile', () => {
+  const send = vi.fn(),
+    stop = vi.fn();
+  const { rerender } = render(
+    view({
+      actionLayout: 'single',
+      value: '草稿',
+      onSubmit: send,
+      execution: { busy: true, stop: { onAction: stop } }
+    })
+  );
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  fireEvent.compositionStart(input);
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(input);
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+  expect(send).toHaveBeenCalledOnce();
+  rerender(view({ actionLayout: 'single', execution: { busy: true, stop: { onAction: stop } } }));
+  fireEvent.click(screen.getByRole('button', { name: '中断执行' }));
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('has no empty options trigger when all optional features are disabled', () => {
+  render(view({ features: { extensions: false, permission: false, model: false, voice: false } }));
+  expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
+  expect(screen.getByRole('button', { name: '发送消息' })).toBeTruthy();
+});
+
+it('does not add empty options for stop-only workflow debugging', () => {
+  render(
+    view({
+      features: { extensions: false, permission: false, model: false, voice: false },
+      execution: { busy: true, stop: { onAction: vi.fn() } }
+    })
+  );
+  expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
+  expect(screen.getByRole('button', { name: '停止当前执行' })).toBeTruthy();
+});
+
+it('retains the permission chooser in the mobile input toolbar', async () => {
+  const onPermissionChange = vi.fn();
+  render(view({ onPermissionChange, value: '保留草稿' }));
+  fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
+  expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
+  expect(onPermissionChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留草稿'
+  );
+});
+
+it('uses Return for a mobile line break and requires send or a hardware modifier to submit', () => {
+  const send = vi.fn();
+  render(view({ value: '第一行', onSubmit: send }));
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  expect(send).toHaveBeenCalledOnce();
+});

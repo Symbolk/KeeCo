@@ -1,0 +1,13 @@
+{
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "reason": "error",
+  "cleanedUp": false,
+  "leftovers": [
+    {
+      "kind": "process",
+      "ref": "chromium-4821",
+      "note": "browser process did not exit within drain window; resource quarantined"
+    }
+  ]
+}

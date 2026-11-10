@@ -1,0 +1,60 @@
+.task-mode-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.task-mode-trigger:hover,
+.task-mode-menu button:hover {
+  background: color-mix(in srgb, var(--app-text, #171717) 6%, transparent);
+}
+.task-mode-trigger:focus-visible,
+.task-mode-menu button:focus-visible {
+  outline: 2px solid var(--app-primary, #171717);
+  outline-offset: 2px;
+}
+.task-mode-trigger:disabled,
+.task-mode-menu button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.task-mode-menu {
+  max-width: 300px;
+}
+.task-mode-menu p {
+  margin: 0 8px 8px;
+  color: var(--app-text-secondary, #64748b);
+  font-size: 12px;
+}
+.task-mode-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-mode-menu button > span {
+  flex: 1;
+}
+.task-mode-menu b,
+.task-mode-menu small {
+  display: block;
+}
+.task-mode-menu small {
+  margin-top: 3px;
+  color: var(--app-text-secondary, #64748b);
+}

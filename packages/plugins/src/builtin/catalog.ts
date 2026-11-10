@@ -1,0 +1,416 @@
+/**
+ * Explicit, lazy inventory of the 154 baseline operations. The owning module
+ * contains its handlers, business implementation and any private build units.
+ * Package identities used by archived tasks are independent of source paths.
+ */
+
+export type BuiltinMigrationStatus = 'migrated' | 'pending';
+
+export interface BuiltinModuleEntry {
+  /** Directory name under `builtin/`, and the public subpath segment. */
+  readonly module: string;
+  /** Public entrypoint (`@keeco/plugins/builtin/<module>`). */
+  readonly entrypoint: string;
+  /** Operations this module contributes to the 154-operation baseline. */
+  readonly operationCount: number;
+  readonly status: BuiltinMigrationStatus;
+  /** Current owner of the implementation (module path or historical source). */
+  readonly owner: string;
+  /** Module-owned capability ids; absent until the module owns its catalogue. */
+  readonly capabilities?: readonly string[];
+  /** Lazy entry import; throws for rows whose code has not migrated yet. */
+  readonly load: () => Promise<unknown>;
+}
+
+function lazy(importer: () => Promise<unknown>): () => Promise<unknown> {
+  let cached: Promise<unknown> | null = null;
+  return () =>
+    (cached ??= importer().catch((error: unknown) => {
+      cached = null;
+      throw error;
+    }));
+}
+
+export const builtinModules: readonly BuiltinModuleEntry[] = [
+  {
+    module: 'files',
+    entrypoint: '@keeco/plugins/builtin/files',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/files',
+    capabilities: ['files.list', 'files.read', 'files.manage'],
+    load: lazy(() => import('./files/index.js'))
+  },
+  {
+    module: 'knowledge',
+    entrypoint: '@keeco/plugins/builtin/knowledge',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/knowledge',
+    capabilities: ['knowledge.search', 'knowledge.bases.search', 'knowledge.sources.read'],
+    load: lazy(() => import('./knowledge/index.js'))
+  },
+  {
+    module: 'directory',
+    entrypoint: '@keeco/plugins/builtin/directory',
+    operationCount: 2,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/directory',
+    capabilities: ['organization.people.search', 'organization.teams.search'],
+    load: lazy(() => import('./directory/index.js'))
+  },
+  {
+    module: 'sessions',
+    entrypoint: '@keeco/plugins/builtin/sessions',
+    operationCount: 25,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/sessions',
+    capabilities: [
+      'agent.capabilities',
+      'agent.plan',
+      'agent.finish',
+      'agent.result',
+      'session.prompt',
+      'intent.suggest',
+      'session.continuation',
+      'session.model.media',
+      'session.model.embed',
+      'session.attachment.read',
+      'session.evidence.read',
+      'session.meeting.read',
+      'session.meeting.next',
+      'session.meeting.update',
+      'session.targets',
+      'session.delegation.events',
+      'session.delegation.respond',
+      'session.delegation.cancel',
+      'session.delegate',
+      'session.continue.remote',
+      'session.delegations',
+      'session.surface.publish',
+      'session.resource.read',
+      'session.resource.link',
+      'session.title'
+    ],
+    load: lazy(() => import('./sessions/index.js'))
+  },
+  {
+    module: 'interactions',
+    entrypoint: '@keeco/plugins/builtin/interactions',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/interactions',
+    capabilities: ['session.question', 'genui.catalog', 'genui.publish'],
+    load: lazy(() => import('./interactions/index.js'))
+  },
+  {
+    module: 'session-management',
+    entrypoint: '@keeco/plugins/builtin/session-management',
+    operationCount: 10,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/session-management',
+    capabilities: [
+      'session.search',
+      'session.read',
+      'session.messages.read',
+      'session.status',
+      'session.current',
+      'session.create',
+      'session.update',
+      'session.archive',
+      'session.restore',
+      'session.project.assign'
+    ],
+    load: lazy(() => import('./session-management/index.js'))
+  },
+  {
+    module: 'projects',
+    entrypoint: '@keeco/plugins/builtin/projects',
+    operationCount: 21,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/projects',
+    capabilities: [
+      'project.search',
+      'project.read',
+      'project.create',
+      'project.update',
+      'project.archive',
+      'project.restore',
+      'project.materials.list',
+      'project.materials.add',
+      'project.materials.remove',
+      'project.material.read',
+      'project.sessions.search',
+      'project.git.status',
+      'project.git.diff',
+      'project.git.log',
+      'project.git.commit',
+      'project.git.review',
+      'project.git.index_update',
+      'project.git.commit_staged',
+      'project.git.branch_change',
+      'project.git.conflict_resolve',
+      'project.git.operation'
+    ],
+    load: lazy(() => import('./projects/index.js'))
+  },
+  {
+    module: 'office',
+    entrypoint: '@keeco/plugins/builtin/office',
+    operationCount: 17,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/office',
+    capabilities: [
+      'office.capabilities',
+      'office.compose',
+      'office.confirm',
+      'office.create',
+      'office.export',
+      'office.generatepage',
+      'office.inspect',
+      'office.listproposals',
+      'office.open',
+      'office.propose',
+      'office.reject',
+      'office.render',
+      'office.startgeneration',
+      'office.transact',
+      'office.undo',
+      'office.updateoutline',
+      'session.office'
+    ],
+    load: lazy(() => import('./office/index.js'))
+  },
+  {
+    module: 'project-files',
+    entrypoint: '@keeco/plugins/builtin/project-files',
+    operationCount: 31,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/project-files',
+    capabilities: [
+      'project.files.list',
+      'project.files.read',
+      'project.files.search',
+      'project.files.write',
+      'project.files.edit',
+      'project.files.remove',
+      'project.files.observe',
+      'project.files.mkdir',
+      'project.files.move',
+      'project.files.copy',
+      'project.files.remove_node',
+      'project.process.run',
+      'project.process.review',
+      'project.environment.review',
+      'project.environment.prepare',
+      'device.files.devices',
+      'device.files.grants',
+      'device.files.list',
+      'device.material.receive',
+      'device.material.status',
+      'device.material.resume',
+      'device.material.abort',
+      'device.sync.grants',
+      'device.sync.pull',
+      'device.sync.read',
+      'device.sync.content',
+      'device.sync.import',
+      'device.handoff.grants',
+      'device.handoff.receive',
+      'device.handoff.status',
+      'device.handoff.abort'
+    ],
+    load: lazy(() => import('./project-files/index.js'))
+  },
+  {
+    module: 'workflows',
+    entrypoint: '@keeco/plugins/builtin/workflows',
+    operationCount: 9,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/workflows',
+    capabilities: [
+      'workflow-authoring.list',
+      'workflow-authoring.read',
+      'workflow-authoring.create',
+      'workflow-authoring.update_draft',
+      'workflow-authoring.validate',
+      'workflow-authoring.catalog',
+      'workflow-authoring.snapshot',
+      'workflow-authoring.patch',
+      'workflow-authoring.check'
+    ],
+    load: lazy(() => import('./workflows/index.js'))
+  },
+  {
+    module: 'skills',
+    entrypoint: '@keeco/plugins/builtin/skills',
+    operationCount: 37,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/skills',
+    capabilities: [
+      'skill.read',
+      'skill-hub.search',
+      'skill-hub.request_install',
+      'skills-admin.list_skills',
+      'skills-admin.get_skill',
+      'skills-admin.create_skill',
+      'skills-admin.update_skill',
+      'skills-admin.get_skill_draft',
+      'skills-admin.save_skill_draft',
+      'skills-admin.get_skill_revision',
+      'skills-admin.create_evaluation_suite',
+      'skills-admin.get_evaluation_suite',
+      'skills-admin.create_candidate',
+      'skills-admin.evaluate_candidate',
+      'skills-admin.optimize_skill',
+      'skills-admin.get_optimization_report',
+      'skills-admin.get_candidate',
+      'skills-admin.list_evaluation_reports',
+      'skills-admin.request_skill_upgrade',
+      'skill_creator_catalog',
+      'skill_creator_create',
+      'skill_creator_read',
+      'skill_creator_record_requirements',
+      'skill_creator_revise',
+      'skill_creator_test',
+      'skill_creator_prepare_publication',
+      'business_system_catalog',
+      'business_system_create',
+      'business_system_read',
+      'business_system_record_requirements',
+      'business_system_revise',
+      'business_system_test',
+      'business_system_prepare_publication',
+      'skill_optimize_catalog',
+      'skill_optimize_read',
+      'skill_optimize_record_requirements',
+      'skill_optimize_configure'
+    ],
+    load: lazy(() => import('./skills/index.js'))
+  },
+  {
+    module: 'agents',
+    entrypoint: '@keeco/plugins/builtin/agents',
+    operationCount: 16,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/agents',
+    capabilities: [
+      'agent-authoring.list',
+      'agent-authoring.read',
+      'agent-authoring.create',
+      'agent-authoring.update_draft',
+      'agent-authoring.validate',
+      'agent_creator_catalog',
+      'agent_creator_create',
+      'agent_creator_read',
+      'agent_creator_record_requirements',
+      'agent_creator_revise',
+      'agent_creator_test',
+      'agent_creator_prepare_publication',
+      'agent_optimize_catalog',
+      'agent_optimize_read',
+      'agent_optimize_record_requirements',
+      'agent_optimize_configure'
+    ],
+    load: lazy(() => import('./agents/index.js'))
+  },
+  {
+    module: 'browser',
+    entrypoint: '@keeco/plugins/builtin/browser',
+    operationCount: 14,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/browser',
+    capabilities: [
+      'browser.open',
+      'browser.tabs',
+      'browser.observe',
+      'browser.act',
+      'browser.wait',
+      'browser.read',
+      'browser.files',
+      'browser.upload',
+      'browser.diagnostics',
+      'browser.close',
+      'business_web_validate',
+      'business_web_step',
+      'business_web_workflow',
+      'business_web_execute'
+    ],
+    load: lazy(() => import('./browser/index.js'))
+  },
+  {
+    module: 'computer',
+    entrypoint: '@keeco/plugins/builtin/computer',
+    operationCount: 4,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/computer',
+    capabilities: ['computer.open', 'computer.observe', 'computer.act', 'computer.close'],
+    load: lazy(() => import('./computer/index.js'))
+  },
+  {
+    module: 'research',
+    entrypoint: '@keeco/plugins/builtin/research',
+    operationCount: 2,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/research',
+    capabilities: ['research.fetch', 'report.html'],
+    load: lazy(() => import('./research/index.js'))
+  },
+  {
+    module: 'websearch',
+    entrypoint: '@keeco/plugins/builtin/websearch',
+    operationCount: 2,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/websearch',
+    capabilities: ['web.search', 'web.fetch'],
+    load: lazy(() => import('./websearch/index.js'))
+  },
+  {
+    module: 'memory',
+    entrypoint: '@keeco/plugins/builtin/memory',
+    operationCount: 2,
+    status: 'migrated',
+    owner: 'packages/plugins/src/builtin/memory',
+    capabilities: ['memory.read', 'memory.write'],
+    load: lazy(() => import('./memory/index.js'))
+  },
+  {
+    module: 'automation',
+    entrypoint: '@keeco/automation',
+    operationCount: 10,
+    status: 'migrated',
+    owner: 'packages/automation',
+    capabilities: [
+      'automation.catalog',
+      'automation.list',
+      'automation.create',
+      'automation.guide',
+      'automation.get',
+      'automation.update',
+      'automation.pause',
+      'automation.resume',
+      'automation.delete',
+      'automation.runs'
+    ],
+    load: lazy(() => import('@keeco/automation'))
+  }
+];
+
+export function builtinModule(module: string): BuiltinModuleEntry | undefined {
+  return builtinModules.find((entry) => entry.module === module);
+}
+
+/** The baseline this catalogue accounts for; it must never drift silently. */
+export const BUILTIN_OPERATION_BASELINE = 211;
+
+export function builtinOperationTotal(): number {
+  return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);
+}
+
+export function migratedBuiltinModules(): readonly BuiltinModuleEntry[] {
+  return builtinModules.filter((entry) => entry.status === 'migrated');
+}
+
+export function pendingBuiltinModules(): readonly BuiltinModuleEntry[] {
+  return builtinModules.filter((entry) => entry.status === 'pending');
+}

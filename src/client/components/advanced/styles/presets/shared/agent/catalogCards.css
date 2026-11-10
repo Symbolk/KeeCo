@@ -1,0 +1,8 @@
+/* Component-owned appearance for the shared/agent/catalogCards.css host. Page CSS contains layout only. */
+
+button.catalog-card {
+  user-select: none;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}

@@ -1,0 +1,39 @@
+.remote-session-status {
+  margin: var(--keeco-space-3) var(--keeco-space-2);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.remote-session-device-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.remote-session-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.remote-session-recovery > span {
+  flex: 1;
+  min-width: 0;
+}
+.remote-session-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.remote-session-actions > a {
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-1);
+  font-size: var(--keeco-font-label);
+}
+@media (pointer: coarse) {
+  .remote-session-actions > a {
+    min-height: var(--keeco-space-12);
+  }
+}

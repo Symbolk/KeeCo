@@ -1,0 +1,38 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../secrets"
+    },
+    {
+      "path": "../usage"
+    },
+    {
+      "path": "../quota"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../agent-protocol"
+    },
+    {
+      "path": "../model-adapters"
+    },
+    {
+      "path": "../identity"
+    }
+  ]
+}

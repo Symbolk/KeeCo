@@ -1,0 +1,331 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqliteAppStoreCatalog, SqliteAppStoreCredentialReferences } from '@keeco/app-store';
+import {
+  SqliteConnectionCoreStore,
+  ConnectionManagementGate,
+  ConnectorRegistry
+} from '@keeco/connections';
+import { httpAppDescription } from '@keeco/plugins/composition';
+import { nativeAppStoreDescriptions } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
+import { feishuProviderDefinition } from '../packages/plugins/dist/builtin/connectors/feishu/provider.js';
+import type { Principal, AppStoreOwner } from '@keeco/contracts';
+import { LocalAppStoreCredentialAuthority } from '../apps/api/src/app-store-credential-authority.js';
+
+it('binds HTTP references to the exact local owner and source audience without reading secret payloads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-http-reference-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  const owner = { kind: 'local-owner' as const, id: newEntityId() };
+  const principal: Extract<Principal, { kind: 'local-owner' }> = {
+    kind: 'local-owner',
+    ownerId: owner.id,
+    deviceId: newEntityId(),
+    scope: { tenantId: newEntityId(), userId: newEntityId() },
+    proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
+  };
+  const core = new SqliteConnectionCoreStore(db);
+  await core.migrate();
+  const catalog = await SqliteAppStoreCatalog.open(db);
+  const item = (await catalog.reserveSource(owner, httpAppDescription())).item;
+  const references = await SqliteAppStoreCredentialReferences.open(db);
+  const box = new SecretsBox({ masterKey: generateMasterKey() });
+  const credentials = await SqliteCredentialStore.open(db, box);
+  let allowed = true;
+  const management = new ConnectionManagementGate({
+    store: core,
+    authorization: {
+      async authorize(request) {
+        expect(request.principal).toEqual(principal);
+        expect(request.action).toBe('connection.update');
+        expect(request.resource.scope).toEqual(principal.scope);
+        return allowed
+          ? {
+              effect: 'allow',
+              decisionId: newEntityId(),
+              policyVersion: 'isolated',
+              expiresAt: null,
+              obligations: []
+            }
+          : { effect: 'deny', decisionId: newEntityId(), reason: 'revoked' };
+      }
+    }
+  });
+  let current = true;
+  const authority = new LocalAppStoreCredentialAuthority({
+    store: references,
+    credentials,
+    core,
+    catalog,
+    management,
+    principal: async (requested) =>
+      current && requested.kind === owner.kind && requested.id === owner.id ? principal : null
+  });
+  const id = newEntityId(),
+    foreign = newEntityId();
+  const now = new Date().toISOString();
+  try {
+    for (const [recordId, userId] of [
+      [id, principal.scope.userId],
+      [foreign, newEntityId()]
+    ]) {
+      await db.query(
+        `INSERT INTO connections(id,tenant_id,user_id,provider_id,auth_method,granted_scopes,enabled_operations,status,credential_revision,created_at,updated_at) VALUES(?,?,?,'http-request','secret-input','["http.request"]','[]','active',1,?,?)`,
+        [recordId!, principal.scope.tenantId, userId!, now, now]
+      );
+      await credentials.modifyRecord(
+        principal.scope.tenantId,
+        credentialKey('connection', recordId!),
+        () => ({
+          kind: 'bearer',
+          audience: 'https://isolated.example',
+          token: 'isolated-secret-only'
+        })
+      );
+    }
+    const reads = vi.spyOn(credentials, 'readRecord');
+    const decrypt = vi.spyOn(box, 'decrypt');
+    const options = await authority.list(principal, item.id);
+    expect(options).toEqual([
+      { externalAuthorizationId: id, label: 'HTTP 服务授权', available: true }
+    ]);
+    const ref = await authority.issue(principal, item.id, id);
+    expect(await authority.issue(principal, item.id, id)).toEqual(ref);
+    const use = { itemId: item.id, configurationKey: 'credential', secretRef: ref.secretRef };
+    expect((await authority.resolve(owner, use)).recordId).toBe(id);
+    expect(
+      await authority.authorizeReferences(
+        owner,
+        [ref.secretRef],
+        [{ ...use, itemId: newEntityId() }]
+      )
+    ).toBe(false);
+    expect(
+      await authority.authorizeReferences(
+        owner,
+        [ref.secretRef],
+        [{ ...use, configurationKey: 'different' }]
+      )
+    ).toBe(false);
+    await expect(authority.issue(principal, item.id, foreign)).rejects.toThrow();
+    await expect(
+      authority.list({ ...principal, ownerId: newEntityId() }, item.id)
+    ).rejects.toThrow();
+    allowed = false;
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    allowed = true;
+    await db.query("UPDATE connections SET status='revoked' WHERE id=?", [id]);
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    await authority.revoke(principal, ref.secretRef);
+    expect((await references.get(owner, ref.secretRef))?.revokedAt).not.toBeNull();
+    await db.query("UPDATE connections SET status='active' WHERE id=?", [id]);
+    const replacement = await authority.issue(principal, item.id, id);
+    expect(replacement.secretRef).not.toBe(ref.secretRef);
+    current = false;
+    await expect(authority.revoke(principal, replacement.secretRef)).rejects.toThrow();
+    expect(reads).not.toHaveBeenCalled();
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(JSON.stringify(options) + JSON.stringify(ref)).not.toContain('isolated-secret-only');
+  } finally {
+    vi.restoreAllMocks();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('fixes Feishu user/app identities to their original owned app and account without decrypting', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-reference-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  const owner = { kind: 'local-owner' as const, id: newEntityId() };
+  const principal: Extract<Principal, { kind: 'local-owner' }> = {
+    kind: 'local-owner',
+    ownerId: owner.id,
+    deviceId: newEntityId(),
+    scope: { tenantId: newEntityId(), userId: newEntityId() },
+    proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
+  };
+  const core = new SqliteConnectionCoreStore(db);
+  await core.migrate();
+  const catalog = await SqliteAppStoreCatalog.open(db);
+  const source = nativeAppStoreDescriptions().find((source) => source.sourceKey === 'feishu')!;
+  const reserved = await catalog.reserveSource(owner, source);
+  const item = reserved.item;
+  const http = (await catalog.reserveSource(owner, httpAppDescription())).item;
+  const references = await SqliteAppStoreCredentialReferences.open(db);
+  const box = new SecretsBox({ masterKey: generateMasterKey() });
+  const credentials = await SqliteCredentialStore.open(db, box);
+  const registry = new ConnectorRegistry();
+  let withdraw = registry.provider(feishuProviderDefinition());
+  const management = new ConnectionManagementGate({
+    store: core,
+    registry,
+    authorization: {
+      async authorize(request) {
+        expect(request.principal).toEqual(principal);
+        return {
+          effect: 'allow',
+          decisionId: newEntityId(),
+          policyVersion: 'isolated',
+          expiresAt: null,
+          obligations: []
+        };
+      }
+    }
+  });
+  let current = true;
+  const authority = new LocalAppStoreCredentialAuthority(
+    Object.assign(
+      {
+        store: references,
+        credentials,
+        core,
+        catalog,
+        management,
+        principal: async (requested: AppStoreOwner) =>
+          current && requested.kind === owner.kind && requested.id === owner.id ? principal : null
+      },
+      { registry }
+    )
+  );
+  try {
+    const app = await core.saveApp({
+      providerId: 'feishu',
+      appType: 'personal',
+      clientType: 'confidential',
+      clientId: 'cli_isolated',
+      tenantId: principal.scope.tenantId,
+      owner,
+      redirectUris: []
+    });
+    const user = await core.upsertExternalAccount({
+      providerId: 'feishu',
+      providerAppId: app.appId,
+      subject: 'ou_isolated',
+      tenantKey: 'external-tenant',
+      label: 'Isolated user'
+    });
+    const appAccount = await core.upsertExternalAccount({
+      providerId: 'feishu',
+      providerAppId: app.appId,
+      subject: 'app:cli_isolated',
+      tenantKey: 'external-tenant',
+      label: 'Isolated app'
+    });
+    const expiry = new Date(Date.now() + 60_000).toISOString();
+    const create = async (externalAccountId: string, authMethod: string) => {
+      const connection = await core.insertConnection({
+        connectionId: newEntityId(),
+        ...principal.scope,
+        providerId: 'feishu',
+        providerAppId: app.appId,
+        externalAccountId,
+        authMethod,
+        grantedScopes: ['tenant:tenant:readonly', 'calendar:calendar:read'],
+        enabledOperations: [],
+        status: 'active',
+        credentialRevision: 1,
+        expiresAt: expiry
+      });
+      await credentials.modifyRecord(
+        principal.scope.tenantId,
+        credentialKey('connection', connection.connectionId),
+        () => ({ token: 'isolated-feishu-secret' })
+      );
+      return connection;
+    };
+    const userConnection = await create(user.id, 'oauth-pkce');
+    const appConnection = await create(appAccount.id, 'client-credentials');
+    const another = await core.upsertExternalAccount({
+      providerId: 'feishu',
+      providerAppId: app.appId,
+      subject: 'ou_another',
+      tenantKey: 'external-tenant',
+      label: 'Another user'
+    });
+    const manualAccount = await core.upsertExternalAccount({
+      providerId: 'feishu',
+      providerAppId: app.appId,
+      subject: 'ou_manual',
+      tenantKey: 'external-tenant',
+      label: 'Manual user'
+    });
+    const manual = await create(manualAccount.id, 'secret-input');
+    const reads = vi.spyOn(credentials, 'readRecord'),
+      decrypt = vi.spyOn(box, 'decrypt');
+    const ref = await authority.issue(principal, item.id, userConnection.connectionId);
+    const use = { itemId: item.id, configurationKey: 'credential', secretRef: ref.secretRef };
+    expect(await authority.resolve(owner, use)).toMatchObject({
+      externalIdentity: {
+        providerId: 'feishu',
+        providerAppId: app.appId,
+        externalAccountId: user.id,
+        identityKind: 'user'
+      }
+    });
+    const appRef = await authority.issue(principal, item.id, appConnection.connectionId);
+    const appUse = { ...use, secretRef: appRef.secretRef };
+    expect(await authority.resolve(owner, appUse)).toMatchObject({
+      externalIdentity: { identityKind: 'app' }
+    });
+    expect(
+      (await authority.list(principal, item.id)).find(
+        (row) => row.externalAuthorizationId === manual.connectionId
+      )?.available
+    ).toBe(false);
+    await expect(authority.issue(principal, item.id, manual.connectionId)).rejects.toThrow();
+    await expect(
+      authority.issue(principal, http.id, userConnection.connectionId)
+    ).rejects.toThrow();
+    await core.updateConnection(userConnection.connectionId, { externalAccountId: another.id });
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    expect(
+      (await authority.optionsFor(principal, item.id, 'credential', ref.secretRef)).selected
+        ?.available
+    ).toBe(false);
+    await core.updateConnection(userConnection.connectionId, { externalAccountId: user.id });
+    await core.updateConnection(appConnection.connectionId, { externalAccountId: another.id });
+    await expect(authority.resolve(owner, appUse)).rejects.toThrow();
+    await core.updateConnection(appConnection.connectionId, { externalAccountId: appAccount.id });
+    for (const [field, bad, good] of [
+      ['owner_id', newEntityId(), owner.id],
+      ['status', 'retired', 'active'],
+      ['client_id', 'cli_changed', app.clientId]
+    ]) {
+      await db.query(`UPDATE connection_provider_apps SET ${field}=? WHERE id=?`, [
+        bad!,
+        app.appId
+      ]);
+      await expect(authority.resolve(owner, appUse)).rejects.toThrow();
+      await db.query(`UPDATE connection_provider_apps SET ${field}=? WHERE id=?`, [
+        good!,
+        app.appId
+      ]);
+    }
+    await core.updateConnection(userConnection.connectionId, { expiresAt: null });
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    await core.updateConnection(userConnection.connectionId, { expiresAt: expiry });
+    withdraw();
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    withdraw = registry.provider(feishuProviderDefinition());
+    expect(await authority.resolve(owner, use)).toMatchObject({
+      recordId: userConnection.connectionId
+    });
+    current = false;
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    current = true;
+    await authority.revoke(principal, ref.secretRef);
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    expect(reads).not.toHaveBeenCalled();
+    expect(decrypt).not.toHaveBeenCalled();
+  } finally {
+    withdraw();
+    vi.restoreAllMocks();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

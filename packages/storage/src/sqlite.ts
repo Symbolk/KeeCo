@@ -1,0 +1,606 @@
+import { Worker } from 'node:worker_threads';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, realpath, open, rm, statfs } from 'node:fs/promises';
+import {
+  recordMigrationBackup,
+  pruneMigrationBackups,
+  type MigrationBackupRecord
+} from './migration-backups.js';
+import { dirname, basename, resolve } from 'node:path';
+import {
+  SqliteOwnerError,
+  isSqliteOwnerErrorCode,
+  type SqliteOwnerErrorCode
+} from './sqlite-errors.js';
+
+export type SqliteValue = string | number | null | Uint8Array;
+export interface SqliteStatement {
+  sql: string;
+  params?: SqliteValue[];
+  expectRows?: number;
+  script?: boolean;
+  /** Trusted predicate author asserts a deterministic, side-effect-free SELECT.
+   * Identical guards may share one check within an uninterrupted read-only prefix
+   * of ONE worker transaction. Never use for time/random/connection-state reads. */
+  repeatableRead?: true;
+  /** For a trusted SELECT supplied to withCommitGuard: repeat immediately
+   * before COMMIT as well. Required for time-dependent conditions; ordinary
+   * row predicates stay protected by the original SQLite transaction lock. */
+  beforeCommit?: true;
+}
+export interface SqliteResult {
+  rows: Record<string, SqliteValue>[];
+  changes: number;
+}
+
+function compactCommitGuards(guards: readonly SqliteStatement[]): SqliteStatement[] {
+  const seen = new Set<string>();
+  const result: SqliteStatement[] = [];
+  for (const guard of guards) {
+    if (
+      guard.repeatableRead !== true ||
+      guard.script ||
+      guard.expectRows === undefined ||
+      !/^\s*SELECT\b/i.test(guard.sql)
+    ) {
+      // Unknown statements can mutate state, including a SELECT backed by a
+      // volatile function. They retain their order and break equivalence.
+      seen.clear();
+      result.push(guard);
+      continue;
+    }
+    // Key and dispatch must describe the same values even if write headroom
+    // checking yields before postMessage and a caller mutates its input array.
+    const snapshot = {
+      ...guard,
+      ...(guard.params
+        ? {
+            params: guard.params.map((value) =>
+              value instanceof Uint8Array ? new Uint8Array(value) : value
+            )
+          }
+        : {})
+    };
+    const key = JSON.stringify([
+      snapshot.sql,
+      snapshot.beforeCommit ?? false,
+      snapshot.params?.map((value) =>
+        value instanceof Uint8Array
+          ? ['bytes', ...value]
+          : typeof value === 'number'
+            ? ['number', String(value)]
+            : value
+      ),
+      snapshot.expectRows
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(snapshot);
+  }
+  return result;
+}
+
+/**
+ * Durability configuration the producing runtime actually ran with (EC-08
+ * evidence: "SQLite 的落盘保障需记录 journaling/synchronous 配置、磁盘类型
+ * 和备份方式"). Read back from the live connection inside the owner worker —
+ * recorded settings, never intentions — plus the produced file's own persisted
+ * journal mode and the API that produced it. A hand copy of the live database
+ * file is not the online backup API and cannot claim this method.
+ */
+export interface SqliteDurabilityFacts {
+  journalMode: string;
+  synchronous: number;
+  foreignKeys: number;
+  busyTimeoutMs: number;
+  walAutocheckpoint: number;
+  /** Persisted header fact of the produced backup file itself (restore side). */
+  backupFileJournalMode: string;
+  backupMethod: 'sqlite-online-backup';
+}
+
+/** Host-known hardware facts storage records verbatim and never invents. */
+export interface SqliteBackupHostFacts {
+  diskType?: string;
+}
+
+/** Verified backup manifest produced inside the owner worker (T13). */
+export interface SqliteBackupManifest {
+  path: string;
+  createdAt: string;
+  integrity: 'ok';
+  userVersion: number;
+  schemaVersions: Record<string, number>;
+  bytes: number;
+  durability: SqliteDurabilityFacts;
+  hostFacts?: SqliteBackupHostFacts;
+}
+
+/** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
+ * Mobile implementations implement domain ports, not this Node transport. */
+export class SqliteDatabase {
+  private readonly commitGuards = new AsyncLocalStorage<
+    readonly { active: boolean; guards: readonly SqliteStatement[] }[]
+  >();
+
+  private readonly lifecycleFences = new AsyncLocalStorage<readonly Int32Array[]>();
+
+  /** Opt-in host lifetime fence, separate from durable owner/application SQL predicates.
+   * Revocation is monotonic; detached descendants retain the revoked word after closure. */
+  async withLifecycleCommitGuard<T>(
+    lifecycle: { readonly active: boolean; onDispose(callback: () => void): () => void },
+    task: () => Promise<T>
+  ): Promise<T> {
+    const fence = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+    const revoke = () => {
+      Atomics.store(fence, 0, 1);
+    };
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = lifecycle.onDispose(revoke);
+      if (!lifecycle.active) revoke();
+      if (Atomics.load(fence, 0)) throw new SqliteOwnerError('sqlite_lifecycle_revoked');
+      return await this.lifecycleFences.run(
+        [...(this.lifecycleFences.getStore() ?? []), fence],
+        async () => {
+          const result = await task();
+          if (Atomics.load(fence, 0)) throw new SqliteOwnerError('sqlite_lifecycle_revoked');
+          return result;
+        }
+      );
+    } finally {
+      revoke();
+      unsubscribe();
+    }
+  }
+
+  private readonly readConsumers = new AsyncLocalStorage<
+    readonly {
+      active: boolean;
+      guards: Map<string, SqliteStatement>;
+      failed: boolean;
+      error?: unknown;
+    }[]
+  >();
+
+  /** Explicit local model-input read interval; default commit-guard lifetimes are unchanged. */
+  async withReadConsumerGuard<T>(task: () => Promise<T>): Promise<T> {
+    return this.consumeGuardedReads(task, async (result) => {
+      await this.query('SELECT 1');
+      return result;
+    });
+  }
+
+  /** Apply the original read predicates to the transaction publishing a derived result. */
+  async consumeGuardedReads<T, R>(
+    task: () => Promise<T>,
+    consume: (result: T) => Promise<R>
+  ): Promise<R> {
+    const scope = {
+      active: true,
+      guards: new Map<string, SqliteStatement>(),
+      failed: false,
+      error: undefined as unknown
+    };
+    try {
+      return await this.readConsumers.run(
+        [...(this.readConsumers.getStore() ?? []), scope],
+        async () => {
+          const result = await task();
+          // Freeze collection before the final awaited fence. Detached children cannot
+          // append after closure or inherit these retained predicates as active rights.
+          scope.active = false;
+          if (scope.failed) throw scope.error;
+          return this.withCommitGuard([...scope.guards.values()], () => consume(result));
+        }
+      );
+    } finally {
+      scope.active = false;
+    }
+  }
+
+  /** Trusted owner predicates run inside the same worker transaction as writes. */
+  async withCommitGuard<T>(guards: readonly SqliteStatement[], task: () => Promise<T>): Promise<T> {
+    const scope = { active: true, guards };
+    const consumers = (this.readConsumers.getStore() ?? []).filter((scope) => scope.active);
+    const snapshots = consumers.length
+      ? guards.map((guard) => ({
+          ...guard,
+          ...(guard.params
+            ? {
+                params: guard.params.map((value) =>
+                  value instanceof Uint8Array ? new Uint8Array(value) : value
+                )
+              }
+            : {})
+        }))
+      : [];
+    try {
+      const result = await this.commitGuards.run(
+        [...(this.commitGuards.getStore() ?? []), scope],
+        task
+      );
+      for (const consumer of consumers)
+        if (consumer.active) {
+          for (const guard of snapshots) {
+            const key = JSON.stringify([
+              guard.sql,
+              guard.beforeCommit ?? false,
+              guard.params?.map((value) =>
+                value instanceof Uint8Array ? { bytes: [...value] } : value
+              ),
+              guard.expectRows,
+              guard.script
+            ]);
+            consumer.guards.set(key, guard);
+          }
+        }
+      return result;
+    } catch (error) {
+      for (const consumer of consumers)
+        if (consumer.active) {
+          consumer.failed = true;
+          consumer.error = error;
+        }
+      throw error;
+    } finally {
+      scope.active = false;
+    }
+  }
+  private sequence = 0;
+  // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
+  private readonly observationEpoch = randomBytes(16).toString('hex');
+  private hasMigrationBaseline = false;
+  /** Host-set write headroom in bytes; 0 = admission off (default). */
+  private writeReservationBytes = 0;
+  private closed = false;
+  private closing: Promise<void> | undefined;
+  private closeRequested: Promise<void> | undefined;
+  private readonly closeBarriers = new Set<() => Promise<void>>();
+  private coordinationCount = 0;
+  private readonly pending = new Map<
+    number,
+    {
+      resolve(value: { results: SqliteResult[]; manifest?: SqliteBackupManifest }): void;
+      reject(error: Error): void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private constructor(
+    private readonly worker: Worker,
+    readonly path: string
+  ) {}
+
+  static async open(filename: string): Promise<SqliteDatabase> {
+    const full = resolve(filename);
+    await mkdir(dirname(full), { recursive: true, mode: 0o700 });
+    const path = await realpath(full).catch(() =>
+      realpath(dirname(full)).then((dir) => resolve(dir, basename(full)))
+    );
+    const worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), {
+      workerData: { path },
+      resourceLimits: { maxOldGenerationSizeMb: 128 },
+      execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
+    });
+    const database = new SqliteDatabase(worker, path);
+    let readyTimer: ReturnType<typeof setTimeout>;
+    const ready = new Promise<void>((resolveReady, reject) => {
+      readyTimer = setTimeout(() => reject(new SqliteOwnerError('sqlite_open_deadline')), 15_000);
+      worker.once('message', (message) =>
+        message.ready
+          ? resolveReady()
+          : reject(workerError(message.error, message.code ?? message.error, 'sqlite_open_failed'))
+      );
+      worker.once('error', reject);
+      worker.once('exit', (code) =>
+        reject(
+          new SqliteOwnerError('sqlite_open_failed', `SQLite worker exited before ready: ${code}`)
+        )
+      );
+    });
+    worker.on('message', (message) => {
+      if (message.id === undefined) return;
+      const waiting = database.pending.get(message.id);
+      if (!waiting) return;
+      clearTimeout(waiting.timer);
+      database.pending.delete(message.id);
+      if (message.error)
+        waiting.reject(workerError(message.error, message.code, 'sqlite_query_failed'));
+      else waiting.resolve({ results: message.result, manifest: message.manifest });
+    });
+    worker.on('error', (error) => database.fail(error));
+    worker.on('exit', () => database.fail(new SqliteOwnerError('sqlite_owner_closed')));
+    try {
+      await ready;
+      return database;
+    } catch (error) {
+      await worker.terminate();
+      throw error;
+    } finally {
+      clearTimeout(readyTimer!);
+    }
+  }
+
+  private fail(error: Error) {
+    this.closed = true;
+    // After a worker crash the owner is unusable: normalize so every rejection
+    // from this transport carries a taxonomy code, preserving native detail.
+    const failure =
+      error instanceof SqliteOwnerError
+        ? error
+        : new SqliteOwnerError('sqlite_owner_closed', error.message);
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(failure);
+    }
+    this.pending.clear();
+  }
+
+  /**
+   * EC-08 capacity admission (delivery doc: "写入预留由宿主设置…准入预检"):
+   * the host reserves headroom; a MUTATING batch (transaction or backup) that
+   * would dip below it is denied with 'sqlite_write_reservation_exhausted'
+   * BEFORE any SQLite work — cleanup and retry stay possible. Reads and close
+   * are never blocked by the reservation (local data stays readable under
+   * pressure and draining always proceeds); an actual mid-write ENOSPC still
+   * surfaces as 'sqlite_disk_full' from the worker. 0 disables admission.
+   */
+  setWriteReservation(bytes: number): void {
+    if (!Number.isSafeInteger(bytes) || bytes < 0)
+      throw new TypeError('write reservation must be a non-negative safe integer');
+    this.writeReservationBytes = bytes;
+  }
+
+  private async send(
+    statements: SqliteStatement[],
+    transaction = false,
+    close = false,
+    backupPath?: string,
+    hostFacts?: SqliteBackupHostFacts
+  ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
+    const guards =
+      !close && !backupPath
+        ? compactCommitGuards(
+            (this.commitGuards.getStore() ?? [])
+              .filter((scope) => scope.active)
+              .flatMap((scope) => scope.guards)
+          )
+        : [];
+    const finalGuards = guards.filter((guard) => guard.beforeCommit === true);
+    if (guards.length) {
+      statements = [...guards, ...statements, ...finalGuards];
+      transaction = true;
+    }
+    // Closed scopes remain enlisted in detached descendants and fail closed.
+    // Backup/close retain their existing separate lifecycle contracts.
+    const lifecycleFences = !close && !backupPath ? this.lifecycleFences.getStore() : undefined;
+    if (lifecycleFences?.length) transaction = true;
+    if (this.closed || (this.closing && !close))
+      return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
+    if (this.pending.size >= 128) return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
+    if (
+      statements.length > 1000 ||
+      (lifecycleFences?.length ?? 0) > 1000 ||
+      Buffer.byteLength(JSON.stringify(statements)) > 2 * 1024 * 1024
+    )
+      return Promise.reject(new SqliteOwnerError('sqlite_request_limit'));
+    if (this.writeReservationBytes > 0 && (transaction || backupPath)) {
+      // statfs failures propagate: a missing volume is never admission.
+      const stats = await statfs(dirname(this.path));
+      if (Number(stats.bsize) * Number(stats.bavail) < this.writeReservationBytes)
+        throw new SqliteOwnerError('sqlite_write_reservation_exhausted');
+    }
+    const id = ++this.sequence;
+    return new Promise((resolveRequest, reject) => {
+      const timer = setTimeout(() => {
+        this.fail(new SqliteOwnerError('sqlite_request_deadline'));
+        void this.worker.terminate();
+      }, 15_000);
+      this.pending.set(id, {
+        resolve: (answer) =>
+          resolveRequest(
+            guards.length
+              ? {
+                  ...answer,
+                  results: answer.results.slice(
+                    guards.length,
+                    answer.results.length - finalGuards.length
+                  )
+                }
+              : answer
+          ),
+        reject,
+        timer
+      });
+      this.worker.postMessage({
+        id,
+        statements,
+        transaction,
+        close,
+        backupPath,
+        hostFacts,
+        lifecycleFences
+      });
+    });
+  }
+  async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {
+    return (await this.send([{ sql, params }])).results[0]!;
+  }
+  /** No async callback transactions: commands cannot interleave at await points. */
+  transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
+    return this.send(statements, true).then((answer) => answer.results);
+  }
+
+  async changeToken(): Promise<string> {
+    const row = (
+      await this.query(
+        'SELECT total_changes() AS changes, (SELECT schema_version FROM pragma_schema_version) AS schemaVersion'
+      )
+    ).rows[0]!;
+    return `${this.observationEpoch}:${row['changes']}:${row['schemaVersion']}`;
+  }
+
+  /** A consistent online backup; an existing destination is never overwritten. */
+  async backup(filename: string): Promise<void> {
+    const target = resolve(filename);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    const file = await open(target, 'wx', 0o600);
+    await file.close();
+    try {
+      await this.send([], false, false, target);
+    } catch (error) {
+      await rm(target, { force: true });
+      throw error;
+    }
+  }
+
+  /**
+   * T13 data foundation: a consistent snapshot whose usability is PROVEN, not
+   * assumed. The worker copies the live database (WAL content included) via
+   * the online backup API, then opens the produced file read-only and fails
+   * unless it passes integrity_check; the manifest reports the schema state
+   * the restore side will actually see. Copying a live db file by hand is not
+   * an equivalent operation and must not bypass this boundary.
+   */
+  async verifiedBackup(
+    filename: string,
+    hostFacts?: SqliteBackupHostFacts
+  ): Promise<SqliteBackupManifest> {
+    const target = resolve(filename);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    const file = await open(target, 'wx', 0o600);
+    await file.close();
+    try {
+      const answer = await this.send([], false, false, target, hostFacts);
+      if (!answer.manifest || answer.manifest.integrity !== 'ok')
+        throw new SqliteOwnerError('sqlite_corrupt', 'backup verification failed');
+      return answer.manifest;
+    } catch (error) {
+      await rm(target, { force: true });
+      throw error;
+    }
+  }
+
+  async migrate(domain: string, version: number, statements: SqliteStatement[]): Promise<void> {
+    await this.coordinate('schema:migrations', async () => {
+      const previous = Number(
+        (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
+          .rows[0]?.['version'] ?? 0
+      );
+      const checksum = createHash('sha256').update(JSON.stringify(statements)).digest('hex');
+      const recorded = (
+        await this.query(
+          'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?',
+          [domain, version]
+        )
+      ).rows[0];
+      if (previous === version && (!recorded || recorded['checksum'] !== checksum))
+        throw new SqliteOwnerError('sqlite_migration_checksum_mismatch');
+      if (previous > version) throw new SqliteOwnerError('sqlite_domain_schema_newer_than_runtime');
+      if (previous === version) return;
+      if (version !== previous + 1) throw new SqliteOwnerError('sqlite_domain_migration_gap');
+      // Domains can migrate lazily after user writes. Keep the immediate pre-migration
+      // state rather than reusing a startup snapshot that could omit those writes.
+      const directory = await mkdtemp(this.path + '.migration-');
+      const backup = await this.verifiedBackup(resolve(directory, 'before.sqlite'));
+      const point: { directory: string; record: MigrationBackupRecord } = {
+        directory,
+        record: {
+          version: 1,
+          database: this.path,
+          integrity: 'ok',
+          state: 'pending',
+          kind: this.hasMigrationBaseline ? 'step' : 'baseline',
+          createdAt: Date.now(),
+          bytes: backup.bytes
+        }
+      };
+      await recordMigrationBackup(point.directory, point.record);
+      this.hasMigrationBaseline = true;
+      await this.transaction([
+        ...statements,
+        {
+          sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+          params: [domain, version, checksum]
+        },
+        {
+          sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+          params: [domain, version]
+        }
+      ]);
+      point.record.state = 'committed';
+      await recordMigrationBackup(point.directory, point.record);
+      // Retention failure must not change the truth of the committed migration.
+      await pruneMigrationBackups(this.path, point.directory).catch(() => undefined);
+    });
+  }
+
+  /** All adapters sharing this owner also share the same logical resource locks. */
+  async coordinate<T>(key: string, work: () => Promise<T>): Promise<T> {
+    if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+    if (this.coordinationCount >= 128) throw new SqliteOwnerError('sqlite_queue_full');
+    this.coordinationCount++;
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const pending = previous
+      .catch(() => {})
+      .then(() => {
+        if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+        return work();
+      });
+    this.locks.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      this.coordinationCount--;
+      if (this.locks.get(key) === pending) this.locks.delete(key);
+    }
+  }
+  beforeClose(drain: () => Promise<void>): () => void {
+    if (this.closed || this.closeRequested) throw new SqliteOwnerError('sqlite_owner_closed');
+    this.closeBarriers.add(drain);
+    return () => {
+      this.closeBarriers.delete(drain);
+    };
+  }
+  async close(): Promise<void> {
+    if (this.closed) return;
+    return (this.closeRequested ??= (async () => {
+      const results = await Promise.allSettled([...this.closeBarriers].map((drain) => drain()));
+      const failed = results.filter((result) => result.status === 'rejected');
+      if (failed.length)
+        // Taxonomy error first (every driver failure carries a code — the
+        // conformance port invariant), with the per-dependent reasons kept
+        // structurally on `cause` so the drain trail survives the rejection.
+        throw new SqliteOwnerError('sqlite_dependents_not_drained', undefined, {
+          cause: new AggregateError(
+            failed.map((result) => (result as PromiseRejectedResult).reason),
+            'sqlite_dependents_not_drained'
+          )
+        });
+      this.closing = this.send([], false, true).then(() => {});
+      try {
+        await this.closing;
+      } finally {
+        this.closed = true;
+        await this.worker.terminate();
+      }
+    })().catch((error) => {
+      this.closeRequested = undefined;
+      throw error;
+    }));
+  }
+}
+
+/** Normalize a worker rejection into the typed taxonomy without losing detail. */
+function workerError(
+  message: string,
+  code: unknown,
+  fallback: SqliteOwnerErrorCode
+): SqliteOwnerError {
+  if (typeof code === 'string' && isSqliteOwnerErrorCode(code))
+    return new SqliteOwnerError(code, message);
+  if (isSqliteOwnerErrorCode(message)) return new SqliteOwnerError(message);
+  return new SqliteOwnerError(fallback, message);
+}

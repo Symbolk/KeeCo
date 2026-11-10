@@ -1,0 +1,102 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/WorkComponent.css';
+.work-component {
+  border: 1px solid var(--ant-color-border-secondary, #e8e7ee);
+  border-radius: 12px;
+  padding: 18px;
+  margin: 14px 0;
+  background: var(--ant-color-bg-container, #fff);
+  min-width: 0;
+  color: var(--ant-color-text, #262433);
+}
+.work-component header,
+.work-component footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.work-component header h3 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.work-component header > span,
+.work-component-source,
+.work-component footer > span {
+  color: var(--ant-color-text-secondary, #6b687a);
+  font-size: 12px;
+}
+.work-component-source {
+  margin: 7px 0 16px;
+}
+.work-component-chart {
+  display: grid;
+  gap: 4px;
+}
+.work-component-bar-track {
+  height: 13px;
+  background: var(--ant-color-fill-secondary, #f1eff5);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.work-component-bar-track i {
+  display: block;
+  height: 100%;
+  background: var(--ant-color-primary, #7d59bc);
+  border-radius: 4px;
+  min-width: 0;
+}
+.work-component-bar-track i[data-negative='true'] {
+  background: var(--ant-color-warning, #d99533);
+}
+.work-component-chart strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.work-component-table {
+  max-width: 100%;
+  overflow: auto;
+}
+.work-component-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.work-component-table th,
+.work-component-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e8e7ee);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.work-component-table tr[data-selected='true'] {
+  background: var(--ant-color-primary-bg, #f6f0ff);
+}
+.work-component footer {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary, #e8e7ee);
+}
+.work-component footer > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.work-component-receipt {
+  font-size: 13px;
+  color: var(--ant-color-success-text, #43845b);
+}
+.work-component-error {
+  font-size: 13px;
+  color: var(--ant-color-error-text, #bd3939);
+}
+.work-component-summary {
+  white-space: pre-wrap;
+}
+@media (max-width: 480px) {
+  .work-component {
+    padding: 12px;
+  }
+}

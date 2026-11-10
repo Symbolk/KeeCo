@@ -1,0 +1,1032 @@
+import { migrateToolDisplay } from '@keeco/contracts';
+/** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AgentRunBridge,
+  HarnessBootstrap,
+  defineNativeToolDefinitions
+} from '@keeco/execution-plane';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
+import { assembleContextFor } from '@keeco/harness/runtime/agent';
+import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
+import { buildExecutionBinding } from '@keeco/agent-runtime';
+import type { SessionTaskMode } from '@keeco/contracts';
+import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
+import {
+  FixtureSessionTable,
+  MemoryRunLedger,
+  createMemoryPersistencePlugin,
+  fixtureResolver
+} from './fixtures/dsh-run-path/helpers.js';
+
+async function fixture(
+  mode?: SessionTaskMode,
+  definitions: ToolDefinition[] = [],
+  approvals?: ConstructorParameters<typeof AgentRunBridge>[2]
+) {
+  const table = new FixtureSessionTable();
+  const ledger = new MemoryRunLedger({ table });
+  ledger.seedRun('tool-run');
+  const host = new HarnessBootstrap({ role: 'api', ownerId: 'tool-test' });
+  const generation = await host.mount({
+    role: 'api',
+    ownerId: 'tool-test',
+    publicationId: 'tool-pub',
+    entries: [{ id: 'persistence', name: 'tool-persistence' }],
+    moduleResolver: fixtureResolver(
+      new Map([['tool-persistence', createMemoryPersistencePlugin('tool-persistence', [], table)]])
+    )
+  });
+  const tools = generation.internalContext().get('tools') as ToolRuntime;
+  for (const tool of definitions) tools.register(tool);
+  // These cases exercise dispatch/replay, with explicit prior fixture consent.
+  // Approval refusal is exercised by cases supplying their own policy.
+  const bridge = new AgentRunBridge(
+    generation,
+    ledger,
+    approvals ?? {
+      port: {} as never,
+      policy: async () => ({ kind: 'allow' })
+    }
+  );
+  const run = await bridge.start({
+    ...(mode
+      ? {
+          sessionContext: {
+            sessionId: 'conversation',
+            sourceInputSeq: 1,
+            policyRevision: 1,
+            digest: 'mode-test',
+            sections: [],
+            executionOptions: { taskMode: mode }
+          },
+          executionBinding: buildExecutionBinding({
+            principal: {
+              tenantId: 'tenant',
+              workspaceId: 'workspace',
+              subject: { kind: 'user', id: 'user' },
+              source: 'http-session',
+              delegatedBy: null
+            },
+            agent: null,
+            model: null,
+            skills: [],
+            tools: definitions.map((tool) => ({
+              capability: tool.executionPin!.capability,
+              capabilityVersion: '1.0.0',
+              plugin: null,
+              operations: []
+            })),
+            budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+            compilerVersion: 'task-mode-test',
+            targetRequirements: {
+              networkPolicy: null,
+              deploymentTarget: null,
+              sandboxProvider: null
+            }
+          })
+        }
+      : {}),
+    ownership: {
+      tenantId: 'tenant',
+      conversationId: 'conversation',
+      runId: 'tool-run',
+      runtimeSessionId: 'tool-session',
+      publicationId: 'tool-pub',
+      generationId: generation.id,
+      createdAt: new Date().toISOString()
+    },
+    executionGeneration: 0,
+    agentOptions: { provider: 'not-used', model: 'not-used' },
+    resume: false
+  });
+  return {
+    context: generation.internalContext(),
+    ledger,
+    run,
+    tools,
+    close: async () => {
+      await bridge.dispose();
+      await host.close();
+    }
+  };
+}
+
+const definition = (
+  execute: ToolDefinition['execute'],
+  sideEffect: ToolDefinition['sideEffect'] = 'idempotent'
+): ToolDefinition => ({
+  name: 'write.document',
+  description: 'Write document',
+  sideEffect,
+  parameters: {
+    type: 'object',
+    properties: { text: { type: 'string' } },
+    additionalProperties: false
+  },
+  output: {
+    schema: { type: 'object', additionalProperties: true },
+    render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
+  },
+  execute
+});
+
+// Control fixtures declare the arguments their handlers actually consume.
+// The production JSON Schema validator runs before dispatch and replay.
+const controlParameters = {
+  type: 'object',
+  properties: {
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { text: { type: 'string' }, status: { type: 'string' } },
+        required: ['text', 'status'],
+        additionalProperties: false
+      }
+    },
+    status: { type: 'string' },
+    fail: { type: 'boolean' }
+  },
+  additionalProperties: false
+};
+
+describe('native tools use durable intent and receipt under the held writer', () => {
+  it.each([false, true])(
+    'records unknown names without dispatch and permits correction through authorized discovery (approval=%s)',
+    async (withApproval) => {
+      const policy = vi.fn(async () => ({ kind: 'allow' as const }));
+      const catalog = vi.fn(async () => ({ resources: [] }));
+      const h = await fixture(
+        'execute',
+        [
+          {
+            ...definition(
+              async () => ({
+                toolDiscovery: 'search-v1',
+                loadedTools: ['agent_creator_catalog']
+              }),
+              'none'
+            ),
+            name: 'agent.capabilities',
+            executionPin: { capability: 'agent.capabilities' }
+          },
+          {
+            ...definition(catalog, 'none'),
+            name: 'agent_creator_catalog',
+            executionPin: { capability: 'agent_creator_catalog' }
+          }
+        ],
+        withApproval ? { port: {} as never, policy } : undefined
+      );
+      const execute = (callId: string, name: string) =>
+        h.tools.execute({
+          callId: callId as never,
+          name,
+          arguments: {},
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+      try {
+        const name = 'agent_creator_catalog_skill_research_browser_web';
+        const failed = await execute('unknown', name);
+        expect(failed).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } });
+        expect(policy).not.toHaveBeenCalled();
+        expect(catalog).not.toHaveBeenCalled();
+        expect(h.ledger.correlationsOf('tool-run')).toEqual([
+          expect.objectContaining({
+            providerOrTool: name,
+            intent: expect.objectContaining({
+              notDispatched: true,
+              schemaDigest: 'unavailable:not-dispatched'
+            }),
+            receipt: expect.objectContaining({ outcome: 'failed', result: failed })
+          })
+        ]);
+        expect(await execute('unknown', name)).toEqual(failed);
+        expect((await execute('discover', 'agent.capabilities')).isError).toBe(false);
+        const prompt = await h.run.agent.ctx.systemPrompt.assemble(assembleContextFor(h.run.agent));
+        expect(prompt.tools.map((tool) => tool.name)).toContain('agent_creator_catalog');
+        expect((await execute('catalog', 'agent_creator_catalog')).isError).toBe(false);
+        expect(catalog).toHaveBeenCalledOnce();
+        if (withApproval) expect(policy).toHaveBeenCalled();
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it('finalizes only an observed control batch and replays terminal control without invoking again', async () => {
+    const h = await fixture();
+    let finishes = 0;
+    for (const id of ['agent.finish', 'plugin.finish', 'agent.plan']) {
+      h.tools.register(
+        defineNativeToolDefinitions({
+          specs: [
+            {
+              id,
+              description: 'Finalization fixture',
+              schema: controlParameters,
+              sideEffect: 'none'
+            }
+          ],
+          runFor: async () => ({ id: 'tool-run' }) as never,
+          invoke: async (_id, args) => {
+            if (id === 'agent.plan') {
+              if (args['fail']) throw new Error('plan not saved');
+              return args;
+            }
+            finishes++;
+            if (args['fail']) throw new Error('not verified');
+            return { status: args['status'] ?? 'completed', summary: '已核验。' };
+          }
+        })[0]!
+      );
+    }
+    const ownership = (await h.ledger.resolveRunForSession('tool-session'))!;
+    let round = 0;
+    const call = (id: string, name: string, args = {}) => ({
+      id,
+      name,
+      arguments: JSON.stringify(args)
+    });
+    const model = async (toolCalls: ReturnType<typeof call>[]) => {
+      const callId = `model-${++round}`;
+      const record = {
+        runId: 'tool-run',
+        callId,
+        attemptId: callId,
+        kind: 'model' as const,
+        providerOrTool: 'fixture',
+        writerFence: ownership.writerFence
+      };
+      await h.ledger.beginDispatch({ ...record, ownership });
+      await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls } });
+    };
+    const execute = (entry: ReturnType<typeof call>) =>
+      h.tools.execute({
+        callId: entry.id as never,
+        name: entry.name,
+        arguments: JSON.parse(entry.arguments),
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+    const refused = { isError: true, error: { info: { code: 'finalization_batch_invalid' } } };
+    try {
+      const mixed = call('mixed', 'agent.finish');
+      await model([mixed, call('work', 'project.files.read')]);
+      expect(await execute(mixed)).toMatchObject(refused);
+      expect(await execute(mixed)).toMatchObject(refused);
+      expect(finishes).toBe(0);
+      const steps = [{ text: 'verify', status: 'completed' }];
+      const pending = call('pending', 'agent.finish');
+      const plan = call('plan', 'agent.plan', { steps });
+      await model([pending, plan]);
+      expect(await execute(pending)).toMatchObject(refused);
+      const failedPlan = call('failed-plan', 'agent.plan', { steps, fail: true });
+      const afterFailed = call('after-failed', 'agent.finish');
+      await model([failedPlan, afterFailed]);
+      expect((await execute(failedPlan)).isError).toBe(true);
+      expect(await execute(afterFailed)).toMatchObject(refused);
+      const failure = call('failure', 'agent.finish', { fail: true });
+      await model([failure]);
+      expect(await execute(failure)).toMatchObject({ isError: true });
+      expect((await execute(failure)).concludesTurn).toBeUndefined();
+      const finalPlan = call('final-plan', 'agent.plan', { steps });
+      const finish = call('finish', 'agent.finish');
+      await model([finalPlan, finish]);
+      const planResult = await execute(finalPlan);
+      expect(planResult, JSON.stringify(planResult)).toMatchObject({ isError: false });
+      const result = await execute(finish);
+      expect(result).toMatchObject({ isError: false, concludesTurn: true });
+      expect(await execute(finish)).toEqual(result);
+      expect(finishes).toBe(2); // failed invocation, then committed completion
+      const plugin = call('plugin', 'plugin.finish');
+      await model([plugin]);
+      expect((await execute(plugin)).concludesTurn).toBeUndefined();
+      const blocked = call('blocked', 'agent.finish', { status: 'blocked' });
+      await model([blocked]);
+      expect(await execute(blocked)).toMatchObject({ isError: false, concludesTurn: true });
+    } finally {
+      await h.close();
+    }
+  });
+  it('assembles a current-run plan checkpoint before the next inference and clears it after review', async () => {
+    const h = await fixture('execute', [
+      {
+        ...definition(async (args) => args, 'none'),
+        name: 'agent.plan',
+        parameters: controlParameters,
+        executionPin: { capability: 'agent.plan' }
+      },
+      {
+        ...definition(async () => ({ text: 'source' }), 'none'),
+        name: 'project.files.read',
+        executionPin: { capability: 'project.files.read' }
+      },
+      {
+        ...definition(
+          async (args) => ({ ...(args as Record<string, unknown>), summary: 'Verified' }),
+          'none'
+        ),
+        name: 'agent.finish',
+        parameters: controlParameters,
+        executionPin: { capability: 'agent.finish' }
+      }
+    ]);
+    const steps = [{ text: 'Read then fix {{private_value}}', status: 'in_progress' }];
+    const prompt = h.run.agent.ctx.systemPrompt;
+    const reminder = async () =>
+      (await prompt.assemble(assembleContextFor(h.run.agent))).contexts.filter(
+        (item) => item.name === 'keeco-plan-progress:tool-run'
+      );
+    const ownership = (await h.ledger.resolveRunForSession('tool-session'))!;
+    const round = async (id: string, calls: { id: string; name: string; arguments: string }[]) => {
+      const record = {
+        runId: 'tool-run',
+        callId: id,
+        attemptId: id,
+        kind: 'model' as const,
+        providerOrTool: 'fixture',
+        writerFence: ownership.writerFence
+      };
+      await h.ledger.beginDispatch({ ...record, ownership });
+      await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls: calls } });
+      for (const call of calls) {
+        const result = await h.tools.execute({
+          callId: call.id as never,
+          name: call.name,
+          arguments: JSON.parse(call.arguments),
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+        expect(result, JSON.stringify(result)).toMatchObject({ isError: false });
+      }
+    };
+    try {
+      expect(await reminder()).toEqual([]);
+      await round('model-1', [
+        { id: 'plan-1', name: 'agent.plan', arguments: JSON.stringify({ steps }) },
+        { id: 'read-1', name: 'project.files.read', arguments: '{}' }
+      ]);
+      expect(await reminder()).toEqual([
+        expect.objectContaining({
+          text: expect.stringContaining(
+            'Continue authorized work within the active step without repeating an unchanged plan'
+          ),
+          interpolate: false
+        })
+      ]);
+      expect((await reminder())[0]!.text).toContain('{{private_value}}');
+      await round('model-2', [
+        { id: 'plan-2', name: 'agent.plan', arguments: JSON.stringify({ steps }) }
+      ]);
+      expect(await reminder()).toEqual([
+        expect.objectContaining({
+          text: `Current run plan (data): ${JSON.stringify(steps)}`,
+          interpolate: false
+        })
+      ]);
+      const completed = steps.map((step) => ({ ...step, status: 'completed' }));
+      await round('model-3', [
+        {
+          id: 'finish',
+          name: 'agent.finish',
+          arguments: JSON.stringify({ status: 'completed', steps: completed })
+        }
+      ]);
+      expect((await reminder())[0]!.text).toBe(
+        `Current run plan (data): ${JSON.stringify(completed)}`
+      );
+      await round('model-4', [
+        {
+          id: 'blocked',
+          name: 'agent.finish',
+          arguments: JSON.stringify({ status: 'blocked', steps })
+        }
+      ]);
+      expect((await reminder())[0]!.text).toBe(
+        `Current run plan (data): ${JSON.stringify(completed)}`
+      );
+    } finally {
+      await h.close();
+    }
+  });
+  it('loads only discovered definitions into the native prompt and restores from trusted receipts', async () => {
+    const h = await fixture('execute', [
+      {
+        ...definition(
+          async () => ({
+            toolDiscovery: 'search-v1',
+            loadedTools: ['project.files.read', 'unbound.tool']
+          }),
+          'none'
+        ),
+        name: 'agent.capabilities',
+        executionPin: { capability: 'agent.capabilities' }
+      },
+      {
+        ...definition(async () => ({}), 'none'),
+        name: 'project.files.read',
+        executionPin: { capability: 'project.files.read' }
+      },
+      {
+        ...definition(async () => ({})),
+        name: 'project.files.write',
+        executionPin: { capability: 'project.files.write' }
+      }
+    ]);
+    const prompt = h.run.agent.ctx.systemPrompt;
+    try {
+      const before = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(before.tools.map((tool) => tool.name)).toEqual(['agent.capabilities']);
+      await h.tools.execute({
+        callId: 'discover' as never,
+        name: 'agent.capabilities',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      const after = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(after.tools.map((tool) => tool.name).sort()).toEqual([
+        'agent.capabilities',
+        'project.files.read'
+      ]);
+      const restored = new NativeToolVisibility();
+      restored.restore(h.ledger.correlationsOf('tool-run'));
+      expect(
+        restored
+          .project(h.tools.schemas())
+          .map((tool) => tool.name)
+          .sort()
+      ).toEqual(['agent.capabilities', 'project.files.read']);
+    } finally {
+      await h.close();
+    }
+  });
+  it.each(['ask', 'plan'] as const)(
+    'enforces %s mode in the real bridge before effects, including misleading tool names',
+    async (mode) => {
+      const write = vi.fn(async () => ({}));
+      const read = vi.fn(async () => ({ source: 'actual read' }));
+      const h = await fixture(mode, [
+        {
+          ...definition(read, 'none'),
+          name: 'project.files.read',
+          executionPin: { capability: 'project.files.read' }
+        },
+        {
+          ...definition(write),
+          name: 'agent.plan',
+          executionPin: { capability: 'project.files.write' }
+        }
+      ]);
+      const execute = (name: string) =>
+        h.tools.execute({
+          callId: name as never,
+          name,
+          arguments: {},
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+      try {
+        expect((await execute('project.files.read')).isError).toBe(false);
+        const denied = await execute('agent.plan');
+        expect(denied.isError).toBe(true);
+        expect(write).not.toHaveBeenCalled();
+        expect(read).toHaveBeenCalledOnce();
+        expect(
+          h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:agent.plan')
+        ).toMatchObject({
+          intent: { notDispatched: true },
+          receipt: { outcome: 'failed', result: denied }
+        });
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it('persists the exact pre-execution refusal without invoking the protected tool', async () => {
+    const h = await fixture();
+    const body = vi.fn(async () => ({ privateMemory: 'must not be read' }));
+    const display = { provider: '记忆', operation: '读取记忆' };
+    h.tools.register({ ...definition(body, 'none'), name: 'memory.read', display });
+    const detach = h.context.on('tools/pre-execute', async (exec, next) => {
+      if (exec.name === 'memory.read') throw new Error('capability_not_authorized');
+      return next();
+    });
+    const request = {
+      callId: 'denied-memory' as never,
+      name: 'memory.read',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const result = await h.tools.execute(request);
+      expect(result.isError).toBe(true);
+      expect(body).not.toHaveBeenCalled();
+      const record = h.ledger
+        .correlationsOf('tool-run')
+        .find((call) => call.callId === 'tool:denied-memory');
+      expect(record?.intent).toMatchObject({
+        arguments: {},
+        notDispatched: true,
+        display: migrateToolDisplay(display)
+      });
+      expect(record?.receipt).toMatchObject({
+        outcome: 'failed',
+        toolResultVersion: 'native-tool-result-v1',
+        result
+      });
+      expect(await h.tools.execute(request)).toEqual(result);
+      expect(body).not.toHaveBeenCalled();
+    } finally {
+      detach();
+      await h.close();
+    }
+  });
+
+  it('does not return an unrecorded refusal when the receipt write fails', async () => {
+    const h = await fixture();
+    h.tools.register({ ...definition(async () => ({}), 'none'), name: 'memory.read' });
+    const detach = h.context.on('tools/pre-execute', () => {
+      throw new Error('capability_not_authorized');
+    });
+    vi.spyOn(h.ledger, 'recordReceipt').mockRejectedValue(new Error('receipt_storage_unavailable'));
+    try {
+      await expect(
+        h.tools.execute({
+          callId: 'denied-storage' as never,
+          name: 'memory.read',
+          arguments: {},
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        })
+      ).rejects.toMatchObject({
+        message: 'native_tool_result_commit_failed',
+        cause: { errors: [expect.objectContaining({ message: 'receipt_storage_unavailable' })] }
+      });
+    } finally {
+      detach();
+      await h.close();
+    }
+  });
+
+  it('keeps plan review advisory while executing authorized work and replaying effects only once', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(definition(async () => ({ revision: ++effects }), 'external-unknown'));
+    h.tools.register({
+      ...definition(async (args) => args),
+      name: 'agent.plan',
+      sideEffect: 'none',
+      parameters: { type: 'object', properties: { steps: { type: 'array' } } }
+    });
+    const first = [
+      { text: 'research', status: 'in_progress' },
+      { text: 'write', status: 'pending' }
+    ];
+    const second = [
+      { text: 'research', status: 'completed' },
+      { text: 'write', status: 'in_progress' }
+    ];
+    const ownership = (await h.ledger.resolveRunForSession('tool-session'))!;
+    let round = 0;
+    const model = async (toolCalls: { id: string; name: string; arguments: string }[]) => {
+      const callId = `model-${++round}`;
+      const record = {
+        runId: ownership.runId,
+        callId,
+        attemptId: callId,
+        kind: 'model' as const,
+        providerOrTool: 'test-model',
+        writerFence: ownership.writerFence
+      };
+      await h.ledger.beginDispatch({ ...record, ownership });
+      await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls } });
+    };
+    const plan = (id: string, steps = first) => ({
+      id,
+      name: 'agent.plan',
+      arguments: JSON.stringify({ steps })
+    });
+    const work = (id: string) => ({ id, name: 'write.document', arguments: '{"text":"draft"}' });
+    const execute = (call: ReturnType<typeof work>) =>
+      h.tools.execute({
+        callId: call.id as never,
+        name: call.name,
+        arguments: JSON.parse(call.arguments),
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+    try {
+      await model([plan('plan-1'), work('work-1')]);
+      expect((await execute(plan('plan-1'))).isError).toBe(false);
+      expect((await execute(work('work-1'))).isError).toBe(false);
+      // Reading saved creator/optimizer evidence must be possible before the
+      // model reviews the plan. It neither clears the review nor starts work.
+      let reads = 0;
+      for (const name of [
+        'agent_creator_read',
+        'skill_creator_read',
+        'agent_optimize_read',
+        'skill_optimize_read',
+        'project.process.review'
+      ]) {
+        h.tools.register({
+          ...definition(async () => ({ state: 'test_failed', read: ++reads })),
+          name,
+          sideEffect: 'none'
+        });
+        const read = { id: `read-${name}`, name, arguments: '{}' };
+        await model([read]);
+        const result = await execute(read);
+        expect(result.isError).toBe(false);
+        expect(await execute(read)).toEqual(result);
+        expect(
+          h.ledger.correlationsOf('tool-run').find((call) => call.callId === `tool:${read.id}`)
+            ?.receipt?.outcome
+        ).toBe('succeeded');
+      }
+      expect(reads).toBe(5);
+      await model([work('work-2')]);
+      const continued = await execute(work('work-2'));
+      expect(continued.isError).toBe(false);
+      expect(await execute(work('work-2'))).toEqual(continued);
+      expect(effects).toBe(2);
+      expect(
+        h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:work-2')?.receipt
+          ?.outcome
+      ).toBe('succeeded');
+      await model([plan('plan-3', second), work('work-3')]);
+      // Independent work is admitted even when it dispatches before the same-batch plan receipt.
+      expect((await execute(work('work-3'))).isError).toBe(false);
+      expect((await execute(plan('plan-3', second))).isError).toBe(false);
+      expect(effects).toBe(3);
+      await model([work('work-4')]);
+      expect((await execute(work('work-4'))).isError).toBe(false);
+      expect(effects).toBe(4);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('ends the turn on a real waiting question and preserves that control in receipt replay', async () => {
+    const h = await fixture();
+    let questions = 0;
+    for (const toolId of ['session.question', 'plugin.question']) {
+      h.tools.register(
+        defineNativeToolDefinitions({
+          specs: [
+            {
+              id: toolId,
+              description: 'Question fixture',
+              schema: { type: 'object', properties: {} },
+              sideEffect: 'idempotent'
+            }
+          ],
+          runFor: async () => ({ id: 'tool-run' }) as never,
+          invoke: async () => {
+            questions += 1;
+            return { questionId: 'durable-question', awaitingHuman: true };
+          }
+        })[0]!
+      );
+    }
+    try {
+      const input = {
+        callId: 'question-call' as never,
+        name: 'session.question',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      };
+      const first = await h.tools.execute(input);
+      expect(first).toMatchObject({ isError: false, concludesTurn: true });
+      expect(await h.tools.execute(input)).toEqual(first);
+      expect(questions).toBe(1);
+      const plugin = await h.tools.execute({
+        ...input,
+        callId: 'plugin-call' as never,
+        name: 'plugin.question'
+      });
+      expect(plugin.isError).toBe(false);
+      expect(plugin.concludesTurn).toBeUndefined();
+    } finally {
+      await h.close();
+    }
+  });
+  it('records intent before effect, replays without repeating it and refuses changed arguments', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(
+      definition(async () => {
+        expect(h.ledger.events).toContain('begin:new:tool:tool-call');
+        effects += 1;
+        return { resourceId: 'server-resource', revision: effects };
+      })
+    );
+    const call = {
+      callId: 'tool-call' as never,
+      name: 'write.document',
+      arguments: { text: 'original' },
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const result = await h.tools.execute(call);
+      expect(result.isError).toBe(false);
+      expect(await h.tools.execute(call)).toEqual(result);
+      expect(effects).toBe(1);
+      expect((await h.tools.execute({ ...call, arguments: { text: 'changed' } })).isError).toBe(
+        true
+      );
+      expect(effects).toBe(1);
+      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+        kind: 'tool',
+        intent: { arguments: { text: 'original' }, sideEffect: 'idempotent' },
+        dispatchState: 'completed',
+        receipt: { outcome: 'succeeded' }
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('does not let receipt capture bypass validation of an around-wrapper value', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(
+      definition(async () => {
+        effects++;
+        return { revision: 1 };
+      })
+    );
+    h.run.agent.ctx.on('tools/execute', async (_exec, next) => {
+      await next();
+      return { isError: false, value: 'violates the object output contract', content: [] };
+    });
+    const input = {
+      callId: 'invalid-wrapper' as never,
+      name: 'write.document',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      expect(await h.tools.execute(input)).toMatchObject({
+        isError: true,
+        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      });
+      expect(await h.tools.execute(input)).toMatchObject({
+        isError: true,
+        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      });
+      expect(effects).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each([false, true])(
+    'preserves deferred context in durable replay (failure=%s)',
+    async (failed) => {
+      const h = await fixture();
+      let effects = 0;
+      const message = createUserMessage({
+        source: { kind: 'tool', callId: 'context-call' as never },
+        content: [{ type: 'text', text: 'Complete deferred facts' }]
+      });
+      h.tools.register(
+        definition(async (_args, exec) => {
+          effects++;
+          exec.deferContext(message);
+          if (failed) throw new Error('Known fixture failure');
+          return { revision: 1 };
+        })
+      );
+      const input = {
+        callId: 'context-call' as never,
+        name: 'write.document',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      };
+      try {
+        const result = await h.tools.execute(input);
+        expect(result.isError).toBe(failed);
+        expect(result.additionalContexts).toEqual([message]);
+        expect(h.ledger.correlationsOf('tool-run')[0]?.receipt).toMatchObject({
+          toolResultVersion: 'native-tool-result-v1',
+          result: { additionalContexts: [message] }
+        });
+        expect(await h.tools.execute(input)).toEqual(result);
+        expect(effects).toBe(1);
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it('keeps an uncertain external effect unresolved and never repeats it', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(
+      definition(async () => {
+        effects += 1;
+        throw new Error('connection lost after effect');
+      }, 'external-unknown')
+    );
+    const call = {
+      callId: 'unknown-call' as never,
+      name: 'write.document',
+      arguments: { text: 'original' },
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      expect((await h.tools.execute(call)).isError).toBe(true);
+      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+        dispatchState: 'external-unknown'
+      });
+      expect((await h.tools.execute(call)).isError).toBe(true);
+      expect(effects).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('never borrows a new writer fence when the old holder completes late', async () => {
+    const h = await fixture();
+    h.tools.register(
+      definition(async () => {
+        await h.ledger.releaseWriter({ ...h.run.ownership });
+        await h.ledger.claimWriter(h.run.ownership);
+        return { written: true };
+      })
+    );
+    try {
+      const result = await h.tools.execute({
+        callId: 'late-call' as never,
+        name: 'write.document',
+        arguments: { text: 'original' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      expect(result.isError).toBe(true);
+      expect(h.ledger.correlationsOf('tool-run')[0]?.receipt).toBeUndefined();
+      expect(h.run.holdState?.().lateWrites).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+it('persists declared presentation on the admitted dispatch without changing tool identity', async () => {
+  const h = await fixture();
+  const display = { provider: 'Skill Creator', operation: 'create' };
+  h.tools.register(
+    defineNativeToolDefinitions({
+      specs: [
+        {
+          id: 'opaque_tool_id',
+          display,
+          description: 'Save draft',
+          schema: { type: 'object', properties: {} },
+          sideEffect: 'idempotent'
+        }
+      ],
+      runFor: async () => ({ id: 'tool-run' }) as never,
+      invoke: async () => ({ saved: true })
+    })[0]!
+  );
+  try {
+    const input = {
+      callId: 'display-call' as never,
+      name: 'opaque_tool_id',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    const result = await h.tools.execute(input);
+    expect(result.isError).toBe(false);
+    expect(
+      h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:display-call')
+    ).toMatchObject({
+      providerOrTool: 'opaque_tool_id',
+      intent: {
+        display: migrateToolDisplay(display),
+        executionPin: { capability: 'opaque_tool_id' }
+      }
+    });
+    expect(await h.tools.execute(input)).toEqual(result);
+  } finally {
+    await h.close();
+  }
+});
+
+it('passes the original durable writer fence to native target handlers without borrowing a replacement hold', async () => {
+  let seen: unknown;
+  const tool = defineNativeToolDefinitions({
+    specs: [
+      {
+        id: 'connector.fixture.read',
+        description: 'Read',
+        schema: { type: 'object', properties: {} },
+        sideEffect: 'none'
+      }
+    ],
+    runFor: async () => {
+      await h.ledger.releaseWriter(original!);
+      const { writerFence: _old, ...claim } = original!;
+      const replacement = await h.ledger.claimWriter(claim);
+      expect(replacement.claimed).toBe(true);
+      expect(replacement.fence).not.toBe(original!.writerFence);
+      return { id: 'tool-run' } as never;
+    },
+    invoke: async (_id, _args, _run, _signal, dispatch) => {
+      seen = dispatch?.native;
+      return {};
+    }
+  })[0]!;
+  const h = await fixture('execute', [tool]);
+  const original = (await h.ledger.resolveRunForSession('tool-session'))!;
+  try {
+    // The stale holder may no longer commit a receipt; this test checks the
+    // evidence passed to the handler, not permission to execute an effect.
+    await h.tools
+      .execute({
+        callId: 'owner-call' as never,
+        name: 'connector.fixture.read',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      })
+      .catch(() => undefined);
+    expect(seen).toEqual({
+      kind: 'native-tool',
+      runId: 'tool-run',
+      runtimeSessionId: 'tool-session',
+      callId: 'tool:owner-call',
+      attemptId: 'tool:tool-run:owner-call',
+      writerFence: original!.writerFence,
+      generation: 1,
+      bindingDigest: expect.stringMatching(/^sha256:/)
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+it.each([
+  ['project.files.write', true],
+  ['memory.write', true],
+  ['memory.write', false]
+] as const)(
+  'hands the rendered %s result to the resource commit before consumption (PG protocol=%s)',
+  async (capability, pgProtocol) => {
+    const body = vi.fn(async () => ({ version: 2 }));
+    const h = await fixture('execute', [
+      {
+        ...definition(body),
+        name: capability,
+        executionPin: { capability }
+      }
+    ]);
+    const commit: NonNullable<
+      import('@keeco/harness').RunLedgerPort['commitResourceResult']
+    > = async (record, execute) => {
+      const result = await execute();
+      expect(result.result).toMatchObject({ isError: false, value: { version: 2 } });
+      await h.ledger.recordReceipt(record, result);
+      return result;
+    };
+    const observed = vi.fn(commit);
+    Object.assign(h.ledger, {
+      commitResourceResult: observed,
+      ...(pgProtocol ? { resourceCommitProtocol: 'pg-atomic-v1' } : {})
+    });
+    try {
+      const result = await h.tools.execute({
+        agent: h.run.agent,
+        callId: ToolCallId('atomic-write'),
+        name: capability,
+        arguments: { text: 'update' },
+        signal: new AbortController().signal
+      });
+      expect(result).toMatchObject({ isError: false, value: { version: 2 } });
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(body).toHaveBeenCalledTimes(1);
+      expect(observed.mock.calls[0]?.[0].intent?.resourceCommit).toBe(
+        pgProtocol ? 'pg-atomic-v1' : undefined
+      );
+      expect(
+        h.ledger.correlationsOf('tool-run').find((c) => c.callId === 'tool:atomic-write')?.receipt
+      ).toMatchObject({ toolResultVersion: 'native-tool-result-v1', result });
+    } finally {
+      await h.close();
+    }
+  }
+);

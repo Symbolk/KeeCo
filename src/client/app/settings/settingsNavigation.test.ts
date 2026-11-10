@@ -1,0 +1,57 @@
+import { expect, it } from 'vitest';
+import {
+  settingsSectionFor,
+  isSettingsManagedPath,
+  translatedSettingsGroups
+} from './settingsNavigation';
+
+it.each([
+  ['/market/plugin', 'plugins'],
+  ['/market/skill', 'skills'],
+  ['/market/agent', 'agents'],
+  ['/market/workflow', 'workflows'],
+  ['/market/models/detail', 'models'],
+  ['/market/agents/detail', 'agents'],
+  ['/market/workflows/detail', 'workflows'],
+  ['/profile/connections', 'connections']
+])('retains the settings category for nested destination %s', (path, section) => {
+  expect(settingsSectionFor(path)).toBe(section);
+});
+
+it.each(['appearance', 'preferences', 'voice', 'performance', 'collaboration', 'decisions'])(
+  'keeps the previous %s link in the consolidated general item',
+  (section) => expect(settingsSectionFor('/settings', `?section=${section}`)).toBe('general')
+);
+
+it('keeps service connections in settings on desktop and native mobile', () => {
+  expect(isSettingsManagedPath('/profile/connections')).toBe(true);
+  expect(
+    translatedSettingsGroups({ native: true, local: true })
+      .flatMap((g) => g.items)
+      .some((i) => i.id === 'connections')
+  ).toBe(true);
+});
+
+it.each([{ local: true }, { native: true }, { native: true, local: true }])(
+  'does not expose account-only destinations for a client host: %j',
+  (options) => {
+    const groups = translatedSettingsGroups(options);
+    const destinations = groups.flatMap((group) => group.items.map((item) => item.href));
+    expect(destinations).not.toContain('/profile');
+    expect(destinations).not.toContain('/profile/api-keys');
+    expect(destinations).not.toContain('/profile/token');
+    expect(destinations).not.toContain('/profile/billing');
+    expect(destinations).toContain('/profile/devices');
+    expect(destinations).toContain('/profile/connections');
+  }
+);
+
+it('keeps the account and account resource destinations for Web', () => {
+  const destinations = translatedSettingsGroups().flatMap((group) =>
+    group.items.map((item) => item.href)
+  );
+  expect(destinations).toContain('/profile');
+  expect(destinations).toContain('/profile/api-keys');
+  expect(destinations).toContain('/profile/token');
+  expect(destinations).toContain('/profile/billing');
+});

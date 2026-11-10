@@ -1,0 +1,14 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "kind": "request",
+  "role": "client",
+  "clientKind": "desktop",
+  "presentation": {
+    "pointer": true,
+    "keyboard": true,
+    "touch": false,
+    "viewport": { "width": 0, "height": 900 },
+    "rendersImages": true
+  },
+  "issuedAt": "2026-10-14T09:00:00.000Z"
+}

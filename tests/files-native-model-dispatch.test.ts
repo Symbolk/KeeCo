@@ -1,0 +1,211 @@
+import { expect, it, vi } from 'vitest';
+import { filesNativeModelFixture } from './helpers/files-native-model.js';
+
+it('validates a repeated DOCX reference using one prepared source under the real native ledger', async () => {
+  const f = await filesNativeModelFixture('repeated', undefined, false, 'docx');
+  try {
+    expect(f.initial.attachmentId).toBeTruthy();
+    expect(f.adopted.attachmentId).toBe(f.initial.attachmentId);
+    const run = (await f.store.getRun(f.invocation.runId))!;
+    expect(
+      run.input.sessionContext!.sections.filter((section) => section.contentParts?.length)
+    ).toHaveLength(1);
+    await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    expect(f.seen).toContain(f.initial.inputId);
+    expect(f.seen).toContain(f.adopted.inputId);
+    expect(f.seen).not.toContain(f.hidden.inputId);
+    await f.denyDocuments();
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+    await f.restoreDocuments();
+    await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    await f.deny();
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+    await f.restoreFiles();
+    await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    await f.stop();
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);
+
+it('reads each live native proof once per state fence and reuses only its immutable request facts', async () => {
+  const f = await filesNativeModelFixture(
+    'original',
+    undefined,
+    false,
+    'text',
+    false,
+    undefined,
+    undefined,
+    false,
+    async () => {}
+  );
+  const runReads = vi.spyOn(f.store, 'getRun');
+  const nativeReads = vi.spyOn(f.ledger, 'readModelDispatch');
+  try {
+    await f.validate(f.owner, f.invocation);
+    expect(nativeReads.mock.calls.length).toBeGreaterThan(5);
+    expect(nativeReads.mock.calls.length).toBe(runReads.mock.calls.length);
+    await f.stop();
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
+  } finally {
+    runReads.mockRestore();
+    nativeReads.mockRestore();
+    await f.cleanup();
+  }
+}, 30000);
+
+it('revalidates original tool sources using only the sealed native request before model consumption', async () => {
+  let denied = false;
+  let during: (() => Promise<unknown>) | undefined;
+  const observed: unknown[][] = [];
+  const f = await filesNativeModelFixture(
+    'none',
+    undefined,
+    false,
+    'text',
+    false,
+    undefined,
+    undefined,
+    false,
+    async (_run, messages) => {
+      observed.push([...messages]);
+      if (denied) throw new Error('original_data_source_revoked');
+      await during?.();
+    }
+  );
+  try {
+    const untrustedRequest = {
+      messages: [{ role: 'tool', content: 'caller-supplied replacement' }]
+    } as unknown as NonNullable<Parameters<typeof f.validate>[2]>;
+    await f.validate(f.owner, f.invocation, untrustedRequest);
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toEqual(f.modelInput.request.messages);
+    denied = true;
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('original_data_source_revoked');
+    denied = false;
+    during = f.stop;
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);
+
+it.each(['none', 'original', 'adopted'] as const)(
+  'validates real SQLite native model dispatch with %s attachment evidence',
+  async (mode) => {
+    const f = await filesNativeModelFixture(mode);
+    try {
+      expect((await f.store.getRun(f.invocation.runId))!.leaseGeneration).toBeGreaterThan(1);
+      await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+      expect(f.seen).not.toContain(f.hidden.inputId);
+      const { nativeModelDispatch: ref, ...withoutNative } = f.invocation;
+      if (!ref) throw new Error('native proof required');
+      for (const invalid of [
+        withoutNative,
+        { ...f.invocation, attemptId: 'wrong-attempt' },
+        { ...f.invocation, generation: f.invocation.generation + 1 },
+        { ...f.invocation, bindingDigest: 'wrong-binding' },
+        { ...f.invocation, nativeModelDispatch: { ...ref, writerFence: 'wrong-writer' } },
+        { ...f.invocation, nativeModelDispatch: { ...ref, requestDigest: 'wrong-request' } }
+      ])
+        await expect(f.validate(f.owner, invalid)).rejects.toThrow();
+      expect(
+        await f.ledger.enterModelDispatch({
+          ownership: f.ownership,
+          callId: f.invocation.callId,
+          attemptId: f.invocation.attemptId,
+          requestDigest: f.modelInput.requestDigest
+        })
+      ).toBe(true);
+      await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+      if (mode !== 'none') {
+        await f.deny();
+        await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+      } else {
+        await f.stop();
+        await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+      }
+    } finally {
+      await f.cleanup();
+    }
+  },
+  30000
+);
+
+it.each(['original', 'adopted'] as const)(
+  'validates initial Run receipt and %s Session attachments separately',
+  async (mode) => {
+    const f = await filesNativeModelFixture(mode, undefined, true);
+    try {
+      await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+      expect(f.seen).toContain(f.initial.inputId);
+      expect(f.seen).not.toContain('initial');
+      await f.deny();
+      await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+    } finally {
+      await f.cleanup();
+    }
+  },
+  30000
+);
+it.each(['missing', 'unaccepted', 'changed', 'wrong-order', 'future-receipt'] as const)(
+  'refuses %s original initial Run evidence',
+  async (fault) => {
+    const f = await filesNativeModelFixture('none', undefined, true);
+    try {
+      await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+      const runId = f.invocation.runId;
+      if (fault === 'missing')
+        await f.db.query("DELETE FROM agent_run_inputs WHERE run_id = ? AND input_id = 'initial'", [
+          runId
+        ]);
+      if (fault === 'unaccepted')
+        await f.db.query(
+          "UPDATE agent_run_inputs SET session_event_seq = NULL, accepted_at = NULL WHERE run_id = ? AND input_id = 'initial'",
+          [runId]
+        );
+      if (fault === 'changed')
+        await f.db.query(
+          "UPDATE agent_run_inputs SET content = 'changed' WHERE run_id = ? AND input_id = 'initial'",
+          [runId]
+        );
+      if (fault === 'wrong-order')
+        await f.db.query(
+          "UPDATE agent_run_inputs SET input_seq = 9 WHERE run_id = ? AND input_id = 'initial'",
+          [runId]
+        );
+      if (fault === 'future-receipt')
+        await f.db.query(
+          "UPDATE agent_run_inputs SET session_event_seq = 100 WHERE run_id = ? AND input_id = 'initial'",
+          [runId]
+        );
+      await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
+    } finally {
+      await f.cleanup();
+    }
+  },
+  30000
+);
+it('does not treat another missing adopted Session input as initial Run evidence', async () => {
+  const f = await filesNativeModelFixture('none', undefined, true);
+  try {
+    await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    await f.db.query('DELETE FROM session_inputs WHERE id = ?', [f.adopted.inputId]);
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_input_unavailable');
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);
+
+it('refuses a sealed non-user message claiming the initial user receipt', async () => {
+  const f = await filesNativeModelFixture('none', undefined, 'wrong-role');
+  try {
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow(
+      'file_model_initial_input_invalid'
+    );
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);

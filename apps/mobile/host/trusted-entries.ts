@@ -1,0 +1,910 @@
+// Pure standards must precede shared dependencies that parse schemas at load.
+// They provide no networking or host authority.
+import './shared-utf8.js';
+import './realm-url.js';
+import { openTrustedOffice } from './trusted-office-entries.js';
+import { installMobileOfficeFacilities } from './office-platform.js';
+import { cloneRealmValue } from './realm-clone.js';
+import { openTrustedDevice } from './trusted-device-entries.js';
+import {
+  openTrustedDeviceExecution,
+  deviceCapabilityDefinitions
+} from './trusted-device-execution-entries.js';
+import { createTrustedResultTransfers } from './trusted-result-transfers.js';
+import { Context } from '@keeco/cordis';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity/portable';
+import {
+  openComposition,
+  mobileProfile,
+  createUIPluginStateReader,
+  type Composition
+} from '@keeco/plugins/composition/portable';
+import { openTrustedMemory } from './trusted-memory-entries.js';
+import { dialSpeechRelay } from '@keeco/asr/portable';
+import { mobileSocketDialer } from './socket-platform.js';
+import { openTrustedSpeech } from './trusted-speech-entries.js';
+import { openTrustedAttachments } from './trusted-attachment-entries.js';
+import { openTrustedPeers } from './trusted-peer-entries.js';
+import { openTrustedMeetings } from './trusted-meeting-entries.js';
+/**
+ * Trusted-bundle entry point (phase 3, 2026-10-22; ABI pinned in
+ * apps/mobile/TRUSTED-ABI.md). Bundled CLOSED by
+ * `apps/mobile/scripts/build-trusted.mjs` into
+ * `apps/mobile/dist-trusted/trusted-identity.js`. The bundle has NO module
+ * exports: evaluating the IIFE assigns exactly one global,
+ * `globalThis.keecoTrusted`, whose value is the bundle object below — that
+ * is the ABI's global shape, produced by the build, not by host-side
+ * unwrapping. It is host-side code, never re-exported from the
+ * browser-safe barrel, and the UI build never copies it.
+ *
+ * What this bundle does and nothing more:
+ *
+ * - installs the shared UTF-8 encoder first (bare JSC has no TextEncoder),
+ *   so the portable SQLite driver and identity hashing see conforming UTF-8
+ *   from the first byte;
+ * - publishes `keecoTrusted.install(host)` returning the versioned engine
+ *   (mechanics in `trusted-engine-core.ts`);
+ * - on initialize it builds the REAL local identity authority over the
+ *   injected native facilities: `MobileSqliteDriver` around the exclusive
+ *   SQLite binding, the native crypto facility as `IdentityCryptoPort`, the
+ *   native clock as identity's `now`, then `openMobileLocalIdentity`. The
+ *   facility CSPRNG is also installed as the realm's `crypto.getRandomValues`
+ *   (only when the realm has none) so `uuid`'s id minting uses NATIVE random
+ *   — the bundle contains no other entropy source. No second identity store,
+ *   no new schema, no new token authority;
+ * - initialization takes over resources fail-closed: if anything fails,
+ *   everything acquired is released before the error crosses the ABI — and
+ *   if the RELEASE itself fails, the handle is KEPT so the engine's close
+ *   retry can still release it (the failure never swallows the handle);
+ * - business entries: `owner.bootstrap` (ONCE per engine instance — the
+ *   first call creates the host owner session, CONCURRENT
+ *   calls join that single in-flight bootstrap instead of racing it, and
+ *   later calls only revalidate: a revoked or expired session never
+ *   silently re-authenticates because the caller retries) and
+ *   `owner.current` (a SANITIZED view revalidated through
+ *   `identity.resolve`). Payloads are validated exactly — garbage refuses
+ *   typed, never coerced. The session token lives ONLY in this closure — it
+ *   is never returned across the ABI.
+ * - phase 5b durable conversation entries (2026-10-23, repaired round):
+ *   `session.list` / `session.create` / `session.history`,
+ *   `model.settings.get` / `model.settings.save`,
+ *   `model.provider.save` / `model.model.save` —
+ *   registered during initialize by `trusted-session-entries.ts` over the
+ *   REAL SqliteRunStore / SqliteSessionStore / SqliteModelCatalogStore on
+ *   the SAME driver (one owner file, per-domain schema versions). Every
+ *   call revalidates the live owner through `resolveCurrent`; no entry
+ *   accepts a caller-supplied tenant/user/account. Provider API keys are
+ *   WRITE-ONLY: sealed through the optional native secrets facility (OS
+ *   keystore) inside model.provider.save, never read back across the ABI and
+ *   refused typed when the facility is absent.
+ * - phase 5d authorized-model entries (enterprise round, 2026-10-23):
+ *   `model.catalog` / `model.default.get` / `model.default.save` plus
+ *   `runtime.modes` / `agent.catalog`, registered by
+ *   `trusted-model-entries.ts` over the SAME chat stores and the SAME
+ *   connected-models registrar the execution lane composed — desktop
+ *   route semantics, computed availability, no second model authority.
+ *
+ * Shared identity, sessions, Harness controls, meetings, speech and artifact
+ * owners use bounded native facilities. Artifact files stay in the private
+ * native store; the renderer receives no filesystem paths or UUID
+ * generator (`@keeco/ids` v7 ids are minted here, inside the trusted context,
+ * with the native CSPRNG only). Networking and timers exist ONLY as the
+ * standard realm surface built over the host's bounded native facilities
+ * (phase 5d): a host that omits them gets a realm with no fetch and no
+ * timers — model execution is then honestly reported unavailable, never
+ * polyfilled.
+ */
+import { installRealmStandardFacilities, type RealmStandardHandle } from './realm-standard.js';
+import type { TrustedInitializePayload } from '../src/trusted-abi.js';
+import { encodeUtf8 } from './shared-utf8.js';
+import {
+  TrustedEntryFailure,
+  createTrustedEngineCore,
+  type TrustedEntryHandler,
+  type TrustedEngineInstance
+} from './trusted-engine-core.js';
+import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
+import { openMobileLocalIdentity, mobileLocalOwnerMetadata } from './local-identity.js';
+import type { SqliteLocalOwnerStore } from '@keeco/identity/portable';
+import {
+  buildTrustedSessionEntries,
+  openTrustedSessionStores,
+  type TrustedSessionStores
+} from './trusted-session-entries.js';
+import {
+  buildTrustedChatEntries,
+  openTrustedChatServices,
+  type TrustedChatServices
+} from './trusted-chat-entries.js';
+import { buildTrustedModelEntries } from './trusted-model-entries.js';
+import { buildTrustedNavigationEntries } from './trusted-navigation-entries.js';
+import {
+  buildTrustedAccountConnectionEntries,
+  MobileSecretsOutboundSealer,
+  hasAadSecretsFace,
+  openTrustedAccountConnections,
+  type TrustedAccountConnectionServices
+} from './trusted-account-connection-entries.js';
+
+/** Sanitized installation identity. Tokens and device secrets stay in the host. */
+export interface TrustedLocalOwnerView {
+  kind: 'local-owner';
+  ownerId: string;
+  deviceId: string;
+  deviceName: string;
+  accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
+  scope: { userId: string; tenantId: string; status: 'active' };
+}
+
+/** Bundle global shape (pinned in TRUSTED-ABI.md). */
+export interface KeeCoTrustedBundle {
+  readonly abiVersion: string;
+  install(host: unknown): TrustedEngineInstance;
+  /** Facility-free UTF-8 probe for encoding-boundary verification. */
+  readonly utf8: { encode(text: string): number[] };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Validates a bootstrap payload EXACTLY; garbage is refused, never coerced. */
+function readBootstrapPayload(payload: unknown): { userAgent: string | null } | null {
+  if (payload === null || payload === undefined) return { userAgent: null };
+  if (!isObject(payload)) return null;
+  for (const key of Object.keys(payload)) {
+    if (key !== 'userAgent') return null;
+  }
+  const userAgent = payload['userAgent'];
+  if (userAgent === undefined) return { userAgent: null };
+  if (typeof userAgent !== 'string') return null;
+  return { userAgent: userAgent.slice(0, 256) };
+}
+
+function buildInstall(): KeeCoTrustedBundle['install'] {
+  return (host: unknown): TrustedEngineInstance => {
+    // Trusted closure state — the session token NEVER leaves it.
+    let peers: Awaited<ReturnType<typeof openTrustedPeers>> | undefined;
+    let resumePeers: (() => Promise<void>) | undefined;
+    let driver: MobileSqliteDriver | undefined;
+    let realmStandard: RealmStandardHandle | undefined;
+    let owners: SqliteLocalOwnerStore | undefined;
+    let sessionStores: TrustedSessionStores | undefined;
+    let chatServices: TrustedChatServices | undefined;
+    let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
+    let businessComposition: Composition | undefined;
+    let businessContext: Context | undefined;
+    let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
+    let office: Awaited<ReturnType<typeof openTrustedOffice>> | undefined;
+    let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
+    let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
+    let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
+    let device: ReturnType<typeof openTrustedDevice> | undefined;
+    let attachments: Awaited<ReturnType<typeof openTrustedAttachments>> | undefined;
+    let sockets: ReturnType<typeof mobileSocketDialer> | undefined;
+    let connectionServices: TrustedAccountConnectionServices | undefined;
+    let sessionToken: string | null = null;
+    let bootstrapped = false;
+    let bootstrapInFlight: Promise<TrustedLocalOwnerView> | null = null;
+
+    const releaseHostedServices = async (): Promise<void> => {
+      // Abort admission first; the shared Harness still needs timers and I/O
+      // while its effects drain. Never release a tool's owner under that drain.
+      resultTransfers?.dispose();
+      resultTransfers = undefined;
+      chatServices?.fence();
+      await chatServices?.quiesce();
+      await peers?.close();
+      peers = undefined;
+      resumePeers = undefined;
+      await office?.close();
+      office = undefined;
+      await deviceExecution?.close();
+      deviceExecution = undefined;
+      await businessComposition?.dispose();
+      businessComposition = undefined;
+      memory = undefined;
+      meetings = undefined;
+      await speech?.dispose();
+      speech = undefined;
+      sockets?.close();
+      sockets = undefined;
+      device?.close();
+      device = undefined;
+      await attachments?.dispose();
+      attachments = undefined;
+      realmStandard?.dispose();
+      realmStandard = undefined;
+    };
+
+    const requireOwners = (): SqliteLocalOwnerStore => {
+      if (!owners) {
+        throw new TrustedEntryFailure(
+          'trusted_not_initialized',
+          'the trusted identity authority is not initialized'
+        );
+      }
+      return owners;
+    };
+
+    const sanitized = async (
+      principal: import('@keeco/identity/portable').LocalOwnerSession
+    ): Promise<TrustedLocalOwnerView> => ({
+      ...(await requireOwners().view(principal.owner)),
+      scope: {
+        userId: principal.owner.userId,
+        tenantId: principal.owner.tenantId,
+        status: 'active'
+      }
+    });
+
+    /** Revalidate through the authority; null = no live session. */
+    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
+      if (sessionToken === null) return null;
+      const principal = await requireOwners().resolve(sessionToken);
+      if (principal === null) {
+        // Missing/revoked/expired: no current owner, never a replacement.
+        sessionToken = null;
+        return null;
+      }
+      return sanitized(principal);
+    };
+
+    const bootstrap: TrustedEntryHandler = async (payload) => {
+      const accepted = readBootstrapPayload(payload);
+      if (accepted === null) {
+        throw new TrustedEntryFailure(
+          'trusted_payload_invalid',
+          'the entry payload does not match its allowed shape'
+        );
+      }
+      if (bootstrapInFlight !== null) {
+        // Concurrent bootstrap: JOIN the one in-flight attempt — a second
+        // bootstrap would race the singleton and mint two sessions.
+        return bootstrapInFlight;
+      }
+      if (bootstrapped) {
+        // Once per engine instance: revalidate, never silently re-login.
+        const current = await resolveCurrent();
+        if (current === null) {
+          throw new TrustedEntryFailure(
+            'trusted_entry_failed',
+            'the local host session is no longer active on this engine instance'
+          );
+        }
+        return current;
+      }
+      const attempt = (async (): Promise<TrustedLocalOwnerView> => {
+        try {
+          const login = await requireOwners().bootstrap(
+            mobileLocalOwnerMetadata(
+              accepted.userAgent === null ? {} : { userAgent: accepted.userAgent }
+            )
+          );
+          sessionToken = login.token; // stays in the trusted closure
+          return await sanitized(login);
+        } catch {
+          throw new TrustedEntryFailure('trusted_entry_failed', 'the local owner bootstrap failed');
+        }
+      })();
+      bootstrapInFlight = attempt;
+      try {
+        const view = await attempt;
+        bootstrapped = true;
+        // A live owner exists: arm the execution lane's interval/first kick
+        // NOW (restart reconciliation starts with the session, never before).
+        chatServices?.begin();
+        return view;
+      } finally {
+        bootstrapInFlight = null;
+      }
+    };
+
+    const current: TrustedEntryHandler = async (payload) => {
+      if (payload !== null && payload !== undefined) {
+        throw new TrustedEntryFailure(
+          'trusted_payload_invalid',
+          'the entry payload does not match its allowed shape'
+        );
+      }
+      return resolveCurrent();
+    };
+
+    const entries = new Map<string, TrustedEntryHandler>([
+      ['owner.bootstrap', bootstrap],
+      ['owner.current', current]
+    ]);
+
+    return createTrustedEngineCore({
+      host,
+      entries,
+      resultTransport: {
+        begin: async (entry, payload, callId) => {
+          await resultTransfers?.transport.begin(entry, payload, callId);
+        },
+        prepare: async (callId, result) =>
+          resultTransfers ? resultTransfers.transport.prepare(callId, result) : result,
+        releaseCall: (callId) => {
+          resultTransfers?.transport.releaseCall(callId);
+        },
+        finishCall: (callId) => {
+          resultTransfers?.transport.finishCall(callId);
+        },
+        invalidate: () => {
+          resultTransfers?.transport.invalidate();
+        }
+      },
+      hooks: {
+        async onInitialize(payload: TrustedInitializePayload): Promise<void> {
+          const facilities = payload.facilities;
+          // Native CSPRNG for uuid's id minting: install the facility-backed
+          // getRandomValues as the realm crypto ONLY when the realm has none
+          // (a native-provided crypto is never clobbered). uuid resolves
+          // `crypto.getRandomValues` lazily on first use, i.e. after this.
+          const realm = globalThis as {
+            crypto?: { getRandomValues?: unknown };
+          };
+          if (realm.crypto === undefined || typeof realm.crypto.getRandomValues !== 'function') {
+            realm.crypto = {
+              getRandomValues: (bytes: Uint8Array): Uint8Array =>
+                facilities.crypto.getRandomValues(bytes)
+            };
+          }
+          // Pure value semantics require no network/timer authority. Offline
+          // account/session reads use the same bounded faithful clone as full hosts.
+          if (typeof structuredClone !== 'function') globalThis.structuredClone = cloneRealmValue;
+          // Phase 5d realm standards: when the host injects the async event
+          // pump with the http/timers facilities, the standard surface
+          // (fetch/Response streams, AbortController, TextDecoder, FormData,
+          // structuredClone, the timer family) is installed over them BEFORE
+          // any store or service opens — the execution lane composes against
+          // a realm whose globals already exist or honestly never will.
+          if (facilities.http && facilities.timers && facilities.async) {
+            realmStandard = installRealmStandardFacilities({
+              http: facilities.http,
+              timers: facilities.timers,
+              async: facilities.async
+            });
+          }
+          // Fail-closed takeover: everything acquired here is released on
+          // any failure. The raw binding's lifecycle is OURS until the
+          // driver has successfully taken it over: an open failure is
+          // redacted here too, and if the driver could not release the
+          // binding either, the native release is retried once before the
+          // redacted error crosses. If the RELEASE itself fails after a
+          // successful open, the driver reference is kept so the engine's
+          // close retry can release it — a failed cleanup never swallows
+          // the handle.
+          let opened: MobileSqliteDriver;
+          try {
+            opened = MobileSqliteDriver.open(facilities.sqlite);
+          } catch (openError) {
+            let released = openError instanceof MobileSqliteOpenError && !openError.bindingRetained;
+            if (!released) {
+              try {
+                facilities.sqlite.close();
+                released = true;
+              } catch {
+                released = false;
+              }
+            }
+            // Redacted: the raw native error never crosses the ABI — only
+            // this fixed outcome does, with the honest release disposition.
+            throw new TrustedEntryFailure(
+              'trusted_facility_invalid',
+              released
+                ? 'initialization failed and every acquired resource was released'
+                : 'initialization failed; resource release failed and the native binding is retained for the host to retry'
+            );
+          }
+          let initializeStep = 'identity';
+          try {
+            if (!facilities.secrets || !hasAadSecretsFace(facilities.secrets))
+              throw new TrustedEntryFailure(
+                'trusted_facility_invalid',
+                'device key storage is unavailable'
+              );
+            owners = await openMobileLocalIdentity(opened, {
+              sealer: new MobileSecretsOutboundSealer(facilities.secrets),
+              openLegacyProviderSecret: (reference) => facilities.secrets!.open(reference),
+              deviceName: 'KeeCo mobile',
+              sessionTtlMs: payload.settings.sessionTtlMs,
+              rememberMeTtlMs: payload.settings.rememberMeTtlMs,
+              crypto: {
+                sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                randomUrlSafeToken: () => facilities.crypto.randomUrlSafeToken()
+              },
+              // The native clock drives identity's expiry decisions.
+              now: () => new Date(facilities.clock.now())
+            });
+            driver = opened;
+            // Phase 5b durable slice: the conversation stores open on the
+            // SAME driver, after identity has claimed it. Any failure here
+            // takes the same fail-closed path as identity's own open — the
+            // stores' Node seams are installed from the SAME native crypto
+            // facility identity uses.
+            sessionStores = await openTrustedSessionStores(
+              opened,
+              {
+                sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                now: () => facilities.clock.now(),
+                // Provider-key sealing AND opening (absent on hosts without
+                // the facility: model.provider.save then refuses keys typed,
+                // and saved credentials read 'unavailable'). open returns
+                // null ONLY for a ref that names nothing stored; native
+                // corrupt/tag-fail/locked failures throw typed errors.
+                ...(facilities.secrets
+                  ? {
+                      sealSecret: (plaintext: string) => facilities.secrets!.seal(plaintext),
+                      openSecret: (ref: string) => facilities.secrets!.open(ref)
+                    }
+                  : {})
+              },
+              async (tenantId, userId) => {
+                // Only the LIVE account's owner may resolve to its
+                // ownerId — the identity authority decides, never a
+                // caller-supplied pair.
+                const live = await resolveCurrent();
+                if (
+                  live !== null &&
+                  live.scope !== null &&
+                  live.scope.tenantId === tenantId &&
+                  live.scope.userId === userId
+                ) {
+                  return live.ownerId;
+                }
+                return null;
+              }
+            );
+            const requireSessionStores = (): TrustedSessionStores => {
+              if (!sessionStores) {
+                throw new TrustedEntryFailure(
+                  'trusted_not_initialized',
+                  'the trusted session stores are not initialized'
+                );
+              }
+              return sessionStores;
+            };
+            for (const [name, handler] of buildTrustedSessionEntries(
+              requireSessionStores,
+              resolveCurrent,
+              {
+                sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                now: () => facilities.clock.now()
+              }
+            )) {
+              entries.set(name, handler);
+            }
+            // Phase 5d enterprise connection lane: the SAME account-connection
+            // owners the desktop composes (SqliteDeviceTrustStore +
+            // SqliteAccountConnections + the shared device-authorization flow)
+            // on the SAME driver, with the AAD secrets face adapting to the
+            // OutboundCredentialSealer contract. Opened BEFORE the chat
+            // services: the execution lane's enterprise model federation is
+            // composed over these SAME links/credentials (LocalConnectedModels
+            // in trusted-chat-entries), so a host that opened them must hand
+            // the live owners to the chat composition, not a later null.
+            // Opened ONLY when the host injected that face — without it there
+            // is no honest enterprise credential path, and both the connection
+            // entries and the enterprise model lane stay absent (the transport
+            // answers its typed unavailability) instead of degrading to a
+            // binding-less seal. Pending handoffs live in the flow's memory
+            // and die with this engine instance (a restart abandons them
+            // safely); nothing here holds a resource the driver close does not
+            // already release.
+            if (facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
+              connectionServices = await openTrustedAccountConnections(opened, facilities.secrets, {
+                deviceName: 'KeeCo 移动应用',
+                userAgent: 'KeeCo Mobile',
+                newDeviceKey: () => facilities.crypto.randomUrlSafeToken(),
+                crypto: {
+                  sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                  randomUrlSafeToken: () => facilities.crypto.randomUrlSafeToken()
+                },
+                now: () => new Date(facilities.clock.now())
+              });
+            }
+            // Phase 5d chat execution slice: the REAL SessionService +
+            // SqliteSessionAdmission AND the personal-local execution lane
+            // (model target over the catalog credentials, binding authority,
+            // AgentRunService, session execution port, single-flight session
+            // loop, preview hub) on the same driver/stores, after the
+            // sessions domain and agent_runs schema exist (the same order the
+            // desktop personal-local composition uses). The run service
+            // composes lazily over the LIVE owner — see trusted-chat-entries —
+            // and the enterprise connection owners (when the lane above
+            // opened) ride the SAME composition: connected models federate
+            // through the SAME links/credentials with NO personal provider
+            // key, while a host without the lane composes personal-local only.
+            const enterpriseConnections = connectionServices
+              ? {
+                  links: connectionServices.links,
+                  credentials: connectionServices.credentials
+                }
+              : null;
+            if (facilities.socket) sockets = mobileSocketDialer(facilities.socket);
+            if (facilities.files) {
+              attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
+              for (const [name, handler] of attachments.entries) entries.set(name, handler);
+            }
+            if (facilities.device && attachments) {
+              device = openTrustedDevice(
+                facilities.device,
+                attachments.attachments,
+                resolveCurrent,
+                () => facilities.clock.now(),
+                async (run, tool, input, callId) => {
+                  if (
+                    !chatServices ||
+                    !(await requireSessionStores().runs.revalidateSessionRun(run.id)).ok
+                  )
+                    throw new Error('session_authorization_revoked');
+                  await chatServices.permissions.assertCall(run, tool, input, callId);
+                }
+              );
+              for (const [name, handler] of device.entries) entries.set(name, handler);
+            }
+            // Identity-only hosts may omit the standard runtime facilities. Keep
+            // account/session data usable, but never create unmanaged business owners.
+            if (
+              typeof structuredClone === 'function' &&
+              typeof setTimeout === 'function' &&
+              typeof clearTimeout === 'function'
+            ) {
+              businessContext = new Context();
+              businessComposition = openComposition(businessContext, mobileProfile);
+              if (attachments) {
+                installMobileOfficeFacilities(facilities.device);
+                office = await openTrustedOffice({
+                  context: businessContext,
+                  composition: businessComposition,
+                  driver: opened,
+                  attachments,
+                  resolve: resolveCurrent
+                });
+                for (const [name, handler] of office.entries) entries.set(name, handler);
+              }
+              memory = await openTrustedMemory({
+                composition: businessComposition,
+                driver: opened,
+                stores: requireSessionStores(),
+                resolveCurrent,
+                permissions: () => chatServices?.permissions ?? null,
+                calls: () => chatServices?.memoryCalls,
+                selection: () => chatServices?.memorySelection
+              });
+              for (const [name, handler] of memory.entries) entries.set(name, handler);
+            }
+            const uiSnapshot = createUIPluginStateReader(
+              facilities.crypto.randomUrlSafeToken(),
+              () => businessComposition?.snapshot() ?? []
+            );
+            entries.set('runtime.ui.snapshot', async (raw) => {
+              if (raw !== null && raw !== undefined)
+                throw new TrustedEntryFailure(
+                  'trusted_payload_invalid',
+                  'UI state takes no payload'
+                );
+              if (!(await resolveCurrent()))
+                throw new TrustedEntryFailure(
+                  'trusted_entry_failed',
+                  'the local owner session is not active'
+                );
+              return uiSnapshot();
+            });
+
+            chatServices = await openTrustedChatServices(
+              opened,
+              requireSessionStores(),
+              resolveCurrent,
+              () => facilities.clock.now(),
+              enterpriseConnections,
+              () => meetings?.service ?? null,
+              sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
+              {
+                ...(memory ? { memory: memory.provider } : {}),
+                deviceTools: [...(device?.tools ?? []), ...(office ? [office.tool] : [])],
+                ...(facilities.async?.fail
+                  ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
+                  : {})
+              }
+            );
+            if (facilities.deviceExecution && businessContext) {
+              // Identity creation remains with the original trusted owner authority.
+              await requireOwners().ensure();
+              let active = true;
+              deviceExecution = await openTrustedDeviceExecution({
+                driver: opened,
+                runs: requireSessionStores().runs,
+                permissions: chatServices.permissions,
+                resolve: resolveCurrent,
+                facility: facilities.deviceExecution,
+                randomToken: () => facilities.crypto.randomUrlSafeToken(),
+                active: () => active,
+                publishFrame: (owner, frame, source, authorize) => {
+                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                  return attachments.publishDeviceFrame(owner.ownerId, frame, source, authorize);
+                },
+                validateObservation: async (owner, observation) => {
+                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                  for (const part of observation.parts) {
+                    if (part.mode !== 'image') throw new Error('device_observation_unsupported');
+                    const metadata = await attachments.attachments.metadata(
+                      { tenantId: owner.scope.tenantId, userId: owner.scope.userId },
+                      part.attachmentRef
+                    );
+                    if (
+                      metadata.sizeBytes !== part.byteSize ||
+                      metadata.mediaType !== part.mimeType
+                    )
+                      throw new Error('device_attachment_mismatch');
+                  }
+                }
+              });
+              const owned = deviceExecution;
+              const unregister = chatServices.registerDeviceCapabilities(
+                deviceCapabilityDefinitions
+              );
+              businessContext.plugin({
+                name: 'keeco-device-execution',
+                apply(ctx) {
+                  ctx.effect(
+                    () => () => {
+                      active = false;
+                      unregister();
+                      return owned.close().then(() => undefined);
+                    },
+                    'keeco-device-execution'
+                  );
+                }
+              });
+              for (const [name, handler] of owned.entries) entries.set(name, handler);
+            }
+            resultTransfers = createTrustedResultTransfers({
+              now: () => facilities.clock.now(),
+              authorize: async (entry, payload) =>
+                (await chatServices?.authorizeResultTransfer(entry, payload)) ??
+                (await memory?.authorizeResultTransfer(entry, payload)) ??
+                (await office?.authorizeResultTransfer(entry, payload)) ??
+                null
+            });
+            for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
+            if (businessComposition) {
+              meetings = await openTrustedMeetings(
+                businessComposition,
+                opened,
+                requireSessionStores(),
+                chatServices,
+                resolveCurrent,
+                attachments?.attachments
+              );
+            }
+            if (sockets && facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
+              speech = await openTrustedSpeech({
+                driver: opened,
+                resolveCurrent,
+                secrets: facilities.secrets,
+                nativeDial: sockets.dial,
+                ...(chatServices.connectedModels
+                  ? { connectedModels: chatServices.connectedModels }
+                  : {})
+              });
+              for (const [name, handler] of speech.entries) entries.set(name, handler);
+            }
+            for (const [name, handler] of meetings?.entries ?? []) entries.set(name, handler);
+            const requireChatServices = (): TrustedChatServices => {
+              if (!chatServices) {
+                throw new TrustedEntryFailure(
+                  'trusted_not_initialized',
+                  'the trusted chat services are not initialized'
+                );
+              }
+              return chatServices;
+            };
+            for (const [name, handler] of buildTrustedNavigationEntries(
+              requireSessionStores,
+              resolveCurrent
+            )) {
+              entries.set(name, handler);
+            }
+            const ownerAuthority = await SqliteAuthorityCeilingSource.open(opened, {
+              now: () => new Date(facilities.clock.now())
+            });
+            for (const [name, handler] of buildTrustedChatEntries(
+              requireChatServices,
+              resolveCurrent,
+              'personal',
+              async () => {
+                const owner = await resolveCurrent();
+                if (!owner)
+                  throw new TrustedEntryFailure('trusted_entry_failed', 'local owner unavailable');
+                const result = await ownerAuthority.ceiling({
+                  subject: { kind: 'local-owner', ownerId: owner.ownerId },
+                  workspaceId: 'personal'
+                });
+                if (!result.ok)
+                  throw new TrustedEntryFailure('trusted_entry_failed', result.message);
+                return result.facts;
+              }
+            )) {
+              entries.set(name, handler);
+            }
+            // Phase 5d authorized-model round: `model.catalog` /
+            // `model.default.get` / `model.default.save` plus the moved
+            // `runtime.modes` / `agent.catalog`, over the SAME chat stores and
+            // the SAME connected-models registrar the execution lane above
+            // composed (no second model owner). Registered AFTER the chat
+            // entries: these handlers read the composition, so a service-less
+            // realm can never answer a model question.
+            for (const [name, handler] of buildTrustedModelEntries(
+              requireChatServices,
+              resolveCurrent
+            )) {
+              entries.set(name, handler);
+            }
+            if (
+              facilities.peer &&
+              facilities.http &&
+              facilities.timers &&
+              facilities.async &&
+              facilities.secrets &&
+              hasAadSecretsFace(facilities.secrets)
+            ) {
+              const peerFacilities = { ...facilities, peer: facilities.peer };
+              const peerSecrets = facilities.secrets;
+              const peerChat = chatServices;
+              resumePeers = async () => {
+                if (!peers)
+                  peers = await openTrustedPeers({
+                    db: opened,
+                    facilities: peerFacilities,
+                    secrets: peerSecrets,
+                    chat: peerChat,
+                    resolve: resolveCurrent,
+                    token: () => sessionToken,
+                    workspaceId: 'personal',
+                    ...(connectionServices ? { connections: connectionServices } : {})
+                  });
+              };
+              initializeStep = 'peer';
+              await resumePeers();
+              initializeStep = 'account-connection';
+              entries.set('peer.command', (payload) =>
+                peers
+                  ? peers.command(payload)
+                  : Promise.resolve({
+                      ok: false,
+                      status: 503,
+                      code: 'peer_service_unavailable',
+                      message: '设备连接不可用'
+                    })
+              );
+            }
+            if (connectionServices !== undefined) {
+              for (const [name, handler] of buildTrustedAccountConnectionEntries(
+                opened,
+                () => {
+                  if (!connectionServices) {
+                    throw new TrustedEntryFailure(
+                      'trusted_not_initialized',
+                      'the account connection lane is not initialized'
+                    );
+                  }
+                  return connectionServices;
+                },
+                resolveCurrent
+              )) {
+                entries.set(name, handler);
+              }
+            }
+          } catch {
+            driver ??= opened;
+            let released = false;
+            try {
+              await releaseHostedServices();
+              await opened.close();
+              if (driver === opened) driver = undefined;
+              owners = undefined;
+              sessionStores = undefined;
+              chatServices = undefined;
+              connectionServices = undefined;
+              released = true;
+            } catch {
+              // Keep every unreleased owner reachable for onClose to retry.
+            }
+            throw new TrustedEntryFailure(
+              'trusted_facility_invalid',
+              released
+                ? `initialization failed at ${initializeStep} and every acquired resource was released`
+                : 'initialization failed; resource release failed and the handle is retained for the close retry'
+            );
+          }
+        },
+        async onDeviceWindow(): Promise<void> {
+          office?.suspend();
+          await chatServices?.suspend();
+          await peers?.close({ preserveAuthorization: true });
+          peers = undefined;
+        },
+        async onSuspend(): Promise<void> {
+          await deviceExecution?.suspend();
+          office?.suspend();
+          await chatServices?.suspend();
+          await peers?.close({ preserveAuthorization: true });
+          peers = undefined;
+        },
+        async onResume(): Promise<void> {
+          // Revalidate on resume through the authority itself. A revoked or
+          // expired session reads back as no-current-owner (no fallback);
+          // an authority ERROR fails the resume redacted with the cached
+          // session revoked and the engine left suspended (recoverable) —
+          // never a successful resume on unverifiable state.
+          if (sessionToken === null || !owners) return;
+          try {
+            const principal = await owners.resolve(sessionToken);
+            if (principal === null) sessionToken = null;
+            else {
+              await resumePeers?.();
+              await deviceExecution?.resume();
+              office?.resume();
+              chatServices?.resume();
+            }
+          } catch {
+            sessionToken = null;
+            throw new TrustedEntryFailure(
+              'trusted_entry_failed',
+              'the session could not be revalidated on resume'
+            );
+          }
+        },
+        async onClose(): Promise<void> {
+          try {
+            await releaseHostedServices();
+          } catch {
+            throw new TrustedEntryFailure(
+              'trusted_facility_invalid',
+              'execution or resource release failed during close; remaining owners are retained and close may be retried'
+            );
+          }
+          // Only drop identity and persistence ownership after all effects drain.
+          owners = undefined;
+          sessionStores = undefined;
+          chatServices = undefined;
+          connectionServices = undefined;
+          sessionToken = null;
+          if (driver) {
+            const closing = driver;
+            try {
+              await closing.close();
+            } catch {
+              // Redacted: the raw native release error never crosses the
+              // ABI; the handle is kept so an explicit close can retry it.
+              throw new TrustedEntryFailure(
+                'trusted_facility_invalid',
+                'the native resource release failed; the handle is retained and close may be retried'
+              );
+            }
+            if (driver === closing) driver = undefined;
+          }
+        }
+      }
+    });
+  };
+}
+
+/**
+ * The bundle's single value. Evaluating the bundle assigns it to
+ * `globalThis.keecoTrusted` (the ONLY global it writes) — the IIFE build
+ * keeps this side effect verbatim, so the evaluated global IS this object
+ * (`abiVersion` / `install` / `utf8`), never a namespace wrapper.
+ */
+const keecoTrusted: KeeCoTrustedBundle = {
+  abiVersion: '1.0',
+  install: buildInstall(),
+  // Facility-free UTF-8 probe (byte values, not Uint8Array, so hosts without
+  // typed-array bridging can still verify the encoding boundary).
+  utf8: {
+    encode: (text: string): number[] => [...encodeUtf8(text)]
+  }
+};
+
+(globalThis as { keecoTrusted?: KeeCoTrustedBundle }).keecoTrusted = keecoTrusted;

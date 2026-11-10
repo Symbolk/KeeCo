@@ -5,35 +5,28 @@ import {
   marketWorkflowEditorPath,
   marketWorkflowsPath
 } from './pages/marketRoutes';
-import { buildRouterRoutes, router } from './routes';
-import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { router } from './routes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { resolveManagementRoute } from '../shared/menu/resolve';
 
 describe('application routes', () => {
-  it('keeps the legacy source-import link inside the agent route in both shells', () => {
-    for (const routes of [buildRouterRoutes(true), buildRouterRoutes(false)]) {
-      const legacy = matchRoutes(routes, '/tenant/agent/sorcestudio')?.at(-1)?.route.element as {
-        props?: { to?: string };
-      };
-      const destination = legacy.props?.to;
-      expect(destination).toBe('/tenant/agent/source-studio');
-      expect(matchRoutes(routes, destination!)?.at(-1)?.route.element).toBeTruthy();
-    }
+  it('keeps the legacy source-import link inside the agent route in the management console', () => {
+    const routes = router.routes;
+    const legacy = matchRoutes(routes, '/tenant/agent/sorcestudio')?.at(-1)?.route.element as {
+      props?: { to?: string };
+    };
+    const destination = legacy.props?.to;
+    expect(destination).toBe('/tenant/agent/source-studio');
+    expect(matchRoutes(routes, destination!)?.at(-1)?.route.element).toBeTruthy();
   });
   it.each(['/profile/memory', '/profile/experiences', '/profile/materials'])(
-    'redirects retired memory page %s to the single memory application in every shell',
+    'redirects retired memory page %s to the single memory application',
     (path) => {
-      for (const routes of [
-        buildRouterRoutes(true),
-        buildRouterRoutes(false),
-        managementWindowRoutes
-      ]) {
-        const element = matchRoutes(routes, path)?.at(-1)?.route.element as {
-          props?: { to?: string; replace?: boolean };
-        };
-        expect(element.props).toMatchObject({ to: '/memory/personal', replace: true });
-      }
+      const routes = router.routes;
+      const element = matchRoutes(routes, path)?.at(-1)?.route.element as {
+        props?: { to?: string; replace?: boolean };
+      };
+      expect(element.props).toMatchObject({ to: '/memory/personal', replace: true });
       expect(resolveManagementRoute(path)?.pageId).toBe('overview');
     }
   );
@@ -143,13 +136,11 @@ describe('application routes', () => {
     expect(matchedSurfaces('/agent')).toContain('app');
   });
 
-  // 迁移期展示模式（2026-09-30 设计方案 §8.3）：classic 保留旧管理站整页
-  // 外壳；desktop 宿主把 /center、/tenant、/profile 挂进桌面窗口路由表。
   it.each([
     ['/tenant', 'management'],
     ['/center', 'management']
-  ])('classic mode renders %s outside the user-home layout', (path, expectedSurface) => {
-    const routes = buildRouterRoutes(false);
+  ])('renders %s outside the user-home layout', (path, expectedSurface) => {
+    const routes = router.routes;
     const surfaces =
       matchRoutes(routes, path)
         ?.map((match) => (match.route.handle as { surface?: string } | undefined)?.surface)
@@ -159,89 +150,42 @@ describe('application routes', () => {
     expect(surfaces).not.toContain('app');
   });
 
-  it.each([true, false])('keeps account settings in the app navigation in host mode %s', (mode) => {
+  it('keeps account settings in the app navigation', () => {
     for (const path of [
       '/profile',
       '/profile/model-access',
       '/profile/api-keys',
       '/profile/connections'
     ]) {
-      const matches = matchRoutes(buildRouterRoutes(mode), path);
+      const matches = matchRoutes(router.routes, path);
       expect(matches?.some((match) => match.route.handle?.surface === 'app')).toBe(true);
     }
   });
 
-  it('desktop host keeps the legacy management surface out of the top-level table', () => {
-    const routes = buildRouterRoutes(true);
-    const surfaces = (path: string) =>
-      matchRoutes(routes, path)
-        ?.map((match) => (match.route.handle as { surface?: string } | undefined)?.surface)
-        .filter(Boolean) ?? [];
-
-    for (const path of ['/tenant', '/center', '/profile', '/profile/token']) {
-      expect(surfaces(path), path).toContain('app');
-      expect(surfaces(path), path).not.toContain('management');
-      expect(surfaces(path), path).not.toContain('profile');
+  it('shares one settings layout across every category', () => {
+    const host = router.routes[0].children?.find(
+      (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
+    );
+    const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
+    const layoutFor = (path: string) =>
+      matchRoutes(routes, path)?.find(
+        ({ route }) => (route.element as { type?: unknown })?.type === SettingsCenter
+      )?.route.element;
+    const layout = layoutFor('/settings');
+    expect(layout).toBeTruthy();
+    for (const path of [
+      '/settings/companion',
+      '/notifications',
+      '/profile',
+      '/profile/connections',
+      '/profile/devices',
+      '/profile/model-access'
+    ]) {
+      expect(layoutFor(path), path).toBe(layout);
     }
+    for (const path of ['/memory/personal', '/knowledge'])
+      expect(layoutFor(path), path).toBeUndefined();
   });
-
-  it('desktop host mounts management windows inside the desktop workspace', () => {
-    const routes = buildRouterRoutes(true);
-    // /assistant、/session 同样标记 surface: 'app'；桌面宿主是其中最后一个。
-    const desktopRoute = routes[0]?.children
-      ?.filter((route) => (route.handle as { surface?: string } | undefined)?.surface === 'app')
-      .at(-1);
-    const windowRoutes = (
-      desktopRoute?.element as {
-        props?: {
-          routes?: Array<{
-            path?: string;
-            element?: { props?: { to?: string; replace?: boolean } };
-          }>;
-        };
-      }
-    )?.props?.routes;
-
-    expect(windowRoutes).toBeDefined();
-    const windowPaths = new Set(windowRoutes?.map((route) => route.path));
-    for (const path of ['/applications', '/center', '/tenant', '/forbidden']) {
-      expect(windowPaths.has(path), path).toBe(true);
-    }
-    expect(
-      windowRoutes?.find((route) => route.path === '/applications')?.element?.props
-    ).toMatchObject({
-      to: '/',
-      replace: true
-    });
-  });
-
-  it.each([true, false])(
-    'shares one settings layout across every category (desktop=%s)',
-    (desktop) => {
-      const host = buildRouterRoutes(desktop)[0].children?.find(
-        (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
-      );
-      const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
-      const layoutFor = (path: string) =>
-        matchRoutes(routes, path)?.find(
-          ({ route }) => (route.element as { type?: unknown })?.type === SettingsCenter
-        )?.route.element;
-      const layout = layoutFor('/settings');
-      expect(layout).toBeTruthy();
-      for (const path of [
-        '/settings/companion',
-        '/notifications',
-        '/profile',
-        '/profile/connections',
-        '/profile/devices',
-        '/profile/model-access'
-      ]) {
-        expect(layoutFor(path), path).toBe(layout);
-      }
-      for (const path of ['/memory/personal', '/knowledge'])
-        expect(layoutFor(path), path).toBeUndefined();
-    }
-  );
 
   it('leaves /docs to the independently served documentation site', () => {
     expect(matchRoutes(router.routes, '/docs')).toBeNull();

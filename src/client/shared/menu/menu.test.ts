@@ -12,7 +12,6 @@ import {
   accessibleEntryLocation,
   defaultMenuPreferences,
   pageLocation,
-  readManagementSurfaceMode,
   registryEntryLocation
 } from './preferences';
 
@@ -317,9 +316,8 @@ describe('menu search', () => {
 });
 
 describe('menu preferences and entry locations', () => {
-  it('defaults preferences and rejects corrupt mode values', () => {
+  it('starts with empty menu preferences', () => {
     expect(defaultMenuPreferences()).toMatchObject({ pinned: [], order: {}, lastPages: {} });
-    expect(['desktop', 'classic']).toContain(readManagementSurfaceMode());
   });
 
   it('builds tenant page locations with the active tenant id', () => {

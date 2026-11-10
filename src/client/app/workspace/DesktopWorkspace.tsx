@@ -42,7 +42,7 @@ function RouteContent({ routes, location }: { routes: RouteObject[]; location: L
 }
 
 /** Stable application shell. The legacy filename is retained for route imports. */
-export default function DesktopWorkspace(props: { routes: RouteObject[]; uxReview?: boolean }) {
+export default function DesktopWorkspace(props: { routes: RouteObject[] }) {
   useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
@@ -67,13 +67,7 @@ export default function DesktopWorkspace(props: { routes: RouteObject[]; uxRevie
   );
 }
 
-function WorkspaceHost({
-  routes,
-  uxReview = false
-}: {
-  routes: RouteObject[];
-  uxReview?: boolean;
-}) {
+function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -141,7 +135,6 @@ function WorkspaceHost({
           surface={surface}
           active={surface.id === current.id}
           routes={routes}
-          uxReview={uxReview}
           activateApplication={activateApplication}
           onWarning={(warning) => {
             if (warning) warnings.current.set(surface.id, warning);
@@ -157,14 +150,12 @@ function SurfacePanel({
   surface,
   active,
   routes,
-  uxReview,
   activateApplication,
   onWarning
 }: {
   surface: Surface;
   active: boolean;
   routes: RouteObject[];
-  uxReview: boolean;
   activateApplication: (id: string, fallback: string) => void;
   onWarning: (warning: string | undefined) => void;
 }) {
@@ -213,7 +204,6 @@ function SurfacePanel({
             navigationProvided: true,
             capabilityNavigationProvided: !compactViewport,
             titlebarElement,
-            catalogPreview: uxReview,
             foreground: active,
             activateApplication,
             setCloseWarning: onWarning,

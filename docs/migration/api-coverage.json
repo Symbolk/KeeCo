@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-10T19:18:47.949Z",
+  "updatedAt": "2026-11-10T19:43:12.279Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",

@@ -40,7 +40,7 @@ Dock 的 `items` 提供标识、名称、图标、状态与激活回调；窗口
 
 `overlay-boundaries.test.mjs` 阻止页面重新指定弹窗尺寸、通过 Pro 表单嵌套属性绕过限制，或直接引入原生 Ant 弹窗。共享尺寸样式位于 `basic/Overlays.css`，移动适配随控件加载。
 
-全站核对不能以组件预览代替真实应用入口。应用、菜单、路由及无独立 URL 的浮层清单由 `scripts/audit/ui-surfaces.cjs` 生成，见 `docs/reviews/2026-10-13-ui-surface-inventory.md`；静态扫描和目录迁移均不表示逐页验收完成。
+运行 `node scripts/audit/ui-surfaces.cjs .local/control-audit/surfaces.json --markdown .local/control-audit/surfaces.md` 可从当前源码生成应用、菜单、路由和浮层清单。逐页验收需使用实际应用入口。
 
 `UnitInputNumber` 使用现代数字输入后缀显示单位，不拼接第二个禁用输入框。业务数值、校验与提交保留在宿主；沙箱资源配置也直接消费这一基础控件。
 

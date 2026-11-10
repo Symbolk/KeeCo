@@ -6,34 +6,11 @@ import type { DesktopMenuApplication, MenuAccessContext } from './types';
 /**
  * 桌面菜单偏好（设计方案 §9）：固定、组内排序与最近入口按账户保存在
  * 版本化 localStorage 中；损坏数据回退默认。只持久化导航与布局信息，
- * 不保存业务数据。桌面宿主展示模式（desktop / classic）是迁移期开关，
- * 切换后由调用方整页刷新，避免路由表与窗口状态半新半旧。
+ * 不保存业务数据。
  */
 
-export type ManagementSurfaceMode = 'desktop' | 'classic';
-
-const MANAGEMENT_SURFACE_MODE_KEY = 'keeco.desktop.managementHost.v1';
 const MENU_PREFERENCES_KEY = 'keeco.desktop.menuPreferences.v1';
 const MENU_PREFERENCES_VERSION = 1;
-
-export function readManagementSurfaceMode(): ManagementSurfaceMode {
-  try {
-    return window.localStorage.getItem(MANAGEMENT_SURFACE_MODE_KEY) === 'classic'
-      ? 'classic'
-      : 'desktop';
-  } catch {
-    return 'desktop';
-  }
-}
-
-/** 写入展示模式偏好；不在此处刷新页面（调用方决定时机）。 */
-export function writeManagementSurfaceMode(mode: ManagementSurfaceMode): void {
-  try {
-    window.localStorage.setItem(MANAGEMENT_SURFACE_MODE_KEY, mode);
-  } catch {
-    // 偏好不可持久化时保持本次会话行为，由调用方自行提示。
-  }
-}
 
 export interface MenuPreferences {
   version: number;

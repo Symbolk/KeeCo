@@ -90,22 +90,14 @@
 }
 
 /* Management pages use sections, not nested decorative card surfaces. */
-:is(
-    .management-shell-body .pro-page-container,
-    .admin-console-shell .pro-page-container,
-    .pro-page-container .profile-main-column
-  )
+:is(.admin-console-shell .pro-page-container, .pro-page-container .profile-main-column)
   :is(.ant-card, .ant-pro-card) {
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
-:is(
-    .management-shell-body .pro-page-container,
-    .admin-console-shell .pro-page-container,
-    .pro-page-container .profile-main-column
-  )
+:is(.admin-console-shell .pro-page-container, .pro-page-container .profile-main-column)
   :is(.ant-card-head, .ant-pro-card-header) {
   min-height: 44px;
   padding-inline: 0;
@@ -113,11 +105,7 @@
   border: 0;
   border-radius: 0;
 }
-:is(
-    .management-shell-body .pro-page-container,
-    .admin-console-shell .pro-page-container,
-    .pro-page-container .profile-main-column
-  )
+:is(.admin-console-shell .pro-page-container, .pro-page-container .profile-main-column)
   :is(.ant-card-body, .ant-pro-card-body) {
   padding: 0;
 }

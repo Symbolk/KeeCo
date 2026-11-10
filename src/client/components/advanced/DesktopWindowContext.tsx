@@ -8,8 +8,6 @@ interface DesktopWindowValue {
   capabilityNavigationProvided?: boolean;
   /** Shared titlebar destination for the application's page title and toolbar. */
   titlebarElement?: HTMLElement | null;
-  /** Development UX: expose the complete static menu catalog, never grant business access. */
-  catalogPreview?: boolean;
   activateApplication?: (applicationId: string, fallbackLocation: string) => void;
   setCloseWarning: (warning: string | undefined) => void;
   preservesDestination: (pathname: string, search: string) => boolean;

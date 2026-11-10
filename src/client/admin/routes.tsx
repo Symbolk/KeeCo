@@ -78,11 +78,6 @@ const NodePairingGuidePage = lazy(() => import('./pages/tenant/NodePairingGuideP
 
 const SpeechRecognitionPage = lazy(() => import('./pages/tenant/SpeechRecognitionPage'));
 
-/**
- * 平台管理（/center）与控制台（/tenant）的页面路由。旧管理站外壳与桌面
- * 宿主的窗口外壳（ManagementAppShell）共用同一份页面表，保证两边权限
- * 与行为一致；差异只在外壳元素本身。
- */
 export const centerPageRoutes: RouteObject[] = [
   {
     index: true,

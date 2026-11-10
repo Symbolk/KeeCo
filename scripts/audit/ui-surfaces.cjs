@@ -34,7 +34,7 @@ const resolve = (from, spec) => {
 const allowed = new Set([
   'app/routes.tsx',
   'admin/routes.tsx',
-  'app/workspace/managementWindowRoutes.tsx',
+  'app/settings/profileRoutes.tsx',
   'app/workspace/applications.tsx',
   'shared/applications/catalog.ts',
   'shared/menu/registry.ts',
@@ -126,7 +126,7 @@ const elementInfo = (element) => {
   ];
 };
 const routeMap = new Map();
-function routes(entries, host, parent = '') {
+function routes(entries, parent = '') {
   for (const route of entries) {
     const full =
       route.path == null
@@ -138,21 +138,18 @@ function routes(entries, host, parent = '') {
       const elements = elementInfo(route.element);
       const redirect = elements.some((e) => /Navigate|Redirect/.test(e.component || ''));
       const key = `${full}:${route.children ? 'shell' : 'leaf'}`;
-      const prior = routeMap.get(key);
-      if (prior) prior.hosts.push(host);
-      else
+      if (!routeMap.has(key)) {
         routeMap.set(key, {
           path: full,
           kind: route.children ? 'shell' : redirect ? 'redirect' : 'page',
-          elements,
-          hosts: [host]
+          elements
         });
+      }
     }
-    if (route.children) routes(route.children, host, full);
+    if (route.children) routes(route.children, full);
   }
 }
-routes(app.buildRouterRoutes(true), 'desktop');
-routes(app.buildRouterRoutes(false), 'classic');
+routes(app.router);
 const native = [],
   overlays = [],
   thirdParty = [],
@@ -368,9 +365,9 @@ if (mdIndex >= 0) {
   const lines = [
     '# KeeCo 应用与页面清单（源码核对）',
     '',
-    '这是整改基线，不是完成报告。来源是实际注册表、desktop/classic 两种模式的路由，以及生产源码调用点。所有页面的明暗主题、桌面、移动端验收默认均为 **未逐项验收**。',
+    '清单读取应用注册表、浏览器路由和生产源码调用点。浏览器验收需要在对应账号、宿主和设备上运行。',
     '',
-    '复现：`node scripts/audit/ui-surfaces.cjs .local/control-audit/surfaces.json --markdown docs/reviews/2026-10-13-ui-surface-inventory.md`。脚本只读源码，不启动应用、不访问数据库。JSON 包含完整控件、内联样式和外部 UI 依赖位置。',
+    '复现：`node scripts/audit/ui-surfaces.cjs .local/control-audit/surfaces.json --markdown .local/control-audit/surfaces.md`。脚本只读源码，不启动应用、不访问数据库。JSON 包含完整控件、内联样式和外部 UI 依赖位置。',
     '',
     '## 统计口径',
     '',
@@ -383,7 +380,7 @@ if (mdIndex >= 0) {
           '包括桌面、搜索、分类标识，不能作为独立应用数量'
         ],
         ['桌面普通应用注册', summary.desktopRegistrations, '包含“全部应用”这一入口窗口'],
-        ['管理和个人应用注册', summary.managementRegistrations, '平台 8、控制台 8、个人中心 1'],
+        ['管理和个人应用注册', summary.managementRegistrations, '按菜单注册表中的应用 ID 计数'],
         [
           '窗口应用注册合计',
           summary.allWindowRegistrations,
@@ -435,7 +432,7 @@ if (mdIndex >= 0) {
       ]
     ),
     '',
-    '注册表历史“46 页”注释与实际数据不一致，已移除固定计数。47 页也只覆盖管理与个人菜单，不能代表全站。应用商店分类、设置 section、会话侧栏、编辑器及弹窗都必须另行覆盖。',
+    '菜单主页仅涵盖管理与个人菜单。应用商店分类、设置分区、会话侧栏、编辑器及弹窗需要单独验收。',
     '',
     '## 普通应用注册',
     '',
@@ -459,11 +456,11 @@ if (mdIndex >= 0) {
       )
     ),
     '',
-    'pending 仅记录注册表值，不代表源码是否存在，也不代表 API 或浏览器验收结果。存在页面源码而路由仍挂待接通组件的情况见下方未连接项。',
+    'pending 仅记录注册表值，不代表源码是否存在，也不代表 API 或浏览器验收结果。',
     '',
-    '## 全部路由入口（两种宿主去重）',
+    '## 全部路由入口',
     '',
-    '同一路径在不同宿主下可能更换外壳。表中列出首次展开的元素，JSON 保留宿主覆盖。`AssetConversionPage` 内部执行兼容跳转；`CenterLandingPage` 按权限选择内容或跳转；因此不能把路由行数当作独立页面数。',
+    '表中列出同一路径首次展开的路由元素。`AssetConversionPage` 内部执行兼容跳转；`CenterLandingPage` 按权限选择内容或跳转；因此不能把路由行数当作独立页面数。',
     '',
     table(
       ['路径', '类别', '路由元素', '来源'],
@@ -503,13 +500,6 @@ if (mdIndex >= 0) {
     ...unlinked.map((f) => `- ${link(f)}`),
     '',
     '只从 `app/main.tsx` 追踪静态导入、动态 import 和 re-export。barrel 会高估可达性，运行时插件加载不能由此证明。未连接并不表示无业务价值，不应未经核对移除。',
-    '',
-    '## 历史遗漏与持续验收规则',
-    '',
-    '- 会话插件组合：`useSessionPlugins` → `SessionPluginComposer`，核对时发现虽在共享目录，内部仍使用原生输入和按钮、直接覆盖后代控件样式。本次已修复这一入口；目录归属不能代替控件一致性验收。',
-    '- 初查发现应用和管理根组件各自传入 Input/Select/Button 等 component tokens；已迁入共享主题配置。边界检查持续阻止应用重新取得控件外观所有权。',
-    '- 初查发现应用侧直接依赖 Pro、裁图、编辑器等第三方控件；已将通用控件和外部渲染适配迁入 basic/advanced。源码归属通过不等于各业务场景完成浏览器验收，状态见同目录 ui-acceptance 记录。',
-    '- 整改按“应用 → 页面/子页面 → 弹窗/抽屉 → 控件 → 交互状态”推进。每项需保留真实入口证据，组件预览页不能替代整页验收。',
     '',
     '## 限制',
     '',

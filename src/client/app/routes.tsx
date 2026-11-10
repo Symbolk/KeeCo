@@ -39,9 +39,8 @@ import {
 } from './pages/marketRoutes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
-import { uxReviewBasename } from './ux/reviewRouting';
 import { ResourcesCenter } from './workspace/ResourcesCenter';
-import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { profileRoutes } from './settings/profileRoutes';
 
 const CompanionWidget = lazy(() => import('./companion/CompanionWidget'));
 const AppLayout = lazy(() => import('./shells/AppLayout'));
@@ -242,107 +241,80 @@ const windowRoutes: RouteObject[] = [
         ),
         children: [
           ...applicationRoutes.filter((route) => isSettingsManagedPath(route.path ?? '')),
-          ...managementWindowRoutes.filter((route) => route.path === '/profile')
+          ...profileRoutes
         ]
       }
     ]
   }
 ];
 
-/** Only the development navigation preview embeds management pages in the workspace. */
-export function buildRouterRoutes(managementHost: boolean, uxReview = false): RouteObject[] {
-  managementHost = managementHost || uxReview;
-  const settingsAndManagementRoutes = managementHost
-    ? managementWindowRoutes
-    : managementWindowRoutes.filter((route) => route.path === '/profile');
-  return [
-    {
-      element: <App />,
-      errorElement: <RouteErrorBoundary />,
-      children: [
-        { path: '/companion-widget', element: <CompanionWidget /> },
-        { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
-        { path: '/connections/result', element: <ConnectionsResultPage /> },
-        { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
-        { path: '/welcome', element: <WelcomePage /> },
-        { path: '/login', element: <LoginPage /> },
-        { path: '/login/continue', element: <LoginTransitionPage /> },
-        { path: '/auth/processing', element: <AuthProcessingPage /> },
-        { path: '/auth/callback', element: <AuthProcessingPage /> },
-        { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-        {
-          path: '/admin',
-          element: (
-            <ManagementSurfaceBoundary>
-              <ManagementCredentialBoundary>
-                <ManagementLanding />
-              </ManagementCredentialBoundary>
-            </ManagementSurfaceBoundary>
-          )
-        },
-        { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
-        ...(managementHost
-          ? []
-          : [
-              {
-                handle: { surface: 'management' },
-                element: (
-                  <ManagementSurfaceBoundary>
-                    <WebConsoleCredentials>
-                      <BrandingProvider app="admin">
-                        <AdminApp />
-                      </BrandingProvider>
-                    </WebConsoleCredentials>
-                  </ManagementSurfaceBoundary>
-                ),
-                children: adminRouteChildren
-              }
-            ]),
-        ...['memory', 'experiences', 'materials'].map((section) => ({
-          path: `/profile/${section}`,
-          element: <Navigate to="/memory/personal" replace />
-        })),
-        {
-          path: '/profile/models',
-          element: <Navigate to="/profile" replace />
-        },
-        {
-          path: '/profile/channels',
-          element: <Navigate to="/settings" replace />
-        },
-        {
-          path: '/profile/security',
-          element: <Navigate to="/settings?section=account" replace />
-        },
-        {
-          path: '/profile/notifications',
-          element: <Navigate to="/notifications" replace />
-        },
-        {
-          handle: { surface: 'app' },
-          element: (
-            <DesktopWorkspace
-              uxReview={uxReview}
-              routes={[
-                ...windowRoutes,
-                ...settingsAndManagementRoutes.filter((route) => route.path !== '/profile')
-              ]}
-            />
-          ),
-          // 统一宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
-          // URL 匹配（DesktopWorkspace 不渲染 Outlet），右侧内容由 useRoutes
-          // 按 routes prop 渲染，原有守卫与页面继续生效。
-          children: [...applicationRoutes, legacyApplicationsRoute, ...settingsAndManagementRoutes]
-        }
-      ]
-    }
-  ];
-}
-
-const reviewBasename = uxReviewBasename(window.location.pathname, import.meta.env.DEV);
-export const router = createBrowserRouter(buildRouterRoutes(false, Boolean(reviewBasename)), {
-  basename: reviewBasename
-});
+export const router = createBrowserRouter([
+  {
+    element: <App />,
+    errorElement: <RouteErrorBoundary />,
+    children: [
+      { path: '/companion-widget', element: <CompanionWidget /> },
+      { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
+      { path: '/connections/result', element: <ConnectionsResultPage /> },
+      { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
+      { path: '/welcome', element: <WelcomePage /> },
+      { path: '/login', element: <LoginPage /> },
+      { path: '/login/continue', element: <LoginTransitionPage /> },
+      { path: '/auth/processing', element: <AuthProcessingPage /> },
+      { path: '/auth/callback', element: <AuthProcessingPage /> },
+      { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
+      {
+        path: '/admin',
+        element: (
+          <ManagementSurfaceBoundary>
+            <ManagementCredentialBoundary>
+              <ManagementLanding />
+            </ManagementCredentialBoundary>
+          </ManagementSurfaceBoundary>
+        )
+      },
+      { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
+      {
+        handle: { surface: 'management' },
+        element: (
+          <ManagementSurfaceBoundary>
+            <WebConsoleCredentials>
+              <BrandingProvider app="admin">
+                <AdminApp />
+              </BrandingProvider>
+            </WebConsoleCredentials>
+          </ManagementSurfaceBoundary>
+        ),
+        children: adminRouteChildren
+      },
+      ...['memory', 'experiences', 'materials'].map((section) => ({
+        path: `/profile/${section}`,
+        element: <Navigate to="/memory/personal" replace />
+      })),
+      {
+        path: '/profile/models',
+        element: <Navigate to="/profile" replace />
+      },
+      {
+        path: '/profile/channels',
+        element: <Navigate to="/settings" replace />
+      },
+      {
+        path: '/profile/security',
+        element: <Navigate to="/settings?section=account" replace />
+      },
+      {
+        path: '/profile/notifications',
+        element: <Navigate to="/notifications" replace />
+      },
+      {
+        handle: { surface: 'app' },
+        element: <DesktopWorkspace routes={windowRoutes} />,
+        children: [...applicationRoutes, legacyApplicationsRoute, ...profileRoutes]
+      }
+    ]
+  }
+]);
 
 function ManagementLanding() {
   const { user } = useAuth();

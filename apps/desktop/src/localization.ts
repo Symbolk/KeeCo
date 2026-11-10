@@ -53,6 +53,16 @@ const english: Readonly<Record<string, string>> = {
   日程: 'Calendar',
   我的: 'Profile',
   '退出 KeeCo': 'Quit KeeCo',
+  取消: 'Cancel',
+  授权并在浏览器打开: 'Authorize and Open in Browser',
+  撤销所有浏览器访问: 'Revoke All Browser Access',
+  已撤销所有浏览器访问: 'All browser access has been revoked',
+  '默认浏览器将以本机所有者身份读取和修改 KeeCo 数据，直到授权到期或被撤销。':
+    'Your default browser will be able to read and change KeeCo data as the local owner until access expires or is revoked.',
+  '所有已授权浏览器将失去本机访问权限。桌面应用和已保存的数据不受影响。':
+    'All authorized browsers will lose access. The desktop app and your saved data are unaffected.',
+  '操作未完成，请确认本机服务可用后重试。':
+    'The action did not complete. Check that the local service is running and try again.',
   '关于 KeeCo': 'About KeeCo',
   '检查更新…': 'Check for Updates…',
   '设置…': 'Settings…',

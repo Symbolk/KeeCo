@@ -13,26 +13,11 @@ import {
   type ProjectSessionBatchRow
 } from './project-session-pages.js';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
-// ProjectError comes from its own Node-free module: importing it from
-// projects-pg.js would pull node:crypto and pg into every SQLite-only
-// closure (the mobile trusted bundle). The PgProjects/ProjectActor types
-// are type-only and erase.
 import { ProjectError } from './project-errors.js';
-import type { PgProjects, ProjectActor } from './projects-pg.js';
+import type { ProjectRepository, ProjectActor } from './project-store.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
-export type ProjectRepository = Pick<
-  PgProjects,
-  | 'list'
-  | 'get'
-  | 'create'
-  | 'update'
-  | 'sessionProjects'
-  | 'sessions'
-  | 'sessionPages'
-  | 'assign'
-  | 'setRepository'
->;
+export type { ProjectRepository } from './project-store.js';
 type Row = Record<string, SessionSqlValue>;
 const view = (r: Row): ProjectView => ({
   id: String(r.id),
@@ -209,7 +194,7 @@ export class SqliteProjects implements ProjectRepository {
   }
   async create(
     actor: ProjectActor,
-    input: Parameters<PgProjects['create']>[1],
+    input: Parameters<ProjectRepository['create']>[1],
     /** Trusted host binding only; never parsed from the normal create request. */
     folder?: { path: string; device: string; inode: string },
     /** Trusted clone owner: publish the project, link and receipt in one transaction. */
@@ -458,7 +443,7 @@ export class SqliteProjects implements ProjectRepository {
     }
     return this.get(actor, id);
   }
-  async update(actor: ProjectActor, id: string, input: Parameters<PgProjects['update']>[2]) {
+  async update(actor: ProjectActor, id: string, input: Parameters<ProjectRepository['update']>[2]) {
     await this.get(actor, id);
     const result = await this.database.query(
       `UPDATE projects SET name=?,description=?,lifecycle=?,appearance=COALESCE(?,appearance),revision=revision+1,updated_at=?

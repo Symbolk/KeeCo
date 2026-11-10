@@ -4,6 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import {
   PgProjects,
   PgProjectMaterials,
+  type ProjectMaterialStore,
   PgSessionStore,
   PgSessionAdmission,
   SessionTitles,
@@ -37,7 +38,7 @@ export interface WorkManagementOptions {
   pool?: Pool;
   services?: {
     projects: ProjectRepository;
-    materials?: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'>;
+    materials?: ProjectMaterialStore;
     sessions: SessionStore & SessionProjectionStore;
     questions: Pick<PgSessionStore, 'listQuestions'>;
     admission: SessionAdmissionStore;
@@ -83,7 +84,7 @@ export interface WorkManagementReader {
  */
 export class WorkManagement {
   private readonly projects: ProjectRepository;
-  private readonly materials: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'> | undefined;
+  private readonly materials: ProjectMaterialStore | undefined;
   private readonly sessions: SessionStore & SessionProjectionStore;
   private readonly admission: SessionAdmissionStore;
   private readonly reader: WorkManagementReader;

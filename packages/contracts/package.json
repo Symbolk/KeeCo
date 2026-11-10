@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./local-browser-access": {
+      "types": "./dist/local-browser-access.d.ts",
+      "import": "./dist/local-browser-access.js"
+    },
     "./mobile-device": {
       "types": "./dist/mobile-device.d.ts",
       "import": "./dist/mobile-device.js"

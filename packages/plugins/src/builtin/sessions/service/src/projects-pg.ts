@@ -24,7 +24,8 @@ import {
 } from './project-session-pages.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
-export type ProjectActor = { tenantId: string; userId: string };
+import type { ProjectActor, ProjectRepository } from './project-store.js';
+export type { ProjectActor } from './project-store.js';
 type Query = Pick<Pool, 'query'>;
 // Same class object as before — moved to the neutral `project-errors.ts` so a
 // SQLite-only (portable) closure does not drag `pg`/`node:crypto` in.
@@ -185,7 +186,7 @@ export async function createImportedProject(
   return view(created.rows[0]!);
 }
 
-export class PgProjects {
+export class PgProjects implements ProjectRepository {
   constructor(private readonly pool: Pool) {}
   async list(actor: ProjectActor): Promise<ProjectCatalogView> {
     if (!(await projectsReady(pgExecutor(this.pool))))

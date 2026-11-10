@@ -85,7 +85,7 @@ try {
         return { size: parseFloat(style.fontSize), family: style.fontFamily };
       };
       return {
-        row: measure('.tlaic-appearance-row-heading strong'),
+        row: measure('.keeco-appearance-row-heading strong'),
         navigation: measure('nav[aria-label="主导航"] a'),
         document: measure('html')
       };

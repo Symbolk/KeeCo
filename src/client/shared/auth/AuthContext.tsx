@@ -1,3 +1,7 @@
+import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
+import { ContentState } from '@keeco/components/basic/ContentState';
+import { interfaceCopy } from '../interfaceCopy';
+import { readHostBridge } from '../host/hostBridge';
 import { useLoginDevicePresence } from './useLoginDevicePresence';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -111,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // /me on mount: 200 → authenticated, 401 → unauthenticated (tolerate401 so
   // the probe surfaces cleanly rather than being treated as a hard error).
   // `sessionFlag` is the optimistic in-memory flag toggled by login/logout.
+  const [localBrowser, setLocalBrowser] = useState(false);
   const [sessionFlag, setSessionFlag] = useState<boolean>(true);
 
   // Bootstrap /me when a session might be present. tolerate401 so an expired
@@ -121,7 +126,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Deployment posture is authoritative; managed login failure never
       // triggers local identity fallback. Bootstrap is automatic only here.
       const mode = await authApi.getAuthMode();
-      if (mode.mode === 'local-host') await authApi.localHost();
+      const browser =
+        mode.mode === 'local-host' && !readHostBridge() && !readNativeBridgeCarrier(globalThis);
+      setLocalBrowser(browser);
+      if (mode.mode === 'local-host' && !browser) await authApi.localHost();
       if (mode.mode === 'local-default') await authApi.localDefault();
       return authApi.me({ tolerate401: true });
     },
@@ -264,6 +272,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({ user, status, login, activateLogin, completeExternalLogin, refreshUser, logout }),
     [user, status, login, activateLogin, completeExternalLogin, refreshUser, logout]
   );
+
+  if (localBrowser && status === 'unauthenticated')
+    return (
+      <ContentState
+        layout="fill"
+        title={interfaceCopy('浏览器尚未获得本机访问权限')}
+        description={interfaceCopy('在 KeeCo 桌面应用的 KeeCo 菜单中选择“授权并在浏览器打开”。')}
+      />
+    );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

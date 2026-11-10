@@ -1,4 +1,6 @@
 {
+  "浏览器尚未获得本机访问权限": "Browser access is not authorized",
+  "在 KeeCo 桌面应用的 KeeCo 菜单中选择“授权并在浏览器打开”。": "In the KeeCo desktop app, choose KeeCo → Authorize and Open in Browser.",
   "管理后台": "Admin console",
   "授权结果": "Authorization result",
   "插件目录暂时不可用": "The plugin catalog is temporarily unavailable",

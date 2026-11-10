@@ -121,7 +121,7 @@ try {
             await page.evaluate(
               (value) =>
                 document.documentElement.style.setProperty(
-                  '--tlaic-font-size-scale',
+                  '--keeco-font-size-scale',
                   String(value)
                 ),
               scale
@@ -131,7 +131,7 @@ try {
             );
           }
           await page.evaluate(() =>
-            document.documentElement.style.removeProperty('--tlaic-font-size-scale')
+            document.documentElement.style.removeProperty('--keeco-font-size-scale')
           );
         }
         await page.screenshot({

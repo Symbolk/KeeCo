@@ -119,7 +119,7 @@ try {
             expected,
           primary
         );
-        const swatch = page.locator('.ant-select .tlaic-appearance-color-option > span').first();
+        const swatch = page.locator('.ant-select .keeco-appearance-color-option > span').first();
         const color = await swatch.evaluate(
           (el) => globalThis.getComputedStyle(el).backgroundColor
         );

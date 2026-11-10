@@ -1,3 +1,4 @@
+import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 import { LocalBootstrapProofs } from './local-host-auth.js';
 import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
 import { configurationDeprecations } from '@keeco/config';
@@ -583,7 +584,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 export interface PersonalLocalRuntime {
   /** In-process authority for an embedding host; never exposed over HTTP. */
-  issueLocalBootstrapProof(): string;
+  issueLocalBootstrapProof(purpose?: LocalHostProofPurpose): string;
   readonly app: FastifyInstance;
   readonly runtime: PlatformRuntime;
   readonly layout: PersonalDataLayout;
@@ -9232,7 +9233,7 @@ export async function startPersonalLocal(
 
   let closing: Promise<void> | undefined;
   return {
-    issueLocalBootstrapProof: () => bootstrapProofs.issue(),
+    issueLocalBootstrapProof: (purpose) => bootstrapProofs.issue(purpose),
     app,
     runtime,
     layout,
@@ -9320,6 +9321,10 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
       typeof message !== 'object' ||
       !('type' in message) ||
       message.type !== 'local-bootstrap' ||
+      !('purpose' in message) ||
+      (message.purpose !== 'desktop-session' &&
+        message.purpose !== 'authorize-browser' &&
+        message.purpose !== 'revoke-browser') ||
       !('id' in message) ||
       typeof message.id !== 'number' ||
       !Number.isSafeInteger(message.id)
@@ -9327,7 +9332,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
       return;
     let proof: string | null = null;
     try {
-      proof = local.issueLocalBootstrapProof();
+      proof = local.issueLocalBootstrapProof(message.purpose);
     } catch {
       // Saturation fails closed. Never log the IPC envelope or its proof.
     }

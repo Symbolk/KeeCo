@@ -5,6 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
+  local-sqlite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:server
+      - name: Verify local storage and host contracts without a PostgreSQL service
+        run: >-
+          npm exec -- vitest run
+          tests/setup-contract.test.ts
+          tests/sqlite-driver-conformance.test.ts
+          tests/personal-local-device-trust.test.ts
+          tests/personal-local-operation-surface.test.ts
+          tests/app-store-skill-root.local.test.ts
+          tests/session-admission-sqlite.test.ts
+          tests/capability-grant-authority.sqlite.test.ts
+          tests/model-catalog-sqlite.test.ts
+          tests/artifact-guarded-import.sqlite.test.ts
+          tests/sqlite-automation.test.ts
   verify:
     runs-on: ubuntu-latest
     services:

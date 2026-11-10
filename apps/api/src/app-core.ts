@@ -1,3 +1,9 @@
+import {
+  browserExchange,
+  browserAuthorize,
+  browserRevoke
+} from '@keeco/contracts/local-browser-access';
+import { registerLocalBrowserAccess } from './local-browser-access.js';
 import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
@@ -86,6 +92,9 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
               'req.headers.authorization',
               'req.headers.cookie',
               'req.headers["x-keeco-local-proof"]',
+              'req.headers["x-keeco-browser-ticket"]',
+              'req.headers["x-keeco-browser-proof"]',
+              'req.headers["sec-websocket-protocol"]',
               'res.headers["set-cookie"]'
             ]
           },
@@ -113,6 +122,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     owners: options.owners,
     cookie: options.cookie
   });
+  registerLocalBrowserAccess(app, options);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
@@ -143,6 +153,9 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     // registerLocalDefaultAuth); auth-mode and the capability status stay
     // reachable pre-login because the UI needs them to decide what to show.
     const publicPath =
+      pathname === browserExchange ||
+      pathname === browserAuthorize ||
+      pathname === browserRevoke ||
       pathname === downloadPublisherPath ||
       pathname === '/api/public/v1/branding' ||
       pathname === '/api/public/v1/telemetry/rum' ||

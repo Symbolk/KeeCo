@@ -1,3 +1,4 @@
+import type { AutomationStore } from './store-port.js';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
@@ -93,11 +94,10 @@ const boundedLimit = (value: number) =>
   Number.isFinite(value) ? Math.min(200, Math.max(1, Math.floor(value))) : 50;
 const id = (_prefix: string) => newEntityId();
 
-/** Storage-neutral authority consumed by the shared dispatcher and service. */
-export type AutomationStore = Pick<PgAutomationStore, keyof PgAutomationStore>;
+export type { AutomationStore } from './store-port.js';
 
-/** PostgreSQL is the only work authority. No in-memory timers or queues own occurrences. */
-export class PgAutomationStore {
+/** PostgreSQL transactions own the occurrence snapshot and its lease on server deployments. */
+export class PgAutomationStore implements AutomationStore {
   constructor(
     private readonly pool: Pool,
     private readonly now: () => Date = () => new Date()

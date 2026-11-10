@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { projectFilePathSchema, type ProjectFileNodeObservation } from '@keeco/contracts';
-import { ProjectError } from './projects-pg.js';
+import { ProjectError } from './project-errors.js';
 import {
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_MAX_FILES,

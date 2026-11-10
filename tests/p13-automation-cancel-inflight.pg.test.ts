@@ -119,7 +119,7 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
     // the fixed clock must also be judged by that clock (the real clock would
     // see it as long expired and wrongly settle the leased row).
     const fiber = context.plugin(
-      createAutomationPlugin({ pool, execution, autoPoll: false, now: () => now })
+      createAutomationPlugin({ store, execution, autoPoll: false, now: () => now })
     );
     fibers.push(fiber);
     await fiber;

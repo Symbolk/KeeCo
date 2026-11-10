@@ -1,3 +1,7 @@
+import {
+  localBrowserOrigin,
+  type LocalHostProofPurpose
+} from '@keeco/contracts/local-browser-access';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
@@ -8,23 +12,23 @@ const loopback = (address: string) =>
 
 /** Only the embedding host or the process that spawned the backend can issue a proof. */
 export class LocalBootstrapProofs {
-  private readonly pending = new Map<string, number>();
+  private readonly pending = new Map<string, { expires: number; purpose: LocalHostProofPurpose }>();
 
-  issue(): string {
+  issue(purpose: LocalHostProofPurpose = 'desktop-session'): string {
     const now = Date.now();
-    for (const [proof, expires] of this.pending) {
+    for (const [proof, { expires }] of this.pending) {
       if (expires <= now) this.pending.delete(proof);
     }
     if (this.pending.size >= 64) throw new Error('local_bootstrap_busy');
     const proof = randomBytes(32).toString('base64url');
-    this.pending.set(proof, now + 15_000);
+    this.pending.set(proof, { expires: now + 15_000, purpose });
     return proof;
   }
 
-  consume(proof: string): boolean {
-    const expires = this.pending.get(proof);
+  consume(proof: string, purpose: LocalHostProofPurpose = 'desktop-session'): boolean {
+    const entry = this.pending.get(proof);
     this.pending.delete(proof);
-    return expires !== undefined && expires > Date.now();
+    return entry?.purpose === purpose && entry.expires > Date.now();
   }
 }
 
@@ -57,6 +61,8 @@ export function registerLocalHostAuth(
     )
       throw new Error('Local origin aliases must be explicit loopback origins');
   }
+  // Only the reserved hostname for this exact listener is also admissible.
+  if (options.bootstrapProofs) origins.push(new URL(localBrowserOrigin(options.origin)));
   const callbacks = (options.callbackOrigins ?? []).map((item) => ({
     ...item,
     url: new URL(item.origin)

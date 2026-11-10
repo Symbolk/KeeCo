@@ -34,9 +34,11 @@ docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfil
 
 The daemon must be able to bind-mount the checkout's `.local/project-runtime` directory. When using a Docker VM with restricted file sharing, set `KEECO_TEST_DOCKER_MOUNT_ROOT` to a writable scratch directory shared at the same absolute path. Each test creates and removes its own subdirectory.
 
-The CI workflow builds this image and provisions a disposable PostgreSQL service before `npm run check`. Full checks, focused tests and builds establish different things: report the commands actually run, failures, skipped suites and unverified acceptance scenarios. Deterministic adapters may test protocol, persistence and authorization logic; real-model behavior requires real calls through the authorized gateway.
+CI runs a separate `local-sqlite` job with temporary SQLite stores for host identity, application authorization, session admission, scheduling and artifact recovery. Its test list is in [the check workflow](.github/workflows/check.yml). The full verification job builds the sandbox image and provisions a disposable PostgreSQL service before `npm run check`. Report the commands actually run, failures, skipped suites and unverified acceptance scenarios. Deterministic adapters may test protocol, persistence and authorization logic; real-model behavior requires real calls through the authorized gateway.
 
-## Local Web debugging
+## Debugging the account-backed Web server
+
+Use the default SQLite desktop host when developing shared product behavior. The following setup exercises the account service and its PostgreSQL adapter from a browser on the development machine.
 
 The browser development server reads `server.host` and `server.port` from `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`. Keep the Web configuration untracked; it may link to the separately managed Web service configuration. This selects the browser API proxy only. The desktop host continues using its own configuration and local-owner storage.
 

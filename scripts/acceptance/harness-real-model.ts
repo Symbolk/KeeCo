@@ -97,9 +97,12 @@ function launch(s: RealScenario) {
 }
 try {
   const isolatedConfig = process.env.HARNESS_REAL_LOCAL_CONFIG;
-  const connectedSource = process.env.ACCEPTANCE_MODEL_SOURCE;
+  const connectedSource =
+    process.env.ACCEPTANCE_MODEL_SOURCE ?? process.env.KEECO_ACCEPTANCE_DATA_ROOT;
   if (!isolatedConfig && !connectedSource) {
-    throw new Error('Set HARNESS_REAL_LOCAL_CONFIG or ACCEPTANCE_MODEL_SOURCE.');
+    throw new Error(
+      'Set HARNESS_REAL_LOCAL_CONFIG, ACCEPTANCE_MODEL_SOURCE or KEECO_ACCEPTANCE_DATA_ROOT.'
+    );
   }
   provider = isolatedConfig
     ? await openLocalHarnessGateway(isolatedConfig)

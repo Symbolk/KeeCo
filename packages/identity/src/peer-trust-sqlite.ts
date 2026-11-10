@@ -1,3 +1,4 @@
+import { localSessionHash } from './local-session-token.js';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import {
   requireDefaultIdentityCrypto,
@@ -287,7 +288,7 @@ export class SqlitePeerTrustStore {
         JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
         JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
         WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-      params: [this.crypto.sha256Hex(token), await this.time()],
+      params: [localSessionHash(this.crypto, token), await this.time()],
       expectRows: 1
     };
     const rows = (await this.db.query(guard.sql, guard.params)).rows;

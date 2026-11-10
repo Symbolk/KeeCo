@@ -49,7 +49,9 @@ describePg('published automation through API and independent worker', () => {
   ) => {
     mountedExecution = execution;
     const context = new Context();
-    const fiber = context.plugin(createAutomationPlugin({ pool, execution, autoPoll: false }));
+    const fiber = context.plugin(
+      createAutomationPlugin({ store: new PgAutomationStore(pool), execution, autoPoll: false })
+    );
     fibers.push(fiber);
     await fiber;
     return context.automation;

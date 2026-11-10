@@ -1206,6 +1206,26 @@ describe('data: personal local device endpoint registry (delegation routing fact
 });
 
 describe('data: personal local identity migration re-entrancy (owner double-open)', () => {
+  it('refuses to open identity data written by a newer runtime', async () => {
+    const ctx = await openAuthority();
+    try {
+      const version = await ctx.db.query(
+        "SELECT version FROM keeco_schema_versions WHERE domain='identity'"
+      );
+      const next = Number(version.rows[0]?.version) + 1;
+      await ctx.db.migrate('identity', next, [{ sql: 'CREATE TABLE future_identity(id INTEGER)' }]);
+      await expect(SqliteDeviceTrustStore.open(ctx.db)).rejects.toMatchObject({
+        code: 'sqlite_domain_schema_newer_than_runtime'
+      });
+      expect(
+        (await ctx.db.query("SELECT version FROM keeco_schema_versions WHERE domain='identity'"))
+          .rows[0]?.version
+      ).toBe(next);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
   // A05 static finding + A01 ruling 2026-10-18: applyIdentitySqliteMigrations
   // used to re-run migrate(1..N) unconditionally, and the owner driver
   // refuses downgrades — every second store open over one owner database

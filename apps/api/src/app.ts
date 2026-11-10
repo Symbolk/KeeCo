@@ -644,6 +644,7 @@ import { registerSessionRecommendationRoutes } from './session-recommendations.j
 import {
   createAutomationAccess,
   createAutomationCreatorPlugin,
+  PgAutomationStore,
   createSessionAutomationTools
 } from '@keeco/automation';
 import {
@@ -5871,7 +5872,7 @@ async function buildAppCore(
             resolver: executionBinding,
             workspaceId: config.runtime.workspaceId
           }).checkExecution,
-          pool,
+          store: new PgAutomationStore(pool),
           execution: new NativeAutomationExecution({
             sessionEntry: () => boundSessionEntryRef.current,
             pool,

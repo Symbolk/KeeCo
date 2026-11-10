@@ -44,6 +44,7 @@ import {
 import {
   PgProjectFiles,
   PgProjectMaterials,
+  type ProjectMaterialStore,
   PgProjects,
   ProjectError,
   readProjectWorkspaceState,
@@ -79,7 +80,7 @@ export function registerProjectRoutes(
           import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
           'sources'
         >;
-        materials?: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'>;
+        materials?: ProjectMaterialStore;
         files?: Pick<
           PgProjectFiles,
           | 'list'

@@ -25,6 +25,7 @@ describe('desktop application menu', () => {
         navigate,
         quit,
         show: vi.fn(),
+        browserAccess: vi.fn(),
         checkUpdate
       });
       const items = flatten(menu);
@@ -70,6 +71,7 @@ describe('desktop application menu', () => {
       navigate: vi.fn(),
       quit: vi.fn(),
       show: vi.fn(),
+      browserAccess: vi.fn(),
       checkUpdate: vi.fn()
     });
     expect(flatten(menu).map((item) => item.role)).toContain('toggleDevTools');
@@ -117,6 +119,7 @@ it('switches every native destination and command while retaining routes and acc
     navigate,
     quit: vi.fn(),
     show: vi.fn(),
+    browserAccess: vi.fn(),
     checkUpdate: vi.fn()
   };
   const english = flatten(applicationMenu({ ...options, language: 'en-US' }));

@@ -19,7 +19,7 @@ import {
   type TaskCommand,
   type TaskDefinition
 } from './types.js';
-import type { AutomationStore } from './store.js';
+import type { AutomationStore } from './store-port.js';
 
 type StoredTask = AutomationTask & { deleted: boolean };
 type StoredRun = {

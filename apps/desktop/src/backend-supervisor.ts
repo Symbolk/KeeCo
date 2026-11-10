@@ -1,3 +1,4 @@
+import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 /**
  * Supervises the managed backend: a separate Node 24 process running the same
  * API entrypoint, never Electron's embedded runtime and never a second Cordis
@@ -83,11 +84,11 @@ export class BackendSupervisor {
   }
 
   /** Only main holds this child-process endpoint. A response belongs to one launch. */
-  requestLocalBootstrapProof(): Promise<string> {
+  requestLocalBootstrapProof(purpose: LocalHostProofPurpose = 'desktop-session'): Promise<string> {
     const child = this.child;
     if (this.phase !== 'ready' || !child?.connected)
       return Promise.reject(new Error('local_bootstrap_unavailable'));
-    return requestChildBootstrapProof(child, ++this.nextBootstrapRequest).then((proof) => {
+    return requestChildBootstrapProof(child, ++this.nextBootstrapRequest, purpose).then((proof) => {
       if (this.child !== child || this.phase !== 'ready')
         throw new Error('local_bootstrap_unavailable');
       return proof;
@@ -332,7 +333,11 @@ export class BackendSupervisor {
 }
 
 /** One private process-IPC request. The caller owns this exact child process. */
-export function requestChildBootstrapProof(child: ChildProcess, id: number): Promise<string> {
+export function requestChildBootstrapProof(
+  child: ChildProcess,
+  id: number,
+  purpose: LocalHostProofPurpose = 'desktop-session'
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const finish = (proof?: string) => {
       clearTimeout(timer);
@@ -363,7 +368,7 @@ export function requestChildBootstrapProof(child: ChildProcess, id: number): Pro
     const timer = setTimeout(onDisconnect, 3000);
     child.on('message', onMessage);
     child.once('disconnect', onDisconnect);
-    child.send({ type: 'local-bootstrap', id }, (error) => {
+    child.send({ type: 'local-bootstrap', id, purpose }, (error) => {
       if (error) finish();
     });
   });

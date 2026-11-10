@@ -8,7 +8,7 @@ import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.j
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import { SessionContextService, SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
@@ -112,6 +112,58 @@ describe('personal-local HTTP base', () => {
     await app?.close().catch(() => undefined);
     await database?.close().catch(() => undefined);
     if (directory) await rm(directory, { recursive: true, force: true });
+  });
+
+  it('replaces unspent browser tickets and denies expired tickets without setting a cookie', async () => {
+    const authorize = async () => {
+      const result = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/browser/authorize',
+        headers: {
+          host: HOST,
+          origin: ORIGIN,
+          'x-keeco-local-proof': bootstrapProofs.issue('authorize-browser')
+        }
+      });
+      expect(result.statusCode).toBe(200);
+      return result.json().ticket as string;
+    };
+    const exchange = (ticket: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/browser/exchange',
+        headers: {
+          host: 'keeco-80.localhost',
+          origin: 'http://keeco-80.localhost',
+          'x-keeco-browser-ticket': ticket
+        }
+      });
+    for (const purpose of ['desktop-session', 'revoke-browser'] as const) {
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/browser/authorize',
+        headers: {
+          host: HOST,
+          origin: ORIGIN,
+          'x-keeco-local-proof': bootstrapProofs.issue(purpose)
+        }
+      });
+      expect(denied.statusCode).toBe(403);
+    }
+    const first = await authorize();
+    const second = await authorize();
+    const replaced = await exchange(first);
+    expect(replaced.statusCode).toBe(403);
+    expect(replaced.headers['set-cookie']).toBeUndefined();
+    const later = Date.now() + 90_001;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      const expired = await exchange(second);
+      expect(expired.statusCode).toBe(403);
+      expect(expired.headers['set-cookie']).toBeUndefined();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('mounts context compaction over SQLite, retains history and rejects unauthorized or stale ranges', async () => {

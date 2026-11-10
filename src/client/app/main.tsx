@@ -15,6 +15,7 @@ import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
+import { loadLocalBrowserGrant } from '../shared/auth/localBrowserSocket';
 import { router } from './routes';
 
 setClientApp('app');
@@ -22,6 +23,7 @@ setupI18n();
 initFrontendTelemetry('app');
 productMeasurements.beginVisit();
 async function startApplication() {
+  await loadLocalBrowserGrant();
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('designSuite')) {
     const { installDesignSuite } = await import('./pages/dev/installDesignSuite');
     installDesignSuite();

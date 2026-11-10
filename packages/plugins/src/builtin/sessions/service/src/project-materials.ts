@@ -1,3 +1,5 @@
+import type { ProjectMaterialDocument, ProjectMaterialStore } from './project-store.js';
+export type { ProjectMaterialDocument, ProjectMaterialStore } from './project-store.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -12,14 +14,6 @@ import {
 } from './projects-pg.js';
 
 type Query = Pick<Pool, 'query'>;
-
-/** Document facts resolved through the caller's document authority; never client input. */
-export interface ProjectMaterialDocument {
-  version: number;
-  digest: string;
-  format: string;
-  sourceName: string;
-}
 
 type MaterialRow = {
   id: string;
@@ -287,7 +281,7 @@ export async function searchProjectSessions(
   };
 }
 
-export class PgProjectMaterials {
+export class PgProjectMaterials implements ProjectMaterialStore {
   constructor(private readonly pool: Pool) {}
 
   async list(actor: ProjectActor, projectId: string): Promise<ProjectMaterialView[]> {

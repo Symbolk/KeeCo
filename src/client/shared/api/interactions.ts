@@ -1,3 +1,4 @@
+import { localBrowserSocketProtocols } from '../auth/localBrowserSocket';
 import { apiBaseUrl, apiCommand, apiQuery, apiRequest } from './client';
 import { getActiveTenantScope } from './tenantScope';
 
@@ -441,7 +442,8 @@ export class InteractionLaneClient {
       let settled = false;
       let socket: WebSocket;
       try {
-        socket = new WebSocket(interactionLaneURL(), INTERACTION_VIEW_PROTOCOL);
+        const url = interactionLaneURL();
+        socket = new WebSocket(url, localBrowserSocketProtocols(url, INTERACTION_VIEW_PROTOCOL));
       } catch {
         reject(new Error('无法建立交互画面连接'));
         return;

@@ -14,6 +14,7 @@ export function unavailableHostFeatures(app: FastifyInstance): string[] {
       method: 'GET' as const,
       url: '/api/v1/system/local-performance'
     },
+    { feature: 'personalContacts', method: 'GET' as const, url: '/api/v1/personal-contacts' },
     { feature: 'whiteboards', method: 'GET' as const, url: '/api/v1/whiteboards/capabilities' }
   ]
     .filter(({ method, url }) => !app.hasRoute({ method, url }))

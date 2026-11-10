@@ -103,7 +103,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     requestIdHeader: false,
     bodyLimit: 65536,
     forceCloseConnections: true,
-    maxParamLength: 256,
+    routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
   });

@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { useCallback, useContext, useEffect, useRef, type RefObject } from 'react';
 import {
   UNSAFE_DataRouterContext,
@@ -41,7 +42,7 @@ function NavigationGuard({
 }
 
 /** Direct entry to the original library/editor; opening never creates content. */
-export default function WhiteboardsPage() {
+function WhiteboardsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -91,7 +92,9 @@ export default function WhiteboardsPage() {
           onDirtyChange={(dirty) =>
             desktop?.setCloseWarning(dirty ? '白板尚有未保存内容。' : undefined)
           }
-          onOpen={(id) => setParams({ board: id }, { state: location.state })}
+          onOpen={(id) => {
+            if (id !== boardId) setParams({ board: id }, { state: location.state });
+          }}
           onAsk={(text, files, attachmentIds) => {
             handoff.current = true;
             void Promise.resolve(
@@ -105,3 +108,5 @@ export default function WhiteboardsPage() {
     </section>
   );
 }
+
+export default withHostFeature(WhiteboardsPage, 'whiteboards');

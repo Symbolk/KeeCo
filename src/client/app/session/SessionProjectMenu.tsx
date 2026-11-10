@@ -6,7 +6,7 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { MoreHorizontal, Plus, Search } from 'lucide-react';
+import { FolderInput, FolderMinus, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { ProjectMark } from './ProjectAppearance';
 import { useRef, useState, type ReactNode } from 'react';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
@@ -39,16 +39,28 @@ export function SessionProjectMenu({
         key: 'pin',
         label: pins.ids.includes(session.id) ? interfaceCopy('取消置顶') : interfaceCopy('置顶会话')
       },
+      { type: 'divider' as const },
       { key: 'rename', label: interfaceCopy('重命名会话') },
       ...(!session.personalCompanion
         ? [
+            { type: 'divider' as const },
             {
               key: 'choose',
               label: session.projectId
                 ? interfaceCopy('移动到其他项目')
-                : interfaceCopy('添加到项目')
+                : interfaceCopy('添加到项目'),
+              icon: <FolderInput size={14} aria-hidden />
             },
-            ...(session.projectId ? [{ key: 'remove', label: interfaceCopy('移出项目') }] : [])
+            ...(session.projectId
+              ? [
+                  { type: 'divider' as const },
+                  {
+                    key: 'remove',
+                    label: interfaceCopy('移出项目'),
+                    icon: <FolderMinus size={14} aria-hidden />
+                  }
+                ]
+              : [])
           ]
         : [])
     ],
@@ -153,6 +165,7 @@ export function SessionProjectDialog({
   const catalog = useProjectsCatalog();
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [pending, setPending] = useState<ProjectView>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const working = useRef(false);
@@ -194,16 +207,18 @@ export function SessionProjectDialog({
         title={
           remove
             ? interfaceCopy('移出项目')
-            : session.projectId
-              ? interfaceCopy('移动到其他项目')
-              : interfaceCopy('添加到项目')
+            : pending
+              ? interfaceCopy('移动会话')
+              : session.projectId
+                ? interfaceCopy('移动到其他项目')
+                : interfaceCopy('添加到项目')
         }
         onCancel={() => {
           if (!working.current) onClose();
         }}
-        footer={remove ? undefined : null}
-        onOk={() => void assign(null)}
-        okText={interfaceCopy('移出项目')}
+        footer={remove || pending ? undefined : null}
+        onOk={() => void assign(remove ? null : (pending ?? null))}
+        okText={interfaceCopy(remove ? '移出项目' : '移动')}
         cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         closable={!busy}
@@ -211,17 +226,25 @@ export function SessionProjectDialog({
         cancelButtonProps={{ disabled: busy }}
       >
         <p className="sess-muted">{sessionTitle(session)}</p>
-        {session.projectId ? (
-          <p className="sess-muted">
-            {interfaceCopy('当前项目：')}
-            {catalog.projects.find((project) => project.id === session.projectId)?.name ??
-              interfaceCopy('读取中…')}
-          </p>
-        ) : null}
         {remove ? (
           <p>{interfaceCopy('会话会保留在“未归入项目”中，消息、草稿和附件保持不变。')}</p>
+        ) : pending ? (
+          <div className="sess-project-destination">
+            <p className="sess-project-target">
+              {interfaceCopy('目标项目')}
+              <strong>{pending.name}</strong>
+            </p>
+            <p>{interfaceCopy('消息、草稿和附件会保留。后续输入将使用目标项目的上下文。')}</p>
+          </div>
         ) : (
           <div className="sess-project-destination">
+            {session.projectId ? (
+              <p className="sess-muted">
+                {interfaceCopy('当前项目：')}
+                {catalog.projects.find((project) => project.id === session.projectId)?.name ??
+                  interfaceCopy('读取中…')}
+              </p>
+            ) : null}
             <label className="sess-project-search">
               <Search size={15} />
               <UnifiedSearchInput
@@ -256,7 +279,10 @@ export function SessionProjectDialog({
                   className="sess-project-option"
                   key={project.id}
                   disabled={busy || catalog.loading || !catalog.available}
-                  onClick={() => void assign(project)}
+                  onClick={() => {
+                    setError('');
+                    setPending(project);
+                  }}
                 >
                   <ProjectMark appearance={project.appearance} />
                   <span>{project.name}</span>
@@ -295,7 +321,7 @@ export function SessionProjectDialog({
         onClose={() => setCreating(false)}
         onCreated={(project) => {
           setCreating(false);
-          void assign(project);
+          setPending(project);
         }}
       />
     </>

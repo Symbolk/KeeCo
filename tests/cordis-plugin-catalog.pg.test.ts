@@ -41,7 +41,7 @@ import {
   textPackageRegistration
 } from '../apps/api/src/first-party-text-package.js';
 import { createPlatformRuntime } from '../apps/api/src/runtime.js';
-import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
+import { registerSessionPluginRoutes } from '../apps/api/src/session-plugins.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
@@ -422,7 +422,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       resolveActor: () => ({ tenantId: 'local', userId: 'reader', admin: false }),
       authorize: async () => true
     };
-    registerCollaborationPluginRoutes(app, { ...options, workspaceId: 'default', catalog });
+    registerSessionPluginRoutes(app, { ...options, workspaceId: 'default', catalog });
     registerAgentPluginRoutes(app, { ...options, catalog });
     const session = await app.inject({ url: '/api/runtime/v1/collaboration-plugins' });
     expect(session.statusCode, session.body).toBe(200);

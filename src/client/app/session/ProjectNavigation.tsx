@@ -250,7 +250,7 @@ export function ProjectNavigation({
       {preferences.pinned.length ? (
         <section className="sess-project-nav" aria-label={interfaceCopy('置顶项目')}>
           <div className="sess-project-heading">
-            <h2>{interfaceCopy('置顶')}</h2>
+            <h2>{interfaceCopy('置顶项目')}</h2>
           </div>
           {orderedProjects
             .filter((project) => isPinned(project) && project.lifecycle === 'active')
@@ -288,7 +288,7 @@ export function ProjectNavigation({
             ))}
         </section>
       ) : null}
-      <section className="sess-project-nav" aria-label={interfaceCopy('项目')}>
+      <section className="sess-project-nav" aria-label={interfaceCopy('项目与会话')}>
         {emptyCatalog ? (
           <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
             <Plus size={16} aria-hidden />
@@ -304,7 +304,9 @@ export function ProjectNavigation({
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy(onSearch ? '项目与会话' : '项目')}
+                {interfaceCopy(
+                  onSearch || mobile || preferences.mode === 'project' ? '项目与会话' : '项目'
+                )}
                 {preferences.sectionCollapsed && !search ? (
                   <ChevronRight size={13} />
                 ) : (
@@ -412,14 +414,14 @@ export function ProjectNavigation({
         <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
           {catalog.loading ? (
             <p className="sess-muted sess-project-empty" role="status">
-              {interfaceCopy('读取项目…')}
+              {interfaceCopy('正在读取项目…')}
             </p>
           ) : null}
           {!catalog.loading && !catalog.available && !catalog.error ? (
             <p className="sess-muted sess-project-empty" role="status">
               {catalog.unavailableReason === 'identity_unavailable'
                 ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
-                : interfaceCopy('项目服务暂不可用，请重试。')}
+                : interfaceCopy('项目暂不可用，请重试。')}
               <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 {interfaceCopy('重试')}
               </ControlButton>
@@ -432,6 +434,9 @@ export function ProjectNavigation({
                 {interfaceCopy('重试')}
               </ControlButton>
             </p>
+          ) : null}
+          {!search && preferences.pinned.length && preferences.mode === 'project' ? (
+            <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map((project, index) => (
             <ProjectTreeRow
@@ -519,6 +524,14 @@ function MenuCheck() {
   return <Check size={14} aria-hidden className="keeco-menu-check" />;
 }
 
+/** Authorization failures keep the project visible but honestly close its sessions. */
+function isProjectSessionDenied(error: unknown): boolean {
+  return (
+    (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
+    (error instanceof ApiError && [401, 403].includes(error.status))
+  );
+}
+
 function ProjectTreeRow({
   project,
   identity,
@@ -561,6 +574,7 @@ function ProjectTreeRow({
   const [sessions, setSessions] = useState<ProjectSessionEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<ProjectSessionQuery['before']>();
   const [pageFailure, setPageFailure] = useState(false);
+  const [denied, setDenied] = useState(false);
   const readGeneration = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -602,6 +616,7 @@ function ProjectTreeRow({
   useEffect(() => {
     const generation = ++readGeneration.current;
     setPageFailure(false);
+    setDenied(false);
     if (!expanded) return;
     let active = true;
     setLoading(true);
@@ -615,14 +630,12 @@ function ProjectTreeRow({
       })
       .catch((error) => {
         if (active) {
-          if (
-            (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
-            (error instanceof ApiError && [401, 403].includes(error.status))
-          ) {
+          if (isProjectSessionDenied(error)) {
             setSessions([]);
             setNextCursor(undefined);
-          }
-          setError(projectMessage(error));
+            setDenied(true);
+            setError(interfaceCopy('无法查看此项目的会话'));
+          } else setError(projectMessage(error));
         }
       })
       .finally(() => {
@@ -639,6 +652,7 @@ function ProjectTreeRow({
     setLoading(true);
     setError('');
     setPageFailure(false);
+    setDenied(false);
     try {
       const result = await readProjectSessionPage({
         projectIds: JSON.parse(projectIds) as string[],
@@ -653,14 +667,15 @@ function ProjectTreeRow({
       setLimit((value) => value + 10);
     } catch (error) {
       if (generation !== readGeneration.current) return;
-      if (
-        (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
-        (error instanceof ApiError && [401, 403].includes(error.status))
-      ) {
+      if (isProjectSessionDenied(error)) {
         setSessions([]);
         setNextCursor(undefined);
-      } else setPageFailure(true);
-      setError(projectMessage(error));
+        setDenied(true);
+        setError(interfaceCopy('无法查看此项目的会话'));
+      } else {
+        setPageFailure(true);
+        setError(projectMessage(error));
+      }
     } finally {
       if (generation === readGeneration.current) setLoading(false);
     }
@@ -794,13 +809,15 @@ function ProjectTreeRow({
       {error ? (
         <p role="alert" className="sess-project-empty">
           {error}
-          <ControlButton
-            className="sess-text-button"
-            disabled={loading}
-            onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
-          >
-            {interfaceCopy('重试')}
-          </ControlButton>
+          {!denied ? (
+            <ControlButton
+              className="sess-text-button"
+              disabled={loading}
+              onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
+            >
+              {interfaceCopy('重试')}
+            </ControlButton>
+          ) : null}
         </p>
       ) : null}
       {expanded ? (

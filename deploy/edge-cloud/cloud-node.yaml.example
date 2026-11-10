@@ -1,12 +1,4 @@
-# Edge-cloud CLOUD node template (deploy/edge-cloud/README.md).
-#
-# The cloud half runs the existing apps/api PG composition root. The
-# edge-cloud service surface (sync transport / handoffs / account claims)
-# mounts from database presence once migrations are current through 0274.
-# Copy to a gitignored local YAML and replace every REPLACE_ placeholder.
-#
-# Template only: no production deployment, no real accounts. Unverified
-# until A05 unified acceptance.
+# Copy to cloud-node.local.yaml and configure the isolated PostgreSQL and S3 services.
 
 server:
   # Behind the reverse-proxy templates in deploy/edge/ (TLS terminates
@@ -48,9 +40,6 @@ artifacts:
     timeoutMs: 30000
 
 identity:
-  # Cloud node posture: managed accounts in PostgreSQL. local-default is
-  # the personal-node mode and refuses to boot here.
-  mode: managed
   # Behind TLS termination at the proxy — secure cookies end to end.
   cookieSecure: true
   sessionTtlMs: 28800000

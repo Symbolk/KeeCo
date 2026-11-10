@@ -55,18 +55,13 @@ const subscribe = (listener: () => void) => {
     listeners.delete(listener);
   };
 };
-export function useModelReferenceRevision() {
+function useModelReferenceRevision() {
   return useSyncExternalStore(
     subscribe,
     () => version,
     () => ''
   );
 }
-export function CommunityModelHubBootstrap() {
-  useCommunityModelHub();
-  return null;
-}
-
 export function useCommunityModelHub() {
   const available = useHostFeature('communityModelHub');
   const { status } = useAuth();

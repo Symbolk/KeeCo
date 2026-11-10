@@ -1,15 +1,4 @@
-# Edge-cloud isolated verification topology (deploy/edge-cloud/README.md).
-#
-# Example wiring for ONE cloud node + PostgreSQL + an S3-compatible object
-# backend, for A05's isolated unified acceptance. Distinct names, ports and
-# volumes from the development stack in deploy/compose.yaml — never run both
-# against the same database, and never point this at the shared dev `keeco`
-# schema. All credentials below are dev-only placeholders.
-#
-# Usage (verification only): copy cloud-node.yaml.example to a gitignored
-# file, fill placeholders, and reference it from the api service command.
-# Template only; unverified until A05 unified acceptance.
-
+# Isolated development services. See README.md for the configuration and bucket setup.
 name: keeco-edge-cloud-verify
 services:
   postgres:
@@ -59,8 +48,13 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile
-    # Migrations must include 0274 (sync authority) BEFORE any /api/v1/sync
-    # traffic; the migrate service always runs to completion first.
+    volumes:
+      - type: bind
+        source: ./cloud-node.local.yaml
+        target: /app/deploy/edge-cloud.local.yaml
+        read_only: true
+        bind:
+          create_host_path: false
     command:
       [
         'node',
@@ -68,7 +62,7 @@ services:
         'db',
         'migrate',
         '--config',
-        'deploy/edge-cloud/local.yaml'
+        '/app/deploy/edge-cloud.local.yaml'
       ]
     depends_on:
       postgres:
@@ -79,7 +73,14 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile
-    command: ['node', 'apps/api/dist/index.js', '--config', 'deploy/edge-cloud/local.yaml']
+    volumes:
+      - type: bind
+        source: ./cloud-node.local.yaml
+        target: /app/deploy/edge-cloud.local.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ['node', 'apps/api/dist/index.js', '--config', '/app/deploy/edge-cloud.local.yaml']
     ports:
       # Distinct from the dev stack's 4310 and the daily services.
       - '127.0.0.1:4311:4310'

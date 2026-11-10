@@ -5,12 +5,12 @@ import { registerOrganizationTeamCommands } from './organization-team-commands.j
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import type { IdentityService } from '@keeco/identity';
+import { MonthlyBudgetError } from '@keeco/usage';
 import { registerMonthlyQuotaAdmin } from './monthly-quota-admin.js';
 import { listOrganizationMembers, listOrganizationTeams } from './organization-directory.js';
 
 /**
- * Admin surfaces: users CRUD (list/create/delete/suspend/restore/reset/
- * import/external-identities), teams CRUD with membership, quota policies,
+ * Organization member lifecycle, teams with membership, quota policies,
  * billing reference data, audit log, login events, protocol specs. All on
  * the existing identity_users table and migration 0066 tables.
  */
@@ -123,11 +123,18 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/users/delete', async (request, reply) => {
     const actor = await requireOrgActor(request, 'user.delete', reply);
     if (!actor) return reply;
-    await pool.query(
-      `UPDATE identity_users SET status = 'deleted', updated_at = now() WHERE id = $1 AND tenant_id = $2`,
-      [idOf(request), actor.tenantId]
+    const memberId = idOf(request);
+    const changed = await pool.query(
+      `UPDATE identity_users
+       SET updated_at = CASE WHEN status = 'deleted' THEN updated_at ELSE now() END, status = 'deleted'
+       WHERE id = $1 AND tenant_id = $2`,
+      [memberId, actor.tenantId]
     );
-    return reply.send({ id: idOf(request), status: 'deleted' });
+    if (!changed.rowCount)
+      return reply.code(409).send({
+        error: { code: 'member_state_changed', message: '成员不存在或状态已变更，请刷新列表。' }
+      });
+    return reply.send({ id: memberId, status: 'deleted' });
   });
 
   app.post('/api/v1/users/suspend', async (request, reply) => {
@@ -172,12 +179,6 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     });
   });
 
-  app.post('/api/v1/users/import', async (request, reply) => {
-    await requireOrgActor(request, 'user.create', reply);
-    if (reply.sent) return reply;
-    return reply.send({ imported: 0, skipped: 0, issues: [] });
-  });
-
   app.get('/api/v1/users/delivery', async (request, reply) => {
     await requireOrgActor(request, 'workspace.access', reply);
     if (reply.sent) return reply;
@@ -194,44 +195,26 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     });
   });
 
-  app.get('/api/v1/users/deactivation-impact', async (request, reply) => {
-    await requireOrgActor(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.send({ teams: 0, workflows: 0, collaborations: 0, documents: 0 });
-  });
-
-  app.get('/api/v1/users/external-identities', async (request, reply) => {
-    const actor = await requireOrgActor(request, 'workspace.access', reply);
-    if (!actor) return reply;
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM identity_external_identities WHERE tenant_id = $1 LIMIT 50`,
-        [actor.tenantId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({
-      data: rows.rows.map((r) => ({ id: r['id'], provider: r['provider'], openId: r['open_id'] }))
-    });
-  });
-
-  app.post('/api/v1/users/external-identities/delete', async (request, reply) => {
-    const actor = await requireOrgActor(request, 'user.delete', reply);
-    if (!actor) return reply;
-    const body = (request.body ?? {}) as { id?: string };
-    await pool
-      .query(`DELETE FROM identity_external_identities WHERE id = $1 AND tenant_id = $2`, [
-        String(body['id'] ?? ''),
-        actor.tenantId
-      ])
-      .catch(() => undefined);
-    return reply.send({ id: String(body['id'] ?? ''), status: 'deleted' });
-  });
-
   // ==================== teams ====================
   app.get('/api/v1/identity/members-governance', async (request, reply) => {
     const actor = await requireOrgActor(request, 'user.create', reply);
     if (!actor) return reply;
-    return reply.send(await listOrganizationMembers(pool, actor.tenantId));
+    try {
+      return reply.send(await listOrganizationMembers(pool, actor.tenantId));
+    } catch (error) {
+      if (error instanceof MonthlyBudgetError) {
+        return reply.code(error.httpStatus).send({
+          error: {
+            code: error.code,
+            message:
+              error.code === 'billing_policy_unavailable'
+                ? '请先为此组织配置预算策略，再读取成员额度。'
+                : '成员额度读取失败，请检查预算配置。'
+          }
+        });
+      }
+      throw error;
+    }
   });
   app.get('/api/v1/teams', async (request, reply) => {
     const actor = await requireOrgActor(request, 'workspace.access', reply);
@@ -261,12 +244,11 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.get('/api/v1/billing/provider-bills', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM billing_provider_bills WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-        [actor.tenantId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
+    const rows = await pool.query<QueryResultRow>(
+      `SELECT id, provider, amount_cents, status FROM billing_provider_bills
+       WHERE tenant_id = $1 ORDER BY created_at DESC, id LIMIT 50`,
+      [actor.tenantId]
+    );
     return reply.send({
       data: rows.rows.map((r) => ({
         id: r['id'],

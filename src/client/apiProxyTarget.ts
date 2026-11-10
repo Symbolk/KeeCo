@@ -1,5 +1,3 @@
-const defaultApiProxyTarget = 'http://localhost:8080';
-
 interface ProxyResponseLike {
   headers: Record<string, string | string[] | undefined>;
 }
@@ -22,8 +20,8 @@ export function allowHttpDevelopmentSessionCookies(proxy: ProxyServerLike): void
   });
 }
 
-export function resolveApiProxyTarget(configuredTarget?: string): string {
-  const target = (configuredTarget || defaultApiProxyTarget).trim();
+export function resolveApiProxyTarget(configuredTarget: string): string {
+  const target = configuredTarget.trim();
   let parsed: URL;
   try {
     parsed = new URL(target);

@@ -48,6 +48,7 @@ it('adds an ungrouped session through its context menu using a fresh revision', 
   fireEvent.contextMenu(screen.getByRole('link', { name: '整理方案' }));
   fireEvent.click(await screen.findByText('添加到项目'));
   fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^移\s*动$/ }));
   await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'target', 7));
   expect(api.changed).toHaveBeenCalledOnce();
   expect(screen.queryByRole('link', { name: '整理方案' })).not.toBeNull();
@@ -96,20 +97,26 @@ it('renames with the fresh server revision and retains input after rejection', a
   await waitFor(() => expect(api.changed).toHaveBeenCalledOnce());
   expect(api.rename).toHaveBeenLastCalledWith('session', { title: '新标题', expectedRevision: 7 });
 });
-it('retains the picker and explains a rejected move without claiming success', async () => {
+it('retains the confirm step and explains a rejected move without claiming success', async () => {
   api.assign.mockRejectedValue(new Error('请等待当前任务与排队输入结束后再调整项目。'));
   show();
   fireEvent.keyDown(screen.getByRole('link'), { key: 'F10', shiftKey: true });
   fireEvent.click(await screen.findByText('添加到项目'));
   fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^移\s*动$/ }));
   expect((await screen.findByRole('alert')).textContent).toContain('请等待当前任务');
   expect(api.changed).not.toHaveBeenCalled();
-  expect((screen.getByRole('button', { name: '产品发布' }) as HTMLButtonElement).disabled).toBe(
-    false
-  );
+  expect(screen.getByText('目标项目')).toBeTruthy();
+  // antd's leaving loading icon keeps announcing "loading" in the accessible
+  // name, so match by substring the way the rename retry does.
+  const confirm = await screen.findByRole('button', { name: /移\s*动/ });
+  await waitFor(() => {
+    expect((confirm as HTMLButtonElement).disabled).toBe(false);
+    expect(confirm.classList.contains('ant-btn-loading')).toBe(false);
+  });
   expect(screen.queryByRole('button', { name: '归档项目' })).toBeNull();
 });
-it('creates a project inline and immediately adds the selected session', async () => {
+it('creates a project inline and confirms adding the selected session', async () => {
   api.list.mockResolvedValue({ available: true, projects: [] });
   api.create.mockResolvedValue({ project: { id: 'server-project', name: '新目标' } });
   show();
@@ -120,6 +127,7 @@ it('creates a project inline and immediately adds the selected session', async (
   fireEvent.click(create);
   fireEvent.change(await screen.findByLabelText('项目名称'), { target: { value: '新目标' } });
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^移\s*动$/ }));
   await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'server-project', 7));
 });
 
@@ -140,6 +148,7 @@ it('moves between projects and removes without changing either draft or attachme
   fireEvent.contextMenu(screen.getByRole('link'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '移动到其他项目' }));
   fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^移\s*动$/ }));
   await waitFor(() => expect(api.assign).toHaveBeenCalledWith('session', 'target', 8));
   cleanup();
   api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'target', revision: 9 } });
@@ -182,9 +191,16 @@ it('can cancel removal and blocks duplicate moves while saving', async () => {
   fireEvent.click(await screen.findByRole('menuitem', { name: '移动到其他项目' }));
   const target = await screen.findByRole('button', { name: '产品发布' });
   fireEvent.click(target);
-  fireEvent.click(target);
+  const move = await screen.findByRole('button', { name: /^移\s*动$/ });
+  fireEvent.click(move);
+  fireEvent.click(move);
   await waitFor(() => expect(api.assign).toHaveBeenCalledOnce());
-  expect((target as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() =>
+    expect((move as HTMLButtonElement).classList.contains('ant-btn-loading')).toBe(true)
+  );
+  expect((screen.getByRole('button', { name: /取\s*消/ }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
   finish();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

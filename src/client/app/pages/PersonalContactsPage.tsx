@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -27,7 +28,7 @@ const errorMessage = (error: unknown) =>
 const denied = (error: unknown) =>
   [401, 403].includes(Number((error as { status?: number } | null)?.status));
 
-export default function PersonalContactsPage() {
+function PersonalContactsPage() {
   useInterfaceLanguage();
   const { user } = useAuth();
   const ownerId = authSubjectId(user);
@@ -339,3 +340,5 @@ export default function PersonalContactsPage() {
     </ProPageContainer>
   );
 }
+
+export default withHostFeature(PersonalContactsPage, 'personalContacts');

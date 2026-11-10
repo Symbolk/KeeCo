@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
 import { PinnedSessions } from './PinnedSessions';
+import { ApiError } from '@keeco/shared/api';
 import { PROJECT_DRAG_TYPE, SESSION_DRAG_TYPE } from './sessionOrganization';
 import {
   loadSessionDraft,
@@ -198,6 +199,22 @@ it('reports a grouped member load failure instead of silently showing an incompl
   expect((await screen.findByRole('alert')).textContent).toContain('目录会话读取失败');
   expect(screen.queryByText('暂无会话')).toBeNull();
 });
+it('closes a project whose sessions are denied instead of offering a pointless retry', async () => {
+  api.sessions.mockImplementation(async () => {
+    throw new ApiError(403, 'forbidden');
+  });
+  nav();
+  await waitFor(() =>
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      '无法查看此项目的会话',
+      '无法查看此项目的会话'
+    ])
+  );
+  for (const alert of screen.getAllByRole('alert')) {
+    expect(within(alert).queryByRole('button', { name: '重试' })).toBeNull();
+  }
+  expect(screen.queryByText('暂无会话')).toBeNull();
+});
 it('drops a session into a project with a fresh revision without touching its draft or attachments', async () => {
   saveSessionDraft('owner', 'session:old', '未发送的内容');
   const refs = [
@@ -217,7 +234,7 @@ it('drops a session into a project with a fresh revision without touching its dr
 it('collapses the project section and reveals matches during search', async () => {
   const view = nav();
   await screen.findByRole('link', { name: '项目a' });
-  const toggle = screen.getByRole('button', { name: '项目' });
+  const toggle = screen.getByRole('button', { name: '项目与会话' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '项目a' })).toBeNull();
@@ -265,6 +282,8 @@ it('persists project drag order and restores it when the sidebar remounts', asyn
 it('supports keyboard-accessible project move commands', async () => {
   nav();
   fireEvent.click(await screen.findByRole('button', { name: '项目b 的更多操作' }));
+  const reorder = await screen.findByText('调整项目顺序');
+  fireEvent.mouseEnter(reorder);
   fireEvent.click(await screen.findByRole('menuitem', { name: '上移项目' }));
   expect(
     [...document.querySelectorAll('.sess-project-tree-name')].map((node) => node.textContent)

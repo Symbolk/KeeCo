@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { brandingAssetDefines } from './brandingAssets';
+import { brandingAssetDefines } from './brandingAssets.ts';
 
-const sharedRoot = path.resolve(__dirname, 'shared');
+const sharedRoot = path.resolve(import.meta.dirname, 'shared');
 const sharedAliases = [
   ['api/runtime', 'api/runtime/index.ts'],
   ['auth/core', 'auth/core/index.ts'],
@@ -37,9 +37,12 @@ export default defineConfig({
     alias: [
       {
         find: /^@keeco\/components\/(.+)$/,
-        replacement: `${path.join(__dirname, 'components')}/$1`
+        replacement: `${path.join(import.meta.dirname, 'components')}/$1`
       },
-      { find: '@keeco/components', replacement: path.join(__dirname, 'components/index.ts') },
+      {
+        find: '@keeco/components',
+        replacement: path.join(import.meta.dirname, 'components/index.ts')
+      },
       {
         find: '@keeco/shared/authoring',
         replacement: path.join(sharedRoot, 'authoring')
@@ -71,11 +74,7 @@ export default defineConfig({
       'shared/test/i18n-setup.ts',
       'shared/test/cleanup-setup.ts'
     ],
-    include: [
-      'apiProxyTarget.test.ts',
-      '{app,admin,shared,components}/**/*.test.{ts,tsx}',
-      '../docs/site/**/*.test.{ts,tsx}'
-    ],
+    include: ['apiProxyTarget.test.ts', '{app,admin,shared,components}/**/*.test.{ts,tsx}'],
     exclude: ['node_modules/**', '**/*.browser.test.ts']
   }
 });

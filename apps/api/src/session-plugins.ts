@@ -110,7 +110,3 @@ export function registerSessionPluginRoutes(
   app.get('/api/v1/collaboration-plugins', list);
   app.get('/api/runtime/v1/collaboration-plugins', list);
 }
-
-/** Historical HTTP/import compatibility only; same Cordis inventory. */
-export const registerCollaborationPluginRoutes = registerSessionPluginRoutes;
-export type CollaborationPluginRouteOptions = SessionPluginRouteOptions;

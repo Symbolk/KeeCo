@@ -1,12 +1,4 @@
-/**
- * Shared in-memory Matter store fake for tests/matter.test.ts and
- * tests/api-matter.test.ts. It mirrors the PostgreSQL repository semantics
- * (packages/matter/src/pg.ts): access control through membership rows, CAS
- * conflicts, capture idempotency with the legacy Go-shaped replay body, and
- * the collaboration-entry admission rules. It is a test double, never a
- * second authority: the PostgreSQL integration suite in api-matter.test.ts
- * verifies the real store against the same behaviors.
- */
+/** Historical Matter store fixture for exercising pre-migration inputs. */
 import {
   MATTER_IMPACT_MAX_DEPTH,
   MatterError,

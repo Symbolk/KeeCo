@@ -113,10 +113,7 @@ import type {
   MatterReentrySectionView,
   MatterStatsView,
   MatterView,
-  MemberDeactivationImpact,
   MemberDeliveryResponse,
-  MemberImportRequest,
-  MemberImportResult,
   MembersGovernanceView,
   MeResponse,
   ModelProtocol,
@@ -430,11 +427,6 @@ export function useSelfAgentGrants(search?: string, options?: QueryOpts<Availabl
   });
 }
 
-/** @deprecated Use useTenantAgentGrants. */
-export const useTenantAgentInstallations = useTenantAgentGrants;
-/** @deprecated Use useSelfAgentGrants. */
-export const useSelfAgentInstallations = useSelfAgentGrants;
-
 export function useCreateAgentGrant(
   options?: UseMutationOptions<
     AgentGrant,
@@ -453,9 +445,6 @@ export function useCreateAgentGrant(
     }
   });
 }
-
-/** @deprecated Use useCreateAgentGrant. */
-export const useInstallAgentRelease = useCreateAgentGrant;
 
 export function useUpdateAgentGrant(
   options?: UseMutationOptions<
@@ -487,30 +476,6 @@ export function useUpgradeAgentGrant(
   return useMutation<AgentGrant, ApiError, { grantId: string; body: UpgradeAgentGrantRequest }>({
     ...options,
     mutationFn: ({ grantId, body }) => agentCenterApi.upgradeGrant(grantId, body),
-    onSuccess: (data, variables, context, mutationContext) => {
-      qc.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll });
-      qc.invalidateQueries({ queryKey: queryKeys.agentCenter.selfAll });
-      options?.onSuccess?.(data, variables, context, mutationContext);
-    }
-  });
-}
-
-/** @deprecated Use useUpdateAgentGrant. */
-export function useUpdateAgentInstallation(
-  options?: UseMutationOptions<
-    AgentGrant,
-    ApiError,
-    { installationId: string; body: UpdateAgentGrantRequest }
-  >
-) {
-  const qc = useQueryClient();
-  return useMutation<
-    AgentGrant,
-    ApiError,
-    { installationId: string; body: UpdateAgentGrantRequest }
-  >({
-    ...options,
-    mutationFn: ({ installationId, body }) => agentCenterApi.updateGrant(installationId, body),
     onSuccess: (data, variables, context, mutationContext) => {
       qc.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll });
       qc.invalidateQueries({ queryKey: queryKeys.agentCenter.selfAll });
@@ -2515,34 +2480,6 @@ export function useRemoveTeamMember(
       qc.invalidateQueries({ queryKey: queryKeys.users });
       options?.onSuccess?.(...args);
     },
-    ...options
-  });
-}
-
-export function useImportMembers(
-  options?: UseMutationOptions<MemberImportResult, ApiError, MemberImportRequest>
-) {
-  const qc = useQueryClient();
-  return useMutation<MemberImportResult, ApiError, MemberImportRequest>({
-    mutationFn: (body) => identityGovernanceApi.importMembers(body),
-    onSuccess: (...args) => {
-      qc.invalidateQueries({ queryKey: queryKeys.users });
-      qc.invalidateQueries({ queryKey: queryKeys.identityGovernance.members });
-      qc.invalidateQueries({ queryKey: queryKeys.identityGovernance.roles });
-      options?.onSuccess?.(...args);
-    },
-    ...options
-  });
-}
-
-export function useMemberDeactivationImpact(
-  id: string | undefined,
-  options?: QueryOpts<MemberDeactivationImpact>
-) {
-  return useQuery<MemberDeactivationImpact, ApiError>({
-    queryKey: queryKeys.identityGovernance.memberImpact(id ?? ''),
-    queryFn: () => identityGovernanceApi.memberDeactivationImpact(id!),
-    enabled: Boolean(id) && (options?.enabled ?? true),
     ...options
   });
 }

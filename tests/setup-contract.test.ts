@@ -41,6 +41,7 @@ it('prepares an isolated desktop config with no remote database or secrets and p
     'http://127.0.0.1:9900'
   );
   expect(config.dev.ui?.upstream).toBe('http://127.0.0.1:9901');
+  expect(configurationDeprecations(config)).toEqual([]);
   expect(config.secrets).toBeNull();
   expect(config.models).toBeNull();
   writeFileSync(hostConfig, '# retained owner configuration\n');
@@ -77,7 +78,7 @@ it('prepares PostgreSQL separately and uses the desktop SQLite profile for local
   expect(config.database).toBeNull();
   expect(() => realpathSync(join(root, 'config/local.yaml'))).toThrow();
   writeFileSync(web, '# existing Web configuration\n');
-  execFileSync(process.execPath, [setup, '--web'], { cwd: root });
+  execFileSync(process.execPath, [setup], { cwd: root });
   const desktop = realpathSync(join(root, 'config/local.yaml'));
   expect(desktop).toBe(realpathSync(join(root, '.local/personal/config.yaml')));
   execFileSync(process.execPath, [setup], { cwd: root });

@@ -115,10 +115,7 @@ import type {
   MatterMemberView,
   MatterMemoryView,
   MatterView,
-  MemberDeactivationImpact,
   MemberDeliveryResponse,
-  MemberImportRequest,
-  MemberImportResult,
   MembersGovernanceView,
   MeResponse,
   ModelProtocol,
@@ -327,14 +324,6 @@ export const authApi = {
     apiQuery<ExternalIdentityListResponse>('/api/self/v1/external-identities'),
   unbindMyExternalIdentity: (provider: string) =>
     apiRemove<void>('/api/self/v1/external-identities/delete', { query: { provider: provider } }),
-  listMemberExternalIdentities: (userId: string) =>
-    apiQuery<ExternalIdentityListResponse>('/api/v1/users/external-identities', {
-      query: { id: userId }
-    }),
-  unbindMemberExternalIdentity: (userId: string, provider: string) =>
-    apiRemove<void>('/api/v1/users/external-identities/delete', {
-      query: { id: userId, provider: provider }
-    }),
   forgotPassword: (body: ForgotPasswordRequest) =>
     apiCommand<ForgotPasswordResponse>('/api/center/v1/auth/forgot-password', body, {
       unauthenticated: true
@@ -415,26 +404,6 @@ export const agentCenterApi = {
     }),
   upgradeGrant: (grantId: string, body: UpgradeAgentGrantRequest) =>
     apiCommand<AgentGrant>('/api/v1/agent-center/grants/upgrade', body, {
-      query: { grantId: grantId }
-    }),
-  /** @deprecated Use listTenantGrants. */
-  listTenantInstallations: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
-      query: { ...asQuery(params), view: 'releases' }
-    }),
-  /** @deprecated Use listSelfGrants. */
-  listEmployeeInstallations: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AvailableAgentGrant>>('/api/self/v1/agent-center/grants', {
-      query: asQuery(params)
-    }),
-  /** @deprecated Use createGrant. */
-  installRelease: (releaseId: string, body: CreateAgentGrantRequest) =>
-    apiCommand<AgentGrant>('/api/v1/agent-center/releases/grants', body, {
-      query: { releaseId: releaseId }
-    }),
-  /** @deprecated Use updateGrant. */
-  updateInstallation: (grantId: string, body: UpdateAgentGrantRequest) =>
-    apiUpdate<AgentGrant>('/api/v1/agent-center/grants/update', body, {
       query: { grantId: grantId }
     }),
   listSelfAgents: (params?: { search?: string }) =>
@@ -625,12 +594,6 @@ export const identityGovernanceApi = {
   removeTeamMember: (teamId: string, userId: string) =>
     apiRemove<{ teamId: string; userId: string }>('/api/v1/teams/members/delete', {
       query: { teamId: teamId, userId: userId }
-    }),
-  importMembers: (body: MemberImportRequest) =>
-    apiCommand<MemberImportResult>('/api/v1/users/import', body),
-  memberDeactivationImpact: (id: string) =>
-    apiQuery<MemberDeactivationImpact>('/api/v1/users/deactivation-impact', {
-      query: { id: id }
     }),
   testSso: (provider: EnterpriseAuthProvider) =>
     apiCommand<SSOTestResult>('/api/v1/settings/enterprise-auth/test', undefined, {

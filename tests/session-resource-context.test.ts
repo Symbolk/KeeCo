@@ -107,8 +107,7 @@ describe('authorized artifact references in later Session turns', () => {
       actor,
       sessionId: 'session',
       position,
-      beforeInputSeq: 5,
-      maxCharacters: 100
+      beforeInputSeq: 5
     });
     expect(JSON.parse(text!)).toMatchObject({
       artifactReferences: [{ resourceId: 'large', name: 'actual-name'.repeat(100) }],

@@ -69,14 +69,6 @@ test('drawers and modals do not use fixed pixel widths', async () => {
 test('standardized pages avoid decorative hero treatments and fixed business layouts', async () => {
   const checks = [
     {
-      file: 'admin/pages/center/RiskTodoPage.tsx',
-      patterns: [/RiskWorkplaceHeader/, /width="(?:min|max|clamp)\([^"]*px/]
-    },
-    {
-      file: 'admin/pages/center/RiskTodoPage.css',
-      patterns: [/linear-gradient/, /box-shadow\s*:(?!\s*none\b)/]
-    },
-    {
       file: 'admin/pages/tenant/UserManagementPage.css',
       patterns: [/(?:min-width|max-width|width):\s*(?:124|320)px/]
     },

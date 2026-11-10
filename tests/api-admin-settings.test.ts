@@ -197,15 +197,17 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     expect(duplicate.statusCode).toBe(409);
 
     await statusThrough('delete', 'deleted');
-
-    const imported = await app.inject({ method: 'POST', url: '/api/v1/users/import', payload: {} });
-    expect(imported.statusCode).toBe(200);
-    expect(imported.json()).toMatchObject({ imported: 0, skipped: 0, issues: [] });
+    const deletionTime = async () =>
+      (await pool.query('SELECT updated_at::text FROM identity_users WHERE id=$1', [userId]))
+        .rows[0].updated_at;
+    const deletedAt = await deletionTime();
+    await statusThrough('delete', 'deleted');
+    expect(await deletionTime()).toBe(deletedAt);
+    const missing = await app.inject({ method: 'POST', url: '/api/v1/users/delete' });
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json().error.code).toBe('member_state_changed');
 
     expect((await app.inject({ url: '/api/v1/users/delivery' })).statusCode).toBe(409);
-    const external = await app.inject({ url: '/api/v1/users/external-identities' });
-    expect(external.statusCode).toBe(200);
-    expect(Array.isArray(external.json().data)).toBe(true);
     const cleared = await app.inject({
       method: 'POST',
       url: '/api/v1/users/clear-login-failures',
@@ -213,20 +215,18 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     });
     expect(cleared.statusCode).toBe(409);
     expect(cleared.json().error.code).toBe('login_counter_unavailable');
-    const impact = await app.inject({ url: '/api/v1/users/deactivation-impact' });
-    expect(impact.statusCode).toBe(200);
-    expect(impact.json()).toMatchObject({
-      teams: 0,
-      workflows: 0,
-      collaborations: 0,
-      documents: 0
-    });
-    const extDelete = await app.inject({
-      method: 'POST',
-      url: '/api/v1/users/external-identities/delete',
-      payload: { id: `ext_absent_${runId}` }
-    });
-    expect(extDelete.json()).toMatchObject({ status: 'deleted' });
+    for (const [method, url] of [
+      ['POST', '/api/v1/users/import'],
+      ['GET', '/api/v1/users/deactivation-impact'],
+      ['GET', '/api/v1/users/external-identities'],
+      ['POST', '/api/v1/users/external-identities/delete']
+    ] as const) {
+      expect((await app.inject({ method, url })).statusCode, url).toBe(404);
+    }
+    await pool.query('DELETE FROM tenant_quotas WHERE tenant_id=$1', ['local']);
+    const governance = await app.inject({ url: '/api/v1/identity/members-governance' });
+    expect(governance.statusCode).toBe(503);
+    expect(governance.json().error.code).toBe('billing_policy_unavailable');
   });
 
   it('serves team CRUD with membership and the quota/billing/audit surfaces', async () => {

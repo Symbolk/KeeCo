@@ -12,8 +12,8 @@ import { relative, resolve } from 'node:path';
 import YAML from 'yaml';
 
 const flags = process.argv.slice(2);
-if (flags.length > 1 || flags.some((flag) => flag !== '--web' && flag !== '--postgres'))
-  throw new Error('Usage: npm run setup -- [--web|--postgres]');
+if (flags.length > 1 || flags.some((flag) => flag !== '--postgres'))
+  throw new Error('Usage: npm run setup -- [--postgres]');
 await mkdir('config', { recursive: true });
 const postgres = flags.includes('--postgres');
 const localConfig = postgres ? 'config/web.local.yaml' : 'config/local.yaml';
@@ -74,7 +74,7 @@ else if (postgres) {
     if (error.code === 'EEXIST') console.log('Keeping concurrently created config/local.yaml.');
     else if (process.platform === 'win32' && error.code === 'EPERM')
       console.log(
-        `Symlinks are unavailable. Run npm run dev${flags.includes('--web') ? ' web' : ''} -- --config .local/personal/config.yaml.`
+        'Symlinks are unavailable. Run npm run dev -- --config .local/personal/config.yaml.'
       );
     else throw error;
   }

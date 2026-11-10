@@ -31,7 +31,7 @@ const PRINCIPAL = {
 } as unknown as SessionPrincipal;
 
 async function toolApp(invoker: PluginToolInvoker | null): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, maxParamLength: 256 });
+  const app = Fastify({ logger: false, routerOptions: { maxParamLength: 256 } });
   app.decorateRequest('sessionPrincipal', null);
   app.addHook('onRequest', async (request) => {
     if (request.headers['x-test-principal'] === 'yes') {

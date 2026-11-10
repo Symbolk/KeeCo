@@ -1,6 +1,6 @@
 import { useManagementDraft, useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
-import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
+import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   Alert,
   App,
@@ -158,7 +158,7 @@ export default function ModelDetailPage() {
     grantedOnly && !grantedQuery.error ? (grantedQuery.data ?? undefined) : managedModel;
   const canManage = Boolean(managedModel);
   const providersQuery = useProviders({ enabled: canManage });
-  const modelHubRevision = useModelReferenceRevision();
+  const { revision: modelHubRevision } = useCommunityModelHub();
   const modelSpecsQuery = useModelSpecs({ enabled: canManage });
   const grantsQuery = useGrants({ enabled: Boolean(model), retry: false });
   const routesQuery = useProviderRoutes(canManage ? modelId : undefined);

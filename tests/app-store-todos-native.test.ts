@@ -231,7 +231,7 @@ it('retains the original desktop Run across an update and rechecks host, revisio
     await source.initialize(owner);
     const current = (await findNativeTodosApplication(catalog, owner))!;
     expect(current.source!.revision).toBe(todosHostDefinition.revision);
-    expect(current.source!.predecessor).toBe('2026.11.05.1');
+    expect(current.source!.predecessor).toBe('2026.11.08.1');
     const service = await PersonalTodos.sqlite(db);
     const probe = async () => ({ ...todosHostDefinition.abi, ...(await service.probe()) });
     desktop = new AppStoreBuiltinHost(

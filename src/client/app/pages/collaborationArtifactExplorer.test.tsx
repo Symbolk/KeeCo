@@ -7,7 +7,6 @@ import { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';
 import { downloadAgentAttachment } from '@keeco/shared/api';
 import { invokeOffice } from '../../shared/api/office';
 import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/shared/agent';
-import { createArtifactDesignFixtures } from './dev/ArtifactDesignFixture';
 import type { CollaborationArtifact } from './collaborationArtifactView';
 import { resourceArtifact } from './collaborationResourceModel';
 import { savedResource } from './collaborationResourceTestFixture';
@@ -148,10 +147,14 @@ it('does not treat uploaded materials or agents as work artifacts', () => {
 it('keeps all loaded files reachable and switches between cards and rows', () => {
   renderExplorer({
     items: [],
-    artifactCollection: createArtifactDesignFixtures(80).map((item) => ({
-      ...item,
-      source: { ...item.source, folderPath: '' }
-    }))
+    artifactCollection: Array.from({ length: 80 }, (_, index) =>
+      resourceArtifact({
+        ...savedResource,
+        id: `file-${index}`,
+        title: `文件 ${index}`,
+        folderPath: ''
+      })
+    )
   });
   expect(screen.getAllByRole('listitem')).toHaveLength(80);
   fireEvent.click(screen.getByRole('button', { name: '列表视图' }));

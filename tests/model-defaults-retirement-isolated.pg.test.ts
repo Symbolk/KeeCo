@@ -203,13 +203,30 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
       expect((await request('GET', '/api/self/v1/matter?matterId=' + record.id)).title).toBe(
         'Historical record'
       );
-      const refused = await app.inject({
-        method: 'POST',
-        url: '/api/self/v1/matter/update',
-        headers,
-        payload: { matterId: record.id, title: 'wrong' }
-      });
-      expect(refused.statusCode).toBe(410);
+      for (const url of [
+        '/api/self/v1/matters',
+        '/api/self/v1/matters/capture',
+        '/api/self/v1/matter/collaboration',
+        '/api/self/v1/matter/update',
+        '/api/self/v1/matter/complete',
+        '/api/self/v1/matter-workspace/update',
+        '/api/self/v1/matter-memory/update',
+        '/api/self/v1/matter-members',
+        '/api/self/v1/matter-members/remove',
+        '/api/self/v1/collaboration-matter-bindings',
+        '/api/self/v1/collaboration-matter-bindings/remove',
+        '/api/self/v1/matter-facts',
+        '/api/self/v1/matter-facts/evidence'
+      ]) {
+        const refused = await app.inject({
+          method: 'POST',
+          url,
+          headers,
+          payload: { matterId: record.id, title: 'wrong' }
+        });
+        expect(refused.statusCode, url).toBe(410);
+        expect(refused.json().error.code, url).toBe('matter_retired');
+      }
       await expect(
         pool.query('UPDATE matters SET title=$1 WHERE id=$2', ['wrong', record.id])
       ).rejects.toMatchObject({ code: '55000' });

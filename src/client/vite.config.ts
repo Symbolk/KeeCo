@@ -5,15 +5,15 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import YAML from 'yaml';
-import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget';
-import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets';
-import { pdfAssetsPlugin } from './pdfAssets';
-import { appearanceTypographyCss } from './shared/appearanceTypographyCss';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
+import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget.ts';
+import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets.ts';
+import { pdfAssetsPlugin } from './pdfAssets.ts';
+import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
+import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe.ts';
 
 const require = createRequire(import.meta.url);
-const repoRoot = path.resolve(__dirname, '../..');
-const sharedRoot = path.join(__dirname, 'shared');
+const repoRoot = path.resolve(import.meta.dirname, '../..');
+const sharedRoot = path.join(import.meta.dirname, 'shared');
 const sharedAliases = [
   ['api/runtime', 'api/runtime/index.ts'],
   ['auth/core', 'auth/core/index.ts'],
@@ -130,9 +130,12 @@ export default defineConfig(() => {
       alias: [
         {
           find: /^@keeco\/components\/(.+)$/,
-          replacement: `${path.join(__dirname, 'components')}/$1`
+          replacement: `${path.join(import.meta.dirname, 'components')}/$1`
         },
-        { find: '@keeco/components', replacement: path.join(__dirname, 'components/index.ts') },
+        {
+          find: '@keeco/components',
+          replacement: path.join(import.meta.dirname, 'components/index.ts')
+        },
         {
           find: '@keeco/shared/authoring',
           replacement: path.join(sharedRoot, 'authoring')
@@ -143,7 +146,7 @@ export default defineConfig(() => {
         // import to the same patched browser package used for the rest of the app.
         {
           find: /^\.\/dompurify\/dompurify\.js$/,
-          replacement: path.join(__dirname, 'components/advanced/monacoSanitizer.ts')
+          replacement: path.join(import.meta.dirname, 'components/advanced/monacoSanitizer.ts')
         },
         {
           find: 'monaco-editor/esm/vs/editor/editor.worker.js',

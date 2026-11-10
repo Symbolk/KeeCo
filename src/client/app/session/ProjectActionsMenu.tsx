@@ -3,7 +3,14 @@ import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation'
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { MoreHorizontal } from 'lucide-react';
+import {
+  Brain,
+  FolderOpen,
+  LayoutDashboard,
+  MessagesSquare,
+  MoreHorizontal,
+  Plus
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
@@ -95,25 +102,44 @@ export function ProjectActionsMenu({
             {
               key: 'compose',
               label: interfaceCopy('新建会话'),
+              icon: <Plus size={14} aria-hidden />,
               disabled: project.lifecycle !== 'active'
             },
-            { key: 'overview', label: interfaceCopy('项目概览') },
-            { key: 'files', label: interfaceCopy('浏览文件') },
+            {
+              key: 'overview',
+              label: interfaceCopy('项目概览'),
+              icon: <LayoutDashboard size={14} aria-hidden />
+            },
+            {
+              key: 'files',
+              label: interfaceCopy('浏览文件'),
+              icon: <FolderOpen size={14} aria-hidden />
+            },
             {
               key: 'sessions',
               label:
                 relatedProjects.length > 1
                   ? interfaceCopy('查看此项目会话')
-                  : interfaceCopy('查看全部会话')
+                  : interfaceCopy('查看全部会话'),
+              icon: <MessagesSquare size={14} aria-hidden />
             },
-            { key: 'memory', label: interfaceCopy('查看项目记忆') },
+            {
+              key: 'memory',
+              label: interfaceCopy('查看项目记忆'),
+              icon: <Brain size={14} aria-hidden />
+            },
             { type: 'divider' },
             { key: 'pin', label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶项目') },
             { key: 'rename', label: interfaceCopy('重命名项目') },
             { key: 'settings', label: interfaceCopy('项目设置') },
-            { type: 'divider' },
-            { key: 'up', label: interfaceCopy('上移项目'), disabled: !onMoveUp },
-            { key: 'down', label: interfaceCopy('下移项目'), disabled: !onMoveDown },
+            {
+              key: 'reorder',
+              label: interfaceCopy('调整项目顺序'),
+              children: [
+                { key: 'up', label: interfaceCopy('上移项目'), disabled: !onMoveUp },
+                { key: 'down', label: interfaceCopy('下移项目'), disabled: !onMoveDown }
+              ]
+            },
             { type: 'divider' },
             {
               key: 'archive',

@@ -18,7 +18,10 @@ const privateKey = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s+[A-Za-z0-9+/=]{
 // token under a credential key needs review even if the provider has no known prefix.
 const credentialLiteral =
   /(?:^|[,{])\s*["']?(?:api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token)["']?\s*:\s*["']?[A-Za-z0-9._+/-]{16,}(?=["'\s,}#]|$)/im;
-const invalid = [];
+// Vite serves and copies the whole public directory, including Git-ignored files.
+const invalid = git('ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', 'public')
+  .split('\0')
+  .filter(Boolean);
 for (const file of git('ls-files', '-coz', '--exclude-standard').split('\0').filter(Boolean)) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) continue;

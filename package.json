@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "KeeCo — Node.js backend foundation for the existing frontend",
+  "description": "KeeCo — personal agent application for desktop and Web",
   "engines": {
     "node": ">=24 <25",
     "npm": ">=11 <12"
@@ -67,8 +67,6 @@
     "uuid": "11.1.1"
   },
   "scripts": {
-    "preview:market-docs:build": "docusaurus build docs/market-detail-preview",
-    "preview:market-docs": "docusaurus serve docs/market-detail-preview --host 127.0.0.1 --port 5184 --no-open",
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
@@ -93,7 +91,6 @@
     "db:migrate": "npm run cli -- db migrate",
     "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
     "infra:down": "docker compose -f deploy/compose.yaml down",
-    "frontend:import": "node scripts/import-frontend.mjs",
     "build:test": "npm run build:server && npm run build:trusted -w @keeco/mobile",
     "postinstall": "node scripts/prepare-terminal-runtime.mjs",
     "check:public-source": "node scripts/check-public-source.mjs",

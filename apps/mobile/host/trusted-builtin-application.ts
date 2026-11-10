@@ -13,9 +13,10 @@ class BuiltinSource extends NativeAppStoreSourceCore {
   constructor(
     catalog: SqliteAppStoreCatalog,
     definitions: AppStoreSourceInput[],
-    definition: AppStoreSourceInput
+    definition: AppStoreSourceInput,
+    retained?: AppStoreSourceInput[]
   ) {
-    super(catalog, definitions, [definition]);
+    super(catalog, definitions, [definition], retained);
   }
 }
 export interface TrustedBuiltinInput {
@@ -32,14 +33,21 @@ export async function openTrustedBuiltin(
     destination: string;
     definitions: AppStoreSourceInput[];
     definition: AppStoreSourceInput;
+    retainedDefinitions?: AppStoreSourceInput[];
     implementation: { entryId: string; name: string; version: string; abi: string };
   }
 ) {
   const db = input.driver;
   const catalog = await SqliteAppStoreCatalog.open(db),
     installations = await SqliteAppStoreInstallations.open(db),
-    source = new BuiltinSource(catalog, input.definitions, input.definition),
+    source = new BuiltinSource(
+      catalog,
+      input.definitions,
+      input.definition,
+      input.retainedDefinitions
+    ),
     incarnation = newEntityId();
+  const shippedDefinitions = [...input.definitions, ...(input.retainedDefinitions ?? [])];
   let binding:
     | {
         ownerId: string;
@@ -190,7 +198,7 @@ export async function openTrustedBuiltin(
       node.itemId !== saved.itemId ||
       node.versionId !== plan.versionId ||
       (retained && retained.versionId !== plan.versionId) ||
-      !input.definitions.some(
+      !shippedDefinitions.some(
         (definition) =>
           definition.version.artifactDigest === node.artifactDigest &&
           JSON.stringify(definition.version.manifest) === JSON.stringify(node.manifest)

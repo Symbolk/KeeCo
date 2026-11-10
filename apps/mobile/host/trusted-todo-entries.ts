@@ -1,6 +1,7 @@
 import { mobileTodoPayloads } from '@keeco/contracts/mobile-native-bridge';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import {
+  previouslyPublishedTodoSharing,
   todoApplicationDescription,
   todoApplicationDescriptions
 } from '@keeco/plugins/composition/todo-application';
@@ -29,6 +30,7 @@ export async function openTrustedTodos(input: TrustedBuiltinInput) {
     domain: 'todos',
     destination: '本机待办',
     definitions: todoApplicationDescriptions(),
+    retainedDefinitions: [previouslyPublishedTodoSharing()],
     definition: todoApplicationDescription(),
     implementation: {
       entryId: 'keeco-personal-todos',

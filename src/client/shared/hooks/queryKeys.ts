@@ -19,12 +19,6 @@ export const queryKeys = {
     tenantGrants: (params?: unknown) =>
       ['tenant', 'agentCenter', 'grants', params ?? 'all'] as const,
     selfGrants: (params?: unknown) => ['self', 'agentCenter', 'grants', params ?? 'all'] as const,
-    /** @deprecated Use tenantGrants. */
-    tenantInstallations: (params?: unknown) =>
-      ['tenant', 'agentCenter', 'grants', params ?? 'all'] as const,
-    /** @deprecated Use selfGrants. */
-    selfInstallations: (params?: unknown) =>
-      ['self', 'agentCenter', 'grants', params ?? 'all'] as const,
     selfAgents: (params?: unknown) => ['self', 'agentCenter', 'agents', params ?? 'all'] as const,
     tenantAgents: (params?: unknown) =>
       ['tenant', 'agentCenter', 'agents', params ?? 'all'] as const
@@ -217,8 +211,7 @@ export const queryKeys = {
     members: ['identityGovernance', 'members'] as const,
     roles: ['identityGovernance', 'roles'] as const,
     sso: ['identityGovernance', 'sso'] as const,
-    teams: ['identityGovernance', 'teams'] as const,
-    memberImpact: (id: string) => ['identityGovernance', 'members', id, 'impact'] as const
+    teams: ['identityGovernance', 'teams'] as const
   },
   enterpriseAuth: ['settings', 'enterpriseAuth'] as const,
   tenantEmailDomains: ['settings', 'tenantEmailDomains'] as const,

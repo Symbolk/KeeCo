@@ -45,17 +45,6 @@
       "important": 2,
       "ant-override": 4
     },
-    "src/client/admin/pages/ops/instances/InstanceListPanel.tsx": {
-      "color": 10
-    },
-    "src/client/admin/pages/ops/instances/InstanceMonitorCharts.tsx": {
-      "color": 4
-    },
-    "src/client/admin/pages/ops/instances/InstancesRuntimePage.css": {
-      "color": 2,
-      "font-size": 1,
-      "radius": 2
-    },
     "src/client/admin/pages/ops/services/ServiceCharts.tsx": {
       "color": 61
     },

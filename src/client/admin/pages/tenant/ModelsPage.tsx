@@ -1,5 +1,5 @@
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
-import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
+import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   App,
   Button,
@@ -262,7 +262,7 @@ function ModelsCatalogPage() {
   const setCatalogDefault = useSetCatalogDefault();
   const grantsQuery = useGrants({ retry: false });
   const providersQuery = useProviders();
-  useModelReferenceRevision();
+  useCommunityModelHub();
   const modelSpecsQuery = useModelSpecs();
 
   const updateCatalog = useUpdateCatalog();

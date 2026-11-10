@@ -450,7 +450,7 @@ it.each([401, 403])(
         <ProjectNavigation onOpen={() => {}} activeId="child" reload={1} />
       </MemoryRouter>
     );
-    await screen.findByText('会话读取已拒绝');
+    await screen.findByText('无法查看此项目的会话');
     expect(screen.queryByRole('link', { name: '受保护的项目会话' })).toBeNull();
     expect(screen.getByRole('button', { name: '收起项目 个人产品' })).toBeTruthy();
     mocks.sessions.mockResolvedValue({
@@ -574,7 +574,7 @@ it('explains unavailable projects instead of removing the entire section', async
       <ProjectNavigation onOpen={() => {}} />
     </MemoryRouter>
   );
-  await screen.findByText('项目服务暂不可用，请重试。');
+  await screen.findByText('项目暂不可用，请重试。');
   expect((screen.getByRole('button', { name: '新建项目' }) as HTMLButtonElement).disabled).toBe(
     true
   );
@@ -624,8 +624,12 @@ it('keeps the home-page move dialog mounted when inline creation refreshes the p
     projects: [project, { ...project, id: 'target', name: '新目标' }]
   });
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  // Creation lands on the confirm step; the move only happens on its action.
+  expect(await screen.findByText('目标项目')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /^移\s*动$/ }));
   await screen.findByText('移动失败，请重试');
-  fireEvent.click(await screen.findByRole('button', { name: '新目标' }));
+  // The leaving loading icon adds "loading" to the accessible name, so match by substring.
+  fireEvent.click(screen.getByRole('button', { name: /移\s*动/ }));
   await waitFor(() => expect(mocks.assign).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(mocks.create).toHaveBeenCalledOnce();

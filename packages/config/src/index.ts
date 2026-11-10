@@ -1254,10 +1254,8 @@ export type DatabaseConfig = NonNullable<AppConfig['database']>;
 /** Value-free notices for compatibility inputs that have no runtime effect. */
 export function configurationDeprecations(config: AppConfig): string[] {
   const warnings: string[] = [];
-  if (config.identity.mode === 'local-default' || config.identity.localOrigin !== undefined)
-    warnings.push(
-      'identity.mode/localOrigin are deprecated and do not select an identity mode; the trusted host owns this boundary.'
-    );
+  if (config.identity.mode === 'local-default')
+    warnings.push('identity.mode is deprecated. The trusted host selects the identity mode.');
   if (config.identity.legacyPasswordPepper !== undefined)
     warnings.push(
       'identity.legacyPasswordPepper is retained for recovery only and is not used by current password verification; migrate historical credentials explicitly.'

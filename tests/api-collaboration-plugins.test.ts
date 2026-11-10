@@ -1,7 +1,7 @@
 import type { AgentPluginView, PluginAudience } from '@keeco/agent-platform';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
+import { registerSessionPluginRoutes } from '../apps/api/src/session-plugins.js';
 import type { CordisPluginDocument } from '../apps/api/src/cordis-plugin-catalog.js';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
@@ -61,13 +61,13 @@ const OFFICE_DOCUMENT: CordisPluginDocument = {
 };
 
 async function server(
-  catalog: Parameters<typeof registerCollaborationPluginRoutes>[1]['catalog'],
-  cordis?: Parameters<typeof registerCollaborationPluginRoutes>[1]['cordis']
+  catalog: Parameters<typeof registerSessionPluginRoutes>[1]['catalog'],
+  cordis?: Parameters<typeof registerSessionPluginRoutes>[1]['cordis']
 ) {
   const { default: Fastify } = await import('fastify');
   const app: FastifyInstance = Fastify({ logger: false });
   cleanup.push(() => app.close());
-  registerCollaborationPluginRoutes(app, {
+  registerSessionPluginRoutes(app, {
     catalog,
     ...(cordis !== undefined ? { cordis } : {}),
     workspaceId: 'workspace-1',

@@ -61,8 +61,7 @@ export default tseslint.config(
       'docs/灵玑/**',
       'docs/reviews/**',
       'docs/sucai/**',
-      'docs/handoffs/**',
-      'docs/market-detail-preview/**'
+      'docs/handoffs/**'
     ]
   },
   js.configs.recommended,

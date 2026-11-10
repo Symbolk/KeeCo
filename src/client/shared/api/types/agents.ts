@@ -18,9 +18,6 @@ export type AgentVisibilityScope = 'tenant' | 'private' | 'users';
 
 export type AgentGrantStatus = 'enabled' | 'disabled' | 'suspended';
 
-/** @deprecated Use AgentGrantStatus. */
-export type AgentInstallationStatus = AgentGrantStatus;
-
 export type AgentReleaseStatus = 'published' | 'revoked';
 
 // Release channels use the same vocabulary as agent authoring.
@@ -94,18 +91,6 @@ export interface UpdateAgentGrantRequest {
 export interface UpgradeAgentGrantRequest {
   releaseId: string;
 }
-
-/** @deprecated Use AgentGrant. */
-export type TenantAgentInstallation = AgentGrant;
-
-/** @deprecated Use AvailableAgentGrant. */
-export type AvailableAgentInstallation = AvailableAgentGrant;
-
-/** @deprecated Use CreateAgentGrantRequest. */
-export type CreateTenantInstallationRequest = CreateAgentGrantRequest;
-
-/** @deprecated Use UpdateAgentGrantRequest. */
-export type UpdateTenantInstallationRequest = UpdateAgentGrantRequest;
 
 export interface AgentCatalogView extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   conversation?: import('@keeco/contracts').ConversationSpec;

@@ -43,6 +43,38 @@ it('opens the original library without creating content and returns to the origi
     )
   );
 });
+it('opens the persisted board after creation completes under the navigation guard', async () => {
+  let finish!: (board: object) => void;
+  const board = {
+    id: 'new-board',
+    title: '未命名白板',
+    version: 1,
+    objects: [],
+    operations: [],
+    scopes: [],
+    notes: []
+  };
+  api.get.mockImplementation(async (url: string) =>
+    url.endsWith('/new-board') ? board : { items: [], nextCursor: null }
+  );
+  api.command.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  const router = createMemoryRouter([{ path: '*', element: <WhiteboardsPage /> }], {
+    initialEntries: ['/whiteboards']
+  });
+  render(<RouterProvider router={router} />);
+  fireEvent.click(await screen.findByRole('button', { name: '新建白板' }));
+  await waitFor(() => expect(api.command).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: '返回应用商店' }));
+  expect(router.state.location.pathname).toBe('/whiteboards');
+  await act(async () => finish(board));
+  await waitFor(() => expect(router.state.location.search).toBe('?board=new-board'));
+});
+
 it('does not send an old share receipt to the composer after switching boards', async () => {
   let receipt!: (value: unknown) => void;
   const board = (id: string): Whiteboard => ({

@@ -4794,7 +4794,6 @@
   "返回会话": "Back to session",
   "配置完成": "Setup complete",
   "暂时无法读取已有模型": "Unable to read existing models",
-  "设计联调数据": "Design integration data",
   "取消本次发送": "Cancel this submission",
   "返回修改": "Back to edit",
   "独立开始": "Start independently",
@@ -6760,7 +6759,6 @@
   "还没有 API Key？": "Need an API key?",
   "设置可以稍后完成。": "You can finish setup later.",
   "先看看工作台": "Explore the workspace",
-  "设计联调 · 本地演示数据": "Design preview · Local demo data",
   "额度读取失败，请稍后重试": "Failed to load quota. Try again later.",
   "正在读取额度": "Loading quota",
   "· 已用 / 额度": "· Used / Quota",
@@ -8483,5 +8481,13 @@
   "当前浏览器没有可用的语音识别服务，可在语音设置中选择流式识别。": "Browser speech recognition is unavailable. Choose streaming recognition in voice settings.",
   "请在发起请求的会话中确认。": "Open the conversation that requested approval to respond.",
   "此安装包未配置更新通道。": "No update channel is configured for this installation.",
-  "此服务未配置应用下载。": "App downloads are not configured for this service."
+  "此服务未配置应用下载。": "App downloads are not configured for this service.",
+  "移动": "Move",
+  "目标项目": "Destination project",
+  "消息、草稿和附件会保留。后续输入将使用目标项目的上下文。": "Messages, drafts and attachments are kept. Future input will use the destination project's context.",
+  "调整项目顺序": "Reorder projects",
+  "其他项目": "Other projects",
+  "正在读取项目…": "Loading projects…",
+  "项目暂不可用，请重试。": "Project unavailable. Please retry.",
+  "无法查看此项目的会话": "Unable to view this project's conversations"
 }

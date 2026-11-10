@@ -10,17 +10,11 @@ For a pull request, identify the affected component and link the issue when one 
 
 ## Checks
 
-```sh
-npm ci
-npm run lint
-npm run typecheck
-npm run frontend:check
-npm run test:client
-npm run build
-npm run format:check
-```
+Install dependencies with `npm ci` and run `npm run setup` in the test checkout. Set up the isolated database, Chromium and Docker resources described below before running `npm run check`. This is the submission check and includes the backend and client suites, lint, type checks, builds and formatting.
 
-`npm run frontend:check` checks selected API, authentication, streaming and development-proxy behavior. It does not replace browser, native-device or real-model acceptance. `npm run test -w @keeco/client -- <test-path>` runs a focused client suite.
+Install Chromium for browser integration tests with `npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium`. The repository CI workflow contains the isolated database flags and Linux browser dependencies.
+
+For a focused client check, `npm run frontend:check` exercises API, authentication, streaming and development-proxy behavior. `npm run test -w @keeco/client -- <test-path>` runs an individual suite.
 
 Backend tests run with `npm test`. PostgreSQL suites require an isolated disposable database configured through the ignored `.local/test-database.yaml`; never point it at personal, shared development or production data. Some suites skip when that configuration is absent, so report skipped tests separately. Tests that support `KEECO_TEST_DATABASE_CONFIG` may select another isolated configuration explicitly; this variable is not supported by every historical suite. Prefer the shared private-schema helper for new PostgreSQL fixtures, and always clean up test schemas and attachments.
 
@@ -42,7 +36,7 @@ Use the default SQLite desktop host when developing shared product behavior. The
 
 Run `npm run dev web` to open the local SQLite application in the default browser. Desktop and browser development use the same trusted host, local owner and data root. The host opens the browser on the port-specific browser origin. Vite and the backend use the same service configuration. To test a PostgreSQL deployment, explicitly pass `npm run dev web -- --config config/web.local.yaml`. A separately launched Vite instance reads `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`.
 
-Run the Web backend from the current workspace with `scripts/dev.ts --config <web-config>`, backed by an independent PostgreSQL database and attachment directory. When sharing an existing Vite instance, omit `dev.ui` from the additional Web backend configuration so it does not start a second frontend on the same port. Apply pending database migrations before restarting the backend; a rendered page does not prove the API is ready. Restart Vite after changing the selected YAML configuration.
+For a fresh PostgreSQL development database, build the CLI with `npm run build:server` and apply migrations with `npm run db:migrate -- --config config/web.local.yaml`. Start the browser development stack with `npm run dev web -- --config config/web.local.yaml`. To run just the compiled backend, use `npm start -- --config config/web.local.yaml`. Restart Vite after changing the selected YAML configuration.
 
 Direct browser requests, login and WebSockets use the selected Web API. Desktop browser requests continue through the desktop host's gateway. Verify both identity modes independently, and perform login acceptance against isolated test storage and cookies.
 

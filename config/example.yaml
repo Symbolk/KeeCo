@@ -65,10 +65,10 @@ runtime:
 database: null # Web requires PostgreSQL. Desktop storage is managed by the trusted host.
 # Session-cookie identity (requires database above). Users and sessions live
 # in PostgreSQL — never in YAML. Bootstrap the first account with:
-#   npm run cli -- users create --email you@example.com --name "You"
+#   npm run cli -- users create --email you@example.com --name "You" --config config/web.local.yaml
 # Defaults shown below; uncomment to tune. cookieSecure belongs behind TLS.
 # identity:
-#   # Identity mode is determined by the trusted host; legacy mode/localOrigin do not switch it.
+#   # The trusted host selects the identity mode.
 #   cookieName: keeco_session
 #   cookieSecure: false
 #   sessionTtlMs: 28800000        # 8h

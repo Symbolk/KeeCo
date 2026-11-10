@@ -213,7 +213,6 @@ describePg('personal-space administration surfaces (PostgreSQL)', () => {
       ['POST', '/api/v1/users/delete'],
       ['POST', '/api/v1/users/suspend'],
       ['POST', '/api/v1/users/reset-password'],
-      ['POST', '/api/v1/users/import'],
       ['GET', '/api/v1/teams'],
       ['POST', '/api/v1/teams'],
       ['POST', '/api/v1/teams/update'],

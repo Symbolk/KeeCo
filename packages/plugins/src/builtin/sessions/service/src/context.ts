@@ -76,19 +76,11 @@ export interface ContextSection {
 }
 
 export interface ContextBudgets {
-  /** Characters of input history to keep (oldest dropped first). */
+  /** Maximum total input characters before the snapshot is refused. */
   readonly inputChars: number;
-  /** Characters of committed agent turns to keep (newest first). */
+  /** Maximum total agent characters before the snapshot is refused. */
   readonly agentChars: number;
-  /** Notice items included verbatim (latest first). */
-  readonly noticeCount: number;
 }
-
-export const DEFAULT_CONTEXT_BUDGETS: ContextBudgets = {
-  inputChars: 60_000,
-  agentChars: 60_000,
-  noticeCount: 20
-};
 
 export interface ContextAccounting {
   readonly inherited?: {
@@ -120,7 +112,7 @@ export interface BuildContextOptions {
   readonly throughEventSeq?: number;
   /** History visibility of the requesting reader (default: full). */
   readonly historyFromInputSeq?: number;
-  /** @deprecated Accepted for stored callers; full context is always preserved. */
+  /** Reject oversized snapshots without truncating accepted history. */
   readonly budgets?: Partial<ContextBudgets>;
   /**
    * Record the snapshot as a durable `context.snapshot` fact for one run.

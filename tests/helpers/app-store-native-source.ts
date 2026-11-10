@@ -12,9 +12,14 @@ import {
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '../../packages/app-store/dist/index.js';
+import {
+  previouslyPublishedTodoSharing,
+  todoApplicationDescriptions
+} from '../../packages/plugins/dist/composition/app-store-todos-history.js';
 import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/app-store-native.js';
 import {
   AppStoreBuiltinHost,
+  findNativeTodosApplication,
   dataHostDefinition
 } from '../../packages/plugins/dist/composition/app-store-agenda-host.js';
 import {
@@ -67,6 +72,50 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       await f.close();
     }
   }
+  it.each([
+    ['original', 'sha256:3a9d1912a97cd6ba36cdbb09aa9410464175313c77daddd05fe114dbec7ef200'],
+    ['dev', 'sha256:7c1f79a27ada536c1b52fe741089964e2ba39cc0d3488c7dba58a8ff73cbfce2']
+  ])('publishes todo sharing from the exact %s November 8 receipt', (edition, digest) =>
+    world(async (f, owner, source) => {
+      const original = todoApplicationDescriptions().find(
+        (row) => row.revision === '2026.11.08.1'
+      )!;
+      const previous = edition === 'original' ? original : previouslyPublishedTodoSharing();
+      expect(descriptionDigest(previous.artifact)).toBe(digest);
+      const { item, version } = await f.catalog.reserveSource(owner, previous);
+      const binding = await publicationBinding(f.catalog, owner, item.id, version.id);
+      const evidence = await source.verify(binding);
+      expect(evidence).not.toBeNull();
+      await f.catalog.publishAdmitted(owner, item.id, version.id, 0, {
+        id: newEntityId(),
+        acceptedAt: new Date().toISOString(),
+        evidence: evidence!
+      });
+      expect((await findNativeTodosApplication(f.catalog, owner))?.source?.versionId).toBe(
+        version.id
+      );
+      const current = await source.initializeKey(owner, 'todos');
+      expect(current.item.id).toBe(item.id);
+      expect(current.version.id).not.toBe(version.id);
+      const mapped = await f.catalog.getSource(owner, item.id, current.version.id);
+      expect(mapped?.predecessor).toBe(previous.revision);
+      expect(mapped?.revision).toBe('2026.11.11.1');
+      expect(mapped?.version.artifactDigest).toBe(
+        'sha256:aba0106eaa7c87232e190ecdeab4685f88c5338daa2fcdd2bdfc16e748a31ed0'
+      );
+      expect(JSON.parse(mapped!.artifact).webHostABI.operations).toContain('share');
+      expect(await source.verifyInstalled(binding)).not.toBeNull();
+      expect((await source.initializeKey(owner, 'todos')).version.id).toBe(current.version.id);
+      const altered = previous.artifact + ' ';
+      await expect(
+        f.catalog.reserveSource(owner, {
+          ...previous,
+          artifact: altered,
+          version: { ...previous.version, artifactDigest: descriptionDigest(altered) }
+        })
+      ).rejects.toMatchObject({ code: 'app_store_source_drift' });
+    })
+  );
   it('verifies a host version from one fresh atomic source snapshot without retaining a decision', () =>
     world(async (f, owner, source) => {
       const definition = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
@@ -423,6 +472,9 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         expect(item.visibility).toBe('owner');
         const mapped = await f.catalog.getSource(owner, item.id, version.id);
         expect(mapped).not.toBeNull();
+        const selected = await source.initializeKey(owner, mapped!.sourceKey);
+        expect(selected.version.id).toBe(version.id);
+        expect(selected.item.head).toEqual(item.head);
         expect(descriptionDigest(mapped!.artifact)).toBe(version.artifactDigest);
         const artifact = JSON.parse(mapped!.artifact);
         expect(artifact).toMatchObject({

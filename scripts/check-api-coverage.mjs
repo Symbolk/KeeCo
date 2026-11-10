@@ -19,6 +19,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { format, resolveConfig } from 'prettier';
 import {
   buildLedger,
   discoverFrontend,
@@ -194,7 +195,11 @@ async function main() {
 
   if (doWrite) {
     const merged = mergeLedger({ fresh, previous, seeds: STATUS_SEEDS });
-    await writeFile(ledgerPath, JSON.stringify(merged, null, 2) + '\n', 'utf8');
+    const content = await format(JSON.stringify(merged, null, 2), {
+      ...(await resolveConfig(ledgerPath)),
+      parser: 'json'
+    });
+    await writeFile(ledgerPath, content, 'utf8');
   }
 
   const ledger = doWrite ? JSON.parse(await readFile(ledgerPath, 'utf8')) : previous;

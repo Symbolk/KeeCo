@@ -1086,7 +1086,7 @@ async function buildAppCore(
     forceCloseConnections: true,
     // Legacy chi had no param length cap; the plugin tool surface validates
     // path values itself at ≤256 chars, so the router must let them through.
-    maxParamLength: 256,
+    routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
   });

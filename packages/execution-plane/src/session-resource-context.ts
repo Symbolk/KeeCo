@@ -13,8 +13,6 @@ export async function readSessionArtifactContext(input: {
   sessionId: string;
   position: ReadingPosition;
   beforeInputSeq: number;
-  /** @deprecated References are always returned in full. */
-  maxCharacters?: number;
 }): Promise<string | null> {
   const links = await input.resources.list(input.scope, input.actor, input.sessionId, {
     relation: 'artifact_delivery',

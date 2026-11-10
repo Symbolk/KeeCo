@@ -161,13 +161,12 @@ export default function WhiteboardEditor({
   const dirty = useRef(false);
   dirty.current =
     interacting ||
-    saving ||
     sharing ||
     Boolean(failed) ||
     Boolean(editing) ||
     noteDirty ||
     titleDraft !== undefined;
-  const isDirty = dirty.current;
+  const isDirty = dirty.current || saving;
   useEffect(() => {
     onDirtyChange?.(isDirty);
     return () => onDirtyChange?.(false);
@@ -189,7 +188,7 @@ export default function WhiteboardEditor({
     if (boardId) void load();
     const timer = boardId ? window.setInterval(() => void load(), 1800) : undefined;
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty.current) {
+      if (dirty.current || busy.current) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -198,11 +197,11 @@ export default function WhiteboardEditor({
     registerGuard(
       tabKey,
       () => {
-        if (!dirty.current) return true;
+        if (!dirty.current && !busy.current) return true;
         setError('尚有未保存内容，请保存、重试或明确放弃后再关闭白板。');
         return false;
       },
-      () => !dirty.current
+      () => !dirty.current && !busy.current
     );
     return () => {
       active.current = false;
@@ -250,34 +249,26 @@ export default function WhiteboardEditor({
       }
       return next;
     });
-  const create = async () => {
-    if (busy.current) return;
+  const saveLibraryBoard = async (url: string, body: object) => {
+    if (busy.current || !active.current || currentId.current) return;
     busy.current = true;
     setSaving(true);
+    let next: Whiteboard;
     try {
-      const next = await apiCommand<Whiteboard>('/api/v1/whiteboards', { title: '未命名白板' });
-      onOpen(next.id, next.title);
-    } catch (e) {
-      setError(message(e));
+      next = await apiCommand<Whiteboard>(url, body);
     } finally {
       busy.current = false;
-      setSaving(false);
+      if (active.current) setSaving(false);
     }
+    if (active.current && !currentId.current) onOpen(next.id, next.title);
   };
+  const create = () => saveLibraryBoard('/api/v1/whiteboards', { title: '未命名白板' });
   const importBackup = async (file?: File) => {
     if (!file || busy.current) return;
     if (file.size > 12_000_000) throw new Error('备份文件超过容量限制。');
     const backup = backupSchema.safeParse(JSON.parse(await file.text()));
     if (!backup.success) throw new Error('这不是有效的白板备份。');
-    busy.current = true;
-    setSaving(true);
-    try {
-      const next = await apiCommand<Whiteboard>('/api/v1/whiteboards/import', backup.data);
-      onOpen(next.id, next.title);
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
+    await saveLibraryBoard('/api/v1/whiteboards/import', backup.data);
   };
   const chosen = board?.objects.filter((o) => selected.includes(o.id)) ?? [];
   const content = chosen.length ? chosen : (board?.objects ?? []);
@@ -579,7 +570,6 @@ export default function WhiteboardEditor({
   const historyActions = drawingHistory(board.operations);
   const blocked =
     interacting ||
-    saving ||
     sharing ||
     Boolean(failed) ||
     Boolean(editing) ||

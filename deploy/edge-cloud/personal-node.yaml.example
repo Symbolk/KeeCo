@@ -1,39 +1,16 @@
-# Edge-cloud PERSONAL node template (deploy/edge-cloud/README.md).
-#
-# The edge half runs apps/api/src/local-entry.ts: ONE composition over a
-# single SQLite owner under personal.dataRoot, loopback-only HTTP on a
-# dynamic port (the host prints the bound port at startup), local-default
-# identity. No PG/S3 wiring exists on this node by design.
-#
-# Copy to a gitignored local YAML and point personal.dataRoot at a
-# directory this node owns exclusively. Template only; unverified until
-# A05 unified acceptance.
+# The trusted host supplies a loopback port and owner data directory.
+server:
+  host: 127.0.0.1
+  port: 9900
 
 logging:
   level: info
 
-monitor:
-  capacity: 300
-
 identity:
-  # Required posture for the personal-local entry; any other value aborts
-  # boot before any serving surface exists.
-  mode: local-default
-  # The origin the local-default boundary considers its own (scheme://host
-  # of the desktop host's loopback proxy, e.g. an Electron renderer load
-  # URL origin). Must match how the host actually reaches the loopback port.
-  localOrigin: http://127.0.0.1
+  localOrigin: http://127.0.0.1:9900
   cookieName: keeco_session
   cookieSecure: false
 
 personal:
-  # Absolute path owned exclusively by this node; the entry creates the
-  # layout (database/objects subdirectories) on first boot.
   dataRoot: /REPLACE/absolute/path/to/keeco-personal-data
-  # A2 admission (required for this edge half): opts the product entry into
-  # the run ledger, delegation compositions and the recovery pump. Absent
-  # means the node boots A1-only and silently has no delegation or durable
-  # recovery — a template that omits it would start a degraded node.
   admissionRuns: true
-  # `cloudOrigin` is deliberately absent: cloud target scopes stay honestly
-  # unrouted until an operator configures which cloud this node belongs to.

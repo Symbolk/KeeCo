@@ -136,7 +136,7 @@ export class NativeAppStoreSourceCore implements AppStorePublicationVerifier {
    * Mapped drafts remain protected/retryable; no installation/permission writes. */
   /** Trusted host preparation may select one shipped domain without importing unrelated applications. */
   async initializeKey(owner: AppStoreOwner, key: string) {
-    const definition = this.definitions.filter((entry) => entry.sourceKey === key).at(-1);
+    const definition = this.currentDefinitions.find((entry) => entry.sourceKey === key);
     if (!definition) throw new AppStoreError('app_store_not_found');
     return this.initializeOne(owner, definition);
   }

@@ -1054,21 +1054,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.artifact-design-fixture-note {
-  position: fixed;
-  bottom: 8px;
-  right: 20px;
-  z-index: 100;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--app-muted);
-  border: 1px solid var(--app-border-soft);
-  border-radius: 6px;
-  background: var(--app-surface);
-}
 .artifact-pagination {
   display: flex;
   justify-content: flex-end;

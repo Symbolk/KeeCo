@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { AppStorePreparationPoller } from './app-store-preparation-poller.js';
+import { previouslyPublishedTodoSharing } from './app-store-todos-history.js';
 import { newEntityId } from '@keeco/ids';
 import {
   AppStoreError,
@@ -104,8 +105,8 @@ export const findNativeDataApplication = (catalog: AppStoreCatalog, owner: AppSt
   findNativeBuiltinApplication(catalog, owner, dataHostDefinition);
 export const todosHostDefinition: BuiltinHostDefinition = {
   key: 'todos',
-  revision: '2026.11.08.1',
-  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1', '2026.11.08.1'],
+  revision: '2026.11.11.1',
+  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1', '2026.11.08.1', '2026.11.11.1'],
   hosts: ['desktop', 'mobile'],
   legacy: ['2026.10.31.1'],
   path: '/?homeView=todos',
@@ -118,7 +119,7 @@ export const todosHostDefinition: BuiltinHostDefinition = {
 };
 export const webTodosHostDefinition: BuiltinHostDefinition = {
   ...todosHostDefinition,
-  compatible: ['2026.11.08.1'],
+  compatible: ['2026.11.08.1', '2026.11.11.1'],
   legacy: [],
   hosts: ['web'],
   abi: { ...todosHostDefinition.abi, abi: 'keeco-todos-account-pg-v1' }
@@ -225,18 +226,21 @@ export const findNativeNotificationsApplication = (
   catalog: AppStoreCatalog,
   owner: AppStoreOwner
 ) => findNativeBuiltinApplication(catalog, owner, notificationsHostDefinition);
+function shippedBuiltinDescriptions(key: BuiltinHostDefinition['key']) {
+  return [previouslyPublishedTodoSharing(), ...nativeAppStoreDescriptionHistory()].filter(
+    (entry) => entry.sourceKey === key
+  );
+}
 export async function findNativeBuiltinApplication(
   catalog: AppStoreCatalog,
   owner: AppStoreOwner,
   spec: BuiltinHostDefinition
 ) {
-  const definitions = nativeAppStoreDescriptionHistory()
-    .filter(
-      (entry) =>
-        entry.sourceKey === spec.key &&
-        [...spec.compatible, ...(spec.legacy ?? [])].some((revision) => revision === entry.revision)
-    )
+  const revisions = new Set([...spec.compatible, ...(spec.legacy ?? [])]);
+  const definitions = shippedBuiltinDescriptions(spec.key)
+    .filter((entry) => revisions.has(entry.revision))
     .reverse();
+  const shipped = new Set(definitions.map((entry) => JSON.stringify(entry)));
   for (const definition of definitions) {
     const mapped = await catalog.findSource(
       owner,
@@ -251,20 +255,22 @@ export async function findNativeBuiltinApplication(
     if (
       !sameOwner(item.owner, owner) ||
       itemId !== item.id ||
-      JSON.stringify(description) !== JSON.stringify(definition) ||
+      !shipped.has(JSON.stringify(description)) ||
+      description.sourceIdentity !== definition.sourceIdentity ||
+      description.revision !== definition.revision ||
       JSON.stringify({
         kind: item.kind,
         name: item.name,
         summary: item.summary,
         publisherName: item.publisherName,
         visibility: item.visibility
-      }) !== JSON.stringify(definition.item) ||
+      }) !== JSON.stringify(description.item) ||
       !version ||
       JSON.stringify({
         label: version.label,
         artifactDigest: version.artifactDigest,
         manifest: version.manifest
-      }) !== JSON.stringify(definition.version)
+      }) !== JSON.stringify(description.version)
     )
       throw new AppStoreError('app_store_source_drift');
     return mapped;
@@ -302,9 +308,7 @@ export class AppStoreBuiltinHost {
     readonly host: AgendaNativeHost,
     readonly definition: BuiltinHostDefinition = agendaHostDefinition
   ) {
-    this.descriptions = nativeAppStoreDescriptionHistory().filter(
-      (entry) => entry.sourceKey === definition.key
-    );
+    this.descriptions = shippedBuiltinDescriptions(definition.key);
   }
   private async scope(): Promise<AppStorePreparationScope | null> {
     const supported: AppStorePreparationScope['supported'] = [];

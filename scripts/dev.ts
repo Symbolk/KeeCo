@@ -21,9 +21,8 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: { config: { type: 'string' } }
 });
-// An existing --config-only invocation keeps selecting its backend from the supplied profile.
-const mode = positionals[0] ?? (values.config === undefined ? 'desktop' : undefined);
-if (positionals.length > 1 || (mode !== undefined && !['desktop', 'web', 'both'].includes(mode)))
+const mode = positionals[0] ?? 'desktop';
+if (positionals.length > 1 || !['desktop', 'web', 'both'].includes(mode))
   throw new Error('Usage: npm run dev [desktop|web|both] [-- --config <file>]');
 const browserRequested = mode === 'web' || mode === 'both';
 const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);

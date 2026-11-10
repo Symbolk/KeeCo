@@ -237,6 +237,85 @@ it('lets the focused editor consume Ctrl+K before opening session search', async
   fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k', ctrlKey: true });
   expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
 });
+it('opens a fresh conversation on plain K from the sidebar surface, not from inputs', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const locationProbe = { where: '/session/one', state: undefined as unknown };
+  function LocationProbe() {
+    const location = useLocation();
+    locationProbe.where = location.pathname;
+    locationProbe.state = location.state;
+    return null;
+  }
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route
+            path="/session"
+            element={
+              <>
+                <Content />
+                <LocationProbe />
+              </>
+            }
+          />
+          <Route path="/session/:id" element={<Content />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByRole('link', { name: '测试会话' });
+  // The advertised hint sits beside the entry link without polluting its name.
+  expect(
+    screen.getByRole('link', { name: '新会话' }).querySelector('.sess-new-session-key')
+  ).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '局部编辑器' }), { key: 'k' });
+  expect(locationProbe.where).toBe('/session/one');
+  fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k' });
+  // Parity with the visible 新会话 shortcut: same destination, no host state.
+  await waitFor(() => expect(locationProbe.where).toBe('/session'));
+  expect(locationProbe.state).toBeNull();
+});
+it('keeps plain K working in the unified shell while its navigation owns Ctrl+K', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const locationProbe = { where: '/session/one', state: undefined as unknown };
+  function LocationProbe() {
+    const location = useLocation();
+    locationProbe.where = location.pathname;
+    locationProbe.state = location.state;
+    return null;
+  }
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout navigation={<nav aria-label="工作区导航" />} />}>
+          <Route
+            path="/session"
+            element={
+              <>
+                <Content />
+                <LocationProbe />
+              </>
+            }
+          />
+          <Route path="/session/:id" element={<Content />} />
+        </Route>
+        <Route path="/" element={<LocationProbe />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByRole('link', { name: '测试会话' });
+  // The unified shell mounts WorkspaceNavigation, whose own listener owns
+  // Ctrl+K search; this layout must not open a second dialog for it.
+  fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+  expect(screen.queryByRole('dialog', { name: '搜索会话' })).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'k' });
+  // Same destination as the visible 新会话 entry in the unified shell.
+  await waitFor(() => expect(locationProbe.where).toBe('/'));
+  expect(locationProbe.state).toMatchObject({ newConversation: true });
+});
 it('collapses unassigned history independently and opens a scoped search dialog', async () => {
   appearance.style = 'web';
   appearance.compact = false;
@@ -246,7 +325,9 @@ it('collapses unassigned history independently and opens a scoped search dialog'
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
-  expect(screen.getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
   fireEvent.click(toggle);
   expect(screen.getByRole('link', { name: '测试会话' })).toBeTruthy();
   fireEvent.click(toggle);
@@ -323,10 +404,10 @@ it('moves focus out before hiding the compact navigation and restores its trigge
 it('opens the existing project navigation for the application entry on compact screens', async () => {
   render(<Fixture initialEntry="/session?navigation=projects" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(within(history).getByRole('region', { name: '项目' })).toBeTruthy();
-  expect(within(history).getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe(
-    'true'
-  );
+  expect(within(history).getByRole('region', { name: '项目与会话' })).toBeTruthy();
+  expect(
+    within(history).getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')
+  ).toBe('true');
 });
 
 it('hardware back closes the compact history drawer through its own owner', async () => {
@@ -362,7 +443,7 @@ it('opens project files in the content host without replacing project/session na
   fireEvent.click(screen.getByRole('button', { name: '浏览项目文件' }));
   const history = screen.getByRole('navigation', { name: '会话历史' });
   expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
-  expect(within(history).getByRole('button', { name: '项目' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '项目与会话' })).toBeTruthy();
   expect(within(history).queryByRole('tabpanel')).toBeNull();
   expect(screen.getByRole('tabpanel', { name: '项目文件' }).textContent).toBe('代码项目');
 });

@@ -298,10 +298,6 @@ export function registerMatterHistoryRoutes(
     })
   );
 
-  // The update route speaks POST only (`apiUpdate` in endpoints.ts). The GET
-  // literal only appears inside the client-side design-demo mock
-  // (installDesignSuite.ts) — a GET here is a method mismatch, not a missing
-  // dependency.
   app.get('/api/self/v1/matter/update', async (_request, reply) => {
     return reply.code(405).send({
       error: {

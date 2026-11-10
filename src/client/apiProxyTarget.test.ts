@@ -3,9 +3,8 @@ import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './api
 
 describe('development API proxy contract', () => {
   it('resolves HTTP(S) targets and rejects non-HTTP or relative targets', () => {
-    expect(resolveApiProxyTarget()).toBe('http://localhost:8080');
     expect(resolveApiProxyTarget(' https://api.example.com/ ')).toBe('https://api.example.com');
-    for (const target of ['/api', 'file:///tmp/api', 'ws://localhost', 'invalid']) {
+    for (const target of ['', '/api', 'file:///tmp/api', 'ws://localhost', 'invalid']) {
       expect(() => resolveApiProxyTarget(target)).toThrow('absolute HTTP(S)');
     }
   });

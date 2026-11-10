@@ -359,47 +359,6 @@ export interface TeamMembersRequest {
   role?: string;
 }
 
-export interface MemberImportRow {
-  email: string;
-  displayName: string;
-  role?: RoleCode;
-  teamName?: string;
-}
-
-export interface MemberImportRequest {
-  dryRun: boolean;
-  rows: MemberImportRow[];
-}
-
-export interface MemberImportResultRow {
-  row: number;
-  email: string;
-  displayName: string;
-  role: string;
-  teamName?: string;
-  status: string;
-  errors?: string[];
-  userId?: string;
-}
-
-export interface MemberImportResult {
-  dryRun: boolean;
-  imported: number;
-  invalid: number;
-  rows: MemberImportResultRow[];
-}
-
-export interface MemberDeactivationImpact {
-  userId: string;
-  apiKeyCount: number;
-  runningAgentCount: number;
-  ownedTeamCount: number;
-  ownerTransferRequired: string[];
-  affectedResources: string[];
-  canDeactivate: boolean;
-  requiresAcknowledgement: boolean;
-}
-
 export type EnterpriseAuthProvider = 'saml' | 'oidc' | 'ldap' | 'wecom' | 'feishu' | 'dingtalk';
 
 export interface EnterpriseAuthSettings {

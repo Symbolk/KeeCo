@@ -41,6 +41,8 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';
+import { projectNavigationGroups } from './projectNavigationGroups';
+import { useProjectsCatalog } from './ProjectControls';
 import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
@@ -118,24 +120,6 @@ function SessionLayoutHost({
   const [searchOpen, setSearchOpen] = useState(false);
   const desktopWindow = useDesktopWindow();
   useEffect(() => {
-    if (navigation || desktopWindow?.foreground === false || !historyAvailable) return;
-    const shortcut = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        (event.target instanceof Element && event.target.closest('[role="dialog"]'))
-      )
-        return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setSearchOpen(true);
-      }
-    };
-    // Let the focused editor handle its own shortcuts before opening global search.
-    document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
-  }, [desktopWindow?.foreground, historyAvailable, navigation]);
-  useEffect(() => {
     if (!historyAvailable) setSearchOpen(false);
   }, [historyAvailable]);
   const activeId = location.pathname.startsWith('/session/')
@@ -183,6 +167,48 @@ function SessionLayoutHost({
     if (focused instanceof HTMLElement && sidebarRef.current?.contains(focused)) focused.blur();
     setHistoryOpen(false);
   }, []);
+  const openNewSession = useCallback(() => {
+    if (navigationGuard.current && !navigationGuard.current()) return;
+    if (mobile) closeHistory();
+    navigate(
+      navigation ? '/' : '/session',
+      navigation ? { state: { newConversation: true } } : undefined
+    );
+  }, [mobile, closeHistory, navigate, navigation]);
+  useEffect(() => {
+    if (desktopWindow?.foreground === false || !historyAvailable) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            '[role="dialog"], [role="menu"], input, textarea, select, [contenteditable="true"]'
+          ))
+      )
+        return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        // In the unified workspace shell (navigation mounted) global search is
+        // owned by WorkspaceNavigation's own Ctrl+K listener; don't open a
+        // second modal here.
+        if (navigation) return;
+        event.preventDefault();
+        setSearchOpen(true);
+      } else if (
+        event.key.toLowerCase() === 'k' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        // The sidebar's badge advertises this shortcut for a fresh conversation.
+        event.preventDefault();
+        openNewSession();
+      }
+    };
+    // Let the focused editor handle its own shortcuts before opening global search.
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, [desktopWindow?.foreground, historyAvailable, navigation, openNewSession]);
   useNativeOverlayBackClaim(mobile && historyVisible, closeHistory);
   useEffect(() => {
     if (!mobile || !historyVisible) return;
@@ -229,6 +255,7 @@ function SessionLayoutHost({
   }, [mobile, historyOpen, closeHistory]);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
+  const catalog = useProjectsCatalog();
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -385,6 +412,105 @@ function SessionLayoutHost({
 
   // One history definition, presented in the desktop sidebar or the mobile home.
   // Other mobile pages expose it inside the push navigation.
+  const projectNames = useMemo(() => {
+    const groups = projectNavigationGroups(catalog.projects);
+    return (projectId?: string | null) =>
+      projectId
+        ? (groups.find((group) => group.members.some((member) => member.id === projectId))?.name ??
+          catalog.projects.find((project) => project.id === projectId)?.name)
+        : undefined;
+  }, [catalog.projects]);
+  // Merged browsing lists recent conversations first; the project tree follows.
+  const historyList = (
+    <>
+      {loading && !sessions.length ? (
+        <p className="sess-muted" role="status">
+          {interfaceCopy('读取中…')}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="sess-muted" role="alert">
+          {error}
+          <ControlButton
+            htmlType="button"
+            className="sess-text-button"
+            onClick={() => setReload((value) => value + 1)}
+          >
+            {interfaceCopy('重试')}
+          </ControlButton>
+        </p>
+      ) : null}
+      {(!navigation || visible.length > 0) && (
+        <div className="sess-project-heading">
+          <h2>
+            <SidebarSectionButton
+              htmlType="button"
+              className="sess-section-toggle"
+              aria-expanded={!historyCollapsed}
+              aria-controls="session-history-list"
+              onClick={() => setHistoryCollapsed((value) => !value)}
+            >
+              {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
+              {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+            </SidebarSectionButton>
+          </h2>
+        </div>
+      )}
+      <div id="session-history-list" hidden={historyCollapsed}>
+        {groups.map(([label, entries]) => (
+          <section className="sess-history-group" key={label}>
+            <h2>{label}</h2>
+            <ul>
+              {entries.map((entry) => (
+                <li key={entry.id}>
+                  <SessionProjectMenu session={entry}>
+                    <SidebarLink
+                      draggable={false}
+                      to={`/session/${encodeURIComponent(entry.id)}`}
+                      className="sess-history-entry"
+                      aria-current={entry.id === activeId ? 'page' : undefined}
+                      title={sessionTitle(entry)}
+                      onClick={() => {
+                        if (mobile) closeHistory();
+                      }}
+                    >
+                      <NativeAgentBadge iconOnly source={entry.externalAgent} />
+                      <span className="sess-history-line">
+                        <span>{sessionTitle(entry)}</span>
+                        {projectNames(entry.projectId) ? (
+                          <small>{projectNames(entry.projectId)}</small>
+                        ) : null}
+                      </span>
+                      {entry.lifecycle === 'archived' ? (
+                        <small>{interfaceCopy('归档')}</small>
+                      ) : null}
+                    </SidebarLink>
+                  </SessionProjectMenu>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {cursor ? (
+          <ControlButton
+            htmlType="button"
+            className="sess-text-button"
+            disabled={loading}
+            onClick={() => void loadMore()}
+          >
+            {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
+          </ControlButton>
+        ) : null}
+        {!navigation && !loading && !error && !visible.length ? (
+          <p className="sess-muted">
+            {displayMode === 'recent'
+              ? interfaceCopy('暂无会话')
+              : interfaceCopy('暂无未归入项目的会话')}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
   const historyContent = (
     <div className="sess-history-content">
       <div className="sess-history-tools">
@@ -399,6 +525,9 @@ function SessionLayoutHost({
         >
           <Plus size={15} />
           {interfaceCopy('新会话')}
+          <kbd className="sess-new-session-key" aria-hidden="true">
+            K
+          </kbd>
         </SidebarLink>
         {(!navigation || mobile) && (
           <SidebarIconButton
@@ -435,6 +564,7 @@ function SessionLayoutHost({
             }}
           />
         ) : null}
+        {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
         {status === 'authenticated' ? (
           <ProjectNavigation
             key={identity}
@@ -455,87 +585,7 @@ function SessionLayoutHost({
             }}
           />
         ) : null}
-        {loading && !sessions.length ? (
-          <p className="sess-muted" role="status">
-            {interfaceCopy('读取中…')}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="sess-muted" role="alert">
-            {error}
-            <ControlButton
-              htmlType="button"
-              className="sess-text-button"
-              onClick={() => setReload((value) => value + 1)}
-            >
-              {interfaceCopy('重试')}
-            </ControlButton>
-          </p>
-        ) : null}
-        {(!navigation || visible.length > 0) && (
-          <div className="sess-project-heading">
-            <h2>
-              <SidebarSectionButton
-                htmlType="button"
-                className="sess-section-toggle"
-                aria-expanded={!historyCollapsed}
-                aria-controls="session-history-list"
-                onClick={() => setHistoryCollapsed((value) => !value)}
-              >
-                {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
-                {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-              </SidebarSectionButton>
-            </h2>
-          </div>
-        )}
-        <div id="session-history-list" hidden={historyCollapsed}>
-          {groups.map(([label, entries]) => (
-            <section className="sess-history-group" key={label}>
-              <h2>{label}</h2>
-              <ul>
-                {entries.map((entry) => (
-                  <li key={entry.id}>
-                    <SessionProjectMenu session={entry}>
-                      <SidebarLink
-                        draggable={false}
-                        to={`/session/${encodeURIComponent(entry.id)}`}
-                        className="sess-history-entry"
-                        aria-current={entry.id === activeId ? 'page' : undefined}
-                        title={sessionTitle(entry)}
-                        onClick={() => {
-                          if (mobile) closeHistory();
-                        }}
-                      >
-                        <NativeAgentBadge iconOnly source={entry.externalAgent} />
-                        <span>{sessionTitle(entry)}</span>
-                        {entry.lifecycle === 'archived' ? (
-                          <small>{interfaceCopy('归档')}</small>
-                        ) : null}
-                      </SidebarLink>
-                    </SessionProjectMenu>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {cursor ? (
-            <ControlButton
-              htmlType="button"
-              className="sess-text-button"
-              disabled={loading}
-              onClick={() => void loadMore()}
-            >
-              {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
-            </ControlButton>
-          ) : null}
-          {!navigation && !loading && !error && !visible.length ? (
-            <p className="sess-muted">
-              {displayMode === 'recent'
-                ? interfaceCopy('暂无会话')
-                : interfaceCopy('暂无未归入项目的会话')}
-            </p>
-          ) : null}
-        </div>
+        {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
         {status === 'authenticated' && (
           <RemoteSessionNavigation
             identity={identity}

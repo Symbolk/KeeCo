@@ -38,6 +38,7 @@ describe('admin documentation navigation', () => {
       'agent-center': '/docs/admin/agent-apps/agent-center',
       workflows: '/docs/admin/agent-apps/workflows',
       'agent-runtime-observability': '/docs/admin/agent-apps/agent-runtime-observability',
+      'session-monitor': '/docs/admin/agent-apps/agent-runtime-observability',
       plugins: '/docs/admin/agent-apps/plugins',
       skills: '/docs/admin/agent-apps/skills',
       websearch: '/docs/admin/agent-apps/websearch',

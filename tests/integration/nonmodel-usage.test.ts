@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
 import {
   PgUsageStore,
   UsageMeter,
@@ -23,11 +21,10 @@ import {
   WebSearchService
 } from '@keeco/websearch';
 import { fixture, eventually } from '../fixtures/websearch/server.js';
-// Written here, executed only by root in its exclusive serial PostgreSQL window.
-// The explicit test YAML is validated by loadConfig; connection strings are never printed.
+import { openMigratedTestPool } from '../helpers/bounded-test-database.js';
 const descriptor = resolve('.local/test-database.yaml');
 const describePg = existsSync(descriptor) ? describe : describe.skip;
-const schema = `nonmodel_${randomUUID().replaceAll('-', '')}`;
+const cleanup: (() => Promise<unknown>)[] = [];
 const at = '2026-09-19T05:00:00.000Z';
 let pool: Pool;
 let ledger: PgUsageStore;
@@ -53,28 +50,11 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
   beforeAll(async () => {
     const config = await loadConfig(descriptor);
     if (!config.database) throw new Error('explicit test database required');
-    pool = createPool({ ...config.database, schema, maxConnections: 5 }, () => undefined);
-    await pool.query(`CREATE SCHEMA "${schema}"`);
-    try {
-      await pool.query(await readFile(resolve('migrations/0009_usage_events.sql'), 'utf8'));
-      await pool.query(
-        await readFile(resolve('migrations/0042_usage_nonmodel_events.sql'), 'utf8')
-      );
-      ledger = new PgUsageStore(pool);
-    } catch (error) {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-      await pool.end();
-      throw error;
-    }
+    pool = await openMigratedTestPool(config.database, cleanup);
+    ledger = new PgUsageStore(pool);
   });
   afterAll(async () => {
-    if (pool && !pool.ended) {
-      try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await pool.end();
-      }
-    }
+    for (const close of cleanup.splice(0).reverse()) await close();
   });
   it('persists canonical non-model facts across reopen, isolates tenants, and keeps model cost semantics', async () => {
     const event = fact();

@@ -1,5 +1,6 @@
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -14,6 +15,10 @@ import {
 } from '@keeco/creator-runtime';
 import { agentCreatorContribution } from '@keeco/agent-creator';
 import { CreatorCodeArchive } from '../packages/execution-plane/src/creator-code.js';
+
+const { version: zodVersion } = createRequire(import.meta.url)('zod/package.json') as {
+  version: string;
+};
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -132,7 +137,7 @@ describe('Creator retained executable closures', () => {
           name:input.content.name, summary:input.content.strategy + ':${marker}',digest:host.digest(input.content)}; }
       }; }
     `,
-        { zod: '4.6.5' }
+        { zod: zodVersion }
       );
     await write('old');
     const old = await new CreatorCodeArchive(f.options).retain(metadata);

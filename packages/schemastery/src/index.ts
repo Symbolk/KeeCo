@@ -6,7 +6,7 @@
  * Adopted from the upstream `schemastery` source as vendored by
  * deepseek-harness at commit 477b4f420553e8a52c2fbccc464d7561b239c443
  * (`vendor/schemastery`, published as `@deepseek-ai/schemastery` 3.18.4;
- * see runtime/upstream-lock.json and runtime/ADOPTION-MAP.md). KeeCo owns
+ * see docs/runtime/upstream-lock.json and docs/runtime/ADOPTION-MAP.md). KeeCo owns
  * this copy; the validator semantics — callable instances, resolvers,
  * volatile fields, serialization refs, and the standard-schema interface —
  * are preserved exactly.

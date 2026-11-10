@@ -1,5 +1,5 @@
 /**
- * US04 recovery (runtime/HARNESS-EXECUTION-CONTRACTS.md R01/R02/R04/R05):
+ * US04 recovery (docs/runtime/HARNESS-EXECUTION-CONTRACTS.md R01/R02/R04/R05):
  * instance-restart durability over a throwaway schema with 0164 applied.
  * "Restart" here = dropping every in-process object (store, admission,
  * service, scheduler, port) and rebuilding them over the same database —

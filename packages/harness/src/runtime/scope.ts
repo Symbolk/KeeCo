@@ -1,7 +1,7 @@
 /**
  * Scoped-context primitives (adopted from deepseek-harness `dsh-scope`,
  * commit 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json and THIRD-PARTY-NOTICES.md).
+ * docs/runtime/upstream-lock.json and THIRD-PARTY-NOTICES.md).
  *
  * KeeCo owns this implementation. The semantics are preserved exactly:
  * mint a Cordis context that tags registrations with an opaque identity,

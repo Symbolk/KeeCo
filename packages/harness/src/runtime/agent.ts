@@ -6,7 +6,7 @@
  *
  * Adopted from deepseek-harness `dsh-agent` (commit
  * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json and runtime/ADOPTION-MAP.md). KeeCo owns this
+ * docs/runtime/upstream-lock.json and docs/runtime/ADOPTION-MAP.md). KeeCo owns this
  * implementation; the registry publication lifecycle (enter/announce/detach
  * pairing), the initiator drain protocol, the fused scope-carrier dispatch,
  * and the consumed-work fold are preserved exactly.

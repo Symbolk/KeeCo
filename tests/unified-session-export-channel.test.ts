@@ -1,5 +1,5 @@
 /**
- * US11 (runtime/UNIFIED-SESSION-CONTRACTS.md §8.4): the production export
+ * US11 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §8.4): the production export
  * DeliveryChannel — the one channel with real backing in this deployment.
  * Pure behavior over fakes:
  *

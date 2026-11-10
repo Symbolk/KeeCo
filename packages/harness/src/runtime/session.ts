@@ -6,7 +6,7 @@
  *
  * Adopted from deepseek-harness `dsh-session`, `dsh-session-persistence`, and
  * `dsh-session-projection` (commit 477b4f420553e8a52c2fbccc464d7561b239c443,
- * MIT; see runtime/upstream-lock.json and runtime/ADOPTION-MAP.md). KeeCo owns
+ * MIT; see docs/runtime/upstream-lock.json and docs/runtime/ADOPTION-MAP.md). KeeCo owns
  * this implementation; the log semantics — contiguous seqs, the surface
  * contract (markers, source references, positional replacement), fold caches,
  * store publication lifecycle, fork seeds, storage validation, and the

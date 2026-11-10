@@ -1,5 +1,5 @@
 /**
- * US03 (runtime/UNIFIED-SESSION-CONTRACTS.md §4): PgSessionAdmission against
+ * US03 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §4): PgSessionAdmission against
  * a throwaway schema with migration 0164 applied, sharing the pool with
  * PgSessionStore exactly like production wiring. The token-locked accept
  * transaction, dispositions decided against real agent_runs rows, the input

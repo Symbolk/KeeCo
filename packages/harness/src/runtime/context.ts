@@ -4,8 +4,8 @@
  * per-step assembly waterfall.
  *
  * Adopted from deepseek-harness `dsh-system-prompt` (commit
- * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see runtime/upstream-lock.json
- * and runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
+ * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see docs/runtime/upstream-lock.json
+ * and docs/runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
  * semantics — scoped shadowing, one deterministic order, strict `{{variable}}`
  * interpolation, complete-section enforcement, the authoritative assemble
  * waterfall — are preserved exactly.

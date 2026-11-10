@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
  * detail read boundary, and the v1 tenant unconfigured model-specs boundary. The ASR
  * websocket route only matches upgrade requests (plain GET is a route
  * miss, 404); the upgrade handshake itself is live-verified by
- * scripts/acceptance/p19-live-batch31-remaining-faces.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch31-remaining-faces.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

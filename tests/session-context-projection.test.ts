@@ -1,5 +1,5 @@
 /**
- * US06 item projection + context snapshots (runtime/UNIFIED-SESSION-CONTRACTS.md
+ * US06 item projection + context snapshots (docs/runtime/UNIFIED-SESSION-CONTRACTS.md
  * §9/§12, UX §5): items aggregate events into semantic rows (never one row per
  * event), the fold is idempotent and rebuildable from the log alone, and the
  * context snapshot derives from authorized facts with per-section budgets and

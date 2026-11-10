@@ -1,5 +1,5 @@
 /**
- * US02 (runtime/UNIFIED-SESSION-CONTRACTS.md §3): PgSessionStore against a
+ * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): PgSessionStore against a
  * throwaway schema with migration 0164 applied. Identity, alias resolution,
  * revision/stop-epoch CAS, membership policy bumps, constructive one-live-root
  * binding on agent_runs, and transactional seq allocation with source-id

@@ -7,8 +7,7 @@ import type { ModelSubmissionReference, RunContextReference } from '@keeco/agent
  * `@keeco/collaboration` — the aggregate is retired, the package stays in-repo
  * only as the transitional outer-run authority the store-seed PG suites drive.
  * The observations/resources projections and the compat read paths keep
- * serving READ-ONLY facts from the historical `collaboration_*` tables
- * (UNIFIED-SESSION-MIGRATION-MAP §8 A4), so their contracts live HERE.
+ * serving READ-ONLY facts from the historical `collaboration_*` tables.
  *
  * Every shape below is copied verbatim from the retired package (the package's
  * definitions remain the audit reference). This module is a FROZEN legacy

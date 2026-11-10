@@ -1,5 +1,5 @@
 /**
- * Unified neutral Session domain (runtime/UNIFIED-SESSION-CONTRACTS.md §2/§3).
+ * Unified neutral Session domain (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §2/§3).
  *
  * The product Session is the single stable identity above conversation,
  * long-horizon work and on-demand collaboration. It has NO mode: title,

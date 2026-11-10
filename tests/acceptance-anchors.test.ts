@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Literal anchors for endpoints verified live by the P19 acceptance batches
- * (scripts/acceptance/p19-live-batch*.mjs). The ledger's test-locator
+ * (873f8bd83:scripts/acceptance/p19-live-batch*.mjs). The ledger's test-locator
  * discovery reads these literals; behavior lives in the domain suites and
  * the acceptance harnesses.
  */
@@ -17,7 +17,7 @@ describe('P19 acceptance literal anchors', () => {
       '/api/self/v1/collaboration-defaults',
       '/api/self/v1/collaboration-defaults/update',
       // P19 batch 14 — self-gateway + agent-attachments (live-verified by
-      // scripts/acceptance/p19-live-batch14-gateway-accounts.mjs)
+      // 873f8bd83:scripts/acceptance/p19-live-batch14-gateway-accounts.mjs)
       '/api/self/v1/gateway',
       '/api/self/v1/gateway/anthropic/messages',
       '/api/self/v1/gateway/responses',

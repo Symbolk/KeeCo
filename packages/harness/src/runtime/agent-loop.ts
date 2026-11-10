@@ -8,7 +8,7 @@ import { ensureOutputContinuation } from './output-continuation.js';
  *
  * Adopted from deepseek-harness `dsh-agent-loop` (commit
  * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json and runtime/ADOPTION-MAP.md). KeeCo owns this
+ * docs/runtime/upstream-lock.json and docs/runtime/ADOPTION-MAP.md). KeeCo owns this
  * implementation; the phase machine (idle/maintenance/running with the
  * wake-latch and cancel-convergence protocol), the fused-ownership prepare()
  * with reverse memoized teardown, the interrupted-turn resume repair, the

@@ -14,7 +14,7 @@ import { registerResidualRoutes } from '../apps/api/src/residual.js';
  * tenant-scope pages (service-monitor probes the real database), actions
  * explicitly refuse unimplemented operations, and the sandbox pair answers the documented
  * 404/503 while no fleet adapter is composed. Live-stack verification of
- * the same contract lives in scripts/acceptance/p19-live-batch19-mirrors.mjs.
+ * the same contract lives in 873f8bd83:scripts/acceptance/p19-live-batch19-mirrors.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

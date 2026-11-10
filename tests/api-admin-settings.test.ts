@@ -19,7 +19,7 @@ import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js
  * protocol-specs surfaces, login-host CRUD with sealed SMTP password and
  * per-host OAuth configuration, and tenant SSO settings with sealed client
  * secrets. Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch10-admin-settings.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch10-admin-settings.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

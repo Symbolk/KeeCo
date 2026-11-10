@@ -15,7 +15,7 @@ import { registerOpsRoutes } from '../apps/api/src/ops.js';
  * round-trips (first quota read materializes the default row), the five ops
  * read projections, and the ops action → audit-trail write/read-back loop.
  * Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch9-tenants-ops.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch9-tenants-ops.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

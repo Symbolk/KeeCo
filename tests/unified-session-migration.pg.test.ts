@@ -1,5 +1,5 @@
 /**
- * US02/M01 (runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
+ * US02/M01 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
  * legacy-root alias backfill. Assistant sessions and collaborations map to
  * unified sessions with ids preserved; a collaboration referenced by an
  * assistant session aliases THAT session (no duplicate identity); history

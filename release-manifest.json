@@ -1,6 +1,6 @@
 {
-  "release": "keeco-6a6b907e6cb3",
-  "sourceDigest": "6a6b907e6cb3207c5a5a0dffabae686c9cba21c927fb5cf2d64c0e1ef2d34a73",
+  "release": "keeco-6fc688a8e025",
+  "sourceDigest": "6fc688a8e025f5512709f6cb2d332b9922156ef9e92dbfa7297cf5e1cffc03f8",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4968,7 +4968,7 @@
     },
     {
       "file": "packages/contracts/src/collaboration-work.ts",
-      "sha256": "1b050ee6045490207442298136ae175fd6dc4c7a9238f158b01b8d6025d2939d"
+      "sha256": "2493c4b38d9d2f4f736d04e01dca7cad58e280b9399682c4689bcfce99799c8b"
     },
     {
       "file": "packages/contracts/src/companion-execution.ts",
@@ -5356,7 +5356,7 @@
     },
     {
       "file": "packages/contracts/src/session.ts",
-      "sha256": "58a7d46c277bb2a25845c5eca57b1ae9ec8ee2539039879721a326f041954ab3"
+      "sha256": "a9938d3de940bdd8a194308e952b2b90b6f6a0857c29815ef75d797352f75198"
     },
     {
       "file": "packages/contracts/src/sha256.ts",
@@ -6716,7 +6716,7 @@
     },
     {
       "file": "packages/harness/src/runtime/agent-loop.ts",
-      "sha256": "cdea61fd01b10be879827dc112ec6c1081aee9da98589c7a48decadb6ef58af0"
+      "sha256": "60c0f79f2cc7497a0543a1c926eb97cba99e91dd5de3e29e7f1f0001cb35b64e"
     },
     {
       "file": "packages/harness/src/runtime/agent-node.ts",
@@ -6724,7 +6724,7 @@
     },
     {
       "file": "packages/harness/src/runtime/agent.ts",
-      "sha256": "53ef79b3026cf641c47c07d7c8fa50b9662d1edc2fabe9e99afa64ec67c1477c"
+      "sha256": "6ad8aac6424c729432b01246403b3c76bc67e3ec5a59e998254c60664ecc5aac"
     },
     {
       "file": "packages/harness/src/runtime/context-policy.ts",
@@ -6732,7 +6732,7 @@
     },
     {
       "file": "packages/harness/src/runtime/context.ts",
-      "sha256": "19551a278fcf973a0ccbb96e94629d6f5f83ca82b7cb0a75ae9ffaebbd1342a5"
+      "sha256": "d083ed5da24cf463313b1380774401841c11e92f6a0605a7654d254464e39dde"
     },
     {
       "file": "packages/harness/src/runtime/decision-loop.ts",
@@ -6752,7 +6752,7 @@
     },
     {
       "file": "packages/harness/src/runtime/models.ts",
-      "sha256": "8299a720601fcbebbc72138ceb9e5baae65477d46d6d81f1128f261f8ebc588e"
+      "sha256": "200f9d0370034b7865aeadb4b2115885d236afbf79f0d5f921622da033739298"
     },
     {
       "file": "packages/harness/src/runtime/output-continuation.ts",
@@ -6772,7 +6772,7 @@
     },
     {
       "file": "packages/harness/src/runtime/presentation.ts",
-      "sha256": "fb318e9b3ccb14f94af7ed0639606cf756ac9d8435be5c15dea0de5717b217ca"
+      "sha256": "960634d57eaa83bf82ce4de195d6c613037454599d1f6551284d8652fb8d6e7a"
     },
     {
       "file": "packages/harness/src/runtime/resident-log.ts",
@@ -6780,7 +6780,7 @@
     },
     {
       "file": "packages/harness/src/runtime/scope.ts",
-      "sha256": "8776bd82a87baddc406f2f5cd3dd4490b47e00c5fbe9fa7c233081fd0549154e"
+      "sha256": "e08e981a3a5617d41d1c545a7c4fac1259cec1bdce045269eea8aa643d5175f0"
     },
     {
       "file": "packages/harness/src/runtime/session-node.ts",
@@ -6788,7 +6788,7 @@
     },
     {
       "file": "packages/harness/src/runtime/session.ts",
-      "sha256": "f5c66419c995e5049253e97dda65a272a76bc51104e7831589bc9168a615ac71"
+      "sha256": "8ee54d36ad657c587beff05e9b5be171a14d031d0cf2b7e7a8708b8055cab0fb"
     },
     {
       "file": "packages/harness/src/runtime/strategy.ts",
@@ -6800,19 +6800,19 @@
     },
     {
       "file": "packages/harness/src/runtime/timeout.ts",
-      "sha256": "25eddc2206f00bc0c270ab778054e1215a4a779ae5a9a0e84a4c87ef73516729"
+      "sha256": "60d32155ba56cd580b7e9a66a6344e827a34c890115f2d8a91c5bd925e2f7b18"
     },
     {
       "file": "packages/harness/src/runtime/tools.ts",
-      "sha256": "aa91e513547b3824afd17b5b16b232ad2cc026da7da3f20148d2513faebde467"
+      "sha256": "052159e1f2944cb38974a49fddb535956d0bca83773796af60d564c215465f47"
     },
     {
       "file": "packages/harness/src/runtime/types.ts",
-      "sha256": "eb9ff5613fbb7401218bf16c92af51159e8f100b3be1410ae14a407d16c82b8c"
+      "sha256": "2037c5a0c73fb74153bf5e8e65b4c6d00631820bd16d8f2dbfbb6b3f962124f6"
     },
     {
       "file": "packages/harness/src/runtime/values.ts",
-      "sha256": "ae11f4ca0e68eeac3d95c2c6c6ec27a81e2c62cf3e7729f3619403884b47b4f9"
+      "sha256": "3e6fe76eab4bc758092ef2796f2e84c98043f3b875bf5149aa113c9cb5f03768"
     },
     {
       "file": "packages/harness/src/runtime/version.ts",
@@ -12480,11 +12480,11 @@
     },
     {
       "file": "packages/plugins/src/builtin/sessions/service/src/domain.ts",
-      "sha256": "d53619edacc0ce3b4d0c6dddc5145411dc98fe878b7515b879df1919a3209385"
+      "sha256": "4b507d2368c017ab5c4e23985a7f2cb937463a2987c92841ad7eb355b052f296"
     },
     {
       "file": "packages/plugins/src/builtin/sessions/service/src/events.ts",
-      "sha256": "6b739b50e734a049e835f3b247fd8a2c73f30daba9d9ef2e1d7b3de90e88838c"
+      "sha256": "cc9e08e0dbf68a229eba1d7ffd1f65afb794ff311a2ff338cb61bc0bbb3f4cc5"
     },
     {
       "file": "packages/plugins/src/builtin/sessions/service/src/fork.ts",
@@ -13612,7 +13612,7 @@
     },
     {
       "file": "packages/schemastery/src/index.ts",
-      "sha256": "048fde704db7f8810ad3e07890152abbbb48e4f1be9fd2e6a0a757126a78e4c4"
+      "sha256": "80eee14ed8bb12598e7ce10b839ba7062f020166cdd2d06079181fd22f34b30f"
     },
     {
       "file": "packages/schemastery/tsconfig.json",

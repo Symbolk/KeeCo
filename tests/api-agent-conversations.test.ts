@@ -12,7 +12,7 @@ import { registerAgentConvRoutes } from '../apps/api/src/agent-conversations.js'
  * tables): runtime-config read, conversation create → list → detail →
  * update → message append (visible in detail) → delete (detail 404s
  * after). Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch18-agent-executions.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch18-agent-executions.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

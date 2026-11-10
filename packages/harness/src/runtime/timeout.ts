@@ -3,7 +3,7 @@
  *
  * Adopted from deepseek-harness `dsh-timeout` (commit
  * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json). The library only notifies through abort
+ * docs/runtime/upstream-lock.json). The library only notifies through abort
  * signals; each capability still owns the mechanism that stops its work and
  * translates timeout reasons into public outcomes.
  */

@@ -26,7 +26,7 @@
 | 统一 Session 域（US02 新增）           | `packages/session`（domain/ports/pg/memory）+ 契约 `packages/contracts/src/session*.ts` + 迁移 0164 + 三份用例；代码齐备未验证                                                                                 | 复用 assistant-sessions 的 token/幂等/队列逻辑于 US03 迁入；`agent_runs` 加列与单活 root 部分索引；不动已应用迁移历史 | US02—US11       |
 | 23 个 DSH 镜像目录                     | 已从 workspace 移到可恢复备份                                                                                                                                                                                  | 不整包恢复；有价值实现可读取后选择性吸收并解耦，不禁用源码借鉴                                                        | K01/K04         |
 | 上游 npm 应用运行时依赖                | 现有生产链仍在引用                                                                                                                                                                                             | 消费者替代闭合后删除，不能先删包让 import 悬空                                                                        | C01/K03/K04     |
-| runtime/upstream-lock.json             | 当前列五个基础包与回退说明                                                                                                                                                                                     | 追溯来源，不作自动下载/复制指令；吸收局部代码需追加来源/许可记录                                                      | C01/C11         |
+| docs/runtime/upstream-lock.json        | 当前列五个基础包与回退说明                                                                                                                                                                                     | 追溯来源，不作自动下载/复制指令；吸收局部代码需追加来源/许可记录                                                      | C01/C11         |
 
 ## 每项实际落地时补充
 

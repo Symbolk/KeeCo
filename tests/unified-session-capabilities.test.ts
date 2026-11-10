@@ -1,7 +1,7 @@
 import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 /**
  * US05-5 (docs/plans/2026-09-29-unified-session-runtime-implementation.md §US05;
- * runtime/HARNESS-EXECUTION-CONTRACTS.md): the capability-freeze contract — a
+ * docs/runtime/HARNESS-EXECUTION-CONTRACTS.md): the capability-freeze contract — a
  * call's tool definition, parameter schema, output handling, and execution
  * body are ONE consistent snapshot for the whole call. A same-name
  * re-registration during the call — including inside a policy wait inside the

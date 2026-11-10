@@ -4,8 +4,8 @@
  * model-call API.
  *
  * Adopted from deepseek-harness `dsh-llm` (commit
- * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see runtime/upstream-lock.json
- * and runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
+ * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see docs/runtime/upstream-lock.json
+ * and docs/runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
  * semantics — all-or-nothing route commits with `replace` swaps, the adapter
  * contract, request projection (files to handles, images for text-only
  * routes, tool-update folding), the block protocol and assembler, the compact

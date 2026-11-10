@@ -1,6 +1,7 @@
 # 文档目录
 
 公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
+运行时的[实现契约](runtime/KEECO-CONTRACTS.md)、[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)和[第三方来源声明](runtime/THIRD-PARTY-NOTICES.md)供开发者查阅。
 当前设计入口为 [设计索引](plans/README.md)，实现状态以代码和可复现测试为准。
 
 真实开发或生产环境的服务器、网络拓扑、个人路径、配置值、部署步骤与验收记录

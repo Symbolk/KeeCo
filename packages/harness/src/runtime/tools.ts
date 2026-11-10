@@ -6,8 +6,8 @@ import type { AssetLocalization } from '@keeco/contracts';
  * Tool registry and execution pipeline (C07 native capability surface).
  *
  * Adopted from deepseek-harness `dsh-tools` (commit
- * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see runtime/upstream-lock.json
- * and runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
+ * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see docs/runtime/upstream-lock.json
+ * and docs/runtime/ADOPTION-MAP.md). KeeCo owns this implementation; the registry
  * semantics — scoped registrations shadowing globals, one visibility resolver
  * feeding presentation/lookup/dispatch, the pre/guard/around/post/result
  * pipeline, lossless materialization, and cancellation convergence — are
@@ -2083,7 +2083,7 @@ export class ToolRuntime extends Service {
     if (this.defaultMode !== 'native')
       throw new Error(
         `keeco tools: mode "${this.defaultMode}" is not supported — the KeeCo runtime composes the native presentation only ` +
-          '(the upstream PTC presentation transport and its run_code executor collapse are not adopted; see runtime/ADOPTION-MAP.md). ' +
+          '(the upstream PTC presentation transport and its run_code executor collapse are not adopted; see docs/runtime/ADOPTION-MAP.md). ' +
           'Set tools mode to "native".'
       );
     ctx.systemPrompt.tools((context) => this.wireSchemas(context.scope));
@@ -2104,7 +2104,7 @@ export class ToolRuntime extends Service {
     if (mode !== 'native')
       throw new Error(
         `keeco tools: presentAs("${mode}") is not supported — only the native presentation is composed ` +
-          '(see runtime/ADOPTION-MAP.md).'
+          '(see docs/runtime/ADOPTION-MAP.md).'
       );
     const ctx = this.ctx;
     if (scopeOf(ctx) === undefined)

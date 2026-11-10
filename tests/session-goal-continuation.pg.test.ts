@@ -1,5 +1,5 @@
 /**
- * US06 goal continuation (runtime/UNIFIED-SESSION-CONTRACTS.md §5.2): wakes go
+ * US06 goal continuation (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §5.2): wakes go
  * through SessionService.submit with deterministic tokens, waits are durable
  * (session_goals.next_wake), the session stop epoch gates revival, quota vs
  * policy caps record budget exhaustion without claiming task completion, and a crash between submit

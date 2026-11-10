@@ -2,9 +2,9 @@
 
 > 2026-10-06 范围取代：WorkItem 已正式退役，原 2026-09-29「迁入 Session」设计及 B10 产品承诺由 [工作项退役决定](WORK-ITEM-RETIREMENT.md) 取代。保留旧数据和历史回归；不以占位表、旧用例或 delegation 声称 Session 工作项已实现。本文其余历史验证记录不因此成为当前验证结果。
 
-上位：[Harness—Session 全系统设计](../docs/plans/2026-09-29-harness-session-system-design.md)。通用执行、模型治理、服务贡献、持久等待和资源释放详见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)；本文专管产品身份、受理、访问与投影，不创建第二个执行引擎。
+上位：[Harness—Session 全系统设计](../plans/2026-09-29-harness-session-system-design.md)。通用执行、模型治理、服务贡献、持久等待和资源释放详见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)；本文专管产品身份、受理、访问与投影，不创建第二个执行引擎。
 
-日期：2026-09-29。状态：设计基线，未实现、未执行验证。配套 [总设计](../docs/plans/2026-09-29-unified-session-runtime-design.md)、[UX](UNIFIED-SESSION-UX.md)、[验收](UNIFIED-SESSION-ACCEPTANCE.md)。本文补齐总设计的可实现边界；与旧 assistant/outer-run 模式冲突的目标定义由本轮方案替代。既有台账、持有权、输入处理证据和 Cordis 安全约束继续有效。
+日期：2026-09-29。状态：设计基线，未实现、未执行验证。配套 [总设计](../plans/2026-09-29-unified-session-runtime-design.md)、[验收](UNIFIED-SESSION-ACCEPTANCE.md)。本文补齐总设计的可实现边界；与旧 assistant/outer-run 模式冲突的目标定义由本轮方案替代。既有台账、持有权、输入处理证据和 Cordis 安全约束继续有效。
 
 ## 1. 一个身份，三种不同的生命周期
 

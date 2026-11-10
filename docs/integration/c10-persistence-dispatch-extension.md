@@ -1,7 +1,7 @@
 # KeeCo 持久派发、Session 与恢复契约
 
 > 2026-09-28 重写。适用于本地运行时，与 DSH 的具体事件/模块 API 无关。
-> 允许吸收成熟实现并保留现有正确调用形状；以 [自有契约](../../runtime/KEECO-CONTRACTS.md) 和 主规格 C10（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`） 为准。
+> 允许吸收成熟实现并保留现有正确调用形状；以 [自有契约](../runtime/KEECO-CONTRACTS.md) 和 主规格 C10（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`） 为准。
 
 ## 1. 权威边界
 
@@ -20,7 +20,7 @@ KeeCo Run 账本管理 executionKind、owner、fence、call/attempt、input、re
 7. 业务终态按未决调用、输出、错误和取消事实 CAS；投影失败单独重试。
 8. 关准入、settle/flush（仅合法 writer）、释放 scope/资源、release writer，最后清除 timer/listener；失败保留 cleanup 线索。
 
-独立 Session 用自身行租约，不伪造 Run。图执行复用现有 GraphDriver/GraphRunDriver，以持久图 checkpoint 和同一派发权威恢复，不要求纯图流程拥有虚假对话 Session。输入旧 delivered_at 不能直接当成新确认；具体去重、对账和恢复见[契约第 5 节](../../runtime/KEECO-CONTRACTS.md)。
+独立 Session 用自身行租约，不伪造 Run。图执行复用现有 GraphDriver/GraphRunDriver，以持久图 checkpoint 和同一派发权威恢复，不要求纯图流程拥有虚假对话 Session。输入旧 delivered_at 不能直接当成新确认；具体去重、对账和恢复见[契约第 5 节](../runtime/KEECO-CONTRACTS.md)。
 
 ## 3. 派发分支
 

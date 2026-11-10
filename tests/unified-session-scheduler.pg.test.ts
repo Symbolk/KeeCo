@@ -1,5 +1,5 @@
 /**
- * US04 (runtime/HARNESS-EXECUTION-CONTRACTS.md): the session convergence lane
+ * US04 (docs/runtime/HARNESS-EXECUTION-CONTRACTS.md): the session convergence lane
  * end-to-end against a throwaway schema with 0164 applied — the scheduler
  * scan, the advance pass and the run projection all driven by REAL agent_runs
  * rows. The in-memory twin is tests/unified-session-scheduler.test.ts.

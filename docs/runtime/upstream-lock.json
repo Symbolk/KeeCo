@@ -117,7 +117,7 @@
         "byteVerbatim": false,
         "m01ByteVerbatim": true
       },
-      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See runtime/LOCAL-CHANGES.md."
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
     },
     {
       "localName": "@keeco/cordis-plugin-include",
@@ -155,7 +155,7 @@
         "byteVerbatim": false,
         "m01ByteVerbatim": true
       },
-      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See runtime/LOCAL-CHANGES.md."
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
     },
     {
       "localName": "@keeco/cordis-plugin-loader",
@@ -249,7 +249,7 @@
         "byteVerbatim": false,
         "m01ByteVerbatim": true
       },
-      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See runtime/LOCAL-CHANGES.md."
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
     },
     {
       "localName": "@keeco/cosmokit",
@@ -335,7 +335,7 @@
         "byteVerbatim": false,
         "m01ByteVerbatim": true
       },
-      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See runtime/LOCAL-CHANGES.md."
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
     },
     {
       "localName": "@keeco/schemastery",
@@ -373,7 +373,7 @@
         "byteVerbatim": false,
         "m01ByteVerbatim": true
       },
-      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See runtime/LOCAL-CHANGES.md."
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
     }
   ],
   "additionalClosure": [],

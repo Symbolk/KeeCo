@@ -1,5 +1,5 @@
 /**
- * US02 (runtime/UNIFIED-SESSION-CONTRACTS.md §2/§3): neutral Session domain
+ * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §2/§3): neutral Session domain
  * rules and the in-memory store twin. Pure behavior: lifecycle transitions,
  * role gating, stop-epoch CAS semantics, input status machine and the
  * one-live-root rule — no database required.

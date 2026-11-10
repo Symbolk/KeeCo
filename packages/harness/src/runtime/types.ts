@@ -4,7 +4,7 @@
  *
  * Adopted from deepseek-harness `dsh-llm` types (commit
  * 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json). KeeCo owns these declarations: shapes and
+ * docs/runtime/upstream-lock.json). KeeCo owns these declarations: shapes and
  * semantics are preserved exactly — the block protocol, the disjoint token
  * accounting, the merge-extensible maps — while the imports and the module
  * augmentation targets are local (`@keeco/cordis`).

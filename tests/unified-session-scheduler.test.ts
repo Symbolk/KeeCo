@@ -1,5 +1,5 @@
 /**
- * US04 (runtime/HARNESS-EXECUTION-CONTRACTS.md; R02/R03/R05): the session
+ * US04 (docs/runtime/HARNESS-EXECUTION-CONTRACTS.md; R02/R03/R05): the session
  * convergence lane — SessionRunProjection, SessionAdvance and SessionScheduler
  * over the in-memory twin. The PG twins (unified-session-scheduler.pg.test.ts
  * & co.) drive the same script against the 0164 tables and real agent_runs

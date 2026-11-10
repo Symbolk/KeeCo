@@ -93,8 +93,7 @@ export default tseslint.config(
   {
     // Operator/acceptance/audit/maintenance scripts (plain Node 24, no build
     // step): these run under the real Node runtime globals — fetch, timers,
-    // Buffer, web streams — declared here for no-undef. Same discipline as
-    // the us14 block below; scopes by directory, not blanket-global.
+    // Buffer, web streams — declared here for no-undef. Scoped by directory.
     files: [
       'scripts/acceptance/**/*.mjs',
       'scripts/audit/**/*.{cjs,js,mjs}',
@@ -178,27 +177,8 @@ export default tseslint.config(
     languageOptions: { globals: { fetch: 'readonly', AbortSignal: 'readonly' } }
   },
   {
-    // US14 operator scripts (scripts/us14): plain Node 24 scripts driving the
-    // live drill over HTTP — fetch/AbortController/TextDecoder and the
-    // timers are real Node runtime globals there, declared for no-undef.
-    files: ['scripts/us14/**/*.mjs'],
-    languageOptions: {
-      globals: {
-        console: 'readonly',
-        process: 'readonly',
-        URL: 'readonly',
-        fetch: 'readonly',
-        AbortController: 'readonly',
-        TextDecoder: 'readonly',
-        structuredClone: 'readonly',
-        setTimeout: 'readonly',
-        clearTimeout: 'readonly'
-      }
-    }
-  },
-  {
     // Vendored Cordis kernel packages (P01–P05): adopted upstream source kept
-    // verbatim for attribution (see runtime/ADOPTION-MAP.md) and already built
+    // verbatim for attribution (see docs/runtime/ADOPTION-MAP.md) and already built
     // under relaxed tsconfig strictness. Upstream idioms (`any`, namespaces,
     // `this` aliases, empty interfaces, empty catch blocks, constant loop
     // conditions, upstream inline rule references) stay as adopted; these

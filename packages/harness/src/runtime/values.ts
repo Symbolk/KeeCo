@@ -3,7 +3,7 @@
  *
  * Adopted from deepseek-harness `dsh-util-values`, `dsh-brand`, and
  * `dsh-util-crypto` (commit 477b4f420553e8a52c2fbccc464d7561b239c443, MIT; see
- * runtime/upstream-lock.json). KeeCo owns these declarations; the semantics —
+ * docs/runtime/upstream-lock.json). KeeCo owns these declarations; the semantics —
  * realm-agnostic lossless JSON validation, cycle-safe iterative walking,
  * AbortSignal-preserving deep freeze — are preserved exactly.
  *

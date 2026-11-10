@@ -1,7 +1,7 @@
 # KeeCo Runtime 入口整合清单
 
 > 2026-09-28 重写。本表是待关闭的生产契约，不是重新判定所有入口都有同一个旧缺陷。
-> 主规格（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`） / 状态（历史文档已清理：`KEECO-RUNTIME-STATUS.md`） / [契约](../../runtime/KEECO-CONTRACTS.md)。
+> 主规格（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`） / 状态（历史文档已清理：`KEECO-RUNTIME-STATUS.md`） / [契约](../runtime/KEECO-CONTRACTS.md)。
 
 ## 1. 共同责任
 

@@ -1,5 +1,5 @@
 /**
- * US04 delivery-effect semantics (runtime/HARNESS-EXECUTION-CONTRACTS.md):
+ * US04 delivery-effect semantics (docs/runtime/HARNESS-EXECUTION-CONTRACTS.md):
  * refused and deferred deliveries leave honest evidence — never fabricated
  * completions and never lost inputs — and projections stay idempotent across
  * replays and restarts. PG twin over a throwaway schema with 0164 applied;

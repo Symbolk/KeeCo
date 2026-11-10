@@ -1,6 +1,6 @@
 # Harness 通用执行与服务契约
 
-日期：2026-09-29。状态：目标契约，未实施/验证。上位入口：[Harness—Session 总设计](../docs/plans/2026-09-29-harness-session-system-design.md)。产品身份与事务沿用 [Session 契约](UNIFIED-SESSION-CONTRACTS.md)，原底座有效行为沿用 [既有契约](KEECO-CONTRACTS.md)。下列类型是责任说明，不要求按名称新增 package、表或包装类。
+日期：2026-09-29。状态：目标契约，未实施/验证。上位入口：[Harness—Session 总设计](../plans/2026-09-29-harness-session-system-design.md)。产品身份与事务沿用 [Session 契约](UNIFIED-SESSION-CONTRACTS.md)，原底座有效行为沿用 [既有契约](KEECO-CONTRACTS.md)。下列类型是责任说明，不要求按名称新增 package、表或包装类。
 
 ## 1. 内核边界
 

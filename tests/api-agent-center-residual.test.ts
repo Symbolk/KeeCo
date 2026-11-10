@@ -19,7 +19,7 @@ import type { SessionPrincipal } from '../apps/api/src/session-auth.js';
  * launch + sandbox-package install answer the documented bounded 503, and
  * the retired favorite toggle is not served.
  * Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch17-agent-center.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch17-agent-center.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

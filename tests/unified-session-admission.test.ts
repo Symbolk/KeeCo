@@ -1,6 +1,6 @@
 import { allowedSessionApplication } from './helpers/session-application.js';
 /**
- * US03 (runtime/UNIFIED-SESSION-CONTRACTS.md §4): SessionService admission,
+ * US03 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §4): SessionService admission,
  * evidence and control semantics over the in-memory twin. The PG twin is
  * covered by unified-session-admission.pg.test.ts; the same script drives
  * both, so behaviors asserted here must hold identically there.

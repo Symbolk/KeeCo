@@ -1,6 +1,6 @@
 /**
  * US06 durable event tail: opaque cursors, audience-filtered paging and the
- * transient preview channel (contract §9 / runtime/UNIFIED-SESSION-CONTRACTS.md
+ * transient preview channel (contract §9 / docs/runtime/UNIFIED-SESSION-CONTRACTS.md
  * §12.8). Facts live in session_events; this module only READS them and mints
  * the wire shapes from @keeco/contracts. Cursors are audience- and
  * policy-bound and encode the last SCANNED seq (not the last visible event

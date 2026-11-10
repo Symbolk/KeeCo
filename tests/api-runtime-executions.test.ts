@@ -49,7 +49,7 @@ import { graphPrincipal } from './helpers/graph-bound-fixture.js';
  * failures map honestly, and effects/signals/question-answer answer the
  * documented bounded 503 until the workflow runtime adapters compose.
  * Live-stack verification of the same contract lives in
- * scripts/acceptance/p19-live-batch16-executions.mjs.
+ * 873f8bd83:scripts/acceptance/p19-live-batch16-executions.mjs.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];

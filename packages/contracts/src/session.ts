@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Unified product Session — browser-safe identity and lifecycle contracts.
  *
  * One neutral Session identity above conversation, long-horizon work and
- * on-demand collaboration (runtime/UNIFIED-SESSION-CONTRACTS.md §1). The
+ * on-demand collaboration (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §1). The
  * Session carries no assistant/plain/collaboration mode: titles, participant
  * counts, capabilities and execution strategy are never part of identity.
  *

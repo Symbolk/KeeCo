@@ -1,5 +1,5 @@
 /**
- * US06 durable event tail (runtime/UNIFIED-SESSION-CONTRACTS.md §12.8):
+ * US06 durable event tail (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §12.8):
  * opaque audience/policy-bound cursors, ACL gap-free filtering (E02), resync
  * reasons, and the transient preview hub. Facts live in session_events over a
  * throwaway PG schema with 0164 applied; the hub is pure in-process state and

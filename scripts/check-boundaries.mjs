@@ -231,7 +231,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
             rel,
             0,
             'retired-work-items',
-            'Independent WorkItem tracking is retired; historical tables are not a production capability. See runtime/WORK-ITEM-RETIREMENT.md.'
+            'Independent WorkItem tracking is retired; historical tables are not a production capability. See docs/runtime/WORK-ITEM-RETIREMENT.md.'
           );
       }
       const retiredModule =

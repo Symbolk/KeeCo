@@ -2,7 +2,7 @@ import { allowedSessionApplication } from './helpers/session-application.js';
 import { Context } from '@keeco/cordis';
 import { createGenuiPlugin } from '@keeco/genui';
 /**
- * US11 (runtime/UNIFIED-SESSION-CONTRACTS.md §6/§8): the session member /
+ * US11 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §6/§8): the session member /
  * fork / question HTTP surface — the TARGET membership write path. Route-level
  * behavior over the in-memory twin with Fastify inject: validation, gate
  * mapping (404/403/409/400), status codes, and the no-existence-oracle rule.

@@ -3,7 +3,7 @@
 This file records the third-party provenance of the KeeCo Runtime source
 migrated under `packages/cordis`, `packages/cordis-plugin-*`,
 `packages/cosmokit`, `packages/schemastery` and `packages/runtime-*`
-per `runtime/upstream-lock.json` (KEECO-RUNTIME-SOURCE-MIGRATION.md §3, M01).
+per `docs/runtime/upstream-lock.json` (KEECO-RUNTIME-SOURCE-MIGRATION.md §3, M01).
 
 - Upstream repository: https://github.com/deepseek-ai/deepseek-harness.git
 - Pinned commit: 477b4f420553e8a52c2fbccc464d7561b239c443 (tag dsh-v0.1.7-rc.2)
@@ -14,7 +14,7 @@ per `runtime/upstream-lock.json` (KEECO-RUNTIME-SOURCE-MIGRATION.md §3, M01).
   package carries the upstream repository-root `LICENSE` verbatim.
 - No copyright or attribution notice has been replaced by KeeCo; the local
   manifests only add KeeCo package identity. KeeCo-specific changes are
-  recorded per file in `runtime/LOCAL-CHANGES.md`.
+  recorded per file in `docs/runtime/LOCAL-CHANGES.md`.
 
 The remainder of this file is the upstream repository THIRD_PARTY_NOTICES.md,
 copied verbatim from the pinned commit.

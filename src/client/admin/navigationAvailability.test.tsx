@@ -30,7 +30,11 @@ describe('management menu availability', () => {
     const center = buildCenterNavigation();
     const tenant = buildTenantNavigation('tenant-a');
     expect(center).toHaveLength(13);
-    expect(tenant).toHaveLength(34);
+    expect(tenant).toHaveLength(35);
+    expect(tenant.find((item) => item.key === 'session-monitor')).toMatchObject({
+      group: 'agent-apps',
+      to: '/tenant/session-monitor?tid=tenant-a'
+    });
     for (const [view, items] of [
       ['center', center],
       ['tenant', tenant]
@@ -38,6 +42,7 @@ describe('management menu availability', () => {
       const layoutKeys = getAdminMenuLayout(view).flatMap((node) =>
         'itemKey' in node ? [node.itemKey] : node.children.map((child) => child.itemKey)
       );
+      expect(new Set(layoutKeys).size).toBe(layoutKeys.length);
       expect(layoutKeys.sort()).toEqual(items.map((item) => item.key).sort());
     }
     expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();

@@ -1,7 +1,0 @@
-{
-  "applied": true,
-  "backup": "/opt/homebrew/etc/nginx/nginx.conf.keeco.before-remote-browser-20261030",
-  "active": "/opt/homebrew/etc/nginx/nginx.conf.keeco",
-  "at": "2026-10-30T08:46:06.707Z",
-  "sha256": "3872fc85dea37b6214cc55d0b1ac5d4eb2fe42efc893217845f8d6ee44f70970"
-}

@@ -2,7 +2,7 @@
 
 日期：2026-10-15。状态：**用户已明确 A2A 优先、其他平台通过 Dify2KeeCo 等插件适配的方向；用户进一步明确管控必须按完整企业级高可用项目建设；下述契约、准入档位与发布门槛是设计稿，尚未实现或联调验收。**
 
-承接：[四域审计](../reviews/2026-10-15-four-domains-implementation-audit.md)、[后续记录](2026-10-15-four-domains-remediation-tracker.md)、[统一 IAM 与 Agent 授权](2026-10-13-iam-federation-agent-authorization-design.md)、[端云协同协议](2026-10-14-edge-cloud-collaboration-protocols.md)。Hermes 指 Nous Research 的 Hermes Agent。
+承接：四域审计（本地记录，不随源码分发）、[后续记录](2026-10-15-four-domains-remediation-tracker.md)、[统一 IAM 与 Agent 授权](2026-10-13-iam-federation-agent-authorization-design.md)、[端云协同协议](2026-10-14-edge-cloud-collaboration-protocols.md)。Hermes 指 Nous Research 的 Hermes Agent。
 
 **共同交付约束：** [企业级管控与高可用基线](2026-10-15-enterprise-governance-high-availability-baseline.md) 贯穿所有接入方式。准入、授权、数据门禁、任务恢复、审计对账和故障演练属于首个企业闭环的同一发布门槛，不能先交付无治理接入再补。
 

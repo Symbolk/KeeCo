@@ -1,9 +1,9 @@
 # 统一记忆系统：纠正并行实现与应用边界
 
-> 2026-10-08 实施收敛：用户明确无需迁移旧记忆数据。`CoreMemory` 已作为四范围共用引擎，旧文档接口、身份表记忆字段、资料目录和后台巩固链路已删除。本文仍是完整目标设计，当前实现与边界以 [实施报告](../reviews/2026-10-08-four-scope-memory-implementation.md) 为准。
+> 2026-10-08 实施收敛：用户明确无需迁移旧记忆数据。`CoreMemory` 已作为四范围共用引擎，旧文档接口、身份表记忆字段、资料目录和后台巩固链路已删除。本文仍是完整目标设计，当前实现与边界以 实施报告（本地记录，不随源码分发） 为准。
 
 
-> 实施状态：本设计描述目标，其中“当前实现”表为设计时基线。2026-10-08 的四范围收敛、删除的并行模块、迁移证据与尚未覆盖的验收项见 [实施结果](../reviews/2026-10-08-four-scope-memory-implementation.md)。
+> 实施状态：本设计描述目标，其中“当前实现”表为设计时基线。2026-10-08 的四范围收敛、删除的并行模块、迁移证据与尚未覆盖的验收项见 实施结果（本地记录，不随源码分发）。
 
 日期：2026-10-08。
 
@@ -420,7 +420,7 @@ sequenceDiagram
 | 旧 worker 延迟完成                 | 提交前重验版本、权限、策略和 tombstone                     | 不复活、不覆盖新版本，不通过旧授权续写                    |
 | 输入材料超过容量                   | Context 按明确策略选择/回源/分阶段，必需内容无法容纳则报告 | 不任意截断；保留来源覆盖与选择原因                        |
 
-成本分为执行输入、检索、回源、巩固和重试，不把某次请求变小等同总成本下降。当前样本 99 次调用约 1,254.8 万输入 tokens 的主要问题是历史工具内容，记忆贡献为空，证据见[原始成本审查](../reviews/2026-10-07-session-token-cost-audit.md)。因此两条工作线独立验收：Context 减少不必要的历史输入；Memory 提高跨任务复用质量，不能承诺靠重构记忆修复全部 token 问题。
+成本分为执行输入、检索、回源、巩固和重试，不把某次请求变小等同总成本下降。当前样本 99 次调用约 1,254.8 万输入 tokens 的主要问题是历史工具内容，记忆贡献为空，证据见原始成本审查（本地记录，不随源码分发）。因此两条工作线独立验收：Context 减少不必要的历史输入；Memory 提高跨任务复用质量，不能承诺靠重构记忆修复全部 token 问题。
 
 必要指标：正确采用/错误采用、重复说明次数、纠正后旧值采用次数、来源撤销后的新采用次数、冲突暴露、召回遗漏、恢复重复动作、索引与清理延迟、总 token/费用/轮次、P50/P95。跨应用追踪关联 task/run、命令、记录 revision、ContextPack 和调用 ID，诊断默认只保留必要元数据，不记录全文。
 
@@ -510,4 +510,4 @@ sequenceDiagram
 - [偏好记录契约](../../packages/contracts/src/memory-records.ts)、[经验契约](../../packages/contracts/src/memory-experiences.ts)、[记录事务](../../packages/memory/src/record-pg.ts)
 - [个人资料服务](../../packages/memory/src/catalog/personal-service.ts)、[存储配置注册表](../../packages/memory/src/service.ts)
 - [个人身份激活](../../packages/identity/src/account-identity.ts)、[账号证明](../../packages/identity/src/account-authentication.ts)、[当前个人任务限制](../../packages/execution-plane/src/personal-memory-context.ts)
-- [API 组合入口](../../apps/api/src/app.ts)、[worker 入口](../../packages/execution-plane/src/worker.ts)、[既有完成审查](../reviews/2026-10-08-context-memory-completion-audit.md)
+- [API 组合入口](../../apps/api/src/app.ts)、[worker 入口](../../packages/execution-plane/src/worker.ts)、既有完成审查（本地记录，不随源码分发）

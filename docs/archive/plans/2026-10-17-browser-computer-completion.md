@@ -11,4 +11,4 @@ The user authorized completion in this session on 2026-10-17. Work stays in the 
 
 Verification uses disposable TEST schemas, attachment roots and cookies. No fixtures are written to the daily database. Node or OS access alone never proves the desktop action succeeded. Unknown effects must remain unknown until authoritative evidence resolves them, never be reported as no effect or replayed automatically.
 
-用户追加并确认的标签页两个入口已实现；2026-10-17 UI 反馈后的精简界面及逐项证据见 [收尾与标签页验收](../reviews/2026-10-17-interaction-completion-and-tabs.md)。勾选表示本轮列明平台／provider 范围内完成，不表示所有操作系统与未来远程桌面能力均已支持。
+用户追加并确认的标签页两个入口已实现；2026-10-17 UI 反馈后的精简界面及逐项证据见 收尾与标签页验收（本地记录，不随源码分发）。勾选表示本轮列明平台／provider 范围内完成，不表示所有操作系统与未来远程桌面能力均已支持。

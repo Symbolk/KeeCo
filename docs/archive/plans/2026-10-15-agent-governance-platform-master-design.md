@@ -712,6 +712,6 @@ AC32/AC36还必须验证行业中立性：无工业插件的个人/办公闭环�
 - [工业工艺安全场景分析](2026-10-15-industrial-agent-process-safety-design.md)：IND01–IND15风险来源；核心职责、实施与产品已并入本文及产品主稿，不另行排期。
 - [IAM、联邦身份与 Agent 授权设计](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号设计](2026-10-13-unified-account-identity.md)：身份边界及迁移约束，仍需按实现状态验收。
 - [端云协同协议设计](2026-10-14-edge-cloud-collaboration-protocols.md)：远端节点的权威、租约、回执与恢复契约；不得视为已落地能力。
-- [四域实现审计](../reviews/2026-10-15-four-domains-implementation-audit.md)：历史验证与缺口记录；本文不把历史服务状态当本次实测结果。
+- 四域实现审计（本地记录，不随源码分发）：历史验证与缺口记录；本文不把历史服务状态当本次实测结果。
 
 本次文档完成只表示架构、依赖和阶段验收已有统一定义；所有工作包的实现与验收状态均应另建交付台账，据实际证据更新，不能直接标为完成。

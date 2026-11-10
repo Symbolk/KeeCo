@@ -2,7 +2,7 @@
 
 日期：2026-10-17。状态：源码核对与设计补充，未实施。本文统一已有工具定义、内部 MCP 和待接入业务能力，不建设对外开放平台。
 
-上位方案：[内部智能体业务能力支撑设计](2026-10-17-agent-friendly-business-capabilities-design.md)；全域现状：[32 项业务盘点](../reviews/2026-10-17-agent-business-capability-inventory.md)。本篇负责工具集、协议适配、装配和迁移约定，不另起业务或权限体系。
+上位方案：[内部智能体业务能力支撑设计](2026-10-17-agent-friendly-business-capabilities-design.md)；全域现状：32 项业务盘点（本地记录，不随源码分发）。本篇负责工具集、协议适配、装配和迁移约定，不另起业务或权限体系。
 
 权限专项：[系统能力授权与会话权限统一设计](2026-10-17-capability-authorization-design.md)。统一工具入口消费统一权限服务／`ctx.approval` 的判定；用户授权中心、会话权限框与企业管理页分别负责主动授权、按需决定和企业权限上限。
 

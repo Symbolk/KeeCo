@@ -2,7 +2,7 @@
 
 日常开发环境访问 `http://localhost:8080/ux/enterprise-access`。Vite 开发服务直接读取本目录的最新 `index.html`，刷新即可看到修改；该预览路由不进入生产构建，原有 `/ux` 评审入口保留。
 
-私网预览地址：`http://100.88.137.67:8080/ux/enterprise-access`。本地 Nginx 对该路径精确提供这一个 HTML 文件（仅 GET / HEAD，允许回环及现有 `100.88.0.0/16` 私网）；不经过 personal-local 的业务认证，也不放开其他 `/ux` 路由或业务 API。配置模板见 `deploy/edge/nginx.local-dev.conf`。
+预览使用本目录 `index.html`；具体访问地址与代理配置由本地环境提供，不纳入公开文档。
 
 也可直接打开 `index.html`，无依赖、无需构建。
 

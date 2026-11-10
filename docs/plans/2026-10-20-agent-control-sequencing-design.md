@@ -8,7 +8,7 @@
 
 后续实施：新增独立 Claude Code Cordis 连接，复用上述共享授权和工具生命周期，按提供方隔离协议事实。当前使用官方受限 print 接口，仅开放文件工具，尚无原生 A2A 接口或完整 OS 隔离。验证范围见 [Claude Code 实施记录](../reviews/2026-10-20-claude-code-connection.md)。
 
-OpenCode 实施补充：通信复用 ACP v1，Cordis 管理插件装配、授权及释放，沿用共享 Run／Call 与外部调用账本。macOS 通过既有 OS 隔离宿主执行，默认拒绝提权；未知结果不重发。官方 1.19.3 已完成握手、会话创建／恢复和内部服务认证核验，未验收真实模型任务。范围见 [OpenCode 实施记录](../reviews/2026-10-20-opencode-acp-connection.md)。
+OpenCode 实施补充：通信复用 ACP v1，Cordis 管理插件装配、授权及释放，沿用共享 Run／Call 与外部调用账本。macOS 通过既有 OS 隔离宿主执行，默认拒绝提权；未知结果不重发。官方 1.19.3 已完成握手、会话创建／恢复和内部服务认证核验，未验收真实模型任务。范围见 OpenCode 实施记录（本地记录，不随源码分发）。
 
 ## 1. 已确认的产品要求
 

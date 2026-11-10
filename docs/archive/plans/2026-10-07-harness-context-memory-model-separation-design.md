@@ -4,9 +4,9 @@
 
 状态：架构方向保留，按当前实现更新基线与后续建议。四模块分离不等于四套服务；四类记忆也不等于四套引擎。已实现事实、已确认产品决定与待验证的替换能力分别标注，不将本文视为全量完成证明。
 
-关联原则：[个人优先与统一模型网关设计](./2026-10-07-personal-first-model-gateway-design.md)。当前 Memory 基线以[统一记忆设计](./2026-10-08-unified-memory-system-design.md)及[四范围实施结果](../reviews/2026-10-08-four-scope-memory-implementation.md)为准：`CoreMemory` 是全局、团队、个人、智能体共用的核心记忆引擎；旧记忆数据无需迁移，旧接口、身份表记忆字段、资料目录和独立偏好/经验/巩固链路已删除。
+关联原则：[个人优先与统一模型网关设计](./2026-10-07-personal-first-model-gateway-design.md)。当前 Memory 基线以[统一记忆设计](./2026-10-08-unified-memory-system-design.md)及四范围实施结果（本地记录，不随源码分发）为准：`CoreMemory` 是全局、团队、个人、智能体共用的核心记忆引擎；旧记忆数据无需迁移，旧接口、身份表记忆字段、资料目录和独立偏好/经验/巩固链路已删除。
 
-[长运行整体设计](./2026-10-07-long-running-agent-context-memory-system-design.md)与[Token 实测审查](../reviews/2026-10-07-session-token-cost-audit.md)仍可作为问题与效果依据，但不再据此恢复平行记忆子系统。四模块的逐模块落地设计（职责、契约增量、接线与验收）见[四模块落地设计](./2026-10-08-harness-context-memory-model-module-design.md)。已有工作集、授权回源和模型协议分离应复用，后续优先验证替换边界及任务相关性，不重复建设已完成的基础。
+[长运行整体设计](./2026-10-07-long-running-agent-context-memory-system-design.md)与Token 实测审查（本地记录，不随源码分发）仍可作为问题与效果依据，但不再据此恢复平行记忆子系统。四模块的逐模块落地设计（职责、契约增量、接线与验收）见[四模块落地设计](./2026-10-08-harness-context-memory-model-module-design.md)。已有工作集、授权回源和模型协议分离应复用，后续优先验证替换边界及任务相关性，不重复建设已完成的基础。
 
 ## 1. 目标与边界
 

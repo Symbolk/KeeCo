@@ -10,7 +10,7 @@
 
 本地依据：`docs/datamind-context/.codex-plugin/plugin.json` 声明 skills 和 MCP；`.mcp.json` 启动 Python 适配器；`src/datamind_mcp.py` 通过 stdin/stdout 接收 tools/list、tools/call，并调用 DataMind runtime，返回结构化证据/回执。当前适配器逐次构建并关闭 runtime，不表示插件安装后自动扫描全部文件或常驻执行任务。KeeCo 复用现有原生工具端口承载同一职责关系，不要求复制 Python/MCP 进程形态，也不宣称当前包与 Codex 二进制/协议兼容。官方插件打包说明：https://developers.openai.com/plugins/build/plugins 。
 
-研发状态见[准入评审](../reviews/2026-10-19-unified-data-plugin-development-readiness.md)：允许基础研发与 G0 验证；独立分发、本地安装账本、任务版本接线、本地 Memory/Skills 和文件原子命令为需先关闭的关键依赖。设计覆盖完整不代表这些宿主能力已经可用。
+研发状态见准入评审（本地记录，不随源码分发）：允许基础研发与 G0 验证；独立分发、本地安装账本、任务版本接线、本地 Memory/Skills 和文件原子命令为需先关闭的关键依赖。设计覆盖完整不代表这些宿主能力已经可用。
 
 ## 1. 前面结构为什么不完整
 

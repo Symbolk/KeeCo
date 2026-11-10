@@ -248,15 +248,15 @@ flowchart TB
 
 ## 证据索引
 
-- E1：[工具按需发现真实模型隔离验收](../reviews/2026-10-14-tool-discovery-real-acceptance.md)。合成文件任务，不是行业客户验收。
+- E1：工具按需发现真实模型隔离验收（本地记录，不随源码分发）。合成文件任务，不是行业客户验收。
 - E2：工具发现生产发布记录（历史文档已清理：`2026-10-14-tool-discovery-production-release.md`）。支持指定版本已发布的历史事实，不代表此刻生产状态重新核验。
 - E3：[模型网关实施记录](../reviews/2026-10-09-model-gateway-media-implementation.md)。区分 mock、实际 API 和供应商验证。
-- E4：[真实供应商与未支持边界](../reviews/2026-10-09-model-gateway-followup-assessment.md)。仅相应路由和协议的实测。
-- E5：[账号认证 P1 实施与隔离验收](../reviews/2026-10-13-identity-mainline-p1.md)；[完整授权目标矩阵](../plans/2026-10-13-iam-agent-authorization-acceptance.md)。P1 不替代 P2–P5；飞书登录具体规则须结合后续变更，不沿用旧规则作当前承诺。
-- E6：[资源整改续批证据](../reviews/2026-10-13-resource-remediation-continuation.md)。真实沙箱边界及插件共享宿主限制。
+- E4：真实供应商与未支持边界（本地记录，不随源码分发）。仅相应路由和协议的实测。
+- E5：账号认证 P1 实施与隔离验收（本地记录，不随源码分发）；[完整授权目标矩阵](../plans/2026-10-13-iam-agent-authorization-acceptance.md)。P1 不替代 P2–P5；飞书登录具体规则须结合后续变更，不沿用旧规则作当前承诺。
+- E6：资源整改续批证据（本地记录，不随源码分发）。真实沙箱边界及插件共享宿主限制。
 - E7：[端云协同交付设计](../plans/2026-10-14-edge-cloud-collaboration-delivery.md)。明确标注工作包待实施。
 - E8：[开发与执行运行时 ADR](../plans/2026-10-09-lingji-os-dev-execution-runtime-adr.md)。职责、Harness、外部 Agent 互通及 Hub 的既有设计依据。
-- E9：[数据身份与密码学实施边界](../reviews/2026-10-08-data-identity-security.md)。不能由规则存在推断全部历史数据或部署完成整改。
+- E9：数据身份与密码学实施边界（本地记录，不随源码分发）。不能由规则存在推断全部历史数据或部署完成整改。
 - E10：[模型调用执行入口](../../packages/model-gateway/src/dispatch.ts)。本轮静态查看了主体绑定、授权路由、版本摘要与凭据复核代码，未重新执行验证。
 - W1：[天翼云息壤官方产品页](https://www.ctyun.cn/products/ctxirang)，本轮检索于 2026-10-15。说明其公开产品范围，不证明客户部署版本或对接成功。
 - W2：[NIST 软件 Agent 身份与授权概念项目](https://www.nist.gov/news-events/news/2026/02/new-concept-paper-identity-and-authority-software-agents)。支持身份和授权值得独立工程建设的方向；这是概念项目资料，不是灵玑认证或已生效的统一行业标准。

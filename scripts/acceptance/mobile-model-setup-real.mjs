@@ -17,6 +17,14 @@ import {
 } from '../../apps/mobile/host/trusted-engine-host.ts';
 import { NodeSqliteBinding } from '../../tests/helpers/mobile-sqlite-binding.ts';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
+if (process.argv.includes('--office')) {
+  const material = process.env.KEECO_ACCEPTANCE_OFFICE_MATERIAL;
+  if (!material)
+    throw new Error(
+      'Set KEECO_ACCEPTANCE_OFFICE_MATERIAL to an authorized local requirements file.'
+    );
+  await readFile(material, 'utf8');
+}
 const stop = new AbortController();
 process.once('SIGINT', () => stop.abort(new Error('Acceptance interrupted')));
 process.once('SIGTERM', () => stop.abort(new Error('Acceptance interrupted')));

@@ -221,4 +221,4 @@
 | SH17 | 技能页点击使用、返回原 Session、刷新/切换          | 唯一会话和输入；选择恢复；不会二次点击才执行                                        |
 | SH18 | 从 Hub 查询到获取、实际长任务使用、产物与经验候选  | 同一 Session 完整闭环，人工决定与版本/receipt 能逐层对应                            |
 
-建议资产：tests/skill-hub-client.test.ts（协议/错误映射/缓存/重定向策略）、tests/skill-hub-acquisition.pg.test.ts（获取事务/幂等/ZIP 防护/导入提交）、tests/skill-hub-routes.test.ts（内部路由/权限/预览-确认两段式）、tests/skill-hub-use-facts.pg.test.ts（发现/读取/应用证据）、客户端 SkillsHubPage/MarketSkillDetailPage 套件。研发先准备，US14 统一执行；对 https://linkee.ac.cn 的真实协议核验只在 US14 进行。
+建议资产：tests/skill-hub-client.test.ts（协议/错误映射/缓存/重定向策略）、tests/skill-hub-acquisition.pg.test.ts（获取事务/幂等/ZIP 防护/导入提交）、tests/skill-hub-routes.test.ts（内部路由/权限/预览-确认两段式）、tests/skill-hub-use-facts.pg.test.ts（发现/读取/应用证据）、客户端 SkillsHubPage/MarketSkillDetailPage 套件。研发先准备，US14 统一执行；对 https://community.example.com 的真实协议核验只在 US14 进行。

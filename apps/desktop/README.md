@@ -18,18 +18,16 @@ Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
 
 Per the 2026-10-29 user decision, **Mac full-desktop testing uses DMG**.
 iPhone/iPad continue through TestFlight. The iOS-on-Mac compatibility app is not
-the desktop product; its availability in the KeeCo Internal TestFlight group is
-disabled. No separate companion host or Mac TestFlight release is planned.
+the desktop product. No separate companion host or Mac TestFlight release is planned.
 The retained `mas-dev`/`mas` paths are experimental signing research, not supported
 release channels. See [Mac distribution decision and evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
 
 Web users open **我的 → 下载应用**, or `/download` without logging in. The page
-reads the public catalog at
-`https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/downloads.json`.
+reads the configured public catalog; an example URL is
+`https://downloads.example.com/downloads/desktop/channels/beta/downloads.json`.
 It displays platform icons, titles and architecture download links; checksums and
 actual acceptance status stay in release records. Android and iOS cards link by QR code to the stable public pages
-`/downloads/mobile/android/` and `/downloads/mobile/ios/`. Both currently state
-“准备中”; no mobile installer or store release is claimed. Static sources are in
+`/downloads/mobile/android/` and `/downloads/mobile/ios/`. Availability must reflect the actual published artifacts. Static sources are in
 `deploy/test/mobile-downloads/`.
 Desktop hosts hide this entry
 and redirect old download routes to Settings → About.
@@ -64,7 +62,7 @@ Prepare a public-only configuration outside the source tree:
 ```json
 {
   "schemaVersion": 1,
-  "feedUrl": "https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/darwin-arm64.json",
+  "feedUrl": "https://downloads.example.com/downloads/desktop/channels/beta/darwin-arm64.json",
   "channel": "beta",
   "platform": "darwin",
   "arch": "arm64",
@@ -149,8 +147,7 @@ when credentials are absent, even with `mac.notarize: true`.
 
 A successful signing build does not prove installation, permissions, keychain,
 backend startup or update behavior. Run the existing isolated acceptance flow
-before publishing; do not run it against the daily personal data root. Keep
-the current EXE/DMG test-server publication and cleanup rules.
+before publishing; do not run it against the daily personal data root. Keep publication credentials and environment-specific steps outside Git.
 
 Prepare local publication metadata with
 `node scripts/release/desktop-channel.mjs --plan /absolute/plan.json --output
@@ -161,7 +158,7 @@ Prepare local publication metadata with
   "schemaVersion": 1,
   "channel": "beta",
   "version": "0.0.9-beta",
-  "downloadRoot": "https://testplatform.tlaic.ac.cn/downloads/desktop/",
+  "downloadRoot": "https://downloads.example.com/downloads/desktop/",
   "targets": [
     {
       "platform": "darwin",
@@ -255,25 +252,13 @@ checks startup, local account, built assets, settings, shutdown and restart,
 then removes the disposable data and its own keychain item. `--hold` keeps the
 test open for visual inspection until `<evidence>/continue` exists. Windows
 installation is a separate real-machine gate owned by the tester, never inferred
-from a successful cross-build. See [test installation instructions](../../docs/releases/desktop-0.1.0-beta.2.md).
+from a successful cross-build. See [the manual acceptance checklist](MANUAL-ACCEPTANCE.md).
 
-The distribution policy (updated 2026-10-20) is to host **complete EXE and DMG
-installers** only at `https://testplatform.tlaic.ac.cn/downloads/desktop/v<version>/`
-and update the client-facing `desktop/channels/beta/downloads.json` links.
-Publish installation instructions, known issues, SHA-256 checksums and actual
-acceptance results alongside the installers. Never publish signing keys,
-personal config, tokens or private acceptance data.
-
-Do not create or update Gitee Releases or attachments. The old
-`scripts/release/gitee-release.mjs` and split helper remain historical utilities,
-outside the current release workflow. Existing Gitee releases stay unchanged.
-
-Follow the [test-server publication and cleanup sequence](../../deploy/test/README.md#desktop-installer-downloads).
-Remove old test-server public installers only after the new version passes
-isolated acceptance and its HTTPS downloads and client links are verified.
-Keep the old version if acceptance or publication fails.
-Record tester-owned or pending checks honestly; a successful build is not an
-installation acceptance result.
+Publish complete installers with installation instructions, known issues, checksums
+and accurately scoped acceptance results. Keep signing keys, personal configuration,
+tokens, server details and private evidence outside Git and release bundles.
+Retain a working previous version until new installation, HTTPS downloads and catalog
+links have been verified. Environment-specific publication instructions are local only.
 
 ## Layout and permissions
 

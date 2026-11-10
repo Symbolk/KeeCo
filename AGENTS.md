@@ -12,13 +12,10 @@
 
 # 本地运行约定
 
-- 用户要求：本地环境始终运行当前工作区的最新代码，包括尚未提交的改动。
-- 2026-10-18 起，日常本地环境由桌面宿主接管，使用 personal-local / SQLite，不再连接云端业务数据库或自动接入云端业务资源。当前 `config/local.yaml` 指向 `~/.keeco-dev/config.yaml`；桌面宿主负责操作系统密钥库和后端生命周期，仍由 `scripts/dev.ts` 管理工作区编译与热更新。不要恢复旧云端配置、复制云端凭据或自动导入云端数据。
-- `8080` 经 Nginx 转发到工作区的 `4310` API；API 通过 `dev.ui.upstream` 代理工作区的 `5173` Vite 前端。
-- 使用现有 `scripts/dev.ts` 管理 TypeScript 自动编译、后端自动重启和前端热更新。
-- 不要将本地服务切换到 `.local/service-releases`、独立发布快照或其他检出目录。只有用户明确要求发布环境时才使用发布流程。
-- 修改本地运行配置后，核验服务进程的工作目录、8080 的页面源码和实际 API；仅编译通过不代表正在运行的服务已更新。
-- 验收、冒烟测试和浏览器联调必须使用隔离的数据存储（客户端宿主用独立 SQLite 数据目录，Web/服务端用独立测试数据库中的临时 schema）、独立附件目录及 cookie 名称，并在结束时清理；禁止向日常使用的共享库写入 `batch*`、probe、fixture 等测试实体或覆盖品牌、登录、模型配置。历史共享库验收脚本已停用，隔离入口见 `scripts/acceptance/README.md`。
+- 本地环境始终运行当前工作区的最新代码，包括尚未提交的改动；使用 `scripts/dev.ts` 管理编译与热更新，不自动切换到发布快照或其他检出目录。
+- 日常本地环境使用桌面宿主与 personal-local / SQLite，不自动连接云端业务数据库、复制云端凭据或导入云端数据。
+- 涉及本机运行或发布前，先读取本地忽略文件 `.local/operations/AGENTS.md`（存在时）；该文件保存本环境的运行、发布和验证约定。缺失时不得猜测内部环境地址或执行部署。
+- 验收、冒烟和联调使用独立数据存储、附件目录与 cookie，结束后清理；禁止写入日常共享数据或覆盖日常配置。通用隔离要求见 `scripts/acceptance/README.md`。
 
 # 调试模型调用约束（2026-10-28）
 
@@ -29,12 +26,9 @@
 
 # 发布流程
 
-- 2026-10-29 用户确认：Mac 完整版统一通过 DMG 测试，iPhone/iPad 继续使用 TestFlight；iOS-on-Mac 兼容版不作为 Mac 桌面版。停止 Mac TestFlight 完整桌面对齐及额外独立宿主方案；已保留的 MAS 构建/签名代码属于实验研究，不能当作可发布渠道或能力验收通过。
-
-- 用户于 2026-10-20 更新桌面测试版发布流程：只将完整 EXE 和 DMG 安装包发布到测试服务器 `https://testplatform.tlaic.ac.cn/downloads/desktop/v<version>/`，更新客户端下载目录与链接；不再创建或更新 Gitee Release、附件或发布链接。安装说明、已知问题、校验和及实际验收状态随版本放在测试服务器目录中，不提供需要下载后合并的分卷包。
-- 新版完成隔离验收，并确认服务器文件校验、HTTPS 下载及客户端下载链接可用后，再删除旧版服务器下载目录；新版验收失败或发布不完整时保留旧版。既有 Gitee 发布记录不作变更。验收中由用户承担或尚未完成的项目须如实记录，不得把构建通过当作安装验收通过。清理仅针对旧版公开发布物，不删除源码历史、Git 标签或业务数据。具体操作见 `apps/desktop/README.md` 和 `deploy/test/README.md`。
-- 测试环境验收通过后，将 `test` 分支合并到 `master` 分支并推送；生产服务器从远端拉取 `master`，在生产服务器构建后部署。不得以传输测试镜像或本地源码快照替代生产的 `master` 拉取与构建流程。
-- 本地工作区继续运行当前开发分支，发布分支操作不得把日常本地服务切换到其他检出目录。
+- Mac 完整版使用 DMG；iPhone/iPad 使用 TestFlight。iOS-on-Mac 兼容版不作为完整 Mac 桌面版；MAS 构建/签名代码仅为实验研究。
+- 构建、签名、安装、更新及实际功能验收分别记录；构建通过不代表安装或业务验收通过。
+- 内部发布地址、服务器配置、分支部署步骤与验收记录只保存在 Git 忽略的本地资料中，遵守 `.local/operations/AGENTS.md`，不写入公开文档或模板。
 
 # 数据身份与密码学系统约束
 
@@ -162,3 +156,10 @@ npm run cli -- doctor   # also: monitor | runs | users | db migrate | acp | secr
 - Boundary guard (`scripts/check-boundaries.mjs`): no Go; YAML-only config; `packages/**` never imports `apps/**`; `contracts` browser-safe; no desktop-shell/cloud SDKs in packages; client code can't reach Node/Cordis/backend. Don't weaken without tier metadata (TIER NOTE).
 - Untrusted plugins/tools never run in the API process; Cordis Context and worker threads are not tenant security boundaries.
 - Style: two spaces, single quotes, semicolons, Prettier (`npm run format`); backend relative imports use `.js`; Cordis typings need `moduleResolution: Bundler`. Don't commit or publish unless the task requires it.
+
+# 文档公开边界
+
+- Git 中只保留通用说明、产品设计、接口契约和脱敏模板。真实服务器、内部域名/IP、个人绝对路径、环境配置值、部署操作记录及内部验收资料不得进入 Git 跟踪内容。
+- 内部资料保存在 `.local/`；既有 `docs/reviews/`、`docs/archive/reviews/`、`docs/releases/`、`docs/verification/`、`runtime/evidence/` 为本地忽略目录。跨模块任务记录继续更新，但不得强制加入 Git。
+- 新增公开文档使用相对源码链接、保留示例域名和占位符；内部资料的原件在本地保留，不能通过脱敏覆盖唯一原件。公开说明不得把本地证据链接当成干净克隆可访问的文档。
+- `npm run check:documentation` 检查提交边界；规则匹配不等于完整秘密审计，二进制和截图发布前仍需内容审查。

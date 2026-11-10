@@ -42,7 +42,7 @@ WorkBuddy 通过 ACP `session/load` 与 `session/prompt` 续聊，原生进程�
 
 `node scripts/acceptance/external-agent-library.mjs` 使用独立 SQLite、附件目录、cookie、主密钥和浏览器上下文。读取本机实际记录，验证四个已安装工具的关联、重复加载幂等性、UUID v7、来源标记、无隐式目录权限、阻止未经授权执行、Codex 原生历史和桌面/窄屏共享页面。没有模拟模型，也没有模型调用；这属于真实协议/界面验收，不是任务执行验收。临时数据最终清理。
 
-最近结果位于 `.local/external-agent-library/report.json`。本轮读取 Codex 28 项目/220 会话，ZCode 6/82，WorkBuddy 4/4，Claude Code 10/44；原生协议与旧索引的可见记录规则不同，计数随原工具使用变化，不应强行要求两者一致。WorkBuddy 已有真实任务和修改审批验收另见 [原生桥接记录](../reviews/2026-10-21-workbuddy-native-bridge.md)。
+最近结果位于 `.local/external-agent-library/report.json`。本轮读取 Codex 28 项目/220 会话，ZCode 6/82，WorkBuddy 4/4，Claude Code 10/44；原生协议与旧索引的可见记录规则不同，计数随原工具使用变化，不应强行要求两者一致。WorkBuddy 已有真实任务和修改审批验收另见 原生桥接记录（本地记录，不随源码分发）。
 
 本轮专项验证：后端 45 项、前端 88 项通过；TypeScript 构建、客户端类型检查、改动范围 ESLint 通过。真实协议探测 `node scripts/acceptance/native-agent-protocols.mjs` 与上述共享界面隔离验收均为 `passed=true`、`cleaned=true`。这不代表全仓库回归或原生续聊执行验收通过。
 

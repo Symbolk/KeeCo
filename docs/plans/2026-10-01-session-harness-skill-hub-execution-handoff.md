@@ -2,7 +2,7 @@
 
 > 面向接手的研发智能体：按本文与既有 US01—US14 逐项实施。可使用当前环境已有的 executing-plans 工作流，不依赖未安装的插件。本文是现有方案的整合交接与范围补充，不建立另一套产品、运行时或状态账本。
 
-**Goal:** 完成一个稳定的中性 Session，使对话、长程任务、代码辅助处理、多人参与、委托、文档与产物处理自然发生在同一条主线；补齐其下完整 Harness，并通过 `https://linkee.ac.cn` 对接 community 的 Skill Hub，实现可查询、可获取、可追踪使用、可治理升级的技能库。
+**Goal:** 完成一个稳定的中性 Session，使对话、长程任务、代码辅助处理、多人参与、委托、文档与产物处理自然发生在同一条主线；补齐其下完整 Harness，并通过 `https://community.example.com` 对接 community 的 Skill Hub，实现可查询、可获取、可追踪使用、可治理升级的技能库。
 
 **Architecture:** Session 管产品身份、输入、成员和内容关联；现有 agent-runtime 是唯一执行账本；本地 Harness/Cordis 管能力装配、精确绑定和生命周期。前端以真实事件和持久事实渲染同一时间线，复用 AgentInputComposer；Skill Hub 是技能来源适配器，不是第二个运行引擎或插件注册中心。
 
@@ -441,7 +441,7 @@ Skill Hub 查询/获取属于 US05，技能使用与经验沉淀属于 US06/09�
 2. 配置真实PG测试库；`.local/test-database.yaml`缺失会导致部分测试静默skip，必须检查实际运行列表，skip不能计pass。保持`fileParallelism:false`，不得并行破坏共享测试库。
 3. 执行仓库规定的 `npm run check`（含lint/typecheck/server tests/client tests/build/format check）。相关失败全部修复；修改后重跑受影响检查，不凭历史通过记录签收。
 4. 执行真实不同PID的API/worker故障用例和多进程恢复，覆盖所有关键崩溃点；验证同名能力替换、撤权、停止、预算和未知外部效果。
-5. 对 `https://linkee.ac.cn` 做真实协议核验；验证响应封装、UUID、精确版本、字节校验和重定向。若域名部署不匹配，记录具体配置缺口，修复配置或由维护者解决；不能偷偷换成旧域名并宣称满足用户目标。
+5. 对 `https://community.example.com` 做真实协议核验；验证响应封装、UUID、精确版本、字节校验和重定向。若域名部署不匹配，记录具体配置缺口，修复配置或由维护者解决；不能偷偷换成旧域名并宣称满足用户目标。
 6. 从真实页面完成第4节复杂场景及短对话/无产物/停止/拒绝等流程。录制必要关键片段，保存API/事件/ledger/资源版本对应证据；不得靠手造最终Run绕过入口。
 7. 按第9节目标记录延迟/恢复/可用性；基础设施不足的主机/DB级HA保持未通过，不能用单进程重启替代。
 8. 汇总变更、数据迁移、通过/失败/未运行、已知限制、部署包/版本和回退材料。发布/生产切换按当时授权处理，不在计划阶段预执行。
@@ -452,7 +452,7 @@ Skill Hub 查询/获取属于 US05，技能使用与经验沉淀属于 US06/09�
 
 ### 7.1 查阅结果与不能照抄的历史差异
 
-邻接仓库：`/Users/zhpeng/workspace/projects/code/company/community`。本次只查阅，不修改或启动该项目。
+外部服务源码核对材料在项目外维护。
 
 优先核对实际源码：
 
@@ -467,12 +467,12 @@ Skill Hub 查询/获取属于 US05，技能使用与经验沉淀属于 US06/09�
 1. 当前 `skillMarket.ts` 的 `id/assetId` 和下载 `id` 是数据库 UUID，slug仅展示。`api-contract.md` 的一个示例/下载表及旧 verified fixture 仍有slug，不能使用它们的旧身份逻辑。
 2. 历史 filesystem fixture 中存在 `skills.md` 和 `/api/skills/:id/package`；当前契约要求精确 `SKILL.md`，路由为 `/api/skills/package?id=...`。旧fixture不是当前线上证据。
 3. `assetIds: []` 在当前代码等同不筛选，与文档“提供即严格匹配”不完全一致。“我的技能”若本地ID集合为空，KeeCo直接返回空集，不能发送空数组后显示全目录；普通搜索省略 `assetIds`。
-4. 本地文档记录的旧对外域名为 `linkeehub.tlaic.ac.cn`。**本目标使用 `https://linkee.ac.cn`**；本次没有请求该部署验证代理路径。US14必须核对部署是否暴露同一路径，不能提前声称可连通。
+4. 本地文档记录的旧对外域名为 `linkeehub.tlaic.ac.cn`。**本目标使用 `https://community.example.com`**；本次没有请求该部署验证代理路径。US14必须核对部署是否暴露同一路径，不能提前声称可连通。
 5. `reference/`、`scrpits/` 等包内实际路径保持原样，不自行“纠正”拼写；入口名称是否有效按当前格式检查，不能静默改包并沿用原digest。
 
 ### 7.2 已核对的上游接口
 
-基准origin配置为 `https://linkee.ac.cn`，以下路径已包含 `/api`，不可再重复拼接。它是community当前源码协议；线上部署一致性待US14核验。
+基准origin配置为 `https://community.example.com`，以下路径已包含 `/api`，不可再重复拼接。它是community当前源码协议；线上部署一致性待US14核验。
 
 | 用途              | 方法与路径                                                             | 身份/结果要点                                               |
 | ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------- |

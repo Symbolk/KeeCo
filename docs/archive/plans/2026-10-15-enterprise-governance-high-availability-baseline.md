@@ -2,7 +2,7 @@
 
 日期：2026-10-15。状态：**用户明确要求以完整项目建设企业级“管、控”和高可用；本文是设计与验收基线，未实现、未通过高可用认证。** 具体容量、可用性目标和恢复时限须经部署预算与压测确定，不能对外作为现有能力承诺。
 
-依据：[四域实现审计](../reviews/2026-10-15-four-domains-implementation-audit.md)、[异构智能体方案](2026-10-15-heterogeneous-agent-admission-design.md)、[整改记录](2026-10-15-four-domains-remediation-tracker.md)。本文提升上述方案的共同交付门槛；原有功能待办不能代替本基线。
+依据：四域实现审计（本地记录，不随源码分发）、[异构智能体方案](2026-10-15-heterogeneous-agent-admission-design.md)、[整改记录](2026-10-15-four-domains-remediation-tracker.md)。本文提升上述方案的共同交付门槛；原有功能待办不能代替本基线。
 
 ## 1. 项目目标与边界
 

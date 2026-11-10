@@ -20,9 +20,9 @@ local-default`.
 ## Boundaries (standing rules)
 
 - These are TEMPLATES. Nothing here deploys production, migrates real
-  accounts, or touches the shared development services (8080/4310/5173 and
-  the `keeco` schema on this machine). Verification topologies use throwaway
-  databases/schemas/ports and are run only by A05 during unified acceptance.
+  accounts, or touches shared development services. Verification topologies use
+  disposable databases, schemas and ports. Actual environment details and
+  acceptance records remain outside Git.
 - Every credential in the examples is a placeholder (`REPLACE_…`) or a
   clearly marked dev-only value. Real values live in gitignored local YAML,
   never in this directory, and never in agent mailboxes or reports.

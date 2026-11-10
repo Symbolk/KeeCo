@@ -1,9 +1,0 @@
-# Optional AES-256-GCM VAPID envelope, decrypted only with the existing managed runtime key.
-# Set notificationPush.privateKeyEncoding: sealed in both API and worker configurations.
-services:
-  api:
-    volumes:
-      - ${KEECO_SHARED:?Set the private shared directory}/notification-push.sealed:/app/config/notification-push.sealed:ro
-  worker:
-    volumes:
-      - ${KEECO_SHARED:?Set the private shared directory}/notification-push.sealed:/app/config/notification-push.sealed:ro

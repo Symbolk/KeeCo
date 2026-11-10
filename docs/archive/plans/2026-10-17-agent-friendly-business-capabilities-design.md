@@ -2,7 +2,7 @@
 
 日期：2026-10-17。状态：基于当前工作区盘点的整体方案，待评审、未实施。用户已明确方向；本文接口名称、分期和技术细节为建议，不代表既有能力。
 
-证据：[32 项业务能力接通盘点](../reviews/2026-10-17-agent-business-capability-inventory.md)。工具层统一契约与既有 MCP 核对见：[内置工具集与内部 MCP 统一设计](2026-10-17-builtin-agent-tools-mcp-design.md)。
+证据：32 项业务能力接通盘点（本地记录，不随源码分发）。工具层统一契约与既有 MCP 核对见：[内置工具集与内部 MCP 统一设计](2026-10-17-builtin-agent-tools-mcp-design.md)。
 
 权限闭环见：[系统能力授权与会话权限统一设计](2026-10-17-capability-authorization-design.md)。用户授权中心管理本人授予智能体的能力；会话权限框统一 `ctx.approval` 交互并支持“以后都允许”；企业端管理成员的使用、委托和持久授权上限。
 

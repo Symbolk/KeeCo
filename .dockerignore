@@ -61,3 +61,7 @@ apps/mobile/android
 apps/mobile/ios
 apps/mobile/dist-ui
 apps/mobile/dist-trusted
+
+# Environment-specific orchestration and local operational tooling are not image inputs.
+deploy/test
+scripts/configure-local-nginx.sh

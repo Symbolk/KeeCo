@@ -32,4 +32,4 @@ per-plugin isolation. Test persistent mounts now have separate bounded ext4
 filesystems; see [storage provisioning](../storage/README.md). The OpenSandbox
 control service also has CPU/memory/PID/FD/tmp/log limits in the test compose.
 The deployment and isolated image evidence are recorded in
-[the continuation report](../../docs/reviews/2026-10-13-resource-remediation-continuation.md).
+the continuation report（本地记录，不随源码分发）.

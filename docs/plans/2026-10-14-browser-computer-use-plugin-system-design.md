@@ -783,4 +783,4 @@ P0 需要解决的开放项：Playwright/Chromium 精确发行组合；Cua 候�
 
 ## 24. 参考与证据范围
 
-- KeeCo [IAM](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号](2026-10-13-unified-account-identity.md)、[设备插件设计](2026-09-23-cordis-device-network-design.md)、[设备设计复审](../verification/2026-10-01-multi-device-design-review.md)。旧专题与最新 AGENTS 冲突时，以账号/本地直接使用等最新约束为准。
+- KeeCo [IAM](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号](2026-10-13-unified-account-identity.md)、[设备插件设计](2026-09-23-cordis-device-network-design.md)、设备设计复审（本地记录，不随源码分发）。旧专题与最新 AGENTS 冲突时，以账号/本地直接使用等最新约束为准。

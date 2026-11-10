@@ -8,7 +8,7 @@
 
 **技术栈：** Node 24 / npm 11、严格 ESM TypeScript、Cordis、SQLite / PostgreSQL、Vitest、共享 React/AntD 前端。
 
-**设计依据：** [智能体对外服务与交互页面](2026-10-31-agent-outbound-service-design.md)，用户于 2026-10-31 确认按此拆分，明确“先把权限和证据链这块做完整，再接对外服务”。[过程记录](../reviews/2026-10-31-agent-outbound-service-design.md)。
+**设计依据：** [智能体对外服务与交互页面](2026-10-31-agent-outbound-service-design.md)，用户于 2026-10-31 确认按此拆分，明确“先把权限和证据链这块做完整，再接对外服务”。过程记录（本地记录，不随源码分发）。
 
 ## 1. 全局约束与完成定义
 

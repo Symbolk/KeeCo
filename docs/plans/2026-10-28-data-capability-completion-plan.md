@@ -1,6 +1,6 @@
 # 统一数据能力实施计划
 
-依据：[设计与验收条件](2026-10-28-data-capability-completion-design.md)。用户已选择 KeeCo 原生实现，embedding 模型作为设置项。最新状态及证据以[验收记录](../reviews/2026-10-28-data-capabilities.md)为准。
+依据：[设计与验收条件](2026-10-28-data-capability-completion-design.md)。用户已选择 KeeCo 原生实现，embedding 模型作为设置项。最新状态及证据以验收记录（本地记录，不随源码分发）为准。
 
 ## 本轮已落地
 

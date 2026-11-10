@@ -469,7 +469,7 @@ accounts, one model invocation, lifecycle recovery and revocation, plus native
 TLS / storage / secret / HTTP regressions. It does not cover physical phones,
 OS LAN permission denial, complex NAT or installation acceptance. Reproduction
 and current results are in [acceptance instructions](../../scripts/acceptance/README.md)
-and the [interconnection report](../../docs/reviews/2026-10-25-device-interconnection-acceptance.md).
+and the interconnection report（本地记录，不随源码分发）.
 
 ## 7. Verification
 
@@ -538,4 +538,4 @@ test is never counted as a native pass.
 - `computer.query` 复用原应用权限域与 owner/安装/声明权威，新随包修订 `.2` 不修改 `.1`，已有固定旧安装不能直接调用新增权限。直接人的查询不制造 Run；未来智能体接入仍须原 native-call 声明与授权，本轮没有注册 Agent 查询工具。
 - Binder death、撤权、暂停和期限到达使旧结果失效；SDK 的授权缓存不作为派发/返回依据，使用官方服务 AIDL 重新检查。取消只抑制本轮结果，无法证明 Binder 已物理停止。
 - 解绑异常或队列拒绝保留原服务 release ledger，status 显示 cleanupPending；不能新绑定，close 重试原句柄。宿主只有在 ledger 清空且工作线程终止后才通过释放门禁。disconnect 的 `stopConfirmed` 始终 false，不能当作后台停止确认。
-- 实际设备、ROM 包可见性、OS 对话框、后台与性能验收见 [过程记录](../../docs/reviews/2026-11-02-shizuku-integration-assessment.md)，构建和协议测试不代表这些项目通过。
+- 实际设备、ROM 包可见性、OS 对话框、后台与性能验收见 过程记录（本地记录，不随源码分发），构建和协议测试不代表这些项目通过。

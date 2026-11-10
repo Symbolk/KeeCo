@@ -103,5 +103,5 @@ flowchart LR
 - [统一账号设计](2026-10-13-unified-account-identity.md)
 - [个人优先与模型网关设计](2026-10-07-personal-first-model-gateway-design.md)
 - [IAM、联邦认证与 Agent 授权](2026-10-13-iam-federation-agent-authorization-design.md)
-- [账号成员额度展示修复记录](../reviews/2026-10-14-account-quota-catalog-default.md)
-- [个人供应商计费修复记录](../reviews/2026-10-14-personal-provider-billing-release.md)
+- 账号成员额度展示修复记录（本地记录，不随源码分发）
+- 个人供应商计费修复记录（本地记录，不随源码分发）

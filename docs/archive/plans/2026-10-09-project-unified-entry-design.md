@@ -2,7 +2,7 @@
 
 日期：2026-10-09。状态：方案与实施依据；具体功能通过测试后另记验收状态。
 
-实施边界：本轮先交付第 8 节第一阶段的个人项目组织能力。保存的项目说明目前用于界面展示，不自动进入模型；明确资料与跨会话检索属于第二阶段，Coding 执行闭环属于第三阶段。详见 [本轮验收记录](../reviews/2026-10-09-personal-projects.md)。
+实施边界：本轮先交付第 8 节第一阶段的个人项目组织能力。保存的项目说明目前用于界面展示，不自动进入模型；明确资料与跨会话检索属于第二阶段，Coding 执行闭环属于第三阶段。详见 本轮验收记录（本地记录，不随源码分发）。
 
 用户决定：增加项目；统一入口和运行时同时承接 Chat、Work、Coding；首个使用范围为个人空间；项目共享说明和明确加入的资料，其他会话历史按需检索。优先复用内核，基础能力不要求安装 Cordis Coding 插件。
 
@@ -122,13 +122,13 @@ flowchart TD
 
 第二阶段完成明确资料引用与跨会话检索：版本固定、原始来源、撤销复核、共享会话受众约束，并通过真实模型请求验证资料的进入与排除。
 
-2026-10-09 第二阶段首片已实现（当日验证轮通过隔离 PG 测试与单测；真实模型请求验证仍留待统一验证阶段）：`project_materials` 版本固定资料实体与 API/UI、项目说明+资料索引经 `keeco.project-context` contributor 进入模型上下文（仅会话属主解析，共享参与者为空）、原生工具 `project.material.read`（固定版本按需读取，来源修订/删除如实上报）与 `project.sessions.search`（可定位跨会话片段检索）。验收记录见 [实现范围与验收记录（资料）](../reviews/2026-10-09-project-materials.md)。
+2026-10-09 第二阶段首片已实现（当日验证轮通过隔离 PG 测试与单测；真实模型请求验证仍留待统一验证阶段）：`project_materials` 版本固定资料实体与 API/UI、项目说明+资料索引经 `keeco.project-context` contributor 进入模型上下文（仅会话属主解析，共享参与者为空）、原生工具 `project.material.read`（固定版本按需读取，来源修订/删除如实上报）与 `project.sessions.search`（可定位跨会话片段检索）。验收记录见 实现范围与验收记录（资料）（本地记录，不随源码分发）。
 
 第三阶段接入 Coding 纵向闭环：文件/搜索/条件修改、受控进程树、Git、测试与 diff。执行环境对需要代码的数据分析任务同样可用，不命名为只能服务 Coding 的第二引擎。
 
-2026-10-09 第三阶段首片（工作包 2：文件检索与可靠修改）已实现（当日验证轮通过隔离 PG 测试与单测，含并发创建竞态收敛为 200/409）：`project_files` 项目文件工作区（数据库内 per-project 文件树，路径约束、单文件 1 MiB / 2000 文件 / 32 MiB 配额、软删除墓碑保持版本单调）、原生工具 `project.files.list/read/search/write/edit/remove`（读取 20k 字符分页；写入按 expectedVersion 条件 CAS，冲突返回当前版本而不是覆盖；edit 锚点唯一或 replaceAll）、同一 API 面向属主（`/api/v1/projects/:id/files*`）。每次调用按会话→属主项目复核，不缓存工作区句柄；归档项目拒绝写入、保留读取。验收记录见 [实现范围与验收记录（文件）](../reviews/2026-10-09-project-files.md)。
+2026-10-09 第三阶段首片（工作包 2：文件检索与可靠修改）已实现（当日验证轮通过隔离 PG 测试与单测，含并发创建竞态收敛为 200/409）：`project_files` 项目文件工作区（数据库内 per-project 文件树，路径约束、单文件 1 MiB / 2000 文件 / 32 MiB 配额、软删除墓碑保持版本单调）、原生工具 `project.files.list/read/search/write/edit/remove`（读取 20k 字符分页；写入按 expectedVersion 条件 CAS，冲突返回当前版本而不是覆盖；edit 锚点唯一或 replaceAll）、同一 API 面向属主（`/api/v1/projects/:id/files*`）。每次调用按会话→属主项目复核，不缓存工作区句柄；归档项目拒绝写入、保留读取。验收记录见 实现范围与验收记录（文件）（本地记录，不随源码分发）。
 
-2026-10-09 第三阶段其余工作包（执行环境、Git、代码上下文收尾、工作台投影）已实现（当日验证轮通过隔离 PG 全链路测试、单测、客户端测试与 lint）：`projects.workspacesDirectory` 配置显式开启本地执行工作区；`ProjectWorkspaceManager` 以数据库为文件权威做懒物化与逐命令同步回写（per-path 版本 CAS，冲突如实上报，prepare→run→sync-back 全程 advisory lock 串行）；受控进程 spawner（argv 无 shell、env 白名单、进程组整树终止、首尾输出分段）；`project.process.run` 与 `project.git.status/diff/log/commit`（首次物化建立 git 基线提交，受控 stage/commit 只触显式路径，前后脏文件数为基线）；`keeco.project-workspace` contributor 提供 AGENTS.md 索引与分支/脏文件/最近命令事实；属主 API `/api/v1/projects/:id/workspace*` 与项目页文件浏览器、工作区面板。网络未隔离、容器沙箱、依赖获取、后台任务账本与真实模型 M1 验收未交付，如实见 [实现范围与验收记录（工作区）](../reviews/2026-10-09-project-workspace.md)。
+2026-10-09 第三阶段其余工作包（执行环境、Git、代码上下文收尾、工作台投影）已实现（当日验证轮通过隔离 PG 全链路测试、单测、客户端测试与 lint）：`projects.workspacesDirectory` 配置显式开启本地执行工作区；`ProjectWorkspaceManager` 以数据库为文件权威做懒物化与逐命令同步回写（per-path 版本 CAS，冲突如实上报，prepare→run→sync-back 全程 advisory lock 串行）；受控进程 spawner（argv 无 shell、env 白名单、进程组整树终止、首尾输出分段）；`project.process.run` 与 `project.git.status/diff/log/commit`（首次物化建立 git 基线提交，受控 stage/commit 只触显式路径，前后脏文件数为基线）；`keeco.project-workspace` contributor 提供 AGENTS.md 索引与分支/脏文件/最近命令事实；属主 API `/api/v1/projects/:id/workspace*` 与项目页文件浏览器、工作区面板。网络未隔离、容器沙箱、依赖获取、后台任务账本与真实模型 M1 验收未交付，如实见 实现范围与验收记录（工作区）（本地记录，不随源码分发）。
 
 第四阶段根据实际任务再加入并行 worktree、开发预览、远端设备与第三方扩展。项目与会话 API 从第一阶段就保持中性，不为未实现能力展示虚假的“可运行”按钮。
 

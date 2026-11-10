@@ -119,7 +119,13 @@ export async function acceptMobileOffice({
   signal,
   lifecycle
 }) {
-  const material = readFileSync('docs/reviews/2026-10-31-mobile-office.md', 'utf8');
+  const materialPath = process.env.KEECO_ACCEPTANCE_OFFICE_MATERIAL;
+  if (!materialPath) {
+    throw new Error(
+      'Set KEECO_ACCEPTANCE_OFFICE_MATERIAL to an authorized local requirements file.'
+    );
+  }
+  const material = readFileSync(materialPath, 'utf8');
   const scenario = `请为 KeeCo 手机 Office 一期交付评审准备一套实际可用的办公材料。使用提供的真实需求和实施记录；未验收的事项必须明确标为待验证，禁止编造功耗、设备或测试结果。
 
 交付三个原生文件：

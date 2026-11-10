@@ -18,7 +18,7 @@ Agent/Skill 数据仍由原领域库负责；会话、模型网关、执行器�
 | skill-optimizer      | @keeco/skill-optimizer      | /skill-optimize，个人 Skill 的指令质量优化策略            |
 | agent-optimizer      | @keeco/agent-optimizer      | /agent-optimize，固定模型/图/Skill 依赖的指令质量优化策略 |
 
-固定源码研究见 [AKO 适用性与插件设计](../../../../../docs/research/2026-10-10-ako-development-runtime.md)，实现范围与验证前提见 [首版验收](../../../../../docs/reviews/2026-10-10-conversational-optimizers.md)。Creator 已在草稿测试失败后自动调用对应优化策略，并支持新 Skill 修复后刷新依赖 Agent；无需第二条命令。收益实验、成本/延迟目标及已发布 Agent 子 Skill 联动仍属后续。
+固定源码研究见 [AKO 适用性与插件设计](../../../../../docs/research/2026-10-10-ako-development-runtime.md)，实现范围与验证前提见 首版验收（本地记录，不随源码分发）。Creator 已在草稿测试失败后自动调用对应优化策略，并支持新 Skill 修复后刷新依赖 Agent；无需第二条命令。收益实验、成本/延迟目标及已发布 Agent 子 Skill 联动仍属后续。
 
 根工作区使用 `packages/plugins/src/builtin/*/*` 发现子包；TypeScript 项目引用、架构检查、第一方代码归档及恢复都识别嵌套目录。源码移动不改变已保存的 `@keeco/*` 插件标识。
 

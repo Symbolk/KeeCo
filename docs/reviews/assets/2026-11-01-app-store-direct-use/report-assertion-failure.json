@@ -1,9 +1,0 @@
-{
-  "passed": false,
-  "isolated": true,
-  "modelInvocations": false,
-  "agentExecutionVerified": false,
-  "checks": [],
-  "pageErrors": [],
-  "failure": "Expected values to be strictly equal:\n\n1 !== 0\n"
-}

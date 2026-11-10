@@ -27,7 +27,7 @@ describe('KeeCo edge proxy', () => {
   it('keeps 8080 on the Node gateway and drops retired LinKeeDeck hops', () => {
     const files = [
       'nginx.conf',
-      'nginx.local-dev.conf',
+      'nginx.local-dev.conf.example',
       'Caddyfile',
       'nginx-security-headers.conf'
     ];
@@ -38,22 +38,21 @@ describe('KeeCo edge proxy', () => {
       }
     }
     expect(read('nginx.conf')).toContain('api:4310');
-    expect(read('nginx.local-dev.conf')).toContain('127.0.0.1:4310');
+    expect(read('nginx.local-dev.conf.example')).toContain('127.0.0.1:4310');
     expect(read('Caddyfile')).toContain('api:4310');
   });
 
-  it('keeps 8081 as the local community entry and 8080 as KeeCo-only', () => {
-    const local = read('nginx.local-dev.conf');
-    expect(local).toContain('community.conf');
-    expect(local).toMatch(/8081.*community|community.*8081/);
-    expect(local).not.toContain('community_api');
-    expect(local).not.toContain('community_frontend');
-    expect(read('nginx.conf')).not.toContain('community.conf');
-    expect(read('Caddyfile')).not.toContain('community.conf');
+  it('keeps the public template independent of private workstation resources', () => {
+    const local = read('nginx.local-dev.conf.example');
+    expect(local).not.toContain('community.conf');
+    expect(local).not.toContain('/opt/homebrew/');
+    expect(local).not.toContain('/local-files');
+    expect(local).not.toContain('__WORKSPACE_ROOT__');
+    expect(local).toContain('include /etc/nginx/mime.types');
   });
 
   it('keeps the local template renderable without leftover placeholders in comments only', () => {
-    const template = readFileSync(join(edge, 'nginx.local-dev.conf'), 'utf8');
+    const template = readFileSync(join(edge, 'nginx.local-dev.conf.example'), 'utf8');
     expect(template).toContain('__OPTIONAL_LAN_LISTENERS__');
     expect(template).toContain('__OPTIONAL_SSL_CERTS__');
     expect(template).toContain('proxy_pass http://keeco');
@@ -69,12 +68,12 @@ describe('KeeCo edge proxy', () => {
   });
 
   it('renders an optional LAN listener without restoring retired upstreams', () => {
-    const template = readFileSync(join(edge, 'nginx.local-dev.conf'), 'utf8');
+    const template = readFileSync(join(edge, 'nginx.local-dev.conf.example'), 'utf8');
     const rendered = template
-      .replaceAll('__OPTIONAL_LAN_LISTENERS__', 'listen 10.0.0.8:8080;')
+      .replaceAll('__OPTIONAL_LAN_LISTENERS__', 'listen 192.0.2.8:8080;')
       .replaceAll('__OPTIONAL_SSL_CERTS__', '');
-    expect(rendered).toContain('listen 10.0.0.8:8080;');
-    expect(rendered).toContain('include /opt/homebrew/etc/nginx/community.conf');
+    expect(rendered).toContain('listen 192.0.2.8:8080;');
+    expect(rendered).toContain('include /etc/nginx/mime.types');
     expect(rendered).not.toContain('__OPTIONAL_');
     expect(rendered).not.toMatch(/28080|5173|tongminglaic|linkeedeck/i);
     expect(rendered).toContain('server 127.0.0.1:4310;');

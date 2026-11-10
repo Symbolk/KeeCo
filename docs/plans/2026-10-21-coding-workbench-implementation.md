@@ -36,7 +36,7 @@ Coding 的统一插件装配边界见 [Coding 能力的 Cordis 装配设计](202
 
 现有工作区包含大量未提交实现，逐文件继续工作并保留其他改动。日常宿主继续运行当前工作区；所有验收写入独立 SQLite/测试 schema、附件目录、cookie 与临时仓库。不得向日常库写入测试实体。
 
-外部源码比较及固定版本证据位于项目外的 `/Users/zhpeng/workspace/opensource/reviews/keeco-coding-core-2026-10-21.md`。本文件仅记录 KeeCo 自有设计和验收状态。
+外部源码比较及固定版本证据在项目外维护。本文件仅记录 KeeCo 自有设计和验收状态。
 
 ## 本轮实施进展
 

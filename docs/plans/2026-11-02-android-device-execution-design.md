@@ -4,7 +4,7 @@
 
 用户要求：保持现有 Cordis 核心和统一授权，完整规划 Shizuku 接入；纳入性能、后台运行与取消问题，明确改动、阶段与验收，并说明 iOS 边界。
 
-配套：[实施计划](2026-11-02-android-device-execution-plan.md)、[源码评估与过程记录](../reviews/2026-11-02-shizuku-integration-assessment.md)。本设计新增 Android 执行适配专项，不取代 Cordis、统一授权、应用商店或设备所有者总纲。
+配套：[实施计划](2026-11-02-android-device-execution-plan.md)、源码评估与过程记录（本地记录，不随源码分发）。本设计新增 Android 执行适配专项，不取代 Cordis、统一授权、应用商店或设备所有者总纲。
 
 ## 1. 目标与范围
 

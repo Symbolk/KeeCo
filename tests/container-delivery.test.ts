@@ -41,7 +41,7 @@ function makeContextFixture(): string {
   write('packages/future-workspace/package.json'); // a workspace that does not exist yet
   write('src/client/package.json');
   write('src/client/src/main.ts');
-  write('vendor/linkeedeck-plugin-ui-0.1.4.tgz');
+  write('vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js');
   write('migrations/0001_init.sql');
   write('deploy/container.yaml');
   write('public/logo.svg');
@@ -90,7 +90,7 @@ describe('build context whitelist (.dockerignore)', () => {
           'src/client/src/main.ts',
           'tsconfig.base.json',
           'tsconfig.json',
-          'vendor/linkeedeck-plugin-ui-0.1.4.tgz'
+          'vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js'
         ].sort()
       );
       // Directories are pruned as a whole: the walk records the excluded

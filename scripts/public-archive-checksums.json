@@ -32,9 +32,5 @@
   "packages/plugins/src/builtin/office/kernel/themes/plain.xlsx": "90f7b50dfb1a7045845e2cf6e0a5195ea3a1f2815e09f74bda5f57d7ba7bd9df",
   "packages/plugins/src/builtin/office/kernel/themes/studio.docx": "c3d50992c821737d4890127087c230c151a8b4d978dd0ff76113a3e91b3250aa",
   "packages/plugins/src/builtin/office/kernel/themes/studio.pptx": "f3fa76b310bf8a4ed649e8d9e3f5bd794d97369cb40fd5ab55a1664ca8c2656e",
-  "packages/plugins/src/builtin/office/kernel/themes/studio.xlsx": "42dc75aa892b81e094d7f00120bf9864df85e4f376f920db8f8d59eb3ec762f5",
-  "vendor/linkeedeck-plugin-contracts-0.1.2.tgz": "633a4b1ca7a91db0dd2549b917f689462ebfa5fce9f2e6bd70b59064a301bcaa",
-  "vendor/linkeedeck-plugin-ui-0.1.4.tgz": "f21b57e5b931be3dc95c15b614f378a38ad21f5760fda991b1f972387e60d46e",
-  "vendor/svgr-plugin-svgo-8.1.0-keeco.1.tgz": "5481c4b555388502308df60f8bcc91c35c78ab0aacc428424f7d4b01669fd5da",
-  "vendor/zod-3.25.76-keeco.1.tgz": "b03c5ec33a944d5649842677adfaa04fb8c6d26713696c777513ab9ce3e47828"
+  "packages/plugins/src/builtin/office/kernel/themes/studio.xlsx": "42dc75aa892b81e094d7f00120bf9864df85e4f376f920db8f8d59eb3ec762f5"
 }

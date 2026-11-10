@@ -1,22 +1,8 @@
-import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
-import type { PluginDisplayDocument as ProtocolPluginDisplayDocument } from '@linkeedeck/plugin-contracts';
+import { assetLocalization, type PluginCatalogDisplay } from '@keeco/contracts';
 import type { ExecutionPluginCatalogItemView } from '../api/types';
 
-export type PluginDisplayDocument = Omit<
-  ProtocolPluginDisplayDocument,
-  'product' | 'schemaVersion'
-> & {
+export type PluginDisplayDocument = PluginCatalogDisplay & {
   lifecycle?: ExecutionPluginCatalogItemView['lifecycle'];
-  schemaVersion:
-    | 'tlaic.plugin.display/v1'
-    | 'keeco.plugin.display/v2'
-    | 'keeco.plugin.display/v3'
-    | 'keeco.plugin.display/v4';
-  product: Omit<ProtocolPluginDisplayDocument['product'], 'name' | 'summary'> &
-    AssetLocalization & {
-      name: import('@keeco/contracts').AssetText;
-      summary: import('@keeco/contracts').AssetText;
-    };
 };
 
 export type DisplayDelivery = PluginDisplayDocument['product']['delivery'];
@@ -80,5 +66,3 @@ export function executionItemToDisplay(
     ]
   };
 }
-
-export { VISUAL_BASELINE } from '@linkeedeck/plugin-ui';

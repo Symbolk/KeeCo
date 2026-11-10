@@ -110,7 +110,6 @@ const CLOUD_OR_SHELL_SDK =
 const LEGACY_BACKEND = /^(?:@tlaic\/|tlaic[-/]|@grpc\/|grpc[-/]|@connectrpc\/|connectrpc[-/])/;
 const LEGACY_FRONTEND_ALIAS = /^@keeco\/shared(?:\/|$)/;
 const REMOVED_RUNTIME_PACKAGE = '@keeco/cordis-runtime';
-const CLIENT_ALLOWED_EXTERNAL = new Set(['@linkeedeck/plugin-contracts', '@linkeedeck/plugin-ui']);
 // Browser-safe public contracts: legal for the frontend to consume; the
 // contracts-browser closure check is what makes this allowance safe.
 const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
@@ -120,9 +119,7 @@ const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
 // dependencies, Node builtins, process/Buffer access, or I/O. Restrict the
 // allowance to that reviewed identity and root export, not arbitrary aliases
 // or the unreviewed subpaths shipped in the same package.
-const CONTRACTS_BROWSER_ALIASES = new Map([
-  ['zod-a2ui', 'file:../../vendor/zod-3.25.76-keeco.1.tgz']
-]);
+const CONTRACTS_BROWSER_ALIASES = new Map([['zod-a2ui', 'file:../../vendor/zod-3.25.76-keeco.1']]);
 // Portable SHA-256: reviewed pure JS implementation, pinned identity and entry.
 const CONTRACTS_HASH_IDENTITY = '2.4.0';
 const CLIENT_BROWSER_PREFIXES = [
@@ -705,9 +702,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
           resolved.directory === 'src/client' &&
           !CLIENT_ALLOWED_WORKSPACE.has(resolved.name);
         const forbiddenExternalKeeCo =
-          resolved?.type === 'external' &&
-          resolved.name.startsWith('@keeco/') &&
-          !CLIENT_ALLOWED_EXTERNAL.has(resolved.name);
+          resolved?.type === 'external' && resolved.name.startsWith('@keeco/');
         if (
           resolved?.type === 'builtin' ||
           resolved?.name === '@deepseek-ai/cordis' ||
@@ -777,7 +772,6 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     for (const dep of client.deps) {
       if (
         /^@keeco\//.test(dep) &&
-        !CLIENT_ALLOWED_EXTERNAL.has(dep) &&
         !CLIENT_ALLOWED_WORKSPACE.has(dep) &&
         !Object.keys(workspaceByPackage.get(dep)?.exports ?? {}).some(
           (key) =>

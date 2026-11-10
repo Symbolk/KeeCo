@@ -123,6 +123,6 @@
   "dependencies": {
     "@noble/hashes": "2.4.0",
     "zod": "4.6.6",
-    "zod-a2ui": "file:../../vendor/zod-3.25.76-keeco.1.tgz"
+    "zod-a2ui": "file:../../vendor/zod-3.25.76-keeco.1"
   }
 }

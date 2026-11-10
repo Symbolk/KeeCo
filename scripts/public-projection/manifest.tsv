@@ -1,11 +1,12 @@
-100644	d0dd6125ed2a229117a70201b06c8545d10b3810	.dockerignore	scripts/public-projection/overrides/.dockerignore
+100644	ff17dbcbb1907e4b23c703fceb29708920567e30	.dockerignore	scripts/public-projection/overrides/.dockerignore
 100644	47e633468512070ff5ad10e5c5b3f6782692529d	.editorconfig
+100644	35a93ce54d718d7cc5ca5522c71c529e58075fa6	.gitattributes
 100644	17b1d4c0b59a28082609da9ede8ccbe7a764955f	.github/ISSUE_TEMPLATE/bug_report.md
 100644	0231c7cddce453b3f7f8c4b047e61b697d9c3060	.github/PULL_REQUEST_TEMPLATE.md
-100644	c34ba6129e9d793b65372c94820081a00d937b8a	.github/workflows/check.yml
-100644	e2e92646fedacfacacb8fe633e1aea3f0d10d090	.gitignore	scripts/public-projection/overrides/.gitignore
+100644	a3a6802912eda84df0d883348a65bc44eaa7f912	.github/workflows/check.yml
+100644	d66b118f538099e74806eb867b91ebe3cb3c5516	.gitignore	scripts/public-projection/overrides/.gitignore
 100644	f716556339be6a3d58eb61cb45ab8706013a1ada	.ignore
-100644	d9ca8860b092f4d36ea10a4883343019566769fb	.npmrc
+100644	1526f3d9a97c97e2d19172246ce8faac3dd8e8ef	.npmrc
 100644	a45fd52cc5891570d6299fab38643103c3955474	.nvmrc
 100644	f6381f06aef610df3dd68f920858fdddb24567ec	.prettierignore
 100644	325dc062aac72d9afdda05ad551a56301d3cad14	.prettierrc.json
@@ -813,7 +814,7 @@
 100644	c95813a24e0d526c3dc27399226ad078ae20a8f5	docs/runtime/UNIFIED-SESSION-CONTRACTS.md	scripts/public-projection/overrides/docs/runtime/UNIFIED-SESSION-CONTRACTS.md
 100644	cf9ed3e74310317a9f38a72fb8d560a06c22f6fb	docs/runtime/WORK-ITEM-RETIREMENT.md	scripts/public-projection/overrides/docs/runtime/WORK-ITEM-RETIREMENT.md
 100644	76507cd9795d5eefd87bfd8134a81f24134b17a2	docs/runtime/upstream-lock.json	scripts/public-projection/overrides/docs/runtime/upstream-lock.json
-100644	01af19ace0e188f928c511d9c9735dd72fa5eb25	eslint.config.js	scripts/public-projection/overrides/eslint.config.js
+100644	0df67213cc7d856ec83723ad42d37e643c3ee842	eslint.config.js	scripts/public-projection/overrides/eslint.config.js
 100644	079de97b5c444c61b273f496b937d7cd5b818a60	examples/cordis/data-tools.bundle.json
 100644	a13c0203559a20aa2a56ff433a8410e1f4345692	examples/cordis/data-tools/index.js
 100644	d093540b4db82606bf19b356e873c7ce230f4234	examples/cordis/data-tools/package.json
@@ -1221,8 +1222,8 @@
 100644	0cd28aa4c33cbfa29d13a78538043cfa637e2749	migrations/rollback/0386_workflow_effect_attestations.down.sql
 100644	b9808ffa931d074ec13da72929e0c94164f21b0a	native/interaction-helper/macos/KeeComputerUse.swift
 100644	760844208c82de275845b7554e100212cfd564fd	native/interaction-helper/macos/README.md
-100644	b9d5d4dadbd4266a3f60c6968b8b603f252547e1	package-lock.json
-100644	6ebcb0194b7819365e3e76613c2495626a03447c	package.json	scripts/public-projection/overrides/package.json
+100644	9082dbad58e31cffba5b8b1408817f785b13406b	package-lock.json
+100644	eb860428cd3ccda72c14079f5815ccb6558c83c2	package.json	scripts/public-projection/overrides/package.json
 100644	4bb7f3c85abb27774463d3e63385218e9f69332b	packages/agent-context/README.md
 100644	94aa280819232b6b3e1203c0d133f371a0fc8060	packages/agent-context/package.json
 100644	dfc255440ef0433ed9cc31971dcb9b86cde52903	packages/agent-context/src/index.ts
@@ -1502,7 +1503,7 @@
 100644	fdb695131bd1345661108460445aa480eff348c3	packages/config/src/index.ts
 100644	10f2377bba84ec832337f89618dd2d4dacbc4e16	packages/config/src/plugin-configuration.ts
 100644	6709ee5436f1d728e10319158f10709f7d62f83f	packages/config/tsconfig.json
-100644	6152abe6ca604ad11d6ef603653425779082ec74	packages/contracts/package.json
+100644	8e175c4899a5a7384b2749408cbbba367ac4a58d	packages/contracts/package.json
 100644	a0608610e63409f0ceb1ccd5fe54a00a193c790c	packages/contracts/src/agent-authoring-path.ts
 100644	0229d3c09ae87a5d350e20d1067624cff876dc4a	packages/contracts/src/app-store.ts
 100644	96165323f4c50acdb910185cf7f0d661a1cc3c8d	packages/contracts/src/application-invocation.ts
@@ -1540,7 +1541,7 @@
 100644	3c23ee99d8a3c69d971ca429e0300681ca896e4a	packages/contracts/src/host-network.ts
 100644	1d9266c70ec13de4138a54d7ba24634d8046a920	packages/contracts/src/human-decisions.ts
 100644	1c82bc85e95ac64a3047cec39c83751aa09382dd	packages/contracts/src/identity.ts
-100644	6b54a4304da02b0b64f97baff073d81ae72da075	packages/contracts/src/index.ts
+100644	7323ac7754f0031616ec6b3acb61cce5c27da01d	packages/contracts/src/index.ts
 100644	02f1546e08c0af91a8faf7b1aed448d706f821ef	packages/contracts/src/intent-router.ts
 100644	63ddc1f12c769f4e0b2482b62b8e286b1782eaa9	packages/contracts/src/interaction-provider.ts
 100644	18edecfa7dcfbb2c16bddc2e37494a5e9dbc003a	packages/contracts/src/interaction/actions.ts
@@ -1590,6 +1591,7 @@
 100644	beb9bce277f01e13ebbe25f682813ee9dff41c0f	packages/contracts/src/personal-todo-time.ts
 100644	7fff26a2e3f1d1696eb5aa0f44740f2d874adb2e	packages/contracts/src/personal-todos.ts
 100644	b348669757a573930e5c7ae2e33553b60751229b	packages/contracts/src/plain-transport-json.ts
+100644	cc052c89c1ab4771fd7658950bb4ac7fc017d9fa	packages/contracts/src/plugin-display.ts
 100644	0d0d4802cb14322e45bc9e126d1f58ee0e66433e	packages/contracts/src/plugin-documentation.ts
 100644	5ebdb91dd91b0664ab06d293ade1e1f5ef680f48	packages/contracts/src/principal.ts
 100644	ab1039cc80017d3a28e02380633d9f07fa84b37a	packages/contracts/src/product-rum.ts
@@ -3635,7 +3637,7 @@
 100644	9442887b2eb8a22de32916a0bce73dd035b4c5a0	packages/plugins/src/composition/projection.ts
 100644	d35982b1e6b352b34b30b092afd15adc63da6b7e	packages/plugins/src/composition/publication-sqlite.ts
 100644	39afc92f49c5f983e1d01141861c542f65741d6d	packages/plugins/src/composition/publication.ts
-100644	1d6f329b99c10d4734089a6db79634410e49aaa0	packages/plugins/src/composition/published-recovery.ts
+100644	653df9f3718af8f84797c1855c77d67be4e80ca6	packages/plugins/src/composition/published-recovery.ts
 100644	891937d3ca1d57c4a9045c9744bfdce97e8cfe78	packages/plugins/src/composition/rows.ts
 100644	13b972a4083b8571b72838d517200509cb3f4c8f	packages/plugins/src/composition/sqlite-owner.ts
 100644	2c562484393920494ea67b077ea3792fcc0b4b99	packages/plugins/src/composition/todo-application.ts
@@ -3838,7 +3840,7 @@
 100644	e9369501a26af77dcb4896ea1af755c87a7d3487	public/logo-mark.png
 100644	b1671be5c8cb4ba898e902e59cdc18691c3cf8ea	public/logo-mark.svg
 100644	d5fd1623353258cb5d48984416d27ba09b25ece5	public/logo.svg
-100644	5d5a3307375bab50cdd17764687f24309a66722a	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
+100644	df3ceb6e8e93181ce12eac8877766c8c08e4a9ce	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
 100644	df041ebb8b2398008b2b2926238fb491b756d1e3	scripts/acceptance/README.md
 100644	f01f5d2ca67b8a09792b29ec71ff6bc4e5abf6d2	scripts/acceptance/acceptance-location.d.mts
 100644	66b3352ea3339563cac1fe72df76c06db89488a2	scripts/acceptance/acceptance-location.mjs
@@ -4170,15 +4172,15 @@
 100644	805150bacf974d9b6b95721d4b46439db1517068	scripts/bench/cordis-kernel.mjs
 100644	e4b05fc30f9a4c6ad2d0e3ef31dfa9a87d526a03	scripts/check-api-coverage.mjs
 100644	303d20dc948b1a69cd239e560b309cb57d6b0126	scripts/check-boundaries.d.mts
-100644	c778ed97a060c82e5ccdbda57630f0448db876a8	scripts/check-boundaries.mjs	scripts/public-projection/overrides/scripts/check-boundaries.mjs
+100644	cebf87d0891d0c17bf58a775744a25e9dc5dd35a	scripts/check-boundaries.mjs	scripts/public-projection/overrides/scripts/check-boundaries.mjs
 100644	8b8821efa977d163742ae0e5790fb827b8f5eac3	scripts/check-container.d.mts
-100644	20865035cc717607fe3055d728e542c3db4cd85d	scripts/check-container.mjs
+100644	e61d9d50ccb90d0abeee0c8b21b8a5e7a2816232	scripts/check-container.mjs
 100644	5d29274a4b99dd475ff72dcc9ef4d3b201fa878e	scripts/check-documentation-boundaries.mjs	scripts/public-projection/overrides/scripts/check-documentation-boundaries.mjs
 100644	c07b755569526d93645846ab4856e91fb8be1a71	scripts/check-public-source.mjs
 100644	1dc273a138598611333fd36d984291dd483a0ffa	scripts/check-style-tokens.mjs
-100644	c780e9c7dcb40e0465c04b49d82d41f3856d24fd	scripts/dependency-patches/README.md
-100644	3d2c1f61f724f8b165800fe0817d00ae9a3171dc	scripts/dependency-patches/rebuild.py
-100644	d756c77a69406fcce2a7fb0ba084b1f71391d0d1	scripts/dependency-patches/update-lock.py
+100644	1ace5733e56d35d2ba37736fabce6bcd4b209ed0	scripts/dependency-patches/README.md
+100644	b5df36bfbae5184736c5df7a1228c50a17323076	scripts/dependency-patches/rebuild.py
+100644	ec7afa3b558956f32c5c902ae896cab5279efcc2	scripts/dependency-patches/update-lock.py
 100644	5e4feedd6abb3595ad43779512881401596ddb7e	scripts/dependency-patches/zod-v3.patch
 100644	0dd6ac67ae08df02dcb797d50bbe5f7aabcae7be	scripts/deploy-runtime-trial.mjs
 100644	aefec1df7fb71410c26ef47e5fc998e5775b0ddf	scripts/dev-asset-change.ts
@@ -4244,13 +4246,13 @@
 100644	00c03dafc18387c89707cd73559d1ba36ac253d3	scripts/protocols/collect-protocol-sources.mjs
 100644	57c72f2e754d902fea2f2b48221f21e0fe0884bf	scripts/protocols/copy-protocol-fixtures.ts
 100644	0a8b665fc54888008203960d18382559425a0748	scripts/protocols/validate-protocol-fixtures.mjs
-100644	2e693bdee0012dda7f65a1d2780496a868fe0877	scripts/public-archive-checksums.json
+100644	a60b71cedb6e1900902f49ef9c08e161267869a5	scripts/public-archive-checksums.json
 100644	bccafee80f2a11bd6564bcb909d77f55dca7655b	scripts/release-manifest.mjs
 100644	b82dd9fb0289ac06cbe4e0fe04b032634d772797	scripts/release/build-manifest.mjs
 100644	8cbb0890626af6e666eee23bf2f157d8e4b98ef2	scripts/release/build-system-calendar.mjs
 100644	dfddae0a7f62de53974203451c2360ee3c6852bb	scripts/release/desktop-after-pack.cjs
 100644	aa759dd7c6a57a360f0022a21d624f4776f5891d	scripts/release/desktop-after-sign.cjs
-100644	f3f156a7bd33bb2a651f92d188bc15a01127875a	scripts/release/desktop-build.mjs
+100644	841de8e6b832691c65472d78cda0b9fd3d36dc01	scripts/release/desktop-build.mjs
 100644	a8d8d8996750c81255a905556d25084b0add6d8d	scripts/release/desktop-channel.mjs
 100644	68d5dcc7a0df7f9b89c3bd78487a560bb58a2344	scripts/release/desktop-runtime.json
 100644	0e49c081f2e79e61b8809f20a150a2c83cebc745	scripts/release/desktop-store-after-sign.cjs
@@ -6088,7 +6090,7 @@
 100644	876bcd3646422a33e736d9c3f5085f3590d28a4b	src/client/index.html
 100644	24a9af920c5cba72c9db9ad23ba558e22508fbc0	src/client/model-documentation-data.test.mjs
 100644	35bd7d4d9ae972ccc609f98147b811901efc877f	src/client/overlay-boundaries.test.mjs
-100644	edc92f8c084dfa4f4b0a8b51d5934e210eff0057	src/client/package.json
+100644	6e37f071f856ebdc954a9260a5a67fc5ee1526ae	src/client/package.json
 100644	7dfbe10a62ec1697169f962fc65161058717afcd	src/client/pdfAssets.ts
 100644	c245f7c49083112528d86f5b6fb8af251dc74cf9	src/client/shared/agent/AgentMessageContent.css
 100644	17aedd65f881d87ce33112ba01d4eba9c8649918	src/client/shared/agent/AgentMessageContent.styles.test.ts
@@ -6818,8 +6820,8 @@
 100644	61e0cc8cfb1290aac1cd4c61d9bba9523446444b	src/client/shared/modelReferences.ts
 100644	79ae615d494bd571ed0a81607195f8809f31385b	src/client/shared/notifications/browserPush.test.ts
 100644	18e86598d8c81ce181c61f29ade24c00667e8ea5	src/client/shared/notifications/browserPush.ts
-100644	25c11b7cb96bac016daf7a03641f5c88c672a8be	src/client/shared/pluginPresentation/CommunityVisual.test.tsx
-100644	159996eb8dbab8ff95ddc7fe01bf87b8a6793f06	src/client/shared/pluginPresentation/CommunityVisual.tsx
+100644	3021155aff18b50c378c67796553ef7ad122163f	src/client/shared/pluginPresentation/CommunityVisual.test.tsx
+100644	09a7bde2fb7fd11cff9fa31f4440e8029646f67c	src/client/shared/pluginPresentation/CommunityVisual.tsx
 100644	147b3dff1e1ed75a22ea07187a39d06eef622a3d	src/client/shared/pluginPresentation/DataSettings.tsx
 100644	91279390e714d61eb03d6567815cd28679ad8bec	src/client/shared/pluginPresentation/PluginAvailabilityStatus.tsx
 100644	3f86ad53249692488bf6b9559fb7d64161bed84e	src/client/shared/pluginPresentation/PluginBundledContents.css
@@ -6839,13 +6841,13 @@
 100644	44ea8123578e6f62ed310ad13b1bf538ff801212	src/client/shared/pluginPresentation/PluginProductDetail.test.tsx
 100644	df217d17260ec4da1f70f9f9c318479aa0933402	src/client/shared/pluginPresentation/PluginProductDetail.tsx
 100644	fdf28e41af4309d903ca1874915b2eb176ab29ea	src/client/shared/pluginPresentation/PluginScenarioShowcase.css
-100644	04341ddf4fef9e5b6b468c7baf0f951b4d86588b	src/client/shared/pluginPresentation/PluginScenarioShowcase.tsx
+100644	217fd72ac145288c111f77f4c24bf7e20c26504c	src/client/shared/pluginPresentation/PluginScenarioShowcase.tsx
 100644	df273433a23beeadd255450311d1e5eae17c187e	src/client/shared/pluginPresentation/PluginVisual.test.tsx
 100644	cc7a5cd83d3a823a805dde94ba38d5dcf5337479	src/client/shared/pluginPresentation/PluginVisual.tsx
-100644	f96fbdf4cc2f127f9e823cb7487c35d954d3ea4c	src/client/shared/pluginPresentation/display.ts
+100644	e0c3677a5e1e89d9dfcdd2bd0772e98758cea989	src/client/shared/pluginPresentation/display.ts
 100644	8f8b6fd5668ad90c8ae8af3da478e5522c1e8c58	src/client/shared/pluginPresentation/index.ts
-100644	cb2cae3e2b9360b45d18f8688284e0b6f0da84a3	src/client/shared/pluginPresentation/localizedProductProps.ts
-100644	ef671f998995d217fd38c9e19128c0f1f10f2796	src/client/shared/pluginPresentation/plugin-ui.css
+100644	1e130d4e12c42c86c91425ea827edb26db2e3e7e	src/client/shared/pluginPresentation/localizedProductProps.ts
+100644	ece34a3a7c88635db8ca12cc9106cdff834845cd	src/client/shared/pluginPresentation/plugin-ui.css
 100644	a22bcedab3929a784007c9d0c32cdf96043e1230	src/client/shared/pluginPresentation/pluginCapabilities.test.ts
 100644	21a817e61ac752bee86966e0c14a62664b4c6ccb	src/client/shared/pluginPresentation/pluginCapabilities.ts
 100644	98ab42cd1b34d2d41c72cc91523e733c9544eb46	src/client/shared/pluginPresentation/pluginContractFilter.css
@@ -7341,13 +7343,13 @@
 100644	74fd1f0108f6ef8e891a03c5dbca080f48ad8a74	tests/benchmark-store-isolated.pg.test.ts
 100644	6925449eda058bb073be740f4ed21ee5b5574dc9	tests/bilingual-persistence.test.ts
 100644	308e3ab307549d0c155c9278e65e4b88ec75099a	tests/boundaries-api-coverage.test.ts
-100644	a7a03588694a292e99a1c37f3bb6ee157a29bc28	tests/boundaries.test.ts
+100644	6000bb61986f13f65675878a7d51bd0057eac2be	tests/boundaries.test.ts
 100644	7dab366ea53817dbd35cea50352b91895b00e05b	tests/branding-pg.integration.test.ts
 100644	16806ef10a284d5a7302f09278f4b0deb805e15c	tests/branding.test.ts
 100644	022e144e35002bee30b2fcbc2a414f7d1a71c04b	tests/budget-usage.test.ts
 100644	669c6abd977b41b5a32c2af4802a04a429de8f64	tests/builtin-application-lifetime.test.ts
 100644	b26108e9c264f5973d0a987506f0fd8210b2c823	tests/builtin-service-ownership.test.ts
-100644	5507a4a6f73c57856f85b5cc89818b6e90f2415d	tests/bundled-plugin-catalog.test.ts
+100644	5c0de00151fcf24f9f291522c0e23588a4ff58b5	tests/bundled-plugin-catalog.test.ts
 100644	ab65c6325e73ed9b00a5436ef84bebc6cd74a2af	tests/bundled-plugin-skills.test.ts
 100644	c2004cab8dcc275b2016691246fea9acf9eefc56	tests/calendar-product-apps.test.ts
 100644	eab3869e0bed4e179931412a8e28733f97b6fa21	tests/capability-authorizations-isolated.pg.test.ts
@@ -7485,7 +7487,7 @@
 100644	facba6f8c54f7fde8c53ea2818313a1998690db0	tests/connector-run-authority.pg.test.ts
 100644	4110ec49792fc7edb5311b2a504f3fe2c6e8b46d	tests/connector-run-authority.test.ts
 100644	45a7ce31156b0fd6ead1685a34e60fdf46a7d1cd	tests/connector-store-binding.test.ts
-100644	7d5309b599ff10fdb195639aeaa317f6e7a67c71	tests/container-delivery.test.ts
+100644	e27785ace52697bffcc323bc5af61cbebebc93b2	tests/container-delivery.test.ts
 100644	0af840ebc5dc65cc37d41c59805849e12f454f0c	tests/context-budget.test.ts
 100644	c73b3109edaa66776d5e46d676aecbf959e6aa25	tests/context-compaction.test.ts
 100644	04df66ea8509ba6396f0787a9efc8a4f1027ba8e	tests/context-composition.test.ts
@@ -7506,7 +7508,7 @@
 100644	5af80e37dea3fc773d3945d76045d04d63e8bd02	tests/cordis-lifecycle-regressions.test.ts
 100644	ae91fdf3e1566af0680e93b1a8a9de618f300d1c	tests/cordis-native-completion.pg.test.ts
 100644	43cb7f581b4e1ec1b1f288414298e803cea12751	tests/cordis-native-services.test.ts
-100644	99c69485f17e101aa3f565be73d7b4cec8e1a965	tests/cordis-plugin-catalog.pg.test.ts
+100644	2671f3c30995fe99fd33a05ba7a6cd4f04692b1e	tests/cordis-plugin-catalog.pg.test.ts
 100644	b6011fb849c131baf99f11642b40534f5ac4278d	tests/cordis-plugin-composition.test.ts
 100644	e3ded5f24b91f8978988f81a1c1e3bc4db22e868	tests/cordis-plugin-views.test.ts
 100644	acc4b1f5a58a81a5c8942976b8f0c97123300371	tests/cordis-runtime-admission.test.ts
@@ -8806,7 +8808,7 @@
 100644	630499af3f7d7ad44a01ca1ad667d5d217cdd9b7	tests/published-agent-mcp-worker.pg.test.ts
 100644	f0f41b033adf80725619c90b90289797e18dcc81	tests/published-api-admission.test.ts
 100644	f2b14b259072ecdb9bb441c2688c8bc5841635d5	tests/published-api.pg.test.ts
-100644	a9091c0bd8c8a6720cd5aaa7d38c2b28974325fe	tests/published-code-recovery.test.ts
+100644	a75ee0cd8fc895c8f2b04841178c4be18fc41eb9	tests/published-code-recovery.test.ts
 100644	4e2ae99d5bfc90c3e389dd506af0945d63802aad	tests/published-worker-cli.pg.test.ts
 100644	e96fa941a6a1d8342caaffdd7af91c16c7a6cd35	tests/published-worker.pg.test.ts
 100644	5b600216f8c6006fd9f2a68ce6c79cae6b9c525b	tests/quota.test.ts
@@ -9171,8 +9173,69 @@
 100644	daaf3563fc351215d0c91a3f2c3f3bdc2661aa3c	tsconfig.base.json
 100644	2ab086747dd3b283794347e1c0051856938d9e3a	tsconfig.json
 100644	7edd71c244bf5afc6b9b521197cd4becbb9a171f	tsconfig.tools.json
-100644	cf773cee6b16098da7d6223e3a70b5dcc8110b97	vendor/linkeedeck-plugin-contracts-0.1.2.tgz
-100644	f56d818dad81b0edb963c517c9e19a528575bf6c	vendor/linkeedeck-plugin-ui-0.1.4.tgz
-100644	1fdfbd2a4dcd82890706d40c70b386f1b1aaf9ff	vendor/svgr-plugin-svgo-8.1.0-keeco.1.tgz
-100644	0db3c74a26ba26ea978ed5d12ffc8e6f354d0575	vendor/zod-3.25.76-keeco.1.tgz
+100644	eab30266ebd98b9f29304ff76deb90d7e3366fef	vendor/svgr-plugin-svgo-8.1.0-keeco.1/LICENSE
+100644	424ce72c735aea3b1a84baf9a7a6dd4950be88e2	vendor/svgr-plugin-svgo-8.1.0-keeco.1/README.md
+100644	279467c7a93ff08b457358a01701956bec6287c8	vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.d.ts
+100644	e3207e59df68d2743044d41296c82913c21fac2e	vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js
+100644	eb43dd1824feefc3a7ae82e35f5522985222f745	vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js.map
+100644	2d8f9de2900001a21550dd10b06717321dcf46a4	vendor/svgr-plugin-svgo-8.1.0-keeco.1/package.json
+100644	c06579627b432d09779094cd0166b7f37fe51db8	vendor/zod-3.25.76-keeco.1/LICENSE
+100644	5ffbaa84a76c8873d22bfb83681558ea14f0a421	vendor/zod-3.25.76-keeco.1/README.md
+100644	62f74c802b220c1e095199b3e4431461032ae461	vendor/zod-3.25.76-keeco.1/index.cjs
+100644	665bd24d9fbbc120372baccfc26db2a028e0001d	vendor/zod-3.25.76-keeco.1/index.d.cts
+100644	bf6f1643ab4526b97b1eb1a6dcdea48262f70194	vendor/zod-3.25.76-keeco.1/index.d.ts
+100644	bf6f1643ab4526b97b1eb1a6dcdea48262f70194	vendor/zod-3.25.76-keeco.1/index.js
+100644	735e9b4086d7f2cc0ce3db00296c2fdb41f52259	vendor/zod-3.25.76-keeco.1/package.json
+100644	558eef014fe72445f35d860a381b7b6fa60a8213	vendor/zod-3.25.76-keeco.1/v3/ZodError.cjs
+100644	baa0935ccbbce4a0a8503190f03844cdbc394bf7	vendor/zod-3.25.76-keeco.1/v3/ZodError.d.cts
+100644	4e71355a38d343513ef6443bc8a5e23b7ba19606	vendor/zod-3.25.76-keeco.1/v3/ZodError.d.ts
+100644	fed6a959bdd005f6b75a71733d3f231417a5955d	vendor/zod-3.25.76-keeco.1/v3/ZodError.js
+100644	710425a1644c344181c6951427e28b18311f40df	vendor/zod-3.25.76-keeco.1/v3/errors.cjs
+100644	205f3a0965f588ecbfb34b3349cec750a531bf78	vendor/zod-3.25.76-keeco.1/v3/errors.d.cts
+100644	52eacf72e44ee937b7b2f4500bad088eb22f8e2b	vendor/zod-3.25.76-keeco.1/v3/errors.d.ts
+100644	26fdf628a00ac2e0984c1f7d8e31652dcff1253d	vendor/zod-3.25.76-keeco.1/v3/errors.js
+100644	c8fcf9f2bc0f1ca209d159e48c4cbedf01366859	vendor/zod-3.25.76-keeco.1/v3/external.cjs
+100644	ced9c1a85e6efef5b5093a1a4afb8d6999948a0a	vendor/zod-3.25.76-keeco.1/v3/external.d.cts
+100644	f0a4be4c7aa63b363b654384b103396050a06e29	vendor/zod-3.25.76-keeco.1/v3/external.d.ts
+100644	f0a4be4c7aa63b363b654384b103396050a06e29	vendor/zod-3.25.76-keeco.1/v3/external.js
+100644	c8ad2e549bdc6801e0d1c80b0308d4b9bd4985ce	vendor/zod-3.25.76-keeco.1/v3/helpers/enumUtil.cjs
+100644	fad28a71106c509b0442635d99348aad76fc5975	vendor/zod-3.25.76-keeco.1/v3/helpers/enumUtil.d.cts
+100644	fad28a71106c509b0442635d99348aad76fc5975	vendor/zod-3.25.76-keeco.1/v3/helpers/enumUtil.d.ts
+100644	cb0ff5c3b541f646105198ee23ac0fc3d805023e	vendor/zod-3.25.76-keeco.1/v3/helpers/enumUtil.js
+100644	b51b6706001b936099a834e37cad22383389023a	vendor/zod-3.25.76-keeco.1/v3/helpers/errorUtil.cjs
+100644	bc9b033ff59c58ac6ab865a79f4060b71045f427	vendor/zod-3.25.76-keeco.1/v3/helpers/errorUtil.d.cts
+100644	bc9b033ff59c58ac6ab865a79f4060b71045f427	vendor/zod-3.25.76-keeco.1/v3/helpers/errorUtil.d.ts
+100644	e1640d1a4f696b5268518f3e15fa10ca5c8e61b8	vendor/zod-3.25.76-keeco.1/v3/helpers/errorUtil.js
+100644	36cf2d83395453921f034956b9e2b8c66aba92c4	vendor/zod-3.25.76-keeco.1/v3/helpers/parseUtil.cjs
+100644	f34a63d7ffd5f60f3b8fe60fa0da3c4854aa342f	vendor/zod-3.25.76-keeco.1/v3/helpers/parseUtil.d.cts
+100644	e4dc1d7b3f899db228af80c48df2e4389d0d2bb4	vendor/zod-3.25.76-keeco.1/v3/helpers/parseUtil.d.ts
+100644	91b2afb81b4358fb84d637bc963a868517c6a516	vendor/zod-3.25.76-keeco.1/v3/helpers/parseUtil.js
+100644	c8ad2e549bdc6801e0d1c80b0308d4b9bd4985ce	vendor/zod-3.25.76-keeco.1/v3/helpers/partialUtil.cjs
+100644	3f9e46a2a8a994fdebd115007e949978c8781258	vendor/zod-3.25.76-keeco.1/v3/helpers/partialUtil.d.cts
+100644	d07657a250c04c4b78359eac0532e8ca887a3949	vendor/zod-3.25.76-keeco.1/v3/helpers/partialUtil.d.ts
+100644	cb0ff5c3b541f646105198ee23ac0fc3d805023e	vendor/zod-3.25.76-keeco.1/v3/helpers/partialUtil.js
+100644	c8ad2e549bdc6801e0d1c80b0308d4b9bd4985ce	vendor/zod-3.25.76-keeco.1/v3/helpers/typeAliases.cjs
+100644	32df022ca3b929528dace9023f77212204324422	vendor/zod-3.25.76-keeco.1/v3/helpers/typeAliases.d.cts
+100644	32df022ca3b929528dace9023f77212204324422	vendor/zod-3.25.76-keeco.1/v3/helpers/typeAliases.d.ts
+100644	cb0ff5c3b541f646105198ee23ac0fc3d805023e	vendor/zod-3.25.76-keeco.1/v3/helpers/typeAliases.js
+100644	ced11f93e2781da57270e5a7bede4f94609baa10	vendor/zod-3.25.76-keeco.1/v3/helpers/util.cjs
+100644	eeaaeee1c42103559d0f91d3e323f9466a7bc521	vendor/zod-3.25.76-keeco.1/v3/helpers/util.d.cts
+100644	eeaaeee1c42103559d0f91d3e323f9466a7bc521	vendor/zod-3.25.76-keeco.1/v3/helpers/util.d.ts
+100644	b9641f29b7dfd7b8d7d6a3e2361803a51078ea7f	vendor/zod-3.25.76-keeco.1/v3/helpers/util.js
+100644	9d8fb5920b75a6c8627d384b435c460e295267b3	vendor/zod-3.25.76-keeco.1/v3/index.cjs
+100644	b0662babe9958def9d805f6d0bfc578413c85876	vendor/zod-3.25.76-keeco.1/v3/index.d.cts
+100644	a9dab57383baf1f27b9531f2dafc7a48c3dc4f81	vendor/zod-3.25.76-keeco.1/v3/index.d.ts
+100644	a9dab57383baf1f27b9531f2dafc7a48c3dc4f81	vendor/zod-3.25.76-keeco.1/v3/index.js
+100644	177595d5975ad1d3325d1bee8f5972899ab2c0e2	vendor/zod-3.25.76-keeco.1/v3/locales/en.cjs
+100644	3aa273d920787718005e6b6265e95da4ccfb14b7	vendor/zod-3.25.76-keeco.1/v3/locales/en.d.cts
+100644	b2bea1ec4edbd43f0801c56afaa75620ed8b6723	vendor/zod-3.25.76-keeco.1/v3/locales/en.d.ts
+100644	a67fc82a2272c022fa462931950af2a17a2f9b64	vendor/zod-3.25.76-keeco.1/v3/locales/en.js
+100644	c8ad2e549bdc6801e0d1c80b0308d4b9bd4985ce	vendor/zod-3.25.76-keeco.1/v3/standard-schema.cjs
+100644	7ddff3b7f38f4cb7ad2a689b8a2128bb5820de21	vendor/zod-3.25.76-keeco.1/v3/standard-schema.d.cts
+100644	7ddff3b7f38f4cb7ad2a689b8a2128bb5820de21	vendor/zod-3.25.76-keeco.1/v3/standard-schema.d.ts
+100644	cb0ff5c3b541f646105198ee23ac0fc3d805023e	vendor/zod-3.25.76-keeco.1/v3/standard-schema.js
+100644	466c7f0c6567882dc5aa24d7e670d87cba6001a3	vendor/zod-3.25.76-keeco.1/v3/types.cjs
+100644	f1fc5417d6df139e86d79d7381bb6b9168c0559c	vendor/zod-3.25.76-keeco.1/v3/types.d.cts
+100644	301e09128e99cd4d190689392a952f9c24013744	vendor/zod-3.25.76-keeco.1/v3/types.d.ts
+100644	1ad44c1c11d9687eee046394a339324a94f6c1bf	vendor/zod-3.25.76-keeco.1/v3/types.js
 100644	f2ef95d017d2021468428e856f50819c4ebefea4	vitest.config.ts

@@ -367,7 +367,7 @@ describe('boundary guard regressions', () => {
     const root = await fixture('a2ui-zod', {
       'packages/contracts/package.json': manifest('@keeco/contracts', {
         zod: '^4',
-        'zod-a2ui': 'file:../../vendor/zod-3.25.76-keeco.1.tgz'
+        'zod-a2ui': 'file:../../vendor/zod-3.25.76-keeco.1'
       }),
       'packages/contracts/src/session-a2ui.ts':
         "import { z } from 'zod-a2ui'; export const schema = z.string();"
@@ -392,7 +392,7 @@ describe('boundary guard regressions', () => {
   it('does not extend the reviewed alias allowance to unreviewed subpaths', async () => {
     const root = await fixture('a2ui-alias-subpath', {
       'packages/contracts/package.json': manifest('@keeco/contracts', {
-        'zod-a2ui': 'file:../../vendor/zod-3.25.76-keeco.1.tgz'
+        'zod-a2ui': 'file:../../vendor/zod-3.25.76-keeco.1'
       }),
       'packages/contracts/src/session-a2ui.ts': "export * from 'zod-a2ui/v4';"
     });

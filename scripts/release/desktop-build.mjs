@@ -122,6 +122,7 @@ async function prepareBackend(destination, platform, arch) {
     if (
       !packageManifest &&
       !['package.json', 'package-lock.json'].includes(path) &&
+      !path.startsWith('vendor/') &&
       !(roots.some((root) => path.startsWith(root)) && !/\.(tsx?|map|tsbuildinfo)$/.test(path))
     )
       continue;
@@ -155,6 +156,7 @@ async function prepareBackend(destination, platform, arch) {
     [
       npm,
       'ci',
+      '--install-links',
       '--omit=dev',
       '--ignore-scripts',
       '--bin-links=false',

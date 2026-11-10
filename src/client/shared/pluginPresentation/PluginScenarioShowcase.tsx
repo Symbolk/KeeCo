@@ -1,7 +1,7 @@
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArrowUpRight } from 'lucide-react';
-import type { PluginDisplayDocument } from './display';
+import type { usePluginProductDisplay } from './productPresentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
 import './PluginScenarioShowcase.css';
 
@@ -10,7 +10,7 @@ export function PluginScenarioShowcase({
   examples,
   onTry
 }: {
-  product: PluginDisplayDocument['product'];
+  product: ReturnType<typeof usePluginProductDisplay>;
   examples: string[];
   onTry?: (prompt: string) => void;
 }) {

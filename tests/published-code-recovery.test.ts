@@ -522,6 +522,7 @@ describe('PublishedCodeRecovery', () => {
   );
 
   it.each([
+    ['file:../../vendor/zod-3.25.76-keeco.1', '3.25.76', /host instance is incompatible/i],
     ['file:../../vendor/zod-3.25.76-keeco.1.tgz', '3.25.76', /host instance is incompatible/i],
     ['file:../../elsewhere/zod-3.25.76-keeco.1.tgz', '3.25.76-keeco.1', /requires exact versions/]
   ])(

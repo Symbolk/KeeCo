@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { assetI18nSchema, localizedAsset, localizedAssetField } from '@keeco/contracts';
-import { parseDisplay } from '@linkeedeck/plugin-contracts';
+import {
+  assetI18nSchema,
+  legacyPluginDisplaySchema,
+  localizedAsset,
+  localizedAssetField
+} from '@keeco/contracts';
 import {
   apiProfile,
   platformProfile,
@@ -23,9 +27,30 @@ function validateBundledDisplay(document: ReturnType<typeof bundledPluginCatalog
     context: document.context,
     actions: document.actions
   };
-  expect(parseDisplay(core)).toEqual(core);
+  expect(legacyPluginDisplaySchema.parse(core)).toEqual(core);
 }
 describe('bundled Cordis plugin market projection', () => {
+  it('rejects executable install actions and private fields in a historical catalog-only display', () => {
+    const [document] = bundledPluginCatalog([{ id: 'tools', name: 'tools', active: true }]);
+    const { i18n: _translations, ...product } = document!.product;
+    const historical = {
+      schemaVersion: 'tlaic.plugin.display/v1',
+      product,
+      release: null,
+      context: document!.context,
+      actions: []
+    };
+    expect(legacyPluginDisplaySchema.parse(historical)).toEqual(historical);
+    expect(
+      legacyPluginDisplaySchema.safeParse({
+        ...historical,
+        actions: [{ code: 'install', executable: true, blockers: [] }]
+      }).success
+    ).toBe(false);
+    expect(
+      legacyPluginDisplaySchema.safeParse({ ...historical, sessionExecution: {} }).success
+    ).toBe(false);
+  });
   it('covers every shipped catalog entry with bilingual metadata without changing runtime facts', () => {
     const entries = [
       ...new Map(

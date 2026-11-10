@@ -10,7 +10,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.repository-browser-toolbar > .ant-select {
+.repository-browser-toolbar > .keeco-select {
   flex: 1;
   min-width: 160px;
 }
@@ -26,7 +26,6 @@
   height: auto;
   min-height: 48px;
   text-align: start;
-  padding: 8px;
 }
 .repository-browser-list > button > span {
   flex: 1;
@@ -40,7 +39,7 @@
 }
 .repository-browser-list small,
 .repository-browser-branches small {
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
   font-size: 12px;
 }
 .repository-browser svg {
@@ -83,7 +82,7 @@
 .repository-clone-path {
   display: block;
   overflow-wrap: anywhere;
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
 }
 
 .repository-pull-create,
@@ -102,7 +101,7 @@
   gap: 6px;
   min-width: 0;
 }
-.repository-pull-form .ant-checkbox-wrapper {
+.repository-pull-form .keeco-checkbox {
   flex-direction: row;
   align-items: center;
 }
@@ -117,7 +116,7 @@
 }
 .repository-pull-revisions,
 .repository-submission small {
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
   overflow-wrap: anywhere;
 }
 .repository-submission {
@@ -167,7 +166,7 @@
   flex-direction: column;
   gap: 6px;
 }
-.repository-push > .ant-checkbox-wrapper {
+.repository-push > .keeco-checkbox {
   flex-direction: row;
   align-items: center;
 }
@@ -175,7 +174,7 @@
   align-self: flex-start;
 }
 .repository-push small {
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
 }
 .repository-push-route {
   display: grid;
@@ -192,7 +191,7 @@
 .repository-push-route code {
   display: block;
   margin-top: 4px;
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
 }
 .repository-push-commits {
   list-style: none;
@@ -208,7 +207,7 @@
 }
 .repository-push-commits code {
   flex-shrink: 0;
-  color: var(--tlaic-color-text-secondary, var(--app-text-secondary, #68758b));
+  color: var(--keeco-color-text-secondary, var(--app-text-secondary, #68758b));
 }
 .repository-push-commits span {
   min-width: 0;
@@ -237,7 +236,7 @@
   gap: 8px;
 }
 .repository-project-link-summary small {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   overflow-wrap: anywhere;
 }
 .repository-project-link-summary + label {

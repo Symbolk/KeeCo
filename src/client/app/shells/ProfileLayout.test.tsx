@@ -3,6 +3,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ProfileLayout from './ProfileLayout';
 
+vi.mock('@keeco/shared/branding', () => ({
+  useBranding: () => ({
+    profile: {
+      productShortName: '星澜',
+      productName: '星澜智能',
+      companyName: '星澜科技',
+      companyShortName: '星澜',
+      assets: { logo_mark: { revision: 3 } }
+    }
+  }),
+  resolveBrandingAsset: () => '/brand/mark.png'
+}));
+
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
@@ -28,10 +41,13 @@ describe('ProfileLayout', () => {
     );
 
     expect(screen.getByText('个人中心内容')).toBeTruthy();
+    const brand = screen.getByRole('link', { name: '返回桌面' });
+    expect(brand.textContent).toContain('星澜');
+    expect(brand.querySelector('img')?.getAttribute('src')).toBe('/brand/mark.png');
     expect(screen.getByRole('banner')).toBeTruthy();
     const navigation = screen.getByRole('navigation', { name: '网站功能导航' });
     expect(within(navigation).getByRole('link', { name: '桌面' })).toBeTruthy();
-    expect(within(navigation).getByRole('link', { name: '租户控制台' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: '控制台' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: '平台管理' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: '文档中心' })).toBeTruthy();
   });

@@ -53,14 +53,17 @@ vi.mock('./SessionComposerInput', () => ({
     value,
     onValueChange,
     onSubmit,
-    execution
+    execution,
+    alert
   }: {
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
     execution: { busy: boolean; stop: { onAction: () => void } };
+    alert?: { message: string };
   }) => (
     <>
+      {alert ? <p role="alert">{alert.message}</p> : null}
       <textarea aria-label="消息" value={value} onChange={(e) => onValueChange(e.target.value)} />
       <button onClick={execution.busy ? execution.stop.onAction : onSubmit}>
         {execution.busy ? '停止' : '发送'}

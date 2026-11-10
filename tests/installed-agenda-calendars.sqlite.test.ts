@@ -1,3 +1,4 @@
+import type { AgendaEventWriteReceipt } from '../packages/plugins/src/builtin/meeting-agenda/mutations.js';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { Context } from '@keeco/cordis';
 import { EgressService } from '@keeco/connections';
@@ -2394,7 +2395,7 @@ it('deletes only the original installed event and waits for a new provider obser
     commandKey: 'delete-original',
     expectedRevisionAt: event.revisionAt
   });
-  expect(result.receipt.outcome).toBe('deleted');
+  expect(externalMutationReceipt(result).outcome).toBe('deleted');
   expect(lane.requests).toHaveLength(1);
   expect(lane.requests[0]!.method).toBe('DELETE');
   expect(new URL(lane.requests[0]!.url).searchParams.get('need_notification')).toBe('false');
@@ -2668,7 +2669,7 @@ for (const outcome of ['succeeded', 'external-unknown'] as const)
     const selected = (await api.snapshot(w.owner.ownerId)).events[0]!;
     const first = api.mutateEvent(w.owner.ownerId, w.source.sourceId, selected.id, updateMutation);
     if (outcome === 'succeeded')
-      expect((await first).receipt).toEqual({ runId, callId, outcome: 'updated' });
+      expect(externalMutationReceipt(await first)).toEqual({ runId, callId, outcome: 'updated' });
     else await expect(first).rejects.toMatchObject({ code: 'agenda_write_unconfirmed' });
     service.dispose();
     await w.restart();
@@ -2682,8 +2683,9 @@ for (const outcome of ['succeeded', 'external-unknown'] as const)
       }));
       await resumed.syncCalendar(w.owner.ownerId, w.source.sourceId);
       expect(
-        (await resumed.mutateEvent(w.owner.ownerId, w.source.sourceId, selected.id, updateMutation))
-          .receipt
+        externalMutationReceipt(
+          await resumed.mutateEvent(w.owner.ownerId, w.source.sourceId, selected.id, updateMutation)
+        )
       ).toEqual({ runId, callId, outcome: 'updated' });
     } else
       await expect(
@@ -2771,12 +2773,12 @@ it('preserves the exact observed revision text instead of normalizing its precis
   await api.syncCalendar(w.owner.ownerId, w.source.sourceId);
   const selected = (await api.snapshot(w.owner.ownerId)).events[0]!;
   expect(
-    (
+    externalMutationReceipt(
       await api.mutateEvent(w.owner.ownerId, w.source.sourceId, selected.id, {
         ...updateMutation,
         expectedRevisionAt: selected.revisionAt
       })
-    ).receipt.outcome
+    ).outcome
   ).toBe('updated');
   expect(lane.requests).toHaveLength(1);
   service.dispose();
@@ -2873,3 +2875,13 @@ it('does not store an installed reminder receipt when its pump stops during sour
       .nativeReminderKey
   ).toBeUndefined();
 });
+
+/** External changes retain the original execution receipt; local changes report an already saved event. */
+function externalMutationReceipt(result: {
+  synchronization: string;
+  receipt?: AgendaEventWriteReceipt;
+}) {
+  expect(result.synchronization).toBe('required');
+  if (!result.receipt) throw new Error('External calendar write must retain its original receipt');
+  return result.receipt;
+}

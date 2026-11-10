@@ -34,6 +34,11 @@ export interface AgendaStore {
   sources(accountId: string): Promise<AgendaSource[]>;
   saveSource(accountId: string, source: AgendaSource): Promise<void>;
   events(accountId: string): Promise<AgendaEvent[]>;
+  /** Read only the two named local calendar rows and their current sources in one snapshot. */
+  personalEventPair?(
+    ownerId: string,
+    ids: readonly [string, string]
+  ): Promise<{ events: AgendaEvent[]; sources: AgendaSource[] }>;
   /** With an observation, compare source and complete prior event atomically at
    * the original write. A zero-row write is a conflict, never a successful save. */
   saveEvent(

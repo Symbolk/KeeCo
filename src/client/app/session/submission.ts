@@ -343,7 +343,13 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         previous = undefined;
       }
       if (!previous) {
-        const draft = await createSessionDraft();
+        const draft = await createSessionDraft(
+          body.sessionId
+            ? { sessionId: body.sessionId }
+            : body.agentDebug
+              ? { debugAgentId: body.agentDebug.agentId }
+              : undefined
+        );
         previous = { body: serialized, token: draft.submissionToken };
         if (body.goal) {
           if (
@@ -396,7 +402,13 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
             status.status !== 'accepted' &&
             ['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status)
           ) {
-            const draft = await createSessionDraft();
+            const draft = await createSessionDraft(
+              body.sessionId
+                ? { sessionId: body.sessionId }
+                : body.agentDebug
+                  ? { debugAgentId: body.agentDebug.agentId }
+                  : undefined
+            );
             previous = {
               ...previous,
               body: serialized,

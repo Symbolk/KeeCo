@@ -45,3 +45,9 @@ Dock 的 `items` 提供标识、名称、图标、状态与激活回调；窗口
 `UnitInputNumber` 使用现代数字输入后缀显示单位，不拼接第二个禁用输入框。业务数值、校验与提交保留在宿主；沙箱资源配置也直接消费这一基础控件。
 
 `EditorTabStrip` 提供标签项、标签列表、操作与菜单；宿主传入选中、关闭、键盘和重开策略，不覆盖按钮外观。`EditorActionBar` / `EditorActionGroup` 在编辑器上方独立占位并横向滚动，避免操作栏盖住版本面板或正文里的按钮。表单与弹窗旧的 `destroyOnClose` 在共享层映射到 `destroyOnHidden`。
+
+页面仅使用共享控件的公开根类（如 `keeco-input`、`keeco-select`、`keeco-tabs`、
+`keeco-app`）安排宽度、网格及滚动关系；这些类不是外观覆盖入口。颜色、边框、
+字号、控件内边距和交互状态由 basic 管理，外观守卫同时检查公开类。
+画布对象命中区使用 `CanvasSelectionTarget`，远程输入缓冲使用 `KeyboardCapture`；
+两者只封装原生输入，选择、授权和发送仍由调用方负责。

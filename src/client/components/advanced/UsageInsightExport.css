@@ -80,7 +80,7 @@
   max-height: min(68vh, 720px);
   overflow: auto;
   padding: 12px;
-  background: var(--tlaic-color-bg-fill, #f8fafc);
+  background: var(--keeco-color-bg-fill, #f8fafc);
   border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
   border-radius: 12px;
 }
@@ -89,7 +89,7 @@
   display: block;
   width: 100%;
   height: auto;
-  background: var(--tlaic-color-bg-container, #ffffff);
+  background: var(--keeco-color-bg-container, #ffffff);
   border-radius: 8px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }

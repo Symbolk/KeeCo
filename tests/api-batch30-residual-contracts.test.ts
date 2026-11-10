@@ -30,8 +30,6 @@ interface ContractCase {
   /** When the shared integration DB holds real catalog rows, assert the item
    *  shape instead of an empty list. */
   dataItemShape?: Record<string, unknown>;
-  /** Graph projections may hold seeded rows; validate element shape. */
-  graphShape?: boolean;
 }
 
 const contracts: ContractCase[] = [
@@ -118,15 +116,25 @@ const contracts: ContractCase[] = [
     status: 501,
     body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
-  // models mirrors
+  // Catalog routes require a credential store; this installation has no master key.
   {
     method: 'GET',
     url: '/api/self/v1/models/protocol-route-graph',
-    status: 200,
-    body: { nodes: expect.any(Array), edges: expect.any(Array) },
-    graphShape: true
+    status: 404,
+    body: {
+      error: {
+        code: 'NOT_FOUND',
+        message: expect.any(String),
+        requestId: expect.any(String)
+      }
+    }
   },
-  { method: 'GET', url: '/api/self/v1/models/revisions', status: 200, body: { data: [] } },
+  {
+    method: 'GET',
+    url: '/api/self/v1/models/revisions',
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+  },
   // misc self
   {
     method: 'GET',
@@ -283,8 +291,8 @@ const contracts: ContractCase[] = [
   {
     method: 'GET',
     url: '/api/v1/workflow-materials/security',
-    status: 200,
-    body: { policies: [] }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   // center misc
   {
@@ -341,20 +349,6 @@ describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)'
           expect(item, `${contract.method} ${contract.url} item shape`).toEqual(
             contract.dataItemShape
           );
-        }
-      }
-      if (contract.graphShape) {
-        const graph = response.json() as {
-          nodes: Array<Record<string, unknown>>;
-          edges: Array<Record<string, unknown>>;
-        };
-        for (const node of graph['nodes']) {
-          expect(typeof node['id'], `${contract.url} node id`).toBe('string');
-          expect(typeof node['kind'], `${contract.url} node kind`).toBe('string');
-        }
-        for (const edge of graph['edges']) {
-          expect(typeof edge['from'], `${contract.url} edge from`).toBe('string');
-          expect(typeof edge['to'], `${contract.url} edge to`).toBe('string');
         }
       }
     }

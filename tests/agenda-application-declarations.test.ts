@@ -157,10 +157,12 @@ it('persists a builtin application declaration only for the original live prepar
       .list()
       .find((item) => item.id === capability)!;
     expect(definition.registered).toBe(true);
+    let liveScopeReads = 0;
     const declarations = await SqliteApplicationPermissionDeclarations.open(
       db,
       store,
       async (_run, capability) => {
+        liveScopeReads++;
         const current = await apps.agendaHost!.admitted();
         return current
           ? {
@@ -186,6 +188,7 @@ it('persists a builtin application declaration only for the original live prepar
     const offer = (await permissions.offer(run, capability, args))!;
     expect(offer).toBeTruthy();
     expect(await permissions.allowsTaskDelegation(run, offer, args)).toBe(false);
+    expect(liveScopeReads).toBe(0);
     await expect(
       declarations.declare({ ...reference, writerFence: 'wrong' }, run, definition, args, offer)
     ).rejects.toThrow();
@@ -239,7 +242,10 @@ it('persists a builtin application declaration only for the original live prepar
       )
     ).toBe(true);
     expect((await declarations.declare(reference, run, definition, args, offer)).id).toBe(saved.id);
+    const readsBeforeMatch = liveScopeReads;
     expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(true);
+    expect(liveScopeReads).toBeGreaterThan(readsBeforeMatch);
+    const readsBeforeOtherArgs = liveScopeReads;
     expect(
       await declarations.matches(
         run,
@@ -249,6 +255,7 @@ it('persists a builtin application declaration only for the original live prepar
         reference.callId
       )
     ).toBe(false);
+    expect(liveScopeReads).toBe(readsBeforeOtherArgs);
     await expect(
       declarations.declare(
         reference,

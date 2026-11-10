@@ -151,8 +151,22 @@ export function registerInteractionOpsRoutes(app: FastifyInstance, options: Inte
       Promise.resolve(options.events())
     ]);
 
+    // The sweep and monitor are shared by the entire host. Their raw messages
+    // can contain another tenant's identifiers and private filesystem paths.
+    const snapshot = options.health.snapshot();
+    const visibleIds = new Set(liveList.map((resource) => resource.id));
     return reply.code(200).send({
-      sweep: options.health.snapshot(),
+      sweep: {
+        ...snapshot,
+        lastReap: snapshot.lastReap && {
+          ...snapshot.lastReap,
+          skipped: snapshot.lastReap.skipped.filter((entry) => visibleIds.has(entry.resourceId))
+        },
+        lastFailure: snapshot.lastFailure && {
+          at: snapshot.lastFailure.at,
+          message: '节点恢复清扫失败。'
+        }
+      },
       capacity: {
         nodeId: options.node.nodeId,
         maxLive: options.node.maxLive,
@@ -175,13 +189,22 @@ export function registerInteractionOpsRoutes(app: FastifyInstance, options: Inte
       },
       operations: { counts: operationCounts },
       events: events
-        .filter((event) => event.component === EVENT_COMPONENT)
+        .filter(
+          (event) =>
+            event.component === EVENT_COMPONENT &&
+            ['resource.reaped', 'recovery.sweep_failed'].includes(event.name)
+        )
         .slice(-EVENT_LIMIT)
         .reverse()
         .map((event) => ({
           name: event.name,
           level: event.level,
-          message: event.message,
+          message:
+            event.name === 'recovery.sweep_failed'
+              ? '节点恢复清扫失败。'
+              : event.level === 'error'
+                ? '残留资源已隔离，仍计入节点容量。'
+                : '已回收残留资源。',
           time: event.time
         }))
     });

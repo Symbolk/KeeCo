@@ -80,7 +80,7 @@
   background: color-mix(
     in srgb,
     var(--app-primary, #6250c9) 6%,
-    var(--tlaic-color-bg-container, #fff)
+    var(--keeco-color-bg-container, #fff)
   );
 }
 .office-source-current-marker {

@@ -1,3 +1,4 @@
+import { itWithExternalScanner as test } from './helpers/real-external-scanner.js';
 import { testHost } from './helpers/app-store-preparation.js';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
@@ -24,7 +25,7 @@ const reopen = async (w: Awaited<ReturnType<typeof externalWorld>>) => {
 };
 
 for (const kind of ['sqlite', 'pg'] as const) {
-  it(`${kind}: preserves historical receipt responses after catalog version revocation while rejecting live use`, async () => {
+  test(`${kind}: preserves historical receipt responses after catalog version revocation while rejecting live use`, async () => {
     const w = await externalWorld(kind);
     let restarted: ExternalPublicationService | undefined;
     try {
@@ -125,7 +126,7 @@ for (const kind of ['sqlite', 'pg'] as const) {
     }
   }, 90000);
 
-  it(`${kind}: reports the real admitted component when cancellation wins before its projection`, async () => {
+  test(`${kind}: reports the real admitted component when cancellation wins before its projection`, async () => {
     const w = await externalWorld(kind);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -205,7 +206,7 @@ for (const kind of ['sqlite', 'pg'] as const) {
     }
   }, 90000);
 
-  it(`${kind}: reconciles an actual admission after the component projection write fails without restoring a withdrawn head`, async () => {
+  test(`${kind}: reconciles an actual admission after the component projection write fails without restoring a withdrawn head`, async () => {
     const w = await externalWorld(kind);
     let restarted: ExternalPublicationService | undefined;
     try {

@@ -35,21 +35,23 @@ it('retains a manual draft and request key after a failed save, then saves throu
   render(<Page embedded assertActive={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '新建日程' }));
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '设计评审' } });
-  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T10:00' } });
-  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T11:00' } });
-  fireEvent.change(screen.getByLabelText('时区（UTC 偏移）'), { target: { value: '+08:00' } });
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01 10:00:23' } });
+  fireEvent.keyDown(screen.getByLabelText('开始时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01 11:00:47' } });
+  fireEvent.keyDown(screen.getByLabelText('结束时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.change(screen.getByLabelText('时区'), { target: { value: '+08:00' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建日程' }));
   await screen.findByText('保存失败');
   expect((screen.getByLabelText('标题') as HTMLInputElement).value).toBe('设计评审');
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  fireEvent.click(screen.getByRole('button', { name: '创建日程' }));
   await waitFor(() => expect(command).toHaveBeenCalledTimes(2));
   expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
   expect(command.mock.calls[1]![1]).toMatchObject({
     action: 'create-personal-event',
     event: {
       title: '设计评审',
-      startsAt: '2026-12-01T10:00:00+08:00',
-      endsAt: '2026-12-01T11:00:00+08:00'
+      startsAt: '2026-12-01T10:00:23+08:00',
+      endsAt: '2026-12-01T11:00:47+08:00'
     }
   });
 });
@@ -64,12 +66,14 @@ it('retains edited fields when retrying an uncertain committed command conflicts
   render(<Page embedded assertActive={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '新建日程' }));
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '原日程' } });
-  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T10:00' } });
-  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T11:00' } });
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01 10:00:23' } });
+  fireEvent.keyDown(screen.getByLabelText('开始时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01 11:00:47' } });
+  fireEvent.keyDown(screen.getByLabelText('结束时间'), { key: 'Enter', code: 'Enter' });
+  fireEvent.click(screen.getByRole('button', { name: '创建日程' }));
   await screen.findByText('响应丢失');
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '编辑后的日程' } });
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  fireEvent.click(screen.getByRole('button', { name: '创建日程' }));
   await screen.findByText('原请求已创建日程，当前修改尚未保存。');
   expect((screen.getByLabelText('标题') as HTMLInputElement).value).toBe('编辑后的日程');
   expect(command.mock.calls[0]![1].commandKey).toBe(command.mock.calls[1]![1].commandKey);
@@ -79,7 +83,7 @@ it('retains edited fields when retrying an uncertain committed command conflicts
   fireEvent.click(screen.getByRole('button', { name: '保留当前内容，另建日程' }));
   expect((screen.getByLabelText('标题') as HTMLInputElement).value).toBe('编辑后的日程');
   expect(command).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  fireEvent.click(screen.getByRole('button', { name: '创建日程' }));
   await waitFor(() => expect(command).toHaveBeenCalledTimes(3));
   expect(command.mock.calls[2]![1].commandKey).not.toBe(command.mock.calls[1]![1].commandKey);
 });

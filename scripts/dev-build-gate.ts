@@ -2,6 +2,8 @@
  * Individual file emissions (and edits to source files) are not build commits.
  */
 export class DevelopmentBuildGate {
+  private hostStarting = false;
+  private restartDeferred = false;
   private ready = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
@@ -34,13 +36,31 @@ export class DevelopmentBuildGate {
     if (this.ready) this.requestRestart();
   }
 
+  holdHostStartup(): void {
+    this.hostStarting = true;
+  }
+
+  finishHostStartup(replayDeferred = true): void {
+    this.hostStarting = false;
+    if (this.restartDeferred) {
+      this.restartDeferred = false;
+      if (replayDeferred) this.requestRestart();
+    }
+  }
+
   requestRestart(): void {
     clearTimeout(this.timer);
     if (!this.canStart) return;
+    if (this.hostStarting) {
+      this.restartDeferred = true;
+      return;
+    }
     this.timer = setTimeout(
       () => {
         this.timer = undefined;
-        if (this.canStart) {
+        if (this.hostStarting) {
+          this.restartDeferred = true;
+        } else if (this.canStart) {
           this.lastRestartAt = Date.now();
           this.restart();
         }

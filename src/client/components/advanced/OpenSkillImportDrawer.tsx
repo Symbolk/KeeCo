@@ -14,15 +14,15 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { Download } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   OpenSkillMarket,
   OpenSkillMarketView,
   SkillImportListingView,
+  SkillImportRequest,
   SkillImportPreviewView
 } from '../../shared/api';
-import { getActiveTenantScope, setActiveTenantScope } from '../../shared/api';
-import { useAuth } from '../../shared/auth';
+import { ApiError, useActiveTenantScope } from '../../shared/api';
 import {
   useImportOpenSkill,
   useOpenSkillMarkets,
@@ -32,19 +32,43 @@ import {
 
 const { Paragraph, Text } = Typography;
 
+const IMPORT_PROJECT_ACTION_LABELS: Record<SkillImportPreviewView['projectAction'], string> = {
+  create: '将新建技能',
+  reuse: '复用已有技能',
+  update: '更新已有技能'
+};
+
+function importProjectActionLabel(action: SkillImportPreviewView['projectAction']) {
+  return IMPORT_PROJECT_ACTION_LABELS[action] ?? action;
+}
+
 export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const tenantId = useActiveTenantScope();
+  return open ? <ImportForm key={tenantId} onClose={onClose} /> : null;
+}
+
+function ImportForm({ onClose }: { onClose: () => void }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
-  const { user } = useAuth();
+  const requestGeneration = useRef(0);
 
   const [market, setMarket] = useState<OpenSkillMarket>('skillhub');
   const [query, setQuery] = useState('');
   const [refInput, setRefInput] = useState('');
   const [listings, setListings] = useState<SkillImportListingView[]>([]);
-  const [preview, setPreview] = useState<SkillImportPreviewView | null>(null);
+  const [review, setReview] = useState<{
+    preview: SkillImportPreviewView;
+    source: SkillImportRequest;
+  } | null>(null);
+  const preview = review?.preview;
+  function invalidatePreview() {
+    requestGeneration.current += 1;
+    setReview(null);
+    return requestGeneration.current;
+  }
 
-  const marketsQuery = useOpenSkillMarkets({ enabled: open });
+  const marketsQuery = useOpenSkillMarkets();
   const searchMutation = useSearchSkillImports();
   const previewMutation = usePreviewSkillImport();
   const importMutation = useImportOpenSkill();
@@ -56,33 +80,18 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
   const selectedMarket = markets.find((item) => item.id === market) ?? markets[0];
   const supportsSearch = selectedMarket?.supportsSearch ?? market !== 'url';
 
+  useEffect(
+    () => () => {
+      requestGeneration.current += 1;
+    },
+    []
+  );
   useEffect(() => {
-    if (!open) return;
-    // Tenant command routes require `tid`; the employee marketplace does not
-    // keep an active scope for self reads, so bind it while the drawer is open.
-    if (user?.tenantId) {
-      setActiveTenantScope(user.tenantId);
-    }
-  }, [open, user?.tenantId]);
-
-  useEffect(() => {
-    if (!open || markets.length === 0) return;
-    if (!markets.some((item) => item.id === market)) {
+    if (markets.length && !markets.some((item) => item.id === market)) {
+      invalidatePreview();
       setMarket(markets[0].id);
     }
-  }, [open, markets, market]);
-
-  function ensureTenantScope(): boolean {
-    if (user?.tenantId) {
-      setActiveTenantScope(user.tenantId);
-      return true;
-    }
-    if (getActiveTenantScope()) {
-      return true;
-    }
-    void message.error('当前账号没有可用租户，无法导入开源技能');
-    return false;
-  }
+  }, [markets, market]);
 
   async function runSearch() {
     if (!supportsSearch) {
@@ -94,16 +103,17 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
       void message.warning('请输入搜索关键词');
       return;
     }
-    if (!ensureTenantScope()) return;
+    const generation = invalidatePreview();
     try {
       const data = await searchMutation.mutateAsync({ market, query: q, limit: 10 });
+      if (generation !== requestGeneration.current) return;
       setListings(data);
-      setPreview(null);
       if (data.length === 0) {
         void message.info('没有找到匹配的开源技能');
       }
     } catch (error) {
-      void message.error(error instanceof Error ? error.message : '搜索失败');
+      if (generation === requestGeneration.current)
+        void message.error(error instanceof Error ? error.message : '搜索失败');
     }
   }
 
@@ -113,59 +123,41 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
     slug?: string;
     ref?: string;
   }) {
-    if (!ensureTenantScope()) return;
+    const generation = invalidatePreview();
+    setRefInput(body.ref ?? `${body.owner}/${body.slug}`);
     try {
       const result = await previewMutation.mutateAsync(body);
-      setPreview(result);
-      if (body.owner && body.slug) {
-        setRefInput(`${body.owner}/${body.slug}`);
-      } else if (body.ref) {
-        setRefInput(body.ref);
-      }
+      if (generation === requestGeneration.current) setReview({ preview: result, source: body });
     } catch (error) {
-      void message.error(error instanceof Error ? error.message : '预览失败');
+      if (generation === requestGeneration.current)
+        void message.error(error instanceof Error ? error.message : '预览失败');
     }
   }
 
   async function runImport() {
-    if (!preview?.draft.review.allowed) {
-      void message.error('安全审查未通过，无法注册');
+    if (
+      !review ||
+      !preview?.draft.review.allowed ||
+      preview.revisionAction === 'blocked' ||
+      importMutation.isPending
+    )
       return;
-    }
-    if (!ensureTenantScope()) return;
+    const generation = requestGeneration.current;
     try {
-      const draftMarket = preview.draft.market;
-      const sourceUrl = preview.draft.sourceUrl ?? '';
-      const preferRef =
-        draftMarket === 'url' ||
-        draftMarket === 'skillsmp' ||
-        draftMarket === 'skillssh' ||
-        /github\.com|githubusercontent\.com/i.test(sourceUrl);
-      const result = await importMutation.mutateAsync(
-        preferRef && sourceUrl
-          ? {
-              market: draftMarket,
-              ref: sourceUrl,
-              version: preview.draft.version
-            }
-          : {
-              market: draftMarket,
-              owner: preview.draft.owner,
-              slug: preview.draft.slug,
-              version: preview.draft.version
-            }
-      );
+      const result = await importMutation.mutateAsync({
+        ...review.source,
+        expectedSourceDigest: preview.draft.sourceDigest
+      });
+      if (generation !== requestGeneration.current) return;
       void message.success(
         result.revisionAction === 'skip'
-          ? `已存在相同版本：${result.key}`
-          : `已注册开源技能：${result.key}`
+          ? `相同版本已存在，未重复创建：${result.key}`
+          : `技能已导入：${result.key}`
       );
       onClose();
-      setPreview(null);
-      setListings([]);
-      setQuery('');
-      setRefInput('');
     } catch (error) {
+      if (generation !== requestGeneration.current) return;
+      if (error instanceof ApiError && error.status === 409) invalidatePreview();
       void message.error(error instanceof Error ? error.message : '导入失败');
     }
   }
@@ -173,8 +165,10 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
   return (
     <Drawer
       title={interfaceCopy('导入开源技能')}
-      open={open}
-      onClose={onClose}
+      open
+      onClose={() => {
+        if (!importMutation.isPending) onClose();
+      }}
       overlaySize="standard"
       destroyOnHidden
       extra={
@@ -185,7 +179,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
           loading={importMutation.isPending}
           onClick={() => void runImport()}
         >
-          {interfaceCopy('确认注册')}
+          {interfaceCopy('确认导入')}
         </Button>
       }
     >
@@ -196,11 +190,12 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
             <Radio.Group
               aria-label={interfaceCopy('技能来源市场')}
               className="tm-option-switch"
+              disabled={importMutation.isPending}
               value={market}
               onChange={(event) => {
                 setMarket(event.target.value);
                 setListings([]);
-                setPreview(null);
+                invalidatePreview();
               }}
               optionType="button"
               options={
@@ -226,12 +221,21 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
 
                 placeholder={interfaceCopy('搜索公开技能')}
                 value={query}
-                onChange={(value) => setQuery(value)}
+                disabled={importMutation.isPending}
+                onChange={(value) => {
+                  invalidatePreview();
+                  setListings([]);
+                  setQuery(value);
+                }}
                 onPressEnter={() => void runSearch()}
               />
             }
             actions={
-              <Button loading={searchMutation.isPending} onClick={() => void runSearch()}>
+              <Button
+                disabled={importMutation.isPending}
+                loading={searchMutation.isPending}
+                onClick={() => void runSearch()}
+              >
                 {interfaceCopy('搜索')}
               </Button>
             }
@@ -240,9 +244,9 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
           <Alert
             type="info"
             showIcon
-            message="该来源不提供目录搜索"
+            title="该来源不提供目录搜索"
             description={interfaceCopy(
-              '请粘贴 GitHub blob/raw 或 allowlisted 的 SKILL.md HTTPS 链接后预览导入。'
+              '请粘贴 GitHub blob/raw 或 allowlisted 的 SKILL.md HTTPS 链接后预览导入。来源提供技能库搜索时，可切换来源后检索。'
             )}
           />
         )}
@@ -258,12 +262,17 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
                   : interfaceCopy('粘贴 SKILL.md / GitHub blob 或 raw URL')
               }
               value={refInput}
-              onChange={(event) => setRefInput(event.target.value)}
+              disabled={importMutation.isPending}
+              onChange={(event) => {
+                invalidatePreview();
+                setRefInput(event.target.value);
+              }}
               onPressEnter={() => void runPreview({ market, ref: refInput.trim() })}
             />
           }
           actions={
             <Button
+              disabled={importMutation.isPending}
               loading={previewMutation.isPending}
               onClick={() => void runPreview({ market, ref: refInput.trim() })}
             >
@@ -281,6 +290,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
               <List.Item
                 actions={[
                   <Button
+                    disabled={importMutation.isPending}
                     key="preview"
                     type="link"
                     onClick={() =>
@@ -321,23 +331,39 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
             <Alert
               type={preview.draft.review.allowed ? 'success' : 'error'}
               showIcon
-              message={
+              title={
                 preview.draft.review.allowed
-                  ? `可注册 · 项目 ${preview.projectAction} · 修订 ${preview.revisionAction}`
-                  : '安全审查未通过，不能注册'
+                  ? `可导入 · ${importProjectActionLabel(preview.projectAction)}${
+                      preview.revisionAction === 'skip' ? ' · 相同版本已存在' : ''
+                    }`
+                  : '安全审查未通过，不能导入'
               }
               description={
-                preview.draft.review.findings.length > 0
-                  ? preview.draft.review.findings
-                      .map((finding) => `[${finding.severity}] ${finding.message}`)
-                      .join('\n')
-                  : undefined
+                [
+                  preview.revisionAction === 'blocked'
+                    ? '当前状态不允许创建新内容版本。'
+                    : preview.revisionAction === 'skip'
+                      ? '来源内容与现有版本一致，导入时不会重复创建。'
+                      : null,
+                  ...preview.draft.review.findings.map(
+                    (finding) => `[${finding.severity}] ${finding.message}`
+                  )
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
               }
             />
             <div>
               <Text strong>{preview.draft.name}</Text>
               <div>
-                <Text type="secondary">{preview.draft.key}</Text>
+                <Text type="secondary">
+                  {[
+                    preview.draft.owner ? `${preview.draft.owner}/${preview.draft.slug}` : null,
+                    preview.draft.key
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
               </div>
               {preview.draft.sourceUrl ? (
                 <Paragraph type="secondary" style={{ marginBottom: 0 }}>

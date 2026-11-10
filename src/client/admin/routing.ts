@@ -26,6 +26,38 @@ export function withRouteQuery(
   return query ? `${pathname}?${query}` : pathname;
 }
 
+/** Keep /platform and /console on the prefix the operator entered. */
+export function rebaseAdminHref(href: string, pathname: string): string {
+  const hashAt = href.indexOf('#');
+  const hash = hashAt >= 0 ? href.slice(hashAt) : '';
+  const withoutHash = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  const queryAt = withoutHash.indexOf('?');
+  const path = queryAt >= 0 ? withoutHash.slice(0, queryAt) : withoutHash;
+  const query = queryAt >= 0 ? withoutHash.slice(queryAt) : '';
+  let next = path;
+  if (pathname === '/platform' || pathname.startsWith('/platform/')) {
+    if (path === '/center' || path.startsWith('/center/')) {
+      next = `/platform${path.slice('/center'.length)}`;
+    }
+  } else if (pathname === '/console' || pathname.startsWith('/console/')) {
+    if (path === '/tenant' || path.startsWith('/tenant/')) {
+      next = `/console${path.slice('/tenant'.length)}`;
+    }
+  }
+  return `${next}${query}${hash}`;
+}
+
+/** Menu identities stay on the original /center and /tenant paths. */
+export function canonicalAdminPathname(pathname: string): string {
+  if (pathname === '/platform' || pathname.startsWith('/platform/')) {
+    return `/center${pathname.slice('/platform'.length)}`;
+  }
+  if (pathname === '/console' || pathname.startsWith('/console/')) {
+    return `/tenant${pathname.slice('/console'.length)}`;
+  }
+  return pathname;
+}
+
 export function tenantRoute(
   tenantId: string,
   suffix = '',

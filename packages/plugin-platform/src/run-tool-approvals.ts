@@ -79,6 +79,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     readonly runId: string;
     readonly runtimeSessionId: string;
     readonly callId: string;
+    readonly oncePerRun?: true;
     readonly toolName: string;
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
@@ -100,6 +101,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
         )
       ).rows[0];
       const automatic =
+        !input.oncePerRun &&
         input.policyRevision !== undefined &&
         policy?.status === 'running' &&
         (policy.mode === 'full_access' ||
@@ -125,6 +127,19 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
         // decided (or cancelled by terminal-run convergence): replay the
         // verdict — the re-execution consumes it instead of re-asking.
         return { outcome: 'replay', record: toRecord(row) };
+      }
+      if (input.oncePerRun && !policy) throw new Error('selected_approval_run_unavailable');
+      if (
+        input.oncePerRun &&
+        (
+          await client.query(
+            'SELECT 1 FROM agent_run_tool_approvals WHERE run_id=$1 AND tool_name=$2 LIMIT 1',
+            [input.runId, input.toolName]
+          )
+        ).rows.length
+      ) {
+        await client.query('COMMIT');
+        return { outcome: 'refused', reason: 'selection-already-used' };
       }
       const inserted = await client.query<ApprovalRow>(
         `INSERT INTO agent_run_tool_approvals

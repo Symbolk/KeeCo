@@ -105,7 +105,7 @@ const platformApplications: DesktopMenuApplication[] = [
     scope: 'platform',
     icon: { glyph: ShieldCheck },
     entrancePermissions: ['platform.audit.view'],
-    pages: [{ id: 'audit', label: '平台审计', path: 'audit', pending: true }]
+    pages: [{ id: 'audit', label: '平台审计', path: 'audit' }]
   },
   {
     id: 'platform.operations',
@@ -194,9 +194,9 @@ const tenantApplications: DesktopMenuApplication[] = [
       },
       {
         id: 'traces',
-        label: '链路追踪',
+        label: '模型请求',
         path: 'traces',
-        aliases: ['调用链', 'Tracing', '排障'],
+        aliases: ['链路追踪', '调用链', 'Tracing', '排障'],
         details: ['traces/detail', 'traces/span']
       }
     ]
@@ -298,12 +298,18 @@ const tenantApplications: DesktopMenuApplication[] = [
     entrancePermissions: ['workspace.access'],
     icon: { glyph: WalletCards },
     pages: [
-      { id: 'usage', label: '用量分析', path: 'usage', aliases: ['用量', '成本'] },
+      {
+        id: 'usage',
+        label: '用量分析',
+        path: 'usage',
+        permissions: ['usage.viewAll'],
+        aliases: ['用量', '成本']
+      },
       {
         id: 'exchange-rates',
         label: '汇率管理',
         path: 'exchange-rates',
-        pending: true,
+        permissions: ['usage.viewAll'],
         aliases: ['汇率']
       },
       ...restoredPages('tenant.cost-governance')
@@ -332,8 +338,7 @@ const tenantApplications: DesktopMenuApplication[] = [
         id: 'audit',
         label: '操作审计',
         path: 'audit',
-        permissions: ['audit.view'],
-        pending: true
+        permissions: ['audit.view']
       }
     ]
   }

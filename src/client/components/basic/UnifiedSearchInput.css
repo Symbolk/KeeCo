@@ -5,7 +5,7 @@
 }
 
 .tm-search-input .ant-input-prefix {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 /* A suffix must fit the input line box instead of increasing the field height. */
@@ -17,4 +17,14 @@
   padding: 0;
   margin: 0;
   font-size: inherit;
+}
+
+.tm-search-input.ant-input-affix-wrapper.tm-search-input-navigation {
+  padding-inline: var(--keeco-space-2);
+  font-size: var(--keeco-font-label);
+  height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+}
+.tm-search-input-navigation .ant-input-prefix {
+  margin-inline-end: var(--keeco-space-2);
 }

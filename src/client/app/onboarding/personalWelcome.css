@@ -40,12 +40,6 @@
   align-items: center;
   min-width: 0;
   min-height: 320px;
-  padding: 40px 20px 34px;
-  border: 1px solid var(--welcome-line);
-  border-radius: 10px;
-  color: var(--welcome-text);
-  background: var(--welcome-surface);
-  font: inherit;
   cursor: pointer;
 }
 .personal-welcome-choice-icon {
@@ -73,14 +67,6 @@
   color: var(--welcome-accent);
   font-size: 18px;
   font-weight: 600;
-}
-.personal-welcome-choice:hover {
-  background: var(--welcome-hover);
-  border-color: var(--welcome-accent);
-}
-.personal-welcome-choice:focus-visible {
-  outline: 2px solid var(--welcome-accent);
-  outline-offset: -3px;
 }
 .personal-welcome-connect {
   display: grid;
@@ -229,7 +215,6 @@
   }
   .personal-welcome-choice {
     min-height: 265px;
-    padding: 26px 10px 24px;
   }
   .personal-welcome-choice-icon {
     width: 44px;
@@ -252,7 +237,6 @@
   }
   .personal-welcome-choice {
     min-height: 210px;
-    padding: 20px 16px;
   }
   .personal-welcome-choice-icon {
     margin-bottom: 12px;

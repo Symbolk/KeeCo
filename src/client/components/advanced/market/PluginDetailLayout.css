@@ -2,7 +2,7 @@
   width: min(100%, var(--keeco-width-reading));
   margin-inline: auto;
   padding-block: var(--keeco-space-6) var(--keeco-space-12);
-  color: var(--tlaic-color-text-body);
+  color: var(--keeco-color-text-body);
 }
 .plugin-detail-header {
   display: grid;
@@ -16,7 +16,7 @@
   place-items: center;
   width: 64px;
   height: 64px;
-  color: var(--tlaic-color-primary);
+  color: var(--keeco-color-primary);
 }
 .plugin-detail-icon img {
   width: 100%;
@@ -30,14 +30,14 @@
   line-height: 1.25;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
 }
 .plugin-detail-identity h1:focus {
   outline: none;
 }
 .plugin-detail-identity > span {
   font-size: var(--keeco-font-body);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .plugin-detail-status {
   margin-top: var(--keeco-space-2);
@@ -76,10 +76,10 @@
 .plugin-detail-section > h2 {
   margin: 0 0 var(--keeco-space-5);
   padding-bottom: var(--keeco-space-4);
-  border-bottom: 1px solid var(--tlaic-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
 }
 .plugin-detail-facts {
   display: grid;
@@ -94,7 +94,7 @@
   line-height: 1.6;
 }
 .plugin-detail-facts dt {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .plugin-detail-facts dd {
   margin: 0;
@@ -171,13 +171,13 @@
 }
 
 .plugin-detail-section[data-kind='capabilities'] > p {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: 1.8;
   margin-top: var(--keeco-space-6);
 }
 .plugin-detail-metadata {
-  border-top: 1px solid var(--tlaic-color-split);
+  border-top: 1px solid var(--keeco-color-split);
   margin-top: var(--keeco-space-8);
   padding-top: var(--keeco-space-6);
 }

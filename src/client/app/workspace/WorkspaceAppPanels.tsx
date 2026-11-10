@@ -1,8 +1,13 @@
+import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useAuth } from '@keeco/shared/auth';
-import { useKnowledgeBases, useMatters } from '@keeco/shared/hooks';
+import { useKnowledgeBases } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Clock3, Folder, Users } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Button, UnifiedSearchInput } from '@keeco/components/basic';
+import { MaterialPreviewLayout } from './MaterialPreviewLayout';
+import { KnowledgeBaseDetail } from '../pages/knowledge/KnowledgeBaseDetail';
+import { WorkResultsBrowser } from './WorkResultsBrowser';
 import '../desktop/DesktopHome.css';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
 import { FileSystemExplorer } from './FileSystemExplorer';
@@ -55,46 +60,91 @@ export function FilesScopeResources({
   expanded?: boolean;
 }) {
   useInterfaceLanguage();
-  const navigate = useNavigate();
-  const signedIn = useAuth().status === 'authenticated';
-  const knowledge = useKnowledgeBases(section === 'tenant' ? 'tenant' : 'self', {
-    enabled: signedIn && section !== 'results',
+  if (section === 'results') return <WorkResultsBrowser expanded={expanded} />;
+  return <SharedKnowledgeBrowser key={section} scope={section} expanded={expanded} />;
+}
+
+function SharedKnowledgeBrowser({
+  scope,
+  expanded
+}: {
+  scope: 'tenant' | 'self';
+  expanded: boolean;
+}) {
+  const { status } = useAuth();
+  const knowledgeAvailable = useHostFeature('knowledge');
+  const [search, setSearch] = useState('');
+  const [id, setId] = useState<string>();
+  const knowledge = useKnowledgeBases(scope, {
+    enabled: knowledgeAvailable && status === 'authenticated',
     retry: false
   });
-  const tasks = useMatters(
-    { limit: expanded ? 30 : 8, relationship: 'all' },
-    { enabled: signedIn && section === 'results', retry: false }
-  );
-  const rows =
-    section === 'results'
-      ? (tasks.data?.data ?? []).map((task) => ({
-          id: task.matterId,
-          title: task.title,
-          to: `/matter?matterId=${encodeURIComponent(task.matterId)}`
-        }))
-      : (knowledge.data ?? []).map((base) => ({
-          id: base.id,
-          title: base.name,
-          description: interfaceCopy('{{v0}} 篇文档', { v0: base.itemCount }),
-          to: `/knowledge?scope=${section}&id=${encodeURIComponent(base.id)}`
-        }));
-
-  const query = section === 'results' ? tasks : knowledge;
+  const items = knowledge.error ? [] : (knowledge.data ?? []);
+  const active = items.find((base) => base.id === id);
   return (
-    <FileSystemExplorer
-      label={
-        section === 'tenant'
-          ? interfaceCopy('共享资料')
-          : section === 'results'
-            ? interfaceCopy('工作成果')
-            : interfaceCopy('个人资料')
+    <MaterialPreviewLayout
+      onReturn={() => setId(undefined)}
+      preview={
+        active && (
+          <>
+            <Button onClick={() => setId(undefined)}>{interfaceCopy('返回资料列表')}</Button>
+            <KnowledgeBaseDetail
+              scope={scope}
+              base={active}
+              canManage={false}
+              onBack={() => setId(undefined)}
+              browseOnly
+            />
+          </>
+        )
       }
-      compact={!expanded}
-      items={rows.map((row) => ({ ...row, name: row.title, folder: true }))}
-      onOpen={(item) => navigate(item.to)}
-      onRefresh={() => query.refetch()}
-      loading={query.isLoading}
-      error={query.error ? interfaceCopy('资料暂时无法加载，请刷新重试') : undefined}
-    />
+    >
+      <FileSystemExplorer
+        label={interfaceCopy(scope === 'tenant' ? '共享资料' : '个人资料')}
+        browse
+        compact={!expanded}
+        items={items
+          .filter((base) =>
+            base.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+          )
+          .map((base) => ({
+            id: base.id,
+            name: base.name,
+            folder: true,
+            type: interfaceCopy('知识库'),
+            source: interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
+            modified: base.updatedAt ? new Date(base.updatedAt).toLocaleDateString() : undefined,
+            size: interfaceCopy('{{v0}} 篇文档', { v0: base.itemCount })
+          }))}
+        onOpen={(item) => setId(item.id)}
+        loading={knowledge.isLoading}
+        onRefresh={() => knowledge.refetch()}
+        toolbar={
+          <UnifiedSearchInput
+            aria-label={interfaceCopy('搜索可访问的资料')}
+            placeholder={interfaceCopy('搜索可访问的资料')}
+            value={search}
+            onChange={setSearch}
+            allowClear
+          />
+        }
+        error={
+          knowledge.error
+            ? interfaceCopy(
+                [401, 403].includes(knowledge.error.status)
+                  ? '没有读取共享资料的权限'
+                  : '资料暂时无法加载，请刷新重试'
+              )
+            : undefined
+        }
+        emptyText={interfaceCopy(
+          !knowledgeAvailable
+            ? '当前设备尚未接入团队知识库'
+            : search
+              ? '没有匹配的资料'
+              : '暂无可访问的资料'
+        )}
+      />
+    </MaterialPreviewLayout>
   );
 }

@@ -25,6 +25,8 @@ export interface ApprovalRequest {
   callId: string;
   requestDigest: string;
   action: string;
+  unavailable?: boolean;
+  executor?: string;
   target?: string;
   category: string;
   mode?: ApprovalMode;
@@ -116,10 +118,8 @@ function toolChanges(input: unknown): string[] {
   }
   return Object.entries(fields).flatMap(([key, value]) => {
     const text = typeof value === 'object' && value !== null ? '' : textOf(value);
-    return text
-      ? [
-          `${FIELD_LABELS[key] ? interfaceCopy(FIELD_LABELS[key]) : key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`
-        ]
+    return text && Object.hasOwn(FIELD_LABELS, key)
+      ? [`${interfaceCopy(FIELD_LABELS[key]!)}：${clip(text, 120)}`]
       : [];
   });
 }
@@ -280,12 +280,21 @@ export function describeApproval(
 ): ApprovalRequest | null {
   const request = describeApprovalDetails(item, items);
   const approval = record(record(item.payload)?.approval);
-  if (request && approval?.reason === 'mandatory-confirmation')
-    return {
-      ...request,
-      reason: `${interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。')}${request.reason}`
-    };
-  return request;
+  if (!request) return null;
+  const payload = record(item.payload);
+  const receipt = record(decodeCallValue(payload?.receipt ?? payload?.detail));
+  const parameters = decodeCallValue(receipt?.parameters);
+  const name = record(payload?.agentProfile)?.name;
+  return {
+    ...request,
+    ...(typeof name === 'string' ? { executor: name } : {}),
+    ...(!record(parameters) ? { unavailable: true } : {}),
+    ...(approval?.reason === 'mandatory-confirmation'
+      ? {
+          reason: `${interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。')}${request.reason}`
+        }
+      : {})
+  };
 }
 
 function describeApprovalDetails(
@@ -504,8 +513,7 @@ function describeApprovalDetails(
   const targetName =
     view.subject ??
     officeTargetName(item, items) ??
-    (typeof newDocumentName === 'string' && newDocumentName.trim() ? newDocumentName : undefined) ??
-    (typeof view.summary === 'string' ? view.summary : undefined);
+    (typeof newDocumentName === 'string' && newDocumentName.trim() ? newDocumentName : undefined);
   const format = record(view.input)?.['格式'];
   const extensions: Record<string, string> = {
     docx: '.docx',
@@ -538,8 +546,7 @@ function describeApprovalDetails(
     more: Math.max(0, changes.length - MAX_CHANGES),
     ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))
       ? {
-          fileContent:
-            typeof view.input === 'string' ? view.input : JSON.stringify(view.input, null, 2),
+          fileContent: office ? JSON.stringify(view.input, null, 2) : changes.join('\n'),
           contentLabel: interfaceCopy('操作参数')
         }
       : {})
@@ -570,7 +577,9 @@ export function describeApprovalResult(item: SessionItemView, items: readonly Se
   if (item.kind !== 'call' || !status) return null;
   const request = describeApprovalDetails(item, items, false);
   if (!request) return null;
+  const submittedBy = record(record(item.payload)?.approval)?.decidedBy;
   return {
+    ...(typeof submittedBy === 'string' && submittedBy ? { submittedBy } : {}),
     status,
     title: [request.action, request.target].filter(Boolean).join(' · '),
     result: interfaceCopy({ approved: '已允许', rejected: '已拒绝', cancelled: '已取消' }[status])

@@ -1,5 +1,6 @@
+import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { AsyncResource } from 'node:async_hooks';
-import { expect, it, vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import {
   SkillService,
   SqliteSkillStore,

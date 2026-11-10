@@ -1,5 +1,6 @@
 import type { TokenUsage } from './types.js';
 import { decimalToPicos, picosToMicros } from './money.js';
+import { MonthlyBudgetError } from './budget-error.js';
 
 /**
  * Exact price arithmetic. Prices arrive as strings or numbers in the catalog
@@ -46,6 +47,44 @@ const scheduledPriceFields = new Set([
   'imageOutputPer1k'
 ]);
 
+const pricingDayTypes = new Set(['WEEKDAY', 'WEEKEND', 'HOLIDAY', 'MAKEUP_WORKDAY']);
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** The catalog supplies a bounded, verified calendar; runtime never guesses future holidays. */
+function pricingCalendarDay(calendar: unknown, date: string): string {
+  const invalid = (): never => {
+    throw new Error('Invalid pricing calendar');
+  };
+  const day = (value: unknown): string => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return invalid();
+    const parsed = new Date(`${value}T00:00:00Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
+      return invalid();
+    return value;
+  };
+  if (!record(calendar)) return invalid();
+  const from = day(calendar.from),
+    through = day(calendar.through);
+  if (from > through) return invalid();
+  const dates = (value: unknown) => {
+    if (!Array.isArray(value)) return invalid();
+    const result = new Set(value.map(day));
+    if (result.size !== value.length || [...result].some((d) => d < from || d > through))
+      return invalid();
+    return result;
+  };
+  const holidays = dates(calendar.holidays),
+    makeup = dates(calendar.makeupWorkdays);
+  if ([...holidays].some((d) => makeup.has(d))) return invalid();
+  if (date < from || date > through)
+    throw new MonthlyBudgetError('billing_calendar_unavailable', 503);
+  if (holidays.has(date)) return 'HOLIDAY';
+  if (makeup.has(date)) return 'MAKEUP_WORKDAY';
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return weekday === 0 || weekday === 6 ? 'WEEKEND' : 'WEEKDAY';
+}
+
 /** Resolve daily price bands once, before dispatch; persist the returned snapshot. */
 export function resolvePricingAt(
   pricing: Record<string, unknown> | null,
@@ -55,12 +94,10 @@ export function resolvePricingAt(
   const invalid = (): never => {
     throw new Error('Invalid time-of-day pricing');
   };
-  const object = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value);
   const schedule = pricing.timeOfDayPricing;
   if (
-    !object(schedule) ||
-    schedule.version !== 1 ||
+    !record(schedule) ||
+    (schedule.version !== 1 && schedule.version !== 2) ||
     typeof schedule.timeZone !== 'string' ||
     !Array.isArray(schedule.bands) ||
     schedule.bands.length === 0 ||
@@ -71,6 +108,9 @@ export function resolvePricingAt(
   try {
     parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: schedule.timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23'
@@ -81,6 +121,11 @@ export function resolvePricingAt(
   const minute =
     Number(parts.find((p) => p.type === 'hour')!.value) * 60 +
     Number(parts.find((p) => p.type === 'minute')!.value);
+  const date = ['year', 'month', 'day']
+    .map((key) => parts.find((p) => p.type === key)!.value)
+    .join('-');
+  const dayType = schedule.version === 2 ? pricingCalendarDay(schedule.calendar, date) : null;
+  if (schedule.version === 1 && schedule.calendar !== undefined) return invalid();
   const boundary = (value: unknown, end: boolean): number => {
     if (end && value === '24:00') return 1440;
     if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return invalid();
@@ -88,24 +133,35 @@ export function resolvePricingAt(
   };
   const bands = schedule.bands
     .map((raw) => {
-      if (!object(raw) || !object(raw.prices) || Object.keys(raw.prices).length === 0)
+      if (!record(raw) || !record(raw.prices) || Object.keys(raw.prices).length === 0)
         return invalid();
+      let applies = true;
+      if (schedule.version === 2) {
+        if (
+          !Array.isArray(raw.dayTypes) ||
+          raw.dayTypes.length === 0 ||
+          raw.dayTypes.some((type) => typeof type !== 'string' || !pricingDayTypes.has(type))
+        )
+          return invalid();
+        applies = raw.dayTypes.includes(dayType);
+      } else if (raw.dayTypes !== undefined) return invalid();
       const start = boundary(raw.start, false),
         end = boundary(raw.end, true);
       if (start >= end) return invalid(); // Overnight bands must be split at midnight.
       for (const [field, value] of Object.entries(raw.prices)) {
         if (!scheduledPriceFields.has(field) || parsePriceToPicos(value) === null) return invalid();
       }
-      return { start, end, prices: raw.prices };
+      return { start, end, applies, prices: raw.prices };
     })
     .sort((a, b) => a.start - b.start);
   if (bands.some((band, i) => i > 0 && band.start < bands[i - 1]!.end)) return invalid();
   const { timeOfDayPricing: _schedule, ...base } = pricing;
   return {
     ...base,
-    ...bands.find((band) => minute >= band.start && minute < band.end)?.prices,
+    ...bands.find((band) => band.applies && minute >= band.start && minute < band.end)?.prices,
     pricingResolvedAt: at.toISOString(),
-    pricingTimeZone: schedule.timeZone
+    pricingTimeZone: schedule.timeZone,
+    ...(dayType ? { pricingCalendarDate: date, pricingDayType: dayType } : {})
   };
 }
 

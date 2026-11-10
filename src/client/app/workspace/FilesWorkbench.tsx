@@ -1,16 +1,29 @@
+import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
+import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
 import { EditorTabMenu } from '@keeco/components/advanced';
 import { approvedTabCloses } from './workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import { FileBrowserNavigation, FileOpenProvider, fileEntryKey } from './FileOpenContext';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { apiQuery } from '@keeco/shared/api';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewTab } from './FilePreviewTab';
-import { useWorkspaceTabs } from './useWorkspaceTabs';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
+import { ChevronLeft } from 'lucide-react';
+import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { useWorkspaceGuards } from './useWorkspaceGuards';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 import { FileEditingProvider } from '../../shared/agent/FileEditingState';
@@ -30,13 +43,51 @@ export function FilesWorkbench({
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
-  const tabs = useWorkspaceTabs(`${user?.tenantId}:${user?.id}:files`, Boolean(user));
+  const tabs = useWorkspaceTabs(
+    `${user?.tenantId}:${user?.id}:files`,
+    Boolean(user),
+    undefined,
+    false
+  );
   const { open, closeMany } = tabs;
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
+  const compact = useCompactViewport();
+  const readOnlyPhone = useFileReadOnlyPresentation() && compact;
+  useNativeOverlayBackClaim(
+    Boolean(tabs.active) && compact && desktop?.foreground !== false,
+    tabs.hide
+  );
+  const history = useMaterialHistory();
+  const remember = history?.remember;
+  const forget = history?.forget;
+  const browser = useRef<HTMLDivElement>(null);
+  const origin = useRef<{
+    trigger: HTMLElement | null;
+    area: HTMLElement | null;
+    top: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!origin.current) return;
+    if (tabs.active) {
+      if (!compact) origin.current.trigger?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    const { trigger, area, top } = origin.current;
+    if (area?.isConnected) area.scrollTop = top;
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    origin.current = null;
+  }, [tabs.active, compact]);
   const openFile = useCallback(
     (entry: FileEntry) => {
       if (entry.kind === 'folder') return false;
+      const area = browser.current?.querySelector<HTMLElement>('.file-system-content') ?? null;
+      const trigger =
+        document.activeElement instanceof HTMLElement &&
+        browser.current?.contains(document.activeElement)
+          ? document.activeElement
+          : null;
+      origin.current = { trigger, area, top: area?.scrollTop ?? 0 };
       open({ key: fileEntryKey(entry), kind: 'file', title: entry.name, entry });
       return true;
     },
@@ -58,7 +109,17 @@ export function FilesWorkbench({
   const activeTab = tabs.tabs.find((tab) => tab.key === tabs.active);
   const activeEntry = activeTab?.kind === 'file' ? activeTab.entry : undefined;
   const { updateFileEntry, isCurrent } = tabs;
+  const [attempt, setAttempt] = useState(0);
+  const [access, setAccess] = useState<{
+    visit: object;
+    error?: string;
+    denied?: boolean;
+  }>();
+  const accessKey = activeEntry ? fileEntryKey(activeEntry) : '';
+  const visit = useMemo(() => ({}), [accessKey, attempt]);
+  const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
+    setAccess(undefined);
     if (!activeEntry || activeEntry.kind === 'folder') return;
     const controller = new AbortController();
     void apiQuery<FileEntry>('/api/v1/files/entry', {
@@ -66,13 +127,74 @@ export function FilesWorkbench({
       signal: controller.signal
     })
       .then((entry) => {
-        if (!controller.signal.aborted && isCurrent()) updateFileEntry(entry);
+        if (controller.signal.aborted || !isCurrent()) return;
+        if (fileEntryKey(entry) !== accessKey)
+          throw new Error(interfaceCopy('来源返回的文件不匹配'));
+        updateFileEntry(entry);
+        remember?.({ href: personalFileHref(entry), name: entry.name });
+        setVerified((previous) => new Set(previous).add(accessKey));
+        setAccess({ visit });
       })
-      .catch(() => {
-        /* File surface retains its own load/retry state. */
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted || !isCurrent()) return;
+        const denied =
+          reason &&
+          typeof reason === 'object' &&
+          'status' in reason &&
+          [401, 403].includes(Number(reason.status));
+        if (denied) {
+          forget?.(personalFileHref(activeEntry));
+          setVerified((previous) => {
+            const next = new Set(previous);
+            next.delete(accessKey);
+            return next;
+          });
+        }
+        setAccess({
+          visit,
+          denied: Boolean(denied),
+          error: denied
+            ? interfaceCopy('没有此文件的读取权限')
+            : reason instanceof Error
+              ? reason.message
+              : interfaceCopy('文件暂时无法读取')
+        });
       });
     return () => controller.abort();
-  }, [activeEntry?.id, activeEntry?.kind, updateFileEntry, isCurrent]);
+  }, [visit, accessKey, updateFileEntry, isCurrent, remember, forget]);
+  function renderFile(tab: SessionTab, actionsContainer: HTMLElement | null) {
+    if (tab.kind !== 'file') return null;
+    const active = tab.key === tabs.active;
+    const checked = access?.visit === visit;
+    const failed = active && checked && Boolean(access?.error);
+    return (
+      <>
+        {failed && (
+          <div className="file-preview-failure">
+            <p role="alert">{access?.error}</p>
+            <ControlButton onClick={tabs.hide}>{interfaceCopy('返回列表')}</ControlButton>
+            {!access?.denied && (
+              <ControlButton onClick={() => setAttempt((n) => n + 1)}>
+                {interfaceCopy('重试文件预览')}
+              </ControlButton>
+            )}
+          </div>
+        )}
+        {active && !checked && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
+        {verified.has(tab.key) && (
+          <div className="material-file-reader" hidden={active && (!checked || failed)}>
+            <FilePreviewTab
+              entry={tab.entry}
+              actionsContainer={active && checked && !failed ? actionsContainer : null}
+              registerGuard={guards.register}
+              onReturn={tabs.hide}
+              onClose={() => closeFile(tab.key)}
+            />
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <FileEditingProvider draftScope={user ? `${user.tenantId}:${user.id}:files` : undefined}>
       <FileOpenProvider openFile={openFile}>
@@ -131,7 +253,11 @@ export function FilesWorkbench({
                 {navigation}
               </FileNavigationRail>
             )}
-            <div className="files-workbench-content" key={`content:${user?.tenantId}:${user?.id}`}>
+            <div
+              className="files-workbench-content"
+              data-split={Boolean(tabs.active) && !compact}
+              key={`content:${user?.tenantId}:${user?.id}`}
+            >
               <EditorTabMenu
                 trigger={['contextMenu']}
                 menu={{
@@ -146,7 +272,11 @@ export function FilesWorkbench({
                     : []
                 }}
               >
-                <div className="files-workbench-browser" hidden={Boolean(tabs.active)}>
+                <div
+                  ref={browser}
+                  className="files-workbench-browser"
+                  hidden={Boolean(tabs.active) && compact}
+                >
                   <DesktopWindowContext.Provider
                     value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
                   >
@@ -154,29 +284,35 @@ export function FilesWorkbench({
                   </DesktopWindowContext.Provider>
                 </div>
               </EditorTabMenu>
-              <WorkspaceTabs
-                {...tabs}
-                onSelect={tabs.select}
-                onReorder={tabs.reorder}
-                onReopen={tabs.lastClosed ? reopen : undefined}
-                onClose={closeFile}
-                onCloseMany={closeFiles}
-                onOpen={tabs.hide}
-                onHide={tabs.hide}
-                hideLabel={interfaceCopy('返回文件列表')}
-                documentPane={null}
-                renderTab={(tab, actionsContainer) =>
-                  tab.kind === 'file' ? (
-                    <FilePreviewTab
-                      entry={tab.entry}
-                      actionsContainer={actionsContainer}
-                      registerGuard={guards.register}
-                      onClose={() => closeFile(tab.key)}
-                    />
-                  ) : null
-                }
-              />
-              {!tabs.active && tabs.tabs.length > 0 && (
+              {readOnlyPhone ? (
+                activeTab && (
+                  <section className="material-phone-reader" aria-label={interfaceCopy('只读预览')}>
+                    <header>
+                      <ControlButton aria-label={interfaceCopy('返回文件列表')} onClick={tabs.hide}>
+                        <ChevronLeft size={18} />
+                        {interfaceCopy('返回')}
+                      </ControlButton>
+                      <strong>{activeTab.title}</strong>
+                    </header>
+                    {renderFile(activeTab, null)}
+                  </section>
+                )
+              ) : (
+                <WorkspaceTabs
+                  {...tabs}
+                  onSelect={tabs.select}
+                  onReorder={tabs.reorder}
+                  onReopen={tabs.lastClosed ? reopen : undefined}
+                  onClose={closeFile}
+                  onCloseMany={closeFiles}
+                  onOpen={tabs.hide}
+                  onHide={tabs.hide}
+                  hideLabel={interfaceCopy('返回文件列表')}
+                  documentPane={null}
+                  renderTab={renderFile}
+                />
+              )}
+              {!readOnlyPhone && !tabs.active && tabs.tabs.length > 0 && (
                 <ControlButton
                   className="files-return-editor"
                   htmlType="button"

@@ -74,12 +74,14 @@ function DocumentsTab({
   scope,
   base,
   canManage,
-  documentId
+  documentId,
+  browseOnly = false
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
   documentId?: string;
+  browseOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -117,7 +119,7 @@ function DocumentsTab({
   refreshRef.current = refresh.mutate;
 
   useEffect(() => {
-    if (!hasParsing) return undefined;
+    if (!hasParsing || !canManage) return undefined;
     const tick = () => {
       for (const doc of documentsRef.current) {
         if (doc.status === 'parsing' || doc.status === 'uploaded')
@@ -127,7 +129,7 @@ function DocumentsTab({
     tick();
     const timer = window.setInterval(tick, 3000);
     return () => window.clearInterval(timer);
-  }, [hasParsing]);
+  }, [hasParsing, canManage]);
 
   async function doUpload(file: File, onSuccess: () => void, onError: () => void) {
     try {
@@ -179,7 +181,7 @@ function DocumentsTab({
             {record.status === 'failed' && record.error ? (
               <Typography.Text
                 type="danger"
-                style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}
+                style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}
               >
                 {record.error}
               </Typography.Text>
@@ -279,16 +281,29 @@ function DocumentsTab({
         onRetry={() => documentsQuery.refetch()}
         emptyDescription="暂无文档"
       >
-        {(data) => (
-          <Table
-            rowKey="id"
-            size="small"
-            columns={columns}
-            dataSource={data}
-            scroll={{ x: 900 }}
-            pagination={data.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-          />
-        )}
+        {(data) =>
+          browseOnly ? (
+            <ul className="knowledge-reading-list">
+              {data.map((doc) => (
+                <li key={doc.id}>
+                  <Button type="text" onClick={() => setChunksDoc(doc)}>
+                    {doc.name}
+                  </Button>
+                  <span>{documentStatusLabels[doc.status]}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Table
+              rowKey="id"
+              size="small"
+              columns={columns}
+              dataSource={data}
+              scroll={{ x: 900 }}
+              pagination={data.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
+            />
+          )
+        }
       </QueryState>
       {chunksDoc ? (
         <KnowledgeChunksDrawer
@@ -607,12 +622,14 @@ export function KnowledgeBaseDetail({
   base,
   canManage,
   documentId,
+  browseOnly = false,
   onBack
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
   documentId?: string;
+  browseOnly?: boolean;
   onBack: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -671,45 +688,55 @@ export function KnowledgeBaseDetail({
         </div>
       </header>
 
-      <Tabs
-        defaultActiveKey="documents"
-        items={[
-          {
-            key: 'documents',
-            label: interfaceCopy('文档（{{v0}}）', { v0: base.itemCount }),
-            children: (
-              <DocumentsTab
-                scope={scope}
-                base={base}
-                canManage={canManage}
-                documentId={documentId}
-              />
-            )
-          },
-          {
-            key: 'retrieval',
-            label: interfaceCopy('检索测试'),
-            children: <RetrievalTestTab scope={scope} base={base} />
-          },
-          {
-            key: 'settings',
-            label: interfaceCopy('设置'),
-            children: (
-              <SettingsTab
-                base={base}
-                canManage={canManage}
-                onEdit={() => setEditOpen(true)}
-                onDelete={confirmDelete}
-              />
-            )
-          },
-          {
-            key: 'workflows',
-            label: interfaceCopy('接入的工作流'),
-            children: <WorkflowUsageTab scope={scope} base={base} />
-          }
-        ]}
-      />
+      {browseOnly ? (
+        <DocumentsTab
+          browseOnly
+          scope={scope}
+          base={base}
+          canManage={false}
+          documentId={documentId}
+        />
+      ) : (
+        <Tabs
+          defaultActiveKey="documents"
+          items={[
+            {
+              key: 'documents',
+              label: interfaceCopy('文档（{{v0}}）', { v0: base.itemCount }),
+              children: (
+                <DocumentsTab
+                  scope={scope}
+                  base={base}
+                  canManage={canManage}
+                  documentId={documentId}
+                />
+              )
+            },
+            {
+              key: 'retrieval',
+              label: interfaceCopy('检索测试'),
+              children: <RetrievalTestTab scope={scope} base={base} />
+            },
+            {
+              key: 'settings',
+              label: interfaceCopy('设置'),
+              children: (
+                <SettingsTab
+                  base={base}
+                  canManage={canManage}
+                  onEdit={() => setEditOpen(true)}
+                  onDelete={confirmDelete}
+                />
+              )
+            },
+            {
+              key: 'workflows',
+              label: interfaceCopy('接入的工作流'),
+              children: <WorkflowUsageTab scope={scope} base={base} />
+            }
+          ]}
+        />
+      )}
 
       <KnowledgeBaseFormModal
         open={editOpen}

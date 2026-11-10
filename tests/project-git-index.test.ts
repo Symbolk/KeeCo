@@ -4,6 +4,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  utimes,
   readdir,
   rm,
   writeFile,
@@ -106,14 +107,22 @@ it('stages and unstages literal Unicode/space paths before the first commit with
 
 it('preserves other staged files and later working edits when unstaging one path', async () => {
   const f = await fixture();
+  // Exercise Git's same-second stat cache even on high-resolution filesystems.
+  const timestamp = Math.floor(Date.now() / 1000) - 60;
+  await f.git(['config', 'core.trustctime', 'false']);
+  await f.git(['config', 'core.checkStat', 'minimal']);
   await f.write('a.ts', 'baseline\n');
+  await utimes(join(f.root, 'a.ts'), timestamp, timestamp);
   await f.write('b.ts', 'baseline\n');
   await f.git(['add', '.']);
   await f.commit();
   await f.write('b.ts', 'staged B\n');
   await f.git(['add', 'b.ts']);
   await f.write('a.ts', 'staged A\n');
+  await utimes(join(f.root, 'a.ts'), timestamp, timestamp);
+  await utimes(join(f.root, '.git', 'index'), timestamp, timestamp);
   await f.update('stage', ['a.ts']);
+  expect((await f.git(['show', ':a.ts'])).text).toBe('staged A\n');
   await f.write('a.ts', 'working A\n');
   await f.update('unstage', ['a.ts']);
   expect((await f.git(['show', ':a.ts'])).text).toBe('baseline\n');

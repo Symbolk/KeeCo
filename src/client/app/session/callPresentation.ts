@@ -932,41 +932,87 @@ export function formatCallValue(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? '';
 }
 
-/**
- * Delegated sub-tasks that actually run side by side: siblings from the same
- * input and parent where neither waits for the other. Everything else is a
- * sequence and shares the timeline's single baseline.
- */
-export function parallelDelegations(
+/** Group independent siblings only across overlapping spans. Prefer child call evidence
+ * to delegation lifetimes, which also include time spent waiting for dispatch. */
+export function delegationGroups(
   items: readonly { itemId: string; parentItemId: string | null; payload: unknown }[]
-): Set<string> {
-  const groups = new Map<
-    string,
-    { itemId: string; delegationId: string; waitFor: readonly unknown[] }[]
-  >();
+) {
+  type Branch = {
+    id: string;
+    delegationId: string;
+    waits: readonly unknown[];
+    start: number;
+    end: number;
+  };
+  const observed = new Map<string, { start: number; end: number }>();
   for (const item of items) {
-    const payload = record(item.payload);
-    if (typeof payload?.delegationId !== 'string') continue;
-    const waitFor = record(decode(payload.detail))?.waitFor;
-    const key = `${item.parentItemId ?? ''}\n${String(payload.sourceInputSeq ?? '')}`;
-    const group = groups.get(key) ?? [];
-    group.push({
-      itemId: item.itemId,
-      delegationId: payload.delegationId,
-      waitFor: Array.isArray(waitFor) ? waitFor : []
-    });
-    groups.set(key, group);
+    const p = record(item.payload);
+    if (typeof p?.runId !== 'string' || typeof p.callId !== 'string') continue;
+    const start = Date.parse(String(p.timelineAt));
+    if (!Number.isFinite(start)) continue;
+    const settled = Date.parse(String(p.settledAt));
+    const end = Number.isFinite(settled) ? settled : start;
+    const previous = observed.get(p.runId);
+    observed.set(
+      p.runId,
+      previous
+        ? { start: Math.min(previous.start, start), end: Math.max(previous.end, end) }
+        : { start, end }
+    );
   }
-  const parallel = new Set<string>();
-  for (const group of groups.values()) {
-    for (const a of group) {
-      const concurrent = group.some(
-        (b) => b !== a && !a.waitFor.includes(b.delegationId) && !b.waitFor.includes(a.delegationId)
+  const parents = new Map<string, Branch[]>();
+  for (const item of items) {
+    const p = record(item.payload);
+    if (
+      typeof p?.delegationId !== 'string' ||
+      !(p.parentRunId || item.parentItemId || p.sourceInputSeq != null)
+    )
+      continue;
+    const key = JSON.stringify([p.parentRunId, item.parentItemId, p.sourceInputSeq]);
+    const waits = p.waitFor ?? record(decode(p.detail))?.waitFor;
+    const execution = typeof p.childRunId === 'string' ? observed.get(p.childRunId) : undefined;
+    const start = execution?.start ?? Date.parse(String(p.createdAt));
+    const ended = ['settled', 'failed', 'canceled', 'succeeded'].includes(
+      String(p.delegationState ?? p.status)
+    );
+    const branch = {
+      id: item.itemId,
+      delegationId: p.delegationId,
+      waits: Array.isArray(waits) ? waits : [],
+      start,
+      end: ended ? (execution?.end ?? Date.parse(String(p.updatedAt))) : Infinity
+    };
+    const list = parents.get(key);
+    if (list) list.push(branch);
+    else parents.set(key, [branch]);
+  }
+  const groups = new Map<string, string>();
+  for (const siblings of parents.values()) {
+    const cohorts: Branch[][] = [];
+    for (const branch of siblings.sort((a, b) => a.start - b.start)) {
+      const group = cohorts.find((list) =>
+        list.every(
+          (peer) =>
+            !peer.waits.includes(branch.delegationId) &&
+            !branch.waits.includes(peer.delegationId) &&
+            ((!Number.isFinite(branch.start) &&
+              !Number.isFinite(peer.start) &&
+              branch.end === Infinity &&
+              peer.end === Infinity) ||
+              (peer.start < branch.end && branch.start < peer.end))
+        )
       );
-      if (concurrent) parallel.add(a.itemId);
+      if (group) group.push(branch);
+      else cohorts.push([branch]);
     }
+    for (const group of cohorts)
+      if (group.length > 1) for (const branch of group) groups.set(branch.id, group[0]!.id);
   }
-  return parallel;
+  return groups;
+}
+
+export function parallelDelegations(items: Parameters<typeof delegationGroups>[0]): Set<string> {
+  return new Set(delegationGroups(items).keys());
 }
 
 export function callFamily<T extends { itemId: string; parentItemId: string | null }>(

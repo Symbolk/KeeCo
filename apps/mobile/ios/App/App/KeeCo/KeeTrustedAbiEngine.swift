@@ -62,6 +62,7 @@ import Security
  * best-effort after flushing waiters.
  */
 public final class KeeTrustedAbiEngine {
+  private let todoReminders = KeeTodoReminders()
   // MARK: - Public vocabulary (sanitized; no paths, SQL, secrets or tokens)
 
   /** One invoke settlement, decoded from the envelope JSON. */
@@ -1046,6 +1047,10 @@ public final class KeeTrustedAbiEngine {
     }
     peer.setObject(peerCall, forKeyedSubscript: "call" as NSString)
     facilities?.setObject(peer, forKeyedSubscript: "peer" as NSString)
+    let reminderObject = JSValue(newObjectIn: context)!
+    let reminderCall: @convention(block) (String,String)->String = { [weak self] op, raw in self?.todoReminders.call(op,raw) ?? "{\"error\":true}" }
+    reminderObject.setObject(reminderCall, forKeyedSubscript:"call" as NSString)
+    facilities?.setObject(reminderObject,forKeyedSubscript:"reminders" as NSString)
     let deviceObject = JSValue(newObjectIn: context)!
     let deviceCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
       self?.device.call(operation, input) ?? "{\"error\":\"device_unavailable\"}"

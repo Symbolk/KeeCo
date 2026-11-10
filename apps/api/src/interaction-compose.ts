@@ -41,6 +41,7 @@ import type {
 } from '@keeco/interaction-runtime';
 import { RESOURCE_ACTIVE_SET } from '@keeco/interaction-runtime';
 import type { NativeToolInvoker, NativeToolSpec } from '@keeco/execution-plane';
+import { computerGrantRefusal, type KeeCoComputerGrant } from './interaction-availability.js';
 import {
   preRunOpenError,
   verifyBrowserPreRun,
@@ -955,6 +956,16 @@ export function createComputerToolInvoker(input: {
     sessionId: string;
     ownerSubjectId: string;
   }) => Promise<string | null>;
+  /**
+   * Account KeeCo grant for this exact capability and executor. Missing,
+   * denied, revoked or unreadable grants refuse before the driver is called.
+   * Full-access task mode does not replace this grant.
+   */
+  keecoGrant?: (input: {
+    accountId: string;
+    capability: string;
+    run: RunRecord;
+  }) => Promise<KeeCoComputerGrant>;
 }): NativeToolInvoker {
   const { invoke, activeResources, directory, recordSessionResource, rehydrateResource } = input;
   return async (id, args, run, _signal, dispatch) => {
@@ -962,6 +973,15 @@ export function createComputerToolInvoker(input: {
     await input.permissions?.assertCall(run, id, args, dispatch?.callId);
     const facts = await ledgerAuthorityFacts(run, directory);
     if (!facts) throw new Error('computer_run_principal_required');
+    let grant: KeeCoComputerGrant;
+    try {
+      grant = input.keecoGrant
+        ? await input.keecoGrant({ accountId: facts.subjectId, capability: id, run })
+        : 'unset';
+    } catch {
+      grant = 'unknown';
+    }
+    if (grant !== 'granted') throw new Error(computerGrantRefusal(grant));
     const pointerKey = activeResourceKey(run);
     let resourceId: string | undefined;
     if (id !== 'computer.open') {

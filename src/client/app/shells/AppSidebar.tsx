@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { App, Button, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -27,6 +28,7 @@ export function AppSidebar({
   onNavigate?: () => void;
 }) {
   useInterfaceLanguage();
+  const { profile: branding } = useBranding();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const location = useLocation();
@@ -84,21 +86,29 @@ export function AppSidebar({
           >
             {collapsed ? (
               <span className="app-app-sidebar-mark-well">
-                <img className="app-app-sidebar-mark" src="/keeco.png" alt="" draggable={false} />
+                <img
+                  className="app-app-sidebar-mark"
+                  src={resolveBrandingAsset(branding, 'logo_mark', '/keeco.png')}
+                  alt=""
+                  draggable={false}
+                  data-brand-asset={branding.assets.logo_mark ? 'custom' : undefined}
+                />
               </span>
             ) : (
               <>
                 <img
                   className="app-app-sidebar-lockup app-app-sidebar-lockup-light"
-                  src="/logo.svg"
-                  alt="KeeCo"
+                  src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+                  alt={branding.productName}
                   draggable={false}
+                  data-brand-asset={branding.assets.logo ? 'custom' : undefined}
                 />
                 <img
                   className="app-app-sidebar-lockup app-app-sidebar-lockup-dark"
-                  src="/logo-dark.svg"
+                  src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
                   alt=""
                   draggable={false}
+                  data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}
                 />
               </>
             )}

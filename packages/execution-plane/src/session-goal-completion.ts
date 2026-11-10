@@ -1,13 +1,19 @@
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   historyContentDigest,
+  executionValueDigest,
   legacyToolEvidence,
   nativeToolEvidence,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
-import { sessionGoalCompletionReportSchema, type SessionGoalCompletion } from '@keeco/contracts';
+import {
+  sessionGoalCompletionReportSchema,
+  type SessionGoalCompletion,
+  type SessionGoalAttention
+} from '@keeco/contracts';
 import {
   effectiveRole,
+  privateCalendarOwner,
   roleAllows,
   readingPositionOf,
   goalCompletionEvidence,
@@ -67,16 +73,22 @@ export async function reconcileSessionGoalCompletion(options: {
     return;
   const goal = await goals.getGoal(scope, sessionId, fence.goalId);
   if (!goal?.authorization || !['active', 'budget_exhausted'].includes(goal.status)) return;
-  if (run.status !== 'succeeded' && !goal.authorization.companionPolicy) return;
+  if (
+    run.status !== 'succeeded' &&
+    !goal.authorization.companionPolicy &&
+    !goal.authorization.calendarWatch
+  )
+    return;
   const session = await store.getSession(scope, sessionId);
   if (
     !session ||
     session.lifecycle !== 'open' ||
     session.dispatchPaused ||
     session.stopEpoch !== goal.stopEpoch ||
-    session.controlRevision !== fence.controlRevision ||
-    session.policyRevision !== fence.policyRevision ||
-    session.nextInputSeq !== input.inputSeq + 1
+    (!goal.authorization.calendarWatch &&
+      (session.controlRevision !== fence.controlRevision ||
+        session.policyRevision !== fence.policyRevision ||
+        session.nextInputSeq !== input.inputSeq + 1))
   )
     return;
   const members = await store.listMemberships(scope, sessionId);
@@ -84,6 +96,8 @@ export async function reconcileSessionGoalCompletion(options: {
   const role = effectiveRole(members, 'human', owner);
   const position = readingPositionOf(session, members, 'human', owner);
   if (
+    (goal.authorization.calendarWatch &&
+      (session.ownerType !== 'human' || session.ownerId !== owner)) ||
     !role ||
     !roleAllows(role, 'input.submit') ||
     !position ||
@@ -109,6 +123,107 @@ export async function reconcileSessionGoalCompletion(options: {
     afterSeq = batch.lastSeq;
   }
   if (!woke) throw new Error('goal_wake_receipt_pending');
+  if (goal.authorization.calendarWatch) {
+    const decision = goal.authorization.calendarDecision;
+    if (
+      !decision ||
+      decision.phase !== 'admitted' ||
+      decision.wake !== fence.wake ||
+      goal.status !== 'active'
+    )
+      return;
+    const cmd = decision.arguments;
+    const receipt = run.nativeCalls?.find((call) => {
+      if (
+        run.executionKind !== 'harness' ||
+        call.runId !== run.runId ||
+        call.kind !== 'tool' ||
+        call.providerOrTool !== 'agenda.events.update' ||
+        call.dispatchState !== 'completed' ||
+        call.receipt?.outcome !== 'succeeded' ||
+        !call.intent?.arguments ||
+        executionValueDigest(call.intent.arguments) !== executionValueDigest(cmd)
+      )
+        return false;
+      const value = (
+        call.receipt.result as
+          | {
+              value?: {
+                event?: { id?: string; sourceId?: string; startsAt?: string; endsAt?: string };
+                synchronization?: string;
+              };
+            }
+          | undefined
+      )?.value;
+      const event = value?.event;
+      return (
+        value?.synchronization === 'complete' &&
+        event?.id === cmd.eventId &&
+        event.sourceId === cmd.sourceId &&
+        Date.parse(event.startsAt ?? '') === Date.parse(cmd.changes.time.startsAt) &&
+        Date.parse(event.endsAt ?? '') === Date.parse(cmd.changes.time.endsAt)
+      );
+    });
+    // Accounting for an already settled write cannot grant another operation.
+    // A changed session authority pauses the original goal, even after members return.
+    const authorityChanged =
+      session.controlRevision !== fence.controlRevision ||
+      session.policyRevision !== fence.policyRevision ||
+      !privateCalendarOwner(session, members, owner);
+    const reason = authorityChanged
+      ? 'calendar_watch_authority_changed'
+      : receipt
+        ? null
+        : 'calendar_change_unconfirmed';
+    const attention: SessionGoalAttention | null = reason
+      ? { kind: 'blocked' as const, reason, occurredAt: now.toISOString() }
+      : null;
+    const status = attention ? ('paused' as const) : ('active' as const);
+    const authorization = {
+      ...goal.authorization,
+      calendarDecision: {
+        ...decision,
+        phase: receipt ? ('applied' as const) : ('unconfirmed' as const),
+        runId: run.runId,
+        ...(receipt ? { receiptCallId: receipt.callId } : {})
+      }
+    };
+    if (attention) delete authorization.calendarConflictDigest;
+    const eventId = `goal:${goal.id}:calendar-result:${decision.revision}`;
+    await goals.updateGoal(scope, sessionId, goal.id, {
+      authorization,
+      attention,
+      status,
+      nextWake: attention ? null : now,
+      expectedRevision: goal.revision,
+      now,
+      sessionFence: {
+        controlRevision: session.controlRevision,
+        policyRevision: session.policyRevision,
+        stopEpoch: session.stopEpoch,
+        nextInputSeq: session.nextInputSeq
+      },
+      event: {
+        eventId,
+        type: 'goal.updated',
+        source: { kind: 'run', id: run.runId, eventId },
+        actor: { type: 'service', id: 'goal-continuation' },
+        audience: 'owner',
+        itemId: `goal:${goal.id}`,
+        payload: {
+          goalId: goal.id,
+          status,
+          attention,
+          runId: run.runId,
+          calendarDecisionRevision: decision.revision,
+          ...(receipt ? { receiptCallId: receipt.callId } : {}),
+          sourceInputSeq: goal.authorization.sourceInputSeq
+        },
+        occurredAt: now
+      }
+    });
+    return;
+  }
   const pauseCompanion = async (kind: 'execution_failed' | 'blocked') => {
     if (!goal.authorization?.companionPolicy) return;
     const attention = {

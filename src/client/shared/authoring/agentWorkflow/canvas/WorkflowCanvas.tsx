@@ -262,10 +262,14 @@ interface WorkflowCanvasProps {
   overlay?: ReactNode;
   /** Page-level actions rendered in the floating canvas toolbar. */
   toolbar?: ReactNode;
+  /** Text actions above the canvas. Rendered inside the editor so fit-view can use it. */
+  commandBar?: ReactNode;
   /** Reports the floating toolbar element so the page can collapse what does not fit. */
   onToolbarElement?: (element: HTMLElement | null) => void;
   /** Keep the material rail on canvas when the viewport can afford it. */
   showCatalog?: boolean;
+  /** Icon launcher used when the material rail is hidden. */
+  showCatalogLauncher?: boolean;
   /** Explain whether a material click appends, continues a selected path, or stays detached. */
   catalogInsertionContext?: WorkflowCatalogInsertionContext;
   securityMaterial?: WorkflowSecurityMaterial;
@@ -275,7 +279,7 @@ interface WorkflowCanvasProps {
   /** Add a node using the page's current unambiguous control-flow insertion intent. */
   onAddNode: (key: WorkflowCatalogMaterialKey) => void;
   onInsertFromPort?: (
-    kind: WorkflowNativeNodeKind,
+    kind: WorkflowCatalogMaterialKey,
     source: {
       sourceNodeId: string;
       sourcePort: string;
@@ -865,6 +869,24 @@ function CanvasControl({
   );
 }
 
+export function WorkflowCanvasFitButton() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const context = useClientContext();
+  const tools = usePlaygroundTools({ minZoom: 0.1, maxZoom: 2 });
+  return (
+    <Button
+      type="text"
+      onClick={() => {
+        tools.fitView(false);
+        context.document.linesManager.forceUpdate();
+      }}
+    >
+      {interfaceCopy('适应画布')}
+    </Button>
+  );
+}
+
 function CanvasToolbar({
   children,
   fullscreenTarget,
@@ -987,8 +1009,10 @@ export function WorkflowCanvas({
   resources,
   overlay,
   toolbar,
+  commandBar,
   onToolbarElement,
   showCatalog = true,
+  showCatalogLauncher = true,
   catalogInsertionContext,
   securityMaterial,
   currentUserId,
@@ -2400,147 +2424,157 @@ export function WorkflowCanvas({
                               value={legacyAuthorizationEntryNodeIds}
                             >
                               <FreeLayoutEditorProvider ref={ref} {...editorProps}>
-                                <div
-                                  ref={shellRef}
-                                  className={[
-                                    'agent-workbench-design-canvas-shell',
-                                    showCatalog
-                                      ? 'agent-workbench-design-canvas-shell--with-catalog'
-                                      : '',
-                                    showCatalog && catalogExpanded
-                                      ? 'agent-workbench-design-canvas-shell--catalog-expanded'
-                                      : ''
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                  tabIndex={0}
-                                  aria-label={interfaceCopy('工作流画布操作区')}
-                                  aria-describedby={keyboardHintId}
-                                  onKeyDown={handleCanvasCommandShortcut}
-                                  onPointerDownCapture={(event) => {
-                                    const target = event.target as HTMLElement;
-                                    if (
-                                      pendingConnectionInsertion &&
-                                      !target.closest('[data-flowgram-connection-picker]')
-                                    ) {
-                                      setPendingConnectionInsertion(undefined);
-                                    }
-                                    if (
-                                      !target.closest(
-                                        'input, textarea, select, button, a, [contenteditable="true"], [role="combobox"], [data-flowgram-node-interactive]'
-                                      )
-                                    ) {
-                                      event.currentTarget.focus({ preventScroll: true });
-                                    }
-                                    if (target.closest('[data-flowgram-node-interactive]')) return;
-                                    flushPendingDocumentChange();
-                                  }}
-                                  onBlurCapture={(event) => {
-                                    const source = (event.target as HTMLElement).closest(
-                                      '[data-flowgram-node-interactive]'
-                                    );
-                                    if (!source) return;
-                                    const destination = event.relatedTarget as Node | null;
-                                    if (destination && source.contains(destination)) return;
-                                    flushPendingDocumentChange();
-                                  }}
-                                >
-                                  <span id={keyboardHintId} className="agent-workbench-sr-only">
-                                    {interfaceCopy(
-                                      '可使用节点定位选择步骤；选中后支持删除、复制、粘贴、创建副本、撤销和重做快捷键。'
-                                    )}
-                                  </span>
-                                  {showCatalog ? (
-                                    <FlowgramMaterialPanel
-                                      disabled={readOnly}
-                                      expanded={catalogExpanded}
-                                      insertionContext={catalogInsertionContext}
-                                      securityMaterial={securityMaterial}
-                                      onExpandedChange={setCatalogExpanded}
-                                      onAdded={completeDroppedMaterial}
-                                      onAdd={onAddNode}
-                                    />
+                                <div className="workflow-console-canvas-frame">
+                                  {commandBar ? (
+                                    <div className="workflow-console-canvas-commands">
+                                      {commandBar}
+                                      <WorkflowCanvasFitButton />
+                                    </div>
                                   ) : null}
-                                  {/*
+                                  <div
+                                    ref={shellRef}
+                                    className={[
+                                      'agent-workbench-design-canvas-shell',
+                                      showCatalog
+                                        ? 'agent-workbench-design-canvas-shell--with-catalog'
+                                        : '',
+                                      showCatalog && catalogExpanded
+                                        ? 'agent-workbench-design-canvas-shell--catalog-expanded'
+                                        : ''
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' ')}
+                                    tabIndex={0}
+                                    aria-label={interfaceCopy('工作流画布操作区')}
+                                    aria-describedby={keyboardHintId}
+                                    onKeyDown={handleCanvasCommandShortcut}
+                                    onPointerDownCapture={(event) => {
+                                      const target = event.target as HTMLElement;
+                                      if (
+                                        pendingConnectionInsertion &&
+                                        !target.closest('[data-flowgram-connection-picker]')
+                                      ) {
+                                        setPendingConnectionInsertion(undefined);
+                                      }
+                                      if (
+                                        !target.closest(
+                                          'input, textarea, select, button, a, [contenteditable="true"], [role="combobox"], [data-flowgram-node-interactive]'
+                                        )
+                                      ) {
+                                        event.currentTarget.focus({ preventScroll: true });
+                                      }
+                                      if (target.closest('[data-flowgram-node-interactive]'))
+                                        return;
+                                      flushPendingDocumentChange();
+                                    }}
+                                    onBlurCapture={(event) => {
+                                      const source = (event.target as HTMLElement).closest(
+                                        '[data-flowgram-node-interactive]'
+                                      );
+                                      if (!source) return;
+                                      const destination = event.relatedTarget as Node | null;
+                                      if (destination && source.contains(destination)) return;
+                                      flushPendingDocumentChange();
+                                    }}
+                                  >
+                                    <span id={keyboardHintId} className="agent-workbench-sr-only">
+                                      {interfaceCopy(
+                                        '可使用节点定位选择步骤；选中后支持删除、复制、粘贴、创建副本、撤销和重做快捷键。'
+                                      )}
+                                    </span>
+                                    {showCatalog ? (
+                                      <FlowgramMaterialPanel
+                                        disabled={readOnly}
+                                        expanded={catalogExpanded}
+                                        insertionContext={catalogInsertionContext}
+                                        securityMaterial={securityMaterial}
+                                        onExpandedChange={setCatalogExpanded}
+                                        onAdded={completeDroppedMaterial}
+                                        onAdd={onAddNode}
+                                      />
+                                    ) : null}
+                                    {/*
                 FlowGram's .gedit-playground is position:absolute;z-index:10.
                 It must be contained inside this relative host or it covers the rails.
               */}
-                                  <div className="agent-workbench-design-canvas-editor-host">
-                                    <EditorRenderer className="agent-workbench-design-canvas-editor" />
-                                    {overlay}
-                                  </div>
-                                  {pendingConnectionInsertion ? (
-                                    <FlowgramConnectionPicker
-                                      sourceTitle={pendingConnectionInsertion.sourceTitle}
-                                      sourcePort={pendingConnectionInsertion.sourcePort}
-                                      hasDownstream={Boolean(
-                                        pendingConnectionInsertion.targetNodeId &&
-                                        pendingConnectionInsertion.targetPort
-                                      )}
-                                      position={pendingConnectionInsertion.position}
-                                      onClose={() => setPendingConnectionInsertion(undefined)}
-                                      onSelect={(kind) => {
-                                        const source = pendingConnectionInsertion;
-                                        setPendingConnectionInsertion(undefined);
-                                        onInsertFromPort?.(kind, {
-                                          sourceNodeId: source.sourceNodeId,
-                                          sourcePort: source.sourcePort,
-                                          ...(source.targetNodeId && source.targetPort
-                                            ? {
-                                                targetNodeId: source.targetNodeId,
-                                                targetPort: source.targetPort
-                                              }
-                                            : {})
-                                        });
-                                      }}
-                                    />
-                                  ) : null}
-                                  {!showCatalog && onOpenCatalog ? (
-                                    <FloatingControls
-                                      label={interfaceCopy('节点库入口')}
-                                      placement="start"
-                                      surface={false}
-                                    >
-                                      <Tooltip
-                                        title={interfaceCopy('打开节点库')}
-                                        placement="right"
+                                    <div className="agent-workbench-design-canvas-editor-host">
+                                      <EditorRenderer className="agent-workbench-design-canvas-editor" />
+                                      {overlay}
+                                    </div>
+                                    {pendingConnectionInsertion ? (
+                                      <FlowgramConnectionPicker
+                                        securityMaterial={securityMaterial}
+                                        sourceTitle={pendingConnectionInsertion.sourceTitle}
+                                        sourcePort={pendingConnectionInsertion.sourcePort}
+                                        hasDownstream={Boolean(
+                                          pendingConnectionInsertion.targetNodeId &&
+                                          pendingConnectionInsertion.targetPort
+                                        )}
+                                        position={pendingConnectionInsertion.position}
+                                        onClose={() => setPendingConnectionInsertion(undefined)}
+                                        onSelect={(kind) => {
+                                          const source = pendingConnectionInsertion;
+                                          setPendingConnectionInsertion(undefined);
+                                          onInsertFromPort?.(kind, {
+                                            sourceNodeId: source.sourceNodeId,
+                                            sourcePort: source.sourcePort,
+                                            ...(source.targetNodeId && source.targetPort
+                                              ? {
+                                                  targetNodeId: source.targetNodeId,
+                                                  targetPort: source.targetPort
+                                                }
+                                              : {})
+                                          });
+                                        }}
+                                      />
+                                    ) : null}
+                                    {!showCatalog && showCatalogLauncher && onOpenCatalog ? (
+                                      <FloatingControls
+                                        label={interfaceCopy('节点库入口')}
+                                        placement="start"
+                                        surface={false}
                                       >
-                                        <Button
-                                          type="default"
-                                          size="small"
-                                          icon={<PanelLeftOpen size={16} aria-hidden />}
-                                          aria-label={interfaceCopy('打开节点库')}
-                                          onClick={onOpenCatalog}
-                                        />
-                                      </Tooltip>
-                                    </FloatingControls>
-                                  ) : null}
-                                  <FlowgramLineLayerBridge renderInsideLine={lineRenderer} />
-                                  <PortDragBridge shellRef={shellRef} readOnly={readOnly} />
-                                  <SelectionBridge onSelect={onSelect} />
-                                  <ViewportChangeBridge
-                                    applyingRef={applyingViewportRef}
-                                    persistedViewport={editor.viewport}
-                                    onViewportChange={onViewportChange}
-                                  />
-                                  <CanonicalNodeShortcutBridge
-                                    nodeIds={visibleCanvasNodeIds}
-                                    duplicableNodeIds={duplicableCanvasNodeIds}
-                                    readOnly={readOnly}
-                                    onDuplicateNode={nodeActions.onDuplicateNode}
-                                    onDuplicateNodes={duplicateSubgraphWithinCanvas}
-                                    onCopyNodes={copySubgraphWithinCanvas}
-                                    onPasteNodes={pasteSubgraphWithinCanvas}
-                                    onDeleteEdges={deleteEdgesWithinCanvas}
-                                    onDeleteNodes={onDeleteNodes}
-                                  />
-                                  <CanvasToolbar
-                                    fullscreenTarget={shellRef}
-                                    onToolbarElement={onToolbarElement}
-                                    onViewportChange={onViewportChange}
-                                  >
-                                    {toolbar}
-                                  </CanvasToolbar>
+                                        <Tooltip
+                                          title={interfaceCopy('打开节点库')}
+                                          placement="right"
+                                        >
+                                          <Button
+                                            type="default"
+                                            size="small"
+                                            icon={<PanelLeftOpen size={16} aria-hidden />}
+                                            aria-label={interfaceCopy('打开节点库')}
+                                            onClick={onOpenCatalog}
+                                          />
+                                        </Tooltip>
+                                      </FloatingControls>
+                                    ) : null}
+                                    <FlowgramLineLayerBridge renderInsideLine={lineRenderer} />
+                                    <PortDragBridge shellRef={shellRef} readOnly={readOnly} />
+                                    <SelectionBridge onSelect={onSelect} />
+                                    <ViewportChangeBridge
+                                      applyingRef={applyingViewportRef}
+                                      persistedViewport={editor.viewport}
+                                      onViewportChange={onViewportChange}
+                                    />
+                                    <CanonicalNodeShortcutBridge
+                                      nodeIds={visibleCanvasNodeIds}
+                                      duplicableNodeIds={duplicableCanvasNodeIds}
+                                      readOnly={readOnly}
+                                      onDuplicateNode={nodeActions.onDuplicateNode}
+                                      onDuplicateNodes={duplicateSubgraphWithinCanvas}
+                                      onCopyNodes={copySubgraphWithinCanvas}
+                                      onPasteNodes={pasteSubgraphWithinCanvas}
+                                      onDeleteEdges={deleteEdgesWithinCanvas}
+                                      onDeleteNodes={onDeleteNodes}
+                                    />
+                                    <CanvasToolbar
+                                      fullscreenTarget={shellRef}
+                                      onToolbarElement={onToolbarElement}
+                                      onViewportChange={onViewportChange}
+                                    >
+                                      {toolbar}
+                                    </CanvasToolbar>
+                                  </div>
                                 </div>
                               </FreeLayoutEditorProvider>
                             </WorkflowCanvasLegacyAuthorizationEntriesContext.Provider>

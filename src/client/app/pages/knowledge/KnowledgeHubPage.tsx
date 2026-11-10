@@ -13,6 +13,8 @@ import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { App as AntdApp, Button } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { MaterialPreviewLayout } from '../../workspace/MaterialPreviewLayout';
+import { useFileReadOnlyPresentation } from '../../../shared/hooks/useFileReadOnlyPresentation';
 import { useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty, useSignedIn } from '../../guestAccess';
 import { ExplorerLayoutSwitch, ResourceExplorer } from '../../workspace/ResourceExplorer';
@@ -34,7 +36,8 @@ function KnowledgeHubPage() {
 
   const scope: Scope = searchParams.get('scope') === 'tenant' ? 'tenant' : 'self';
   const [keyword, setKeyword] = useState('');
-  const layout = settings || searchParams.get('layout') === 'list' ? 'list' : 'grid';
+  const layout = !settings && searchParams.get('layout') === 'grid' ? 'grid' : 'list';
+  const readOnly = useFileReadOnlyPresentation();
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
@@ -49,7 +52,7 @@ function KnowledgeHubPage() {
   });
   const activeBase = listedBase ?? detailQuery.data;
 
-  const canManage = scope === 'self' ? signedIn : canManageContent;
+  const canManage = !readOnly && (scope === 'self' ? signedIn : canManageContent);
 
   function openDetail(base: KnowledgeBase) {
     const next = new URLSearchParams(searchParams);
@@ -143,32 +146,41 @@ function KnowledgeHubPage() {
         <span>{activeBase ? activeBase.itemCount + ' 篇文档' : items.length + ' 个知识库'}</span>
       }
     >
-      {signedIn && activeId ? (
-        activeBase ? (
-          <KnowledgeBaseDetail
-            scope={scope}
-            base={activeBase}
-            canManage={canManage}
-            documentId={searchParams.get('documentId')?.trim() || undefined}
-            onBack={closeDetail}
-          />
-        ) : (
-          <>
-            <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>
-            <QueryState
-              layout="fill"
-              isLoading={detailQuery.isLoading}
-              error={detailQuery.error}
-              data={activeBase}
-              isEmpty={() => true}
-              onRetry={() => detailQuery.refetch()}
-              emptyDescription="知识库不存在或无权访问"
-            >
-              {() => null}
-            </QueryState>
-          </>
-        )
-      ) : (
+      <MaterialPreviewLayout
+        onReturn={closeDetail}
+        preview={
+          signedIn && activeId ? (
+            activeBase ? (
+              <>
+                <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>
+                <KnowledgeBaseDetail
+                  browseOnly={readOnly}
+                  scope={scope}
+                  base={activeBase}
+                  canManage={canManage}
+                  documentId={searchParams.get('documentId')?.trim() || undefined}
+                  onBack={closeDetail}
+                />
+              </>
+            ) : (
+              <>
+                <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>
+                <QueryState
+                  layout="fill"
+                  isLoading={detailQuery.isLoading}
+                  error={detailQuery.error}
+                  data={activeBase}
+                  isEmpty={() => true}
+                  onRetry={() => detailQuery.refetch()}
+                  emptyDescription="知识库不存在或无权访问"
+                >
+                  {() => null}
+                </QueryState>
+              </>
+            )
+          ) : undefined
+        }
+      >
         <>
           <UnifiedSearchInput
             className="resource-search"
@@ -216,7 +228,7 @@ function KnowledgeHubPage() {
             )}
           </QueryState>
         </>
-      )}
+      </MaterialPreviewLayout>
       <KnowledgeBaseFormModal
         open={createOpen}
         editing={null}

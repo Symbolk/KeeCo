@@ -1,4 +1,6 @@
 import { LocalBootstrapProofs } from './local-host-auth.js';
+import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
+import { configurationDeprecations } from '@keeco/config';
 import {
   externalSkillPackageAccess,
   ExternalSkillAppStoreSource,
@@ -39,6 +41,7 @@ import { LocalAppStoreCredentialAuthority } from './app-store-credential-authori
 import { registerAppStoreCredentialRoutes } from './app-store-credential-routes.js';
 import { LocalHttpApplicationExecution } from './app-store-http-execution.js';
 import { registerApplicationPermissionRoutes } from './application-permissions.js';
+import { createLocalGoalCalendarObserver, calendarDecisionGuard } from './local-goal-calendar.js';
 import { localAgendaAuthority } from './local-agenda-authority.js';
 import { localFeishuAgenda, feishuAgendaCapabilities } from './local-feishu-agenda.js';
 import { installedFeishuPlatform } from './app-store-feishu-platform.js';
@@ -2169,6 +2172,15 @@ export async function startPersonalLocal(
       localOwnerAuthentication: ceiling.facts.localOwnerAuthentication
     };
   };
+  const observeCalendar =
+    options.hostProfile !== 'mobile'
+      ? createLocalGoalCalendarObserver({
+          database,
+          principal: localExecutionPrincipal,
+          todos: () => runtime.context.personalTodos,
+          agenda: () => runtime.context.meetingAgenda
+        })
+      : undefined;
   const credentialStore = secrets
     ? await SqliteCredentialStore.open(database, () => secrets.box())
     : null;
@@ -2623,8 +2635,8 @@ export async function startPersonalLocal(
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
-    bootstrapProofs,
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
+    bootstrapProofs,
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,
@@ -2645,8 +2657,7 @@ export async function startPersonalLocal(
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
-  if (config.identity.mode === 'local-default')
-    app.log.warn('identity.mode is deprecated and ignored; this host uses its local owner.');
+  for (const warning of configurationDeprecations(config)) app.log.warn(warning);
   registerCordisAdmission(app, () => runtime.healthIssues());
   // 2026-10-30 设计 §4.1/§6：本机所有者主体 + 新连接面 + /auth/local-host。
   // 仅解析受信宿主的所有者事实；不创建客户端账号。
@@ -2960,6 +2971,8 @@ export async function startPersonalLocal(
   });
   registerPersonalTodoRoutes(app, {
     service: todoService,
+    withMeetingAction: (...args) => meetings.withAction(...args),
+    reminders: true,
     subjectId: (request) => request.localActor?.ownerId,
     invocation: (request) => {
       const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
@@ -3104,6 +3117,49 @@ export async function startPersonalLocal(
       return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
     }
   });
+  const stopTodoReminders = startTodoReminderPump(
+    async () => {
+      const owner = await owners.current();
+      if (!owner || owner.ownerId !== todoOwner.ownerId) return;
+      const proof = await localExecutionPrincipal(owner);
+      const invocation = {
+        kind: 'background' as const,
+        principal: {
+          ...proof.localOwnerAuthentication,
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }
+      };
+      const current = todoService.forInvocation(invocation);
+      await deliverTodoReminders({
+        list: (cursor) => current.list(owner.ownerId, cursor),
+        deliver: (todo, sourceKey) =>
+          database.withCommitGuard(
+            [
+              {
+                sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
+                params: [owner.ownerId, todo.id, todo.revision],
+                expectRows: 1
+              }
+            ],
+            async () => {
+              await current.get(owner.ownerId, todo.id);
+              await notificationProducer.create({
+                sourceKey,
+                tenantId: owner.tenantId,
+                userId: owner.userId,
+                title: todo.title.slice(0, 160),
+                body: todo.details?.description.slice(0, 2000) ?? '',
+                level: 'info',
+                actionLabel: '查看待办',
+                actionRoute: '/?homeView=todos&todoId=' + todo.id
+              });
+            }
+          )
+      });
+    },
+    (error) => app.log.warn({ err: error }, 'todo reminder delivery failed')
+  );
+  app.addHook('onClose', stopTodoReminders);
   const companionNotifications = CompanionNotifications.sqlite(database, {
     notifications: notificationProducer,
     ...(options.hostKey?.syncCompanionNotifications
@@ -3667,8 +3723,22 @@ export async function startPersonalLocal(
     projection: meetingProjection,
     plugin: createMeetingPlugin({
       application: meetingApplication,
-      commitGuard: (actor, sessionId, write, action) =>
-        database.withCommitGuard(meetingSessionGuards(actor, sessionId, write), action),
+      commitGuard: (actor, sessionId, write, action, selection) =>
+        database.withCommitGuard(
+          [
+            ...meetingSessionGuards(actor, sessionId, write),
+            ...(selection
+              ? [
+                  {
+                    sql: "SELECT session_id FROM session_meetings WHERE session_id=? AND owner_id=? AND json_extract(body,'$.id')=? AND json_extract(body,'$.revision')=?",
+                    params: [sessionId, actor.ownerId!, selection.meetingId, selection.revision],
+                    expectRows: 1
+                  }
+                ]
+              : [])
+          ],
+          action
+        ),
       ...(meetingSkillService ? { skills: meetingSkillService } : {}),
       store: await createSqliteMeetingStore(database),
       sessions: runtime.context.personalLocalSessions.store,
@@ -4728,7 +4798,8 @@ export async function startPersonalLocal(
       runs.store,
       localPermissions,
       agendaPrincipalOf,
-      withLocalBindingCommitGuard
+      withLocalBindingCommitGuard,
+      observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
     );
     localMemory = await openLocalMemory({
       app,
@@ -7990,6 +8061,7 @@ export async function startPersonalLocal(
   if (lazySessionExecution) {
     const budgetReservations = (await localModelGovernance(database)).quotaGuard.reservations;
     localSessionCapabilities = await openLocalSessionCapabilities({
+      ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
       authorityCeiling: {
         factsOf: (request) =>

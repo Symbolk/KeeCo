@@ -1,11 +1,30 @@
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from './AuthContext';
 import { hasManagementSurface, ManagementSurfaceBoundary } from './productSurface';
 
-afterEach(cleanup);
+const { requestLogin } = vi.hoisted(() => ({ requestLogin: vi.fn() }));
+vi.mock('./AuthChallenge', () => ({ useAuthChallenge: () => ({ requestLogin }) }));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 describe('product surface boundary', () => {
+  it('opens shared login without mounting management and lets a cancelled login retry', () => {
+    const value = { status: 'unauthenticated', user: null } as AuthContextValue;
+    render(
+      <AuthContext.Provider value={value}>
+        <ManagementSurfaceBoundary>
+          <div>管理内容</div>
+        </ManagementSurfaceBoundary>
+      </AuthContext.Provider>
+    );
+    expect(requestLogin).toHaveBeenCalledWith('manual');
+    expect(screen.queryByText('管理内容')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+    expect(requestLogin).toHaveBeenCalledTimes(2);
+  });
   it('requires an explicit Web capability and refuses a desktop host', () => {
     expect(hasManagementSurface(null, false)).toBe(false);
     expect(hasManagementSurface({}, false)).toBe(false);

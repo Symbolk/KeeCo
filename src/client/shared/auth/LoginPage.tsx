@@ -24,8 +24,8 @@ import {
   type PublicSocialProvider
 } from '../api';
 import { languageOptions, type LanguageCode } from '../i18n';
-import { auroraTokens, type ResolvedThemeMode } from '../theme';
-import { resolveBrandingAsset, useBranding } from '../branding';
+import { auroraTokens, defaultCustomThemeColor, type ResolvedThemeMode } from '../theme';
+import { resolveBrandingAsset, useBranding, type BrandingProfile } from '../branding';
 import { useAuth } from './useCurrentUser';
 import { loginActivationCandidates, readRememberedEmail, safeLoginReturnPath } from './loginFlow';
 import { AUTH_PROCESSING_PATH, createOAuthState, saveOAuthAttempt } from './authProcessing';
@@ -232,7 +232,6 @@ export function LoginPage({
   const socialProviders = useMemo(() => resolveSocialProviders(loginConfig), [loginConfig]);
   const showLoginModeSwitch = passwordEnabled && emailOtpEnabled;
   const showSocialLogin = socialProviders.length > 0;
-  const footerYear = new Date().getFullYear();
   const loginLogoUrl = resolveBrandingAsset(
     branding,
     appearance === 'light' ? 'logo' : 'logo_dark'
@@ -243,7 +242,8 @@ export function LoginPage({
   const loginScreenStyle = {
     ...(loginBackgroundUrl
       ? { '--tm-login-background-image': `url("${loginBackgroundUrl.replaceAll('"', '\\"')}")` }
-      : {})
+      : {}),
+    ...savedLoginThemeStyle(branding.themeColor)
   } as CSSProperties;
   const languageMenu = {
     selectedKeys: [currentLanguage],
@@ -390,10 +390,6 @@ export function LoginPage({
               </span>
             </h1>
           </div>
-
-          <footer className="tm-login-showcase-footer">
-            © {footerYear} {branding.productName}
-          </footer>
         </section>
 
         <section className="tm-login-panel">
@@ -600,10 +596,62 @@ export function LoginPage({
                 </div>
               </>
             ) : null}
+            <LoginBrandingFooter profile={branding} />
           </div>
         </section>
       </main>
     </div>
+  );
+}
+
+function savedLoginThemeStyle(themeColor: string): CSSProperties {
+  const color = themeColor.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(color) || color === defaultCustomThemeColor) return {};
+  return {
+    '--tm-login-primary': color,
+    '--tm-login-primary-hover': color,
+    '--app-primary': color,
+    '--app-primary-hover': color,
+    '--keeco-color-primary': color
+  } as CSSProperties;
+}
+
+function LoginBrandingFooter({ profile }: { profile: BrandingProfile }) {
+  const { t } = useTranslation();
+  const names = [profile.companyShortName.trim(), profile.companyName.trim()].filter(
+    (value, index, list) => value !== '' && list.indexOf(value) === index
+  );
+  const links = [
+    { label: t('brandingPage.supportUrl'), value: profile.supportUrl },
+    { label: t('settings.about.privacy'), value: profile.privacyUrl },
+    { label: t('auth.termsOfService'), value: profile.termsUrl }
+  ].filter(({ value }) => /^https?:\/\//i.test(value));
+  if (
+    !names.length &&
+    !profile.copyrightText &&
+    !profile.icpNumber &&
+    !profile.supportEmail &&
+    !links.length
+  )
+    return null;
+  return (
+    <footer className="keeco-login-branding-footer">
+      {names.map((name) => (
+        <span key={name}>{name}</span>
+      ))}
+      {profile.copyrightText && <span>{profile.copyrightText}</span>}
+      {profile.icpNumber && <span>{profile.icpNumber}</span>}
+      {profile.supportEmail && (
+        <a href={`mailto:${encodeURIComponent(profile.supportEmail).replace('%40', '@')}`}>
+          {profile.supportEmail}
+        </a>
+      )}
+      {links.map(({ label, value }) => (
+        <a key={label} href={value} target="_blank" rel="noopener noreferrer">
+          {label}
+        </a>
+      ))}
+    </footer>
   );
 }
 

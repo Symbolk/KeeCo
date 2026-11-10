@@ -109,9 +109,6 @@ describe('complete management menu registry', () => {
     );
     expect(pending.sort()).toEqual(
       [
-        'platform.audit:audit',
-        'tenant.audit:audit',
-        'tenant.cost-governance:exchange-rates',
         'tenant.organization:default-password',
         ...restoredManagementCapabilities.map((item) => `${item.applicationId}:${item.key}`)
       ].sort()
@@ -242,7 +239,11 @@ describe('permission aggregation', () => {
     const auditor = context(['platform_auditor']);
     const applications = visibleApplicationsForScope('platform', auditor);
     expect(applications.map(({ id }) => id)).toEqual(['platform.audit']);
-    expect(firstAccessiblePage(applications[0], auditor)?.pending).toBe(true);
+    expect(firstAccessiblePage(applications[0], auditor)).toMatchObject({
+      id: 'audit',
+      path: 'audit'
+    });
+    expect(firstAccessiblePage(applications[0], auditor)?.pending).not.toBe(true);
   });
 
   it('requires both the tenant entrance and the page permission for 网关安全策略', () => {

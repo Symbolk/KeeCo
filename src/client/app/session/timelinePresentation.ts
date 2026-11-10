@@ -185,11 +185,26 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     const view = presentCall(payload);
     return view.identity === 'model.generate' || view.activity?.action === 'generate';
   };
+  const relationRuns = new Set<string>();
+  const modelCounts = new Map<string, number>();
+  for (const item of all) {
+    if (item.kind !== 'call') continue;
+    const payload = record(item.payload);
+    if (typeof payload?.parentRunId === 'string' && payload.delegationId)
+      relationRuns.add(payload.parentRunId);
+    if (typeof payload?.runId === 'string' && typeof payload.sourceModelCallId === 'string')
+      relationRuns.add(payload.runId);
+    if (typeof payload?.runId !== 'string' || !isModelDispatch(payload)) continue;
+    const count = (modelCounts.get(payload.runId) ?? 0) + 1;
+    modelCounts.set(payload.runId, count);
+    if (count > 1) relationRuns.add(payload.runId);
+  }
   // A model dispatch is the turn itself, represented by its message or the
   // live status. Only a failure without any message stays as a visible fact.
   const hiddenModelDispatch = (item: (typeof all)[number]): boolean => {
     if (!isModelDispatch(item.payload)) return false;
     const p = record(item.payload);
+    if (typeof p?.runId === 'string' && relationRuns.has(p.runId)) return false;
     const hasMessage =
       typeof p?.runId === 'string' &&
       typeof p.callId === 'string' &&
@@ -275,6 +290,12 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const runOf = (entry: TimelineEntry): string | undefined => {
     if (entry.kind === 'preview') return state.previews[entry.itemId]?.runId;
     const payload = record(entry.item.payload);
+    if (
+      entry.item.kind === 'call' &&
+      payload?.delegationId &&
+      typeof payload.parentRunId === 'string'
+    )
+      return payload.parentRunId;
     if (entry.item.kind === 'question' && typeof payload?.askedByRun === 'string')
       return payload.askedByRun;
     if (entry.item.kind === 'artifact_version') {

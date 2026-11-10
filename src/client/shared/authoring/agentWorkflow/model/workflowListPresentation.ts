@@ -105,14 +105,80 @@ const ATTENTION_LABELS: Record<
   empty: { label: '尚未编排', color: 'warning' },
   issues: { label: '待处理', color: 'error' },
   blocked: { label: '草稿异常', color: 'error' },
-  ready: { label: '可发布', color: 'success' }
+  ready: { label: '检查通过', color: 'success' }
 };
 
 export function presentWorkflowReleaseStatus(
   status: Workflow['releaseStatus']
 ): WorkflowStatusView {
   if (status === 'revoked') return { label: '已撤销', color: 'error' };
+  if (status === 'stable') return { label: '正式版已发布', color: 'success' };
   return presentAgentReleaseStatus(status);
+}
+
+export interface WorkflowDraftLines {
+  lines: string[];
+}
+
+/** Directory draft column. A missing attention record means the draft is saved and not yet checked. */
+export function presentWorkflowDraft(
+  workflow: Pick<Workflow, 'attention' | 'issueCount' | 'version'>
+): WorkflowDraftLines {
+  if (workflow.attention === 'empty') return { lines: ['尚未编排'] };
+  if (workflow.attention === 'issues') {
+    return { lines: [`${workflow.issueCount ?? 0} 项待处理`] };
+  }
+  if (workflow.attention === 'blocked') return { lines: ['草稿异常'] };
+  if (workflow.attention === 'ready') return { lines: ['检查通过'] };
+  return { lines: [`已保存 · 修订 ${workflow.version}`, '尚未检查'] };
+}
+
+export interface WorkflowGraphLines {
+  count?: string;
+  detail: string;
+}
+
+/** Directory node column: count plus up to two authored kinds, or the boundary pair when nothing else is arranged. */
+export function presentWorkflowGraphLines(graph?: WorkflowGraphSummary): WorkflowGraphLines {
+  const view = presentWorkflowGraph(graph);
+  const detail =
+    view.chips
+      .map((chip) => chip.label)
+      .slice(0, 2)
+      .join(' / ') || '开始 / 结束';
+  if (view.empty) return { detail };
+  return { count: `${view.nodeCount} 个`, detail };
+}
+
+export function presentWorkflowUpdatedLine(actor: string, time: string): string {
+  const name = actor.trim();
+  const when = time.trim();
+  if (name && name !== '—' && when && when !== '—') return `${name} · ${when}`;
+  if (name && name !== '—') return name;
+  return when || '—';
+}
+
+export type WorkflowReleaseFilter = 'all' | NonNullable<Workflow['releaseStatus']>;
+export type WorkflowAttentionFilter = 'all' | 'unchecked' | NonNullable<Workflow['attention']>;
+
+export function workflowMatchesDirectory(
+  workflow: Workflow,
+  filter: {
+    keyword: string;
+    release: WorkflowReleaseFilter;
+    attention: WorkflowAttentionFilter;
+  },
+  usersById?: ReadonlyMap<string, WorkflowUserView>
+) {
+  if (filter.release !== 'all' && (workflow.releaseStatus ?? 'not_released') !== filter.release) {
+    return false;
+  }
+  if (filter.attention === 'unchecked') {
+    if (workflow.attention != null) return false;
+  } else if (filter.attention !== 'all' && workflow.attention !== filter.attention) {
+    return false;
+  }
+  return workflowMatchesKeyword(workflow, filter.keyword, usersById);
 }
 
 export function presentWorkflowAttention(workflow: Workflow): WorkflowStatusView {

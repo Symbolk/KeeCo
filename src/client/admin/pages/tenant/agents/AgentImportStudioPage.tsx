@@ -1,3 +1,4 @@
+import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Input, Radio, Space, Typography } from '@keeco/components/basic';
@@ -7,7 +8,7 @@ import { agentLifecycleApi, createClientIdempotencyKey } from '@keeco/shared/api
 import { useCreateAgent, useStartAgentConstruction } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
-import { agentLibraryPath } from './agentRoutes';
+import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
 import { createInitialAgentSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import './agentImportStudio.css';
 import { useAdminRouteQuery } from '../../../routing';
@@ -40,6 +41,7 @@ function GitImportStudioPage() {
   const createAgent = useCreateAgent();
   const startConstruction = useStartAgentConstruction();
 
+  const pageDraft = useManagementFormDraft(true, pending);
   async function submit(values: ImportStudioValues) {
     const name = values.name.trim();
     setPending(true);
@@ -75,7 +77,7 @@ function GitImportStudioPage() {
           }
         }
       });
-      setSearchParams({ id: agent.id, run: run.id }, { replace: true });
+      pageDraft.saved(() => setSearchParams({ id: agent.id, run: run.id }, { replace: true }));
       void message.success('Git 接入任务已创建');
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : '创建 Git 接入任务失败');
@@ -88,7 +90,11 @@ function GitImportStudioPage() {
     <ProPageContainer surface="admin" className="agent-import-studio-page">
       <section className="agent-git-import-form" aria-label="从 Git 仓库导入">
         <Typography.Title level={5}>从 Git 仓库导入</Typography.Title>
-        <Form<ImportStudioValues> layout="vertical" onFinish={(values) => void submit(values)}>
+        <Form<ImportStudioValues>
+          onValuesChange={pageDraft.changed}
+          layout="vertical"
+          onFinish={(values) => void submit(values)}
+        >
           <Form.Item
             name="name"
             label="智能体名称"
@@ -159,9 +165,20 @@ function SourceImportUnavailable() {
         title="源代码包导入尚未开放"
         description="可从空白配置开始，或使用 Git 仓库导入。"
         actions={
-          <Button type="primary" onClick={() => navigate(agentLibraryPath(tenantId))}>
-            返回智能体管理
-          </Button>
+          <Space>
+            <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
+              返回智能体管理
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => navigate(agentImportStudioPath(tenantId, 'git'))}
+            >
+              Git 仓库导入
+            </Button>
+            <Button type="primary" onClick={() => navigate(agentStudioPath(tenantId))}>
+              从空白配置开始
+            </Button>
+          </Space>
         }
       />
     </ProPageContainer>

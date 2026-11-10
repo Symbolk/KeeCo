@@ -21,7 +21,9 @@ export function useResourceDescription(
   sessionId: string,
   resourceId: string | undefined,
   versionRef: string | undefined
-): { description?: SessionResourceDescription; failed: boolean } {
+): { description?: SessionResourceDescription; failed: boolean; retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((value) => value + 1);
   const { describeSessionResource } = useSessionApi();
 
   const [state, setState] = useState<{
@@ -29,7 +31,7 @@ export function useResourceDescription(
     description?: SessionResourceDescription;
     failed: boolean;
   }>();
-  const key = `${sessionId}\n${resourceId}\n${versionRef}`;
+  const key = JSON.stringify([sessionId, resourceId, versionRef, attempt]);
   useEffect(() => {
     if (!resourceId || !versionRef) return;
     let active = true;
@@ -43,10 +45,10 @@ export function useResourceDescription(
     return () => {
       active = false;
     };
-  }, [key, sessionId, resourceId, versionRef]);
+  }, [key, sessionId, resourceId, versionRef, describeSessionResource]);
   return state?.key === key
-    ? { description: state.description, failed: state.failed }
-    : { failed: false };
+    ? { description: state.description, failed: state.failed, retry }
+    : { failed: false, retry };
 }
 
 function useResourceText(

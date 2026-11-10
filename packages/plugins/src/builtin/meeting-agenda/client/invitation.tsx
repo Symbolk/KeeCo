@@ -4,7 +4,7 @@ import {
   supportedAgendaProviders,
   type AgendaTextDraft
 } from '@keeco/contracts';
-import { Button, Input, Modal, Select } from '@keeco/components/basic';
+import { Button, Input, Modal, DateTimePicker, Select } from '@keeco/components/basic';
 import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@keeco/shared/api';
 import { apiCommand } from '@keeco/shared/api/client';
 
@@ -12,7 +12,7 @@ const path = '/api/v1/meeting-agenda';
 function localTime(value: string | null) {
   if (!value) return '';
   const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 }
 export function InvitationDialog({
   open,
@@ -179,22 +179,20 @@ export function InvitationDialog({
             </label>
             <label>
               开始时间
-              <Input
+              <DateTimePicker
                 aria-label="开始时间"
-                type="datetime-local"
                 value={startsAt}
                 disabled={!!busy}
-                onChange={(event) => setStartsAt(event.target.value)}
+                onChange={setStartsAt}
               />
             </label>
             <label>
               结束时间
-              <Input
+              <DateTimePicker
                 aria-label="结束时间"
-                type="datetime-local"
                 value={endsAt}
                 disabled={!!busy}
-                onChange={(event) => setEndsAt(event.target.value)}
+                onChange={setEndsAt}
               />
             </label>
             <p>

@@ -1,3 +1,4 @@
+import { timedAgendaChangeSchema } from './personal-agenda.js';
 import { z } from 'zod';
 import { sessionSubmissionRequestSchema } from './session-inputs.js';
 
@@ -21,6 +22,25 @@ export const sessionGoalSourceSchema = z.strictObject({
   inputSeq: z.number().int().positive()
 });
 export type SessionGoalSource = z.infer<typeof sessionGoalSourceSchema>;
+
+const calendarBinding = z.strictObject({
+  todoId: z.uuidv7().lowercase(),
+  eventId: z.uuidv7().lowercase()
+});
+export const sessionGoalCalendarWatchSchema = z
+  .tuple([calendarBinding, calendarBinding])
+  .refine(
+    ([a, b]) => a.todoId !== b.todoId && a.eventId !== b.eventId,
+    '请选择两项不同的待办和日程'
+  );
+export type SessionGoalCalendarWatch = z.infer<typeof sessionGoalCalendarWatchSchema>;
+
+export const sessionGoalCalendarChoiceSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  eventId: calendarBinding.shape.eventId,
+  time: timedAgendaChangeSchema
+});
+export type SessionGoalCalendarChoice = z.infer<typeof sessionGoalCalendarChoiceSchema>;
 
 export const sessionGoalOptionsSchema = z
   .strictObject({
@@ -52,7 +72,11 @@ export const sessionGoalAttentionSchema = z.strictObject({
     'resources_unavailable',
     'capability_unavailable',
     'authorization_required',
-    'execution_unavailable'
+    'execution_unavailable',
+    'calendar_conflict',
+    'calendar_watch_unavailable',
+    'calendar_watch_authority_changed',
+    'calendar_change_unconfirmed'
   ]),
   occurredAt: z.iso.datetime()
 });

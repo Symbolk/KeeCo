@@ -10,7 +10,7 @@ import {
 import { h2hAllows, companionTaskAllows } from '@keeco/contracts';
 import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
-import { authorizeGoalExecution, type GoalExecutionStore } from './session-goal-execution.js';
+import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
 import {
   sessionPluginSelectionKey,
@@ -22,6 +22,7 @@ import {
   isBindingIntact,
   effectiveApprovalMode,
   buildExecutionBinding,
+  executionValueDigest,
   SessionRunAdmissionError,
   type AgentRunService,
   type ExecutionBinding,
@@ -335,11 +336,26 @@ export function createAgentRunSessionExecutionPort(options: {
           input.runtimeMode)
       )
         return { ok: false, reason: 'meeting_research_authorization_invalid' };
-      const goalSelection = await authorizeGoalExecution(
+      const executionGoal = await authorizedExecutionGoal(
         options.session?.store,
         input,
         workspaceId
       );
+      const goalSelection = !!executionGoal;
+      const decision = executionGoal?.authorization?.calendarDecision;
+      if (
+        decision &&
+        (!nativeTools.includes('agenda.events.update') ||
+          input.agentId ||
+          input.runtimeMode ||
+          input.skills?.length ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.resourceReferences?.length ||
+          input.attachmentVersionIds?.length ||
+          input.knowledgeBaseIds?.length)
+      )
+        return { ok: false, reason: 'goal_operation_unavailable' };
       if (isGoalContinuationActor(input.actor) && !goalSelection)
         return { ok: false, reason: 'goal_execution_not_authorized' };
       const selectedByUser = input.actor.type === 'human' || goalSelection;
@@ -952,7 +968,11 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       const result = await runs.prepareSessionExecution(
         {
-          ...(externalAgent ? { approvalMode: executionOptions.approvalMode } : runOptions),
+          ...(decision
+            ? { ...runOptions, approvalMode: 'always_ask' as const }
+            : externalAgent
+              ? { approvalMode: executionOptions.approvalMode }
+              : runOptions),
           ...(researchLane
             ? { budget: MEETING_RESEARCH_BUDGET }
             : entry?.entryBudget
@@ -960,34 +980,41 @@ export function createAgentRunSessionExecutionPort(options: {
               : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
-          ...(externalAgent
-            ? {
-                tools: [`external.${externalAgent}.run`]
-              }
-            : researchLane
+          ...(decision
+            ? { tools: ['agenda.events.update'] }
+            : externalAgent
               ? {
-                  tools: nativeTools.filter((tool) =>
-                    (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
-                  )
+                  tools: [`external.${externalAgent}.run`]
                 }
-              : isCompanionGreetingActor(input.actor)
-                ? { tools: ['session.prompt'] }
-                : isH2h
-                  ? { tools: nativeTools.filter(companionAllows) }
-                  : inherited && !freshAgent
-                    ? { tools: inherited.tools.map((t) => t.capability) }
-                    : agent || agentDebug
-                      ? {}
-                      : {
-                          tools: documentReferences.length ? ['session.office'] : [...nativeTools]
-                        }),
+              : researchLane
+                ? {
+                    tools: nativeTools.filter((tool) =>
+                      (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
+                    )
+                  }
+                : isCompanionGreetingActor(input.actor)
+                  ? { tools: ['session.prompt'] }
+                  : isH2h
+                    ? { tools: nativeTools.filter(companionAllows) }
+                    : inherited && !freshAgent
+                      ? { tools: inherited.tools.map((t) => t.capability) }
+                      : agent || agentDebug
+                        ? {}
+                        : {
+                            tools: documentReferences.length ? ['session.office'] : [...nativeTools]
+                          }),
           ...(!externalAgent && selectedModel ? { modelPreference: selectedModel } : {})
         },
         {
           principal,
           plugins,
           includeConnectionTools:
-            !isH2h && !researchLane && !externalAgent && !documentReferences.length && !inherited,
+            !decision &&
+            !isH2h &&
+            !researchLane &&
+            !externalAgent &&
+            !documentReferences.length &&
+            !inherited,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
           ...(agent ? { agent } : {}),
@@ -996,6 +1023,16 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
+      if (
+        decision &&
+        (result.binding.agent ||
+          result.binding.graph ||
+          result.binding.skills.length ||
+          result.binding.pluginComposition?.length ||
+          result.binding.tools.length !== 1 ||
+          result.binding.tools[0]?.capability !== 'agenda.events.update')
+      )
+        return { ok: false, reason: 'goal_operation_binding_unavailable' };
       if (result.binding.graph && taskMode && taskMode !== 'execute')
         return {
           ok: false,
@@ -1025,15 +1062,27 @@ export function createAgentRunSessionExecutionPort(options: {
         ...(agentDebug && !inherited?.agentDebug
           ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 }
           : {}),
-        executionBinding: input.parentRunId
-          ? buildExecutionBinding({
-              ...result.binding,
-              ...(freshAgent && inherited?.pluginComposition
-                ? { pluginComposition: inherited.pluginComposition }
-                : {}),
-              tools: childTools.filter((tool) => tool.capability !== 'session.question')
-            })
-          : result.binding,
+        executionBinding:
+          decision && executionGoal
+            ? buildExecutionBinding({
+                ...result.binding,
+                goalOperation: {
+                  goalId: executionGoal.id,
+                  decisionRevision: decision.revision,
+                  capability: 'agenda.events.update',
+                  arguments: decision.arguments,
+                  argumentsDigest: executionValueDigest(decision.arguments)
+                }
+              })
+            : input.parentRunId
+              ? buildExecutionBinding({
+                  ...result.binding,
+                  ...(freshAgent && inherited?.pluginComposition
+                    ? { pluginComposition: inherited.pluginComposition }
+                    : {}),
+                  tools: childTools.filter((tool) => tool.capability !== 'session.question')
+                })
+              : result.binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
         ...(documentReferences.length ? { documentReferences } : {}),
         ...(resourceReferences.length ? { resourceReferences } : {}),

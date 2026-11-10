@@ -1,11 +1,14 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
+import type { WorkflowSecurityMaterial } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { AnchoredPanel, Button, Empty, Typography } from '@keeco/components/basic';
 import { ArrowRight, X } from 'lucide-react';
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { selectCanvasCatalogMaterials } from '../components/NodeCatalog';
+import {
+  selectCanvasCatalogMaterials,
+  type WorkflowCatalogMaterialKey
+} from '../components/NodeCatalog';
 import { workflowControlPortLabel } from '../model/workflowPorts';
 
 const { Text } = Typography;
@@ -15,7 +18,8 @@ interface FlowgramConnectionPickerProps {
   sourcePort: string;
   hasDownstream?: boolean;
   position: { x: number; y: number };
-  onSelect: (kind: WorkflowNativeNodeKind) => void;
+  securityMaterial?: WorkflowSecurityMaterial;
+  onSelect: (key: WorkflowCatalogMaterialKey) => void;
   onClose: () => void;
 }
 
@@ -27,6 +31,7 @@ export function FlowgramConnectionPicker({
   sourceTitle,
   sourcePort,
   position,
+  securityMaterial,
   onSelect,
   onClose
 }: FlowgramConnectionPickerProps) {
@@ -36,8 +41,8 @@ export function FlowgramConnectionPicker({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const visible = useMemo(() => {
-    return selectCanvasCatalogMaterials(keyword, showAdvanced);
-  }, [keyword, showAdvanced, interfaceLanguage]);
+    return selectCanvasCatalogMaterials(keyword, showAdvanced, securityMaterial);
+  }, [keyword, showAdvanced, securityMaterial, interfaceLanguage]);
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const list = listRef.current;
@@ -98,19 +103,20 @@ export function FlowgramConnectionPicker({
         onKeyDown={handleListKeyDown}
       >
         {visible.length > 0 ? (
-          visible.map(({ kind, title, description, icon: Icon }) => (
-            <div role="listitem" key={kind}>
+          visible.map(({ key, title, description, disabledReason, icon: Icon }) => (
+            <div role="listitem" key={key}>
               <ControlButton
                 htmlType="button"
                 className="agent-workbench-connection-picker-item"
-                onClick={() => onSelect(kind)}
+                disabled={Boolean(disabledReason)}
+                onClick={() => onSelect(key)}
               >
                 <span className="agent-workbench-connection-picker-icon">
                   <Icon size={16} aria-hidden />
                 </span>
                 <span>
                   <strong>{interfaceCopy(title === '开始' ? '工作流开始节点' : title)}</strong>
-                  <small>{interfaceCopy(description)}</small>
+                  <small>{disabledReason ?? interfaceCopy(description)}</small>
                 </span>
                 <ArrowRight size={14} aria-hidden />
               </ControlButton>

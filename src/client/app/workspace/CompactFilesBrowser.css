@@ -67,7 +67,7 @@
   gap: 4px;
   width: 34px;
   height: 42px;
-  background: linear-gradient(135deg, var(--tlaic-color-bg-container, #fff) 85%, #e3e9f6);
+  background: linear-gradient(135deg, var(--keeco-color-bg-container, #fff) 85%, #e3e9f6);
   border: 1px solid #ced8e9;
   border-radius: 3px 8px 3px 3px;
   box-shadow: 0 2px 3px #213a6814;

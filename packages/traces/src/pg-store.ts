@@ -71,6 +71,7 @@ export interface TraceListQuery {
   readonly status?: string | undefined;
   readonly callerType?: string | undefined;
   readonly agentId?: string | undefined;
+  readonly model?: string | undefined;
   readonly gatewayRevision?: string;
   readonly gatewayInstance?: string;
   readonly from?: Date | undefined;
@@ -95,7 +96,7 @@ const LIST_COLUMNS = `
 
 // Older native traces stored the run ID in agent_id. Resolve it only against
 // the sealed binding in the same tenant; an unresolved run is not an agent.
-const nativeAgent = `CASE WHEN t.caller_type='platform' AND NOT (t.request_snapshot ? 'runId')
+export const TRACE_AGENT_ID_SQL = `CASE WHEN t.caller_type='platform' AND NOT (t.request_snapshot ? 'runId')
   THEN (SELECT r.binding#>>'{agent,agentId}' FROM agent_runs r WHERE r.tenant_id=t.tenant_id AND r.id=t.agent_id)
   ELSE t.agent_id END`;
 const UNION_SOURCE = `
@@ -107,7 +108,7 @@ const UNION_SOURCE = `
          t.cached_tokens, t.implicit_cache_hit_tokens, t.explicit_cache_read_tokens,
          t.explicit_cache_create_5m_tokens, t.explicit_cache_create_1h_tokens, t.cost_cents,
          t.cost_currency, t.latency_ms, t.first_chunk_latency_ms, t.trace_id, t.caller_type,
-         ${nativeAgent} AS agent_id, t.agent_name, t.caller_name, t.caller_runtime, t.client_id, t.client_kind,
+         ${TRACE_AGENT_ID_SQL} AS agent_id, t.agent_name, t.caller_name, t.caller_runtime, t.client_id, t.client_kind,
          t.client_label, t.client_app, t.client_version, t.client_detection, t.created_at,
          t.updated_at, t.completed_at, false AS archived
     FROM request_traces t
@@ -148,6 +149,11 @@ function listConditions(
   if (query.status) push(query.status, 's.status = ?');
   if (query.callerType) push(query.callerType, 's.caller_type = ?');
   if (query.agentId) push(query.agentId, 's.agent_id = ?');
+  if (query.model)
+    push(
+      query.model,
+      '(s.model_catalog_id = ? OR (s.model_catalog_id IS NULL AND (s.platform_model = ? OR s.upstream_model = ?)))'
+    );
   if (query.gatewayRevision)
     push(query.gatewayRevision, "s.request_snapshot#>>'{routeDecision,gatewayRevision}' = ?");
   if (query.gatewayInstance)
@@ -384,7 +390,7 @@ export class PgTraceStore {
     const hot = await this.pool.query<
       TraceRow & { user_display_name: string | null; email: string | null }
     >(
-      `SELECT t.*, ${nativeAgent} AS agent_id, u.display_name AS user_display_name, u.email
+      `SELECT t.*, ${TRACE_AGENT_ID_SQL} AS agent_id, u.display_name AS user_display_name, u.email
          FROM request_traces t LEFT JOIN identity_users u ON u.id = t.user_id
         WHERE t.tenant_id = $1 AND t.request_id = $2${userId ? ' AND t.user_id = $3' : ''}`,
       userId ? [tenantId, requestId, userId] : [tenantId, requestId]

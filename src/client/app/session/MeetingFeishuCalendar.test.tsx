@@ -103,10 +103,10 @@ it('shows all-day dates without a timezone shift and treats the end date as excl
     allDay: true,
     calendarDates: { start: '2026-10-23', end: '2026-10-25' }
   };
-  expect(agendaTimeLabel(event)).toBe('10月23日 — 10月24日 · 全天');
+  expect(agendaTimeLabel(event)).toBe('2026-10-23 — 2026-10-24 · 全天');
   expect(
     agendaTimeLabel({ ...event, calendarDates: { start: '2026-10-23', end: '2026-10-24' } })
-  ).toBe('10月23日 · 全天');
+  ).toBe('2026-10-23 · 全天');
 });
 it('saves the test application only through the connector and retains input on failure', async () => {
   state.command.mockRejectedValueOnce(new Error('保存失败'));

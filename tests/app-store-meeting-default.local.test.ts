@@ -93,6 +93,52 @@ it.each(['desktop', 'mobile'] as const)(
           })
         ).statusCode
       ).toBe(200);
+      // Seed a saved digest for human-command admission. No inference is involved.
+      await host.runtime.context.meeting.update(
+        { tenantId: owner.tenantId, userId: owner.userId, ownerId: owner.ownerId },
+        sessionId,
+        {
+          expectedRevision: 0,
+          through: 1,
+          digest: {
+            overview: [],
+            notes: [],
+            decisions: [],
+            questions: [],
+            actions: [{ text: '核对隔离会议内容', owner: '待确认', due: '待确认', sources: [1] }]
+          }
+        },
+        { runId: newEntityId(), callId: newEntityId(), modelId: 'stored-digest-fixture' }
+      );
+      const fromMeeting = {
+        sessionId,
+        meetingId: (await get(meetingPath)).json().meeting.id,
+        revision: 1,
+        index: 0
+      };
+      const todoPath = '/api/v1/personal-todos';
+      const todo = await post(todoPath, { fromMeeting });
+      expect(todo.statusCode, todo.body).toBe(200);
+      expect((await post(todoPath, { fromMeeting })).json().todo.id).toBe(todo.json().todo.id);
+      const todoItem = (await get('/api/v1/app-store/items?category=builtin-app'))
+        .json()
+        .find((entry: { item: { name: string } }) => entry.item.name === '待办');
+      const todoPermissions = '/api/v1/app-store/items/' + todoItem.item.id + '/permissions';
+      const setCreate = async (value: string) => {
+        const row = (await get(todoPermissions))
+          .json()
+          .capabilities.find((cap: { id: string }) => cap.id === 'todos.create');
+        const response = await post(todoPermissions + '/mode', {
+          capability: row.id,
+          mode: value,
+          revision: row.settingsRevision,
+          definitionDigest: row.definitionDigest
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      };
+      await setCreate('deny');
+      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(403);
+      await setCreate('allow');
       await mode('meeting.capture', 'deny');
       expect(
         (
@@ -106,6 +152,8 @@ it.each(['desktop', 'mobile'] as const)(
       ).toBe(403);
       expect((await get(meetingPath)).json().meeting.sources).toHaveLength(1);
       await mode('meeting.read', 'deny');
+      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(403);
+      expect((await get(todoPath)).json().todos).toHaveLength(1);
       expect((await get('/api/v1/meetings')).statusCode).toBe(403);
       expect((await get(meetingPath)).statusCode).toBe(403);
       await host.close();

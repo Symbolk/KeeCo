@@ -70,8 +70,8 @@ export const projectsHostDefinition: BuiltinHostDefinition = {
 };
 export const directoryHostDefinition: BuiltinHostDefinition = {
   key: 'directory',
-  revision: '2026.11.01.2',
-  compatible: ['2026.11.01.1', '2026.11.01.2'],
+  revision: '2026.11.05.1',
+  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1'],
   legacy: ['2026.10.31.1'],
   hosts: ['desktop'],
   path: '/contacts',
@@ -104,8 +104,8 @@ export const findNativeDataApplication = (catalog: AppStoreCatalog, owner: AppSt
   findNativeBuiltinApplication(catalog, owner, dataHostDefinition);
 export const todosHostDefinition: BuiltinHostDefinition = {
   key: 'todos',
-  revision: '2026.11.01.2',
-  compatible: ['2026.11.01.1', '2026.11.01.2'],
+  revision: '2026.11.08.1',
+  compatible: ['2026.11.01.1', '2026.11.01.2', '2026.11.05.1', '2026.11.08.1'],
   hosts: ['desktop', 'mobile'],
   legacy: ['2026.10.31.1'],
   path: '/?homeView=todos',
@@ -115,6 +115,13 @@ export const todosHostDefinition: BuiltinHostDefinition = {
     version: '0.1.0',
     abi: 'keeco-todos-local-v1'
   }
+};
+export const webTodosHostDefinition: BuiltinHostDefinition = {
+  ...todosHostDefinition,
+  compatible: ['2026.11.08.1'],
+  legacy: [],
+  hosts: ['web'],
+  abi: { ...todosHostDefinition.abi, abi: 'keeco-todos-account-pg-v1' }
 };
 export const findNativeAgendaApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
   findNativeBuiltinApplication(catalog, owner, agendaHostDefinition);

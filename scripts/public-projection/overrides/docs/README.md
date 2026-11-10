@@ -1,0 +1,14 @@
+# 文档目录
+
+公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
+运行时的[实现契约](runtime/KEECO-CONTRACTS.md)、[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)和[第三方来源声明](runtime/THIRD-PARTY-NOTICES.md)供开发者查阅。
+当前设计入口为 [设计索引](plans/README.md)，实现状态以代码和可复现测试为准。
+
+真实开发或生产环境的服务器、网络拓扑、个人路径、配置值、部署步骤与验收记录
+保存在 Git 忽略的 `.local/` 中。历史 `reviews/`、`archive/reviews/`、`releases/`、
+`verification/` 和 `runtime/evidence/` 已退出 Git 跟踪，工作区本地原件保留。
+这些记录不是干净克隆的构建输入，也不是公开可访问的完成证明。
+
+配置示例使用占位符和示例域名；实例配置、密码、密钥、日志、截图及生成报告不得提交。
+公开设计中的历史本地证据仅作来源标记，不能据此宣称能力已通过验收。
+运行 `npm run check:documentation` 检查文档边界；二进制与截图需额外人工内容审查。

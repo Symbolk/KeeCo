@@ -12,8 +12,8 @@ interface ProductSurfaceDefinition {
 const productSurfaceDefinitions: ProductSurfaceDefinition[] = [
   { key: 'app', href: '/' },
   { key: 'profile', href: '/profile' },
-  { key: 'admin', href: '/tenant' },
-  { key: 'platform', href: '/center' },
+  { key: 'admin', href: '/console' },
+  { key: 'platform', href: '/platform' },
   { key: 'docs', href: '/docs/' },
   { key: 'settings', href: '/settings?section=appearance' }
 ];
@@ -27,7 +27,7 @@ const navigationCopy: Record<
     labels: {
       app: '桌面',
       profile: '个人中心',
-      admin: '租户控制台',
+      admin: '控制台',
       platform: '平台管理',
       docs: '文档中心',
       settings: '系统设置'
@@ -38,7 +38,7 @@ const navigationCopy: Record<
     labels: {
       app: '使用者首頁',
       profile: '個人中心',
-      admin: '租戶控制台',
+      admin: '控制台',
       platform: '平台管理',
       docs: '文件中心',
       settings: '設定'
@@ -49,7 +49,7 @@ const navigationCopy: Record<
     labels: {
       app: 'Home',
       profile: 'Profile',
-      admin: 'Tenant console',
+      admin: 'Console',
       platform: 'Platform',
       docs: 'Documentation',
       settings: 'Settings'
@@ -60,7 +60,7 @@ const navigationCopy: Record<
     labels: {
       app: 'ホーム',
       profile: '個人センター',
-      admin: 'テナント管理',
+      admin: 'コンソール',
       platform: 'プラットフォーム管理',
       docs: 'ドキュメント',
       settings: '設定'
@@ -71,7 +71,7 @@ const navigationCopy: Record<
     labels: {
       app: '홈',
       profile: '개인 센터',
-      admin: '테넌트 콘솔',
+      admin: '콘솔',
       platform: '플랫폼 관리',
       docs: '문서 센터',
       settings: '설정'

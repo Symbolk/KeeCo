@@ -6,7 +6,14 @@ import { useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
-import { callFamily, hasPendingApproval, presentCall, record } from './callPresentation';
+import {
+  callFamily,
+  hasPendingApproval,
+  delegationGroups,
+  presentCall,
+  record
+} from './callPresentation';
+import { ExecutionUsage } from './ExecutionRelation';
 import { QuestionResultSequence } from './QuestionResultSequence';
 
 /** Keep every step in order, including failures. Folding never reparents a step. */
@@ -39,7 +46,8 @@ export default function ProcessDisclosure({
     if (entry.kind !== 'item') return false;
     // Folding execution details must not hide the user's answers (or skips).
     // The renderer itself suppresses questions that are still open in the dock.
-    if (entry.item.kind === 'question') return true;
+    if (entry.item.kind === 'question' || (!background && entry.item.kind === 'plan')) return true;
+    if (typeof record(entry.item.payload)?.delegationId === 'string') return true;
     return callFamily([entry.item], items).some((item) => {
       const payload = record(item.payload);
       const decision = record(payload?.decision);
@@ -49,12 +57,10 @@ export default function ProcessDisclosure({
       )
         return true;
       if (hasPendingApproval(payload) || approvalResultStatus(payload)) return true;
-      if (process?.currentRunId && payload?.runId !== process.currentRunId) return false;
       const call = presentCall(payload);
       return (
         item.kind === 'call' &&
         call.role === 'call' &&
-        call.category !== 'model' &&
         ['failed', 'unknown', 'waiting'].includes(call.status)
       );
     });
@@ -62,8 +68,21 @@ export default function ProcessDisclosure({
   const roots = (process?.entries ?? []).flatMap((entry) =>
     entry.kind === 'item' ? [entry.item] : []
   );
+  const family = callFamily(roots, items);
+  const branches = family.filter((item) => typeof record(item.payload)?.delegationId === 'string');
+  const returned = branches.filter((item) => {
+    const p = record(item.payload);
+    return (
+      p?.resultValid !== false &&
+      ['settled', 'succeeded'].includes(String(p?.delegationState ?? p?.status))
+    );
+  });
+  const parallel = delegationGroups(family);
+  const relation =
+    branches.length > 0 ||
+    family.some((item) => item.kind === 'call' && presentCall(item.payload).category === 'model');
   const categories = new Map<string, number>();
-  for (const item of callFamily(roots, items)) {
+  for (const item of family) {
     if (item.kind !== 'call') continue;
     const call = presentCall(item.payload);
     if (call.role !== 'call' || call.category === 'model') continue;
@@ -100,7 +119,14 @@ export default function ProcessDisclosure({
       : process?.observation === 'partial'
         ? interfaceCopy('已同步部分记录')
         : undefined;
-  const label = [interfaceCopy('处理过程'), summary, outcome, observation]
+  const label = [
+    interfaceCopy(relation ? '执行关系' : '处理过程'),
+    branches.length
+      ? interfaceCopy('{{v0}} / {{v1}} 子任务返回', { v0: returned.length, v1: branches.length })
+      : summary,
+    outcome,
+    observation
+  ]
     .filter(Boolean)
     .join(' · ');
   return (
@@ -108,6 +134,7 @@ export default function ProcessDisclosure({
       className={process ? 'sess-process' : undefined}
       aria-label={process ? interfaceCopy('处理过程') : undefined}
       data-running={process?.running || undefined}
+      data-expanded={open}
     >
       {process ? (
         <ControlButton
@@ -123,6 +150,11 @@ export default function ProcessDisclosure({
       <div className={process ? 'sess-process-body' : undefined}>
         <QuestionResultSequence
           entries={entries}
+          parallelGroup={
+            open
+              ? (entry) => (entry.kind === 'item' ? parallel.get(entry.item.itemId) : undefined)
+              : undefined
+          }
           renderEntry={(entry) => {
             const content =
               !process || entry === answer || open || urgent(entry) ? renderEntry(entry) : null;
@@ -140,6 +172,7 @@ export default function ProcessDisclosure({
             );
           }}
         />
+        {process && open && relation && <ExecutionUsage items={family} />}
       </div>
     </section>
   );

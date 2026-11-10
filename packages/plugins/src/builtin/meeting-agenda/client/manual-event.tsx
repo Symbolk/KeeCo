@@ -1,31 +1,43 @@
 import { useRef, useState } from 'react';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Modal } from '@keeco/components/basic';
 import {
   ApiError,
   apiProblemCode,
   apiCommand,
   createClientIdempotencyKey
 } from '@keeco/shared/api';
+import { agendaDraftInstant, agendaZone, viewerZone } from './schedule-format';
+import { ScheduleFields, type ScheduleDraft } from './schedule-fields';
 
-function currentOffset() {
-  const minutes = -new Date().getTimezoneOffset();
-  return `${minutes < 0 ? '-' : '+'}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')}:${String(Math.abs(minutes) % 60).padStart(2, '0')}`;
-}
 export function ManualEventDialog({
   open,
+  calendar,
   onClose,
   onSaved,
   assertActive
 }: {
   open: boolean;
+  calendar: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (eventId?: string) => void;
   assertActive: () => void;
 }) {
-  const [title, setTitle] = useState('');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [offset, setOffset] = useState(currentOffset);
+  const [viewer] = useState(() => viewerZone());
+  const [draft, setDraft] = useState<ScheduleDraft>({
+    title: '',
+    calendar,
+    start: '',
+    end: '',
+    zone: viewer.label,
+    location: ''
+  });
+  const startInLocalZone =
+    draft.zone === viewer.label && draft.start
+      ? agendaDraftInstant(draft.start, draft.zone, viewer)
+      : null;
+  const displayedZone = startInLocalZone
+    ? agendaZone(viewer.zone, new Date(startInLocalZone)).label
+    : draft.zone;
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,40 +46,39 @@ export function ManualEventDialog({
   async function save() {
     if (pending.current || conflict) return;
     setError('');
-    const match = /^([+-])(\d{2}):(\d{2})$/.exec(offset);
-    if (
-      !match ||
-      Number(match[2]) > 14 ||
-      Number(match[3]) > 59 ||
-      (Number(match[2]) === 14 && Number(match[3]) !== 0)
-    ) {
-      setError('请输入有效的 UTC 偏移，例如 +08:00。');
+    const startsAt = agendaDraftInstant(draft.start, draft.zone, viewer);
+    const endsAt = agendaDraftInstant(draft.end, draft.zone, viewer);
+    if (!startsAt || !endsAt || !draft.title.trim() || endsAt <= startsAt) {
+      setError('请填写标题和有效时区，结束时间须晚于开始时间。');
       return;
     }
-    const startsAt = `${start}:00${offset}`,
-      endsAt = `${end}:00${offset}`;
-    if (
-      !title.trim() ||
-      !Number.isFinite(Date.parse(startsAt)) ||
-      !(Date.parse(endsAt) > Date.parse(startsAt))
-    ) {
-      setError('请填写标题，结束时间须晚于开始时间。');
-      return;
-    }
+    const location = draft.location.trim();
     pending.current = true;
     setBusy(true);
     try {
       assertActive();
-      await apiCommand('/api/v1/meeting-agenda', {
+      const result = await apiCommand<{ event?: { id?: string } }>('/api/v1/meeting-agenda', {
         action: 'create-personal-event',
         commandKey: key.current,
-        event: { title: title.trim(), startsAt, endsAt }
+        event: {
+          title: draft.title.trim(),
+          startsAt,
+          endsAt,
+          timeZone:
+            draft.zone === viewer.label ? viewer.zone : draft.zone.trim().replace(/^UTC/, ''),
+          ...(location ? { location: { name: location } } : {})
+        }
       });
-      setTitle('');
-      setStart('');
-      setEnd('');
+      setDraft({
+        title: '',
+        calendar,
+        start: '',
+        end: '',
+        zone: viewer.label,
+        location: ''
+      });
       key.current = createClientIdempotencyKey('agenda-manual');
-      onSaved();
+      onSaved(result.event?.id);
     } catch (cause) {
       setConflict(cause instanceof ApiError && apiProblemCode(cause) === 'agenda_command_conflict');
       setError(
@@ -86,85 +97,47 @@ export function ManualEventDialog({
     <Modal
       open={open}
       title="新建日程"
-      overlaySize="standard"
-      footer={null}
+      overlaySize="form"
       onCancel={() => {
         if (!busy) onClose();
       }}
       closable={!busy}
       mask={{ closable: !busy }}
+      footer={
+        <>
+          <Button type="text" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button type="primary" loading={busy} disabled={conflict} onClick={() => void save()}>
+            创建日程
+          </Button>
+        </>
+      }
     >
       <form
-        className="meeting-agenda-form"
+        className="keeco-agenda-form"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <label>
-          标题
-          <Input
-            aria-label="标题"
-            autoFocus
-            required
-            maxLength={500}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          开始时间
-          <Input
-            aria-label="开始时间"
-            type="datetime-local"
-            required
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          结束时间
-          <Input
-            aria-label="结束时间"
-            type="datetime-local"
-            required
-            value={end}
-            onChange={(event) => setEnd(event.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          时区（UTC 偏移）
-          <Input
-            aria-label="时区（UTC 偏移）"
-            required
-            value={offset}
-            onChange={(event) => setOffset(event.target.value)}
-            disabled={busy}
-          />
-        </label>
+        <ScheduleFields
+          draft={{ ...draft, calendar, zone: displayedZone }}
+          disabled={busy}
+          onChange={(patch) => setDraft((current) => ({ ...current, ...patch, calendar }))}
+        />
         {error && <p role="alert">{error}</p>}
         {conflict && (
           <Button
             onClick={() => {
               key.current = createClientIdempotencyKey('agenda-manual');
               setConflict(false);
-              setError('已保留当前内容；点击创建将另外新增一条日程。');
+              setError('已保留当前内容；点击创建日程将另外新增一条日程。');
             }}
           >
             保留当前内容，另建日程
           </Button>
         )}
-        <div className="meeting-agenda-actions">
-          <Button type="text" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          <Button type="primary" htmlType="submit" loading={busy} disabled={conflict}>
-            创建
-          </Button>
-        </div>
       </form>
     </Modal>
   );

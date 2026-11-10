@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { queueAgendaRecording, type AgendaRecordingRequest } from './recording-request';
 import type { AgendaHandoffProps } from './handoff';
 import type { AgendaEventCardProps } from './card';
@@ -137,15 +137,12 @@ const Page = lazy(async () => {
       const { user } = useAuth();
       const navigate = useNavigate();
       const startRecording = useStartAgendaRecording();
-      const focusEventId =
-        new URLSearchParams(useLocation().search).get('agendaEvent') ?? undefined;
       if (!active) return <p role="status">日程插件已停用。</p>;
       if (!authSubjectId(user)) return <p role="status">正在读取…</p>;
       return (
         <AgendaPage
           embedded
           onRecord={startRecording}
-          focusEventId={focusEventId}
           key={authSubjectId(user)!}
           assertActive={() => owner.registry.assertActive()}
           onOpenSession={(id) => {
@@ -187,36 +184,58 @@ export function MeetingAgendaProjectSurface() {
 export function MeetingAgendaSurface() {
   const { user } = useAuth();
   const unavailable = useAgendaUnavailable();
-  const navigate = useNavigate();
   const search = new URLSearchParams(useLocation().search);
-  const eventId = search.get('event');
-  const sourceTab = search.get('tab') === 'sources';
+  const subject = authSubjectId(user);
+  const [entry, setEntry] = useState<{ subject: string; projectId: string | null }>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!authSubjectId(user) || unavailable) return;
+    if (!subject || unavailable) return;
     let current = true;
     void (async () => {
       const owner = await (runtime ??= createMeetingAgendaUI());
       owner.registry.assertActive();
+      const capability = await apiGet<{ meetingSession: boolean }>(
+        '/api/v1/meeting-agenda/capability'
+      );
+      if (capability.meetingSession === false) {
+        if (current) setEntry({ subject, projectId: null });
+        return;
+      }
       const result = await apiCommand<{ projectId: string }>('/api/v1/meeting-agenda', {
         action: 'open-project'
       });
       if (!current) return;
       owner.registry.assertActive();
       window.dispatchEvent(new Event('keeco-projects-changed'));
-      void navigate(
-        `/session?project=${encodeURIComponent(result.projectId)}${eventId ? `&agendaEvent=${encodeURIComponent(eventId)}` : ''}${sourceTab ? '&tab=sources' : ''}`,
-        { replace: true }
-      );
+      setEntry({ subject, projectId: result.projectId });
     })().catch((cause) => {
       if (current) setError(cause instanceof Error ? cause.message : '无法打开日程。');
     });
     return () => {
       current = false;
     };
-  }, [authSubjectId(user), navigate, attempt, eventId, sourceTab, unavailable]);
+  }, [subject, attempt, unavailable]);
   if (unavailable) return <p role="status">当前设备不支持日程。</p>;
+  if (entry && entry.subject === subject && entry.projectId) {
+    const target = new URLSearchParams({ project: entry.projectId });
+    const event = search.get('event') || search.get('agendaEvent');
+    if (event) target.set('agendaEvent', event);
+    for (const key of ['day', 'week', 'span', 'calendar', 'create']) {
+      const value = search.get(key);
+      if (value) target.set(key, value);
+    }
+    if (search.get('tab') === 'sources') target.set('tab', 'sources');
+    return <Navigate to={'/session?' + target.toString()} replace />;
+  }
+  if (entry && entry.subject === subject)
+    return (
+      <AgendaBoundary>
+        <Suspense fallback={<p role="status">正在加载日程…</p>}>
+          <Page />
+        </Suspense>
+      </AgendaBoundary>
+    );
   return error ? (
     <div role="alert">
       {error}

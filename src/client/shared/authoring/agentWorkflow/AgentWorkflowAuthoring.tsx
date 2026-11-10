@@ -1,4 +1,5 @@
-import { localizedAssetField } from '@keeco/contracts';
+import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
+import { assetLocalization, localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
@@ -6,13 +7,11 @@ import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
 import { DEFAULT_AGENT_AVATARS, ProPageContainer } from '@keeco/components/advanced';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { FloatingControlDivider } from '@keeco/components/advanced/FloatingControls';
 import {
   Alert,
   App,
   Button,
   Drawer,
-  Dropdown,
   Form,
   Grid,
   Input,
@@ -20,11 +19,8 @@ import {
   Select,
   Space,
   Spin,
-  Tag,
-  Tooltip,
   Typography
 } from '@keeco/components/basic';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { localizedAsset } from '@keeco/contracts';
 import {
   AGENT_API_VERSION,
@@ -57,6 +53,8 @@ import {
   useAgent,
   useAgentDraft,
   useAgentEditorDocument,
+  useAgentReleases,
+  useTenantAgentGrants,
   useAgentMcpTools,
   useAgentPlugins,
   useAgents,
@@ -79,27 +77,13 @@ import {
   useWorkflows
 } from '@keeco/shared/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  BadgeCheck,
-  Focus,
-  LayoutGrid,
-  Link2,
-  MoreHorizontal,
-  Play,
-  Redo2,
-  Rocket,
-  Save,
-  Search,
-  Sparkles,
-  Undo2
-} from 'lucide-react';
+import { ArrowLeft, Focus, LayoutGrid, Link2, Sparkles } from 'lucide-react';
 import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -107,10 +91,18 @@ import {
   type ReactNode
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Navigate,
+  type BlockerFunction,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useSearchParams
+} from 'react-router-dom';
 import './agentWorkflowAuthoring.css';
 import { buildAgentKey } from './authoringIdentity';
 import { WorkflowCanvas } from './canvas/WorkflowCanvas';
+import { ManagementToolbarContext } from '../../auth/ManagementScopeContext';
 import {
   createDefaultEditorDocument,
   ensureEndNodesBindWorkflowOutput,
@@ -119,12 +111,24 @@ import {
   type WorkflowSemanticCommand
 } from './canvas/WorkflowCanvasAdapter';
 import type { WorkflowNodeResources } from './canvas/workflowNodeResources';
+import {
+  AgentDraftConversation,
+  AgentDraftReview,
+  type DraftReview
+} from './components/AgentDraftConversation';
+import {
+  AgentConsoleReleasePanel,
+  AgentConsoleSideCard,
+  agentEditingStatus
+} from './components/AgentConsoleReleasePanel';
+import { findAgentGrant } from './model/agentCatalogPresentation';
 import { AgentDebugSession } from './components/AgentDebugSession';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
 import { writeStoredWorkflowId } from './components/PluginConfigSection';
 import { WorkflowNodeFinder } from './components/WorkflowNodeFinder';
+import { WorkflowSettingsPanel } from './components/WorkflowSettingsPanel';
 import { WorkflowValidationModal } from './components/WorkflowValidationModal';
 import {
   createCatalogNode,
@@ -133,6 +137,7 @@ import {
   ensureWorkflowRuntimeSchemas
 } from './model/agentDraftFactory';
 import { presentAgentIssue } from './model/agentIssuePresentation';
+import { presentWorkflowCanvasMeta } from './model/workflowInterfacePresentation';
 import {
   AgentPublishFlowError,
   buildPublishPluginProviderSelections,
@@ -451,50 +456,6 @@ function createWorkbenchHistorySnapshot(
   };
 }
 
-function WorkbenchCanvasAction({
-  label,
-  icon,
-  disabled,
-  loading,
-  primary,
-  tooltip,
-  shortcutLabel,
-  ariaKeyShortcuts,
-  onClick
-}: {
-  label: string;
-  icon: ReactNode;
-  disabled?: boolean;
-  loading?: boolean;
-  primary?: boolean;
-  tooltip?: string;
-  shortcutLabel?: string;
-  ariaKeyShortcuts?: string;
-  onClick: () => void;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <Tooltip
-      title={tooltip ?? (shortcutLabel ? `${label}（${shortcutLabel}）` : label)}
-      placement="left"
-    >
-      <span className="agent-workbench-tool-button">
-        <Button
-          type={primary ? 'primary' : 'text'}
-          size="small"
-          icon={icon}
-          aria-label={label}
-          aria-keyshortcuts={ariaKeyShortcuts}
-          disabled={disabled}
-          loading={loading}
-          onClick={onClick}
-        />
-      </span>
-    </Tooltip>
-  );
-}
-
 function WorkbenchCanvasShortcuts({
   saveDisabled,
   onSave,
@@ -552,38 +513,6 @@ interface WorkbenchCanvasMenuAction {
   onClick: () => void;
 }
 
-function WorkbenchCanvasMoreActions({ actions }: { actions: WorkbenchCanvasMenuAction[] }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const actionByKey = new Map(actions.map((action) => [action.key, action]));
-  return (
-    <Tooltip title={interfaceCopy('更多画布操作')} placement="left">
-      <Dropdown
-        trigger={['click']}
-        placement="bottomRight"
-        menu={{
-          items: actions.map(({ key, label, icon, disabled }) => ({
-            key,
-            label,
-            icon,
-            disabled
-          })),
-          onClick: ({ key }) => actionByKey.get(key)?.onClick()
-        }}
-      >
-        <span className="agent-workbench-tool-button">
-          <Button
-            type="text"
-            size="small"
-            icon={<MoreHorizontal size={16} />}
-            aria-label={interfaceCopy('更多画布操作')}
-          />
-        </span>
-      </Dropdown>
-    </Tooltip>
-  );
-}
-
 export function resolveAgentWorkbenchMode(agentId?: string | null): WorkbenchMode {
   return agentId ? 'author' : 'create';
 }
@@ -606,6 +535,8 @@ export interface AgentWorkflowAuthoringNavigation {
   agentLibraryHref: string;
   workflowLibraryHref: string;
   agentImportEditorHref?: (kind: AgentImportStudioKind, agentId: string) => string;
+  modelRequestsHref?: (agentId: string) => string;
+  grantHref?: (agentId: string) => string;
   resourceLibraryHrefs: {
     models: string;
     agents: string;
@@ -737,7 +668,9 @@ function AgentCreateStudio({
   const avatarChoice = usePendingAvatarChoice();
   const avatarUrl = avatarChoice.pending?.url ?? DEFAULT_AGENT_AVATARS[0].src;
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  const [debugPageOpen, setDebugPageOpen] = useState(false);
   const [pendingWorkflowId, setPendingWorkflowId] = useState<string>();
+  const consoleAuthoring = surface === 'admin';
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -841,10 +774,21 @@ function AgentCreateStudio({
       className="agent-workbench-page agent-studio-page"
     >
       <ConversationalStudioLayout
+        previewPlacement={consoleAuthoring ? 'page' : 'split'}
+        previewOpen={debugPageOpen}
         previewDrawerOpen={previewDrawerOpen}
         onPreviewDrawerClose={() => setPreviewDrawerOpen(false)}
         config={
           <ConversationalConfigPanel
+            presentation={consoleAuthoring ? 'console' : 'studio'}
+            statusLine={agentEditingStatus({ dirty: true, releases: [] })}
+            onBack={() => navigate(navigation.agentLibraryHref)}
+            debugActive={debugPageOpen}
+            onToggleDebug={() => setDebugPageOpen((open) => !open)}
+            sideCard={(openVersions) => (
+              <AgentConsoleSideCard releases={[]} onShowVersions={openVersions} />
+            )}
+            releasePanel={<AgentConsoleReleasePanel releases={[]} dirty />}
             spec={spec}
             agentName={displayName}
             syncKey="create-draft"
@@ -888,7 +832,14 @@ function AgentCreateStudio({
         }
         preview={
           <AgentDebugSession
-            onClose={screens.xl ? undefined : () => setPreviewDrawerOpen(false)}
+            showEvidence={consoleAuthoring}
+            onClose={
+              consoleAuthoring
+                ? () => setDebugPageOpen(false)
+                : screens.xl
+                  ? undefined
+                  : () => setPreviewDrawerOpen(false)
+            }
             tenantId={tenantId}
             spec={spec}
             boundWorkflowId={pendingWorkflowId}
@@ -923,6 +874,7 @@ function AuthoringWorkbench({
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const compact = !screens.xl;
+  const debugInputState = useState('');
   const forceCanvas = target.kind === 'workflow';
   const [securityMaterial, setSecurityMaterial] = useState<WorkflowSecurityMaterial>({
     key: UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
@@ -938,6 +890,9 @@ function AuthoringWorkbench({
   const workflowId = target.kind === 'workflow' ? target.workflowId : undefined;
   const resourceId = target.kind === 'agent' ? target.agentId : target.workflowId;
   const agentQuery = useAgent(agentId, { enabled: target.kind === 'agent' });
+  const consoleAuthoring = surface === 'admin' && target.kind === 'agent';
+  const grantsQuery = useTenantAgentGrants(undefined, { enabled: consoleAuthoring });
+  const releasesQuery = useAgentReleases(agentId, { enabled: consoleAuthoring });
   const workflowQuery = useWorkflow(workflowId, { enabled: target.kind === 'workflow' });
   const agentDraftQuery = useAgentDraft(agentId, { enabled: target.kind === 'agent' });
   const workflowDraftQuery = useWorkflowDraft(workflowId, {
@@ -973,7 +928,12 @@ function AuthoringWorkbench({
         setSecurityMaterial((current) => ({
           ...current,
           available: false,
-          unavailableReason: error instanceof Error ? error.message : '无法读取 UCP/DAP 安全物料'
+          unavailableReason:
+            error instanceof ApiError && error.status === 501
+              ? '当前服务未提供授权 SDK'
+              : error instanceof Error
+                ? error.message
+                : '无法读取 UCP/DAP 安全物料'
         }));
       });
     return () => {
@@ -986,9 +946,6 @@ function AuthoringWorkbench({
   // On the market surface the member session cannot read the tenant catalog
   // routes (workspace.access); fall back to the self-service projections.
   const agentsQuery = useAgents({ enabled: forceCanvas && surface === 'admin' });
-  const membersQuery = useWorkflowApprovers(tenantId, {
-    enabled: forceCanvas
-  });
   const nonNativeAgent =
     target.kind === 'agent' &&
     agentQuery.isSuccess &&
@@ -1031,6 +988,9 @@ function AuthoringWorkbench({
   const mcpToolsQuery = useAgentMcpTools({ enabled: forceCanvas });
   const skillCatalog = surface === 'market' ? selfSkillsQuery : skillsQuery;
   const [spec, setSpec] = useState<AuthoringSpec>();
+  const membersQuery = useWorkflowApprovers(tenantId, {
+    enabled: forceCanvas && Boolean(spec?.graph.nodes.some((node) => node.kind === 'HumanApproval'))
+  });
   const pluginResources = useMemo(() => {
     const plugins = new Map(
       [...(pluginCatalog.data ?? []), ...(mcpToolsQuery.data ?? [])].map((plugin) => [
@@ -1095,60 +1055,28 @@ function AuthoringWorkbench({
   );
   const [editor, setEditor] = useState<EditorDocument>();
   const [draftDirty, setDraftDirty] = useState(false);
-  const [workflowNameDraft, setWorkflowNameDraft] = useState('');
-  const [workflowNameEditing, setWorkflowNameEditing] = useState(false);
+  const [workflowNameDraft, setWorkflowNameDraft] = useState<{
+    resourceId: string;
+    version: number;
+    name: string;
+  }>();
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorSaveError, setEditorSaveError] = useState<string>();
   const [authoringSurface, setAuthoringSurface] = useState<AuthoringSurface>();
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  const [debugPageOpen, setDebugPageOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>();
   const [debugOpen, setDebugOpen] = useState(
-    () => target.kind === 'workflow' && Boolean(searchParams.get('execution'))
+    () =>
+      target.kind === 'workflow' &&
+      (Boolean(searchParams.get('execution')) || searchParams.get('view') === 'debug')
   );
+  const managementToolbar = useContext(ManagementToolbarContext);
   const [debugRuntimeSnapshot, setDebugRuntimeSnapshot] = useState<WorkflowRuntimeSnapshot>();
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [nodeFinderOpen, setNodeFinderOpen] = useState(false);
   const [validationModalOpen, setValidationModalOpen] = useState(false);
-  const [canvasToolbarElement, setCanvasToolbarElement] = useState<HTMLElement | null>(null);
-  const [canvasToolbarOverflowCount, setCanvasToolbarOverflowCount] = useState(0);
-  const [canvasToolbarMeasureTick, setCanvasToolbarMeasureTick] = useState(0);
-  const canvasToolbarOverflowCountRef = useRef(canvasToolbarOverflowCount);
-  canvasToolbarOverflowCountRef.current = canvasToolbarOverflowCount;
-  const secondaryActionCountRef = useRef(0);
-
-  // The floating canvas toolbar is vertical: keep every secondary action inline
-  // while there is room, and only collapse the lowest-priority ones into the
-  // overflow menu once the canvas height can no longer fit them.
-  useLayoutEffect(() => {
-    const element = canvasToolbarElement;
-    if (!element) return;
-    const hiddenCount = Math.min(canvasToolbarOverflowCount, secondaryActionCountRef.current);
-    if (
-      element.scrollHeight > element.clientHeight + 1 &&
-      hiddenCount < secondaryActionCountRef.current
-    ) {
-      setCanvasToolbarOverflowCount(hiddenCount + 1);
-    }
-  }, [canvasToolbarElement, canvasToolbarOverflowCount, canvasToolbarMeasureTick]);
-
-  useEffect(() => {
-    const element = canvasToolbarElement;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    let previousHeight = element.clientHeight;
-    const observer = new ResizeObserver(() => {
-      const height = element.clientHeight;
-      const grew = height > previousHeight;
-      previousHeight = height;
-      if (grew && canvasToolbarOverflowCountRef.current > 0) {
-        setCanvasToolbarOverflowCount(0);
-      } else {
-        setCanvasToolbarMeasureTick((tick) => tick + 1);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [canvasToolbarElement]);
   const debugSurfaceActivated = useActivatedSurface(debugOpen);
   const releaseSurfaceActivated = useActivatedSurface(releaseOpen);
   const revealNodeSequence = useRef(0);
@@ -1212,16 +1140,11 @@ function AuthoringWorkbench({
   );
   const specRef = useRef<AuthoringSpec | undefined>(undefined);
   const editorRef = useRef<EditorDocument | undefined>(undefined);
-  const workflowNameEditCancelledRef = useRef(false);
   const debugRuntimeDraftSequenceRef = useRef<number | undefined>(undefined);
   const debugLayoutReadyRef = useRef(false);
   const requestRuntimeActionRef = useRef<(action: RuntimeAction) => void>(() => undefined);
   specRef.current = spec;
   editorRef.current = editor;
-  useEffect(() => {
-    if (target.kind !== 'workflow' || workflowNameEditing) return;
-    setWorkflowNameDraft(workflowQuery.data?.name || '');
-  }, [target.kind, workflowNameEditing, workflowQuery.data?.name]);
   const acceptDebugRuntimeSnapshot = useCallback(
     (snapshot: WorkflowRuntimeSnapshot | undefined) => {
       debugRuntimeDraftSequenceRef.current = snapshot ? draftChangeSequence.current : undefined;
@@ -1294,11 +1217,10 @@ function AuthoringWorkbench({
       : (pendingWorkflowChoice ?? undefined);
   const identityDirty = pendingWorkflowChoice !== undefined || avatarChoice.pending !== undefined;
   const desktopWindow = useDesktopWindow();
-  const navigationBlocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      hasUnsavedChanges &&
-      !isDebugExecutionLocationUpdate(currentLocation, nextLocation) &&
-      !desktopWindow?.preservesDestination(nextLocation.pathname, nextLocation.search)
+  const managementDrafts = useManagementDraft(
+    hasUnsavedChanges,
+    updateDraftPending || updateEditorPending,
+    true
   );
   useEffect(() => {
     desktopWindow?.setCloseWarning(
@@ -1592,6 +1514,19 @@ function AuthoringWorkbench({
   }, [publishDeepLinkDependenciesLoading, searchParams, setSearchParams, spec, location.state]);
 
   useEffect(() => {
+    if (target.kind !== 'workflow' || searchParams.get('view') !== 'debug') return;
+    setDebugOpen(true);
+  }, [searchParams, target.kind]);
+
+  useEffect(() => {
+    if (target.kind !== 'workflow' || searchParams.get('view') !== 'release' || !spec) return;
+    requestRuntimeActionRef.current('release');
+    const next = new URLSearchParams(searchParams);
+    next.delete('view');
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [location.state, searchParams, setSearchParams, spec, target.kind]);
+
+  useEffect(() => {
     if (
       !editorDirty ||
       !editor ||
@@ -1677,20 +1612,6 @@ function AuthoringWorkbench({
     window.addEventListener('beforeunload', warnBeforeUnload);
     return () => window.removeEventListener('beforeunload', warnBeforeUnload);
   }, [hasUnsavedChanges]);
-
-  useEffect(() => {
-    if (navigationBlocker.state !== 'blocked') return;
-    const instance = modal.confirm({
-      title: interfaceCopy('还有修改没有保存'),
-      content: '现在离开会丢失本次修改。可以继续编辑，保存后再离开。',
-      okText: interfaceCopy('仍要离开'),
-      cancelText: interfaceCopy('继续编辑'),
-      okButtonProps: { danger: true },
-      onOk: () => navigationBlocker.proceed(),
-      onCancel: () => navigationBlocker.reset()
-    });
-    return () => instance.destroy();
-  }, [modal, navigationBlocker]);
 
   const workflowValidation = useMemo(
     () => (spec?.kind === 'Workflow' ? validateWorkflowSpecDraft(spec) : undefined),
@@ -1856,12 +1777,22 @@ function AuthoringWorkbench({
     spec && (spec.kind !== expectedSpecKind || spec.apiVersion !== expectedAPIVersion)
   );
 
+  const leaveGuard = hasUnsavedChanges && (
+    <WorkbenchLeaveGuard
+      block={({ currentLocation, nextLocation }) =>
+        !managementDrafts?.approved() &&
+        !isDebugExecutionLocationUpdate(currentLocation, nextLocation) &&
+        !desktopWindow?.preservesDestination(nextLocation.pathname, nextLocation.search)
+      }
+    />
+  );
   if (nonNativeAgent) {
     return (
       <ProPageContainer
         surface={surface === 'admin' ? 'admin' : 'app'}
         className="agent-workbench-page"
       >
+        {leaveGuard}
         <div className="agent-workbench-loading">
           <Spin description={interfaceCopy('正在转入智能体工作台…')} />
         </div>
@@ -1875,6 +1806,7 @@ function AuthoringWorkbench({
         surface={surface === 'admin' ? 'admin' : 'app'}
         className="agent-workbench-page"
       >
+        {leaveGuard}
         <div className="agent-workbench-loading">
           <Spin size="large" />
           <Text type="secondary">
@@ -1894,6 +1826,7 @@ function AuthoringWorkbench({
         surface={surface === 'admin' ? 'admin' : 'app'}
         className="agent-workbench-page"
       >
+        {leaveGuard}
         <Alert
           type="error"
           showIcon
@@ -2794,6 +2727,11 @@ function AuthoringWorkbench({
   function requestRuntimeAction(action: RuntimeAction) {
     if (action === 'debug') {
       setDebugOpen(true);
+      if (target.kind === 'workflow') {
+        const next = new URLSearchParams(searchParams);
+        next.set('view', 'debug');
+        setSearchParams(next, { replace: true, state: location.state });
+      }
       return;
     }
     if (action === 'release') {
@@ -3026,9 +2964,11 @@ function AuthoringWorkbench({
       draftChangeSequence.current += 1;
       setDraftDirty(true);
     }
-    await saveDraft({ announceSuccess: false, force: repaired !== current });
+    const saved = await saveDraft({ announceSuccess: false, force: repaired !== current });
     const snapshot = await createWorkflowDebugSnapshot.mutateAsync(target.workflowId);
-    if (!repaired.pluginBindings.length) return snapshot;
+    if (snapshot.behaviorDigest !== saved.digest) throw new Error('草稿已变化，请重新调试。');
+    const debugSnapshot = { ...snapshot, draftVersion: saved.version };
+    if (!repaired.pluginBindings.length) return debugSnapshot;
     const [pluginResult, skillResult, mcpResult] = await Promise.all([
       pluginCatalog.refetch(),
       skillCatalog.refetch(),
@@ -3055,7 +2995,7 @@ function AuthoringWorkbench({
     if (candidateSnapshot.behaviorDigest !== snapshot.behaviorDigest)
       throw new Error('调试配置已变化，请重新运行。');
     await workflowApi.resolveCandidatePlugins(target.workflowId, candidate.id, selections);
-    return { ...snapshot, candidateId: candidate.id };
+    return { ...debugSnapshot, candidateId: candidate.id };
   }
 
   async function reloadConflict() {
@@ -3206,32 +3146,76 @@ function AuthoringWorkbench({
     selectedNode && supportsSubcanvas(selectedNode) && selectedNode.id !== subcanvasRootId
   );
   const displayName =
+    (target.kind === 'workflow' ? localizedAsset(activeResource, i18n.language).name : '') ||
     localizedAsset(activeSpec.metadata, i18n.language || 'zh-CN').name ||
     localizedAsset(activeResource, i18n.language).name;
 
   async function commitWorkflowName(rawName: string) {
     const nextName = rawName.trim();
     const currentName = localizedAsset(activeResource, i18n.language).name;
-    setWorkflowNameEditing(false);
     if (!nextName) {
-      setWorkflowNameDraft(currentName);
+      setWorkflowNameDraft(undefined);
       message.warning('工作流名称不能为空');
       return;
     }
-    setWorkflowNameDraft(nextName);
-    if (nextName === currentName) return;
+    if (nextName === currentName) {
+      setWorkflowNameDraft(undefined);
+      return;
+    }
     try {
       const updated = await renameWorkflow.mutateAsync({
         workflowId: activeResource.id,
         expectedVersion: activeResource.version,
         name: nextName
       });
-      setWorkflowNameDraft(localizedAsset(updated, i18n.language).name);
+      setWorkflowNameDraft({
+        resourceId: updated.id,
+        version: activeResource.version,
+        name: localizedAsset(updated, i18n.language).name
+      });
       message.success('工作流名称已保存');
     } catch (error) {
-      setWorkflowNameDraft(currentName);
       message.error((error as Error).message || '工作流名称保存失败');
     }
+  }
+
+  function commitWorkflowDescription(description: string, beginEdit: boolean) {
+    const current = currentWorkflowSpec();
+    if (beginEdit) recordUndoSnapshot(current);
+    const next = {
+      ...current,
+      metadata: { ...current.metadata, ...assetLocalization(current.metadata), description }
+    };
+    specRef.current = next;
+    setSpec(next);
+    draftChangeSequence.current += 1;
+    setDraftDirty(true);
+  }
+
+  function closeWorkflowDebug() {
+    setDebugOpen(false);
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('view');
+        return next;
+      },
+      { replace: true, state: location.state }
+    );
+  }
+
+  function locateWorkflowDebugNode(nodeId: string) {
+    setDebugOpen(false);
+    revealCanvasNode(nodeId, 'runtime');
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('view');
+        next.set('node', nodeId);
+        return next;
+      },
+      { replace: true, state: location.state }
+    );
   }
 
   const saveState = conflict
@@ -3340,18 +3324,6 @@ function AuthoringWorkbench({
         ]
       : [])
   ];
-  const hiddenCanvasActionCount = Math.min(
-    canvasToolbarOverflowCount,
-    canvasSecondaryActions.length
-  );
-  const visibleCanvasSecondaryActions = canvasSecondaryActions.slice(
-    0,
-    canvasSecondaryActions.length - hiddenCanvasActionCount
-  );
-  const collapsedCanvasSecondaryActions = canvasSecondaryActions.slice(
-    canvasSecondaryActions.length - hiddenCanvasActionCount
-  );
-  secondaryActionCountRef.current = canvasSecondaryActions.length;
 
   return (
     <ProPageContainer
@@ -3363,8 +3335,27 @@ function AuthoringWorkbench({
       }
       workspace
     >
+      {leaveGuard}
+      {surface === 'admin' && target.kind === 'agent' && location.state?.draftReview ? (
+        <AgentDraftReview
+          target={location.state.draftReview as DraftReview}
+          tenantId={tenantId}
+          agentId={target.agentId}
+          version={activeDraft.version}
+          prompt={requireAgentSpec(activeSpec).instructions.system}
+          onClose={() =>
+            navigate(location.pathname + location.search, { replace: true, state: null })
+          }
+          onSaved={async () => {
+            await Promise.all([agentDraftQuery.refetch(), agentQuery.refetch()]);
+            message.success(interfaceCopy('草稿已保存'));
+          }}
+        />
+      ) : null}
       {target.kind === 'agent' ? (
         <ConversationalStudioLayout
+          previewPlacement={consoleAuthoring ? 'page' : 'split'}
+          previewOpen={debugPageOpen}
           previewDrawerOpen={previewDrawerOpen}
           onPreviewDrawerClose={() => setPreviewDrawerOpen(false)}
           conflict={
@@ -3411,6 +3402,61 @@ function AuthoringWorkbench({
           }
           config={
             <ConversationalConfigPanel
+              presentation={consoleAuthoring ? 'console' : 'studio'}
+              statusLine={
+                consoleAuthoring
+                  ? agentEditingStatus({
+                      sourceKind: agentQuery.data?.sourceKind,
+                      draftVersion: activeDraft.version,
+                      dirty: draftDirty || identityDirty,
+                      releases: releasesQuery.data,
+                      releasesFailed: releasesQuery.isError
+                    })
+                  : undefined
+              }
+              onBack={() => navigate(navigation.agentLibraryHref)}
+              debugActive={debugPageOpen}
+              onToggleDebug={() => setDebugPageOpen((open) => !open)}
+              optimize={
+                consoleAuthoring ? (
+                  <AgentDraftConversation
+                    agentId={target.agentId}
+                    agentName={localizedAsset(activeResource, i18n.language).name || '智能体'}
+                    version={activeDraft.version}
+                    prompt={requireAgentSpec(activeSpec).instructions.system}
+                    evidence={[]}
+                    dirty={draftDirty || identityDirty}
+                  />
+                ) : null
+              }
+              sideCard={
+                consoleAuthoring
+                  ? (openVersions) => (
+                      <AgentConsoleSideCard
+                        releases={releasesQuery.data}
+                        releasesFailed={releasesQuery.isError}
+                        grantsPending={grantsQuery.isLoading}
+                        grantsFailed={grantsQuery.isError}
+                        grant={findAgentGrant(target.agentId, grantsQuery.data)}
+                        onShowVersions={openVersions}
+                        modelRequestsHref={navigation.modelRequestsHref?.(target.agentId)}
+                      />
+                    )
+                  : undefined
+              }
+              releasePanel={
+                consoleAuthoring ? (
+                  <AgentConsoleReleasePanel
+                    dirty={draftDirty || identityDirty}
+                    releases={releasesQuery.data}
+                    releasesFailed={releasesQuery.isError}
+                    grantsPending={grantsQuery.isLoading}
+                    grantsFailed={grantsQuery.isError}
+                    grant={findAgentGrant(target.agentId, grantsQuery.data)}
+                    grantHref={navigation.grantHref?.(target.agentId)}
+                  />
+                ) : null
+              }
               spec={requireAgentSpec(activeSpec)}
               agentName={localizedAsset(activeResource, i18n.language).name}
               syncKey={`${activeDraft.id}:${activeDraft.version}`}
@@ -3456,7 +3502,22 @@ function AuthoringWorkbench({
           }
           preview={
             <AgentDebugSession
-              onClose={compact ? () => setPreviewDrawerOpen(false) : undefined}
+              showEvidence={consoleAuthoring}
+              modelRequestsHref={navigation.modelRequestsHref?.(target.agentId)}
+              allowDraftConversation={surface === 'admin'}
+              dirty={draftDirty || identityDirty}
+              draftVersion={activeDraft.version}
+              inputState={debugInputState}
+              modelListLoading={modelsQuery.isFetching}
+              modelListFailed={modelsQuery.isError}
+              onReloadModels={() => void modelsQuery.refetch()}
+              onClose={
+                consoleAuthoring
+                  ? () => setDebugPageOpen(false)
+                  : compact
+                    ? () => setPreviewDrawerOpen(false)
+                    : undefined
+              }
               agentId={target.agentId}
               tenantId={tenantId}
               boundWorkflowId={effectiveBoundWorkflowId}
@@ -3470,395 +3531,26 @@ function AuthoringWorkbench({
         />
       ) : (
         <>
-          <main
-            className={[
-              'agent-workbench-layout',
-              'agent-workbench-layout--design-canvas',
-              debugOpen ? 'is-debug-open' : ''
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            <section
-              className="agent-workbench-canvas-column"
-              aria-label={interfaceCopy('工作流画布')}
-            >
-              <WorkflowCanvas
-                key={subcanvasRootId ?? 'main'}
-                spec={requireWorkflowSpec(activeSpec)}
-                editor={currentEditor}
-                issues={issues}
-                runtimeSnapshot={canvasRuntimeSnapshot}
-                visibleNodeIds={visibleSubcanvasNodeIds}
-                revealRequest={revealRequest}
-                resources={workflowNodeResources}
-                securityMaterial={securityMaterial}
-                currentUserId={securityMaterial.defaultApproverUserId}
-                catalogInsertionContext={catalogInsertionContext}
-                overlay={
-                  <>
-                    <div
-                      className="agent-workbench-canvas-meta"
-                      aria-label={interfaceCopy('工作流信息')}
-                    >
-                      <Tooltip
-                        title={
-                          target.kind === 'workflow'
-                            ? interfaceCopy('返回工作流管理')
-                            : interfaceCopy('返回智能体管理')
-                        }
-                      >
-                        <Button
-                          type="text"
-                          size="small"
-                          aria-label={
-                            target.kind === 'workflow'
-                              ? interfaceCopy('返回工作流管理')
-                              : interfaceCopy('返回智能体管理')
-                          }
-                          icon={<ArrowLeft size={16} />}
-                          onClick={() =>
-                            navigate(
-                              target.kind === 'workflow'
-                                ? navigation.workflowLibraryHref
-                                : navigation.agentLibraryHref
-                            )
-                          }
-                        />
-                      </Tooltip>
-                      <div className="agent-workbench-canvas-meta-copy">
-                        <div className="agent-workbench-canvas-meta-title">
-                          <>
-                            {typeof activeSpec.metadata.name === 'object' ? (
-                              <Text strong>{displayName}</Text>
-                            ) : (
-                              <Input
-                                className="agent-workbench-canvas-name"
-                                value={
-                                  workflowNameEditing
-                                    ? workflowNameDraft
-                                    : workflowNameDraft || displayName
-                                }
-                                maxLength={256}
-                                aria-label={interfaceCopy('画布工作流名称')}
-                                title={interfaceCopy('点击编辑工作流名称')}
-                                disabled={renameWorkflow.isPending}
-                                onFocus={() => {
-                                  workflowNameEditCancelledRef.current = false;
-                                  setWorkflowNameDraft(displayName);
-                                  setWorkflowNameEditing(true);
-                                }}
-                                onChange={(event) => setWorkflowNameDraft(event.target.value)}
-                                onKeyDown={(event) => {
-                                  if (event.key !== 'Escape') return;
-                                  workflowNameEditCancelledRef.current = true;
-                                  setWorkflowNameDraft(displayName);
-                                  event.currentTarget.blur();
-                                }}
-                                onPressEnter={(event) => {
-                                  const nextName = event.currentTarget.value;
-                                  workflowNameEditCancelledRef.current = true;
-                                  event.currentTarget.blur();
-                                  void commitWorkflowName(nextName);
-                                }}
-                                onBlur={(event) => {
-                                  if (workflowNameEditCancelledRef.current) {
-                                    workflowNameEditCancelledRef.current = false;
-                                    setWorkflowNameEditing(false);
-                                    return;
-                                  }
-                                  void commitWorkflowName(event.currentTarget.value);
-                                }}
-                              />
-                            )}
-                          </>
-                          <AssetLocalizationEditor
-                            value={activeSpec.metadata}
-                            onApply={(fields) => {
-                              const current = requireWorkflowSpec(activeSpec);
-                              recordUndoSnapshot(current);
-                              const next = {
-                                ...current,
-                                metadata: { ...current.metadata, ...fields }
-                              };
-                              specRef.current = next;
-                              setSpec(next);
-                              draftChangeSequence.current += 1;
-                              setDraftDirty(true);
-                            }}
-                          />
-                          <Tag color={saveState.color}>{saveState.label}</Tag>
-                        </div>
-                        <Text type="secondary">
-                          {requireWorkflowSpec(activeSpec).executionRequirements.sandbox
-                            ? interfaceCopy('隔离运行环境')
-                            : interfaceCopy('平台运行环境')}
-                          {' · '}
-                          {requireWorkflowSpec(activeSpec).graph.nodes.length}
-                          {interfaceCopy(' 节点')}
-                          {' · '}
-                          {requireWorkflowSpec(activeSpec).graph.controlEdges.length}
-                          {interfaceCopy(' 连线')}
-                        </Text>
-                      </div>
-                    </div>
-
-                    {conflict ? (
-                      <Alert
-                        className="agent-workbench-canvas-conflict"
-                        type="warning"
-                        showIcon
-                        title={
-                          conflict === 'draft'
-                            ? interfaceCopy('草稿已被其他编辑者更新')
-                            : interfaceCopy('画布布局已被其他编辑者更新')
-                        }
-                        description={interfaceCopy(
-                          '为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。'
-                        )}
-                        action={
-                          <Button loading={conflictReloading} onClick={() => void reloadConflict()}>
-                            {interfaceCopy('加载最新版本')}
-                          </Button>
-                        }
-                      />
-                    ) : null}
-
-                    {conflictRecovery && !conflict ? (
-                      <Alert
-                        className="agent-workbench-canvas-conflict"
-                        type="info"
-                        showIcon
-                        title={interfaceCopy('已保留本地修改')}
-                        description={interfaceCopy(
-                          '当前画布已载入最新版本。你可以先检查远端内容，再恢复本地节点、连线和布局。'
-                        )}
-                        action={
-                          <Space size={4}>
-                            <Button color="primary" onClick={restoreConflictRecovery}>
-                              {interfaceCopy('恢复本地修改')}
-                            </Button>
-                            <Button type="text" onClick={() => setConflictRecovery(undefined)}>
-                              {interfaceCopy('丢弃本地副本')}
-                            </Button>
-                          </Space>
-                        }
-                      />
-                    ) : null}
-
-                    {serialGraphConnectionPlan && !conflict ? (
-                      <div
-                        className="agent-workbench-serial-repair"
-                        role="status"
-                        aria-label={interfaceCopy('流程尚未串联')}
-                      >
-                        <span className="agent-workbench-serial-repair-icon" aria-hidden>
-                          <Link2 size={16} />
-                        </span>
-                        <span className="agent-workbench-serial-repair-copy">
-                          <strong>{interfaceCopy('节点还没有形成完整执行链')}</strong>
-                          <small>{interfaceCopy('可按画布从左到右连接，整次修改支持撤销')}</small>
-                        </span>
-                        <Button
-                          color="primary"
-                          size="small"
-                          aria-label={interfaceCopy('按画布顺序串联')}
-                          onClick={connectCanvasInSerialOrder}
-                        >
-                          {interfaceCopy('一键串联')}
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    <ControlButton
-                      htmlType="button"
-                      className="agent-workbench-canvas-status agent-workbench-canvas-status--floating"
-                      aria-label={
-                        issues.length > 0
-                          ? interfaceCopy('{{v0}} 个待修复问题，打开校验结果', {
-                              v0: issues.length
-                            })
-                          : interfaceCopy('结构校验通过，打开校验结果')
-                      }
-                      onClick={() => setValidationModalOpen(true)}
-                    >
-                      <Space size={8}>
-                        <span className={issues.length > 0 ? 'has-error' : 'is-valid'} />
-                        <Text>
-                          {issues.length > 0
-                            ? interfaceCopy('{{v0}} 个待修复问题', { v0: issues.length })
-                            : interfaceCopy('结构校验通过')}
-                        </Text>
-                        {subcanvasRootId ? (
-                          <Text type="secondary">
-                            {interfaceCopy('子画布 · ')}
-                            {subcanvasRootLabel}
-                          </Text>
-                        ) : null}
-                      </Space>
-                    </ControlButton>
-                  </>
-                }
-                showCatalog={Boolean(screens.lg)}
-                onOpenCatalog={() => setCatalogOpen(true)}
-                toolbar={
-                  <>
-                    <WorkbenchCanvasShortcuts
-                      saveDisabled={
-                        (!draftDirty && !editorDirty) || updateDraftPending || updateEditorPending
-                      }
-                      onSave={() => void saveWorkbench().catch(() => undefined)}
-                      onDebug={() => requestRuntimeAction('debug')}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('定位节点')}
-                      icon={<Search size={16} />}
-                      onClick={() => setNodeFinderOpen(true)}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('检查工作流')}
-                      icon={<BadgeCheck size={16} />}
-                      onClick={() => setValidationModalOpen(true)}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('试运行')}
-                      icon={<Play size={16} />}
-                      primary
-                      tooltip={interfaceCopy('打开试运行面板（⌘ / Ctrl + Enter）')}
-                      shortcutLabel="⌘ / Ctrl + Enter"
-                      ariaKeyShortcuts="Control+Enter Meta+Enter"
-                      onClick={() => requestRuntimeAction('debug')}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('版本与发布')}
-                      icon={<Rocket size={16} />}
-                      onClick={() => requestRuntimeAction('release')}
-                    />
-                    <WorkbenchCanvasAction
-                      label={
-                        draftDirty
-                          ? interfaceCopy('保存草稿')
-                          : editorSaveError
-                            ? interfaceCopy('重试保存布局')
-                            : editorDirty
-                              ? interfaceCopy('保存画布布局')
-                              : interfaceCopy('草稿已保存')
-                      }
-                      icon={<Save size={16} />}
-                      disabled={!draftDirty && !editorDirty}
-                      loading={updateDraftPending || updateEditorPending}
-                      shortcutLabel="⌘ / Ctrl + S"
-                      ariaKeyShortcuts="Control+S Meta+S"
-                      onClick={() => void saveWorkbench().catch(() => undefined)}
-                    />
-                    <FloatingControlDivider />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('撤销')}
-                      icon={<Undo2 size={16} />}
-                      disabled={undoStack.length === 0}
-                      onClick={undo}
-                    />
-                    <WorkbenchCanvasAction
-                      label={interfaceCopy('重做')}
-                      icon={<Redo2 size={16} />}
-                      disabled={redoStack.length === 0}
-                      onClick={redo}
-                    />
-                    {visibleCanvasSecondaryActions.map((action) => (
-                      <WorkbenchCanvasAction
-                        key={action.key}
-                        label={action.label}
-                        icon={action.icon}
-                        disabled={action.disabled}
-                        onClick={action.onClick}
-                      />
-                    ))}
-                    {collapsedCanvasSecondaryActions.length > 0 ? (
-                      <WorkbenchCanvasMoreActions actions={collapsedCanvasSecondaryActions} />
-                    ) : null}
-                  </>
-                }
-                onToolbarElement={setCanvasToolbarElement}
-                onAddNode={(kind) => addNode(kind)}
-                onInsertFromPort={(kind, { sourceNodeId, sourcePort, targetNodeId, targetPort }) =>
-                  addNode(kind, {
-                    anchorNodeId: sourceNodeId,
-                    anchorOutputPort: sourcePort,
-                    targetNodeId,
-                    targetInputPort: targetPort
-                  })
-                }
-                onNodeAdded={(nodeId, options) => {
-                  if (options?.select !== false) setSelectedNodeId(nodeId);
-                  if (subcanvasRootId) {
-                    setSubcanvasPinnedNodeIds((current) => new Set([...current, nodeId]));
-                  }
-                }}
-                onSelect={(elementIds) => {
-                  const nodeID = elementIds.find((id) =>
-                    requireWorkflowSpec(activeSpec).graph.nodes.some((node) => node.id === id)
-                  );
-                  setSelectedNodeId(nodeID);
-                }}
-                onDeleteNodes={deleteNodes}
-                onDeleteEdges={(edgeIndexes) =>
-                  applySemanticCommands([{ type: 'delete-edges', edgeIndexes }])
-                }
-                onViewportChange={(viewport) => applyLayout({ type: 'set-viewport', viewport })}
-                onSave={() => void saveWorkbench().catch(() => undefined)}
-                onUndo={undo}
-                onRedo={redo}
-                onPendingDocumentChange={() => {
-                  // The canvas editor may report a content event while it
-                  // reloads an unchanged document. Keep autosave paused until its JSON
-                  // has been aligned, but do not invalidate a debug snapshot
-                  // before we know that the workflow semantics changed.
-                  pendingCanvasDocumentRef.current = true;
-                }}
-                onAlignedDocumentChange={({ spec: nextSpec, editor: nextEditor }) => {
-                  pendingCanvasDocumentRef.current = false;
-                  const currentSpec = requireWorkflowSpec(specRef.current ?? activeSpec);
-                  const currentEditor = editorRef.current ?? editor;
-                  const workflowChanged =
-                    stableCanonicalWorkflowJSON(nextSpec) !==
-                    stableCanonicalWorkflowJSON(currentSpec);
-                  const editorChanged =
-                    currentEditor === undefined || !sameEditorDocument(currentEditor, nextEditor);
-                  if (!workflowChanged && !editorChanged) return;
-
-                  recordUndoSnapshot(activeSpec);
-                  if (workflowChanged) {
-                    specRef.current = nextSpec;
-                    setSpec(nextSpec);
-                    draftChangeSequence.current += 1;
-                    setDraftDirty(true);
-                  }
-                  if (editorChanged) {
-                    editorRef.current = nextEditor;
-                    setEditor(nextEditor);
-                    editorChangeSequence.current += 1;
-                    setEditorSaveError(undefined);
-                    setEditorDirty(true);
-                  }
-                }}
-              />
-            </section>
-            {forceCanvas && debugSurfaceActivated ? (
+          <main className="agent-workbench-layout agent-workbench-layout--design-canvas workflow-console-editor">
+            <WorkbenchCanvasShortcuts
+              saveDisabled={
+                (!draftDirty && !editorDirty) || updateDraftPending || updateEditorPending
+              }
+              onSave={() => void saveWorkbench().catch(() => undefined)}
+              onDebug={() => requestRuntimeAction('debug')}
+            />
+            {debugOpen && debugSurfaceActivated ? (
               <Suspense
                 fallback={
-                  debugOpen ? (
-                    <aside
-                      className="agent-workbench-debug-panel agent-workbench-debug-panel--loading"
-                      aria-label={interfaceCopy('调试对话')}
-                    >
-                      <DeferredPanelFallback label={interfaceCopy('调试对话')} />
-                    </aside>
-                  ) : null
+                  <section aria-label={interfaceCopy('工作流调试')}>
+                    <DeferredPanelFallback label={interfaceCopy('工作流调试')} />
+                  </section>
                 }
               >
                 <LazyDebugDrawer
-                  presentation="panel"
-                  open={debugOpen}
+                  presentation="page"
+                  open
+                  workflowName={displayName}
                   workflowId={target.workflowId}
                   resumeExecutionId={searchParams.get('execution') || undefined}
                   onExecutionChange={(executionId) => {
@@ -3877,12 +3569,332 @@ function AuthoringWorkbench({
                   entryNodeId={requireWorkflowSpec(activeSpec).graph.entryNodeId}
                   schemas={requireWorkflowSpec(activeSpec).graph.schemas}
                   pending={createWorkflowDebugSnapshot.isPending || updateDraftPending}
-                  onClose={() => setDebugOpen(false)}
+                  onClose={closeWorkflowDebug}
+                  onBack={() => navigate(navigation.workflowLibraryHref)}
+                  onLocateNode={locateWorkflowDebugNode}
+                  onOptimize={(summary) => {
+                    setDraftInstruction(summary);
+                    setDraftProposal(undefined);
+                    setDraftError(undefined);
+                    setDraftOpen(true);
+                  }}
                   onCreateSnapshot={prepareWorkflowDebug}
                   onRuntimeSnapshotChange={acceptDebugRuntimeSnapshot}
                 />
               </Suspense>
-            ) : null}
+            ) : (
+              <>
+                <div className="workflow-console-editor-bar">
+                  <Button type="text" onClick={() => navigate(navigation.workflowLibraryHref)}>
+                    {interfaceCopy('返回列表')}
+                  </Button>
+                  <h1>{displayName}</h1>
+                  <div className="workflow-console-editor-actions">
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        setDraftInstruction('');
+                        setDraftProposal(undefined);
+                        setDraftError(undefined);
+                        setDraftOpen(true);
+                      }}
+                    >
+                      {interfaceCopy('在 KeeCo 中优化')}
+                    </Button>
+                    <Button variant="outlined" onClick={() => setValidationModalOpen(true)}>
+                      {interfaceCopy('检查')}
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      aria-keyshortcuts="Control+Enter Meta+Enter"
+                      onClick={() => requestRuntimeAction('debug')}
+                    >
+                      {interfaceCopy('调试')}
+                    </Button>
+                    <Button variant="outlined" onClick={() => requestRuntimeAction('release')}>
+                      {interfaceCopy('版本与发布')}
+                    </Button>
+                    <Button
+                      type="primary"
+                      aria-keyshortcuts="Control+S Meta+S"
+                      disabled={!draftDirty && !editorDirty}
+                      loading={updateDraftPending || updateEditorPending}
+                      onClick={() => void saveWorkbench().catch(() => undefined)}
+                    >
+                      {editorSaveError
+                        ? interfaceCopy('重试保存布局')
+                        : editorDirty && !draftDirty
+                          ? interfaceCopy('保存画布布局')
+                          : interfaceCopy('保存草稿')}
+                    </Button>
+                  </div>
+                </div>
+                <p
+                  className="workflow-console-editor-meta"
+                  aria-label={interfaceCopy('工作流信息')}
+                >
+                  {presentWorkflowCanvasMeta({
+                    scopeName: managementToolbar?.name,
+                    draftVersion: activeDraft.version,
+                    issueCount: issues.length,
+                    authoredNodeCount: requireWorkflowSpec(activeSpec).graph.nodes.filter(
+                      (node) => node.kind !== 'Start' && node.kind !== 'End'
+                    ).length,
+                    releaseStatus: workflowQuery.data?.releaseStatus
+                  })}
+                  {subcanvasRootId ? (
+                    <span>
+                      {interfaceCopy('子画布 · ')}
+                      {subcanvasRootLabel}
+                    </span>
+                  ) : null}
+                  <span>{saveState.label}</span>
+                </p>
+                <div className="workflow-console-editor-body">
+                  <section
+                    className="agent-workbench-canvas-column"
+                    aria-label={interfaceCopy('工作流画布')}
+                  >
+                    <WorkflowCanvas
+                      key={subcanvasRootId ?? 'main'}
+                      spec={requireWorkflowSpec(activeSpec)}
+                      editor={currentEditor}
+                      issues={issues}
+                      runtimeSnapshot={canvasRuntimeSnapshot}
+                      visibleNodeIds={visibleSubcanvasNodeIds}
+                      revealRequest={revealRequest}
+                      resources={workflowNodeResources}
+                      securityMaterial={securityMaterial}
+                      currentUserId={securityMaterial.defaultApproverUserId}
+                      catalogInsertionContext={catalogInsertionContext}
+                      overlay={
+                        <>
+                          {conflict ? (
+                            <Alert
+                              className="agent-workbench-canvas-conflict"
+                              type="warning"
+                              showIcon
+                              title={
+                                conflict === 'draft'
+                                  ? interfaceCopy('草稿已被其他编辑者更新')
+                                  : interfaceCopy('画布布局已被其他编辑者更新')
+                              }
+                              description={interfaceCopy(
+                                '为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。'
+                              )}
+                              action={
+                                <Button
+                                  loading={conflictReloading}
+                                  onClick={() => void reloadConflict()}
+                                >
+                                  {interfaceCopy('加载最新版本')}
+                                </Button>
+                              }
+                            />
+                          ) : null}
+
+                          {conflictRecovery && !conflict ? (
+                            <Alert
+                              className="agent-workbench-canvas-conflict"
+                              type="info"
+                              showIcon
+                              title={interfaceCopy('已保留本地修改')}
+                              description={interfaceCopy(
+                                '当前画布已载入最新版本。你可以先检查远端内容，再恢复本地节点、连线和布局。'
+                              )}
+                              action={
+                                <Space size={4}>
+                                  <Button color="primary" onClick={restoreConflictRecovery}>
+                                    {interfaceCopy('恢复本地修改')}
+                                  </Button>
+                                  <Button
+                                    type="text"
+                                    onClick={() => setConflictRecovery(undefined)}
+                                  >
+                                    {interfaceCopy('丢弃本地副本')}
+                                  </Button>
+                                </Space>
+                              }
+                            />
+                          ) : null}
+
+                          {serialGraphConnectionPlan && !conflict ? (
+                            <div
+                              className="agent-workbench-serial-repair"
+                              role="status"
+                              aria-label={interfaceCopy('流程尚未串联')}
+                            >
+                              <span className="agent-workbench-serial-repair-icon" aria-hidden>
+                                <Link2 size={16} />
+                              </span>
+                              <span className="agent-workbench-serial-repair-copy">
+                                <strong>{interfaceCopy('节点还没有形成完整执行链')}</strong>
+                                <small>
+                                  {interfaceCopy('可按画布从左到右连接，整次修改支持撤销')}
+                                </small>
+                              </span>
+                              <Button
+                                color="primary"
+                                size="small"
+                                aria-label={interfaceCopy('按画布顺序串联')}
+                                onClick={connectCanvasInSerialOrder}
+                              >
+                                {interfaceCopy('一键串联')}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </>
+                      }
+                      showCatalog={false}
+                      showCatalogLauncher={false}
+                      onOpenCatalog={() => setCatalogOpen(true)}
+                      commandBar={
+                        <>
+                          <Button type="text" onClick={() => setCatalogOpen(true)}>
+                            {interfaceCopy('添加节点')}
+                          </Button>
+                          <Button type="text" onClick={() => setNodeFinderOpen(true)}>
+                            {interfaceCopy('查找节点')}
+                          </Button>
+                          <Button type="text" disabled={undoStack.length === 0} onClick={undo}>
+                            {interfaceCopy('撤销')}
+                          </Button>
+                          <Button type="text" disabled={redoStack.length === 0} onClick={redo}>
+                            {interfaceCopy('重做')}
+                          </Button>
+                          {canvasSecondaryActions.map((action) => (
+                            <Button
+                              key={action.key}
+                              type="text"
+                              disabled={action.disabled}
+                              onClick={action.onClick}
+                            >
+                              {action.label}
+                            </Button>
+                          ))}
+                        </>
+                      }
+                      onAddNode={(kind) => addNode(kind)}
+                      onInsertFromPort={(
+                        kind,
+                        { sourceNodeId, sourcePort, targetNodeId, targetPort }
+                      ) =>
+                        addNode(kind, {
+                          anchorNodeId: sourceNodeId,
+                          anchorOutputPort: sourcePort,
+                          targetNodeId,
+                          targetInputPort: targetPort
+                        })
+                      }
+                      onNodeAdded={(nodeId, options) => {
+                        if (options?.select !== false) setSelectedNodeId(nodeId);
+                        if (subcanvasRootId) {
+                          setSubcanvasPinnedNodeIds((current) => new Set([...current, nodeId]));
+                        }
+                      }}
+                      onSelect={(elementIds) => {
+                        const nodeID = elementIds.find((id) =>
+                          requireWorkflowSpec(activeSpec).graph.nodes.some((node) => node.id === id)
+                        );
+                        setSelectedNodeId(nodeID);
+                      }}
+                      onDeleteNodes={deleteNodes}
+                      onDeleteEdges={(edgeIndexes) =>
+                        applySemanticCommands([{ type: 'delete-edges', edgeIndexes }])
+                      }
+                      onViewportChange={(viewport) =>
+                        applyLayout({ type: 'set-viewport', viewport })
+                      }
+                      onSave={() => void saveWorkbench().catch(() => undefined)}
+                      onUndo={undo}
+                      onRedo={redo}
+                      onPendingDocumentChange={() => {
+                        // The canvas editor may report a content event while it
+                        // reloads an unchanged document. Keep autosave paused until its JSON
+                        // has been aligned, but do not invalidate a debug snapshot
+                        // before we know that the workflow semantics changed.
+                        pendingCanvasDocumentRef.current = true;
+                      }}
+                      onAlignedDocumentChange={({ spec: nextSpec, editor: nextEditor }) => {
+                        pendingCanvasDocumentRef.current = false;
+                        const currentSpec = requireWorkflowSpec(specRef.current ?? activeSpec);
+                        const currentEditor = editorRef.current ?? editor;
+                        const workflowChanged =
+                          stableCanonicalWorkflowJSON(nextSpec) !==
+                          stableCanonicalWorkflowJSON(currentSpec);
+                        const editorChanged =
+                          currentEditor === undefined ||
+                          !sameEditorDocument(currentEditor, nextEditor);
+                        if (!workflowChanged && !editorChanged) return;
+
+                        recordUndoSnapshot(activeSpec);
+                        if (workflowChanged) {
+                          specRef.current = nextSpec;
+                          setSpec(nextSpec);
+                          draftChangeSequence.current += 1;
+                          setDraftDirty(true);
+                        }
+                        if (editorChanged) {
+                          editorRef.current = nextEditor;
+                          setEditor(nextEditor);
+                          editorChangeSequence.current += 1;
+                          setEditorSaveError(undefined);
+                          setEditorDirty(true);
+                        }
+                      }}
+                    />
+                  </section>
+                  <WorkflowSettingsPanel
+                    spec={requireWorkflowSpec(activeSpec)}
+                    name={
+                      workflowNameDraft?.resourceId === activeResource.id &&
+                      workflowNameDraft.version === activeResource.version
+                        ? workflowNameDraft.name
+                        : displayName
+                    }
+                    nameDisabled={renameWorkflow.isPending}
+                    onNameChange={(value) =>
+                      setWorkflowNameDraft({
+                        resourceId: activeResource.id,
+                        version: activeResource.version,
+                        name: value
+                      })
+                    }
+                    onNameCommit={(value) => void commitWorkflowName(value)}
+                    onNameCancel={() => setWorkflowNameDraft(undefined)}
+                    onDescriptionChange={commitWorkflowDescription}
+                    onEditInterface={() => {
+                      const current = requireWorkflowSpec(activeSpec);
+                      const entry =
+                        current.graph.entryNodeId ??
+                        current.graph.nodes.find((node) => node.kind === 'Start')?.id;
+                      if (entry) revealCanvasNode(entry, 'finder');
+                    }}
+                    localization={
+                      <AssetLocalizationEditor
+                        triggerLabel={interfaceCopy('标签与多语言')}
+                        value={activeSpec.metadata}
+                        onApply={(fields) => {
+                          const current = requireWorkflowSpec(activeSpec);
+                          recordUndoSnapshot(current);
+                          const next = {
+                            ...current,
+                            metadata: { ...current.metadata, ...fields }
+                          };
+                          specRef.current = next;
+                          setSpec(next);
+                          draftChangeSequence.current += 1;
+                          setDraftDirty(true);
+                        }}
+                      />
+                    }
+                  />
+                </div>
+                <p className="workflow-console-note">
+                  {interfaceCopy('选中节点查看配置 · 连线表示执行顺序，节点输入单独绑定数据来源')}
+                </p>
+              </>
+            )}
           </main>
         </>
       )}
@@ -4094,4 +4106,24 @@ function slugify(value: string) {
 
 function isConflict(error: unknown) {
   return error instanceof ApiError && error.status === 409;
+}
+
+function WorkbenchLeaveGuard({ block }: { block: BlockerFunction }) {
+  const navigationBlocker = useBlocker(block);
+  const { modal } = App.useApp();
+  useEffect(() => {
+    if (navigationBlocker.state !== 'blocked') return;
+    const instance = modal.confirm({
+      title: interfaceCopy('还有修改没有保存'),
+      content: '现在离开会丢失本次修改。可以继续编辑，保存后再离开。',
+      okText: interfaceCopy('仍要离开'),
+      cancelText: interfaceCopy('继续编辑'),
+      okButtonProps: { danger: true },
+      onOk: () => navigationBlocker.proceed(),
+      onCancel: () => navigationBlocker.reset()
+    });
+    return () => instance.destroy();
+  }, [modal, navigationBlocker]);
+
+  return null;
 }

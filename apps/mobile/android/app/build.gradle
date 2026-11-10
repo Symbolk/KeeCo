@@ -151,7 +151,6 @@ def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
         exclude '**/node_modules/**', '**/dist/**'
     }
     inputs.file new File(repoRoot, 'package-lock.json')
-    inputs.file new File(repoRoot, 'pnpm-lock.yaml')
     // The sync outputs:
     outputs.file file('src/main/assets/keeco/trusted-identity.js')
     outputs.file file('src/main/assets/keeco/manifest.json')

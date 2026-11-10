@@ -198,7 +198,8 @@ vi.mock('@keeco/components/advanced', () => ({
     features,
     onAttachmentRemove,
     onPermissionChange,
-    execution
+    execution,
+    alert
   }: {
     permission?: string;
     taskMode?: import('../../components/advanced/TaskModeControl').TaskModeSelection;
@@ -210,6 +211,12 @@ vi.mock('@keeco/components/advanced', () => ({
     onAttachmentRemove?: (id: string) => void;
     onPermissionChange?: (mode: 'full_access') => void;
     execution?: { busy: boolean; stop?: { disabled?: boolean; onAction: () => void } };
+    alert?: {
+      message: string;
+      actionLabel?: string;
+      onAction?: () => void;
+      onDismiss?: () => void;
+    };
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
@@ -294,6 +301,19 @@ vi.mock('@keeco/components/advanced', () => ({
       {attachedTop}
       {contextControls}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>
+      {alert ? (
+        <p role="alert">
+          <span>{alert.message}</span>
+          {alert.actionLabel ? (
+            <button type="button" onClick={alert.onAction}>
+              {alert.actionLabel}
+            </button>
+          ) : null}
+          <button type="button" aria-label="关闭错误提示" onClick={alert.onDismiss}>
+            关闭
+          </button>
+        </p>
+      ) : null}
       <textarea
         aria-label="message"
         disabled={inputDisabled}
@@ -3182,20 +3202,9 @@ describe('composer placeholder', () => {
     renderComposer(hookWith(okSubmit()));
     expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
   });
-  it('keeps the established desktop shortcut placeholder on wide viewports', () => {
+  it('uses the same placeholder on a wide viewport', () => {
     renderComposer(hookWith(okSubmit()));
-    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
-      '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
-    );
-  });
-  it('keeps every phone placeholder within one composer row at the largest font scale', () => {
-    viewport.compact = true;
-    renderComposer(hookWith(okSubmit()));
-    const placeholder = screen.getByLabelText('message').getAttribute('placeholder') ?? '';
-    // 8 full-width glyphs ≈ 144px at the 18px appearance level — one row in
-    // the ~256px textarea box of a 390px phone. Longer text would wrap and
-    // clip behind the single-row (maxRows=1) mobile composer.
-    expect([...placeholder].length).toBeLessThanOrEqual(8);
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
   });
   it('keeps the locked and steer placeholder states unchanged on a compact viewport', async () => {
     viewport.compact = true;

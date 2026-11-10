@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   accountConnectionCard,
   deviceConnectionCard,
+  nodePairingQrValue,
+  type NodePairingQrPayload,
+  pairingCodeFromCarrier,
   peerConnectionReference,
   readConnectionCode,
+  readNodePairingQr,
   readPeerConnectionReference
 } from '@keeco/contracts';
 import { parseDeviceAuthorization } from '../packages/execution-plane/src/device-authorization.js';
@@ -83,5 +87,32 @@ describe('compact connection QR contracts', () => {
       expect(() => readConnectionCode(bad)).toThrow();
       expect(() => parseDeviceAuthorization(bad)).toThrow();
     }
+  });
+});
+
+describe('node pairing QR payload', () => {
+  const payload: NodePairingQrPayload = {
+    version: 1,
+    code: 'ABCD2345EFGH',
+    expiresMs: 1_800_000_000_000,
+    kinds: ['browser'],
+    providers: ['playwright'],
+    deviceId: '0192f6a1-0000-7000-8000-4d5e6f7a8305'
+  };
+
+  it('keeps the code, capability, driver, expiry and device in the scanned value', () => {
+    const value = nodePairingQrValue(payload);
+    expect(readNodePairingQr(value)).toEqual(payload);
+    expect(pairingCodeFromCarrier(value, payload.expiresMs - 1)).toBe(payload.code);
+    expect(pairingCodeFromCarrier(payload.code)).toBe(payload.code);
+  });
+
+  it('refuses an expired or incomplete payload before the code can be consumed', () => {
+    const value = nodePairingQrValue(payload);
+    expect(() => pairingCodeFromCarrier(value, payload.expiresMs)).toThrow('配对码已过期');
+    expect(() => pairingCodeFromCarrier(value.replace('"browser"', '"files"'))).toThrow(
+      '配对码格式无效'
+    );
+    expect(() => readNodePairingQr('keeco-node-pair:')).toThrow();
   });
 });

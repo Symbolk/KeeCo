@@ -322,6 +322,7 @@ export function normalizeListQuery(query: ListQuery): ListQuery {
     page,
     pageSize,
     offset: (page - 1) * pageSize,
+    ...(query.id ? { id: query.id } : {}),
     search,
     type: validType(type) ? type : '',
     status: validStatus(status) ? status : '',

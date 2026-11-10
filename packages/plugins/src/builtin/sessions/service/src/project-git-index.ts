@@ -1,6 +1,6 @@
 import { readGitBytes as bytes } from './project-git-files.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, open, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { lstat, open, rename, rm, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   parseProjectGitStatus,
@@ -44,6 +44,12 @@ const changed = () => new ProjectError('project_conflict', revisionConflictMessa
 const unavailable = () => new ProjectError('project_unavailable', 'Git 索引不可用或超出读取限制。');
 const MAX_INDEX = 16 * 1024 * 1024;
 const MAX_FILE = 1024 * 1024;
+
+// Git uses the index timestamp to decide when cached file stats need a content
+// check. A copy may use an earlier timestamp, but a newer one can hide edits.
+async function gitIndexTimestamp(path: string) {
+  return Math.floor((await lstat(path)).mtimeMs / 1000);
+}
 
 async function releaseLock(file: FileHandle, path: string) {
   const owned = await file.stat();
@@ -550,8 +556,11 @@ export class ProjectGitIndex {
     const lockPath = join(this.port.gitDir, 'index.lock');
     let lock;
     try {
-      if (initial.index) await writeFile(temporary, initial.index, { flag: 'wx', mode: 0o600 });
-      else await this.command(['read-tree', '--empty'], temporary);
+      if (initial.index) {
+        const timestamp = await gitIndexTimestamp(join(this.port.gitDir, 'index'));
+        await writeFile(temporary, initial.index, { flag: 'wx', mode: 0o600 });
+        await utimes(temporary, timestamp, timestamp);
+      } else await this.command(['read-tree', '--empty'], temporary);
       // Keep each sandbox command below its argv limit; the final publication remains atomic.
       for (let offset = 0; offset < paths.length; offset += 40) {
         const batch = paths.slice(offset, offset + 40);
@@ -577,7 +586,9 @@ export class ProjectGitIndex {
       if (current.review.revision !== input.expectedRevision) throw changed();
       const replacement = await bytes(temporary, MAX_INDEX);
       if (!replacement) throw unavailable();
+      const timestamp = await gitIndexTimestamp(temporary);
       await lock.writeFile(replacement);
+      await lock.utimes(timestamp, timestamp);
       await lock.sync();
       await this.port.validate();
       // Publish only the reviewed result; working files and unrelated staged paths stay intact.

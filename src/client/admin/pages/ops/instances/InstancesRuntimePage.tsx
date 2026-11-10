@@ -1,3 +1,4 @@
+import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 /**
  * 「实例与容器」页面 —— 双面板 Master-Detail 重设计版。
  * 左：实例列表（搜索/状态筛选）；右：选中实例的容器 + 监控（3 图，可放大）+ 事件/审计。
@@ -78,6 +79,7 @@ function OpsActionModal({
   onCancel: () => void;
   onSubmit: (body: OpsActionRequest) => void;
 }) {
+  const pageDraft = useManagementFormDraft(Boolean(state), loading);
   const [form] = Form.useForm<{ reason?: string; acknowledged?: boolean }>();
   return (
     <Modal
@@ -104,7 +106,7 @@ function OpsActionModal({
         if (open) form.resetFields();
       }}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} onValuesChange={pageDraft.changed} layout="vertical">
         <Form.Item
           name="reason"
           label="原因"

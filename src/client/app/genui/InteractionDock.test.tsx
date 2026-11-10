@@ -233,8 +233,10 @@ describe('InteractionDock', () => {
     await waitFor(() =>
       expect(
         (within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled
-      ).toBe(false)
+      ).toBe(true)
     );
+    fireEvent.click(within(card).getByRole('button', { name: '拒绝' }));
+    expect(onDecideApproval).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a failed decision on the card', async () => {

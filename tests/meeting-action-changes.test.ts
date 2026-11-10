@@ -72,3 +72,19 @@ it('allows explicitly reviewed merging without treating identical source positio
     validateMeetingActionChanges(prior, [merged], [review, { ...review, previousIndex: 1 }], 2)
   ).not.toThrow();
 });
+
+it('consumes each retained position once, including positions claimed by an explicit correction', () => {
+  expect(() => validateMeetingActionChanges([action, action], [action], [], 1)).toThrow(
+    '已有待办 1'
+  );
+  expect(validateMeetingActionChanges([action, action], [action, action], [], 1)).toEqual([
+    [0],
+    [1]
+  ]);
+  expect(() =>
+    validateMeetingActionChanges([action, correction], [correction], [review], 2)
+  ).toThrow('已有待办 1');
+  expect(
+    validateMeetingActionChanges([action, correction], [correction, correction], [review], 2)
+  ).toEqual([[0], [1]]);
+});

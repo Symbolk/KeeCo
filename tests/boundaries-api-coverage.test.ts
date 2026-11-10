@@ -1255,6 +1255,36 @@ describe('api coverage ledger', () => {
   // edits moved route locators. There is no pending branch anymore: a missing
   // or drifting ledger fails this test outright — coverage evidence must be
   // real or absent-and-loud, never "PENDING but green".
+  it('discovers routes registered by literal wrapper calls and finite loops within their own scope', async () => {
+    const root = await ledgerFixture();
+    await writeFile(
+      join(root, 'apps/api/src/feature.ts'),
+      `
+      const suffix = '/outer';
+      const action = 'outer';
+      const base = '/api/v1/feature';
+      function register(app) {
+        const read = (suffix, handler) => { app.get(base + suffix, handler); };
+        read('/info', handler);
+        for (const action of ['open', 'close'] as const) {
+          app.post(base + '/' + action, handler);
+        }
+      }
+      function unrelated(read) { read('/unrelated', handler); }
+    `
+    );
+    const discovered = await discoverNodeRoutes(root);
+    expect(
+      discovered.routes
+        .filter((r) => r.file.endsWith('/feature.ts'))
+        .map((r) => [r.method, r.match])
+    ).toEqual([
+      ['GET', '/api/v1/feature/info'],
+      ['POST', '/api/v1/feature/open'],
+      ['POST', '/api/v1/feature/close']
+    ]);
+  });
+
   it('the real-repo ledger validates against live discovery', async () => {
     const ledgerPath = join(repoRoot, 'docs/migration/api-coverage.json');
     const ledgerText = await readFile(ledgerPath, 'utf8');

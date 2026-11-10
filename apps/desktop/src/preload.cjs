@@ -15,7 +15,7 @@
 // The sandboxed preload has no module loader: CommonJS `require` is the only
 // way to reach `electron`, and the `require` free variable is the sandbox's
 // own, not Node's. Both rules are therefore disabled for this one line.
-// eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({

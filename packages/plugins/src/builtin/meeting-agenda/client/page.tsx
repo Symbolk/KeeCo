@@ -1,32 +1,62 @@
+import { PersonalEventDialog } from './personal-event';
 import { ManualEventDialog } from './manual-event';
-import { AgendaSourceStatus } from './source-status';
+import { ScheduleDetail } from './schedule-detail';
 import type { AgendaRecordingRequest } from './recording-request';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   supportedAgendaProviders,
+  todoWallTime,
   type AgendaEvent,
   type AgendaProvider,
+  type AgendaSource,
   type AgendaSnapshot
 } from '@keeco/contracts';
 import type { AgendaCapabilities } from '@keeco/contracts';
-import { Button, Tabs } from '@keeco/components/basic';
+import { Button, Dropdown, Select, Tabs } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { CalendarConnectionDialog } from './calendar-connection';
 import { CaldavConnectionDialog } from './caldav-connection';
 import { TencentConnectionDialog } from './tencent-connection';
 import { InvitationDialog } from './invitation';
-import { AgendaProviderLabel } from './provider-label';
-import { OpenMeetingButton } from './open-meeting';
-import { AgendaEventCard, agendaHasEnded as hasEnded } from './card';
+import { agendaHasEnded as hasEnded } from './card';
 import { groupAgendaOccurrences } from '../occurrences';
-import { useSearchParams } from 'react-router-dom';
+import { AgendaProviderLabel } from './provider-label';
+import { AgendaSourceStatus } from './source-status';
+import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  addDays,
+  agendaSourceName,
+  clock,
+  dayHeading,
+  dateNumber,
+  eventDateKey,
+  validAgendaDay,
+  monthDay,
+  monthTitle,
+  viewerZone,
+  weekdayLabel,
+  weekStart
+} from './schedule-format';
 
 const path = '/api/v1/meeting-agenda';
-
 const message = (cause: unknown) =>
   cause instanceof Error && cause.message !== 'Request could not be completed'
     ? cause.message
     : '日程操作失败，请重试。';
+
+function sourceProblem(source: AgendaSource) {
+  if (!source.enabled) return 'off' as const;
+  if (
+    source.syncErrorKind === 'authorization' ||
+    source.connection === 'disconnected' ||
+    (source.connection === 'error' && !source.providerCalendar)
+  )
+    return 'authorization' as const;
+  if (source.syncError || source.connection === 'error') return 'sync' as const;
+  return 'ok' as const;
+}
+
 export default function AgendaPage({
   assertActive,
   onOpenSession,
@@ -40,44 +70,122 @@ export default function AgendaPage({
   onOpenSession?: (sessionId: string) => void;
   onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }) {
+  const navigate = useNavigate();
+  const { state: routeState } = useLocation();
   const [params, setParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState<AgendaSnapshot>();
   const [syncingSourceId, setSyncingSourceId] = useState<string>();
-  const occurrences = useMemo(
-    () => (snapshot ? groupAgendaOccurrences(snapshot.events, snapshot.sources) : []),
-    [snapshot]
-  );
   const [capabilities, setCapabilities] = useState<AgendaCapabilities>();
   const [due, setDue] = useState<AgendaEvent[]>([]);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [connectionForm, setConnectionForm] = useState<'feishu' | 'tencent-meeting'>();
   const [importForm, setImportForm] = useState(false);
-  const [manualForm, setManualForm] = useState(false);
-  const [joiningEventId, setJoiningEventId] = useState<string>();
-  const joining = occurrences.find((group) =>
-    group.members.some((event) => event.id === joiningEventId)
-  )?.event;
-  const focused = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!focusEventId || !snapshot || focused.current === focusEventId) return;
-    focused.current = focusEventId;
-    const event = occurrences.find((group) =>
-      group.members.some((item) => item.id === focusEventId)
-    )?.event;
-    if (event) setJoiningEventId(focusEventId);
-    else setError('日程已不可用。');
-  }, [focusEventId, snapshot, occurrences]);
+  const [editing, setEditing] = useState<AgendaEvent>();
+  const [dismissedFocus, setDismissedFocus] = useState<string>();
+  const zone = viewerZone();
+  const today = todoWallTime(new Date().toISOString(), zone.zone).slice(0, 10);
+  const dayParam = params.get('day');
+  const weekParam = params.get('week');
+  const selected = validAgendaDay(dayParam)
+    ? dayParam
+    : validAgendaDay(weekParam)
+      ? weekParam
+      : today;
+  const week = weekStart(selected);
+  const span = params.get('span') === '1' ? 1 : 7;
+  const rangeStart = span === 1 ? selected : week;
+  const requestedCalendar = params.get('calendar');
+  const calendarFilter = snapshot?.sources.some((source) => source.id === requestedCalendar)
+    ? requestedCalendar!
+    : 'all';
+  const tab = params.get('tab') === 'sources' ? 'sources' : 'events';
+  const manualForm = params.get('create') === '1';
+  const requestedEvent =
+    params.get('event') ||
+    params.get('agendaEvent') ||
+    (focusEventId && focusEventId !== dismissedFocus ? focusEventId : undefined);
+  const rangeEnd = addDays(rangeStart, span);
+  const visibleEvents = useMemo(() => {
+    if (!snapshot) return [];
+    return groupAgendaOccurrences(snapshot.events, snapshot.sources)
+      .map((group) => ({
+        ...group,
+        event:
+          calendarFilter === 'all'
+            ? group.event
+            : (group.members.find((member) => member.sourceId === calendarFilter) ?? group.event)
+      }))
+      .filter((group) => {
+        if (
+          calendarFilter !== 'all' &&
+          !group.members.some((member) => member.sourceId === calendarFilter)
+        )
+          return false;
+        if (
+          group.event.status === 'cancelled' ||
+          snapshot.sources.some((source) => source.id === group.event.sourceId && !source.enabled)
+        )
+          return false;
+        const key = eventDateKey(group.event, zone.zone);
+        if (!key) return true;
+        const end =
+          group.event.calendarDates?.end ??
+          (group.event.endsAt && Date.parse(group.event.endsAt) > Date.parse(group.event.startsAt!)
+            ? addDays(
+                todoWallTime(
+                  new Date(Date.parse(group.event.endsAt) - 1).toISOString(),
+                  zone.zone
+                ).slice(0, 10),
+                1
+              )
+            : addDays(key, 1));
+        return key < rangeEnd && end > rangeStart;
+      })
+      .sort(
+        (a, b) =>
+          (a.event.startsAt ?? '').localeCompare(b.event.startsAt ?? '') ||
+          a.event.id.localeCompare(b.event.id)
+      );
+  }, [snapshot, calendarFilter, rangeStart, rangeEnd, zone.zone]);
+  const groups = useMemo(() => {
+    const map = new Map<string, typeof visibleEvents>();
+    for (const group of visibleEvents) {
+      const start = eventDateKey(group.event, zone.zone);
+      const key = start && start < rangeStart ? rangeStart : (start ?? 'undated');
+      map.set(key, [...(map.get(key) ?? []), group]);
+    }
+    return [...map.entries()];
+  }, [visibleEvents, zone.zone, rangeStart]);
+  const selectedEvent = snapshot?.events.find((event) => event.id === requestedEvent);
   const mounted = useRef(true);
   const pending = useRef(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const readSequence = useRef(0);
+  const replaceParams = useCallback(
+    (mutate: (next: URLSearchParams) => void) => {
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          mutate(next);
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setParams]
+  );
   const refresh = useCallback(async () => {
     assertActive();
+    const sequence = ++readSequence.current;
     const [next, reminders, capability] = await Promise.all([
       apiGet<AgendaSnapshot>(path),
       apiGet<{ events: AgendaEvent[] }>(`${path}/due`),
       apiGet<AgendaCapabilities>(`${path}/capability`)
     ]);
-    if (mounted.current) {
+    if (mounted.current && sequence === readSequence.current) {
+      setReadError('');
       setSnapshot(next);
       setDue(reminders.events);
       setCapabilities(capability);
@@ -91,9 +199,8 @@ export default function AgendaPage({
       loading = true;
       try {
         await refresh();
-        if (mounted.current) setError('');
       } catch (cause) {
-        if (mounted.current) setError(message(cause));
+        if (mounted.current) setReadError(message(cause));
       } finally {
         loading = false;
       }
@@ -107,6 +214,16 @@ export default function AgendaPage({
       document.removeEventListener('visibilitychange', load);
     };
   }, [refresh]);
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const saved = window.sessionStorage.getItem('keeco-agenda-scroll');
+    if (saved) node.scrollTop = Number(saved);
+    const onScroll = () =>
+      window.sessionStorage.setItem('keeco-agenda-scroll', String(node.scrollTop));
+    node.addEventListener('scroll', onScroll, { passive: true });
+    return () => node.removeEventListener('scroll', onScroll);
+  }, []);
   async function run(action: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
@@ -117,12 +234,11 @@ export default function AgendaPage({
       await action();
       if (mounted.current) await refresh();
     } catch (cause) {
-      // A failed sync may have updated the source state; keep it visible without another click.
       if (mounted.current) {
         try {
           await refresh();
         } catch {
-          /* Retain existing cards if the server is unavailable. */
+          /* Keep the current list when refresh itself fails. */
         }
         if (mounted.current) setError(message(cause));
       }
@@ -131,249 +247,487 @@ export default function AgendaPage({
       if (mounted.current) setBusy(false);
     }
   }
-  function card(event: AgendaEvent, reminder = false) {
-    const source = snapshot?.sources.find((item) => item.id === event.sourceId);
-    const members = occurrences.find((group) => group.event.id === event.id)?.members ?? [event];
-    const providers = members
-      .map((member) => snapshot?.sources.find((item) => item.id === member.sourceId)?.provider)
-      .filter((provider): provider is AgendaProvider => !!provider);
-    const ended = hasEnded(event);
-    return (
-      <AgendaEventCard
-        key={event.id}
-        event={event}
-        layout="row"
-        source={source}
-        providers={providers}
-        busy={busy}
-        nativeLaunch={capabilities?.nativeLaunch}
-        onRecord={capabilities?.meetingSession ? onRecord : undefined}
-        assertActive={assertActive}
-      >
-        {(event.meetingBinding || !event.joinUrl) &&
-          capabilities?.meetingSession &&
-          onOpenSession && (
-            <Button
-              type="text"
-              disabled={
-                busy ||
-                (!event.meetingBinding &&
-                  (event.calendarMissing ||
-                    event.status === 'cancelled' ||
-                    ended ||
-                    !source?.enabled ||
-                    (source.providerCalendar && source.connection !== 'connected') ||
-                    (!event.joinUrl && !capabilities?.meetingSession)))
-              }
-              onClick={() =>
-                void run(async () => {
-                  const result =
-                    event.meetingBinding?.state === 'ready'
-                      ? { sessionId: event.meetingBinding.sessionId }
-                      : await apiCommand<{ sessionId: string }>(path, {
-                          action: 'prepare-meeting',
-                          eventId: event.id
-                        });
-                  if (mounted.current) {
-                    window.dispatchEvent(new Event('keeco-projects-changed'));
-                    onOpenSession(result.sessionId);
-                  }
-                })
-              }
-            >
-              会议会话
-            </Button>
-          )}
-        {reminder && (
-          <Button
-            type="text"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await apiCommand(path, {
-                  action: 'dismiss',
-                  eventId: event.id,
-                  until: new Date(Date.now() + 10 * 60_000).toISOString()
-                });
-              })
-            }
-          >
-            10 分钟后提醒
-          </Button>
-        )}
-      </AgendaEventCard>
+  function openEvent(id: string) {
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('event', id);
+        next.delete('agendaEvent');
+        return next;
+      },
+      { state: { agendaList: true } }
     );
   }
+  function closeEvent() {
+    setEditing(undefined);
+    if (focusEventId) setDismissedFocus(focusEventId);
+    if (routeState?.agendaList) void navigate(-1);
+    else
+      replaceParams((next) => {
+        next.delete('event');
+        next.delete('agendaEvent');
+      });
+    window.setTimeout(() => {
+      document.getElementById('agenda-event-' + (requestedEvent ?? ''))?.focus();
+    }, 0);
+  }
+  const localSource = snapshot?.sources.find((source) => source.provider === 'keeco');
+  const localName = localSource ? agendaSourceName(localSource) : '本机 · 我的日程';
+  const failed = (snapshot?.sources ?? []).filter((source) => {
+    const problem = sourceProblem(source);
+    return problem === 'authorization' || problem === 'sync';
+  });
+  const retryable = failed.filter(
+    (source) => sourceProblem(source) === 'sync' && source.providerCalendar
+  );
+  const days = Array.from({ length: 7 }, (_, index) => addDays(week, index));
+  const sources = [...(snapshot?.sources ?? [])].sort(
+    (a, b) =>
+      Number(b.provider === 'keeco') - Number(a.provider === 'keeco') ||
+      agendaSourceName(a).localeCompare(agendaSourceName(b), 'zh')
+  );
+  const shownSources =
+    localSource || !capabilities?.manualCreate || !snapshot
+      ? sources
+      : [
+          {
+            id: 'local',
+            provider: 'keeco' as const,
+            label: '我的日程',
+            enabled: true,
+            connection: 'manual' as const,
+            createdAt: ''
+          },
+          ...sources
+        ];
   return (
     <section
-      className={`meeting-agenda-page${embedded ? ' meeting-agenda-embedded' : ''}`}
-      aria-label="日程安排"
+      className={`keeco-agenda${embedded ? ' keeco-agenda-embedded' : ''}`}
+      aria-label="日程"
     >
-      <header className="meeting-agenda-header">
-        {!embedded && <h1>日程</h1>}
-        <div className="meeting-agenda-actions">
-          <Button
-            type="primary"
-            disabled={!capabilities?.manualCreate}
-            onClick={() => setManualForm(true)}
-          >
-            新建日程
-          </Button>
-          <Button
-            variant="outlined"
-            disabled={capabilities?.textParsing === false}
-            onClick={() => setImportForm(true)}
-          >
-            文本生成日程
-          </Button>
+      <header className="keeco-agenda-header">
+        <Button
+          type="text"
+          aria-label="返回"
+          icon={<ChevronLeft size={20} aria-hidden />}
+          onClick={() => {
+            if (window.history.length > 1) navigate(-1);
+            else void navigate('/session');
+          }}
+        />
+        <h1>日程</h1>
+        <div className="keeco-agenda-header-actions">
+          {tab === 'events' && (
+            <Button
+              variant="outlined"
+              disabled={!capabilities?.textParsing}
+              onClick={() => setImportForm(true)}
+            >
+              文本生成日程
+            </Button>
+          )}
           <Button type="text" disabled={busy} onClick={() => void run(async () => {})}>
             刷新
           </Button>
+          {tab === 'events' && (
+            <Button
+              type="primary"
+              disabled={!capabilities?.manualCreate || localSource?.enabled === false}
+              onClick={() => replaceParams((next) => next.set('create', '1'))}
+            >
+              新建日程
+            </Button>
+          )}
         </div>
       </header>
-      {error && <p role="alert">{error}</p>}
-      {!snapshot && !error && <p role="status">正在读取日程…</p>}
-      {!!due.length && (
-        <section aria-label="会议提醒" aria-live="polite">
-          <h2>即将开始</h2>
-          <div className="meeting-agenda-grid">
-            {occurrences
-              .filter((group) =>
-                group.members.some((member) => due.some((event) => event.id === member.id))
-              )
-              .map((group) => card(group.event, true))}
-          </div>
-        </section>
-      )}
-      <Tabs
-        activeKey={params.get('tab') === 'sources' ? 'sources' : 'events'}
-        onChange={(tab) =>
-          setParams(
-            (previous) => {
-              const next = new URLSearchParams(previous);
-              next.set('tab', tab);
-              return next;
-            },
-            { replace: true }
-          )
-        }
-        items={[
-          {
-            key: 'events',
-            label: '日程列表',
-            children: (
-              <section aria-label="日程列表" className="meeting-agenda-grid">
-                {!snapshot ? null : snapshot.events.length ? (
-                  occurrences
-                    .filter(
-                      (group) =>
-                        !group.members.some((member) =>
-                          due.some((reminder) => reminder.id === member.id)
-                        )
-                    )
-                    .map((group) => card(group.event))
-                ) : (
-                  <p>暂无日程</p>
-                )}
-              </section>
-            )
-          },
-          {
-            key: 'sources',
-            label: '日程来源',
-            children: (
-              <section aria-label="日程来源">
-                {capabilities?.nativeReminders === 'failed' && (
-                  <p role="status">系统提醒暂不可用，请检查客户端和通知权限。</p>
-                )}
-                {supportedAgendaProviders.map((item) => (
-                  <article className="meeting-agenda-source" key={item}>
-                    <h3>
-                      <AgendaProviderLabel providers={[item]} />
-                    </h3>
+      <div className="keeco-agenda-body" ref={scroller}>
+        {(error || readError) && <p role="alert">{error || readError}</p>}
+        {!busy && !readError && requestedEvent && snapshot && !selectedEvent && (
+          <p role="alert">日程已不可用。</p>
+        )}
+        <Tabs
+          activeKey={tab}
+          onChange={(next) =>
+            replaceParams((query) => {
+              query.set('tab', next);
+            })
+          }
+          items={[
+            {
+              key: 'events',
+              label: '日程列表',
+              children: (
+                <div className="keeco-agenda-list">
+                  <p className="keeco-agenda-month">{monthTitle(selected)}</p>
+                  <div className="keeco-agenda-week" role="group" aria-label="日期">
                     <Button
                       type="text"
-                      disabled={capabilities?.externalSourcesAvailable === false}
-                      onClick={() => setConnectionForm(item)}
-                    >
-                      {item === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
-                    </Button>
-                    {snapshot?.sources
-                      .filter((source) => source.provider === item)
-                      .map((source) => (
-                        <div className="meeting-agenda-source-row" key={source.id}>
-                          <div>
-                            {source.label}
-                            <p>
-                              <AgendaSourceStatus
-                                source={source}
-                                syncing={syncingSourceId === source.id}
-                              />
-                            </p>
-                          </div>
-                          {source.providerCalendar && source.enabled && (
-                            <Button
-                              type="text"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  setSyncingSourceId(source.id);
-                                  try {
-                                    await apiCommand(path, {
-                                      action: 'sync-calendar',
-                                      sourceId: source.id
-                                    });
-                                  } finally {
-                                    setSyncingSourceId(undefined);
-                                  }
-                                })
-                              }
-                            >
-                              {source.syncError ? '重试' : '同步'}
-                            </Button>
-                          )}
-                          {source.enabled &&
-                            (source.connection === 'disconnected' ||
-                              source.syncErrorKind === 'authorization' ||
-                              source.syncErrorKind === 'client' ||
-                              (source.connection === 'error' && !source.providerCalendar)) && (
-                              <Button
-                                type="text"
-                                disabled={busy}
-                                onClick={() => setConnectionForm(item)}
-                              >
-                                重新授权
-                              </Button>
-                            )}
+                      aria-label="前7天"
+                      icon={<ChevronLeft size={18} aria-hidden />}
+                      onClick={() =>
+                        replaceParams((next) => {
+                          const start = addDays(week, -7);
+                          next.set('week', start);
+                          next.set('day', start);
+                        })
+                      }
+                    />
+                    <div className="keeco-agenda-days">
+                      {days.map((day, index) => (
+                        <div key={day} className="keeco-agenda-day">
+                          <span>{weekdayLabel(day)}</span>
                           <Button
-                            type="text"
+                            type={day === selected ? 'primary' : 'text'}
+                            aria-pressed={day === selected}
+                            aria-current={day === today ? 'date' : undefined}
+                            aria-label={dayHeading(day, today)}
+                            onClick={() =>
+                              replaceParams((next) => {
+                                next.set('day', day);
+                                next.set('week', week);
+                              })
+                            }
+                            onKeyDown={(keyEvent) => {
+                              const target =
+                                keyEvent.key === 'ArrowRight'
+                                  ? index + 1
+                                  : keyEvent.key === 'ArrowLeft'
+                                    ? index - 1
+                                    : -1;
+                              if (target >= 0 && target < 7) {
+                                keyEvent.preventDefault();
+                                (
+                                  keyEvent.currentTarget.parentElement?.parentElement?.children[
+                                    target
+                                  ]?.querySelector('button') as HTMLButtonElement | null
+                                )?.focus();
+                              }
+                            }}
+                          >
+                            {dateNumber(day)}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                    <Button
+                      type="text"
+                      aria-label="后7天"
+                      icon={<ChevronRight size={18} aria-hidden />}
+                      onClick={() =>
+                        replaceParams((next) => {
+                          const start = addDays(week, 7);
+                          next.set('week', start);
+                          next.set('day', start);
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="keeco-agenda-range">
+                    <strong>
+                      {span === 1
+                        ? monthDay(selected)
+                        : `${monthDay(week)} — ${monthDay(addDays(week, 6))}`}
+                    </strong>
+                    <div className="keeco-agenda-filters">
+                      <Select
+                        aria-label="筛选日历"
+                        value={calendarFilter}
+                        options={[
+                          { value: 'all', label: '全部日历' },
+                          ...(snapshot?.sources ?? []).map((source) => ({
+                            value: source.id,
+                            label: agendaSourceName(source)
+                          }))
+                        ]}
+                        onChange={(value) =>
+                          replaceParams((next) => next.set('calendar', String(value)))
+                        }
+                      />
+                      <Select
+                        aria-label="时间范围"
+                        value={String(span)}
+                        options={[
+                          { value: '7', label: '7天' },
+                          { value: '1', label: '1天' }
+                        ]}
+                        onChange={(value) =>
+                          replaceParams((next) => next.set('span', String(value)))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <p className="keeco-agenda-zone">
+                    {viewerZone(new Date(rangeStart + 'T12:00:00Z')).label}
+                  </p>
+                  <div className="keeco-agenda-nav">
+                    <Button
+                      type="text"
+                      onClick={() =>
+                        replaceParams((next) => {
+                          next.set('week', weekStart(today));
+                          next.set('day', today);
+                        })
+                      }
+                    >
+                      今天
+                    </Button>
+                  </div>
+                  {!snapshot && !error && !readError && <p role="status">正在读取日程…</p>}
+                  {snapshot && groups.length === 0 && <p>暂无日程</p>}
+                  {groups.map(([day, events]) => (
+                    <section
+                      key={day}
+                      id={'agenda-day-' + day}
+                      aria-label={day === 'undated' ? '待定' : dayHeading(day, today)}
+                    >
+                      <h2>{day === 'undated' ? '待定' : dayHeading(day, today)}</h2>
+                      {events.map((group) => {
+                        const event = group.event;
+                        const source = snapshot?.sources.find((item) => item.id === event.sourceId);
+                        const providers = group.members
+                          .map(
+                            (member) =>
+                              snapshot?.sources.find((item) => item.id === member.sourceId)
+                                ?.provider
+                          )
+                          .filter((provider): provider is AgendaProvider => !!provider);
+                        const ended = hasEnded(event);
+                        return (
+                          <button
+                            id={'agenda-event-' + event.id}
+                            key={event.id}
+                            type="button"
+                            className="keeco-agenda-event"
+                            onClick={() => openEvent(event.id)}
+                          >
+                            <span className="keeco-agenda-event-time">
+                              {event.allDay || !event.startsAt ? (
+                                <span>{event.allDay ? '全天' : '待定'}</span>
+                              ) : (
+                                <>
+                                  <span>{clock(event.startsAt, zone.zone)}</span>
+                                  {event.endsAt && <span>{clock(event.endsAt, zone.zone)}</span>}
+                                </>
+                              )}
+                            </span>
+                            <span className="keeco-agenda-event-body">
+                              <span className="keeco-agenda-event-title">{event.title}</span>
+                              {ended && <span>已结束</span>}
+                              {event.location?.name && (
+                                <span className="keeco-agenda-event-meta">
+                                  {event.location.name}
+                                </span>
+                              )}
+                              <span className="keeco-agenda-event-source">
+                                {group.members.length > 1 ? (
+                                  <AgendaProviderLabel providers={providers} />
+                                ) : source ? (
+                                  agendaSourceName(source)
+                                ) : (
+                                  '来源不可用'
+                                )}
+                              </span>
+                              {source &&
+                                (source.connection === 'disconnected' ||
+                                  source.connection === 'error') && (
+                                  <AgendaSourceStatus source={source} />
+                                )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </section>
+                  ))}
+                </div>
+              )
+            },
+            {
+              key: 'sources',
+              label: '日程来源',
+              children: (
+                <div className="keeco-agenda-sources">
+                  {!snapshot && !error && !readError && <p role="status">正在读取日历来源…</p>}
+                  {failed.length > 0 && (
+                    <div className="keeco-agenda-warning" role="status">
+                      <AlertCircle size={20} aria-hidden />
+                      <div>
+                        <p>
+                          {failed.every((source) => source.provider === 'feishu')
+                            ? '飞书日历暂时无法同步'
+                            : `${failed.map((source) => agendaSourceName(source)).join('、')}暂时无法同步`}
+                        </p>
+                        <p>
+                          {failed.some((source) => source.lastSyncedAt)
+                            ? `最近同步于 ${clock(
+                                failed.find((source) => source.lastSyncedAt)!.lastSyncedAt!,
+                                zone.zone
+                              )}。`
+                            : ''}
+                          {(snapshot?.sources ?? []).some(
+                            (source) =>
+                              source.provider === 'keeco' && sourceProblem(source) === 'ok'
+                          ) && '本机日程可正常使用。'}
+                        </p>
+                      </div>
+                      {retryable.length > 0 && (
+                        <Button
+                          type="text"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const issues: string[] = [];
+                              for (const source of retryable) {
+                                setSyncingSourceId(source.id);
+                                try {
+                                  await apiCommand(path, {
+                                    action: 'sync-calendar',
+                                    sourceId: source.id
+                                  });
+                                } catch (cause) {
+                                  issues.push(agendaSourceName(source) + '：' + message(cause));
+                                } finally {
+                                  setSyncingSourceId(undefined);
+                                }
+                              }
+                              if (issues.length) throw new Error(issues.join('；'));
+                            })
+                          }
+                        >
+                          重试
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {shownSources.map((source) => {
+                    const provider = source.provider;
+                    const problem = sourceProblem(source);
+                    const real = snapshot?.sources.some((item) => item.id === source.id);
+                    const subtitle =
+                      syncingSourceId === source.id
+                        ? '正在同步'
+                        : problem === 'off'
+                          ? '不在当前日程列表中显示'
+                          : problem === 'authorization'
+                            ? '需要重新授权'
+                            : problem === 'sync'
+                              ? source.syncError || '上次同步失败'
+                              : source.provider === 'keeco'
+                                ? '本机保存'
+                                : source.connection === 'manual'
+                                  ? '手动整理'
+                                  : source.lastSyncedAt
+                                    ? '已连接'
+                                    : '尚未完成首次同步';
+                    const status =
+                      problem === 'off' ? '已关闭' : problem === 'ok' ? '可用' : '同步失败';
+                    return (
+                      <div className="keeco-agenda-source" key={source.id}>
+                        <CalendarDays size={20} aria-hidden />
+                        <div>
+                          <p>{agendaSourceName(source)}</p>
+                          <p>{subtitle}</p>
+                        </div>
+                        <p
+                          className={
+                            problem === 'ok' || problem === 'off' ? undefined : 'is-failed'
+                          }
+                        >
+                          {status}
+                        </p>
+                        {problem === 'off' && real ? (
+                          <Button
+                            variant="outlined"
                             disabled={busy}
                             onClick={() =>
                               void run(async () => {
                                 await apiCommand(path, {
                                   action: 'set-enabled',
                                   sourceId: source.id,
-                                  enabled: !source.enabled
+                                  enabled: true
                                 });
                               })
                             }
                           >
-                            {source.enabled ? '停用' : '启用'}
+                            开启
                           </Button>
-                        </div>
-                      ))}
-                    {capabilities?.externalSourcesAvailable === false ? (
-                      <p>外部应用授权尚未接通</p>
-                    ) : (
-                      !snapshot?.sources.some((source) => source.provider === item) && <p>未连接</p>
+                        ) : problem === 'authorization' &&
+                          (provider === 'feishu' || provider === 'tencent-meeting') ? (
+                          <Button
+                            variant="outlined"
+                            disabled={busy}
+                            onClick={() => setConnectionForm(provider)}
+                          >
+                            重新授权
+                          </Button>
+                        ) : (
+                          <Dropdown
+                            menu={{
+                              items: [
+                                ...(real && source.provider !== 'keeco' && source.providerCalendar
+                                  ? [{ key: 'sync', label: '同步', disabled: busy }]
+                                  : []),
+                                ...(real
+                                  ? [{ key: 'hide', label: '不在列表中显示', disabled: busy }]
+                                  : []),
+                                { key: 'store', label: '应用商店' }
+                              ],
+                              onClick: ({ key }) => {
+                                if (key === 'store') {
+                                  void navigate('/market?category=builtin-app&search=日程');
+                                  return;
+                                }
+                                if (!real) return;
+                                void run(async () => {
+                                  if (key === 'sync') {
+                                    setSyncingSourceId(source.id);
+                                    try {
+                                      await apiCommand(path, {
+                                        action: 'sync-calendar',
+                                        sourceId: source.id
+                                      });
+                                    } finally {
+                                      setSyncingSourceId(undefined);
+                                    }
+                                  }
+                                  if (key === 'hide')
+                                    await apiCommand(path, {
+                                      action: 'set-enabled',
+                                      sourceId: source.id,
+                                      enabled: false
+                                    });
+                                });
+                              }
+                            }}
+                          >
+                            <Button variant="outlined">管理</Button>
+                          </Dropdown>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {snapshot &&
+                    supportedAgendaProviders.map((provider) =>
+                      snapshot?.sources.some((source) => source.provider === provider) ? null : (
+                        <Button
+                          key={provider}
+                          variant="outlined"
+                          disabled={capabilities?.externalSourcesAvailable === false}
+                          onClick={() => setConnectionForm(provider)}
+                        >
+                          {provider === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
+                        </Button>
+                      )
                     )}
-                  </article>
-                ))}
-              </section>
-            )
-          }
-        ]}
-      />
+                  {capabilities?.externalSourcesAvailable === false && <p>外部应用授权尚未接通</p>}
+                  {capabilities?.nativeReminders === 'failed' && (
+                    <p role="status">系统提醒暂不可用，请检查客户端和通知权限。</p>
+                  )}
+                </div>
+              )
+            }
+          ]}
+        />
+      </div>
       {connectionForm === 'tencent-meeting' &&
         (capabilities?.tencentMeetingCli ? (
           <TencentConnectionDialog
@@ -400,10 +754,15 @@ export default function AgendaPage({
         />
       )}
       <ManualEventDialog
-        open={manualForm}
-        onClose={() => setManualForm(false)}
-        onSaved={() => {
-          setManualForm(false);
+        open={manualForm && !!capabilities?.manualCreate && localSource?.enabled !== false}
+        calendar={localName}
+        onClose={() => replaceParams((next) => next.delete('create'))}
+        onSaved={(eventId) => {
+          replaceParams((next) => {
+            next.delete('create');
+            next.delete('agendaEvent');
+            if (eventId) next.set('event', eventId);
+          });
           void run(async () => {});
         }}
         assertActive={assertActive}
@@ -417,31 +776,80 @@ export default function AgendaPage({
         }}
         assertActive={assertActive}
       />
-      {joining && (
-        <OpenMeetingButton
-          key={joining.id}
-          dialogOnly
-          onClose={() => setJoiningEventId(undefined)}
-          eventId={joining.id}
-          nativeLaunch={capabilities?.nativeLaunch}
-          title={joining.title}
-          onRecord={capabilities?.meetingSession ? onRecord : undefined}
-          disabled={
-            !!(
-              busy ||
-              joining.calendarMissing ||
-              hasEnded(joining) ||
-              !joining.joinUrl ||
-              joining.status === 'cancelled' ||
+      {selectedEvent && (
+        <ScheduleDetail
+          key={selectedEvent.id}
+          event={selectedEvent}
+          source={snapshot?.sources.find((source) => source.id === selectedEvent.sourceId)}
+          due={due.some((event) => event.id === selectedEvent.id)}
+          busy={busy}
+          canOpenSession={!!(capabilities?.meetingSession && onOpenSession)}
+          sessionDisabled={
+            !selectedEvent.meetingBinding &&
+            (selectedEvent.calendarMissing ||
+              selectedEvent.status === 'cancelled' ||
+              hasEnded(selectedEvent) ||
               !snapshot?.sources.some(
                 (source) =>
-                  source.id === joining.sourceId &&
+                  source.id === selectedEvent.sourceId &&
                   source.enabled &&
                   (!source.providerCalendar || source.connection === 'connected')
-              )
-            )
+              ))
           }
-          assertActive={assertActive}
+          onClose={closeEvent}
+          onEdit={() => setEditing(selectedEvent)}
+          onOpenSession={() =>
+            void run(async () => {
+              const result =
+                selectedEvent.meetingBinding?.state === 'ready'
+                  ? { sessionId: selectedEvent.meetingBinding.sessionId }
+                  : await apiCommand<{ sessionId: string }>(path, {
+                      action: 'prepare-meeting',
+                      eventId: selectedEvent.id
+                    });
+              if (mounted.current) {
+                window.dispatchEvent(new Event('keeco-projects-changed'));
+                onOpenSession?.(result.sessionId);
+              }
+            })
+          }
+          onChanged={refresh}
+          meeting={
+            selectedEvent.joinUrl
+              ? {
+                  disabled: !!(
+                    busy ||
+                    selectedEvent.calendarMissing ||
+                    hasEnded(selectedEvent) ||
+                    selectedEvent.status === 'cancelled' ||
+                    !snapshot?.sources.some(
+                      (source) =>
+                        source.id === selectedEvent.sourceId &&
+                        source.enabled &&
+                        (!source.providerCalendar || source.connection === 'connected')
+                    )
+                  ),
+                  nativeLaunch: capabilities?.nativeLaunch,
+                  assertActive,
+                  onRecord: capabilities?.meetingSession ? onRecord : undefined
+                }
+              : undefined
+          }
+        />
+      )}
+      {editing && editing.id === selectedEvent?.id && (
+        <PersonalEventDialog
+          key={`edit-${editing.id}`}
+          event={editing}
+          calendar={
+            snapshot?.sources.find((source) => source.id === selectedEvent.sourceId)
+              ? agendaSourceName(
+                  snapshot.sources.find((source) => source.id === selectedEvent.sourceId)!
+                )
+              : '来源不可用'
+          }
+          onClose={() => setEditing(undefined)}
+          onSaved={() => void run(async () => {})}
         />
       )}
     </section>

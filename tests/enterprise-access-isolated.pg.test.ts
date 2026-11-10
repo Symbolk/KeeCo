@@ -431,6 +431,58 @@ it('honors existing team pool inheritance and tenant grants, including overlappi
   await deniedBoth();
   await world.pool.query('DELETE FROM team_members WHERE team_id=$1', [child]);
 });
+it('follows model visibility after a team membership change and keeps the same account', async () => {
+  const accounts = (await world.pool.query('SELECT id FROM identity_accounts ORDER BY id')).rows;
+  const users = (
+    await world.pool.query('SELECT id FROM identity_users WHERE tenant_id=$1 ORDER BY id', [
+      tenantId
+    ])
+  ).rows;
+  const source = newEntityId();
+  const target = newEntityId();
+  let sourceGrant = '';
+  let targetGrant = '';
+  try {
+    await world.pool.query(
+      "INSERT INTO teams(id,tenant_id,name,created_by) VALUES($1,$2,'授权来源',$3),($4,$2,'授权目标',$3)",
+      [source, tenantId, memberId, target]
+    );
+    await world.pool.query(
+      'INSERT INTO team_members(team_id,user_id,is_primary,added_by) VALUES($1,$2,true,$2)',
+      [source, memberId]
+    );
+    sourceGrant = await grant('team', source);
+    await allowedBoth();
+    const removed = await admin('/api/v1/teams/members/delete', {
+      teamId: source,
+      userId: memberId
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    await deniedBoth();
+    targetGrant = await grant('team', target);
+    await deniedBoth();
+    const added = await admin('/api/v1/teams/members?teamId=' + target, { userIds: [memberId] });
+    expect(added.statusCode, added.body).toBe(201);
+    await allowedBoth();
+    expect((await world.pool.query('SELECT id FROM identity_accounts ORDER BY id')).rows).toEqual(
+      accounts
+    );
+    expect(
+      (
+        await world.pool.query('SELECT id FROM identity_users WHERE tenant_id=$1 ORDER BY id', [
+          tenantId
+        ])
+      ).rows
+    ).toEqual(users);
+  } finally {
+    if (sourceGrant) await world.pool.query('DELETE FROM model_grants WHERE id=$1', [sourceGrant]);
+    if (targetGrant) await world.pool.query('DELETE FROM model_grants WHERE id=$1', [targetGrant]);
+    await world.pool.query('DELETE FROM team_members WHERE team_id=ANY($1::text[])', [
+      [source, target]
+    ]);
+    await world.pool.query('DELETE FROM teams WHERE id=ANY($1::text[])', [[source, target]]);
+  }
+});
 it('disconnects only the selected device while preserving the admin grant and Web use', async () => {
   const id = await grant();
   await allowedBoth();

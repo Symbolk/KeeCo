@@ -1,0 +1,427 @@
+# 统一 Session：领域、事务与事件契约
+
+> 2026-10-06 范围取代：WorkItem 已正式退役，原 2026-09-29「迁入 Session」设计及 B10 产品承诺由 [工作项退役决定](WORK-ITEM-RETIREMENT.md) 取代。保留旧数据和历史回归；不以占位表、旧用例或 delegation 声称 Session 工作项已实现。本文其余历史验证记录不因此成为当前验证结果。
+
+上位：[Harness—Session 全系统设计](../plans/2026-09-29-harness-session-system-design.md)。通用执行、模型治理、服务贡献、持久等待和资源释放详见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)；本文专管产品身份、受理、访问与投影，不创建第二个执行引擎。
+
+日期：2026-09-29。状态：设计基线，未实现、未执行验证。配套 [总设计](../plans/2026-09-29-unified-session-runtime-design.md)、[验收](UNIFIED-SESSION-ACCEPTANCE.md)。本文补齐总设计的可实现边界；与旧 assistant/outer-run 模式冲突的目标定义由本轮方案替代。既有台账、持有权、输入处理证据和 Cordis 安全约束继续有效。
+
+## 1. 一个身份，三种不同的生命周期
+
+| 对象            | 定义                                         | 创建/结束                                             |
+| --------------- | -------------------------------------------- | ----------------------------------------------------- |
+| Product Session | 连续事实、访问边界、资源关系的根；对外叫会话 | 首次成功受理或显式保存时创建；归档不删除，恢复不换 ID |
+| Run             | 有预算、发布绑定、输入与终态的一次推进       | 在同一 Session 内可发生多次；终态不可重新改回 running |
+| RuntimeSession  | Harness 的模型可见日志和 checkpoint          | 随 Run 创建/恢复；不是会话列表或分享的身份            |
+| Login session   | 登录凭据                                     | 沿用 identity 子系统，绝不与上述对象互认              |
+
+新业务 ID 一律由服务端 `@keeco/ids` 签发。浏览器只保留服务端给出的 draft/submission/control token；禁止 crypto.randomUUID、时间戳拼串等替代业务身份。客户端本地 UI key 不可提交为身份。
+
+Session 不携带 assistant/plain/collaboration mode。标题、参与人数、能力、执行策略、模型选择都不是身份的一部分。稳定链接 `/sessions/:sessionId`；来源渠道键仅是别名，不是主键。一个目标完成后仍可在原 Session 继续询问、改变目标或邀请审阅者。
+
+- `open`：允许按权限提交。
+- `archived`：会话只读；归档前必须处理活跃 Run、已接纳队列和自动续行。默认有活跃工作时拒绝归档并返回具体阻塞项，不能悄悄停止。
+- `tombstoned`：不可继续；软删除和保留期限由产品策略控制。永久清理不属于本轮迁移步骤。
+- `fork`：新的 Product SessionId，绑定明确的历史边界与资源引用；不得复制未决授权、活跃租约、队列或自动续行。普通邀请、打开窗口和改标题不 fork。
+
+运行状态、连接状态、阅读位置、产物可用性相互独立。Session 不设一个能覆盖所有事实的 completed 状态。
+
+## 2. 身份和关系
+
+**最终边界（用户明确修订）：Assistant 与 Collaboration 均不保留为产品或业务领域概念，只保留有效能力。** Session 是唯一产品会话身份；目标代码不再拥有 Collaboration 聚合/模式、collaborationId 主关系、独立成员权威或 outer-run 状态机，也不要求先创建/绑定一个协作对象才能使用成员、指派、审阅、共享编辑等能力。
+
+Assistant 同样不是可选模式或可保留的另一层业务对象：旧 `AssistantSessionService`、`assistant_sessions/inputs/activities/goals/interactions/artifacts` 的有效职责分别迁入 Session/Run/Goal/Interaction/资源关系；旧前端 `app/assistant`、`assistantApi`、专用reducer与 `/assistant` 默认入口退役。用户进入“新会话”，业务代码使用 Session 及真实能力名称。Agent只表示执行者或受委托实体，不用AgentSession/ChatSession再造另一个产品根。
+
+模型协议中的 `role: "assistant"`、提供方事件字段和需兼容的模型事实日志角色是消息格式，允许在协议/日志边界按标准保留；它们不得成为产品身份、权限边界、业务模式或页面入口。历史 `assistant` 来源alias、迁移SQL、只读归档可有明确用途地保留；禁止全局字符串替换破坏模型消息或历史恢复。旧业务URL只作有退役期的定位/转译，产品不生成新的旧链接，旧服务不继续写旧表。
+
+本轮清理明确：不再注册 `/assistant` 产品路由或导出旧 Assistant 公共会话契约；语义条目使用 `agent_message`，新会话上下文使用 `agent`。旧来源别名只读，不允许当前创建接口签发新的 `assistant` alias；类型、存储方法及新增数据库约束共同执行该边界。历史回填的完全相同映射重放可作为无写入 no-op，不能更改原行。旧不可变模型日志不重写，原始提供方 `assistant` role 也不改写。
+
+| 原能力                           | 最终归属                                                        |
+| -------------------------------- | --------------------------------------------------------------- |
+| 邀请、成员、可见范围、共享权限   | Session participants/policy 与既有 identity                     |
+| 智能体委托、并行分支、等待、恢复 | Session delegation + 唯一 Run/Call/Attempt 账本及其策略         |
+| 委派、交互和回应                 | Session delegation 与 Interaction；独立 WorkItem 生命周期已退役 |
+| 文档共同编辑、冲突、产物和交付   | document/artifacts + Session 资源/版本关系                      |
+| 旧协作历史与标识                 | 迁移映射/来源alias/只读历史材料，不再成为可写业务根             |
+
+旧 `@keeco/collaboration` 的有效实现抽取到上述职责后，包、服务、路由、事件编码和前端数据层按实施计划退役；不能仅改名或在旧对象上加 `sessionId`。`bindSession`、`SessionJoinMirror` 及双成员镜像仅可作为迁移期材料，不是最终模型。切换后新操作直接写唯一 Session 成员/交互权威，不先写旧参与者再镜像。
+
+历史表与已应用迁移保留核对/审计，确认迁移和保留期后再清理；此设计修订不授权现在删除数据或覆盖其他任务代码。旧URL可定位到Session，暂留协议适配必须有退役期限且只转译到新命令，不实例化原助手或协作服务。现有文字中的“协作/协同”仅描述多人或多Agent共同工作的能力，不再表示领域根、模式、专用运行时或必建对象。
+
+```text
+Tenant / Workspace
+  └─ Session ─ Membership / Alias / Input / Item / Interaction
+       ├─ Run (root) ─ Run (child) ─ Call ─ Attempt ─ Receipt
+       │    └─ RuntimeSession / ContextSnapshot / GraphCheckpoint
+       ├─ Goal（可选）
+       └─ Artifact relation ─ Immutable artifact versions
+                              └─ Surface / Patch / Delivery manifest
+```
+
+- 同一 Session 至多一个非终态 root Run。用 Session 行锁 + 部分唯一约束表达，不仅靠某个进程判断 idle。
+- 子 Run 可并行，必须绑定 parentRunId、输入摘要、结果 schema、权限上限、资源集合、预算预留和 deadline。子 Run 只能写子结果；父 Run 在版本检查后接纳到主上下文。
+- Run 的推进算法可为 Agent/Graph 等封存策略，均经同一领取、派发、回执、取消、预算和结算权威。统一运行机制不要求把 GraphDriver 重写为会话循环，也不允许两个 driver 推进同一 Run。
+- 若 Agent 需要局部图，提交子 Run（graph 策略），等待结果后继续；不得在 Agent 内启动另一个能绕开台账的工作流引擎。
+- RuntimeSession 延用现有 run-bound 映射。新的 Run 从 Product Session 已提交、已授权的事实构建上下文快照；不靠复制旧可变模型对象实现连续性。
+
+### 2.1 Session 包含的动态内容（统一清单）
+
+**本表是 Session 动态内容范围的唯一清单。** 既有对话、执行、协作和产物内容，以及四项目研究补充的有效内容、资源关系、恢复信息、分支和当前工作视图，均明确包含在 Session 中。§12 定义这些内容的演进规则，不替代本清单。序号仅用于范围映射，不是新增业务身份、表或顶层 Item 类型。
+
+| 序号 | Session 包含的动态内容   | 具体内容及动态变化                                                                                               | 用户呈现                                                 | 事实归属 / 详细规则                                     |
+| ---- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| 01   | 对话与输入内容           | 用户消息、附件引用、Agent回复、进展说明、提供方允许公开的思考摘要；补充、排队、接纳与实际采用记录                | 连续消息流、队列与采用反馈；无公开摘要不伪造思考         | Input/消息事实与Item投影；§4/9                          |
+| 02   | 目标、约束与决定         | 当前要求、范围、口径、完成条件、用户决定、待确认解释，以及纠正/撤回/替代版本                                     | 普通要求留在对话，长任务按需查看当前有效要求             | 来源输入/Goal/Interaction；§12.2                        |
+| 03   | 计划、步骤与依赖         | 实际提出的计划、步骤、DSL/图节点关系、依赖阻塞及计划修订；完成度关联真实结果                                     | 有计划才展示，复杂依赖按需展开                           | 既有计划/Graph及投影；§7/8.1                            |
+| 04   | 执行过程与尝试           | Run、Step、模型/工具调用、代码执行、子调用、重试、部分输出、失败/取消尝试与回执                                  | 稳定调用行/调用树，尝试分开，状态原位更新                | Run/Call/Attempt/Receipt权威；§5/9/12.7                 |
+| 05   | 能力使用与来源           | 模型选择、工具、技能、Cordis插件的版本引用；区分可用、发现、读取、调用和采用                                     | 动作旁来源提示，展开查看版本及实际使用证据               | 封存绑定、步骤快照与使用事实；§7                        |
+| 06   | 问题、审批与回应         | 澄清、偏好选择、授权请求、回答、拒绝、过期、阻塞范围和回答采用状态                                               | 原位问题卡及待回应入口；不以普通消息默认批准             | Interaction及输入/调用关系；§4/5.1                      |
+| 07   | 资料、发现与上下文       | 知识/记忆引用、检索结果、发现与依据、历史摘要、压缩覆盖边界、遗漏、实际请求上下文引用                            | 必要引用与可定位依据，按权限展开；未验证结论不冒充已确认 | 源资料/检索结果/ContextSnapshot与派生投影；§6/12.5/12.8 |
+| 08   | 多模态内容及处理证据     | 图片、音频、视频、结构化数据、转写/OCR等派生内容；源版本、页/区域/时间段、处理范围和实际请求使用记录             | 预览及真实处理状态；部分处理/遗漏明确，上传不等于已分析  | 资源版本和解析/模型调用证据；§12.5                      |
+| 09   | 会话资源关联             | 消息引用、当前工作资源集合、执行实际读取版本、产物/交付版本四类关系；关联、解绑与可读性变化                      | 当前资源列表与历史版本引用；解绑不显示为删除文件         | Session资源关系及原资源权威；§12.3                      |
+| 10   | 执行环境与后台活动       | 获授权工作目录/环境引用、长操作/cell、后台进程、子任务、持久等待和定时唤醒的归属与恢复状态                       | 过程详情或当前工作中的运行项；关闭窗口不制造终止         | 既有operation/Run/Goal/等待与环境端口；§5/7/11/12.8     |
+| 11   | 动态界面与操作           | GenUI表格、表单、图表、参数面板、渲染描述、数据版本、动作接纳/冲突；历史可读和当前可操作分开                     | 就地更新或侧栏；恢复不重新执行，过期动作明确提示         | Surface/Interaction与可信渲染协议；§8.2/12.4            |
+| 12   | 文档、产物与交付         | 正文/文件版本引用、人工/Agent补丁、差异、冲突、验证、依赖失效、精确交付清单与回执                                | 预览/编辑/比较/下载，待复核和部分交付并存                | document/artifacts/Call权威；§8.3/8.4                   |
+| 13   | 参与者、委托、指派与审阅 | Session成员及可见范围、Agent委托职责、交互与回应；无Collaboration对象，临时在线presence单独处理                  | 实际邀请/指派时出现，不常驻成员或机器人卡片              | Session membership/delegation/Interaction；§2/6/8.3     |
+| 14   | 分支探索与结果回收       | 父子Session关联、稳定历史边界、继承资源、选中片段、回传结论/产物及主线采用或过期结果                             | 明确来源的分支与回收入口，不静默改写主线                 | fork事实、资源引用和主线Input；§12.6                    |
+| 15   | 内容修订、依赖与有效性   | 来源、版本、corrects/supersedes/retracts、derivedFrom/dependsOn/validatedAgainst关系；有效、被替代、待复核等信息 | 来源/变更/失效提示，详情可追溯；无需另建关系图页面       | 各内容所有者的关系事实与投影；§12.1/12.2                |
+| 16   | 当前工作与运行状态       | 有效要求、发现依据、待回应/阻塞、运行/后台操作、产物/验证/交付五组视图；停止、恢复、unknown与清理状态分别表达    | 按需“当前工作”，每项可定位或回到原操作；不新增固定仪表盘 | 带水位和ACL的可重建投影；§9/12.8                        |
+
+包含的方式必须区分：
+
+- **Session直接拥有的事实/关系**：产品输入、成员、交互和资源关联等沿用各自既定所有者；不复制成另一份权威。
+- **Session引用的运行/资源事实**：调用、模型上下文、文件正文、产物版本和环境由既有服务拥有；表中“包含”不要求把内容字节、状态或执行器搬入Session表。
+- **Session派生视图**：当前有效内容、追踪和当前工作视图从来源事实重建；不独立授权、调度或判定任务成功。
+
+个人未提交草稿、流式未提交片段、在线presence、滚动/焦点/展开状态和连接状态属于临时交互层。它们可以伴随Session显示，但不自动进入持久历史、共享上下文或完成证据；持久化必须经各自明确的提交契约。密钥、进程句柄和隐藏推理不属于面向用户的动态内容。
+
+上述内容按实际需要产生：简单问答只实例化必要输入/回复和执行证据，不能预先创建16组空卡片或要求用户填完所有类别。分类完整性与实现验收分别检查，不因清单存在就标功能已实现。
+
+## 3. 目标持久模型
+
+以下为逻辑名称，研发可对现有表作增量演进；必须提供逐表映射，不得并存两份权威数据。所有外键和查询带 tenant 条件；跨租户引用以复合外键或等价约束拒绝。
+
+| 表/聚合                          | 关键字段与约束                                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| sessions                         | id、tenant_id、workspace_id、owner_id、lifecycle、revision、policy_revision、stop_epoch、main_run_id、next_input_seq、next_event_seq；无 mode          |
+| session_aliases                  | UNIQUE(tenant_id,source_kind,source_id) → session_id；记录迁移来源，不能按标题合并                                                                     |
+| session_memberships              | session_id、principal、role、history_grant、status、policy_revision；至少有效 owner，避免移除最后 owner                                                |
+| session_submissions              | UNIQUE(tenant_id,actor_id,submission_token)、payload_digest、receipt、session/input_id；同 token 不同内容冲突                                          |
+| session_inputs                   | id、session_id、input_seq、actor、kind、target_run、expected_control_revision、authority_ceiling、content、status、claim；UNIQUE(session_id,input_seq) |
+| session_items                    | id、session_id、source_event_id、kind、parent_item_id、audience、revision；消息/过程/问题/产物引用的产品投影，不存第二份执行状态机                     |
+| session_events                   | UNIQUE(session_id,seq)、event_id、source_event_id、schema_version、type、payload、audience、cause；seq 在事务中分配                                    |
+| session_projection_offsets       | 来源日志/partition 和持久 offset；UNIQUE(source_kind,source_event_id,projection_kind)，可重建                                                          |
+| agent_runs（扩展）               | session_id、parent_run_id、run_role、sealed_strategy、stop_epoch、context_snapshot_ref；复用既有 binding/driver_version/lease/预算                     |
+| session_interactions             | id、run/node/call、kind、state、revision、response_token_hash、expires_at、audience、授权范围/参数摘要、blocking_scope、dependency_refs、answer_target |
+| session_goals                    | id、session_id、revision、status、next_wake、stop_epoch、额度、续行策略；不另设执行循环                                                                |
+| session_work_items（退役占位表） | 0164 历史设计遗留；无当前 Session API、业务状态机或 PgSessionStore 写者，不属于产品聚合；保留数据，不补造迁移                                          |
+| session_resource_links           | session、artifact/document/version、来源和 audience；复用现有 artifacts/document 权威，不复制字节表                                                    |
+| artifact_versions / dependencies | 不可变内容摘要、对象引用、base_version、producer_receipt、参数/资料/文本版本依赖；现有文档版本模型优先复用                                             |
+| surfaces / surface_actions       | schema版本、数据revision、绑定参数版本、允许动作、action token、接纳结果；复用交互账本，无单独执行引擎                                                 |
+| delivery_manifest                | 指定资源版本/摘要/目标/授权/外部请求键与回执；复用 call/attempt 记录外部效果                                                                           |
+
+扩展数据库迁移使用编码时的下一个可用编号，不预抢固定编号。已应用 0159 等脚本不可改写。旧 ID 值能无歧义保留则保留；同值不同对象需有来源命名空间的 alias。未知旧格式迁移到可读隔离状态，不能重放未证明的外部动作。
+
+## 4. 输入状态与 API
+
+### 4.1 唯一受理路径
+
+```ts
+// 目标协议示意，具体 Zod 定义由 contracts/session*.ts 实现。
+type SubmitInput = {
+  submissionToken: string; // 服务端签发；首次输入时可预取
+  sessionId?: SessionId; // 缺失：本次首次受理同事务创建
+  kind: 'advance' | 'steer' | 'queue';
+  targetRunId?: RunId; // steer 必填
+  expectedControlRevision?: number; // steer/控制/交互，不用流式 token 序号
+  content: ContentBlock[];
+  attachmentVersionIds: string[]; // 真实已上传、可读的版本
+};
+type Accepted = {
+  status: 'accepted';
+  sessionId: SessionId;
+  inputId: InputId;
+  disposition: 'scheduled' | 'queued' | 'steer_pending';
+  commandReceiptId: string;
+  cursor: string;
+  runId?: RunId;
+};
+```
+
+目标端点：
+
+| 路由                                                            | 行为                                                     |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| POST /api/v1/session-drafts                                     | 给当前主体签发短期 token；不创建会话，不调用模型         |
+| POST /api/v1/session-inputs                                     | 首次/后续受理统一入口；复用 token 重试                   |
+| GET /api/v1/session-submissions/:token                          | 查确切受理结果；仅签发主体可查询                         |
+| GET /api/v1/sessions / :id/snapshot                             | 同一目录和版本化快照；分页游标与 ACL 绑定                |
+| GET /api/v1/sessions/:id/events                                 | SSE，已提交 cursor + 明确区分的实时预览帧                |
+| POST /api/v1/sessions/:id/controls                              | stop/continue/cancel-queued；每次服务端 token 与目标版本 |
+| POST /api/v1/sessions/:id/interactions/:interactionId/responses | 回答/审批，绑定请求、版本和有效期                        |
+| POST /api/v1/sessions/:id/participants                          | 邀请及 history grant；独立于调用委托                     |
+| POST /api/v1/sessions/:id/forks                                 | 显式从确定边界产生新身份，无隐式 fork                    |
+| POST /api/v1/sessions/:id/surfaces/:surfaceId/actions           | 有类型、已授权的 GenUI 动作，不提交任意程序              |
+| POST /api/v1/sessions/:id/resources/:resourceId/patches         | 带 baseVersion 的修改请求，返回已保存版本或冲突          |
+
+旧 self/center/assistant/collaboration 入口经适配器调用同一服务；旧编码可暂留，不得保留旧执行实现作为失败回退。未受理时提供可重试原因；已受理后失败是原输入的结果，不能返回“未发送”诱导另发。
+
+### 4.2 T1：受理事务
+
+1. 校验主体、token、内容限额、附件所有权与版本、Session 可写性；能力/模型检查只读本地持久状态，不能在事务里进行网络探测。
+2. 同库事务先锁 submission token，再锁 Session；不存在则创建 Session + owner membership。用同一事务句柄调用准入端口，不能通过两个独立 Pool 各自提交。
+3. 同 token 相同 payload 返回原回执；不同 payload 返回 409 `submission_conflict`。去重键不是文本本身，同一句话用新凭据可再次发送。
+4. 分配 inputSeq，保存原提交人、输入语义和权限上限。steer 校验 targetRunId 和控制版本，禁止悄悄转向下一个 Run。
+5. 空闲 advance 建立 Run intent/已有台账记录；忙时按明确 queue 语义存入队列。并发 advance 的唯一赢家获得主槽，其余返回实际 queued 结果；不能产生两个 root。
+6. 保存产品事件、提交回执及 outbox。提交成功后才 ACK。通知丢失由扫描 outbox 恢复，不能影响已接纳事实。
+7. 真正执行前再验当前权限、publication 可用性和额度；不满足时进入可见等待/拒绝执行，保留原受理回执和输入。
+
+token 预取失败时保留本地草稿；用户一次点击后可等待 token 再完成提交，不要求再点一次。ACK 丢失时用原 token 查询/重试；只有明确 never-accepted 才展示可修改重发。
+
+### 4.3 T2：进入运行、处理证据
+
+输入状态分开记录：`accepted → queued/attached → runtime_received → applied/processed`。applied 是安全边界采用的证据；processed 延用现有正常结束且确实 claim 输入的持久 turn 证据，不表示外部业务全部成功。
+
+- queue 原子领取：锁 Session 主槽和队列项、检查有效主体/stopEpoch、CAS queued→claimed、创建/绑定 Run、写 outbox 同一事务完成。
+- Run 内 `acceptInput` 沿用 Session 用户事件与接收确认同事务；旧 delivered_at 不能升级为处理证明。
+- steer 在下一安全边界影响未来动作；已派发工具结果不被重新解释。遇到 target 已结束返回 `target_settled`，保留草稿并让用户明确排下一轮。
+- 权限失效输入保持 rejected/blocked 及原因，不悄悄换 owner 执行。移除队列只允许未 claim 项；与 claim 竞争时返回确切结果。
+
+followup/steer 必须贯通桥接到 next-turn/next-step，不能入口区分后都调用 followup。内部 context 注入保留来源和 authority ceiling，不主动唤醒；需要唤醒的子结果通过显式受控输入。每个已领取输入记录采用的 step/request 引用及最终结局。领取后被拒绝、准备失败或取消，与正常处理结束分开；既有持久输入处理证据继续有效。
+
+### 4.4 T3：停止与继续
+
+默认停止作用于当前 root Run 及其子树，同时冻结该会话已排队输入和目标自动续行。事务递增 stopEpoch，记录 cancel intent/outbox；后续派发在同一准入线性化点检查 epoch。用户点击停止后仍可浏览、编辑草稿；新主动发送若存在未知冲突效果，应明确拒绝或只接纳进冻结队列。
+
+- ACK 是“停止请求已接纳”，不是“所有操作已停”。
+- 取消可取消工作；不可取消调用等待 receipt 或标 unknown。释放资源有独立事实，不能覆盖业务成功或失败。
+- Run 停止收敛后可显示已停止，但仍有外部未知效果时必须同时显示待核对，且阻止同资源冲突的新写入。
+- continue 是新控制操作：无终态、可恢复等待时重新唤醒原 Run；原 Run 已终态时创建新 Run 并引用 continuationOf，不复活旧终态。原未知调用只能对账，不能作为新尝试重发。
+- queued 输入/Goal 的恢复策略须在控制命令中明确；continue 当前任务不自动解冻所有后续任务。
+
+## 5. 推进、持有权与恢复
+
+唯一内核复用 `agent-runtime` 的 claim/driver commit/dispatch/receipt/settlement。SessionService 管命令与产品聚合；不实现第二个模型循环。API 无状态受理，Worker 拿租约推进。单进程部署是角色合并，不是另一套算法。
+
+### 5.1 调度
+
+Session 主槽是逻辑排他，Run writer 是物理推进持有权，不能互相代替。全部可执行工作都在等待人类时主槽保留，CPU/模型槽释放；Worker 可持久化检查点后释放 writer，由新 owner 在交互到达时恢复。接收交互不要求原进程在线。非阻塞问题不让整个 Run 挂起。
+
+原生 `session.question` 的持久交接以真实 Question 事实保留 Session 主槽，结束当前模型循环；不为等待人类持续占用工具调用、模型连接或 writer。既有 Run 一旦终态不得复活：回答绑定之后，由同一输入账本创建接续 Run，携带准确的消息与有界工具回执上下文。接续输入使用稳定的服务端凭据；第一次回答同时固定是否接续，HTTP 重试或恢复不能改写该选择。答案、事件与接续输入间的中断由既有 API/worker pump 恢复，不要求用户重答，也不重放已确认工具效果。来源权限、stop epoch 和来源终态由统一持久阻塞门判定。
+
+跨 Session 按租户公平、每租户限额；子 Run 预算从父级预留，不能无限 fan-out。工具并行必须同时满足无数据依赖、显式并行安全元数据、资源冲突检查与额度准入；缺元数据视为 unknown/串行，不默认安全。
+
+同一会话被长时间等待阻塞时，UI 允许继续草稿、回答原问题、排队、停止或显式 fork；不偷开第二个主循环让执行顺序不可解释。
+
+Interaction 的 blockingScope 为 none/dependencies/run，dependencyRefs 指向依赖答案的工作；只有未依赖答案且已授权的工作可以继续。问题回应先入持久账本，再在 Step 边界采用。活动 Run 已结束时，有效回答可产生关联后续输入；过期或失效请求不可应用。偏好询问与审批分开，默认选项和超时都不等于批准。答案改变参数时，失效受影响的派生产物/待执行计划，不改写已派发调用。
+
+### 5.2 事务与 fence
+
+- Session 控制和输入按 Session 行序列化；Run 推进按已有 lease/fence + driverVersion CAS。
+- 多对象锁序固定：submission（若有）→ Session → Run（按 ID 排序）→ Interaction/资源。Run-only 事务不反向取得 Session 锁；通过同事务 outbox 在提交后投影 Session，避免死锁。
+- 原型 seq 不能作生产游标。产品事件使用 Session 锁分配事务性 bigint 序号；JSON 用十进制字符串，不越过 JS 安全整数。
+- outbox/投影重复交付以 sourceEventId 去重。业务投影失败可重建；不能重做工具来修页面。
+- DB 不可达/续租失败：关闭本 owner 的新派发；数据库时间确认过期后其他 Worker 接管。已提交但 ACK 不明的事务通过原命令键核对。
+- stale owner 不能读取新 fence 后继续。晚到 receipt 追加到原 attempt 的证据归档，不能以旧权限推进新 Run；当前 holder 读归档后显式核对。
+- 隔离环境不支持安全进程/文件/网络边界时拒绝代码能力，不能退回主进程 eval。
+
+### 5.3 外部效果与补偿
+
+`pure` 可按规则重试；`idempotent-write` 固定外部键，provider 必须声明覆盖范围/有效期；`non-idempotent` 或不明元数据在发出后丢回执进入 unknown。超时和 lease 到期均不能证明没有发生副作用。
+
+unknown 锁定具体资源；查询原 provider 请求、对象版本或人工凭证完成对账。证明“已发生”则归档完成，证明“未发生”才允许新派发。无法判断时阻塞相关依赖，不假称成功。补偿是另一个有权限、有回执的动作，不改写原历史。
+
+建议调用准入时生成持久 dispatch ticket，绑定 run/call/attempt、fence、stopEpoch、publication、权限版本和额度。worker side effect adapter 消费前复验；已跨准入点的外部请求停止只能按其取消/回执契约处理，不承诺物理世界瞬时停止。
+
+## 6. 输入权、成员与上下文
+
+- owner 管成员/范围；editor 可提交与编辑其获授权资源；reviewer 回应被指派请求；viewer 只读。细粒度授权仍委托既有 identity 服务，不用角色名代替资源判定。
+- 人类 membership、Agent 委托和系统 service principal 分开。邀请一个 Agent 不等于把所有历史和租户凭据给它。
+- 每条输入保留原 operator、authority ceiling、audience。多人输入按服务器接纳次序显示；排队/合并输入不得合并权限。
+- 同一次模型上下文必须遵守输出 audience：只能读取允许向该 audience 派生输出的内容。不能先给模型看私密资料再依赖模型不泄露。
+- 邀请默认选择最小的明确范围，例如当前任务与所选产物；授权之前不共享过去私聊。若共享线程的上下文需引用私密历史，要求明确扩大 history grant 或显式建立隔离分支。
+- Session 快照、缓存、摘要、检索、实时流、工具参数及产物预览均使用同一 ACL。摘要含敏感来源时继承其限制；不把私密内容混入共享压缩摘要。
+- policyRevision 变化使旧视图凭据失效；SSE/WS 立即关闭或重建可见性投影。新派发重新检查权限，旧 publication pin 不保留已被撤回授权。
+
+## 7. 能力与版本
+
+能力快照记录 provider、工具 schema digest、代码 publication、安装/配置版本、模型能力及技能内容摘要。可发现、已安装、可用、已授权、已派发、已应用各是不同事实。
+
+Cordis 是进程内组合/生命周期机制，不是租户安全沙箱或分布式 owner。API 的本地 Fiber 不是集群工具真相；可执行 Worker 的精确 readiness 与有效 owner/publication 决定路由。权限撤销禁止后续派发，代码热更新不偷换在途 Run pin。
+
+技能是有来源/摘要的指导内容，不带执行授权。声明采用技能与实际由其引导的 call 通过 context contribution/source refs 关联，不能只靠模型文字证明执行。MCP 由真实 Cordis adapter 接入，普通 MCP 连接不被标成另一套“插件安装”。
+
+### 7.1 动态扩展与接管
+
+能力发现可在处理过程中发生；已有政策允许的解析/准入自动进行，只有需要新权限或高影响动作时才请求用户决策。Run 封存发布/配置闭包和授权能力上限；已经包含在上限中的 deferred 工具展开、技能读取和资料补充，允许在同 Run 下一 Step 生效。真正新增发布/执行依赖或扩大封存上限，才通过受控 child Run 或后续 Run 的新绑定执行。旧 binding 和已派发 Call 不变，保留 cause/continuation 关系和应用回执。
+
+每个 Step 的请求证据复用已有 request/header 和 checkpoint：记录 inputIds、上下文边界/摘要、模型有效配置、实际工具 schema 摘要与技能贡献引用。准备中的并发配置变化等下一 Step，不改变本次请求。Step 不是新产品身份，也不增加独立调度权威。Call/Attempt 固定实际工具、参数与版本；每次派发复验当前权限及 stopEpoch。模型路由变化仅在已封存闭包允许且有明确选择规则时在下一步生效，不暗中降级模型。
+
+prepared capability 必须固定实际 definition/解析器句柄、schema/output 及 owner/generation，不能仅保存 descriptor 后派发时再按名称查询可变注册表。等待审批期间同名工具更替不得改变已接纳调用。执行仍经过 canonical pipeline 的当前权限 guard/取消检查；旧实现已不可用时明确失效，不静默替换，也不为 pin 而绕过准入。
+
+publication/代码/配置/schema 摘要是不可变内容身份；generation 是具体进程 incarnation 的运行实例。故障接管为相同内容创建新 generation，新 attempt 指向新 owner；历史 attempt/receipt 保留原代次。重复尝试是否允许仍由效果分类决定，不能借“新代次”重试未知写入。
+
+插件声明 placement：可复制的无共享可变资源服务，或需排他的资源 owner。没有声明默认排他；既有 owner 台账控制外部 singleton，不能用 Cordis 本地实例数推断集群安全。全局和租户模型/工具/子任务额度在 PG 预留与结算；估计不足触发后续准入阻断，不让重试或代次切换绕过计费。
+
+上下文快照包含覆盖事件边界、来源/权限版本、摘要生成来源、资源版本。压缩保留原事实；控制状态、未决问题、unknown、预算和产物版本从权威表重新注入。维护工作不抢新用户输入的处理优先级。
+
+### 7.2 工具管线与上下文成本
+
+Native FC、代码编排子调用和 Graph 节点共享既有准入、单调权限 guard、Call/Attempt、预算和结果管线；root/parent call 关联保留。代码 cell 的等待/终止不代表整个外部效果已结束，跨 Worker 可恢复性必须由适配器明确声明；不能通过重放整个代码单元恢复未知写入。确定已完成的调用不因晚到取消而改成未执行，普通结构化工具错误可交回模型处理，清理错误独立记录。
+
+工具声明采用确定顺序和按需发现；上下文分配稳定指令、当前请求、必要历史、工具、检索、结果的预算。大结果存真实资源及可授权引用，模型按需读片段；审计保留原证据。不得通过删除用户约束、未决审批或未知效果来达到 token 预算。
+
+## 8. DSL、GenUI、文本及产物协同
+
+### 8.1 DSL
+
+基线采用 KeeCo-owned 受限 IR；动态 fan-out 有数量/深度/预算上限，循环有显式终止条件与检查点。IR 节点只能引用已封存能力，模型不能以 DSL 字段覆盖身份或权限。checkpoint 固定 IR digest、节点键、已提交结果和待等待项；恢复不重新执行已确认节点。修改在途图产生新版本，只能替换未派发区域并重新验证，否则新建子 Run。
+
+### 8.2 GenUI
+
+Surface 是结构化产物视图，不是任意网页。目标 schema 为白名单布局、文字、表单、表格、指标、图表、版本比较与按钮；拒绝脚本、远程 import、任意 HTML、隐式网络和自动提交。复杂嵌入若未来需要，另有受控 origin/sandbox 权限机制，不属本轮默认路径。
+
+一个 surfaceId + schemaVersion + dataRevision 原位更新。用户 local draft 与服务器数据分开；动作携带 action token、baseDataRevision、参数、期望作用对象。服务器事务校验 schema、ACL、版本、额度、允许动作后记录 Input/Interaction，经过接纳/应用反馈才影响下游。403/409/422 保留草稿；重复 token 返回同一结果。未知组件降级为可读数据与结构化输入，不白屏。
+
+### 8.3 文本共同修改
+
+复用现有文档权威存储。人和 Agent 的持久 patch 均带 baseVersion、目标区间/对象键和权限。不同区段可确定性合并；同区段冲突返回共同基础/你的版本/建议版本。任何自动合并仍产生可回看的新版本，禁止最后写入者获胜。
+
+V1 必须完成版本化 patch + 三方冲突 + 多用户并发提交；光标/presence 是可丢的临时信息，不证明保存。CRDT/OT 如已有编辑器实现可复用，否则后续独立工作包；本次完整闭环不依赖先自研 CRDT。
+
+### 8.4 产物闭环
+
+内容字节沿用 artifacts/document；新版本引用原始资料版本、参数版本、文本版本和 producer receipt。图/表/文档共用参数快照；依赖变化使受影响验证结果失效，不直接篡改旧版。
+
+Blob 与 PG 不能假设跨系统事务：staging → hash/完整性验证 → 同库提交元数据/关系/outbox → available。孤立 staging 定期回收，已提交元数据的缺字节进入可见恢复状态；下载按钮仅在可读真实对象 available 后出现。
+
+交付 manifest 固定对象/version/digest/destination。批准后版本变化必须重新批准。多目标交付逐项记效果，允许真实 partial；邮件、发布、上线分别授权。完成判定同时检查必须产物、验证报告、必要交付回执和未解决风险，不由最后一条模型回复决定。
+
+## 9. 事件、快照与流式渲染
+
+```ts
+type SessionEvent = {
+  eventId: string;
+  sessionId: string;
+  seq: string;
+  schemaVersion: number;
+  source: { kind: 'session' | 'run' | 'document'; id: string; eventId: string };
+  actor: PrincipalRef;
+  cause?: { inputId?: string; runId?: string; callId?: string };
+  type: string;
+  itemId?: string;
+  itemRevision?: number;
+  payload: unknown;
+};
+type PreviewFrame = {
+  sessionId: string;
+  runId: string;
+  itemId: string;
+  attemptId: string;
+  streamEpoch: string;
+  chunkIndex: number;
+  delta: string;
+};
+```
+
+持久事件与临时 preview 明确分开。快照的 `throughCursor` 必须与对应投影水位一致，订阅从该边界向后回放；实时 tail 先缓冲再应用，不留读快照与订阅间隙。服务端 ACK 返回 receipt 后，advance 可落已接纳消息；queue 只进入队列投影、认领后才落正式消息；steer 显示待应用并等待对应回执。后到同 event/item 只去重更新。
+
+由于不同成员能看到的事件不同，客户端不能把原始 seq 不连续直接判成丢包。提供绑定 session/audience/policyRevision 的不透明 cursor 与 `previousCursor` 链；服务端推进过滤后的水位。权限变化、保留窗口过期、未知 schema 时返回 resync_required，再拉对应可见快照。
+
+preview 按 item/attempt/epoch/chunkIndex 去重；断线丢失的临时片段由已提交 checkpoint 或最终 item 替代。不承诺未持久 token 在崩溃后逐字可重放。最终 item 覆盖该身份的预览尾部；旧 epoch 不得在最终结果后追加。打字机只用于新流片段；历史恢复和最终校正直接呈现，不能重新播一遍。
+
+保留每个有权查看的调用入口，但不逐 token 新建行。虚拟化长时间线，按因果归属显示并行与尝试；用户滚动/展开/编辑时保持锚点和焦点。搜索只返回有权事件，日志输出做长度控制和脱敏。
+
+Item 以语义身份聚合多条事件，消息/调用/问题/产物版本各自原位更新；心跳、续租和 token delta 不创建 Item。客户端接纳事件与动画解耦：按帧合并，依据积压数量/年龄追赶，终态校正立即应用。输出原始事实、模型上下文投影和可见 UI 投影各有用途，不能相互替代权威。
+
+## 10. 兼容、部署与冻结边界
+
+详细迁移与验收见实施计划。编码前重读最新 HEAD、已应用迁移和其他智能体新增文件，不能以本轮静态盘点覆盖后续开发。现有本地试运行仍是单进程配置，不能简单删除保护就宣称多副本安全。
+
+本设计允许破坏式替换业务根、内部接口和旧双执行入口；不允许以“重构”抹掉历史数据、授权、未决外部效果、审计、内容字节或有效上游许可。旧应用只读兼容视图可以保留一个过渡发布周期；旧执行器必须在切换后失去写入权。
+
+## 11. Harness 泛化边界
+
+详见 。Harness 统一步骤准备、能力解析、输入/等待、调用调度、资源生命周期和证据输出；产品 Session 与 PG 执行账本各保留自己的权威，不新建超级调度器。
+
+- Agent/Graph 是封存推进策略；代码工具、DSL 和 GenUI 不各拥有一套取消/审批/预算机制。
+- 产品 Session 跨进程长期存在；活跃 generation/Run/call 的 Context 和句柄有界释放，不能因为会话未归档就永久保留资源。
+- 进程接管从持久证据与内容 pin 重建本地作用域；Promise、闭包和 AsyncLocalStorage 不能作为跨进程恢复状态。
+- Hook 明确准备贡献、准入、执行、结果或观察职责；动态 hook 不得抹掉 stopEpoch、权限 guard 或关键持久失败。非关键观察失败不回滚已提交结果。
+- 验证需要纯问答、原生工具、代码编排和图/委托四条真实链共享相同治理，不能用多个独立 demo 证明泛化。
+
+## 12. Session 动态内容契约
+
+本节将四项目借鉴落入产品 Session，补充 §3/6/8/9，不新增内容执行引擎。来源及差异见 。以下逻辑字段按类型适用，复用已有存储；不要求所有内容共用一张万能表。验收为 US-SC01—US-SC08。
+
+### 12.1 内容事实、有效内容、模型上下文与界面
+
+四个视图分别回答：发生过什么、当前哪些内容有效、本次模型实际获得什么、当前用户可以看见和操作什么。原始输入/执行/文档事实仍由各自所有者保存；Session 记录关联并生成投影。事实追加不得由 UI 或模型任意改写；个人草稿不自动进入历史或其他成员的上下文。
+
+| 契约       | 必须保留的关联 / 规则                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| 身份与内容 | 服务端内容/Item身份、kind、schemaVersion、内容版本或引用；本地草稿不取得业务身份               |
+| 因果与来源 | 原提交主体、input/run/step/call/attempt 中适用的引用、源事件和资源版本；显示时间不替代因果顺序 |
+| 可见性     | tenant、audience、当前 policyRevision；关联图、引用标题、数量和失效原因同样受权限控制          |
+| 修订关系   | corrects/supersedes/retracts 等有类型关系，精确指向被影响的内容版本；保留纠正者与理由          |
+| 依赖关系   | dependsOn/derivedFrom/validatedAgainst 等有类型引用，固定源版本；资源服务保留权威版本          |
+| 采用与效果 | 接纳、被指定 Step 采用、验证结果、外部效果分别记录；模型声称“已采用”不是采用证据               |
+
+持久性、有效性与执行结局是不同维度：预览未提交；已提交内容可有效、被替代、被撤回或待复核；相关调用另有成功/失败/取消/unknown。不能用一个 status 同时覆盖这些事实。撤回内容不撤销已经发生的外部效果，补偿仍是新动作。
+
+扩展内容类型必须有可信、带版本的 schema 和纯投影定义；禁止租户上传任意投影脚本。恢复依赖的定义按历史引用保留或提供显式迁移。缺定义时保留原事实、隔离受影响内容、给用户可读的不可用提示；不能猜测它的模型含义或静默遗漏后继续依赖它执行。未知可选显示内容可降级，不阻断无关会话历史。重建不调用模型或工具。
+
+### 12.2 目标、约束与决定的变更
+
+用户明确提出/修改的要求保留原输入证据；Agent 提取的结构化要求在关联校验前属于解释性提案，不自动升格为用户决定。普通要求无需额外确认表单；只有歧义或现有授权规则需要时才询问。审批必须引用原 Interaction 的有效回应，不能由普通“同意”文本或摘要推断。
+
+每项有效要求关联来源输入、适用范围和被替代版本。定向补充先受理，待 Step 采用证据后才标“已用于后续处理”。变更产生依赖失效记录：未派发区域重新校验；已在途调用保持原参数与回执，不能改写；旧结果继续可看，新要求下标待复核；已对外交付版本保留交付事实。
+
+依赖失效由资源版本和已提交因果关系计算；语义影响不确定时标待复核，不能假称知道全部受影响项。更新原事实与失效意图保持同事务/outbox 关系；传播允许异步，但新派发和交付直接复验权威依赖版本，不能利用投影延迟继续过期操作。依赖循环/悬空引用拒绝或隔离，不无限传播。
+
+### 12.3 四种资源关系
+
+| 关系             | 生命周期                                                           |
+| ---------------- | ------------------------------------------------------------------ |
+| 消息附件/引用    | 固定这条消息引用的资源版本与局部位置                               |
+| 会话当前关联资源 | 可添加/解绑的工作集合，独立于会话是否正在运行                      |
+| 执行实际读取     | 固定本次 Step/Call 读取的版本、范围与证据；解绑不抹掉历史          |
+| 产物与交付       | producer、内容版本、验证引用与 delivery manifest；不随当前关联变化 |
+
+关联操作按资源标准身份幂等，权限逐项核验。解绑不删除底层资源、不自动取消运行、不撤销权限；撤权则必须约束当前访问和新派发。资源被删除或不可访问时显示明确状态，不能将旧引用重新指向同名新资源。附件列表、历史和分支不能通过资源关联绕过 ACL。
+
+### 12.4 可恢复的动态界面
+
+Surface/工具 Item 保存渲染协议版本、可信 renderer key、数据版本/内容引用、来源调用、展示提示与可读降级数据。其生成与可用数据遵守原 §8，不等待当前插件市场目录才能识别历史工具内容；不持久化可执行闭包、远程任意脚本或长期有效授权 token。
+
+恢复历史只恢复呈现，不恢复旧动作权限。动作由当前服务端按权限、目标 revision、原交互状态和有效期重新提供可用描述/短期 token；重复请求沿用原幂等回执。旧版本只读或提示更新；未知组件显示表格/文本降级，不白屏、不自动执行。浏览器离线缓存也必须服从会话权限失效规则。
+
+### 12.5 上下文压缩及多模态使用证据
+
+压缩记录覆盖边界、来源版本、权限范围、摘要/投影版本及明确遗漏。待处理输入、有效要求、待回答问题、unknown效果和关键产物版本从权威事实补入，不能只依赖摘要。工具请求/结果的完整关系保留；摘要提交前校验必需事实引用及标识，失败保留原事实且有界重试。
+
+摘要质量检查不能保证所有语义无损。超过模型预算且无法安全压缩时，应缩小读取范围、分段处理或明确阻断，不悄悄删除必要约束。新输入优先于非关键压缩维护；并发压缩按边界和版本提交，不覆盖其间的新事实。摘要和缓存继承来源 ACL，撤权后重建/失效。
+
+多模态内容按实际发生的步骤记录 uploaded/available、parsed/transcribed、included-in-request、provider-acknowledged（提供方确有证据时）及 adopted 引用。各路径不必经历全部阶段：原图直接送模型不要求先OCR；本地解析不证明模型收到原图。不得用“理解完成”作为可证明的状态。
+
+源文件版本、页码/区域/时间段、派生文本/图像版本、解析方式和遗漏范围相互关联。识别失败、仅处理部分片段、摘要未看到图片像素时明确记录；内容替换后旧转写/摘要不自动变为新版。不得因多模态文件已上传就展示“已分析”。
+
+### 12.6 分支边界与结果回收
+
+显式分支从已提交的历史边界和可读资源版本建立新 Session；排除未提交预览，不复制队列、未决批准、租约或自动续行。继承资源按指定边界和授权计算，不能照搬“当前关联资源全部复制”而让历史分支获得未来资料。记录 parent、边界、所选内容和资源引用，不重放外部效果。
+
+向主线回收的是选定结论/产物版本及其依据，不是整个分支日志或成员权限。作为有来源的输入走主线统一受理，先检查主线目标/参数/资源版本；不适用的结果标待复核，不覆盖主线决定。历史有效结果可作参考，不能自动当作当前已验证结果。无关联的普通会话不因标题相同而合并。
+
+### 12.7 失败尝试与内容终局
+
+模型正常终局、失败/取消尝试和实时尾流分别保存；Item 以稳定逻辑关系呈现，尝试之间不拼接成一条成功输出。只展示实际接收或持久保存的部分内容，崩溃前未保存的 token 不补造。重试产生新 Attempt；旧输出标中断并可按权限查看，不自动进入正常模型历史或产物集合。
+
+失败的工具结果可按策略作为明确带错误语义的上下文；模型失败文本是否作为参考须显式标明来源与不完整性。只有满足目标协议的终局内容进入正式回复投影；产物仍由真实字节/版本/验证判定可用，不能因文本终局成功就宣称交付完成。
+
+### 12.8 当前工作状态投影
+
+按需提供五组视图：有效要求/决定、已确认发现及依据、待回应/阻塞依赖、运行/后台操作、产物/验证/交付状态。使用已有 Session/Run/Interaction/资源事实生成，携带与快照一致的水位、policyRevision 和来源引用；不是新任务账本或独立调度器。
+
+“已确认发现”须有实际来源或验证；无依据模型陈述仍按未验证结论表达。后台操作来自现有 Call/operation/child 归属，不因为主页面关闭而丢失，不因页面显示正在运行就判定资源仍存活。执行环境以受权引用关联，凭据和进程句柄不写入公开视图。
+
+跨轮续行从该投影指向的权威事实重新准备上下文，重新检查待决交互、unknown和依赖；读模型可供导航，不能直接授权或判定完成。用户可以定位、回答、修改、停止或查看产物；所有动作仍走原命令路径。多人看到各自权限内的投影，不暴露不可见问题的数量、正文或资源名称。

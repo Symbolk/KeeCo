@@ -1,3 +1,4 @@
+import { MessageSquare } from 'lucide-react';
 import { useEffect, useId, useState, type JSX } from 'react';
 import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -97,16 +98,18 @@ export default function AskQuestion({
     >
       <div className="sess-dock-question-body">
         <header className="sess-dock-head">
-          <div className="sess-dock-title">
-            {total > 1 ? (
-              <span className="sess-dock-kicker">
-                {interfaceCopy('已完成 {{v0}}/{{v1}}', { v0: completed, v1: total })}
-              </span>
-            ) : null}
-            <AskQuestionText>{payload.question ?? interfaceCopy('需要你的补充')}</AskQuestionText>
-          </div>
+          <MessageSquare size={16} aria-hidden />
+          <strong>{interfaceCopy('需要你的答复')}</strong>
+          <span className="sess-decision-status">
+            {submitted
+              ? interfaceCopy('已提交')
+              : total > 1
+                ? interfaceCopy('已完成 {{v0}}/{{v1}}', { v0: completed, v1: total })
+                : interfaceCopy('待回答')}
+          </span>
           {pager}
         </header>
+        <AskQuestionText>{payload.question ?? interfaceCopy('需要你的补充')}</AskQuestionText>
         {payload.reason ? <p className="sess-dock-reason">{payload.reason}</p> : null}
         {options.length ? (
           <Radio.Group
@@ -177,6 +180,9 @@ export default function AskQuestion({
             {error}
           </p>
         ) : null}
+        {!busy && !submitted && total === 1 && (
+          <span className="sess-dock-hint">{interfaceCopy('⌘ / Ctrl + Enter 回答')}</span>
+        )}
         {submitted || busy ? (
           <span className="sess-dock-hint" role="status">
             {submitted ? interfaceCopy('已提交，正在继续…') : interfaceCopy('正在提交…')}
@@ -212,10 +218,12 @@ export default function AskQuestion({
 export function AskQuestionResult({
   question,
   answer,
+  submittedBy,
   answered
 }: {
   question: string;
   answer?: string;
+  submittedBy?: string | undefined;
   answered: boolean;
 }) {
   useInterfaceLanguage();
@@ -235,6 +243,9 @@ export function AskQuestionResult({
             : answer
           : interfaceCopy('已停止等待')}
       </p>
+      {answered && submittedBy && (
+        <small>{interfaceCopy('提交人：{{v0}}', { v0: submittedBy })}</small>
+      )}
     </section>
   );
 }

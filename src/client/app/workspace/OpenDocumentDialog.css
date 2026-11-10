@@ -12,11 +12,10 @@
   min-width: 0;
   gap: 2px;
 }
-.open-document-path .ant-btn {
-  padding-inline: 6px;
+.open-document-path .keeco-button {
   max-width: 100%;
 }
-.open-document-path .ant-btn > span {
+.open-document-path .keeco-button > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -25,16 +24,15 @@
   margin: 0;
   padding: 0;
 }
-.open-document-list .ant-btn {
+.open-document-list .keeco-button {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   min-height: 42px;
   text-align: left;
-  padding-inline: 8px;
 }
-.open-document-list .ant-btn > svg {
+.open-document-list .keeco-button > svg {
   flex-shrink: 0;
   color: var(--ant-color-text-secondary);
 }

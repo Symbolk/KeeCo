@@ -1,0 +1,113 @@
+export interface MonitorEvent {
+  seq: string;
+  type: string;
+  at?: string;
+  runId?: string;
+  kind?: string;
+  status?: string;
+  disposition?: string;
+  note?: string;
+  name?: string;
+  approval?: string;
+  callId?: string;
+  actorId?: string;
+  requests: string[];
+  requestFacts?: {
+    id: string;
+    model: string | null;
+    input: number | null;
+    output: number | null;
+    status: string;
+  }[];
+}
+const names: Record<string, string> = {
+  'run.started': '开始执行',
+  'run.settled': '执行结束',
+  'run.authorization_revoked': '运行授权已撤销',
+  'input.accepted': '收到输入',
+  'input.delivered': '输入已送达',
+  'input.delivery_deferred': '输入延迟送达',
+  'input.queued': '输入已排队',
+  'input.rejected': '输入被拒绝',
+  'question.asked': '等待回答',
+  'question.answered': '已收到回答',
+  'question.follow_up_refused': '后续输入被拒绝',
+  'agent.message.committed': '回复已生成',
+  'agent.message.interrupted': '回复中断',
+  'artifact.available': '产物已生成',
+  'artifact.validation': '产物校验',
+  'plan.updated': '计划更新',
+  'goal.created': '目标已创建',
+  'goal.updated': '目标更新',
+  'goal.woken': '目标唤醒',
+  'goal.stopped': '目标停止',
+  'delegation.updated': '委派进度',
+  'context.compacted': '上下文已整理',
+  'skill.applied': '载入技能',
+  'plugin.applied': '载入插件',
+  'knowledge.retrieved': '知识检索',
+  'surface.published': '交互已呈现',
+  'surface.action': '收到交互操作',
+  'delivery.approved': '交付已获授权',
+  'delivery.drafted': '准备交付',
+  'delivery.receipt': '收到交付回执',
+  'session.created': '会话已创建',
+  'graph.sealed': '执行计划已确定',
+  'history.user_message': '用户消息',
+  'history.agent_message': '智能体回复'
+};
+export const states: Record<string, string> = {
+  pending: '等待',
+  queued: '排队中',
+  running: '执行中',
+  completed: '已完成',
+  success: '成功',
+  succeeded: '成功',
+  failed: '失败',
+  rejected: '已拒绝',
+  interrupted: '已中断',
+  cancelled: '已取消',
+  canceling: '取消中',
+  canceled: '已取消',
+  approved: '已授权',
+  denied: '已拒绝',
+  recorded: '已记录',
+  unknown: '结果未知',
+  expired: '已过期',
+  idle: '未运行',
+  open: '正常',
+  archived: '已归档',
+  accepted: '已接收',
+  steer_pending: '等待送达',
+  processed: '已处理',
+  applied: '已应用',
+  runtime_received: '运行已接收'
+};
+export function presentMonitorEvent(e: MonitorEvent) {
+  const input = e.type.startsWith('input.');
+  const approval =
+    e.type === 'run.authorization_revoked' || e.type === 'delivery.approved' || Boolean(e.approval);
+  const additional =
+    input && (e.kind === 'steer' || e.kind === 'queue' || e.type === 'input.queued');
+  let title = names[e.type] ?? e.type;
+  if (e.type === 'call.updated') title = e.kind === 'model' ? '模型请求' : '工具调用';
+  if (additional && e.type === 'input.accepted')
+    title = e.kind === 'steer' ? '收到追加输入' : '收到排队输入';
+  const badge = e.approval
+    ? ({ pending: '等待授权', approved: '已授权', rejected: '授权已拒绝', cancelled: '授权已取消' }[
+        e.approval
+      ] ?? e.approval)
+    : approval
+      ? '授权'
+      : additional
+        ? '追加输入'
+        : e.type === 'question.asked'
+          ? '需要回答'
+          : undefined;
+  return {
+    title,
+    badge,
+    state: states[e.status ?? e.disposition ?? ''] ?? e.status ?? e.disposition,
+    attention: approval || additional || e.type === 'question.asked'
+  };
+}

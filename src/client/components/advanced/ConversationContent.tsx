@@ -3,7 +3,13 @@ import { Disclosure } from '../basic/Disclosure';
 import './ConversationContent.css';
 
 type ContentKind =
-  'file' | 'attachment' | 'pinned-message' | 'working-file' | 'scroll-hint' | 'source-link';
+  | 'file'
+  | 'attachment'
+  | 'pinned-message'
+  | 'working-file'
+  | 'plan'
+  | 'scroll-hint'
+  | 'source-link';
 
 /** Content cards retain native document flow; action-button chrome must not reshape their content. */
 export const ConversationContentButton = forwardRef<

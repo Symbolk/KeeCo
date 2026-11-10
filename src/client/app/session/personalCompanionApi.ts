@@ -11,7 +11,6 @@ export const personalCompanionApi = {
         retry
       }
     ),
-  ensure: () => apiCommand<{ companion: PersonalCompanion }>('/api/v1/personal-companion', {}),
   read: () =>
     apiGet<{ companion: PersonalCompanion | null; handoffs: { id: string; title: string }[] }>(
       '/api/v1/personal-companion'
@@ -22,3 +21,8 @@ export const personalCompanionApi = {
       submissionToken
     })
 };
+
+export async function readPersonalCompanionRoute(suffix = '') {
+  const { companion } = await personalCompanionApi.read();
+  return companion ? `/session/${encodeURIComponent(companion.sessionId)}${suffix}` : '/session';
+}

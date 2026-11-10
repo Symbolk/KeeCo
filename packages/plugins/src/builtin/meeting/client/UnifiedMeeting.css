@@ -510,7 +510,7 @@
 }
 .sess-meeting-model-option > small {
   font-size: 11px;
-  color: var(--tlaic-color-text-secondary, #788190);
+  color: var(--keeco-color-text-secondary);
 }
 .sess-meeting-model-heading {
   display: flex;
@@ -518,7 +518,7 @@
   justify-content: space-between;
   padding: 2px 8px 6px;
   font-size: 11px;
-  color: var(--tlaic-color-text-secondary, #788190);
+  color: var(--keeco-color-text-secondary);
 }
 @container meeting-controls (max-width: 580px) {
   .sess-meeting-strip-main {
@@ -545,12 +545,12 @@
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 8px 16px;
-  border-top: 1px solid var(--tlaic-color-border-secondary, #e5e7eb);
+  border-top: 1px solid var(--keeco-color-split);
   padding-top: 16px;
 }
 .sess-meeting-settings-followup > span {
   grid-column: 1 / -1;
-  color: var(--tlaic-color-text-secondary, #788190);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
 }
 @container meeting-controls (max-width: 360px) {

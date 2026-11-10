@@ -9,7 +9,7 @@
   margin-bottom: 24px;
 }
 .scoped-memory h1 {
-  font-size: var(--tlaic-page-title-size, 24px);
+  font-size: var(--keeco-page-title-size);
   margin: 0 0 8px;
   font-weight: 600;
   line-height: 1.35;

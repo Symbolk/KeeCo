@@ -1,27 +1,30 @@
-import { localizedAssetField } from '@keeco/contracts';
+import { useManagementDraft, useManagementTabDraft } from '@keeco/shared/auth/managementDrafts';
+import { assetLocalization, localizedAssetField } from '@keeco/contracts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { assetLocalization } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
-import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { copyTextToClipboard } from '@keeco/components/basic/copyText';
+import { tagAccent } from '@keeco/components/basic/GlobalTags';
+import {
+  AssetFallbackLocaleField,
+  AssetTranslationField
+} from '@keeco/components/advanced/LocalizedTextInput';
 import {
   Alert,
   App,
   Button,
-  ColorPicker,
   CopyableText,
   Form,
   GlobalTag,
   Grid,
+  InlineTabs,
   Input,
-  Modal,
   Select,
   Space,
-  Switch,
   Typography
 } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Copy, Plus, Search, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
@@ -38,6 +41,7 @@ import {
   useGlobalTagsTable,
   useUpdateGlobalTag
 } from '@keeco/shared/hooks';
+import './TagsPage.css';
 
 const { Text } = Typography;
 
@@ -47,9 +51,16 @@ interface TagQueryForm {
   status: GlobalTagStatus | 'all';
 }
 
-type TagFormValues = CreateGlobalTagRequest & {
-  badgeEnabled?: boolean;
-  statusEnabled?: boolean;
+type TagFormValues = {
+  label: string;
+  i18n?: CreateGlobalTagRequest['i18n'];
+  type: GlobalTagType;
+  colorTheme: string;
+  colorHex: string;
+  badgeDisplay: 'show' | 'hide';
+  badge: string;
+  description: string;
+  status: GlobalTagStatus;
 };
 
 const DEFAULT_TAG_FILTERS: TagQueryForm = {
@@ -58,7 +69,7 @@ const DEFAULT_TAG_FILTERS: TagQueryForm = {
   status: 'all'
 };
 
-const tagTypeOptions = [
+export const tagTypeOptions = [
   { label: '通用', value: 'general' },
   { label: '官方', value: 'official' },
   { label: '热门', value: 'hot' },
@@ -71,29 +82,130 @@ const tagTypeOptions = [
   { label: '自定义', value: 'custom' }
 ];
 
-const defaultTagColor = '#7c3aed';
-const systemPrimaryColor = 'var(--admin-color-primary, #3264d6)';
+const colorThemeOptions = [
+  { label: '系统主色', value: 'system' },
+  { label: '蓝紫色', value: 'blue' },
+  { label: '红色', value: 'red' },
+  { label: '橙色', value: 'orange' },
+  { label: '绿色', value: 'green' },
+  { label: '青色', value: 'cyan' },
+  { label: '紫色', value: 'purple' },
+  { label: '深蓝', value: 'geekblue' },
+  { label: '灰色', value: 'gray' },
+  { label: '自定义色', value: 'custom' }
+];
 
-const tagThemeHex: Record<string, string> = {
-  system: defaultTagColor,
-  primary: defaultTagColor,
-  blue: '#7c3aed',
-  red: '#f5222d',
-  orange: '#fa8c16',
-  green: '#22c55e',
-  cyan: '#13c2c2',
-  purple: '#722ed1',
-  geekblue: '#2f54eb',
-  gray: '#8c8c8c'
-};
+export function tagThemeLabel(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'>) {
+  if (tag.colorHex) return '自定义色';
+  if (!tag.colorTheme || tag.colorTheme === 'system' || tag.colorTheme === 'primary') {
+    return '系统主色';
+  }
+  return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? tag.colorTheme;
+}
+
+function tagUsage(count: number, partial: boolean) {
+  if (partial && count === 0) return '未知';
+  return `${partial ? '至少 ' : ''}${count.toLocaleString(interfaceLocale())} 处`;
+}
+
+type TagFocusTarget = { kind: 'record'; id: string } | { kind: 'create' };
+
+interface TagDraft {
+  editKey: string;
+  tab: string;
+  values: TagFormValues;
+}
+
+function escapeFocusValue(value: string) {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function tagMatchesQuery(
+  tag: Pick<GlobalTagView, 'label' | 'badge' | 'description' | 'type' | 'status'>,
+  filters: TagQueryForm
+) {
+  if (filters.type !== 'all' && tag.type !== filters.type) return false;
+  if (filters.status !== 'all' && tag.status !== filters.status) return false;
+  const keyword = filters.keyword?.trim().toLowerCase();
+  if (!keyword) return true;
+  return [tag.label, tag.badge, tag.description].join('\n').toLowerCase().includes(keyword);
+}
+
+function mergeTagRows(server: GlobalTagView[], written: GlobalTagView[], filters: TagQueryForm) {
+  const overlaid = new Map(server.map((row) => [row.id, row]));
+  for (const tag of written) {
+    if (!tagMatchesQuery(tag, filters)) {
+      overlaid.delete(tag.id);
+      continue;
+    }
+    const current = overlaid.get(tag.id);
+    overlaid.set(tag.id, current ? { ...current, ...definedTagFields(tag) } : tag);
+  }
+  const created = written.filter(
+    (tag) => tagMatchesQuery(tag, filters) && !server.some((row) => row.id === tag.id)
+  );
+  const kept = server.flatMap((row) => {
+    const next = overlaid.get(row.id);
+    return next ? [next] : [];
+  });
+  return [...created, ...kept];
+}
+
+function definedTagFields(tag: GlobalTagView): Partial<GlobalTagView> {
+  return Object.fromEntries(Object.entries(tag).filter(([, value]) => value !== undefined));
+}
+
+function savedTagView(value: unknown): GlobalTagView | null {
+  if (!value || typeof value !== 'object') return null;
+  const tag = value as Partial<GlobalTagView>;
+  if (typeof tag.id !== 'string' || !tag.id || typeof tag.label !== 'string') return null;
+  return tag as GlobalTagView;
+}
+
+function revealFocusedField(event: FocusEvent<HTMLElement>) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || typeof target.scrollIntoView !== 'function') return;
+  target.scrollIntoView({ block: 'nearest' });
+}
+
+export function nextSimilarLabel(label: string, existingLabels: string[]) {
+  const base = `${label.trim() || '标签'} 副本`;
+  const existing = new Set(existingLabels.map((item) => item.trim().toLowerCase()).filter(Boolean));
+  if (!existing.has(base.toLowerCase())) {
+    return base;
+  }
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${base} ${index}`;
+    if (!existing.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `${base} ${Date.now()}`;
+}
 
 export default function TagsPage() {
   const screens = Grid.useBreakpoint();
+  const narrow = screens.md === false;
   const { message } = App.useApp();
 
   const queryFormRef = useRef<ProFormInstance<TagQueryForm> | undefined>(undefined);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const [searchParams, setSearchParams] = useSearchParams();
+  const [written, setWritten] = useState<GlobalTagView[]>([]);
+  const returnFocus = useRef<TagFocusTarget>({ kind: 'create' });
+  const pendingFocus = useRef<TagFocusTarget | null>(null);
+
+  // 通过 editId 参数判断是否进入编辑视图：'new' = 新建，UUID = 编辑
+  const editId = searchParams.get('editId') ?? '';
+  useEffect(() => {
+    if (editId && editId !== 'new') {
+      returnFocus.current = { kind: 'record', id: editId };
+      return;
+    }
+    const copyFrom = searchParams.get('copyFrom');
+    if (editId === 'new' && copyFrom) returnFocus.current = { kind: 'record', id: copyFrom };
+  }, [editId, searchParams]);
+
   const filters: TagQueryForm = {
     keyword: tableState.search ?? '',
     type: tagTypeOptions.some((option) => option.value === searchParams.get('type'))
@@ -107,24 +219,11 @@ export default function TagsPage() {
   useEffect(() => {
     queryFormRef.current?.setFieldsValue(filters);
   }, [filters.keyword, filters.type, filters.status]);
-  const [form] = Form.useForm<TagFormValues>();
-  const [modalOpen, setModalOpen] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const submitting = useRef(false);
-  const [editing, setEditing] = useState<GlobalTagView | null>(null);
-  const [templateTag, setTemplateTag] = useState<GlobalTagView | null>(null);
-  const watchedColorHex = Form.useWatch('colorHex', form) || '';
-  const watchedColorTheme = Form.useWatch('colorTheme', form) || 'system';
-  const watchedLabel = Form.useWatch('label', form) || '';
-  const watchedType = Form.useWatch('type', form) || 'custom';
-  const watchedBadge = Form.useWatch('badge', form) || '';
-  const badgeEnabled = Form.useWatch('badgeEnabled', form) ?? false;
-  const statusEnabled = Form.useWatch('statusEnabled', form) ?? true;
-  const pickerColor = watchedColorHex || tagThemeHex[watchedColorTheme] || defaultTagColor;
 
   const tableParams = useMemo(
     () => ({
       ...tableState,
+      includePermissions: true,
       search: filters.keyword?.trim() || undefined,
       type: filters.type === 'all' ? undefined : filters.type,
       status: filters.status === 'all' ? undefined : filters.status
@@ -132,11 +231,66 @@ export default function TagsPage() {
     [filters.keyword, filters.status, filters.type, tableState]
   );
   const tagsQuery = useGlobalTagsTable(tableParams);
+  const canManage = tagsQuery.data?.canManage === true;
+  const denied = [401, 403].includes(tagsQuery.error?.status ?? 0);
   const createTag = useCreateGlobalTag();
   const updateTag = useUpdateGlobalTag();
   const deleteTag = useDeleteGlobalTag();
-  const rows = tagsQuery.error ? [] : (tagsQuery.data?.data ?? []);
-  const total = tagsQuery.data?.pagination?.total ?? rows.length;
+  const serverRows = tagsQuery.error ? [] : (tagsQuery.data?.data ?? []);
+  const rows = tagsQuery.error ? [] : mergeTagRows(serverRows, written, filters);
+  const serverTotal = tagsQuery.data?.pagination?.total ?? serverRows.length;
+  const added = written.filter(
+    (tag) => tagMatchesQuery(tag, filters) && !serverRows.some((row) => row.id === tag.id)
+  ).length;
+  const removed = serverRows.filter((row) => {
+    const next = written.find((tag) => tag.id === row.id);
+    return Boolean(next && !tagMatchesQuery(next, filters));
+  }).length;
+  const total = Math.max(0, serverTotal + added - removed);
+  useEffect(() => {
+    const server = tagsQuery.data?.data;
+    if (!server) return;
+    setWritten((current) => {
+      const next = current.filter((tag) => {
+        const row = server.find((item) => item.id === tag.id);
+        if (!row) return true;
+        return (
+          row.label !== tag.label ||
+          row.badge !== tag.badge ||
+          row.status !== tag.status ||
+          row.type !== tag.type ||
+          row.description !== tag.description ||
+          row.colorTheme !== tag.colorTheme ||
+          row.colorHex !== tag.colorHex ||
+          row.updatedAt !== tag.updatedAt
+        );
+      });
+      return next.length === current.length ? current : next;
+    });
+  }, [tagsQuery.data]);
+  useLayoutEffect(() => {
+    if (editId || !pendingFocus.current) return;
+    const target = pendingFocus.current;
+    const selector =
+      target.kind === 'record'
+        ? `[data-tag-focus="${escapeFocusValue(target.id)}"]`
+        : '[data-tag-focus="create"]';
+    const node = document.querySelector<HTMLElement>(selector);
+    if (!node && target.kind === 'record' && (tagsQuery.isLoading || tagsQuery.isFetching)) return;
+    pendingFocus.current = null;
+    (node ?? document.querySelector<HTMLElement>('[data-tag-focus="create"]'))?.focus();
+  }, [editId, rows, tagsQuery.isFetching, tagsQuery.isLoading]);
+
+  const sourceId = editId === 'new' ? searchParams.get('copyFrom') : editId;
+  const detail = useGlobalTagsTable(
+    { id: sourceId || '', pageSize: 1 },
+    {
+      enabled: Boolean(sourceId && !denied && (canManage || editId !== 'new')),
+      placeholderData: undefined
+    }
+  );
+  const source = detail.data?.data.find((row) => row.id === sourceId);
+  const usagePartial = Boolean(tagsQuery.data?.usageUnavailable?.length);
 
   const handleTagQuery = (values: TagQueryForm) => {
     const next = new URLSearchParams(searchParams);
@@ -160,106 +314,35 @@ export default function TagsPage() {
   };
 
   function openCreate() {
-    setEditing(null);
-    setTemplateTag(null);
-    form.setFieldsValue({
-      label: '',
-      i18n: { defaultLocale: 'zh-CN', translations: {} },
-      type: 'custom',
-      status: 'active',
-      colorTheme: 'system',
-      colorHex: '',
-      sortOrder: 100,
-      badge: '',
-      badgeEnabled: false,
-      description: '',
-      statusEnabled: true
-    });
-    setSaveError('');
-    setModalOpen(true);
+    returnFocus.current = { kind: 'create' };
+    const next = new URLSearchParams(searchParams);
+    next.delete('copyFrom');
+    next.set('editId', 'new');
+    setSearchParams(next, { replace: true });
   }
 
   function openEdit(record: GlobalTagView) {
-    setEditing(record);
-    setTemplateTag(null);
-    form.setFieldsValue({
-      ...record,
-      i18n: assetLocalization(record).i18n,
-      label: assetLocalization(record).label ?? '',
-      description: assetLocalization(record).description ?? '',
-      colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
-      colorHex: record.colorHex || '',
-      badgeEnabled: Boolean(record.badge),
-      statusEnabled: record.status === 'active'
-    });
-    setSaveError('');
-    setModalOpen(true);
+    returnFocus.current = { kind: 'record', id: record.id };
+    const next = new URLSearchParams(searchParams);
+    next.set('editId', record.id);
+    setSearchParams(next, { replace: true });
   }
 
   function openCreateSimilar(record: GlobalTagView) {
-    setEditing(null);
-    setTemplateTag(record);
-    form.setFieldsValue({
-      label: nextSimilarLabel(
-        record.label,
-        rows.map((tag) => tag.label)
-      ),
-      type: record.type || 'custom',
-      status: record.status || 'active',
-      colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
-      colorHex: record.colorHex || '',
-      sortOrder: record.sortOrder || 100,
-      badge: record.badge || '',
-      badgeEnabled: Boolean(record.badge),
-      description: assetLocalization(record).description ?? '',
-      statusEnabled: record.status !== 'disabled'
-    });
-    setSaveError('');
-    setModalOpen(true);
+    returnFocus.current = { kind: 'record', id: record.id };
+    const next = new URLSearchParams(searchParams);
+    next.set('editId', 'new');
+    next.set('copyFrom', record.id);
+    setSearchParams(next, { replace: true });
   }
 
-  async function submitTag() {
-    if (submitting.current) return;
-    submitting.current = true;
-    setSaveError('');
-    try {
-      await form.validateFields();
-      const values = form.getFieldsValue(true);
-      const visualSource = editing ?? templateTag;
-      const colorHex = String(values.colorHex ?? '').trim();
-      const payload: CreateGlobalTagRequest = {
-        label: values.label,
-        i18n: values.i18n,
-        iconKey: visualSource?.iconKey ?? '',
-        avatarUrl: visualSource?.avatarUrl ?? '',
-        badge: values.badgeEnabled ? values.badge?.trim() || '' : '',
-        colorTheme: colorHex ? 'custom' : values.colorTheme || 'system',
-        colorHex: colorHex,
-        type: values.type || 'custom',
-        description: values.description ?? '',
-        status: values.statusEnabled === false ? 'disabled' : 'active',
-        sortOrder: visualSource?.sortOrder ?? values.sortOrder ?? 100
-      };
-      if (editing) {
-        await updateTag.mutateAsync({ id: editing.id, body: payload });
-        message.success('标签已更新');
-      } else {
-        await createTag.mutateAsync(payload);
-        message.success('标签已创建');
-      }
-      setModalOpen(false);
-      setEditing(null);
-      setTemplateTag(null);
-      form.resetFields();
-      void tagsQuery.refetch();
-    } catch (error) {
-      // Validation already marks the corresponding fields.
-      if (!(error && typeof error === 'object' && 'errorFields' in error)) {
-        setSaveError(error instanceof Error ? error.message : '保存失败，请重试');
-      }
-    } finally {
-      submitting.current = false;
-    }
+  function closeEdit() {
+    pendingFocus.current = returnFocus.current;
+    const next = new URLSearchParams(searchParams);
+    next.delete('editId');
+    next.delete('copyFrom');
+    setSearchParams(next, { replace: true });
+    void tagsQuery.refetch();
   }
 
   const columns: ProColumns<GlobalTagView>[] = [
@@ -271,7 +354,7 @@ export default function TagsPage() {
       order: 3,
       fieldProps: {
         allowClear: true,
-        prefix: <Search size={14} aria-hidden />,
+        prefix: <Search size="1em" aria-hidden />,
         placeholder: '标签名称、徽标或描述'
       }
     },
@@ -282,16 +365,16 @@ export default function TagsPage() {
       search: false,
       width: 220,
       sorter: true,
-      render: (_dom, record) => <GlobalTag tag={record} showFallbackMark />
-    },
-    {
-      title: 'ID',
-      dataIndex: 'id',
-      key: 'id',
-      search: false,
-      width: 180,
-      ellipsis: true,
-      render: (_dom, record) => <CopyableText value={record.id} ellipsis />
+      render: (_dom, record) => (
+        <Button
+          type="link"
+          aria-label={record.label}
+          data-tag-focus={record.id}
+          onClick={() => openEdit(record)}
+        >
+          <GlobalTag tag={record} showFallbackMark />
+        </Button>
+      )
     },
     {
       title: '类型',
@@ -309,14 +392,6 @@ export default function TagsPage() {
         tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type
     },
     {
-      title: '徽标',
-      dataIndex: 'badge',
-      key: 'badge',
-      search: false,
-      width: 90,
-      render: (_dom, record) => record.badge || <Text type="secondary">无</Text>
-    },
-    {
       title: '主题',
       dataIndex: 'colorTheme',
       key: 'colorTheme',
@@ -324,26 +399,19 @@ export default function TagsPage() {
       width: 120,
       render: (_dom, record) => (
         <Space>
-          <span
-            style={{
-              display: 'inline-block',
-              width: 12,
-              height: 12,
-              background: tagAccent(record),
-              borderRadius: 4
-            }}
-          />
+          <span className="tag-theme-swatch" style={{ backgroundColor: tagAccent(record) }} />
           <Text>{tagThemeLabel(record)}</Text>
         </Space>
       )
     },
     {
-      title: '使用',
+      title: '使用情况',
       dataIndex: 'usageCount',
       key: 'usageCount',
       search: false,
-      width: 90,
-      sorter: true
+      width: 100,
+      sorter: true,
+      render: (_dom, record) => <Text>{tagUsage(record.usageCount, usagePartial)}</Text>
     },
     {
       title: '状态',
@@ -356,11 +424,11 @@ export default function TagsPage() {
         options: [
           { label: '全部状态', value: 'all' },
           { label: '启用', value: 'active' },
-          { label: '禁用', value: 'disabled' }
+          { label: '停用', value: 'disabled' }
         ],
         allowClear: false
       },
-      render: (_dom, record) => (record.status === 'active' ? '启用' : '禁用')
+      render: (_dom, record) => (record.status === 'active' ? '启用' : '停用')
     },
     {
       title: '更新时间',
@@ -377,86 +445,178 @@ export default function TagsPage() {
       key: 'actions',
       valueType: 'option',
       search: false,
-      width: 210,
+      width: 180,
       fixed: 'right',
       render: (_dom, record) => (
         <TableActionGroup
           actions={[
-            { key: 'edit', label: '编辑', onClick: () => openEdit(record) },
             {
               key: 'copy',
-              label: '复制',
-              icon: <Copy size={13} />,
+              label: '复制为新标签',
               onClick: () => openCreateSimilar(record)
             },
             {
               key: 'delete',
               label: '删除',
-              icon: <Trash2 size={13} />,
               danger: true,
               loading: deleteTag.isPending,
               confirm: {
                 title: '删除标签',
                 okText: '确认删除',
                 subject: (
-                  <Space size={6}>
+                  <Space size="small">
                     <Text strong>{record.label}</Text>
                     <CopyableText value={record.id} type="secondary" />
                   </Space>
                 ),
                 impact: [
-                  '标签会从全局标签库移除，后续无法继续被模型、智能体或运营配置选择。',
-                  record.usageCount > 0
-                    ? `当前已有 ${record.usageCount.toLocaleString(interfaceLocale())} 处引用，相关业务数据会回退为默认文本标签展示。`
-                    : '当前引用数为 0，不会影响现有业务对象的标签展示。'
+                  '删除后，已有引用将无法解析此标签的名称和样式。模型或智能体本身会保留。',
+                  usagePartial
+                    ? '部分引用统计不可用。'
+                    : record.usageCount > 0
+                      ? `当前已有 ${record.usageCount.toLocaleString(interfaceLocale())} 处引用。`
+                      : '当前引用数为0，不会影响现有业务对象的标签展示。'
                 ],
                 recoverability: '删除后不可恢复，需要重新创建标签并重新配置展示样式。',
                 auditNote: '删除动作会写入租户审计记录。',
                 tone: 'danger'
               },
               onClick: async () => {
-                await deleteTag.mutateAsync(record.id);
-                message.success('标签已删除');
+                try {
+                  await deleteTag.mutateAsync(record.id);
+                  message.success('标签已删除');
+                } catch (failure) {
+                  message.error(failure instanceof Error ? failure.message : '删除失败，请重试');
+                }
                 void tagsQuery.refetch();
               }
             }
           ]}
-          maxVisible={3}
+          maxVisible={1}
         />
       )
     }
   ];
 
-  const visualSource = editing ?? templateTag;
-  const previewTag: GlobalTagView = {
-    id: editing?.id ?? 'preview',
-    label:
-      localizedAssetField(
-        { label: watchedLabel, i18n: Form.useWatch('i18n', form) },
-        'label',
-        i18n.language
-      ) || '标签文本',
-    iconKey: visualSource?.iconKey ?? '',
-    avatarUrl: visualSource?.avatarUrl ?? '',
-    badge: badgeEnabled ? watchedBadge.trim() : '',
-    colorTheme: watchedColorHex ? 'custom' : watchedColorTheme,
-    colorHex: watchedColorHex,
-    type: watchedType,
-    description: '',
-    status: statusEnabled ? 'active' : 'disabled',
-    sortOrder: editing?.sortOrder ?? 100,
-    usageCount: editing?.usageCount ?? 0
-  };
+  // 判断是否进入编辑视图
+  const isEditView = Boolean(editId);
+
+  if (isEditView) {
+    // 确定编辑数据来源
+    if (denied || (!tagsQuery.data && (tagsQuery.isLoading || tagsQuery.error))) {
+      return (
+        <ProPageContainer surface="admin">
+          <Alert
+            type={tagsQuery.error ? 'error' : 'info'}
+            title={
+              denied ? '无权访问标签目录' : tagsQuery.error ? '读取标签权限失败' : '正在读取标签'
+            }
+            action={
+              <Space>
+                <Button onClick={closeEdit}>返回标签列表</Button>
+                {tagsQuery.error && <Button onClick={() => void tagsQuery.refetch()}>重试</Button>}
+              </Space>
+            }
+          />
+        </ProPageContainer>
+      );
+    }
+    if (
+      (!canManage && editId === 'new') ||
+      (sourceId && !source) ||
+      [401, 403].includes(detail.error?.status ?? 0)
+    ) {
+      return (
+        <ProPageContainer surface="admin">
+          <Alert
+            type={detail.isLoading ? 'info' : 'warning'}
+            showIcon
+            title={
+              !canManage && editId === 'new'
+                ? '需要平台目录管理权限'
+                : detail.isLoading
+                  ? '正在读取标签'
+                  : detail.error
+                    ? '读取标签失败'
+                    : '标签不存在'
+            }
+            action={
+              <Space>
+                <Button onClick={closeEdit}>返回标签列表</Button>
+                {sourceId && !detail.isLoading && (canManage || editId !== 'new') && (
+                  <Button onClick={() => void detail.refetch()}>重试</Button>
+                )}
+              </Space>
+            }
+          />
+        </ProPageContainer>
+      );
+    }
+    const sourceTag = editId !== 'new' ? source : null;
+    return (
+      <ProPageContainer surface="admin" className="tenant-tags-page">
+        {(tagsQuery.error || detail.error) && (
+          <Alert
+            type="warning"
+            showIcon
+            title="重新读取标签失败"
+            action={
+              <Button
+                onClick={() => {
+                  void tagsQuery.refetch();
+                  if (sourceId) void detail.refetch();
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
+        )}
+        <TagEditView
+          readOnly={!canManage}
+          key={`${editId}:${sourceId}`}
+          usagePartial={Boolean(detail.data?.usageUnavailable?.length)}
+          editId={editId}
+          editingTag={sourceTag ?? null}
+          templateTag={editId === 'new' ? (source ?? null) : null}
+          existingLabels={rows.map((r) => r.label)}
+          narrow={narrow}
+          onSave={async (payload) => {
+            if (editId !== 'new' && (!sourceTag || sourceTag.id !== editId)) {
+              throw new Error('标签信息已变更，请重新读取');
+            }
+            const saved =
+              editId !== 'new' && sourceTag
+                ? await updateTag.mutateAsync({ id: sourceTag.id, body: payload })
+                : await createTag.mutateAsync(payload);
+            message.success(editId !== 'new' ? '标签已更新' : '标签已创建');
+            const view = savedTagView(saved);
+            if (!view) return;
+            setWritten((current) => [view, ...current.filter((tag) => tag.id !== view.id)]);
+            returnFocus.current = { kind: 'record', id: view.id };
+          }}
+          onCancel={closeEdit}
+          savePending={createTag.isPending || updateTag.isPending}
+        />
+      </ProPageContainer>
+    );
+  }
 
   return (
     <ProPageContainer surface="admin" className="tenant-tags-page">
+      {usagePartial && (
+        <Alert type="warning" showIcon title="部分引用来源暂不可用，仅显示已知引用。" />
+      )}
+      <Text type="secondary" className="tenant-tags-desc">
+        修改会影响各处引用，不受当前企业筛选限制。
+      </Text>
       <DataProTable<GlobalTagView, TagQueryForm>
         rowKey="id"
         className="tenant-tags-table"
-        columns={columns}
+        columns={canManage ? columns : columns.filter((column) => column.key !== 'actions')}
         dataSource={rows}
         loading={tagsQuery.isLoading}
-        listTitle="全局标签"
+        listTitle="平台共享标签"
         total={total}
         totalUnit="个"
         columnsStateKey="tenant-global-tags-protable-v1"
@@ -479,17 +639,23 @@ export default function TagsPage() {
             void tagsQuery.refetch();
           }
         }}
-        toolBarRender={() => [
-          <Button
-            key="create"
-            color="primary"
-            aria-label="新增标签"
-            icon={<Plus size={14} aria-hidden />}
-            onClick={openCreate}
-          >
-            {screens.sm ? '新增标签' : null}
-          </Button>
-        ]}
+        toolBarRender={() =>
+          canManage
+            ? [
+                <Button
+                  key="create"
+                  color="primary"
+                  variant="solid"
+                  aria-label="新增标签"
+                  data-tag-focus="create"
+                  icon={<Plus size="1em" aria-hidden />}
+                  onClick={openCreate}
+                >
+                  {screens.sm ? '新增标签' : null}
+                </Button>
+              ]
+            : []
+        }
         pagination={{
           current: tagsQuery.data?.pagination?.current ?? tableState.page,
           pageSize: tagsQuery.data?.pagination?.pageSize ?? tableState.pageSize,
@@ -521,139 +687,431 @@ export default function TagsPage() {
           emptyText: '暂无标签，请新增标签或调整筛选条件'
         }}
       />
-
-      <Modal
-        title={editing ? '编辑标签' : templateTag ? '复制标签' : '新增标签'}
-        open={modalOpen}
-        onCancel={() => {
-          if (submitting.current) return;
-          setModalOpen(false);
-          setEditing(null);
-          setTemplateTag(null);
-          form.resetFields();
-        }}
-        onOk={submitTag}
-        confirmLoading={createTag.isPending || updateTag.isPending}
-        okText="保存"
-        cancelText="取消"
-        overlaySize="standard"
-      >
-        {saveError && <Alert type="error" showIcon title="标签保存失败" description={saveError} />}
-        <Form
-          form={form}
-          layout="vertical"
-          className="tag-editor-form"
-          disabled={createTag.isPending || updateTag.isPending}
-        >
-          <div className="tag-editor-primary">
-            <Form.Item className="tag-editor-label-field" label="标签文本" required>
-              <div className="tag-editor-composer">
-                <Form.Item name="colorTheme" hidden>
-                  <Input />
-                </Form.Item>
-                <Form.Item name="colorHex" hidden>
-                  <Input />
-                </Form.Item>
-                <ColorPicker
-                  value={pickerColor}
-                  showText={false}
-                  onChange={(_, hex) =>
-                    form.setFieldsValue({ colorTheme: 'custom', colorHex: hex })
-                  }
-                  presets={[
-                    {
-                      label: '常用',
-                      colors: [
-                        '#7c3aed',
-                        '#f5222d',
-                        '#fa8c16',
-                        '#fadb14',
-                        '#22c55e',
-                        '#13c2c2',
-                        '#2f54eb',
-                        '#722ed1',
-                        '#eb2f96',
-                        '#8c8c8c'
-                      ]
-                    }
-                  ]}
-                />
-                <Button
-                  className="tag-editor-theme-reset"
-                  size="small"
-                  type={watchedColorHex ? 'default' : 'text'}
-                  htmlType="button"
-                  onClick={() => form.setFieldsValue({ colorTheme: 'system', colorHex: '' })}
-                >
-                  主题色
-                </Button>
-                <Form.Item
-                  name="label"
-                  noStyle
-                  rules={[{ required: true, message: '请输入标签文本' }]}
-                >
-                  <LocalizedTextInput field="label" label="标签文本" maxLength={200} />
-                </Form.Item>
-                <div className="tag-editor-composer-preview">
-                  <GlobalTag tag={previewTag} size="small" />
-                </div>
-              </div>
-            </Form.Item>
-          </div>
-
-          <div className="tag-editor-config">
-            <Form.Item label="类型" name="type">
-              <Select options={tagTypeOptions} />
-            </Form.Item>
-
-            <div className="tag-editor-switch-row">
-              <Form.Item label="右上徽标" name="badgeEnabled" valuePropName="checked">
-                <Switch checkedChildren="开启" unCheckedChildren="关闭" />
-              </Form.Item>
-              {badgeEnabled ? (
-                <Form.Item label="徽标文本" name="badge" className="tag-editor-badge-field">
-                  <Input placeholder="HOT / 1M" maxLength={8} />
-                </Form.Item>
-              ) : null}
-            </div>
-
-            <Form.Item label="描述" name="description">
-              <LocalizedTextInput field="description" label="描述" multiline />
-            </Form.Item>
-
-            <Form.Item label="启用状态" name="statusEnabled" valuePropName="checked">
-              <Switch checkedChildren="启用" unCheckedChildren="停用" />
-            </Form.Item>
-          </div>
-        </Form>
-      </Modal>
     </ProPageContainer>
   );
 }
 
-function nextSimilarLabel(label: string, existingLabels: string[]) {
-  const base = `${label.trim() || '标签'} 副本`;
-  const existing = new Set(existingLabels.map((item) => item.trim().toLowerCase()).filter(Boolean));
-  if (!existing.has(base.toLowerCase())) {
-    return base;
+/** 全页面编辑/新建标签视图（嵌入在 TagsPage 路由内，通过 editId searchParam 切换） */
+function TagEditView({
+  readOnly,
+  editId,
+  editingTag,
+  templateTag,
+  usagePartial,
+  existingLabels,
+  narrow,
+  onSave,
+  onCancel,
+  savePending
+}: {
+  readOnly: boolean;
+  editId: string;
+  editingTag: GlobalTagView | null;
+  templateTag: GlobalTagView | null;
+  usagePartial: boolean;
+  existingLabels: string[];
+  narrow: boolean;
+  onSave: (payload: CreateGlobalTagRequest) => Promise<void>;
+  onCancel: () => void;
+  savePending: boolean;
+}) {
+  const isNew = editId === 'new';
+  const draftKey = `${editId}:${editingTag?.id ?? templateTag?.id ?? 'blank'}`;
+  const [form] = Form.useForm<TagFormValues>();
+  const [copyMessage, setCopyMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [resultUnknown, setResultUnknown] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const draftGuard = useManagementDraft(isDirty, savePending);
+  const recovery = useManagementTabDraft<TagDraft>();
+  const [activeTab, setActiveTab] = useState('basic');
+  const submitting = useRef(false);
+  const appliedDraft = useRef('');
+  const hydrating = useRef(false);
+  const backRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+
+  const watchedColorTheme = Form.useWatch('colorTheme', form) || 'system';
+  const watchedColorHex = Form.useWatch('colorHex', form) || '';
+  const watchedLabel = Form.useWatch('label', form) || '';
+  const watchedType = Form.useWatch('type', form) || 'custom';
+  const watchedBadge = Form.useWatch('badge', form) || '';
+  const badgeDisplay = Form.useWatch('badgeDisplay', form) ?? 'hide';
+  const watchedI18n = Form.useWatch('i18n', { form, preserve: true });
+  const watchedStatus = Form.useWatch('status', form) ?? 'active';
+
+  function rememberDraft(tab = activeTab) {
+    if (hydrating.current) return;
+    setIsDirty(true);
+    recovery.write({ editKey: draftKey, tab, values: form.getFieldsValue(true) });
   }
-  for (let index = 2; index < 1000; index += 1) {
-    const candidate = `${base} ${index}`;
-    if (!existing.has(candidate.toLowerCase())) {
-      return candidate;
+
+  function selectTab(tab: string) {
+    setActiveTab(tab);
+    if (isDirty) recovery.write({ editKey: draftKey, tab, values: form.getFieldsValue(true) });
+  }
+
+  function requestClose() {
+    if (savePending) return;
+    recovery.write(undefined);
+    onCancel();
+  }
+
+  useEffect(() => {
+    if (appliedDraft.current === draftKey) return;
+    appliedDraft.current = draftKey;
+    const stored = recovery.read();
+    hydrating.current = true;
+    if (stored?.editKey === draftKey) {
+      form.setFieldsValue(stored.values);
+      hydrating.current = false;
+      setActiveTab(stored.tab || 'basic');
+      setIsDirty(true);
+      setSaveError('');
+      return;
+    }
+    const source = isNew ? templateTag : editingTag;
+    form.setFieldsValue(
+      source
+        ? {
+            label: isNew
+              ? nextSimilarLabel(assetLocalization(source).label || source.label, existingLabels)
+              : (assetLocalization(source).label ?? ''),
+            i18n: assetLocalization(source).i18n,
+            type: source.type || 'custom',
+            colorTheme: source.colorHex ? 'custom' : source.colorTheme || 'system',
+            colorHex: source.colorHex || '',
+            badgeDisplay: source.badge ? 'show' : 'hide',
+            badge: source.badge || '',
+            description: assetLocalization(source).description ?? '',
+            status: source.status || 'active'
+          }
+        : {
+            label: '',
+            i18n: { defaultLocale: 'zh-CN', translations: {} },
+            type: 'custom',
+            colorTheme: 'system',
+            colorHex: '',
+            badgeDisplay: 'hide',
+            badge: '',
+            description: '',
+            status: 'active'
+          }
+    );
+    hydrating.current = false;
+    setIsDirty(false);
+    setSaveError('');
+    setActiveTab('basic');
+  }, [draftKey, editingTag, existingLabels, form, isNew, recovery, templateTag]);
+
+  useEffect(() => {
+    if (readOnly) {
+      backRef.current?.focus();
+      return;
+    }
+    document.querySelector<HTMLElement>('#tag-edit-form input')?.focus();
+  }, [readOnly]);
+
+  async function submitTag() {
+    if (readOnly || submitting.current || resultUnknown) return;
+    submitting.current = true;
+    setSaveError('');
+    try {
+      await form.validateFields();
+      const values = form.getFieldsValue(true) as TagFormValues;
+      const visualSource = editingTag ?? templateTag;
+      const colorHex = String(values.colorHex ?? '').trim();
+      const payload: CreateGlobalTagRequest = {
+        label: values.label,
+        i18n: values.i18n,
+        iconKey: visualSource?.iconKey ?? '',
+        avatarUrl: visualSource?.avatarUrl ?? '',
+        badge: values.badgeDisplay === 'show' ? values.badge?.trim() || '' : '',
+        colorTheme: colorHex ? 'custom' : values.colorTheme || 'system',
+        colorHex,
+        type: values.type || 'custom',
+        description: values.description ?? '',
+        status: values.status ?? 'active',
+        sortOrder: visualSource?.sortOrder ?? 100
+      };
+      await onSave(payload);
+      recovery.write(undefined);
+      setIsDirty(false);
+      if (draftGuard) draftGuard.navigate(onCancel);
+      else onCancel();
+    } catch (error) {
+      if (error && typeof error === 'object' && 'errorFields' in error) setActiveTab('basic');
+      else {
+        rememberDraft();
+        if (error instanceof Error && 'status' in error && error.status === 0) {
+          setResultUnknown(true);
+          setSaveError('连接中断，请先核对目录中的记录，再决定是否重新提交。');
+        } else setSaveError(error instanceof Error ? error.message : '保存失败，请重试');
+      }
+    } finally {
+      submitting.current = false;
     }
   }
-  return `${base} ${Date.now()}`;
-}
 
-function tagAccent(tag: GlobalTagView) {
-  return tag.colorHex || tagThemeHex[tag.colorTheme] || systemPrimaryColor;
-}
+  // 实时预览用的标签对象（使用顶层 hook变量，不在此处再调用 hook）
+  const previewTag: GlobalTagView = {
+    id: editingTag?.id ?? 'preview',
+    label:
+      localizedAssetField({ label: watchedLabel, i18n: watchedI18n }, 'label', i18n.language) ||
+      '标签文本',
+    iconKey: (editingTag ?? templateTag)?.iconKey ?? '',
+    avatarUrl: (editingTag ?? templateTag)?.avatarUrl ?? '',
+    badge: badgeDisplay === 'show' ? watchedBadge.trim() : '',
+    colorTheme: watchedColorHex ? 'custom' : watchedColorTheme,
+    colorHex: watchedColorHex,
+    type: watchedType,
+    description: '',
+    status: watchedStatus,
+    sortOrder: editingTag?.sortOrder ?? 100,
+    usageCount: editingTag?.usageCount ?? 0
+  };
 
-function tagThemeLabel(tag: GlobalTagView) {
-  if (tag.colorHex) return '自定义色';
-  if (!tag.colorTheme || tag.colorTheme === 'system' || tag.colorTheme === 'primary') {
-    return '系统主色';
-  }
-  return tag.colorTheme;
+  const pageTitle = isNew
+    ? templateTag
+      ? `复制标签：${templateTag.label}`
+      : '新增标签'
+    : (editingTag?.label ?? '编辑标签');
+
+  return (
+    <div className="tag-edit-page">
+      <div className="tag-edit-header">
+        <Button
+          ref={backRef}
+          className="tag-edit-back"
+          aria-label="返回标签列表"
+          disabled={savePending}
+          onClick={requestClose}
+        >
+          {narrow ? '返回' : '返回标签列表'}
+        </Button>
+        <h1 className="tag-edit-title">{pageTitle}</h1>
+        <span className="tag-edit-platform-badge">平台共享</span>
+      </div>
+
+      <Text type="secondary" className="tag-edit-scope-hint">
+        {isNew && templateTag
+          ? `来源：${templateTag.label}。保存后创建新标签，不复制原标签的引用关系。`
+          : readOnly
+            ? '当前管理权限仅允许查看标签。'
+            : isNew
+              ? '创建后可供有权限的业务配置选择。'
+              : '修改将应用到当前标签的各处引用。'}
+      </Text>
+
+      {saveError && (
+        <Alert
+          type="error"
+          showIcon
+          title={resultUnknown ? '保存结果待核对' : '标签保存失败'}
+          description={saveError}
+          action={resultUnknown && <Button onClick={onCancel}>返回目录核对</Button>}
+        />
+      )}
+
+      <div className="tag-edit-layout">
+        {/* 主编辑区 */}
+        <div className="tag-edit-main" onFocus={revealFocusedField}>
+          <InlineTabs
+            activeKey={activeTab}
+            onChange={selectTab}
+            items={[
+              { key: 'basic', label: '基本信息' },
+              { key: 'i18n', label: '多语言' }
+            ]}
+          />
+          <Form
+            id="tag-edit-form"
+            form={form}
+            layout="vertical"
+            preserve
+            aria-label="标签"
+            className="tag-edit-form"
+            disabled={readOnly || savePending}
+            onValuesChange={() => rememberDraft()}
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'Enter' ||
+                event.nativeEvent.isComposing ||
+                event.defaultPrevented
+              ) {
+                return;
+              }
+              if (resultUnknown || (!isNew && !isDirty)) return;
+              const target = event.target;
+              if (!(target instanceof HTMLElement) || target.tagName === 'TEXTAREA') return;
+              if (
+                target.getAttribute('role') === 'combobox' ||
+                target.closest('[role="listbox"]')
+              ) {
+                return;
+              }
+              event.preventDefault();
+              void submitTag();
+            }}
+          >
+            <div hidden={activeTab !== 'basic'}>
+              <Form.Item
+                label="标签文本"
+                name="label"
+                rules={[{ required: true, message: '请输入标签文本' }]}
+              >
+                <Input aria-label="标签文本" maxLength={200} size="large" enterKeyHint="done" />
+              </Form.Item>
+
+              <Form.Item label="类型" name="type">
+                <Select options={tagTypeOptions} size="large" />
+              </Form.Item>
+
+              <div className="tag-edit-split">
+                <Form.Item label="颜色" name="colorTheme">
+                  <Select
+                    options={colorThemeOptions}
+                    size="large"
+                    onChange={(value) => {
+                      if (value !== 'custom') form.setFieldsValue({ colorHex: '' });
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="右上徽标" name="badgeDisplay">
+                  <Select
+                    size="large"
+                    options={[
+                      { label: '不显示', value: 'hide' },
+                      { label: '显示', value: 'show' }
+                    ]}
+                  />
+                </Form.Item>
+              </div>
+              {watchedColorTheme === 'custom' && (
+                <Form.Item
+                  label="自定义颜色值"
+                  name="colorHex"
+                  rules={[
+                    {
+                      required: true,
+                      pattern: /^#[0-9a-f]{6}$/i,
+                      message: '请输入 #RRGGBB 格式的颜色值'
+                    }
+                  ]}
+                >
+                  <Input maxLength={7} size="large" enterKeyHint="done" />
+                </Form.Item>
+              )}
+              {badgeDisplay === 'show' && (
+                <Form.Item label="徽标文本 · 最多 8 个字符" name="badge">
+                  <Input maxLength={8} size="large" enterKeyHint="done" />
+                </Form.Item>
+              )}
+
+              <Form.Item label="描述" name="description">
+                <Input maxLength={8000} size="large" enterKeyHint="done" />
+              </Form.Item>
+
+              <Form.Item label="状态" name="status">
+                <Select
+                  size="large"
+                  options={[
+                    { label: '启用', value: 'active' },
+                    { label: '停用', value: 'disabled' }
+                  ]}
+                />
+              </Form.Item>
+
+              {/* 使用情况（编辑时显示） */}
+              {editingTag && (
+                <div className="tag-edit-usage">
+                  <Text type="secondary">
+                    {tagUsage(editingTag.usageCount, usagePartial)}引用
+                    {' · '}
+                    {usagePartial ? '统计不完整' : '统计完整'}
+                  </Text>
+                </div>
+              )}
+            </div>
+            {activeTab === 'i18n' && (
+              <>
+                <AssetFallbackLocaleField />
+                {(['zh-CN', 'en'] as const).map((locale) => (
+                  <div key={locale}>
+                    <AssetTranslationField
+                      locale={locale}
+                      field="label"
+                      label={`标签文本 · ${locale}`}
+                    >
+                      <Input maxLength={200} size="large" enterKeyHint="done" />
+                    </AssetTranslationField>
+                    <AssetTranslationField
+                      locale={locale}
+                      field="description"
+                      label={`描述 · ${locale}`}
+                    >
+                      <Input.TextArea maxLength={8000} />
+                    </AssetTranslationField>
+                  </div>
+                ))}
+              </>
+            )}
+          </Form>
+        </div>
+
+        {/* 右侧预览侧栏 */}
+        <aside className="tag-edit-sidebar">
+          <div className="tag-edit-preview-card">
+            <h2 className="tag-edit-preview-title">预览</h2>
+            <div>
+              <GlobalTag tag={previewTag} />
+            </div>
+            <Text type="secondary">{i18n.language === 'zh-CN' ? '简体中文' : i18n.language}</Text>
+            {editingTag && (
+              <>
+                <Text type="secondary">标签 ID</Text>
+                {/* 完整 UUID 展示，不截断（包括窄屏 390px 内） */}
+                <div className="tag-edit-uuid" aria-label="标签 ID">
+                  {editingTag.id}
+                </div>
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={async () => {
+                    const copied = await copyTextToClipboard(editingTag.id);
+                    setCopyMessage(copied ? 'ID 已复制' : '请选中标签 ID 并复制');
+                  }}
+                >
+                  复制 ID
+                </Button>
+                <span role="status">{copyMessage}</span>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* 底部操作栏 */}
+      {!readOnly && (
+        <div className="tag-edit-footer">
+          <p className="tag-edit-footer-status" role="status">
+            {isDirty ? '有未保存修改' : '没有未保存的修改'}
+          </p>
+          <div className="tag-edit-footer-actions">
+            <Button htmlType="button" onClick={requestClose} disabled={savePending}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              htmlType="button"
+              disabled={resultUnknown || (!isNew && !isDirty)}
+              loading={savePending}
+              onClick={() => void submitTag()}
+            >
+              {isNew ? '创建标签' : '保存修改'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

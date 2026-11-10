@@ -32,7 +32,7 @@ export interface WorkspaceSearchResult {
 }
 
 type Actor = { tenantId: string; userId: string };
-type SearchRow = QueryResultRow & {
+export type SearchRow = QueryResultRow & {
   id: string;
   kind: string;
   title: string;
@@ -46,6 +46,7 @@ type SearchRow = QueryResultRow & {
 type SearchSource = {
   category: WorkspaceSearchResult['category'];
   sql: string;
+  applicationCatalog?: boolean;
 };
 
 // Each source applies the same actor restriction as its owning product surface.
@@ -223,14 +224,6 @@ const sources: SearchSource[] = [
         FROM workflows WHERE tenant_id=$1 AND created_by=$2
           AND ($3='' OR strpos(lower(${capabilityName} || ' ' || ${capabilityDescription}), $3)>0)
         UNION ALL
-        SELECT package_key, 'plugin', COALESCE(NULLIF(display->'name'->>$6,''),NULLIF(display->'name'->>'zh',''),display->'name'->>'en',NULLIF(display->>'name',''),package_key),
-          COALESCE(display->'description'->>$6,display->'description'->>'zh',display->'description'->>'en',display->>'description',''), '插件', updated_at,
-          CASE WHEN strpos(lower(COALESCE(display->>'name', package_key)), $3)>0
-            THEN 'title' ELSE 'content' END, source_namespace
-        FROM plugin_market_catalog_entries WHERE tenant_id=$1
-          AND ($3='' OR strpos(lower(COALESCE(display->>'name','') || ' ' ||
-            COALESCE(display->>'description','') || ' ' || package_key), $3)>0)
-        UNION ALL
         SELECT id, 'model', ${capabilityName}, COALESCE(upstream_model_name, ''),
           '模型', updated_at,
           CASE WHEN strpos(lower(${capabilityName}), $3)>0 THEN 'title' ELSE 'content' END, NULL
@@ -317,6 +310,8 @@ function href(row: SearchRow): string {
       return `/market/workflow?id=${id}`;
     case 'plugin':
       return `/market/plugin?id=${id}&sourceId=${encodeURIComponent(row.scope ?? '')}`;
+    case 'store-application':
+      return `/market?id=${id}`;
     case 'model':
       return '/market/models';
     case 'automation':
@@ -388,6 +383,11 @@ export function registerWorkspaceSearchRoutes(
     pool: Pool | null;
     contentStore?: DocumentContentStore | undefined;
     resolveActor: (request: FastifyRequest) => Actor | null;
+    searchApplications?: (
+      request: FastifyRequest,
+      query: string,
+      take: number
+    ) => Promise<SearchRow[]>;
     withNotificationRead?<T>(request: FastifyRequest, action: () => Promise<T>): Promise<T>;
   }
 ): void {
@@ -408,9 +408,11 @@ export function registerWorkspaceSearchRoutes(
         .send({ error: { code: 'search_unavailable', message: '搜索服务暂不可用' } });
     }
     const query = parsed.data.query.toLocaleLowerCase();
-    let selected = sources.filter(
-      (source) => parsed.data.category === 'all' || source.category === parsed.data.category
-    );
+    let selected: SearchSource[] = sources
+      .concat([{ category: 'capabilities', sql: '', applicationCatalog: true }])
+      .filter(
+        (source) => parsed.data.category === 'all' || source.category === parsed.data.category
+      );
     if (selected.some((source) => source.category === 'files')) {
       const readiness = await options.pool.query<{ ready: boolean; trash_ready: boolean }>(
         "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
@@ -441,6 +443,11 @@ export function registerWorkspaceSearchRoutes(
     const subjects = request.resourceActors ?? [actor];
     const settled = await Promise.allSettled(
       selected.map(async (source) => {
+        if (source.applicationCatalog) {
+          if (!options.searchApplications) throw new Error('app_store_search_unavailable');
+          const rows = await options.searchApplications(request, query, limit + offset + 1);
+          return { rows };
+        }
         const pages = await Promise.all(
           subjects.map(async (subject) => {
             const pool = options.pool!;
@@ -485,12 +492,13 @@ export function registerWorkspaceSearchRoutes(
         const rows = [...unique.values()].sort(
           (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
         );
-        return { rows: rows.slice(offset, offset + limit + 1) };
+        return { rows };
       })
     );
     const results: WorkspaceSearchResult[] = [];
     const unavailable: WorkspaceSearchResult['category'][] = [];
     let hasMore = false;
+    const grouped = new Map<WorkspaceSearchResult['category'], SearchRow[]>();
     settled.forEach((outcome, index) => {
       const category = selected[index]!.category;
       if (outcome.status === 'rejected') {
@@ -498,8 +506,15 @@ export function registerWorkspaceSearchRoutes(
         unavailable.push(category);
         return;
       }
-      if (outcome.value.rows.length > limit) hasMore = true;
-      for (const row of outcome.value.rows.slice(0, limit)) {
+      grouped.set(category, [...(grouped.get(category) ?? []), ...outcome.value.rows]);
+    });
+    for (const [category, candidates] of grouped) {
+      const unique = new Map(candidates.map((row) => [`${row.kind}:${row.id}`, row]));
+      const rows = [...unique.values()].sort(
+        (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
+      );
+      if (rows.length > offset + limit) hasMore = true;
+      for (const row of rows.slice(offset, offset + limit)) {
         results.push({
           id: row.id,
           kind: row.kind,
@@ -512,11 +527,11 @@ export function registerWorkspaceSearchRoutes(
           matchedField: row.matched_field
         });
       }
-    });
+    }
     results.sort((a, b) => {
       if (a.matchedField !== b.matchedField) return a.matchedField === 'title' ? -1 : 1;
       return b.updatedAt.localeCompare(a.updatedAt);
     });
-    return reply.send({ items: results, unavailable, hasMore });
+    return reply.send({ items: results, unavailable: [...new Set(unavailable)], hasMore });
   });
 }

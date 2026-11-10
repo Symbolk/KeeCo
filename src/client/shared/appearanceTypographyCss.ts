@@ -1,6 +1,6 @@
 import type { Plugin } from 'postcss';
 
-const scale = (px: string) => `calc(${px} * var(--tlaic-font-size-scale, 1))`;
+const scale = (px: string) => `calc(${px} * var(--keeco-font-size-scale, 1))`;
 
 /**
  * Legacy UI styles use pixel type sizes. Compile those to the same runtime scale
@@ -31,7 +31,7 @@ export function appearanceTypographyCss(): Plugin {
       const isTypeSize =
         property === 'font-size' ||
         property === 'line-height' ||
-        /^--(?:tlaic-(?:page-title|section-title|body|label|caption)-size|.+-font-size)$/.test(
+        /^--(?:keeco-(?:page-title|section-title|body|label|caption)-size|.+-font-size)$/.test(
           property
         );
       if (isTypeSize && /^\d*\.?\d+px$/.test(decl.value)) {
@@ -39,9 +39,9 @@ export function appearanceTypographyCss(): Plugin {
       } else if (
         property === 'font-size' &&
         /^(?:clamp|min|max)\(/.test(decl.value) &&
-        !decl.value.includes('--tlaic-font-size-scale')
+        !decl.value.includes('--keeco-font-size-scale')
       ) {
-        decl.value = `calc(${decl.value} * var(--tlaic-font-size-scale, 1))`;
+        decl.value = `calc(${decl.value} * var(--keeco-font-size-scale, 1))`;
       } else if (property === 'font' && !/var\(|calc\(/.test(decl.value)) {
         // font shorthand: preserve weights, unitless leading and family names.
         decl.value = decl.value.replace(/\b\d*\.?\d+px\b/g, scale);

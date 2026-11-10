@@ -24,6 +24,7 @@ export function MemoryDocument({
   standalone = false,
   emptyDescription,
   labelVisible = true,
+  readOnlyPresentation = false,
   actions,
   scope,
   read,
@@ -35,6 +36,7 @@ export function MemoryDocument({
   standalone?: boolean;
   emptyDescription?: string;
   labelVisible?: boolean;
+  readOnlyPresentation?: boolean;
   actions?: ReactNode;
   scope?: MemoryScopeRef;
   read: () => Promise<MemoryDocumentView>;
@@ -136,7 +138,7 @@ export function MemoryDocument({
             <span className="memory-muted">{interfaceCopy('已停用')}</span>
           ) : null}
           <div className="memory-actions">
-            {(hasContent || !standalone) && (
+            {!readOnlyPresentation && (hasContent || !standalone) && (
               <ControlButton
                 type="text"
                 disabled={!active || !document || Boolean(error)}

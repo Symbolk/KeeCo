@@ -29,7 +29,7 @@ if (
   );
 }
 const electronBinary = desktopLocal
-  ? prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
+  ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
@@ -81,6 +81,7 @@ function startApi() {
     prepareDevSystemCalendar();
     copyFileSync('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
   }
+  const protectStartup = desktopLocal && process.platform === 'darwin';
   api = desktopLocal
     ? spawn(
         electronBinary!,
@@ -92,19 +93,40 @@ function startApi() {
           '--node-binary',
           process.execPath
         ],
-        { stdio: 'inherit' }
+        { stdio: ['inherit', protectStartup ? 'pipe' : 'inherit', 'inherit'] }
       )
     : spawn(process.execPath, ['apps/api/dist/index.js', '--config', filename], {
         stdio: 'inherit'
       });
   const child = api;
+  let keychainUnavailable = false;
+  if (protectStartup && child.stdout) {
+    buildGate.holdHostStartup();
+    child.stdout.pipe(process.stdout, { end: false });
+    const lines = createInterface({ input: child.stdout });
+    lines.on('line', (line) => {
+      if (api !== child) return;
+      if (line === '[desktop-host] host_fatal host_key_unavailable') {
+        keychainUnavailable = true;
+        console.error('[dev] Keychain unavailable. Restart the development service to retry.');
+        return;
+      }
+      if (
+        line === '[desktop-host] backend_ready' ||
+        line.startsWith('[desktop-host] host_fatal ')
+      ) {
+        buildGate.finishHostStartup();
+      }
+    });
+  }
   children.push(child);
   child.once('error', () => stop(1));
   child.once('exit', (code) => {
     children.splice(children.indexOf(child), 1);
     api = undefined;
+    if (protectStartup && !keychainUnavailable) buildGate.finishHostStartup(false);
     clearTimeout(apiKillTimeout);
-    if (stopping) return;
+    if (stopping || keychainUnavailable) return;
     if (restartingApi) {
       restartingApi = false;
       // A new compilation may have begun while the old API was shutting down.

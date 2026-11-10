@@ -7,7 +7,7 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 import { Alert, Button, Spin } from '@keeco/components/basic';
 import { Bell } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
 import { useSignedIn } from '../guestAccess';
@@ -19,8 +19,13 @@ function NotificationsPage() {
   useTranslation();
   const embedded = useDesktopWindow()?.embedded;
   const signedIn = useSignedIn();
-  const notifications = useAppNotifications({ limit: 20 }, { enabled: signedIn, retry: false });
-  const markRead = useMarkAppNotificationRead();
+  const [params] = useSearchParams(),
+    connectionId = params.get('todoConnectionId') ?? undefined;
+  const notifications = useAppNotifications(
+    { limit: 20, ...(connectionId ? { connectionId } : {}) },
+    { enabled: signedIn, retry: false }
+  );
+  const markRead = useMarkAppNotificationRead(undefined, connectionId);
   const navigate = useNavigate();
   const items = notifications.data?.data ?? [];
   const [joiningId, setJoiningId] = useState<string>();
@@ -51,7 +56,14 @@ function NotificationsPage() {
       aria-label={interfaceCopy('通知中心')}
     >
       <WindowToolbar as="header" className="app-notifications-header">
-        <div>{!embedded && <h1>{interfaceCopy('通知中心')}</h1>}</div>
+        <div>
+          {!embedded && <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>}
+        </div>
+        {connectionId && (
+          <Link to={'/?homeView=todos&todoConnectionId=' + encodeURIComponent(connectionId)}>
+            返回待办
+          </Link>
+        )}
       </WindowToolbar>
       <NotificationList
         signedIn={signedIn}
@@ -61,9 +73,8 @@ function NotificationsPage() {
         joiningId={joiningId}
         actionError={actionError}
         onRetry={() => void notifications.refetch()}
-        onAction={(item) => {
-          if (safeNotificationRoute(item.actionRoute)) void navigate(item.actionRoute);
-        }}
+        connectionId={connectionId}
+        onAction={(route) => void navigate(route)}
         onMarkRead={(item) => void handleMarkRead(item)}
       />
     </main>
@@ -78,6 +89,7 @@ function NotificationList({
   joiningId,
   actionError,
   onRetry,
+  connectionId,
   onAction,
   onMarkRead
 }: {
@@ -88,7 +100,8 @@ function NotificationList({
   joiningId?: string;
   actionError?: string;
   onRetry: () => void;
-  onAction: (item: AppNotificationView) => void;
+  connectionId?: string;
+  onAction: (route: string) => void;
   onMarkRead: (item: AppNotificationView) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -141,46 +154,55 @@ function NotificationList({
           }
         />
       ) : null}
-      {items.map((item) => (
-        <article className="app-notifications-row" key={item.id}>
-          <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
-          <strong>{item.title}</strong>
-          {item.body ? <span>{item.body}</span> : null}
-          <div className="app-notifications-actions">
-            <small>{formatShortDateTime(item.createdAt)}</small>
-            {item.actionLabel && safeNotificationRoute(item.actionRoute) ? (
-              <Button size="small" type="link" onClick={() => onAction(item)}>
-                {item.actionLabel}
+      {items.map((item) => {
+        const route = notificationRoute(item.actionRoute, connectionId);
+        return (
+          <article className="app-notifications-row" key={item.id}>
+            <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
+            <strong>{item.title}</strong>
+            {item.body ? <span>{item.body}</span> : null}
+            <div className="app-notifications-actions">
+              <small>{formatShortDateTime(item.createdAt)}</small>
+              {item.actionLabel && route ? (
+                <Button size="small" type="link" onClick={() => onAction(route)}>
+                  {item.actionLabel}
+                </Button>
+              ) : null}
+              <Button
+                size="small"
+                type="text"
+                loading={joiningId === item.id}
+                disabled={Boolean(item.readAt || (joiningId && joiningId !== item.id))}
+                onClick={() => onMarkRead(item)}
+              >
+                {interfaceCopy(item.readAt ? '已读' : '标记已读')}
               </Button>
+            </div>
+            {actionError === item.id ? (
+              <span className="app-notifications-action-error" role="alert">
+                {interfaceCopy('标记已读失败，请重试')}
+              </span>
             ) : null}
-            <Button
-              size="small"
-              type="text"
-              loading={joiningId === item.id}
-              disabled={Boolean(item.readAt || (joiningId && joiningId !== item.id))}
-              onClick={() => onMarkRead(item)}
-            >
-              {interfaceCopy(item.readAt ? '已读' : '标记已读')}
-            </Button>
-          </div>
-          {actionError === item.id ? (
-            <span className="app-notifications-action-error" role="alert">
-              {interfaceCopy('标记已读失败，请重试')}
-            </span>
-          ) : null}
-        </article>
-      ))}
+          </article>
+        );
+      })}
     </div>
   );
 }
 
-function safeNotificationRoute(route: string): boolean {
-  return (
-    route.startsWith('/') &&
-    !route.startsWith('//') &&
-    !route.includes('\\') &&
-    ![...route].some((character) => character.charCodeAt(0) <= 32)
-  );
+function notificationRoute(route: string, connectionId?: string): string | undefined {
+  if (
+    !route.startsWith('/') ||
+    route.startsWith('//') ||
+    route.includes('\\') ||
+    [...route].some((character) => character.charCodeAt(0) <= 32)
+  )
+    return;
+  if (!connectionId) return route;
+  const target = new URL(route, window.location.origin);
+  if (target.pathname !== '/' || target.searchParams.get('homeView') !== 'todos') return;
+  target.searchParams.set('todoConnectionId', connectionId);
+  return target.pathname + target.search + target.hash;
 }
 
 function formatShortDateTime(value: string | undefined): string {

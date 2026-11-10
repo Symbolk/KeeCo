@@ -87,6 +87,11 @@ export async function listLoginEvents(
       if (!allowed.includes(query[key] as never)) throw new LoginEventQueryError('筛选参数无效');
       add(`${column}=?`, query[key]);
     }
+  if (query.userId !== undefined) {
+    if (typeof query.userId !== 'string' || !query.userId.length || query.userId.length > 200)
+      throw new LoginEventQueryError('成员标识无效');
+    add('user_id=?', query.userId);
+  }
   if (query['search'] !== undefined) {
     if (typeof query['search'] !== 'string' || query['search'].length > 320)
       throw new LoginEventQueryError('搜索参数无效');

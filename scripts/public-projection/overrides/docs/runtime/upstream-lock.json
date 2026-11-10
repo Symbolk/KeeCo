@@ -1,0 +1,415 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-09-28",
+  "plan": "KEECO-RUNTIME-SOURCE-MIGRATION.md §3 (M01)",
+  "source": {
+    "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+    "tag": "dsh-v0.1.7-rc.2",
+    "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+    "verification": "git ls-remote refs/tags/dsh-v0.1.7-rc.2 → 477b4f420553e8a52c2fbccc464d7561b239c443; shallow fetch into .local/m01-upstream/repo (ephemeral, gitignored) with HEAD == pinned commit; per-package name@version matched against the plan before migration."
+  },
+  "packages": [
+    {
+      "localName": "@keeco/cordis",
+      "localPath": "packages/cordis",
+      "upstreamName": "@deepseek-ai/cordis",
+      "upstreamVersion": "4.0.4",
+      "upstreamPath": "vendor/cordis",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "source": "vendor/cordis/LICENSE",
+          "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+        }
+      ],
+      "files": {
+        "original": [
+          {
+            "path": "src/context.ts",
+            "sha256": "96b388162d6013c1898de61e35f28917abb93809de24174980f2a1a348d0b115"
+          },
+          {
+            "path": "src/events.ts",
+            "sha256": "9aff93dcfcad98aebb692c19c36d3bf034a96f9085bc66900a997cda3f79e6fe"
+          },
+          {
+            "path": "src/fiber.ts",
+            "sha256": "b7661d6c19be76cef6b97d88719a8112c0f8b5abe65bd9e7d5947773fd4b96d4"
+          },
+          {
+            "path": "src/index.ts",
+            "sha256": "071fb226e9a21556625e4391b28e6641b9b34b1cd402155246e0437993d8b740"
+          },
+          {
+            "path": "src/logger.ts",
+            "sha256": "05cb6be3e4cf8d078185b5d10c87e536c7d2b2b3ad43c270a0dbafaa28f41fef"
+          },
+          {
+            "path": "src/reflect.ts",
+            "sha256": "6847b9781044023d65aebb5896a873b9f0a3d777eaf7fa0dd2a7a408eb6b74a6"
+          },
+          {
+            "path": "src/registry.ts",
+            "sha256": "34bbd60ae502b4f85201c204afb52a9acabde6878d9278493478c1b2183debd3"
+          },
+          {
+            "path": "src/service.ts",
+            "sha256": "614205c6ce7cf1a057b8b352e96aa4fcd734c967a3d2283a126c9c61f268e3be"
+          },
+          {
+            "path": "src/utils.ts",
+            "sha256": "8fe273424583d21267ef13f248840e97454d09d836a0ac08323a9482c2069263"
+          },
+          {
+            "path": "bin.js",
+            "sha256": "cf84978c7e4165bf090b0d50c34c1986d06577f2ada27c902660783a142c3f81"
+          }
+        ],
+        "migrated": [
+          {
+            "path": "bin.js",
+            "sha256": "a5bdbed73736c3834b329b32f962d567e5444d00e9ba5456ffb2e0fba949157c"
+          },
+          {
+            "path": "context.ts",
+            "sha256": "d79dccfac5c24c5281a9ea5294c7ae8c6deb4d45f895ef39253185ad95656eae"
+          },
+          {
+            "path": "events.ts",
+            "sha256": "dd3458abe4d7eccb4f4ddb63ffc60a068ac50e48995498e9c3d7731d2b7ba148"
+          },
+          {
+            "path": "fiber.ts",
+            "sha256": "ab834837fdb220f07fa43b200c96922a7c49bd40c80d2e9c5206170269960cce"
+          },
+          {
+            "path": "index.ts",
+            "sha256": "8941f04ccfaca7a1258ce2b6abea8644913b1c557c5ac6b1a55be0babc24bc00"
+          },
+          {
+            "path": "logger.ts",
+            "sha256": "121debb81fc77083ca18297a5b4496d0cb352e61b20b7ce0f8d0d8fe1b4dd346"
+          },
+          {
+            "path": "reflect.ts",
+            "sha256": "e27db5b43fce9b2ef81df25dabb3e739300c833098884e236eab32d645650ef2"
+          },
+          {
+            "path": "registry.ts",
+            "sha256": "b1f31a4c1ba79a211f8bbf786b5073cefb1259b89ee155fac5ae669a8551f3b7"
+          },
+          {
+            "path": "service.ts",
+            "sha256": "40a198593b214209325c3bc931f1bfd7e3b289d95236a0281316bb8131854a38"
+          },
+          {
+            "path": "utils.ts",
+            "sha256": "81fbbd4fc5328e9605f42ab5b4516e2adc68817b15f43ad90981a7015f76f811"
+          }
+        ]
+      },
+      "digests": {
+        "originalTree": "a13fff5becd577e1241999422d4603c225ad91862e62b10426b1c3833f84d57b",
+        "migratedTree": "3a6b5c71b6bb02df02b594acf67f0880a7b6a9e3e2b906d29683f6460cfc5321",
+        "byteVerbatim": false,
+        "m01ByteVerbatim": true
+      },
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
+    },
+    {
+      "localName": "@keeco/cordis-plugin-include",
+      "localPath": "packages/cordis-plugin-include",
+      "upstreamName": "@deepseek-ai/cordis-plugin-include",
+      "upstreamVersion": "1.0.9",
+      "upstreamPath": "vendor/include",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "source": "vendor/include/LICENSE",
+          "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+        }
+      ],
+      "files": {
+        "original": [
+          {
+            "path": "src/index.ts",
+            "sha256": "50005dcc3b35cb8e18e33ee157567aa14210b932fb25e22506d31aee25e59428"
+          }
+        ],
+        "migrated": [
+          {
+            "path": "index.ts",
+            "sha256": "24efa953efc1a856d81717d083c407361321f1f375ca6d43ad4ee1ea20fdd3bc"
+          }
+        ]
+      },
+      "digests": {
+        "originalTree": "3ef953c25a1f72160de6dd0737cf42528560c75dad13974bbc51b621c7baafd9",
+        "migratedTree": "4d1d407c7e31b7e889551328516749037ad4f3848dcb5469bf8bc860577e3562",
+        "byteVerbatim": false,
+        "m01ByteVerbatim": true
+      },
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
+    },
+    {
+      "localName": "@keeco/cordis-plugin-loader",
+      "localPath": "packages/cordis-plugin-loader",
+      "upstreamName": "@deepseek-ai/cordis-plugin-loader",
+      "upstreamVersion": "1.0.5",
+      "upstreamPath": "vendor/loader",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "source": "vendor/loader/LICENSE",
+          "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+        }
+      ],
+      "files": {
+        "original": [
+          {
+            "path": "src/config/diff.ts",
+            "sha256": "6025a6b9798a0a16af017bb7d8d6394bbe345685b2ace56b15975add5843edb3"
+          },
+          {
+            "path": "src/config/entry.ts",
+            "sha256": "4e4f3be8678e74fcb9c5c6566469a26e151c8b43ff477956a5518472cc7edf73"
+          },
+          {
+            "path": "src/config/group.ts",
+            "sha256": "5e138e8a8fad22e21d031859345797c445efbc380559fc32d35b03c835e60ccc"
+          },
+          {
+            "path": "src/config/isolate.ts",
+            "sha256": "dfc9e961f61fe5f7701b5593f98902aa971884fb242e208fc0d5207794117094"
+          },
+          {
+            "path": "src/config/tree.ts",
+            "sha256": "761889adfb6b8a164fb12a0cec49a6ef439598b9267e85073000cfa9b7d682c8"
+          },
+          {
+            "path": "src/config/utils.ts",
+            "sha256": "d85b8ac1693af4667e9c0395cd1d6b15ec28387073a81f0d00bd38d909a05f8e"
+          },
+          {
+            "path": "src/index.ts",
+            "sha256": "a135e2189a0feb0af08ff79de761698fb8ce7b41c96fefda1d4a299e5982fef3"
+          },
+          {
+            "path": "src/internal.ts",
+            "sha256": "35a50d597fed58656a11e3c5294fdf99524ed8c106739b4fab522a288eefa877"
+          }
+        ],
+        "migrated": [
+          {
+            "path": "config/diff.ts",
+            "sha256": "06f51f9a0207bc00d34d5ec5880f353290d6b3a5a40db7b9423df7d8b235b3ba"
+          },
+          {
+            "path": "config/entry.ts",
+            "sha256": "b89804153fd357619bf6dfed4289e9dfd500f4a1697962f0a8a1c249b04ca3ce"
+          },
+          {
+            "path": "config/group.ts",
+            "sha256": "7d5ab6ef250501272f43908c715a378325199f7acfc298f7724a9fd7f1311d4e"
+          },
+          {
+            "path": "config/isolate.ts",
+            "sha256": "11c54773992dbe977b8ac284d99636d3d5d2b08e5c83ea000e4b88445a16ac3e"
+          },
+          {
+            "path": "config/tree.ts",
+            "sha256": "ed34207d5cb158111a596c6766112cea0b100d0708786922aedf01d38af6d17e"
+          },
+          {
+            "path": "config/utils.ts",
+            "sha256": "5ff539099cbda741cccb1bf0b9c446d03edae32885e0343b64608f43bbaafc2a"
+          },
+          {
+            "path": "index.ts",
+            "sha256": "542f3009e464713f633ff34969696c786dd3f363f8b2d0a02ef601c7c4dda8c6"
+          },
+          {
+            "path": "internal.ts",
+            "sha256": "f7239585ef14fd670559fe1a3b9d9c14b3a89134ec8f3681230a2028b3275f9f"
+          }
+        ]
+      },
+      "digests": {
+        "originalTree": "19e0a8264b2f0ba36464eafa7e27a2022673cc083be15521ff5bec32f4bcbaa5",
+        "migratedTree": "6de3f0a68cb18f6aec35f2ced022638a4ae9bfe2283438b9715ef10370e5d91f",
+        "byteVerbatim": false,
+        "m01ByteVerbatim": true
+      },
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
+    },
+    {
+      "localName": "@keeco/cosmokit",
+      "localPath": "packages/cosmokit",
+      "upstreamName": "@deepseek-ai/cosmokit",
+      "upstreamVersion": "1.8.5",
+      "upstreamPath": "vendor/cosmokit",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "source": "vendor/cosmokit/LICENSE",
+          "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+        }
+      ],
+      "files": {
+        "original": [
+          {
+            "path": "src/array.ts",
+            "sha256": "cf4de899ecffd66a90d8cef6f4c7d127d31f77f776d8e173d41c30d2d7632cf7"
+          },
+          {
+            "path": "src/index.ts",
+            "sha256": "1087da74b9c461984e547d524ee766eebcf329a78e4720bff5b60a004ccf6e8c"
+          },
+          {
+            "path": "src/misc.ts",
+            "sha256": "117617943074ea57c15f216905dacd2f6d1c4c2ff16586f97a7a7a87dbf2141f"
+          },
+          {
+            "path": "src/string.ts",
+            "sha256": "5564272b3e15e49235cbe3a8b453f27306baf282d23a893982841670f65d3c04"
+          },
+          {
+            "path": "src/time.ts",
+            "sha256": "49957c4608465a1fbd738186a92c47fffcd1fc4ba59dbf89524f8a773fe16fe2"
+          },
+          {
+            "path": "src/types.ts",
+            "sha256": "cc49c12e4a637f7b0754ff78a8299e9c42fa40ee8c678550af0c538a80146a92"
+          },
+          {
+            "path": "src/volatile.ts",
+            "sha256": "937433215595f89da249ec7cabb89e331ff4135a40c6686a95666d2095315e55"
+          }
+        ],
+        "migrated": [
+          {
+            "path": "array.ts",
+            "sha256": "cf4de899ecffd66a90d8cef6f4c7d127d31f77f776d8e173d41c30d2d7632cf7"
+          },
+          {
+            "path": "index.ts",
+            "sha256": "1087da74b9c461984e547d524ee766eebcf329a78e4720bff5b60a004ccf6e8c"
+          },
+          {
+            "path": "misc.ts",
+            "sha256": "117617943074ea57c15f216905dacd2f6d1c4c2ff16586f97a7a7a87dbf2141f"
+          },
+          {
+            "path": "string.ts",
+            "sha256": "5564272b3e15e49235cbe3a8b453f27306baf282d23a893982841670f65d3c04"
+          },
+          {
+            "path": "time.ts",
+            "sha256": "49957c4608465a1fbd738186a92c47fffcd1fc4ba59dbf89524f8a773fe16fe2"
+          },
+          {
+            "path": "types.ts",
+            "sha256": "cc49c12e4a637f7b0754ff78a8299e9c42fa40ee8c678550af0c538a80146a92"
+          },
+          {
+            "path": "volatile.ts",
+            "sha256": "937433215595f89da249ec7cabb89e331ff4135a40c6686a95666d2095315e55"
+          }
+        ]
+      },
+      "digests": {
+        "originalTree": "8acfbd42613b2a7884f0c58e01226ab8ef2d452f581141be8964710a3d918dc3",
+        "migratedTree": "4ae0b5b7281e483b55d4942237b69999ef17c9464a86ece69ddaaf1f08e6d028",
+        "byteVerbatim": false,
+        "m01ByteVerbatim": true
+      },
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
+    },
+    {
+      "localName": "@keeco/schemastery",
+      "localPath": "packages/schemastery",
+      "upstreamName": "@deepseek-ai/schemastery",
+      "upstreamVersion": "3.18.4",
+      "upstreamPath": "vendor/schemastery",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "commit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+      "license": "MIT",
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "source": "vendor/schemastery/LICENSE",
+          "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+        }
+      ],
+      "files": {
+        "original": [
+          {
+            "path": "src/index.ts",
+            "sha256": "a6647b515659cf439b701fa9f9574c9c310ce3872d26a13a81e9fa4d02ba10ad"
+          }
+        ],
+        "migrated": [
+          {
+            "path": "index.ts",
+            "sha256": "ad54e5deff1307337e4d38d6e9e25847774e65d3acfde3076e708e33e8361a4d"
+          }
+        ]
+      },
+      "digests": {
+        "originalTree": "89037956931da3ed426dbf39e9f9e1fa7592ddb335ab751bfa9269d72d3ce46f",
+        "migratedTree": "1fd5300ccc5bb4a2ced5bd44d3f7f59049da639eeea5d648a062a69420e4086c",
+        "byteVerbatim": false,
+        "m01ByteVerbatim": true
+      },
+      "identityRepoint": "M02 (2026-09-28): every @deepseek-ai/* specifier in src was replaced by its local @keeco/* name (imports, declare-module augmentation targets, string module names); manifests re-wired to flat dist exports and local dependencies. Original digests and the M01 byte-verbatim proof (digests.m01ByteVerbatim) are preserved. See docs/runtime/LOCAL-CHANGES.md."
+    }
+  ],
+  "additionalClosure": [],
+  "manifestAuthoring": "Five local Cordis kernel/support packages remain. Original M01/M02 records and removed DSH mirror packages are preserved in scopeDecision.recoverableSnapshot. The former full-runtime wiring and compatibility plan is revoked; follow K01-K07.",
+  "provenanceCorrections": [
+    "2026-09-28 (M02): the repoint script's lock refresh overwrote digests.m01ByteVerbatim on its idempotent second run (it re-assigned m01ByteVerbatim = byteVerbatim after byteVerbatim had already been recomputed post-repoint). Restored as a verified fact the same day: every files.original digest was recomputed from the pinned upstream checkout (.local/m01-upstream/repo) and matched the lock exactly, the M01 migration run proved original == migrated (\"ALL BYTE-VERBATIM\", 28/28), and the only src mutations since M01 are the M02 identity re-point recorded in entry.identityRepoint. digests.byteVerbatim correctly remains false."
+  ],
+  "scopeDecision": {
+    "date": "2026-09-28",
+    "purpose": "Local Cordis kernel and necessary supporting libraries only; no DSH runtime clone",
+    "removedPackages": [
+      "@keeco/runtime-agent",
+      "@keeco/runtime-agent-loop",
+      "@keeco/runtime-brand",
+      "@keeco/runtime-invariants",
+      "@keeco/runtime-llm",
+      "@keeco/runtime-ptc-runtime",
+      "@keeco/runtime-sandbox",
+      "@keeco/runtime-sandbox-policy",
+      "@keeco/runtime-scope",
+      "@keeco/runtime-session",
+      "@keeco/runtime-session-persistence",
+      "@keeco/runtime-session-projection",
+      "@keeco/runtime-system-prompt",
+      "@keeco/runtime-timeout",
+      "@keeco/runtime-tools",
+      "@keeco/runtime-typert-protocol",
+      "@keeco/runtime-user-approval",
+      "@keeco/runtime-util-crypto",
+      "@keeco/runtime-util-values",
+      "@keeco/runtime-workspace",
+      "@keeco/runtime-attachment",
+      "@keeco/runtime-storage-domain",
+      "@keeco/runtime-storage"
+    ],
+    "recoverableSnapshot": ".local/backups/runtime-route-rollback-20260928-111302",
+    "status": "source preserved; local kernel integration not verified"
+  }
+}

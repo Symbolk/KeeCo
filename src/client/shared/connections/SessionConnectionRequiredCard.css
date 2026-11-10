@@ -19,5 +19,5 @@
   flex-wrap: wrap;
 }
 .session-connection-required-error {
-  color: var(--tlaic-color-danger);
+  color: var(--keeco-color-danger);
 }

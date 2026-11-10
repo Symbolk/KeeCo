@@ -97,6 +97,7 @@ const toRevision = (row: RevisionRow): SkillRevisionRecord => ({
   skillId: row.skill_id,
   nativeBuild: (row.native_build as SkillRevisionRecord['nativeBuild']) ?? null,
   externalSource: (row.external_source as SkillRevisionRecord['externalSource']) ?? null,
+  importedSource: (row.imported_source as SkillRevisionRecord['importedSource']) ?? null,
   revisionNumber: Number(row.revision_number),
   status: row.status,
   manifest: row.manifest,
@@ -355,8 +356,8 @@ export class PgSkillStore implements SkillStore {
       assertExternalSkillTransition(previous.rows.map(toRevision), partial);
       const inserted = await client.query<RevisionRow>(
         `INSERT INTO skill_revisions (id, tenant_id, skill_id, revision_number, status, manifest,
-           manifest_digest, source_digest, reason_codes, revoked, created_by, created_at, native_build, external_source)
-         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12,$13::jsonb,$14::jsonb)
+           manifest_digest, source_digest, reason_codes, revoked, created_by, created_at, native_build, external_source, imported_source)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12,$13::jsonb,$14::jsonb,$15::jsonb)
          RETURNING *`,
         [
           partial.id,
@@ -372,7 +373,8 @@ export class PgSkillStore implements SkillStore {
           partial.createdBy,
           partial.createdAt,
           JSON.stringify(partial.nativeBuild ?? null),
-          JSON.stringify(partial.externalSource ?? null)
+          JSON.stringify(partial.externalSource ?? null),
+          JSON.stringify(partial.importedSource ?? null)
         ]
       );
       const revision = toRevision(inserted.rows[0]!);

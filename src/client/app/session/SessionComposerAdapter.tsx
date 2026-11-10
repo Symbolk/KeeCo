@@ -437,6 +437,8 @@ export default function SessionComposerAdapter({
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
+  const [submitFailure, setSubmitFailure] = useState<string>();
+  const [stopPending, setStopPending] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
   const contributionCreation = useRef<
@@ -539,6 +541,12 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: authSubjectId(user)
   });
+  const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
+  const draftModelUnavailable =
+    draftAdvice &&
+    (modelId === 'auto'
+      ? !defaultModel.data?.available
+      : !models.data?.some((model) => (model.modelCatalogId || model.modelId) === modelId));
   const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   useEffect(() => {
@@ -1250,7 +1258,7 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
-      if (preparingFresh) return;
+      if (preparingFresh || draftModelUnavailable) return;
       if (remoteSession) {
         if (locked || session.submitting || !valueRef.current.trim()) return;
         if (
@@ -1266,9 +1274,10 @@ export default function SessionComposerAdapter({
         }
         const text = valueRef.current;
         const sentAttachments = attachments.map((item) => item.localId);
+        setSubmitFailure(undefined);
         const result = await session.submit({ text, attachments: submitRefs, kind: sendMode });
         if (!result.ok) {
-          setNotice(result.error ?? interfaceCopy('发送未完成'));
+          setSubmitFailure(result.error ?? interfaceCopy('发送失败，草稿已保留'));
           return;
         }
         if (activeScope.current === operationScope && valueRef.current === text) {
@@ -1513,6 +1522,7 @@ export default function SessionComposerAdapter({
           void Promise.resolve()
             .then(contribution.onSubmitBackground)
             .catch(() => undefined);
+      setSubmitFailure(undefined);
       const result = await session.submit({
         text,
         ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
@@ -1594,17 +1604,20 @@ export default function SessionComposerAdapter({
           current.filter((entry) => !documentReferences.includes(entry))
         );
         saveSessionDocumentReferences(userId, scope, []);
+        setSubmitFailure(undefined);
         return true;
       }
       if (!reviewedPlan && !result.recoverySessionId && documentReferences.length) {
         rollbackOfficeReviewAnnotations(documentReferences);
         void documentSync.saveNow().catch(() => {});
       }
-      if (result.error && !result.recoverySessionId) setNotice(result.error);
+      if (result.error && !result.recoverySessionId)
+        setSubmitFailure(result.error ?? interfaceCopy('发送失败，草稿已保留'));
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
       preparingFresh,
+      draftModelUnavailable,
       creatorDeciding,
       contributions,
       onCreatorHumanInput,
@@ -1958,6 +1971,20 @@ export default function SessionComposerAdapter({
               ) : null}
             </div>
           ) : null}
+          {draftModelUnavailable ? (
+            <p className="sess-notice" role="status">
+              {interfaceCopy('请选择已授权的可用模型后发送。')}
+              <ControlButton
+                className="sess-text-button"
+                onClick={() => {
+                  void models.refetch();
+                  void defaultModel.refetch();
+                }}
+              >
+                {interfaceCopy('重新读取模型')}
+              </ControlButton>
+            </p>
+          ) : null}
           {notice ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
@@ -1967,6 +1994,11 @@ export default function SessionComposerAdapter({
           toolDrift ||
           agents.error ? (
             <div className="sess-composer-notices">
+              {notice ? (
+                <p className="sess-notice" role="alert">
+                  {notice}
+                </p>
+              ) : null}
               {skillLaunchBlocked ? (
                 <p className="sess-notice" role="alert">
                   {interfaceCopy('最多选择 8 项技能；请先移除部分选择，再重试添加。')}
@@ -2014,11 +2046,6 @@ export default function SessionComposerAdapter({
                         {interfaceCopy('更新选择')} · {skill.name}
                       </ControlButton>
                     ))}
-                </p>
-              ) : null}
-              {notice ? (
-                <p className="sess-notice" role="alert">
-                  {notice}
                 </p>
               ) : null}
               {skillDrift && selectedSkills.length ? (
@@ -2147,7 +2174,7 @@ export default function SessionComposerAdapter({
             remote={Boolean(remoteSession)}
             remoteAttachments={remoteAttachmentsAllowed}
             features={{
-              ...(preparingFresh
+              ...(preparingFresh || draftAdvice
                 ? {
                     suggestions: false,
                     extensions: false,
@@ -2296,6 +2323,16 @@ export default function SessionComposerAdapter({
                   }
             }
             inputRef={composerInput}
+            alert={
+              submitFailure
+                ? {
+                    message: submitFailure,
+                    actionLabel: interfaceCopy('重试'),
+                    onAction: () => void handleSubmit(),
+                    onDismiss: () => setSubmitFailure(undefined)
+                  }
+                : undefined
+            }
             value={value}
             onValueChange={(next) => {
               if (preparingFresh) return;
@@ -2309,7 +2346,7 @@ export default function SessionComposerAdapter({
             onSelectPhotos={mobileMedia.selectPhotos}
             attachmentPickerBusy={mobileMedia.busy}
             onSelectFiles={mobileMedia.selectFile}
-            onFilesSelected={preparingFresh ? undefined : handleFiles}
+            onFilesSelected={preparingFresh || draftAdvice ? undefined : handleFiles}
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
@@ -2317,13 +2354,13 @@ export default function SessionComposerAdapter({
             placeholder={
               preparingFresh
                 ? interfaceCopy('正在准备新会话…')
-                : locked
-                  ? interfaceCopy('当前会话不可发送')
-                  : sendMode === 'steer'
-                    ? interfaceCopy('补充当前任务…')
-                    : compactViewport
-                      ? interfaceCopy('输入消息或任务…')
-                      : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
+                : draftAdvice
+                  ? interfaceCopy('输入草稿修改要求…')
+                  : locked
+                    ? interfaceCopy('当前会话不可发送')
+                    : sendMode === 'steer'
+                      ? interfaceCopy('补充当前任务…')
+                      : interfaceCopy('输入消息或任务…')
             }
             submitLabel={
               busy || waitingToStart
@@ -2332,14 +2369,18 @@ export default function SessionComposerAdapter({
                   : interfaceCopy('排队')
                 : interfaceCopy('发送')
             }
-            commands={[
-              ...workspaceCommands,
-              ...(commands ?? []).map((command) => ({
-                ...displayCommand(command),
-                searchText: assetSearchText(command),
-                placement: 'leading' as const
-              }))
-            ]}
+            commands={
+              draftAdvice
+                ? []
+                : [
+                    ...workspaceCommands,
+                    ...(commands ?? []).map((command) => ({
+                      ...displayCommand(command),
+                      searchText: assetSearchText(command),
+                      placement: 'leading' as const
+                    }))
+                  ]
+            }
             compact={{
               pending: compaction.pending,
               disabledReason: !signedIn
@@ -2365,6 +2406,7 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
+              draftModelUnavailable ||
               skillLaunchBlocked ||
               (sendMode === 'advance' && skillCompositionChanged) ||
               compaction.pending ||
@@ -2397,18 +2439,24 @@ export default function SessionComposerAdapter({
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
             taskMode={{
-              value: externalProvider ? 'execute' : (executionOptions.taskMode ?? 'execute'),
+              value: session.state.session?.agentDraftTarget
+                ? 'ask'
+                : externalProvider
+                  ? 'execute'
+                  : (executionOptions.taskMode ?? 'execute'),
               unavailableModes: externalProvider
                 ? {
                     ask: interfaceCopy('所选本地智能体暂不支持问答模式'),
                     plan: interfaceCopy('所选本地智能体暂不支持计划模式')
                   }
                 : undefined,
-              disabledReason: session.submitting
-                ? interfaceCopy('正在提交，请稍候')
-                : sendMode === 'steer'
-                  ? interfaceCopy('当前追加内容沿用运行中的任务方式')
-                  : undefined,
+              disabledReason: session.state.session?.agentDraftTarget
+                ? interfaceCopy('草稿建议使用问答模式')
+                : session.submitting
+                  ? interfaceCopy('正在提交，请稍候')
+                  : sendMode === 'steer'
+                    ? interfaceCopy('当前追加内容沿用运行中的任务方式')
+                    : undefined,
               onChange: (taskMode) => {
                 if (externalProvider) return;
                 setGoalOptions(undefined);
@@ -2464,8 +2512,12 @@ export default function SessionComposerAdapter({
                   !!session.state.session?.remoteAccess?.actions.includes('control.stop'),
                 disabled: !busy && !waitingToStart,
                 label: interfaceCopy('停止'),
+                pending: stopPending,
+                pendingLabel: interfaceCopy('正在停止'),
                 onAction: () => {
-                  void session.stop();
+                  if (stopPending) return;
+                  setStopPending(true);
+                  void Promise.resolve(session.stop()).finally(() => setStopPending(false));
                 }
               }
             }}

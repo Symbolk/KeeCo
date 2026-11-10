@@ -3,9 +3,13 @@ import {
   presentWorkflowActor,
   presentWorkflowAttention,
   presentWorkflowDescription,
+  presentWorkflowDraft,
   presentWorkflowGraph,
+  presentWorkflowGraphLines,
   presentWorkflowReleaseStatus,
+  presentWorkflowUpdatedLine,
   presentWorkflowUsage,
+  workflowMatchesDirectory,
   shortenWorkflowActorId,
   workflowMatchesKeyword,
   workflowUsersById
@@ -133,7 +137,7 @@ describe('workflowListPresentation', () => {
 
   it('presents release, attention, and usage without inventing counts', () => {
     expect(presentWorkflowReleaseStatus('stable')).toEqual({
-      label: '稳定版已发布',
+      label: '正式版已发布',
       color: 'success'
     });
     expect(
@@ -161,5 +165,54 @@ describe('workflowListPresentation', () => {
       detail: '1 次失败',
       color: 'error'
     });
+  });
+
+  it('keeps saved drafts, checks, and node kinds as separate directory facts', () => {
+    expect(presentWorkflowDraft({ version: 18 })).toEqual({
+      lines: ['已保存 · 修订 18', '尚未检查']
+    });
+    expect(presentWorkflowDraft({ version: 9, attention: 'ready' })).toEqual({
+      lines: ['检查通过']
+    });
+    expect(
+      presentWorkflowGraphLines({
+        nodeCount: 7,
+        kinds: [
+          { kind: 'Start', count: 1 },
+          { kind: 'PluginCall', count: 1 },
+          { kind: 'ModelCall', count: 1 },
+          { kind: 'End', count: 1 }
+        ]
+      })
+    ).toEqual({ count: '7 个', detail: '插件调用 / 大模型调用' });
+    expect(
+      presentWorkflowGraphLines({
+        nodeCount: 2,
+        kinds: [
+          { kind: 'Start', count: 1 },
+          { kind: 'End', count: 1 }
+        ]
+      }).count
+    ).toBeUndefined();
+    expect(presentWorkflowUpdatedLine('林晓', '11-05 10:42')).toBe('林晓 · 11-05 10:42');
+    expect(
+      workflowMatchesDirectory(
+        {
+          id: 'wf-1',
+          name: '文档问答',
+          version: 1,
+          releaseStatus: 'stable',
+          attention: 'issues',
+          issueCount: 2
+        },
+        { keyword: '文档', release: 'stable', attention: 'issues' }
+      )
+    ).toBe(true);
+    expect(
+      workflowMatchesDirectory(
+        { id: 'wf-1', name: '文档问答', version: 1, releaseStatus: 'not_released' },
+        { keyword: '', release: 'all', attention: 'unchecked' }
+      )
+    ).toBe(true);
   });
 });

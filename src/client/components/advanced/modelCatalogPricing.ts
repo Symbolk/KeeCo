@@ -35,9 +35,16 @@ export interface CatalogPriceFormSource extends Omit<CatalogPriceTierSource, 'mi
   priceTiers?: CatalogPriceTierSource[];
 }
 
-function currentPricePer1k(value?: number, legacyMinorPer1k?: number) {
-  if (value !== undefined && value !== null) return Number(value) || 0;
-  return (Number(legacyMinorPer1k ?? 0) || 0) / 100;
+export function mixedCatalogCurrencies(record?: CatalogPriceFormSource) {
+  if (!record) return undefined;
+  const currency = record.priceCurrency ?? 'CNY';
+  const inputCurrency = record.inputPriceCurrency ?? currency;
+  const outputCurrency = record.outputPriceCurrency ?? currency;
+  const cacheCurrency = record.cachePriceCurrency ?? currency;
+  if ([inputCurrency, outputCurrency, cacheCurrency].every((value) => value === currency)) {
+    return undefined;
+  }
+  return { currency, inputCurrency, outputCurrency, cacheCurrency };
 }
 
 export function priceUnitForCurrency(currency?: PriceCurrency): ModelPriceInputUnit {
@@ -74,6 +81,12 @@ export function catalogPriceFormValues(
         }
       ];
 
+  const formPrice = (value?: number, cents?: number) => {
+    if (value != null) return modelPriceFromPer1k(value, priceUnit);
+    if (cents != null) return modelPriceFromPer1k(cents / 100, priceUnit);
+    return undefined;
+  };
+
   return {
     priceUnit,
     priceTiers: tiers.map((tier) => ({
@@ -81,45 +94,32 @@ export function catalogPriceFormValues(
       maxInputTokens: tier.maxInputTokens ?? null,
       minOutputTokens: tier.minOutputTokens ?? 0,
       maxOutputTokens: tier.maxOutputTokens ?? null,
-      inputPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.inputPricePer1k, tier.inputPriceCentsPer1k),
-        priceUnit
+      inputPrice: formPrice(tier.inputPricePer1k, tier.inputPriceCentsPer1k),
+      outputPrice: formPrice(tier.outputPricePer1k, tier.outputPriceCentsPer1k),
+      implicitCacheHitPrice: formPrice(
+        tier.implicitCacheHitPricePer1k,
+        tier.implicitCacheHitPriceCentsPer1k
       ),
-      outputPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.outputPricePer1k, tier.outputPriceCentsPer1k),
-        priceUnit
+      explicitCacheReadPrice: formPrice(
+        tier.explicitCacheReadPricePer1k,
+        tier.explicitCacheReadPriceCentsPer1k
       ),
-      implicitCacheHitPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.implicitCacheHitPricePer1k, tier.implicitCacheHitPriceCentsPer1k),
-        priceUnit
+      cacheCreationPrice: formPrice(
+        tier.cacheCreationPricePer1k,
+        tier.explicitCacheCreate5mPriceCentsPer1k ?? tier.explicitCacheCreate1hPriceCentsPer1k
       ),
-      explicitCacheReadPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.explicitCacheReadPricePer1k, tier.explicitCacheReadPriceCentsPer1k),
-        priceUnit
-      ),
-      cacheCreationPrice: modelPriceFromPer1k(
-        currentPricePer1k(
-          tier.cacheCreationPricePer1k,
-          tier.explicitCacheCreate5mPriceCentsPer1k ?? tier.explicitCacheCreate1hPriceCentsPer1k
-        ),
-        priceUnit
-      ),
-      reasoningOutputPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.reasoningOutputPricePer1k),
-        priceUnit
-      ),
-      imageOutputPrice: modelPriceFromPer1k(
-        currentPricePer1k(tier.imageOutputPricePer1k),
-        priceUnit
-      )
+      reasoningOutputPrice: formPrice(tier.reasoningOutputPricePer1k),
+      imageOutputPrice: formPrice(tier.imageOutputPricePer1k)
     }))
   };
 }
 
 export function buildModelPriceTiersPayload(
   tiers: ModelCatalogPriceTierValues[] | undefined,
-  unit: ModelPriceInputUnit
+  unit: ModelPriceInputUnit,
+  source?: CatalogPriceFormSource
 ) {
+  const price = (value?: number) => (value == null ? undefined : modelPriceToPer1k(value, unit));
   const rows = (tiers ?? []).map((tier) => ({
     minInputTokens: Number(tier.minInputTokens ?? 0),
     maxInputTokens:
@@ -131,13 +131,13 @@ export function buildModelPriceTiersPayload(
       tier.maxOutputTokens === null || tier.maxOutputTokens === undefined
         ? null
         : Number(tier.maxOutputTokens),
-    inputPricePer1k: modelPriceToPer1k(tier.inputPrice, unit),
-    outputPricePer1k: modelPriceToPer1k(tier.outputPrice, unit),
-    implicitCacheHitPricePer1k: modelPriceToPer1k(tier.implicitCacheHitPrice, unit),
-    explicitCacheReadPricePer1k: modelPriceToPer1k(tier.explicitCacheReadPrice, unit),
-    cacheCreationPricePer1k: modelPriceToPer1k(tier.cacheCreationPrice, unit),
-    reasoningOutputPricePer1k: modelPriceToPer1k(tier.reasoningOutputPrice, unit),
-    imageOutputPricePer1k: modelPriceToPer1k(tier.imageOutputPrice, unit)
+    inputPricePer1k: price(tier.inputPrice),
+    outputPricePer1k: price(tier.outputPrice),
+    implicitCacheHitPricePer1k: price(tier.implicitCacheHitPrice),
+    explicitCacheReadPricePer1k: price(tier.explicitCacheReadPrice),
+    cacheCreationPricePer1k: price(tier.cacheCreationPrice),
+    reasoningOutputPricePer1k: price(tier.reasoningOutputPrice),
+    imageOutputPricePer1k: price(tier.imageOutputPrice)
   }));
   if (rows.length === 0) return null;
   const inputBands = new Map<
@@ -194,19 +194,17 @@ export function buildModelPriceTiersPayload(
   const currency = modelPriceInputCurrency(unit);
   return {
     priceTiers,
-    flat: {
-      priceCurrency: currency,
-      inputPriceCurrency: currency,
-      outputPriceCurrency: currency,
-      cachePriceCurrency: currency,
-      inputPricePer1k: t0.inputPricePer1k,
-      outputPricePer1k: t0.outputPricePer1k,
-      implicitCacheHitPricePer1k: t0.implicitCacheHitPricePer1k,
-      explicitCacheReadPricePer1k: t0.explicitCacheReadPricePer1k,
-      cacheCreationPricePer1k: t0.cacheCreationPricePer1k,
-      reasoningOutputPricePer1k: t0.reasoningOutputPricePer1k,
-      imageOutputPricePer1k: t0.imageOutputPricePer1k,
-      maxOutputTokens: null as number | null
-    }
+    currency,
+    inputCurrency: currency,
+    outputCurrency: currency,
+    cacheCurrency: currency,
+    ...mixedCatalogCurrencies(source),
+    inputPer1k: t0.inputPricePer1k,
+    outputPer1k: t0.outputPricePer1k,
+    implicitCacheHitPer1k: t0.implicitCacheHitPricePer1k,
+    explicitCacheReadPer1k: t0.explicitCacheReadPricePer1k,
+    cacheCreationPer1k: t0.cacheCreationPricePer1k,
+    reasoningOutputPer1k: t0.reasoningOutputPricePer1k,
+    imageOutputPer1k: t0.imageOutputPricePer1k
   };
 }

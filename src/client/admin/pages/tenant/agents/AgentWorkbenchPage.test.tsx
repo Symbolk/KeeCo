@@ -384,6 +384,12 @@ vi.mock('@keeco/shared/hooks', async () => ({
     error: null,
     refetch: vi.fn()
   }),
+  useRuntimeExecutions: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn()
+  }),
   useAgentExecution: () => ({
     data: undefined,
     isLoading: false,
@@ -442,9 +448,17 @@ vi.mock('@keeco/shared/hooks', async () => ({
 }));
 
 vi.mock('../../../../app/session/SessionAgentDebugConversation', () => ({
-  default: (props: unknown) => {
+  default: (props: { onClose?: () => void }) => {
     renderSessionConversation(props);
-    return <section aria-label="调试会话" data-testid="session-conversation" />;
+    return (
+      <section aria-label="调试会话" data-testid="session-conversation">
+        {props.onClose ? (
+          <button type="button" onClick={props.onClose}>
+            返回配置
+          </button>
+        ) : null}
+      </section>
+    );
   }
 }));
 
@@ -466,6 +480,7 @@ vi.mock('@keeco/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
     readOnly,
     overlay,
     toolbar,
+    commandBar,
     revealRequest,
     resources,
     catalogInsertionContext
@@ -492,6 +507,7 @@ vi.mock('@keeco/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
     readOnly?: boolean;
     overlay?: ReactNode;
     toolbar?: ReactNode;
+    commandBar?: ReactNode;
     revealRequest?: { nodeId: string };
     resources?: unknown;
     catalogInsertionContext?: { mode: string; text: string };
@@ -622,6 +638,7 @@ vi.mock('@keeco/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
         模拟原生连线变更
       </button>
       <input aria-label="模拟节点表单输入" />
+      {commandBar}
       {toolbar}
     </div>
   )
@@ -771,12 +788,15 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/agent/studio?tid=tenant-1');
 
     expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '调试' }));
+    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
     expect(screen.queryByText('调试预览')).toBeNull();
-    expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     expect(screen.getByRole('region', { name: '插件配置' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '运行配置' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /高级设置|添加能力|高级插件组合/ })).toBeNull();
@@ -836,7 +856,7 @@ describe('AgentWorkbenchPage', () => {
     fireEvent.click(await screen.findByText('DeepSeek-V4-Flash'));
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true)
+      expect(screen.getByRole('button', { name: '保存草稿' })).toHaveProperty('disabled', true)
     );
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
 
@@ -850,9 +870,9 @@ describe('AgentWorkbenchPage', () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', false)
+      expect(screen.getByRole('button', { name: '保存草稿' })).toHaveProperty('disabled', false)
     );
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalledTimes(1));
 
     const request = mutation.mutateAsync.mock.calls[0]?.[0] as {
@@ -887,6 +907,7 @@ describe('AgentWorkbenchPage', () => {
       skillProjectsQueryOptions.mock.calls.every(([options]) => options?.enabled === false)
     ).toBe(true);
 
+    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
     await waitFor(() =>
       expect(
@@ -951,14 +972,15 @@ describe('AgentWorkbenchPage', () => {
     });
     renderWorkbench();
 
+    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('switch', { name: '沙箱安全运行' }));
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
     fireEvent.click(await screen.findByRole('button', { name: /记忆（KeeCoMem）/ }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: '保存' }).hasAttribute('disabled')).toBe(false);
+      expect(screen.getByRole('button', { name: '保存草稿' }).hasAttribute('disabled')).toBe(false);
     });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
 
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalledTimes(1));
     const request = mutation.mutateAsync.mock.calls[0]?.[0] as { spec: AgentSpec };
@@ -990,11 +1012,12 @@ describe('AgentWorkbenchPage', () => {
       version: draftQueryResult.data.version + 1
     }));
     renderWorkbench();
+    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     expect(
       screen.getByRole('switch', { name: '允许 A2A 发现与调用' }).getAttribute('aria-checked')
     ).toBe('false');
     fireEvent.click(screen.getByRole('switch', { name: '允许 A2A 发现与调用' }));
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalledTimes(1));
     const request = mutation.mutateAsync.mock.calls[0]?.[0] as { spec: AgentSpec };
     expect(request.spec.protocolPolicy).toEqual({ a2a: true });
@@ -1007,8 +1030,10 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(screen.queryByText('调试预览')).toBeNull();
     expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '调试' }));
     expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
@@ -1052,7 +1077,7 @@ describe('AgentWorkbenchPage', () => {
       });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalledTimes(1));
 
     const request = mutation.mutateAsync.mock.calls[0]?.[0] as { spec: AgentSpec };
@@ -1084,6 +1109,7 @@ describe('AgentWorkbenchPage', () => {
 
   it('opens the workflow picker drawer from 添加工作流 instead of jumping to canvas', () => {
     renderWorkbench();
+    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('button', { name: '添加工作流' }));
 
     expect(screen.getByRole('dialog', { name: '添加工作流' })).toBeTruthy();
@@ -1101,12 +1127,12 @@ describe('AgentWorkbenchPage', () => {
 
     expect(screen.getByRole('region', { name: '节点组件' })).toBeTruthy();
     expect(screen.getByLabelText('工作流编辑画布')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '结构校验通过，打开校验结果' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '检查' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '检查工作流' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查' }));
     expect(await screen.findByRole('dialog', { name: '校验结果' })).toBeTruthy();
     expect(screen.getByText('工作流结构校验通过')).toBeTruthy();
-    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.getByRole('tab', { name: '输入输出' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '配置智能体' })).toBeNull();
   });
 
@@ -1231,7 +1257,7 @@ describe('AgentWorkbenchPage', () => {
   it('keeps workflow validation separate from the legacy agent version flow', async () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    fireEvent.click(screen.getByRole('button', { name: '检查工作流' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查' }));
     expect(await screen.findByRole('dialog', { name: '校验结果' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '生成可发布版本' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: '生成可发布版本' })).toBeNull();
@@ -1240,7 +1266,7 @@ describe('AgentWorkbenchPage', () => {
   it('finds and reveals a node without leaving the canvas', () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    fireEvent.click(screen.getByRole('button', { name: '定位节点' }));
+    fireEvent.click(screen.getByRole('button', { name: '查找节点' }));
     const dialog = screen.getByRole('dialog', { name: '定位节点' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: '搜索画布节点' }), {
       target: { value: 'model-call' }
@@ -1428,20 +1454,20 @@ describe('AgentWorkbenchPage', () => {
     );
   });
 
-  it('opens trial run with Ctrl/Cmd+Enter without hijacking node form input', () => {
+  it('opens trial run with Ctrl/Cmd+Enter without hijacking node form input', async () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    const trial = screen.getByRole('button', { name: '试运行' });
+    const trial = screen.getByRole('button', { name: '调试' });
     expect(trial.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter');
 
     fireEvent.keyDown(screen.getByRole('textbox', { name: '模拟节点表单输入' }), {
       key: 'Enter',
       ctrlKey: true
     });
-    expect(screen.queryByRole('complementary', { name: '调试对话' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '工作流调试' })).toBeNull();
 
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
-    expect(screen.getByRole('complementary', { name: '调试对话' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
   });
 
   it('keeps workflow saving separate from its independent release drawer', async () => {
@@ -1470,7 +1496,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1&publish=1');
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /个待修复问题，打开校验结果/ })).toBeTruthy();
+      expect(screen.getByText(/项待处理/)).toBeTruthy();
     });
     await act(async () => {
       await new Promise((resolve) => window.setTimeout(resolve, 200));
@@ -1500,11 +1526,7 @@ describe('AgentWorkbenchPage', () => {
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /个待修复问题，打开校验结果/
-      })
-    );
+    fireEvent.click(screen.getByRole('button', { name: '检查' }));
     expect(await screen.findByRole('dialog', { name: '校验结果' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /有两个步骤发生了冲突/ }));
 
@@ -1522,11 +1544,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const originalControlFlow = screen.getByRole('status', { name: '控制流' }).textContent;
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /个待修复问题，打开校验结果/
-      })
-    );
+    fireEvent.click(screen.getByRole('button', { name: '检查' }));
     fireEvent.click(
       await screen.findByRole('button', {
         name: /移除无效连线/
@@ -1553,20 +1571,19 @@ describe('AgentWorkbenchPage', () => {
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    const trial = screen.getByRole('button', { name: '试运行' });
+    const trial = screen.getByRole('button', { name: '调试' });
     expect(trial.hasAttribute('disabled')).toBe(false);
     fireEvent.click(trial);
 
-    expect(screen.getByRole('status', { name: '定位节点' }).textContent).toBe('');
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
-    expect(screen.getByRole('complementary', { name: '调试对话' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
+    expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
     expect(screen.queryByRole('dialog', { name: '连接运行智能体' })).toBeNull();
-    expect(await screen.findByText('发送消息开始调试')).toBeTruthy();
-    expect(screen.getByRole('status', { name: '定位节点' }).textContent).toBe('');
+    expect(screen.getByRole('button', { name: '重新调试' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
   });
 
-  it('uses the trial-run shortcut to open the panel even when validation issues remain', () => {
+  it('uses the trial-run shortcut to open the panel even when validation issues remain', async () => {
     const invalidSpec = structuredClone(customSpec);
     invalidSpec.graph.nodes.push(structuredClone(invalidSpec.graph.nodes[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
@@ -1575,8 +1592,8 @@ describe('AgentWorkbenchPage', () => {
 
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
 
-    expect(screen.getByRole('status', { name: '定位节点' }).textContent).toBe('');
-    expect(screen.getByRole('complementary', { name: '调试对话' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
   });
 
   it('shows a business name instead of an internal id when entering a subcanvas', async () => {
@@ -1606,23 +1623,20 @@ describe('AgentWorkbenchPage', () => {
   it('opens real workflow trial run as a docked panel while keeping the canvas visible', async () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    fireEvent.click(screen.getByRole('button', { name: '试运行' }));
+    fireEvent.click(screen.getByRole('button', { name: '调试' }));
 
     expect(screen.queryByRole('dialog', { name: '调试对话' })).toBeNull();
-    expect(screen.getByRole('complementary', { name: '调试对话' })).toBeTruthy();
-    expect(screen.getByRole('main').classList.contains('is-debug-open')).toBe(true);
-    expect(screen.getByLabelText('工作流编辑画布')).toBeTruthy();
-    expect(await screen.findByText('发送消息开始调试')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '发送消息' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
+    expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
+    expect(screen.getByRole('button', { name: '重新调试' })).toBeTruthy();
     expect(screen.queryByText('事件数据')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭调试对话' }));
-    expect(screen.queryByRole('complementary', { name: '调试对话' })).toBeNull();
-    expect(screen.getByRole('main').classList.contains('is-debug-open')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '关闭调试' }));
+    expect(screen.queryByRole('region', { name: '工作流调试' })).toBeNull();
     expect(screen.getByLabelText('工作流编辑画布')).toBeTruthy();
   });
 
-  it('opens the workflow trial panel without requiring a bound runtime agent', () => {
+  it('opens the workflow trial panel without requiring a bound runtime agent', async () => {
     agentsFixture = [
       {
         id: 'agent-1',
@@ -1634,10 +1648,10 @@ describe('AgentWorkbenchPage', () => {
     ];
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
-    fireEvent.click(screen.getByRole('button', { name: '试运行' }));
+    fireEvent.click(screen.getByRole('button', { name: '调试' }));
 
     expect(screen.queryByRole('dialog', { name: '连接运行智能体' })).toBeNull();
-    expect(screen.getByRole('complementary', { name: '调试对话' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
   });
 
   it('keeps node editing on canvas when the selection changes', () => {
@@ -1691,6 +1705,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '调试' }));
     expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
   }, 15_000);
@@ -1742,7 +1757,7 @@ describe('AgentWorkbenchPage', () => {
     });
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
     expect(workflowDraftQueryResult.data.spec.metadata.name).toBe('自定义编排');
-    expect(screen.getByRole('button', { name: '草稿已保存' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '保存草稿' }).hasAttribute('disabled')).toBe(true);
     expect(nameInput.value).toBe('客户反馈分流');
   });
 

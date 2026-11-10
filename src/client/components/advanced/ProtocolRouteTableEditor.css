@@ -1,0 +1,107 @@
+.protocol-route-editor {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+
+.protocol-route-editor-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(10rem, 0.7fr) auto;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.protocol-route-editor-add .ant-select {
+  min-width: 0;
+  width: 100%;
+}
+
+.protocol-route-editor-error {
+  margin: 0;
+  color: var(--keeco-color-error);
+  font-size: var(--keeco-font-caption);
+}
+
+.protocol-route-table {
+  min-width: 0;
+}
+
+.protocol-route-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) 7.5rem minmax(8rem, 1fr) 11.5rem;
+  gap: var(--keeco-space-4);
+  align-items: center;
+  min-height: 4rem;
+  padding: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
+.protocol-route-head {
+  min-height: 3rem;
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.protocol-route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+
+.protocol-route-cards {
+  display: none;
+}
+
+.protocol-route-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.protocol-route-summary p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.protocol-route-card {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4) 0;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
+.protocol-route-card p {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--keeco-space-4);
+  margin: 0;
+}
+
+.protocol-route-card span {
+  color: var(--keeco-color-text-secondary);
+}
+
+.protocol-route-card strong {
+  font-weight: var(--keeco-weight-regular);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 991px) {
+  .protocol-route-editor-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .protocol-route-table {
+    display: none;
+  }
+
+  .protocol-route-cards {
+    display: grid;
+  }
+}

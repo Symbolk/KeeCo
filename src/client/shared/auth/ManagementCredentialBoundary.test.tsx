@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useContext } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -69,6 +70,99 @@ describe('independent Web management credential boundary', () => {
     await screen.findByRole('heading', { name: '暂无企业管理权限' });
     expect(screen.getAllByTestId('managed')).toHaveLength(1);
     expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('does not substitute platform tenant.manage for the requested enterprise', async () => {
+    const platform = { ...scope, tenantId: '', userId: 'platform-member', roles: ['system_admin'] };
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [platform, scope], active: platform });
+    mount(auth, 'tenant', 'missing');
+    await screen.findByRole('heading', { name: '暂无企业管理权限' });
+    expect(screen.getByRole('link', { name: '选择其他企业' }).getAttribute('href')).toBe(
+      '/console'
+    );
+    expect(screen.getByRole('link', { name: '返回平台管理' }).getAttribute('href')).toBe(
+      '/platform'
+    );
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the active editor when the URL adds or removes the already verified tenant', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: scope });
+    const viewFor = (tenant?: string) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <ManagementCredentialBoundary scope="tenant" requestedTenant={tenant}>
+            <input aria-label="草稿" defaultValue="" />
+          </ManagementCredentialBoundary>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    const view = render(viewFor());
+    const field = (await screen.findByLabelText('草稿')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: '尚未保存' } });
+    view.rerender(viewFor(scope.tenantId));
+    expect(screen.getByLabelText('草稿')).toBe(field);
+    view.rerender(viewFor());
+    expect(screen.getByLabelText('草稿')).toBe(field);
+    expect(field.value).toBe('尚未保存');
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('discards the previous enterprise cache before mounting a new deep link', async () => {
+    const second = { ...scope, tenantId: 'second', userId: 'second-member' };
+    const observed = new Map<string, QueryClient>();
+    function Probe() {
+      const tenant = useContext(AuthContext)!.user!.tenantId;
+      const client = useQueryClient();
+      if (!tenant) throw new Error('Expected an enterprise management scope');
+      observed.set(tenant, client);
+      return (
+        <div>
+          {tenant}:{String(client.getQueryData(['summary']) ?? 'empty')}
+        </div>
+      );
+    }
+    const tree = (tenant: string) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <ManagementCredentialBoundary scope="tenant" requestedTenant={tenant}>
+            <Probe />
+          </ManagementCredentialBoundary>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce({ scopes: [scope, second], active: scope })
+      .mockResolvedValueOnce({ scopes: [scope, second], active: second });
+    const view = render(tree(scope.tenantId));
+    await screen.findByText('enterprise:empty');
+    observed.get('enterprise')!.setQueryData(['summary'], 'enterprise facts');
+    view.rerender(tree(second.tenantId));
+    await screen.findByText('second:empty');
+    expect(observed.get('enterprise')).not.toBe(observed.get('second'));
+    expect(observed.get('enterprise')!.getQueryData(['summary'])).toBeUndefined();
+  });
+  it('shows the requested enterprise chooser even with a valid current grant', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: scope });
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/console', state: { chooseManagementScope: true } }]}
+      >
+        <AuthContext.Provider value={auth}>
+          <ManagementCredentialBoundary scope="tenant">
+            <Content />
+          </ManagementCredentialBoundary>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    await screen.findByRole('button', { name: '进入管理' });
+    expect(screen.queryByTestId('managed')).toBeNull();
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('refuses an issued principal different from the selected grant', async () => {
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce({ scopes: [scope], active: null })
+      .mockResolvedValueOnce({ active: { ...scope, userId: 'other-member' } });
+    mount(auth, 'tenant', scope.tenantId);
+    await screen.findByRole('alert');
+    expect(credentialAudienceFor('/api/v1/users')).toBe('use');
   });
   it('explains platform denial without an enterprise selector and provides recovery', async () => {
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: null });

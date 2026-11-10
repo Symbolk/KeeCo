@@ -2,6 +2,7 @@ import { assetI18nSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  PERMISSION_PLATFORM_CATALOG_MANAGE,
   TAGS_ERROR_STATUS,
   TagsError,
   normalizeListQuery,
@@ -78,6 +79,7 @@ function parseListQuery(request: FastifyRequest): ListQuery {
     page,
     pageSize,
     offset: 0,
+    ...(raw.id ? { id: raw.id } : {}),
     search: raw['search'] ?? '',
     type: raw['type'] ?? '',
     status: raw['status'] ?? '',
@@ -131,9 +133,21 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
   app.post('/api/v1/tags/list', async (request, reply) => {
     try {
       const query = parseListQuery(request);
-      const result = await service.list(actorOf(options, request), query);
+      const actor = actorOf(options, request);
+      const result = await service.list(actor, query);
+      let canManage: boolean | undefined;
+      if ((request.query as Record<string, string>).includePermissions === 'true') {
+        try {
+          await service.authorize(actor, PERMISSION_PLATFORM_CATALOG_MANAGE);
+          canManage = true;
+        } catch (error) {
+          if (!(error instanceof TagsError) || error.kind !== 'forbidden') throw error;
+          canManage = false;
+        }
+      }
       return reply.send({
         data: result.items.map(tagDto),
+        ...(canManage !== undefined ? { canManage } : {}),
         pagination: {
           current: query.page,
           pageSize: query.pageSize,

@@ -33,11 +33,23 @@ const runJoin = `LEFT JOIN LATERAL (
 ) latest ON true`;
 const literalPattern = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
 
+// Gateway request IDs and their recovery attempts are protocol identifiers. Bind them
+// through the recorded model attempt within the same enterprise and workspace.
+const associatedRequests = `SELECT DISTINCT r.session_id, t.request_id
+  FROM (
+    SELECT request_id FROM request_traces WHERE tenant_id=$1
+    UNION ALL SELECT request_id FROM trace_archive_ledger WHERE tenant_id=$1
+  ) t
+  JOIN agent_call_correlations c ON c.attempt_id=split_part(t.request_id,':',2) AND c.kind='model'
+  JOIN agent_runs r ON r.id=c.run_id AND r.tenant_id=$1 AND r.workspace_id=$2
+  WHERE t.request_id ~ '^attempt:[^:]+(:recovery:[1-9][0-9]*)?$'`;
+
 export async function listEnterpriseSessions(
   pool: Pool,
   tenantId: string,
   workspaceId: string,
-  query: z.infer<typeof sessionMonitorQuery>
+  query: z.infer<typeof sessionMonitorQuery>,
+  exactSessionId?: string
 ) {
   const values: unknown[] = [tenantId, workspaceId];
   const where = ['s.tenant_id=$1', 's.workspace_id=$2', "s.lifecycle<>'tombstoned'"];
@@ -45,9 +57,12 @@ export async function listEnterpriseSessions(
     values.push(v);
     return '$' + values.length;
   };
+  if (exactSessionId) where.push(`s.id=${param(exactSessionId)}`);
   if (query.q) {
     const p = param(literalPattern(query.q));
-    where.push(`(s.title ILIKE ${p} OR s.id ILIKE ${p})`);
+    where.push(
+      `(s.title ILIKE ${p} OR s.id ILIKE ${p} OR EXISTS (SELECT 1 FROM requests t WHERE t.session_id=s.id AND t.request_id=${param(query.q)}))`
+    );
   }
   if (query.owner) {
     const p = param(literalPattern(query.owner));
@@ -61,12 +76,12 @@ export async function listEnterpriseSessions(
   // One snapshot keeps pagination totals aligned with filtered rows during live updates.
   const result = await pool.query<{ total: string; sessions: EnterpriseSession[] }>(
     `
-    WITH matching AS (SELECT s.id,s.title,s.owner_id AS "ownerId",s.owner_type AS "ownerType",
+    WITH requests AS (${associatedRequests}), matching AS (SELECT s.id,s.title,s.owner_id AS "ownerId",s.owner_type AS "ownerType",
       owner.name AS "ownerName",owner.email AS "ownerEmail",s.lifecycle,
       COALESCE(latest.status,'idle') AS status,latest.id AS "runId",
       s.created_at AS "createdAt",s.updated_at AS "updatedAt" ${source})
     SELECT (SELECT count(*)::text FROM matching) AS total,
-      COALESCE((SELECT jsonb_agg(p) FROM (SELECT * FROM matching
+      COALESCE((SELECT jsonb_agg(to_jsonb(p) ${exactSessionId ? '' : "|| jsonb_build_object('requestCount',(SELECT count(*) FROM requests t WHERE t.session_id=p.id))"}) FROM (SELECT * FROM matching
         ORDER BY "updatedAt" DESC,id DESC LIMIT ${param(query.pageSize)} OFFSET ${param((query.page - 1) * query.pageSize)}) p),'[]'::jsonb) AS sessions`,
     values
   );
@@ -78,6 +93,7 @@ export async function listEnterpriseSessions(
   };
 }
 interface EnterpriseSession {
+  requestCount?: number;
   id: string;
   title: string;
   ownerId: string;
@@ -95,7 +111,8 @@ export async function listSessionAuthorizations(
   pool: Pool,
   tenantId: string,
   sessionId: string,
-  page: number
+  page: number,
+  target?: { runId: string; callId: string }
 ) {
   const result = await pool.query<{ total: string; authorizations: unknown[] }>(
     `
@@ -126,11 +143,12 @@ export async function listSessionAuthorizations(
         WHERE u.tenant_id=$1 AND (u.id=a."decidedBy" OR m.account_id=a."decidedBy")
         ORDER BY (u.id=a."decidedBy") DESC,u.id LIMIT 1
       ) person ON true
+      WHERE ($4::text IS NULL OR (a."runId"=$4 AND a."callId"=$5))
     )
     SELECT (SELECT count(*)::text FROM rows) AS total,
       COALESCE((SELECT jsonb_agg(p) FROM (SELECT * FROM rows
         ORDER BY "requestedAt" DESC,"runId","callId",source LIMIT 20 OFFSET $3) p),'[]'::jsonb) AS authorizations`,
-    [tenantId, sessionId, (page - 1) * 20]
+    [tenantId, sessionId, (page - 1) * 20, target?.runId ?? null, target?.callId ?? null]
   );
   return {
     authorizations: result.rows[0]!.authorizations,

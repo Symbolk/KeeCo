@@ -179,9 +179,9 @@ function PlatformDownloadCard({
         }
       }}
     >
-      <button
+      <Button
         className="desktop-downloads-face"
-        type="button"
+        htmlType="button"
         aria-expanded={open}
         aria-controls={optionsId}
         onClick={() => setOpen(true)}
@@ -202,7 +202,7 @@ function PlatformDownloadCard({
           {title}
           {interfaceCopy(' 客户端')}
         </span>
-      </button>
+      </Button>
       <div className="desktop-downloads-options" id={optionsId} hidden={!open}>
         <span className="desktop-downloads-platform">{title}</span>
         {downloads.length ? (

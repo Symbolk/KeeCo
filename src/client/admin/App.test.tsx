@@ -22,7 +22,7 @@ describe('admin shared appearance preferences', () => {
     async (mode) => {
       localStorage.setItem('tlaic.app.themeMode', mode);
       localStorage.setItem('tlaic.app.themePackageId', 'custom');
-      localStorage.setItem('tlaic.app.customThemeColor', '#7c3aed');
+      localStorage.setItem('tlaic.app.customThemeColor.v1', '#7c3aed');
       const view = renderRoot();
       await waitFor(() => expect(primary()).toBe('#7c3aed'));
       expect(localStorage.getItem('tlaic.app.themePackageId')).toBe('custom');
@@ -37,14 +37,14 @@ describe('admin shared appearance preferences', () => {
     await waitFor(() => expect(primary()).toBe('#3264d6'));
     act(() => {
       localStorage.setItem('tlaic.app.themePackageId', 'custom');
-      localStorage.setItem('tlaic.app.customThemeColor', '#be185d');
+      localStorage.setItem('tlaic.app.customThemeColor.v1', '#be185d');
       window.dispatchEvent(new StorageEvent('storage', { key: 'tlaic.app.themePackageId' }));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'tlaic.app.customThemeColor' }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tlaic.app.customThemeColor.v1' }));
     });
     await waitFor(() => expect(primary()).toBe('#be185d'));
     act(() => {
-      localStorage.setItem('tlaic.app.customThemeColor', '#15803d');
-      window.dispatchEvent(new StorageEvent('storage', { key: 'tlaic.app.customThemeColor' }));
+      localStorage.setItem('tlaic.app.customThemeColor.v1', '#15803d');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tlaic.app.customThemeColor.v1' }));
     });
     await waitFor(() => expect(primary()).toBe('#15803d'));
   });

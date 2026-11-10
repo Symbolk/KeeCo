@@ -205,6 +205,7 @@ export class SqliteFileCatalog {
     actor: Actor,
     input: {
       parentId?: string;
+      view?: 'library';
       query: string;
       type: 'all' | 'document' | 'attachment';
       offset: number;
@@ -215,12 +216,13 @@ export class SqliteFileCatalog {
     const rows = this.entries(state, sources)
       .filter(
         (e) =>
-          e.parentId === (input.parentId ?? null) &&
+          (input.view === 'library' || e.parentId === (input.parentId ?? null)) &&
           (e.kind === 'folder' || input.type === 'all' || e.kind === input.type) &&
           e.name.toLowerCase().includes(input.query.toLowerCase())
       )
       .sort(
         (a, b) =>
+          (input.view === 'library' ? b.updatedAt.localeCompare(a.updatedAt) : 0) ||
           Number(b.kind === 'folder') - Number(a.kind === 'folder') ||
           a.name.localeCompare(b.name) ||
           a.id.localeCompare(b.id)

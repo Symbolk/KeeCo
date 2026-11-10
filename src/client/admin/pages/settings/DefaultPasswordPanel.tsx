@@ -1,3 +1,4 @@
+import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { Alert, App, Form, Input, Tag } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,10 @@ export function DefaultPasswordPanel({
   const [form] = Form.useForm<{ password: string; confirm: string }>();
   const query = useDefaultInitialPasswordStatus({ enabled: tenantEnabled && canManage });
   const save = useSetDefaultInitialPassword();
+
+  const password = Form.useWatch('password', form);
+  const confirmation = Form.useWatch('confirm', form);
+  useManagementDraft(Boolean(password || confirmation), save.isPending);
 
   if (!canManage) {
     return <Alert type="warning" showIcon title={t('settings.readOnlyWarning')} />;

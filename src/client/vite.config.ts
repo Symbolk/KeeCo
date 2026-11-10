@@ -42,7 +42,10 @@ const sharedAliases = [
 }));
 
 export default defineConfig(() => {
+  // Direct browser development may use a separate Web backend while the
+  // desktop host continues to own config/local.yaml and its personal data.
   const configPath = [
+    path.join(repoRoot, 'config/web.local.yaml'),
     path.join(repoRoot, 'config/local.yaml'),
     path.join(repoRoot, 'config/example.yaml')
   ].find((candidate) => existsSync(candidate));

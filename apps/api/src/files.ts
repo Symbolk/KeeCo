@@ -23,6 +23,7 @@ const name = z
       ![...value].some((character) => character.charCodeAt(0) <= 31)
   );
 const browse = z.object({
+  view: z.literal('library').optional(),
   parentId: id.optional(),
   query: z.string().max(200).default(''),
   type: z.enum(['all', 'document', 'attachment']).default('all'),
@@ -199,17 +200,25 @@ export class PgFileCatalog {
       SELECT d.id, d.name, 'folder'::text AS kind, ''::text AS media_type,
         0::bigint AS size_bytes, NULL::bigint AS version, d.created_at AS updated_at
       FROM file_directories d WHERE d.tenant_id=$1 AND d.owner_user_id=$2
-        AND d.parent_id IS NOT DISTINCT FROM $3::text
+        AND ($7 OR d.parent_id IS NOT DISTINCT FROM $3::text)
       UNION ALL
       SELECT s.id, COALESCE(p.name, s.name), s.kind, s.media_type, s.size_bytes, s.version, s.updated_at
       FROM sources s LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
         AND p.source_kind=s.kind AND p.source_id=s.id
-      WHERE p.parent_id IS NOT DISTINCT FROM $3::text AND ($4='all' OR s.kind=$4)
+      WHERE ($7 OR p.parent_id IS NOT DISTINCT FROM $3::text) AND ($4='all' OR s.kind=$4)
     ) SELECT * FROM entries WHERE strpos(lower(name), lower($5)) > 0
-      ORDER BY (kind='folder') DESC, lower(name), kind, id LIMIT 101 OFFSET $6`
+      ORDER BY CASE WHEN $7 THEN updated_at END DESC, (kind='folder') DESC, lower(name), kind, id LIMIT 101 OFFSET $6`
         : `${sources} SELECT * FROM sources WHERE $3::text IS NULL AND ($4='all' OR kind=$4)
-        AND strpos(lower(name),lower($5)) > 0 ORDER BY lower(name),kind,id LIMIT 101 OFFSET $6`,
-      [actor.tenantId, actor.userId, input.parentId ?? null, input.type, input.query, input.offset]
+        AND strpos(lower(name),lower($5)) > 0 ORDER BY CASE WHEN $7 THEN updated_at END DESC, lower(name),kind,id LIMIT 101 OFFSET $6`,
+      [
+        actor.tenantId,
+        actor.userId,
+        input.parentId ?? null,
+        input.type,
+        input.query,
+        input.offset,
+        input.view === 'library'
+      ]
     );
     return {
       directoriesReady,

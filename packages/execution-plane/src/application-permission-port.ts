@@ -90,7 +90,7 @@ export const applicationDomains = {
     'agenda.events.update',
     'agenda.events.delete'
   ],
-  todos: ['todos.read', 'todos.create', 'todos.update'],
+  todos: ['todos.read', 'todos.create', 'todos.update', 'todos.delete'],
   notifications: ['notifications.read', 'notifications.markRead'],
   files: ['files.list', 'files.read', 'files.manage', 'files.import'],
   sessions: ['sessions.read', 'sessions.create', 'sessions.send', 'sessions.manage'],

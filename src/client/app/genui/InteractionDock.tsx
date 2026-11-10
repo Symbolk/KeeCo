@@ -166,7 +166,7 @@ function ApprovalPage({
           className="sess-dock-button"
           {...(taskPrimary ? { variant: 'outlined' as const } : { type: 'primary' as const })}
           icon={<Check size={15} aria-hidden />}
-          disabled={busy}
+          disabled={busy || request.unavailable}
           onClick={() => onDecide('approved')}
         >
           {interfaceCopy('仅本次允许')}
@@ -190,8 +190,15 @@ function ApprovalPage({
             {request.target ? <span className="sess-dock-target"> · {request.target}</span> : null}
           </strong>
         </div>
+        <span className="sess-decision-status">{interfaceCopy('需要批准')}</span>
         {pager}
       </header>
+      {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
+      {request.unavailable && (
+        <p className="sess-dock-error" role="alert">
+          {interfaceCopy('调用内容暂时无法读取')}
+        </p>
+      )}
       {request.reason ? <p className="sess-dock-reason">{request.reason}</p> : null}
       {request.changes.length ? (
         <ul className="sess-dock-changes" aria-label={interfaceCopy('操作范围与参数')}>
@@ -233,7 +240,7 @@ function ApprovalPage({
           runId={request.runId}
           callId={request.callId}
           digest={request.requestDigest}
-          busy={busy}
+          busy={busy || !!request.unavailable}
           onAllow={(offerDigest) => onDecide('remember', offerDigest)}
           onAllowTask={(offerDigest) => onDecide('task', offerDigest)}
           onOptions={setPermissionOptions}
@@ -336,6 +343,14 @@ export default function InteractionDock({
     .sort()
     .join('|');
   const canSubmit = questionGroup.every((item) => !!drafts[item.itemId]?.trim());
+  const approvalKey =
+    current.kind === 'approval'
+      ? approvalOptionsKey(
+          current.request.runId,
+          current.request.callId,
+          current.request.requestDigest
+        )
+      : '';
   const pager = <Pager index={index} total={entries.length} onMove={move} />;
   return (
     <section
@@ -351,15 +366,21 @@ export default function InteractionDock({
           key={current.key}
           request={current.request}
           pager={pager}
-          busy={!!pending[current.key]}
-          error={errors[current.key]}
+          busy={!!pending[approvalKey] || !!submitted[approvalKey]}
+          error={errors[approvalKey]}
           onDecide={(decision, offerDigest) =>
             void run(
-              current.key,
+              approvalKey,
               async () => {
+                if (
+                  submitted[approvalKey] ||
+                  (decision !== 'rejected' && current.request.unavailable)
+                )
+                  return;
                 await (offerDigest
                   ? onDecideApproval(current.request, decision, offerDigest)
                   : onDecideApproval(current.request, decision));
+                setSubmitted((prior) => ({ ...prior, [approvalKey]: true }));
                 if (observationKey) productMeasurements.handled('approval', observationKey);
                 productMeasurements.handled('attention', current.key);
               },

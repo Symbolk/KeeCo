@@ -49,14 +49,10 @@ const fallbackRoleLabel: Record<string, string> = {
   }
 };
 
-export function RoleTag({ value }: { value: RoleCode }) {
+export function RoleTag({ value, plain = false }: { value: RoleCode; plain?: boolean }) {
   useInterfaceLanguage();
   const { t } = useTranslation();
   const key = `roles.${value}`;
-  const label = t(key);
-  return (
-    <Tag color={roleColor[value] ?? 'default'}>
-      {label === key ? (fallbackRoleLabel[value] ?? interfaceCopy('未知角色')) : label}
-    </Tag>
-  );
+  const label = t(key, { defaultValue: fallbackRoleLabel[value] ?? interfaceCopy('未知角色') });
+  return plain ? <>{label}</> : <Tag color={roleColor[value] ?? 'default'}>{label}</Tag>;
 }

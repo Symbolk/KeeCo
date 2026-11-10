@@ -1,0 +1,227 @@
+import { useRef, useState } from 'react';
+import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { CalendarDays, Clock, Folder, MapPin, Repeat } from 'lucide-react';
+import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
+import { apiCommand } from '@keeco/shared/api/client';
+import { AgendaTodoBacklinks } from './todo-backlinks';
+import { OpenMeetingButton } from './open-meeting';
+import type { AgendaRecordingRequest } from './recording-request';
+import { agendaSourceName, detailWhen, eventZone, observedLabel } from './schedule-format';
+
+export function ScheduleDetail({
+  event,
+  source,
+  due,
+  busy,
+  canOpenSession,
+  sessionDisabled = false,
+  onClose,
+  onEdit,
+  onOpenSession,
+  onChanged,
+  meeting
+}: {
+  event: AgendaEvent;
+  source?: AgendaSource;
+  due: boolean;
+  busy: boolean;
+  canOpenSession: boolean;
+  sessionDisabled?: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+  onOpenSession: () => void;
+  onChanged: () => Promise<void>;
+  meeting?: {
+    disabled: boolean;
+    nativeLaunch?: boolean;
+    assertActive: () => void;
+    onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
+  };
+}) {
+  const zone = eventZone(event);
+  const created = observedLabel(event.observedAt, zone.zone);
+  const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [working, setWorking] = useState(false);
+  const deleteKey = useRef(createClientIdempotencyKey('agenda-delete'));
+  const local = source?.provider === 'keeco';
+  const locked = busy || working;
+  async function remove() {
+    if (locked) return;
+    setWorking(true);
+    setError('');
+    try {
+      await apiCommand('/api/v1/meeting-agenda', {
+        action: 'mutate-event',
+        sourceId: event.sourceId,
+        eventId: event.id,
+        mutation: {
+          kind: 'delete',
+          commandKey: deleteKey.current,
+          expectedRevisionAt: event.revisionAt
+        }
+      });
+      setConfirm(false);
+      await onChanged();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '取消失败。');
+    } finally {
+      setWorking(false);
+    }
+  }
+  async function dismiss() {
+    if (locked) return;
+    setWorking(true);
+    setError('');
+    try {
+      await apiCommand('/api/v1/meeting-agenda', {
+        action: 'dismiss',
+        eventId: event.id,
+        until: new Date(Date.now() + 10 * 60_000).toISOString()
+      });
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '提醒更新失败。');
+    } finally {
+      setWorking(false);
+    }
+  }
+  return (
+    <>
+      <Drawer open title="日程详情" overlaySize="form" onClose={() => !locked && onClose()}>
+        <div className="keeco-agenda-detail">
+          <h2>{event.title}</h2>
+          <div className="keeco-agenda-detail-actions">
+            <Button
+              type="primary"
+              disabled={locked || event.status === 'cancelled'}
+              onClick={onEdit}
+            >
+              编辑
+            </Button>
+            {canOpenSession && (
+              <Button
+                variant="outlined"
+                disabled={locked || sessionDisabled}
+                onClick={onOpenSession}
+              >
+                打开会话
+              </Button>
+            )}
+            {event.joinUrl && meeting && (
+              <OpenMeetingButton
+                eventId={event.id}
+                disabled={meeting.disabled || locked}
+                nativeLaunch={meeting.nativeLaunch}
+                title={event.title}
+                onRecord={meeting.onRecord}
+                assertActive={meeting.assertActive}
+              />
+            )}
+            <Dropdown
+              menu={{
+                items: [
+                  {
+                    key: 'dismiss',
+                    label: '10 分钟后提醒',
+                    disabled: !due || locked
+                  },
+                  {
+                    key: 'cancel',
+                    label: '取消日程',
+                    danger: true,
+                    disabled: !local || locked || event.status === 'cancelled'
+                  }
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'dismiss') void dismiss();
+                  if (key === 'cancel') setConfirm(true);
+                }
+              }}
+            >
+              <Button aria-label="更多" disabled={locked}>
+                ···
+              </Button>
+            </Dropdown>
+          </div>
+          <dl className="keeco-agenda-properties">
+            <div>
+              <dt>
+                <CalendarDays size={20} aria-hidden />
+                时间
+              </dt>
+              <dd>{detailWhen(event, zone.zone)}</dd>
+            </div>
+            <div>
+              <dt>
+                <Clock size={20} aria-hidden />
+                时区
+              </dt>
+              <dd>{zone.label}</dd>
+            </div>
+            <div>
+              <dt>
+                <MapPin size={20} aria-hidden />
+                地点
+              </dt>
+              <dd>{event.location?.name || '未设置'}</dd>
+            </div>
+            <div>
+              <dt>
+                <Folder size={20} aria-hidden />
+                来源
+              </dt>
+              <dd>{source ? agendaSourceName(source) : '来源不可用'}</dd>
+            </div>
+            <div>
+              <dt>
+                <Repeat size={20} aria-hidden />
+                重复
+              </dt>
+              <dd>不重复</dd>
+            </div>
+          </dl>
+          <section>
+            <h3>参与人</h3>
+            <p>无</p>
+          </section>
+          <section>
+            <h3>描述</h3>
+            <p>暂无描述</p>
+          </section>
+          <section>
+            <h3>提醒</h3>
+            <p>未设置</p>
+          </section>
+          <section>
+            <h3>关联内容</h3>
+            <AgendaTodoBacklinks
+              eventId={event.id}
+              empty={event.meetingBinding?.state === 'ready' ? null : <p>无</p>}
+            />
+            {event.meetingBinding?.state === 'ready' && (
+              <Button type="text" disabled={sessionDisabled} onClick={onOpenSession}>
+                查看会议记录
+              </Button>
+            )}
+          </section>
+          {error && <p role="alert">{error}</p>}
+          {created && <p className="keeco-agenda-created">创建于 {created}</p>}
+        </div>
+      </Drawer>
+      <Modal
+        open={confirm}
+        title="取消日程？"
+        okText="取消日程"
+        okButtonProps={{ danger: true }}
+        confirmLoading={working}
+        onCancel={() => !working && setConfirm(false)}
+        onOk={() => void remove()}
+      >
+        已关联的待办会保留。
+      </Modal>
+    </>
+  );
+}

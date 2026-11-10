@@ -1,4 +1,5 @@
-import { createContext } from 'react';
+import { createContext, type RefObject } from 'react';
+import type { ManagementDraftActions } from './managementDrafts';
 
 /** Set only after the management credential has been verified. */
 export const ManagementScopeContext = createContext<{
@@ -11,5 +12,7 @@ export const ManagementToolbarContext = createContext<{
   name: string;
   busy: boolean;
   error: string;
+  tenantId?: string;
+  draftGuard?: RefObject<ManagementDraftActions | null>;
   leave: () => Promise<void>;
 } | null>(null);

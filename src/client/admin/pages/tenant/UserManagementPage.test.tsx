@@ -3,10 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { MemberAccountId } from './MemberAccountId';
 import UserManagementPage from './UserManagementPage';
-import { apiRequest } from '@keeco/shared/api/client';
+import { apiGet, apiRequest } from '@keeco/shared/api/client';
 vi.mock('@keeco/shared/api/client', async () => ({
   ...(await vi.importActual('@keeco/shared/api/client')),
+  apiGet: vi.fn(),
   apiRequest: vi.fn()
 }));
 
@@ -16,7 +19,15 @@ const { createUserMutate, deliveryMutate, loginEventsHook } = vi.hoisted(() => (
   loginEventsHook: vi.fn()
 }));
 
+vi.mock('@keeco/shared/auth', async () => ({
+  ...(await vi.importActual('@keeco/shared/auth')),
+  useCurrentUser: () => ({ id: 'operator' }),
+  useCan: () => true
+}));
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useRoleGovernance: () => ({ data: { roles: [] } }),
+  useUpdateUserRoles: () => ({ mutateAsync: vi.fn() }),
   useUsersTable: () => ({
     data: {
       data: [
@@ -29,6 +40,8 @@ vi.mock('@keeco/shared/hooks', () => ({
           teamId: 'leaf',
           teamName: '后端团队',
           roles: ['member'],
+          teamPath: '研发中心 / 平台组 / 后端团队',
+          lastLoginAt: null,
           passwordResetRequired: true,
           loginFailureCount: 0,
           createdAt: '2026-07-16T00:00:00Z',
@@ -84,6 +97,7 @@ describe('UserManagementPage', () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.mocked(apiGet).mockResolvedValue({ accountId: '01a1b3ec-a610-76c1-b261-a32a67281d0c' });
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -110,15 +124,29 @@ describe('UserManagementPage', () => {
   it('shows a concise user workflow with the complete team path', () => {
     render(
       <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
-          <UserManagementPage />
-        </MemoryRouter>
+        <ManagementToolbarContext.Provider
+          value={{ name: '星河科技', busy: false, error: '', leave: vi.fn(async () => undefined) }}
+        >
+          <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
+            <UserManagementPage />
+          </MemoryRouter>
+        </ManagementToolbarContext.Provider>
       </AntdApp>
     );
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('统一管理租户用户、登录安全状态与登录记录。')).toBeNull();
     expect(screen.getByRole('button', { name: '邀请成员' })).toBeTruthy();
-    expect(screen.getByText('研发中心 / 平台组 / 后端团队')).toBeTruthy();
+    expect(screen.getByText('星河科技')).toBeTruthy();
+    const record = screen.getByRole('button', { name: '测试用户' });
+    expect(record.textContent).toContain('user@example.com');
+    expect(record.textContent).toContain('团队：研发中心 / 平台组 / 后端团队');
+    expect(record.textContent).toContain('企业角色：成员');
+    expect(record.textContent).toContain('成员状态：启用');
+    expect(record.textContent).toContain('最近登录：尚未登录');
+    expect(record.textContent).not.toContain('…');
+    expect(screen.getByText('共 1 条')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '上一页' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '下一页' })).toBeTruthy();
     expect(loginEventsHook).not.toHaveBeenCalled();
   });
 
@@ -148,29 +176,101 @@ describe('UserManagementPage', () => {
     expect(await screen.findByRole('button', { name: '复制邀请链接' })).toBeTruthy();
   });
 
-  it('loads the authorized temporary password only after an explicit request', async () => {
-    deliveryMutate.mockResolvedValue({
-      user: { id: 'user-1' },
-      passwordChangeRequired: true,
-      temporaryPassword: 'Temporary.Password.2026'
-    });
+  it('retries only the account ID read and never substitutes the member ID or email', async () => {
+    const accountId = '01a1b3ec-a610-76c1-b261-a32a67281d0c';
+    vi.mocked(apiGet)
+      .mockRejectedValueOnce(new Error('read failed'))
+      .mockResolvedValueOnce({ accountId });
     render(
       <AntdApp>
-        <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
           <UserManagementPage />
         </MemoryRouter>
       </AntdApp>
     );
+    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    expect(await screen.findByText('读取失败')).toBeTruthy();
+    expect(screen.queryByText('user-1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText(accountId)).toBeTruthy();
+    expect(apiGet).toHaveBeenCalledTimes(2);
+  });
 
-    fireEvent.click(screen.getByText('测试用户'));
-    expect(screen.queryByLabelText('临时密码')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '读取临时密码' }));
-
-    await waitFor(() => expect(deliveryMutate).toHaveBeenCalledWith('user-1'));
-    await waitFor(() =>
-      expect((screen.getByLabelText('临时密码') as HTMLInputElement).value).toBe(
-        'Temporary.Password.2026'
-      )
+  it('copies the authoritative account id and ignores other identifiers in the payload', async () => {
+    const accountId = '019a1234-5678-7000-8000-000000000001';
+    vi.mocked(apiGet).mockResolvedValue({
+      accountId,
+      userId: 'user-1',
+      email: 'user@example.com',
+      tenantId: 'Tenant123456'
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    });
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
     );
+    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    expect(await screen.findByText(accountId)).toBeTruthy();
+    expect(screen.queryByText('user-1')).toBeNull();
+    expect(screen.getAllByText('user@example.com')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '复制' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(accountId));
+    expect(writeText.mock.calls.map((call) => call[0])).toEqual([accountId]);
+  });
+
+  it('shows a retry in place when the account id is missing or is another identifier', async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      userId: 'user-1',
+      email: 'user@example.com',
+      accountId: 'user-1'
+    });
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    expect(await screen.findByText('读取失败')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+    expect(screen.queryByText('user-1')).toBeNull();
+    expect(screen.getAllByText('user@example.com')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+
+  it('does not present a member id that was returned in the account id field', async () => {
+    const memberId = '019a1234-5678-7000-8000-000000000099';
+    vi.mocked(apiGet).mockResolvedValue({ accountId: memberId, email: 'member@example.com' });
+    render(
+      <AntdApp>
+        <MemberAccountId userId={memberId} blockedIds={[memberId, 'member@example.com']} />
+      </AntdApp>
+    );
+    expect(await screen.findByText('读取失败')).toBeTruthy();
+    expect(screen.queryByText(memberId)).toBeNull();
+    expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+  });
+
+  it('keeps unavailable credential actions out of member administration', async () => {
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    fireEvent.click(screen.getByText('登录安全操作'));
+    expect(screen.getByText('暂不可用，统一账号密码由账号本人管理。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '读取临时密码' })).toBeNull();
+    expect(deliveryMutate).not.toHaveBeenCalled();
   });
 });

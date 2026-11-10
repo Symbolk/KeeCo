@@ -6,7 +6,10 @@ import {
   presentAgentEnvironmentStatus,
   presentAgentInspectionStatus,
   presentAgentReleaseStatus,
-  presentAgentSourceKind
+  presentAgentSourceKind,
+  presentCatalogRelease,
+  presentCatalogSourceLine,
+  presentEditingStatus
 } from './agentCatalogPresentation';
 
 describe('agentCatalogPresentation', () => {
@@ -67,8 +70,48 @@ describe('agentCatalogPresentation', () => {
     expect(presentAgentAuthorization('agent-a', [grant])).toEqual({
       label: '已授权',
       color: 'success',
-      detail: '全员可见'
+      detail: '全员'
     });
+    expect(
+      presentAgentAuthorization('agent-a', [
+        {
+          ...grant,
+          grant: {
+            ...grant.grant,
+            status: 'disabled',
+            visibility: { scope: 'users', userIds: ['u1', 'u2'] }
+          }
+        }
+      ])
+    ).toMatchObject({ label: '已停用', detail: '指定成员 · 2 人' });
+  });
+
+  it('keeps the draft being edited distinct from the published channel', () => {
+    expect(
+      presentCatalogSourceLine({ id: 'a', name: '研发助手', version: 18, sourceKind: 'native' })
+    ).toBe('平台原生 · 草稿');
+    expect(
+      presentCatalogSourceLine({
+        id: 'a',
+        name: '研发助手',
+        version: 18,
+        sourceKind: 'native',
+        releaseStatus: 'stable'
+      })
+    ).toBe('平台原生 · 正式版');
+    expect(
+      presentCatalogSourceLine({ id: 'a', name: '报告', version: 1, sourceKind: 'source' })
+    ).toBe('源代码 · 导入尚未开放');
+    expect(
+      presentEditingStatus({
+        sourceLabel: '平台原生',
+        draftVersion: 18,
+        dirty: true,
+        publishedLabel: '正式版 · 11-04 16:20'
+      })
+    ).toBe('平台原生 · 草稿修订 18 · 有未保存修改 · 当前正式版 正式版 · 11-04 16:20');
+    expect(presentCatalogRelease('stable')).toBe('正式版已发布');
+    expect(presentCatalogRelease(undefined)).toBe('未发布');
   });
 
   it('filters agents by keyword across name description and source', () => {

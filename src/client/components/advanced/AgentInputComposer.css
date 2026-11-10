@@ -896,7 +896,7 @@
   display: grid;
   place-items: center;
   color: var(--app-on-primary, #ffffff);
-  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 38%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-bg-layout, #0f172a) 38%, transparent);
 }
 
 .agent-home-attachment-actions {
@@ -907,7 +907,7 @@
   justify-content: flex-end;
   gap: 4px;
   padding: 4px;
-  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 42%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-bg-layout, #0f172a) 42%, transparent);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -926,7 +926,7 @@
   padding: 0;
   color: #ffffff;
   cursor: pointer;
-  background: var(--tlaic-color-bg-container, #111827);
+  background: var(--keeco-color-bg-container, #111827);
   border: 0;
   border-radius: 999px;
 }
@@ -2537,7 +2537,7 @@
   grid-row: 3;
   min-width: 0;
 }
-/* 缩放只走一条通道：font-size 表达式显式包含 --tlaic-font-size-scale，
+/* 缩放只走一条通道：font-size 表达式显式包含 --keeco-font-size-scale，
    appearanceTypographyCss 检测到该变量后不再二次包裹（勿换成
    var(--keeco-…) 已缩放 token，会被再包一层造成双重放大）。
    level1 时 scale=12/14<1，calc 结果 13.7px 被 max 压回 16px，
@@ -2545,10 +2545,10 @@
    line-height 用字面 24px 由插件做同样的单次缩放；min-height 用同一
    scale 变量对齐「一行缩放行高 + 内边距」，内联高度短暂滞后时也不裁字。 */
 .agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
-  min-height: calc(24px * var(--tlaic-font-size-scale, 1) + 12px);
+  min-height: calc(24px * var(--keeco-font-size-scale, 1) + 12px);
   max-height: none;
   padding: 6px 2px;
-  font-size: max(16px, calc(16px * var(--tlaic-font-size-scale, 1)));
+  font-size: max(16px, calc(16px * var(--keeco-font-size-scale, 1)));
   line-height: 24px;
 }
 .agent-input-composer[data-mobile] .agent-home-composer-actions > .agent-composer__actions {
@@ -2623,6 +2623,283 @@
   .agent-home-composer-actions
   > .agent-composer__actions {
   grid-row: 4;
+}
+
+/* Shared session composer: one panel, selectors, and an error bar above it. */
+.agent-input-composer[data-layout='single'] {
+  gap: var(--keeco-space-2);
+}
+
+.keeco-composer-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding: var(--keeco-space-2);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+}
+
+.keeco-composer-alert > svg {
+  flex: 0 0 auto;
+  color: var(--keeco-color-error);
+}
+
+.keeco-composer-alert > p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-body);
+}
+
+.keeco-composer-alert > button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: var(--keeco-space-2);
+  color: var(--keeco-color-primary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-label);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+}
+
+.keeco-composer-alert > button:hover,
+.keeco-composer-alert > button:focus-visible {
+  background: var(--keeco-color-bg-fill);
+}
+
+.keeco-composer-alert > button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  min-height: 0;
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-xl);
+  box-shadow: var(--keeco-shadow-composer);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-composer:focus-within,
+.agent-input-composer[data-layout='single'][data-submitting] .agent-home-composer {
+  border-color: var(--keeco-color-primary);
+  box-shadow: var(--keeco-shadow-composer);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-composer-input-stack {
+  min-height: 40px;
+  padding: var(--keeco-space-1);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-composer-actions {
+  gap: var(--keeco-space-1);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-circle-action,
+.agent-input-composer[data-layout='single'] .agent-home-send {
+  width: 36px;
+  height: 36px;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-extension-trigger {
+  border-radius: var(--keeco-radius-md);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-voice,
+.agent-input-composer[data-layout='single'] .agent-home-send {
+  border-radius: var(--keeco-radius-pill);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-circle-action {
+  color: var(--keeco-color-text-secondary);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-send,
+.agent-input-composer[data-layout='single'] .agent-home-send:hover:not(:disabled) {
+  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-primary);
+  transform: none;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-send:hover:not(:disabled) {
+  background: var(--keeco-color-primary-hover);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-send:disabled {
+  opacity: 0.4;
+  transform: none;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-circle-action:hover:not(:disabled),
+.agent-input-composer[data-layout='single'] .agent-home-permission:hover:not(:disabled),
+.agent-input-composer[data-layout='single'] .agent-home-model-config:hover:not(:disabled) {
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-circle-action:focus-visible,
+.agent-input-composer[data-layout='single'] .agent-home-permission:focus-visible,
+.agent-input-composer[data-layout='single'] .agent-home-model-config:focus-visible {
+  border-color: var(--keeco-color-primary);
+  outline: none;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-permission,
+.agent-input-composer[data-layout='single'] .agent-home-model-config {
+  height: auto;
+  min-height: 36px;
+  padding: var(--keeco-space-2);
+  gap: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-model-config-icon {
+  display: grid;
+  place-items: center;
+}
+
+.agent-input-composer[data-layout='single'] .agent-home-model-config-thinking {
+  display: none;
+}
+
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-permission,
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-model-config {
+  width: auto;
+  min-width: 0;
+  max-width: 240px;
+}
+
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-permission-label,
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-model-config-name,
+.agent-input-composer[data-layout='single']:not([data-mobile])
+  .agent-home-permission
+  .lucide-chevron-down,
+.agent-input-composer[data-layout='single']:not([data-mobile])
+  .agent-home-model-config
+  .lucide-chevron-down {
+  display: inline;
+}
+
+.agent-input-composer[data-layout='single'][data-readonly] .agent-home-composer-actions,
+.agent-input-composer[data-layout='single'][data-stopping] .agent-home-extension-trigger,
+.agent-input-composer[data-layout='single'][data-stopping] .agent-home-voice,
+.agent-input-composer[data-layout='single'][data-stopping] .agent-home-send {
+  opacity: 0.4;
+}
+
+.agent-input-composer[data-layout='single'][data-mobile]
+  .agent-home-composer.agent-composer__surface {
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: none;
+  align-items: stretch;
+  gap: var(--keeco-space-2);
+  min-height: 0;
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-xl);
+}
+
+.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer > * {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer-input-stack,
+.agent-input-composer[data-layout='single'][data-mobile]
+  .agent-home-composer-actions.agent-composer__toolbar,
+.agent-input-composer[data-layout='single'][data-mobile] .agent-composer__text-surface {
+  display: flex;
+  grid-column: auto;
+  grid-row: auto;
+}
+
+.agent-input-composer[data-layout='single'][data-mobile]
+  .agent-home-composer-actions
+  > .agent-composer__actions {
+  grid-row: auto;
+  grid-column: auto;
+}
+
+.agent-input-composer[data-layout='single'][data-mobile]
+  :is(
+    .agent-home-circle-action,
+    .agent-home-send,
+    .agent-home-permission,
+    .agent-home-model-config
+  ) {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+  justify-content: center;
+  padding: var(--keeco-space-2);
+}
+
+.agent-input-composer[data-layout='single'][data-mobile] .agent-home-permission-label,
+.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-name,
+.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-thinking,
+.agent-input-composer[data-layout='single'][data-mobile]
+  .agent-home-permission
+  .lucide-chevron-down,
+.agent-input-composer[data-layout='single'][data-mobile]
+  .agent-home-model-config
+  .lucide-chevron-down {
+  display: none;
+}
+
+.agent-home-attachment.is-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  width: auto;
+  height: auto;
+  padding: var(--keeco-space-2);
+  overflow: visible;
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+  border: 0;
+  border-radius: var(--keeco-radius-sm);
+}
+
+.agent-home-attachment.is-reference .agent-home-attachment-name {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.agent-home-attachment.is-reference .agent-home-attachment-remove {
+  position: static;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+  background: transparent;
+  opacity: 1;
 }
 
 /* Empty conversations keep their introduction in the scrollable content area. */

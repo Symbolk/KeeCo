@@ -1,4 +1,8 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import {
+  AgentDraftConversation,
+  type DraftEvidence
+} from '../../shared/authoring/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
@@ -8,8 +12,9 @@ import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
 import type { AgentSessionDebugReference } from '@keeco/contracts';
 import type { AgentSpec } from '../../shared/agentLifecycle/types';
@@ -21,13 +26,14 @@ import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
-import SessionStart from './SessionStart';
 import type { AgentInputComposerModelSource } from '@keeco/components/index';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
 import InteractionDock from '../genui/InteractionDock';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import { openQuestions, orderedItems } from './sessionReducer';
+import { turnRuntimeInfo } from './LiveActivity';
+import { presentCall } from './callPresentation';
 import { pendingApprovals } from '../genui/approvalPresentation';
 
 import './session.css';
@@ -39,6 +45,11 @@ export interface SessionAgentDebugConversationProps {
   agentProfile: { name: string; avatarUrl?: string };
   model?: AgentInputComposerModelSource;
   unavailableReason?: string;
+  onReloadModels?: () => void;
+  draftVersion?: number;
+  allowDraftConversation?: boolean;
+  dirty?: boolean;
+  inputState?: [string, Dispatch<SetStateAction<string>>];
   /**
    * Builds the draft's plugin provider selections from live catalogs (the
    * same picker output publish uses). Required to debug a draft with plugin
@@ -47,6 +58,9 @@ export interface SessionAgentDebugConversationProps {
    */
   resolvePluginSelections?: () => Promise<PluginProviderSelection[]>;
   onClose?: () => void;
+  /** Admin console shows the real turn evidence beside the shared session. */
+  showEvidence?: boolean;
+  modelRequestsHref?: string;
 }
 
 /** T8 调试历史 view row (GET /api/v1/agents/session-debug-sessions). */
@@ -65,8 +79,15 @@ export default function SessionAgentDebugConversation({
   agentProfile,
   model,
   unavailableReason,
+  onReloadModels,
+  draftVersion,
+  allowDraftConversation,
+  dirty,
+  inputState,
   resolvePluginSelections,
-  onClose
+  onClose,
+  showEvidence = false,
+  modelRequestsHref
 }: SessionAgentDebugConversationProps): JSX.Element {
   const sessionApi = useSessionApi();
   const remoteSession = useRemoteSession();
@@ -101,11 +122,13 @@ export default function SessionAgentDebugConversation({
     enabled: !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked',
     api: sessionApi
   });
-  const [value, setValue] = useState('');
+  const localInput = useState('');
+  const [value, setValue] = inputState ?? localInput;
   const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
   const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string>();
+  const [stopPending, setStopPending] = useState(false);
   const [bottomRequest, setBottomRequest] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
@@ -129,11 +152,35 @@ export default function SessionAgentDebugConversation({
     enabled: Boolean(agentId) && Boolean(user) && historyOpen,
     queryFn: () =>
       apiGet<{ sessions: DebugSessionHistoryEntry[] }>('/api/v1/agents/session-debug-sessions', {
+        inheritTenantScope: false,
         query: { agentId }
       })
   });
+  const items = orderedItems(session.state);
+  const mainRunId = session.state.session?.mainRunId;
+  const mainRun = mainRunId ? session.state.items[`run:${mainRunId}`] : undefined;
+  const runStatus = (mainRun?.payload as { status?: string } | undefined)?.status;
+  const statusLabel = session.state.liveRun
+    ? '进行中'
+    : runStatus === 'succeeded'
+      ? '已完成'
+      : runStatus === 'failed'
+        ? '失败'
+        : runStatus === 'canceled' || runStatus === 'cancelled'
+          ? '已取消'
+          : !sessionId
+            ? '尚未开始'
+            : undefined;
+  const evidence: DraftEvidence[] = items.flatMap((item) => {
+    if (item.kind !== 'user_message' && item.kind !== 'agent_message') return [];
+    const text = (item.payload as { text?: unknown } | null)?.text;
+    return typeof text === 'string' && text.trim()
+      ? [{ key: item.itemId, label: item.kind === 'user_message' ? '调试输入' : '调试输出', text }]
+      : [];
+  });
+  if (value.trim()) evidence.push({ key: 'unsent', label: '未发送的调试问题', text: value.trim() });
   const questions = openQuestions(session.state);
-  const approvals = pendingApprovals(orderedItems(session.state));
+  const approvals = pendingApprovals(items);
   const busy = preparing || session.submitting || Boolean(session.state.liveRun);
   const showStart = !sessionId && !session.state.liveRun;
   const submissionKey = user ? `${user.id}:${sessionId ? `session:${sessionId}` : scope}` : null;
@@ -252,8 +299,20 @@ export default function SessionAgentDebugConversation({
             </ControlButton>
           ) : null}
           <div className="sess-header-main">
-            <h1>{interfaceCopy('调试')}</h1>
-            <span className="sess-status">{interfaceCopy('当前草稿')}</span>
+            <h1>
+              {agentProfile.name} · {interfaceCopy('调试')}
+            </h1>
+            <span className="sess-status">
+              {[
+                draftVersion
+                  ? interfaceCopy('草稿修订 {{v0}}', { v0: draftVersion })
+                  : interfaceCopy('当前草稿'),
+                model?.displayName || model?.modelId,
+                statusLabel
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
           </div>
           <ControlButton
             htmlType="button"
@@ -279,7 +338,11 @@ export default function SessionAgentDebugConversation({
             {interfaceCopy('新建调试')}
           </ControlButton>
         </header>
-        <div className="sess-conversation" data-start={showStart || undefined}>
+        <section
+          className="sess-conversation"
+          aria-label={showStart ? interfaceCopy('开始新会话') : undefined}
+          data-start={showStart || undefined}
+        >
           {showStart ? null : (
             <SessionTimeline
               state={session.state}
@@ -295,11 +358,15 @@ export default function SessionAgentDebugConversation({
           )}
           <div className="sess-composer-wrap">
             <div className="sess-composer">
-              {showStart ? <SessionStart /> : null}
-              {unavailableReason || error || session.controlError ? (
-                <p className="sess-notice" role="status">
-                  {unavailableReason || error || session.controlError}
-                </p>
+              {allowDraftConversation && agentId && draftVersion ? (
+                <AgentDraftConversation
+                  agentId={agentId}
+                  agentName={agentProfile.name}
+                  version={draftVersion}
+                  prompt={spec.instructions.system}
+                  evidence={evidence}
+                  dirty={Boolean(dirty || busy)}
+                />
               ) : null}
               <SubmissionRecovery
                 submissionKey={submissionKey}
@@ -360,13 +427,33 @@ export default function SessionAgentDebugConversation({
                 }}
               />
               <SessionComposerInput
+                alert={
+                  unavailableReason || error || session.controlError
+                    ? {
+                        message: interfaceCopy(
+                          unavailableReason || error || session.controlError || ''
+                        ),
+                        actionLabel: onReloadModels
+                          ? interfaceCopy('重新读取模型')
+                          : error
+                            ? interfaceCopy('重试')
+                            : undefined,
+                        onAction: onReloadModels
+                          ? onReloadModels
+                          : error
+                            ? () => void submit()
+                            : undefined,
+                        onDismiss: error ? () => setError(undefined) : undefined
+                      }
+                    : undefined
+                }
                 value={value}
                 onValueChange={setValue}
                 pluginControl={sessionPlugins.control}
                 onSubmit={submit}
                 submitPending={busy}
                 placeholder={interfaceCopy('输入消息，调试当前草稿…')}
-                inputDisabled={Boolean(unavailableReason)}
+                inputDisabled={!agentId}
                 submitDisabled={Boolean(unavailableReason)}
                 onFilesSelected={handleFiles}
                 attachments={attachments}
@@ -390,7 +477,13 @@ export default function SessionAgentDebugConversation({
                   stop: {
                     visible: true,
                     disabled: preparing || session.submitting || !session.state.liveRun,
-                    onAction: () => void session.stop()
+                    pending: stopPending,
+                    pendingLabel: interfaceCopy('正在停止'),
+                    onAction: () => {
+                      if (stopPending) return;
+                      setStopPending(true);
+                      void Promise.resolve(session.stop()).finally(() => setStopPending(false));
+                    }
                   }
                 }}
               />
@@ -403,8 +496,44 @@ export default function SessionAgentDebugConversation({
               ) : null}
             </div>
           </div>
-        </div>
+        </section>
+        <p className="agent-console-note">
+          调试会真实调用模型与工具并产生用量；写入操作仍需相应授权。
+        </p>
       </div>
+      {showEvidence ? <DebugEvidence items={items} modelRequestsHref={modelRequestsHref} /> : null}
     </div>
+  );
+}
+
+function DebugEvidence({
+  items,
+  modelRequestsHref
+}: {
+  items: ReturnType<typeof orderedItems>;
+  modelRequestsHref?: string;
+}) {
+  const runIds = items.flatMap((item) => {
+    if (item.kind !== 'call') return [];
+    const runId = (item.payload as { runId?: unknown } | null)?.runId;
+    return typeof runId === 'string' ? [runId] : [];
+  });
+  const usage = turnRuntimeInfo(items, runIds);
+  const calls = items.filter((item) => item.kind === 'call');
+  const modelRequests = calls.filter(
+    (item) => presentCall(item.payload).category === 'model'
+  ).length;
+  const toolSteps = calls.length - modelRequests;
+  return (
+    <aside className="agent-console-evidence" aria-label="输入输出">
+      <h2>输入输出</h2>
+      <p>模型请求 {modelRequests}</p>
+      <p>
+        Token 输入 {usage.inputTokens === undefined ? '尚未记录' : usage.inputTokens} · 输出{' '}
+        {usage.outputTokens === undefined ? '尚未记录' : usage.outputTokens}
+      </p>
+      <p>工具步骤 {toolSteps}</p>
+      {modelRequestsHref ? <Link to={modelRequestsHref}>查看模型请求</Link> : null}
+    </aside>
   );
 }

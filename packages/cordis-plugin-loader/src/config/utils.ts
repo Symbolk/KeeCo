@@ -1,6 +1,5 @@
 import { valueMap } from '@keeco/cosmokit';
 
-// eslint-disable-next-line no-new-func
 /** Evaluate a JavaScript expression against a loader context scope. */
 export const evaluate = new Function(
   'ctx',

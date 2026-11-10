@@ -5,9 +5,11 @@ import type { CallFile } from '../callFilePresentation';
 
 export default function ToolFileLink({
   file,
+  allowInlineContent = true,
   onOpenArtifact
 }: {
   file: CallFile;
+  allowInlineContent?: boolean;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -61,7 +63,9 @@ export default function ToolFileLink({
         className="sess-tool-file-preview"
       >
         <p className="sess-tool-file-path">{file.path}</p>
-        <pre id={id}>{file.content ?? '本次操作未返回可预览的文件内容。'}</pre>
+        <pre id={id}>
+          {(allowInlineContent && file.content) || '本次操作未返回可预览的文件内容。'}
+        </pre>
       </Modal>
     </>
   );

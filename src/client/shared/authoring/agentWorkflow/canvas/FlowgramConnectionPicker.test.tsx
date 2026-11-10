@@ -28,6 +28,38 @@ describe('FlowgramConnectionPicker', () => {
     expect(onSelect).toHaveBeenCalledWith('ModelCall');
   });
 
+  it('preserves recipe availability and the recipe key when inserting on a line', () => {
+    const onSelect = vi.fn();
+    const props = {
+      sourceTitle: '开始',
+      sourcePort: 'success',
+      position: { x: 12, y: 20 },
+      onSelect,
+      onClose: () => undefined
+    };
+    const material = {
+      key: 'ucp-dap-authorization' as const,
+      pluginKey: 'ucp_dap_history' as const,
+      operations: [],
+      definitionRevisionDigest: '',
+      available: false,
+      unavailableReason: '此服务未装配'
+    };
+    const { rerender } = render(
+      <FlowgramConnectionPicker {...props} securityMaterial={material} />
+    );
+    const recipeButton = () =>
+      screen.getByRole('button', { name: /授权 SDK/ }) as HTMLButtonElement;
+    expect(recipeButton().disabled).toBe(true);
+    fireEvent.click(recipeButton());
+    expect(onSelect).not.toHaveBeenCalled();
+    rerender(
+      <FlowgramConnectionPicker {...props} securityMaterial={{ ...material, available: true }} />
+    );
+    fireEvent.click(recipeButton());
+    expect(onSelect).toHaveBeenCalledWith('ucp-dap-authorization');
+  });
+
   it('closes with Escape without selecting a node', () => {
     const onClose = vi.fn();
     const onSelect = vi.fn();

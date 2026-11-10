@@ -57,6 +57,7 @@
     }
   },
   "auth": {
+    "termsOfService": "服務條款",
     "accountNotFound": "帳號不存在，請檢查後重新輸入",
     "accountSessionConflict": "目前應用程式已登入其他帳號，請先登出後再登入",
     "passwordIncorrect": "密碼錯誤，請重新輸入",
@@ -461,6 +462,7 @@
       "save": "保存設定",
       "secretConfigured": "已配置",
       "secretMissing": "未配置",
+      "optionalSuffix": "（可選）",
       "providers": {
         "xfyun_rtasr": {
           "name": "訊飛實時轉寫 RTASR",

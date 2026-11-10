@@ -1,8 +1,8 @@
 import { App, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Link, MemoryRouter } from 'react-router-dom';
-import { buildCenterNavigation, buildTenantNavigation } from '../navigation';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { buildCenterNavigation, buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 
@@ -79,19 +79,65 @@ describe('AdminConsoleLayout', () => {
       </ConfigProvider>
     );
 
-    const main = screen.getByRole('main', { name: '租户 / 工作区' });
+    const main = screen.getByRole('main', { name: '企业' });
     expect(main.textContent).toContain('content');
     expect(main.contains(screen.getByRole('banner'))).toBe(false);
-    expect(main.contains(screen.getByRole('navigation'))).toBe(false);
+    expect(main.contains(screen.getByRole('navigation', { name: '平台控制台导航' }))).toBe(false);
     expect(main.contains(screen.getByRole('tablist'))).toBe(false);
-    expect(screen.getByRole('tab', { name: '租户 / 工作区' }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    expect(screen.getByRole('tab', { name: '企业' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('button', { name: /关闭标签页/ })).toBeNull();
     expect(screen.getByTestId('account-menu').getAttribute('data-current')).toBe('platform');
     expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
-    const docsButton = screen.getByRole('link', { name: '文档中心' });
+    const docsButton = screen.getByRole('link', { name: '帮助文档' });
     expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/workspaces');
+  });
+
+  it('keeps the current page while searching compact navigation and restores the trigger on Escape', () => {
+    const original = window.matchMedia;
+    const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...original(query),
+      matches: query === '(max-width: 767px)'
+    }));
+    try {
+      render(
+        <ConfigProvider>
+          <App>
+            <MemoryRouter initialEntries={['/platform']}>
+              <AdminConsoleLayout
+                surface="platform"
+                activeKey="overview"
+                items={buildCenterNavigation()}
+                rootLabel="平台管理"
+                ariaLabel="平台管理导航"
+                pageLabel="首页"
+                account={{ user: null, onLogout: () => undefined }}
+              >
+                <input aria-label="页内草稿" defaultValue="未提交" />
+              </AdminConsoleLayout>
+            </MemoryRouter>
+          </App>
+        </ConfigProvider>
+      );
+      const trigger = screen.getByRole('button', { name: '管理导航' });
+      const draft = screen.getByRole('textbox', { name: '页内草稿' });
+      fireEvent.click(trigger);
+      const search = screen.getByRole('textbox', { name: '搜索管理页面' });
+      expect(document.activeElement).toBe(search);
+      expect(screen.queryByRole('main')).toBeNull();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'AI 资源供给' }));
+      fireEvent.change(search, { target: { value: '企业' } });
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBe(search);
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(screen.getByRole('textbox', { name: '页内草稿' })).toBe(draft);
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      expect(
+        screen.getByRole('menuitem', { name: 'AI 资源供给' }).getAttribute('aria-expanded')
+      ).toBe('true');
+    } finally {
+      compact.mockRestore();
+    }
   });
 
   it('updates the open editor tab when a draft deep link resolves to its canonical URL', () => {
@@ -139,13 +185,16 @@ describe('AdminConsoleLayout', () => {
       </ConfigProvider>
     );
 
-    const toggle = screen.getByRole('button', { name: '管理导航' });
+    const toggle = screen.getByRole('button', { name: '收起菜单' });
     fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getByRole('button', { name: '展开菜单' }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
+    expect(screen.getByRole('navigation', { name: '租户控制台导航' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '搜索管理页面' })).toBeNull();
     expect(screen.getByRole('main').textContent).toContain('content');
-    fireEvent.click(toggle);
-    expect(screen.getByRole('navigation')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '展开菜单' }));
+    expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
   });
 
   it('keeps Workflow management selected on the workflow editor route', () => {
@@ -174,5 +223,160 @@ describe('AdminConsoleLayout', () => {
 
     const menuItem = screen.getByRole('link', { name: '工作流管理' }).closest('.ant-menu-item');
     expect(menuItem?.className).toContain('ant-menu-item-selected');
+  });
+
+  it('returns to the enterprise home from a menu page and keeps the page draft', () => {
+    renderConsole('/console?tid=tenant-1');
+    fireEvent.click(screen.getByRole('menuitem', { name: '标签' }));
+    expect(screen.getByTestId('console-path').textContent).toBe('/console/tags?tid=tenant-1');
+    expect(screen.getByRole('menuitem', { name: '标签' }).className).toContain(
+      'ant-menu-item-selected'
+    );
+    expect(
+      screen
+        .getByRole('main', { name: '标签' })
+        .contains(screen.getByRole('textbox', { name: '页内草稿' }))
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: '首页' }));
+    expect(screen.getByTestId('console-path').textContent).toBe('/console?tid=tenant-1');
+    expect(screen.getByRole('menuitem', { name: '首页' }).className).toContain(
+      'ant-menu-item-selected'
+    );
+    expect(
+      screen
+        .getByRole('main', { name: '首页' })
+        .contains(screen.getByRole('textbox', { name: '页内草稿' }))
+    ).toBe(true);
+  });
+
+  it('closes the narrow navigation after a round trip and restores the menu trigger', () => {
+    const original = window.matchMedia;
+    const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...original(query),
+      matches: query === '(max-width: 767px)'
+    }));
+    try {
+      renderConsole('/console?tid=tenant-1');
+      const trigger = screen.getByRole('button', { name: '管理导航' });
+      fireEvent.click(trigger);
+      expect(screen.getAllByRole('button', { name: '关闭导航' })).toHaveLength(2);
+      fireEvent.click(screen.getByRole('menuitem', { name: '标签' }));
+      expect(screen.queryByRole('navigation', { name: '控制台导航' })).toBeNull();
+      expect(screen.getByTestId('console-path').textContent).toBe('/console/tags?tid=tenant-1');
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menuitem', { name: '标签' }).className).toContain(
+        'ant-menu-item-selected'
+      );
+      fireEvent.click(screen.getByRole('menuitem', { name: '首页' }));
+      expect(screen.getByTestId('console-path').textContent).toBe('/console?tid=tenant-1');
+      expect(screen.queryByRole('navigation', { name: '控制台导航' })).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      compact.mockRestore();
+    }
+  });
+});
+
+function renderConsole(path: string) {
+  render(
+    <ConfigProvider>
+      <App>
+        <MemoryRouter initialEntries={[path]}>
+          <EnterpriseConsoleJourney />
+        </MemoryRouter>
+      </App>
+    </ConfigProvider>
+  );
+}
+
+function EnterpriseConsoleJourney() {
+  const location = useLocation();
+  const items = buildTenantNavigation('tenant-1');
+  return (
+    <AdminConsoleLayout
+      surface="admin"
+      activeKey={resolveAdminActiveKey(location.pathname, items, 'overview')}
+      items={items}
+      rootLabel="控制台"
+      ariaLabel="控制台导航"
+      pageLabel="控制台"
+      excludedGroups={['platform-settings']}
+      account={{ user: null, onLogout: () => undefined }}
+    >
+      <input aria-label="页内草稿" defaultValue="未提交" />
+      <output data-testid="console-path">
+        {location.pathname}
+        {location.search}
+      </output>
+    </AdminConsoleLayout>
+  );
+}
+
+function TabJourney() {
+  const { pathname } = useLocation();
+  const activeKey = pathname === '/platform' ? 'overview' : pathname.split('/').at(-1)!;
+  return (
+    <>
+      <AdminPageTabs
+        activeKey={activeKey}
+        labels={
+          new Map([
+            ['overview', '首页'],
+            ['models', '模型'],
+            ['users', '成员']
+          ])
+        }
+        homeHref="/platform"
+      />
+      <Link to="/platform/models?search=keeco">打开模型</Link>
+      <Link to="/platform/users">打开成员</Link>
+      <output data-testid="current-path">
+        {useLocation().pathname}
+        {useLocation().search}
+      </output>
+    </>
+  );
+}
+
+describe('management page close operations', () => {
+  afterEach(cleanup);
+  it('closes a range, restores the stored query, and keeps home after closing all', async () => {
+    render(
+      <MemoryRouter initialEntries={['/platform']}>
+        <TabJourney />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '打开模型' }));
+    fireEvent.click(screen.getByRole('link', { name: '打开成员' }));
+    fireEvent.click(screen.getByRole('tab', { name: '模型' }));
+    expect(screen.getByTestId('current-path').textContent).toBe('/platform/models?search=keeco');
+    fireEvent.click(screen.getByRole('button', { name: '标签页操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '关闭右侧' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.queryByRole('tab', { name: '成员' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '标签页操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '关闭全部' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '标签页操作' }));
+    expect(
+      (await screen.findByRole('menuitem', { name: '关闭全部' })).getAttribute('aria-disabled')
+    ).toBe('true');
+  });
+  it('supports keyboard endpoints and closing the active page with focus restored', () => {
+    render(
+      <MemoryRouter initialEntries={['/platform']}>
+        <TabJourney />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '打开模型' }));
+    fireEvent.click(screen.getByRole('link', { name: '打开成员' }));
+    fireEvent.keyDown(screen.getByRole('tab', { name: '成员' }), { key: 'Home' });
+    expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(screen.getByRole('tab', { name: '首页' }), { key: 'End' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: '成员' }), { key: 'Delete' });
+    expect(screen.getByTestId('current-path').textContent).toBe('/platform/models?search=keeco');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: '模型' }));
   });
 });

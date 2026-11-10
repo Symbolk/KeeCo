@@ -1,3 +1,4 @@
+import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   Alert,
   App,
@@ -90,7 +91,9 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [result, setResult] = useState<ImportWorkflowResult>();
 
+  const pageDraft = useManagementFormDraft(true, importWorkflow.isPending);
   function resetResult() {
+    pageDraft.changed();
     setResult(undefined);
   }
 
@@ -149,9 +152,8 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
       setResult(imported);
       if (imported.status === 'imported' && imported.workflow) {
         void message.success('工作流导入完成');
-        navigate(workflowEditorPath(tenantId, imported.workflow.id), {
-          replace: true
-        });
+        const path = workflowEditorPath(tenantId, imported.workflow.id);
+        pageDraft.saved(() => navigate(path, { replace: true }));
         return;
       }
       void message.warning('导出内容中有无法自动转换的部分');

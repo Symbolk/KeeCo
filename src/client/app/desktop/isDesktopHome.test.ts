@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { isDesktopHome } from './isDesktopHome';
 
 describe('desktop home routing', () => {
+  it('keeps the todo list, detail and calendar filters in the homepage workspace', () => {
+    const search =
+      '?homeView=todos&todoId=019a55b0-0000-7000-8000-000000000001&homeDate=2026-11-05&homeSpan=week';
+    expect(isDesktopHome({ pathname: '/', search })).toBe(true);
+    expect(isDesktopHome({ pathname: '/', search: search + '&prompt=hello' })).toBe(false);
+  });
   it('keeps homepage filters on home while preserving mixed session deep links', () => {
     const search = '?homeStart=2026-10-25&homeDay=2026-10-28&homeTab=todos&homeDone=1';
     expect(isDesktopHome({ pathname: '/', search })).toBe(true);

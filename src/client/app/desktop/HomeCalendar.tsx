@@ -1,11 +1,18 @@
+import { Button } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import type { AgendaEvent } from '@keeco/contracts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '@keeco/components/basic/Controls';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 export const dateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export function validHomeDate(value: string | null) {
+  return value &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    dateKey(new Date(`${value}T12:00:00`)) === value
+    ? value
+    : undefined;
+}
 export function eventOnDate(event: AgendaEvent, day: string) {
   if (event.calendarDates) return event.calendarDates.start <= day && event.calendarDates.end > day;
   if (!event.startsAt) return false;
@@ -82,9 +89,9 @@ export function HomeCalendar({
             const key = dateKey(day),
               count = events.filter((event) => eventOnDate(event, key)).length;
             return (
-              <button
+              <Button
                 key={key}
-                type="button"
+                htmlType="button"
                 className={key === today ? 'is-today' : undefined}
                 aria-pressed={selected === key}
                 aria-current={key === today ? 'date' : undefined}
@@ -116,7 +123,7 @@ export function HomeCalendar({
                 </span>
                 <span className="home-week-number">{day.getDate()}</span>
                 <span className={count ? 'home-week-dot is-marked' : 'home-week-dot'} />
-              </button>
+              </Button>
             );
           })}
         </div>

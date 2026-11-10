@@ -98,7 +98,8 @@ describe('AgentCenterPage paths', () => {
     );
 
     expect(screen.getByText('KeeCo 办公助手')).toBeTruthy();
-    expect(screen.getByText('KeeCo 的办公助手')).toBeTruthy();
-    expect(container.querySelector('.agent-table-name-main')).toBeTruthy();
+    expect(screen.getByText('平台原生 · 草稿')).toBeTruthy();
+    expect(screen.queryByText('KeeCo 的办公助手')).toBeNull();
+    expect(container.querySelector('.agent-catalog-identity')).toBeTruthy();
   });
 });

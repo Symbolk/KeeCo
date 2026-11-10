@@ -14,7 +14,7 @@
   margin: var(--keeco-space-3) 0 0;
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-strong);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 .office-template-detail {
@@ -59,7 +59,7 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-2) var(--keeco-space-4);
   font-size: var(--keeco-font-body);
-  color: var(--tlaic-color-text-body);
+  color: var(--keeco-color-text-body);
 }
 
 .office-template-variants label {
@@ -73,13 +73,13 @@
   margin: 0;
   padding-left: var(--keeco-space-4);
   font-size: var(--keeco-font-body);
-  color: var(--tlaic-color-text-body);
+  color: var(--keeco-color-text-body);
 }
 
 .office-template-detail p {
   margin: 0;
   font-size: var(--keeco-font-label);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 .office-template-pages {
@@ -100,13 +100,13 @@
 .office-template-pages figcaption {
   margin: 0;
   font-size: var(--keeco-font-label);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 .office-template-pages img {
   width: 100%;
   height: auto;
-  background: var(--tlaic-color-bg-container);
+  background: var(--keeco-color-bg-container);
   border-radius: var(--keeco-radius-md);
 }
 
@@ -123,7 +123,7 @@
   gap: var(--keeco-space-1);
   width: 100%;
   font-size: var(--keeco-font-label);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 
 .office-template-list,
@@ -158,7 +158,7 @@
   align-items: center;
   gap: var(--keeco-space-2) var(--keeco-space-4);
   padding-block: var(--keeco-space-3);
-  border-bottom: 1px solid var(--tlaic-color-border);
+  border-bottom: 1px solid var(--keeco-color-border);
 }
 
 .office-brand-list li > span:first-child {

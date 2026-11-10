@@ -9,13 +9,14 @@ import {
   parseAssetSlot,
   type BrandingActor,
   type BrandingService,
+  type Asset,
   type AssetMetadata,
   type Profile
 } from '@keeco/branding';
 
 /**
  * P21a legacy-interface adapters for the Branding domain: the two anonymous
- * public reads and the four tenant.manage manage endpoints, wired to the
+ * public reads and the tenant.manage management endpoints, wired to the
  * domain service. Behavior mirrors the legacy Go transport: host attribution
  * from Host/X-Forwarded-Host, ETag/304 caching, the anonymous fallback
  * profile, RAW (non-multipart) asset bytes, and the legacy problem envelope.
@@ -82,6 +83,14 @@ function matchesIfNoneMatch(request: FastifyRequest, etag: string): boolean {
   if (!header) return false;
   const candidates = Array.isArray(header) ? header.join(',') : header;
   return candidates.split(',').some((candidate) => candidate.trim() === etag);
+}
+
+function sendAsset(reply: FastifyReply, asset: Asset): FastifyReply {
+  return reply
+    .type(asset.contentType)
+    .header('content-length', asset.byteSize)
+    .header('x-content-type-options', 'nosniff')
+    .send(Buffer.from(asset.content));
 }
 
 function assetMetadataDto(meta: AssetMetadata) {
@@ -228,10 +237,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
     reply.header('etag', etag);
     reply.header('cache-control', 'public, max-age=300, stale-while-revalidate=86400');
     if (matchesIfNoneMatch(request, etag)) return reply.code(304).send();
-    reply.header('content-type', asset.contentType);
-    reply.header('content-length', asset.byteSize);
-    reply.header('x-content-type-options', 'nosniff');
-    return reply.send(Buffer.from(asset.content));
+    return sendAsset(reply, asset);
   });
 
   app.get('/api/center/v1/branding', async (request, reply) => {
@@ -239,6 +245,29 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
     try {
       const profile = await service.manageProfile(query['hostId'] ?? '', actorOf(options, request));
       return reply.send(profileDto(profile));
+    } catch (error) {
+      if (error instanceof BrandingError) return problem(reply, request, error);
+      throw error;
+    }
+  });
+
+  app.get('/api/center/v1/branding/assets', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const query = request.query as Record<string, unknown>;
+    const slot = typeof query.slot === 'string' && parseAssetSlot(query.slot);
+    try {
+      if (!slot) {
+        throw new BrandingError(
+          'invalid',
+          'branding_asset_slot_invalid',
+          'Branding asset slot is invalid.'
+        );
+      }
+      if (query.hostId !== undefined && typeof query.hostId !== 'string') {
+        throw new BrandingError('invalid', 'branding_asset_invalid', 'Branding host is invalid.');
+      }
+      const asset = await service.manageAsset(query.hostId ?? '', actorOf(options, request), slot);
+      return sendAsset(reply, asset);
     } catch (error) {
       if (error instanceof BrandingError) return problem(reply, request, error);
       throw error;

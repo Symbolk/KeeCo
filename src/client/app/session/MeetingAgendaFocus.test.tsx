@@ -50,8 +50,9 @@ it('disables opening ended meetings but preserves access to an existing meeting 
   ];
   render(<Page embedded assertActive={() => {}} onOpenSession={open} />);
   await screen.findByText('已结束');
+  fireEvent.click(screen.getByRole('button', { name: /产品例会/ }));
   expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '会议会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看会议记录' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith('existing-session'));
   expect(state.command).not.toHaveBeenCalled();
 });
@@ -67,9 +68,10 @@ it('opens the plugin meeting card from a notification reference without creating
       focusEventId="event"
     />
   );
-  expect(await screen.findByRole('dialog', { name: '产品例会' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: '产品例会' })).toBeTruthy();
   expect(state.command).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '打开会议并开启会议记录' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开会议' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开会议并开启会议记录' }));
   await waitFor(() =>
     expect(open).toHaveBeenCalledWith(
       'native-session',
@@ -86,10 +88,8 @@ it('uses fresh plugin data to disable a cancelled notification target and reject
   const view = render(
     <Page embedded assertActive={() => {}} onOpenSession={() => {}} focusEventId="event" />
   );
-  await screen.findByRole('dialog', { name: '产品例会' });
-  expect(
-    screen.getByRole('button', { name: '打开会议并开启会议记录' }).hasAttribute('disabled')
-  ).toBe(true);
+  await screen.findByRole('heading', { name: '产品例会' });
+  expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
   expect(screen.queryByRole('link', { name: '打开会议' })).toBeNull();
   view.unmount();
   render(
@@ -123,11 +123,12 @@ it('shows one cross-source card and opens its existing shared session from eithe
       focusEventId="second-event"
     />
   );
-  await screen.findByRole('dialog', { name: '产品例会' });
-  expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(1);
+  await screen.findByRole('heading', { name: '产品例会' });
+  expect(screen.getAllByRole('button', { name: /产品例会/ })).toHaveLength(1);
   expect(screen.getByText(/飞书会议 · 腾讯会议/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  fireEvent.click(await screen.findByRole('button', { name: '会议会话' }));
+  fireEvent.keyDown(screen.getByRole('dialog', { name: '日程详情' }), { key: 'Escape' });
+  fireEvent.click(await screen.findByRole('button', { name: /产品例会/ }));
+  fireEvent.click(screen.getByRole('button', { name: '查看会议记录' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith('existing-session'));
   expect(state.command).not.toHaveBeenCalled();
 });
@@ -151,7 +152,7 @@ it('separates an updated source without hiding the original meeting history', as
     }
   ];
   render(<Page embedded assertActive={() => {}} onOpenSession={() => {}} />);
-  await waitFor(() => expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /产品例会/ })).toHaveLength(2));
 });
 
 it('keeps an open notification tied to its requested source when that source moves', async () => {
@@ -181,7 +182,7 @@ it('keeps an open notification tied to its requested source when that source mov
       focusEventId="second-event"
     />
   );
-  await screen.findByRole('dialog', { name: '产品例会' });
+  await screen.findByRole('heading', { name: '产品例会' });
   state.snapshot = {
     ...state.snapshot,
     events: [
@@ -195,8 +196,9 @@ it('keeps an open notification tied to its requested source when that source mov
     ]
   };
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
-  await waitFor(() => expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(2));
-  fireEvent.click(screen.getByRole('button', { name: '打开会议并开启会议记录' }));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /产品例会/ })).toHaveLength(2));
+  fireEvent.click(screen.getByRole('button', { name: '打开会议' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开会议并开启会议记录' }));
   await waitFor(() =>
     expect(open).toHaveBeenCalledWith(
       'rescheduled-session',
@@ -221,7 +223,7 @@ it('retains cards after disconnect while blocking new meeting handoff', async ()
     }
   ];
   render(<Page embedded assertActive={() => {}} onOpenSession={() => {}} />);
-  await screen.findByRole('article', { name: '产品例会' });
+  fireEvent.click(await screen.findByRole('button', { name: /产品例会/ }));
   expect(screen.getByText('日历来源不可用，请检查外部应用授权。')).toBeTruthy();
   expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
   expect(state.command).not.toHaveBeenCalled();

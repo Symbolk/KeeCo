@@ -4,7 +4,7 @@
 :is(.tm-option-switch, .ant-segmented) {
   --option-control-accent: var(
     --tm-option-accent,
-    var(--ant-color-primary, var(--tlaic-color-primary, var(--app-primary)))
+    var(--ant-color-primary, var(--keeco-color-primary, var(--app-primary)))
   );
   --option-control-muted: var(
     --tm-option-muted,
@@ -18,7 +18,7 @@
 .tm-option-switch:not(.ant-radio-group) {
   --option-control-accent: var(
     --tm-option-accent,
-    var(--app-primary, var(--ant-color-primary, var(--tlaic-color-primary)))
+    var(--app-primary, var(--ant-color-primary, var(--keeco-color-primary)))
   );
   --option-control-muted: var(
     --tm-option-muted,

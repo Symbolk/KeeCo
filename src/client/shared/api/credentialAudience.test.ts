@@ -51,6 +51,7 @@ it('selects management credentials for authoring settings and plugin administrat
     '/api/v1/mcp/input-requests/decide',
     '/api/v1/mcp/endpoint-addresses',
     '/api/v1/imports/ecosystem',
+    '/api/v1/plugin-harness/lifecycle-status',
     '/api/v1/plugin-packages'
   ];
   for (const path of paths) expect(credentialAudienceFor(path)).toBe('use');
@@ -58,4 +59,22 @@ it('selects management credentials for authoring settings and plugin administrat
   for (const path of paths) expect(credentialAudienceFor(path)).toBe('management');
   expect(credentialAudienceFor('/api/v1/agents')).toBe('use');
   expect(credentialAudienceFor('/api/v1/workflows/debug-runtime-revisions/executions')).toBe('use');
+});
+
+it('scopes enterprise workflow editing separately from the execution and decision credentials', () => {
+  setManagementCredentialActive(true);
+  for (const path of [
+    '/api/v1/workflows',
+    '/api/v1/workflows/approvers',
+    '/api/v1/workflows/draft/save'
+  ]) {
+    expect(credentialAudienceFor(path)).toBe('use');
+    expect(credentialAudienceFor(path, 'enterprise')).toBe('management');
+  }
+  for (const path of [
+    '/api/v1/workflows/debug-snapshots',
+    '/api/v1/workflows/debug-runtime-revisions/executions',
+    '/api/runtime/v1/human-tasks/decisions'
+  ])
+    expect(credentialAudienceFor(path, 'enterprise')).toBe('use');
 });

@@ -14,9 +14,9 @@
   flex-shrink: 0;
 }
 .office-readonly-actions > span {
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   margin-right: auto;
-  font-size: var(--keeco-font-xs);
+  font-size: var(--keeco-font-caption);
 }
 .office-readonly-content {
   padding: var(--keeco-space-3);
@@ -27,7 +27,7 @@
 }
 .office-readonly-content :is(th, td) {
   padding: var(--keeco-space-2) var(--keeco-space-3);
-  border: 1px solid var(--tlaic-color-border);
+  border: 1px solid var(--keeco-color-border);
   vertical-align: top;
 }
 .office-readonly-content p {

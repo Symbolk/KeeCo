@@ -94,7 +94,7 @@ it('reveals new approvals without forcing open the ordinary history', () => {
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByText('需要批准')).toBeTruthy();
 });
-it('keeps historical failures folded on a background continuation but reveals descendants needing attention', () => {
+it('retains earlier failures and descendants needing attention on a folded continuation', () => {
   const root = item('委派步骤', 'running');
   const items = [
     item('旧失败', 'failed', { runId: 'old' }),
@@ -109,7 +109,7 @@ it('keeps historical failures folded on a background continuation but reveals de
       renderEntry={renderEntry}
     />
   );
-  expect(screen.queryByText('旧失败')).toBeNull();
+  expect(screen.getByText('旧失败')).toBeTruthy();
   expect(screen.getByText('委派步骤')).toBeTruthy();
 });
 it('preserves execution failure alongside an observation gap', () => {

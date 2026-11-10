@@ -936,10 +936,9 @@ export const configSchema = z.strictObject({
       rememberMeTtlMs: z.number().int().min(3_600_000).max(31_536_000_000).default(2_592_000_000),
       maxLoginAttempts: z.number().int().min(3).max(20).default(5),
       lockoutMs: z.number().int().min(60_000).max(86_400_000).default(900_000),
-      /** Legacy deployment's password pepper for read-only verification of
-       *  pre-migration peppered-SHA256 hashes (docs/migration/data-mapping.md).
-       *  Set only for the transition window; accounts upgrade to PBKDF2 on
-       *  first successful login. Never logged. */
+      /** Deprecated recovery input only. Current password verification does not
+       * consume this value or upgrade legacy SHA hashes. Retain existing values
+       * for a separately verified migration; never log or export them. */
       legacyPasswordPepper: z.string().min(1).optional(),
       /** L2 tenant custom roles (legacy 0279 template system) — expert mode,
        *  DEFAULT OFF (RBAC target design §3/阶段 2). When disabled, tenant
@@ -1251,6 +1250,20 @@ export const configSchema = z.strictObject({
 });
 export type AppConfig = z.infer<typeof configSchema>;
 export type DatabaseConfig = NonNullable<AppConfig['database']>;
+
+/** Value-free notices for compatibility inputs that have no runtime effect. */
+export function configurationDeprecations(config: AppConfig): string[] {
+  const warnings: string[] = [];
+  if (config.identity.mode === 'local-default' || config.identity.localOrigin !== undefined)
+    warnings.push(
+      'identity.mode/localOrigin are deprecated and do not select an identity mode; the trusted host owns this boundary.'
+    );
+  if (config.identity.legacyPasswordPepper !== undefined)
+    warnings.push(
+      'identity.legacyPasswordPepper is retained for recovery only and is not used by current password verification; migrate historical credentials explicitly.'
+    );
+  return warnings;
+}
 
 export function configPath(args: string[]): string {
   const flag = args.indexOf('--config');

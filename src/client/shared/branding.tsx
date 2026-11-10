@@ -7,9 +7,17 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { apiBaseUrl, apiRemove, apiQuery, apiUpdate, apiURL } from './api/client';
-import { CLIENT_APP_HEADER, getClientApp } from './api/clientApp';
-import { ApiError, readErrorMessage } from './api/errors';
+import {
+  apiBaseUrl,
+  apiErrorFromResponse,
+  apiQuery,
+  apiRemove,
+  apiRequest,
+  apiResponse,
+  apiUpdate
+} from './api/client';
+import { ApiError } from './api/errors';
+import { withRequestDeadline } from './api/requestDeadline';
 import brandLogoUrl from './assets/keeco-logo.png';
 import brandLogoDarkUrl from './assets/keeco-logo-dark.png';
 import logoMarkUrl from './assets/logo-mark.png';
@@ -124,6 +132,13 @@ const BrandingContext = createContext<BrandingContextValue>({
   reload: async () => defaultBrandingProfile
 });
 
+const brandingUpdatedEvent = 'keeco:branding-updated';
+
+function publishBrandingProfile(profile: BrandingProfile) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<BrandingProfile>(brandingUpdatedEvent, { detail: profile }));
+}
+
 export function BrandingProvider({ app, children }: { app: 'admin' | 'app'; children: ReactNode }) {
   const [profile, setProfile] = useState(defaultBrandingProfile);
   const [loading, setLoading] = useState(true);
@@ -135,6 +150,7 @@ export function BrandingProvider({ app, children }: { app: 'admin' | 'app'; chil
       const next = normalizeBrandingProfile(response);
       setProfile(next);
       setError(null);
+      publishBrandingProfile(next);
       return next;
     } catch (reason) {
       const apiError =
@@ -152,6 +168,17 @@ export function BrandingProvider({ app, children }: { app: 'admin' | 'app'; chil
   }, [reload]);
 
   useEffect(() => {
+    const applyPublished = (event: Event) => {
+      const detail = (event as CustomEvent<BrandingProfile>).detail;
+      if (!detail || typeof detail !== 'object') return;
+      setProfile(normalizeBrandingProfile(detail));
+      setError(null);
+    };
+    window.addEventListener(brandingUpdatedEvent, applyPublished);
+    return () => window.removeEventListener(brandingUpdatedEvent, applyPublished);
+  }, []);
+
+  useEffect(() => {
     applyBrandingToDocument(profile, app);
   }, [app, profile]);
 
@@ -164,6 +191,69 @@ export function BrandingProvider({ app, children }: { app: 'admin' | 'app'; chil
 
 export function useBranding() {
   return useContext(BrandingContext);
+}
+
+const brandingImageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/x-icon'];
+
+/** A browser img cannot send the credential audience required for management reads. */
+export function useManagedBrandingAsset(
+  hostId: string | undefined,
+  slot: BrandingAssetSlot,
+  asset?: BrandingProfile['assets'][BrandingAssetSlot]
+) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((previous) => previous + 1), []);
+  const revision = asset?.revision;
+  const updatedAt = asset?.updatedAt;
+  const request = useMemo(
+    () => (revision === undefined ? null : { hostId, slot, revision, updatedAt, attempt }),
+    [hostId, slot, revision, updatedAt, attempt]
+  );
+  const [result, setResult] = useState<{
+    request: NonNullable<typeof request>;
+    src: string;
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    void withRequestDeadline(controller.signal, 30000, async (signal) => {
+      const response = await apiResponse('/api/center/v1/branding/assets', {
+        query: { hostId: request.hostId, slot: request.slot },
+        headers: { Accept: brandingImageTypes.join(', ') },
+        signal
+      });
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      if (!brandingImageTypes.includes(response.headers.get('content-type') ?? '')) {
+        throw new ApiError(502, '品牌图片格式无效');
+      }
+      return response.blob();
+    })
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setResult({ request, src: objectUrl, error: null });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setResult({
+          request,
+          src: '',
+          error: error instanceof ApiError ? error.message : '品牌图片读取失败'
+        });
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [request]);
+
+  if (!request) return { src: defaultBrandingAsset(slot), loading: false, error: null, retry };
+  // Host switches clear the old preview in the same render, before effect cleanup.
+  if (result?.request !== request) return { src: '', loading: true, error: null, retry };
+  return { src: result.src, loading: false, error: result.error, retry };
 }
 
 export function resolveBrandingAsset(
@@ -234,7 +324,7 @@ function normalizeBrandingProfile(value: BrandingProfile): BrandingProfile {
 function applyBrandingToDocument(profile: BrandingProfile, app: 'admin' | 'app') {
   if (typeof document === 'undefined') return;
   document.title = app === 'admin' ? profile.adminTitle : profile.appTitle;
-  document.documentElement.style.setProperty('--tlaic-brand-theme-color', profile.themeColor);
+  document.documentElement.style.setProperty('--keeco-brand-theme-color', profile.themeColor);
   upsertMetaThemeColor(profile.themeColor);
   upsertIcon('icon', resolveBrandingAsset(profile, 'favicon'));
   upsertIcon('apple-touch-icon', resolveBrandingAsset(profile, 'logo_mark'));
@@ -271,36 +361,12 @@ async function uploadBrandingAsset(
   hostId?: string
 ): Promise<BrandingAsset> {
   const prepared = await prepareBrandingUploadFile(slot, file);
-  let response: Response;
-  try {
-    response = await fetch(apiURL('/api/center/v1/branding/assets/upsert', { hostId, slot }), {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': prepared.type || 'application/octet-stream',
-        [CLIENT_APP_HEADER]: getClientApp()
-      },
-      body: prepared
-    });
-  } catch {
-    throw new ApiError(0, '品牌图片上传失败，请检查网络连接');
-  }
-  const text = await response.text();
-  let body: unknown;
-  try {
-    body = text ? JSON.parse(text) : undefined;
-  } catch {
-    body = text;
-  }
-  if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      readErrorMessage(body, response.statusText || '品牌图片上传失败'),
-      body
-    );
-  }
-  return body as BrandingAsset;
+  return apiRequest<BrandingAsset>('/api/center/v1/branding/assets/upsert', {
+    method: 'POST',
+    query: { hostId, slot },
+    headers: { 'Content-Type': prepared.type || 'application/octet-stream' },
+    rawBody: prepared
+  });
 }
 
 const FAVICON_MAX_EDGE = 512;

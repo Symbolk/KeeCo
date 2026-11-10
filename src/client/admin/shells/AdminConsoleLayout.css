@@ -1,10 +1,23 @@
+@font-face {
+  font-family: 'KeeCo Noto Sans SC';
+  src: url('/fonts/noto-sans-sc/NotoSansSC.woff2') format('woff2');
+  font-weight: 400 600; /* token-exempt: variable font asset axis descriptor, not a UI weight */
+  font-style: normal;
+  font-display: swap;
+}
 .console-frame {
+  font-family: var(--keeco-font-family);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-body);
   display: grid;
   grid-template: auto minmax(0, 1fr) / calc(var(--keeco-space-12) * 5) minmax(0, 1fr);
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
-  background: var(--tlaic-color-bg-container);
+  background: var(--keeco-color-bg-container);
+}
+.console-frame[data-sidebar='collapsed'] {
+  grid-template-columns: calc(var(--keeco-space-8) * 2) minmax(0, 1fr);
 }
 .console-frame[data-sidebar='hidden'] {
   grid-template-columns: 0 minmax(0, 1fr);
@@ -13,12 +26,12 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-2) var(--keeco-space-4);
-  min-height: var(--keeco-space-12);
+  gap: var(--keeco-space-6);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  height: calc(var(--keeco-space-12) + var(--keeco-space-4) + 1px);
   box-sizing: border-box;
-  border-bottom: 1px solid var(--tlaic-color-split);
-  background: var(--tlaic-color-bg-container);
+  border-bottom: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
 }
 .console-brand,
 .console-account-tools,
@@ -29,23 +42,85 @@
   min-width: 0;
 }
 .console-brand {
-  color: var(--tlaic-color-text-heading);
+  flex: none;
+  width: calc(var(--keeco-space-12) * 5 - var(--keeco-space-4));
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);
+  gap: var(--keeco-space-2);
 }
 .console-brand img {
   width: var(--keeco-space-8);
   height: var(--keeco-space-8);
 }
+.console-brand strong {
+  font-weight: var(--keeco-weight-strong);
+}
 .console-surface-name {
-  padding-inline-start: var(--keeco-space-3);
-  border-inline-start: 1px solid var(--tlaic-color-border);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   white-space: nowrap;
 }
+.console-breadcrumb {
+  flex: 1;
+  min-width: 0;
+}
+.console-breadcrumb ol {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.console-breadcrumb li {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+.console-breadcrumb a,
+.console-breadcrumb [aria-current='page'] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.console-breadcrumb a {
+  color: var(--keeco-color-text-secondary);
+}
+.console-breadcrumb [aria-current='page'] {
+  color: var(--keeco-color-text-body);
+}
+.console-help {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  padding: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  white-space: nowrap;
+}
+.console-help:hover,
+.console-help:focus-visible {
+  color: var(--keeco-color-primary);
+}
 .console-account-tools {
+  flex: 0 1 auto;
+  gap: var(--keeco-space-3);
   margin-inline-start: auto;
 }
-.console-scope-control,
+.console-account-tools > .console-help {
+  padding-inline-end: var(--keeco-space-4);
+  border-inline-end: 1px solid var(--keeco-color-split);
+}
+.console-scope-control {
+  max-width: var(--keeco-width-side);
+  padding-inline-end: var(--keeco-space-3);
+  border-inline-end: 1px solid var(--keeco-color-split);
+}
 .console-scope-control button,
 .admin-pro-account-trigger {
   min-width: 0;
@@ -58,19 +133,39 @@
   white-space: nowrap;
 }
 .console-scope-control [role='alert'] {
-  color: var(--tlaic-color-error);
+  color: var(--keeco-color-error);
 }
 .console-sidebar {
+  display: flex;
+  flex-direction: column;
   grid-area: 2 / 1;
   min-height: 0;
-  border-inline-end: 1px solid var(--tlaic-color-split);
-  background: var(--tlaic-color-bg-container);
+  min-width: 0;
+  border-inline-end: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+}
+.console-navigation-search {
+  position: relative;
+  flex: none;
+}
+.console-search-kbd {
+  position: absolute;
+  top: calc(var(--keeco-space-3) + var(--keeco-space-2));
+  right: calc(var(--keeco-space-3) + var(--keeco-space-2));
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  font-family: inherit;
+  pointer-events: none;
+}
+
+.console-sidebar[data-collapsed='true'] .admin-console-menu {
+  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
 }
 .console-navigation,
 .console-workspace {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -84,28 +179,38 @@
   overscroll-behavior: contain;
 }
 .console-menu-scroll {
-  padding: 0 var(--keeco-space-2) var(--keeco-space-3);
+  flex: 1;
+  padding: 0 var(--keeco-space-3) var(--keeco-space-3);
 }
 .console-navigation .console-menu-scroll a {
   color: inherit;
 }
+.keeco-console-menu-chevron {
+  position: absolute;
+  inset-inline-end: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+}
 .console-menu-scroll p {
   padding-inline: var(--keeco-space-2);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .console-workspace {
   grid-area: 2 / 2;
 }
 .console-workspace .admin-page-tabs {
   flex: none;
+  align-items: flex-end;
   min-height: var(--keeco-space-12);
-  padding-inline: var(--keeco-space-4);
-  background: var(--tlaic-color-bg-container);
+  padding: var(--keeco-space-2) var(--keeco-space-3) 0 var(--keeco-space-6);
+  background: var(--keeco-color-bg-fill);
+  border-bottom: 1px solid var(--keeco-color-split);
+  gap: var(--keeco-space-2);
 }
+
 .console-page-scroll {
   flex: 1;
   container: admin-content / inline-size;
-  background: var(--tlaic-color-bg-layout);
+  background: var(--keeco-color-bg-container);
 }
 .admin-pro-layout-content {
   min-width: 0;
@@ -114,22 +219,79 @@
   padding: var(--keeco-page-padding);
 }
 @media (max-width: 767px) {
+  .console-brand {
+    width: auto;
+    gap: var(--keeco-space-3);
+  }
+  .console-breadcrumb {
+    display: none;
+  }
+  .console-account-tools {
+    flex: 1;
+    justify-content: flex-end;
+    gap: var(--keeco-space-1);
+  }
+  .console-scope-control {
+    max-width: none;
+  }
+  .console-help span {
+    display: none;
+  }
   .console-brand strong,
   .admin-pro-account-name {
     display: none;
   }
   .console-global-header {
-    padding-inline: var(--keeco-space-2);
-    gap: var(--keeco-space-2);
+    height: calc(var(--keeco-space-12) + var(--keeco-space-4));
+    padding-inline: var(--keeco-space-1) var(--keeco-space-3);
+    gap: var(--keeco-space-1);
+  }
+  .console-global-header[data-navigation-open] {
+    border-bottom: 0;
   }
   .console-surface-name {
     padding-inline-start: 0;
     border: 0;
   }
-  .console-return {
-    font-size: var(--keeco-font-caption);
-  }
-  .console-workspace .admin-page-tabs {
+  .console-account-tools > .console-help {
     padding-inline: var(--keeco-space-2);
+    border: 0;
   }
+  .admin-pro-account-trigger > svg {
+    display: none;
+  }
+}
+
+.console-frame .admin-pro-account-avatar {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-fill);
+}
+
+.console-frame .console-navigation-search {
+  padding-bottom: var(--keeco-space-1);
+}
+
+.console-frame .console-menu-scroll .keeco-app-glyph,
+.platform-home-links a > svg {
+  color: var(--keeco-color-text-secondary);
+}
+
+.console-compact-navigation {
+  grid-area: 2 / 1 / 3 / -1;
+  border-inline-end: none;
+}
+.console-workspace[hidden],
+.console-compact-navigation[hidden] {
+  display: none;
+}
+.console-frame[data-sidebar='hidden'] .admin-pro-layout-content {
+  padding: var(--keeco-space-4);
+}
+.admin-pro-layout-content > .console-scope-control {
+  padding: 0;
+  margin-block-end: var(--keeco-space-3);
+  border: 0;
+  max-width: none;
 }

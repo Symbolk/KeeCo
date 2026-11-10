@@ -74,17 +74,33 @@ it('approves and rejects the exact request and preserves a retryable failed acti
     requestDigest: 'sha256:actual',
     decision: 'approved'
   });
+  const settled = screen.getByRole('button', { name: '拒绝' }) as HTMLButtonElement;
+  await waitFor(() => expect(settled.disabled).toBe(true));
+  const submissions = api.decide.mock.calls.length;
+  fireEvent.click(settled);
+  expect(api.decide).toHaveBeenCalledTimes(submissions);
+  cleanup();
+  setup({
+    ...base,
+    itemId: 'next-item',
+    approval: {
+      ...approval,
+      itemId: 'next-item',
+      callId: 'next-call',
+      requestDigest: 'sha256:next'
+    }
+  });
   fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
   await waitFor(() =>
-    expect(api.decide).toHaveBeenLastCalledWith('run', 'call', {
-      requestDigest: 'sha256:actual',
+    expect(api.decide).toHaveBeenLastCalledWith('run', 'next-call', {
+      requestDigest: 'sha256:next',
       decision: 'rejected'
     })
   );
 });
 it('confirms and ignores a schedule through its existing approval, with its actual destination', async () => {
   api.decide.mockResolvedValue({ outcome: 'accepted' });
-  setup({
+  const schedule: HomeTodo = {
     ...base,
     kind: 'schedule',
     title: '产品评审',
@@ -94,7 +110,8 @@ it('confirms and ignores a schedule through its existing approval, with its actu
       destination: 'KeeCo 日程'
     },
     sourceQuote: '下周一起评审'
-  });
+  };
+  setup(schedule);
   expect(screen.getByText(/将写入/).textContent).toContain('KeeCo 日程');
   fireEvent.click(await screen.findByRole('button', { name: '仅本次允许' }));
   await waitFor(() =>
@@ -103,10 +120,26 @@ it('confirms and ignores a schedule through its existing approval, with its actu
       decision: 'approved'
     })
   );
+  const settled = screen.getByRole('button', { name: '拒绝' }) as HTMLButtonElement;
+  await waitFor(() => expect(settled.disabled).toBe(true));
+  const submissions = api.decide.mock.calls.length;
+  fireEvent.click(settled);
+  expect(api.decide).toHaveBeenCalledTimes(submissions);
+  cleanup();
+  setup({
+    ...schedule,
+    itemId: 'next-item',
+    approval: {
+      ...approval,
+      itemId: 'next-item',
+      callId: 'next-call',
+      requestDigest: 'sha256:next'
+    }
+  });
   fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
   await waitFor(() =>
-    expect(api.decide).toHaveBeenLastCalledWith('run', 'call', {
-      requestDigest: 'sha256:actual',
+    expect(api.decide).toHaveBeenLastCalledWith('run', 'next-call', {
+      requestDigest: 'sha256:next',
       decision: 'rejected'
     })
   );

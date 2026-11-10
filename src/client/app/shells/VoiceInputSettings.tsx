@@ -2,7 +2,11 @@ import { saveSpeechModel, subscribeSpeechModel } from '../../shared/api/speechMo
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { localizedAssetField } from '@keeco/contracts';
 import { useSpeechModelPreferenceKey } from '../../shared/hooks/useSpeechModelPreferenceKey';
-import { fetchSpeechModels, type SpeechModelChoice } from '@keeco/shared/api/asrStream';
+import {
+  fetchSpeechModels,
+  speechModelSelections,
+  type SpeechModelChoice
+} from '@keeco/shared/api/asrStream';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   AppearanceRow,
@@ -88,6 +92,7 @@ function SpeechModelSetting({
       active = false;
     };
   }, [storageKey, reload, onSelect]);
+  const choices = speechModelSelections(models, value);
   return (
     <>
       <AppearanceRow title={interfaceCopy('转写模型')}>
@@ -98,15 +103,17 @@ function SpeechModelSetting({
           disabled={loading}
           options={[
             { value: '', label: interfaceCopy('个人语音服务') },
-            ...(value && !models.some((item) => item.modelId === value)
+            ...(value && !choices.some((item) => item.value === value)
               ? [{ value, label: interfaceCopy('所选模型暂不可用'), disabled: true }]
               : []),
-            ...models.map((item) => ({
-              value: item.modelId,
+            ...choices.map((item) => ({
+              value: item.value,
               label:
                 localizedAssetField(item, 'name', i18n.language) +
                 ' · ' +
-                localizedAssetField(item, 'source', i18n.language)
+                (item.designation
+                  ? item.designation + ' · ' + interfaceCopy('企业指定')
+                  : localizedAssetField(item, 'source', i18n.language))
             }))
           ]}
           onChange={(next: string) => {

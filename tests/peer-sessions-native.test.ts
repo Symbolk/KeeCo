@@ -179,10 +179,25 @@ it('reads authorized remote sessions through TLS, scopes original drafts, denies
         attachmentVersionIds: []
       };
       const sent = await request('/api/v1/session-inputs', 'POST', body);
-      expect(sent.statusCode, sent.body).toBe(200);
-      expect(sent.json().status, sent.body).toBe(202);
+      let acceptedInputId: string;
+      if (sent.statusCode === 504 && sent.json().error?.code === 'peer_result_unknown') {
+        // A TLS deadline can expire after the remote host durably accepted the input.
+        // Recover the original receipt before exercising the idempotent replay.
+        const receipt = await request('/api/v1/session-submissions/' + draft.submissionToken);
+        expect(receipt.statusCode, receipt.body).toBe(200);
+        expect(receipt.json()).toMatchObject({
+          status: 200,
+          body: { status: 'accepted', sessionId: id, inputId: expect.any(String) }
+        });
+        acceptedInputId = receipt.json().body.inputId;
+      } else {
+        expect(sent.statusCode, sent.body).toBe(200);
+        expect(sent.json().status, sent.body).toBe(202);
+        acceptedInputId = sent.json().body.inputId;
+      }
       const duplicate = await request('/api/v1/session-inputs', 'POST', body);
-      expect(duplicate.json().body.inputId).toBe(sent.json().body.inputId);
+      expect(duplicate.statusCode, duplicate.body).toBe(200);
+      expect(duplicate.json().body.inputId).toBe(acceptedInputId);
       await expect
         .poll(
           async () => {

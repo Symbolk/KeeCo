@@ -1,25 +1,25 @@
 .profile-connections {
-  color: var(--tlaic-color-text-body);
+  color: var(--keeco-color-text-body);
 }
 .profile-connections h2 {
   margin: 0 0 var(--keeco-space-4);
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
 }
 .profile-connections > section + section {
   margin-top: var(--keeco-space-6);
 }
 .profile-connections-empty {
   margin: 0;
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
 }
 .profile-connections section > h3 {
   margin: 0 0 var(--keeco-space-3);
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-strong);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .profile-connections-list {
   list-style: none;
@@ -31,9 +31,9 @@
 }
 .profile-connections-row {
   padding: var(--keeco-space-3) var(--keeco-space-4);
-  border: 1px solid var(--tlaic-color-border);
+  border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-lg);
-  background: var(--tlaic-color-bg-container);
+  background: var(--keeco-color-bg-container);
 }
 .profile-connections-row-head {
   display: flex;
@@ -47,13 +47,13 @@
   overflow-wrap: anywhere;
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-strong);
-  color: var(--tlaic-color-text-heading);
+  color: var(--keeco-color-text-heading);
 }
 .profile-connections-status {
   margin-left: var(--keeco-space-3);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .profile-connections-row-actions {
   display: inline-flex;
@@ -71,23 +71,23 @@
   gap: var(--keeco-space-1) var(--keeco-space-5);
   margin-top: var(--keeco-space-3);
   padding-top: var(--keeco-space-3);
-  border-top: 1px solid var(--tlaic-color-border);
+  border-top: 1px solid var(--keeco-color-border);
 }
 .profile-connections-unavailable {
   font-size: var(--keeco-font-caption);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .profile-connections-unavailable + p,
 .profile-connections-row > p {
   margin: var(--keeco-space-1) 0 0;
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 .profile-connections-legacy-note {
   margin: var(--keeco-space-2) 0 0;
   font-size: var(--keeco-font-caption);
-  color: var(--tlaic-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
 }
 @media (max-width: 640px) {
   .profile-connections-row {

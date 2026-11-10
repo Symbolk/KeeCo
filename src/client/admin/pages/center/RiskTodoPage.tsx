@@ -1,3 +1,4 @@
+import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ButtonProps } from '@keeco/components/basic';
@@ -264,6 +265,11 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
     setAssigningRisk(item);
   };
 
+  const assignmentDraft = useManagementFormDraft(
+    Boolean(assigningRisk),
+    recordAlertAction.isPending
+  );
+  const closureDraft = useManagementFormDraft(Boolean(closingRisk), recordAlertAction.isPending);
   const submitAssign = async () => {
     if (!assigningRisk) return;
     const values = await assignForm.validateFields();
@@ -883,7 +889,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
         onCancel={() => setAssigningRisk(null)}
         onOk={submitAssign}
       >
-        <Form form={assignForm} layout="vertical">
+        <Form onValuesChange={assignmentDraft.changed} form={assignForm} layout="vertical">
           <Form.Item
             label="负责人"
             name="owner"
@@ -907,7 +913,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
         onCancel={() => setClosingRisk(null)}
         onOk={submitClose}
       >
-        <Form form={closeForm} layout="vertical">
+        <Form onValuesChange={closureDraft.changed} form={closeForm} layout="vertical">
           <Form.Item
             label="处理结论"
             name="conclusion"

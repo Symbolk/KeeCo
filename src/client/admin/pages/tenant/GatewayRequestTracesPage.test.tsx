@@ -206,6 +206,18 @@ describe('GatewayRequestTracesPage', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['list', 'statistics'])('hides cached rows and totals when %s is forbidden', (denied) => {
+    const hook =
+      denied === 'list'
+        ? hookMocks.useGatewayRequestTraces
+        : hookMocks.useGatewayRequestTraceStatistics;
+    hook.mockReturnValue({ ...hook(), error: { status: 403 } });
+    renderPage();
+    expect(screen.getByText('没有查看企业模型请求的权限')).toBeTruthy();
+    expect(screen.queryByText('请求数')).toBeNull();
+    expect(screen.queryByText('Coding Agent')).toBeNull();
+  });
+
   it('requests and advances the server page with one form-level query action', async () => {
     renderPage();
 
@@ -259,7 +271,7 @@ describe('GatewayRequestTracesPage', () => {
     expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
     expect(screen.getByText('API')).toBeTruthy();
     expect(screen.getAllByText(/应用/).length).toBeGreaterThan(0);
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
     expect(screen.queryByText(/^Agent$/)).toBeNull();
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '记录信息'));
     fireEvent.click(getRoleElement(getElement('.gateway-trace-record'), 'tab', '调用方'));
@@ -324,7 +336,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
 
     expect(screen.getByText('0.125 s')).toBeTruthy();
     expect(screen.getByText('模型供应商暂时不可用')).toBeTruthy();
@@ -396,7 +408,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
 
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', 'Agent'));
     expect(screen.getByText('memory')).toBeTruthy();
@@ -448,7 +460,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
 
     expect(screen.getAllByText('search_catalog').length).toBeGreaterThan(0);
     expect(screen.queryByText('model.tool_call')).toBeNull();
@@ -515,7 +527,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
 
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '原始上下文'));
     expect(screen.getAllByText('llm_request').length).toBeGreaterThan(0);
@@ -585,7 +597,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看链路"]'));
+    fireEvent.click(getElement('button[aria-label="查看请求"]'));
 
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '原始上下文'));
     expect(screen.getByText('Trace 采集不完整')).toBeTruthy();

@@ -61,11 +61,11 @@ it('enables save on the first change and protects it when closing', async () => 
     expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(false)
   );
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  const discard = await screen.findByRole('button', { name: '直接关闭' });
+  const discard = await screen.findByRole('button', { name: '放弃修改' });
   expect(discard.className).toContain('ant-btn-color-dangerous');
   expect(close).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: '直接关闭' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: '放弃修改' })).toBeNull());
   expect((screen.getByRole('textbox', { name: 'App ID' }) as HTMLInputElement).value).toBe(
     'draft-app'
   );

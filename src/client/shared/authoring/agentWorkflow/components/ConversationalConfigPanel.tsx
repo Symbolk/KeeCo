@@ -11,7 +11,8 @@ import {
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
-import { ImagePlus, Rocket, Save } from 'lucide-react';
+import { InlineTabs } from '../../../../components/basic/InlineTabs';
+import { ArrowLeft, ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type {
@@ -100,6 +101,16 @@ export interface ConversationalConfigPanelProps {
   beforeRuntime?: ReactNode;
   /** Extra section rendered after runtime config (e.g. read-only package materials). */
   afterRuntime?: ReactNode;
+  /** Admin console separates the draft being edited from the published release. */
+  presentation?: 'studio' | 'console';
+  saveLabel?: string;
+  statusLine?: string;
+  onBack?: () => void;
+  debugActive?: boolean;
+  onToggleDebug?: () => void;
+  optimize?: ReactNode;
+  sideCard?: ReactNode | ((openVersions: () => void) => ReactNode);
+  releasePanel?: ReactNode;
 }
 
 interface ConfigFormValues extends Omit<AssetLocalization, 'name' | 'description'> {
@@ -182,7 +193,16 @@ export function ConversationalConfigPanel({
   publishLabel = '发布',
   runtimeRows,
   beforeRuntime,
-  afterRuntime
+  afterRuntime,
+  presentation = 'studio',
+  saveLabel,
+  statusLine,
+  onBack,
+  debugActive = false,
+  onToggleDebug,
+  optimize,
+  sideCard,
+  releasePanel
 }: ConversationalConfigPanelProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -190,6 +210,10 @@ export function ConversationalConfigPanel({
   const [form] = Form.useForm<ConfigFormValues>();
   const [modelChanging, setModelChanging] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [consoleTab, setConsoleTab] = useState('config');
+  const consoleMode = presentation === 'console';
+  const hidePane = (pane: string) => consoleMode && consoleTab !== pane;
+  const saveText = saveLabel ?? (consoleMode ? '保存草稿' : interfaceCopy('保存'));
 
   const previousSyncKey = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -336,9 +360,69 @@ export function ConversationalConfigPanel({
         }}
       >
         <div className="agent-conversation-form">
+          {consoleMode ? (
+            <header className="agent-console-header">
+              <Button type="text" htmlType="button" icon={<ArrowLeft size={16} />} onClick={onBack}>
+                返回智能体列表
+              </Button>
+              <div className="agent-console-heading">
+                <strong>{agentName}</strong>
+                {statusLine ? <p>{statusLine}</p> : null}
+              </div>
+              <div className="agent-console-actions">
+                {optimize}
+                <Button type="text" htmlType="button" variant="outlined" onClick={onToggleDebug}>
+                  {debugActive ? '返回配置' : '调试'}
+                </Button>
+                <Button
+                  type="text"
+                  htmlType="button"
+                  variant="outlined"
+                  loading={publishLoading}
+                  disabled={disabled || saveLoading || modelChanging || publishDisabled}
+                  onClick={() =>
+                    void form
+                      .validateFields(['name'])
+                      .then(onPublish)
+                      .catch(() => undefined)
+                  }
+                >
+                  {publishLabel}
+                </Button>
+                <SaveButton
+                  variant="solid"
+                  htmlType="button"
+                  loading={saveLoading}
+                  disabled={disabled || saveDisabled || publishLoading || modelChanging}
+                  onClick={() =>
+                    void form
+                      .validateFields(['name'])
+                      .then(onSave)
+                      .catch(() => undefined)
+                  }
+                >
+                  {saveText}
+                </SaveButton>
+              </div>
+            </header>
+          ) : null}
+          {consoleMode ? (
+            <InlineTabs
+              className="agent-console-tabs"
+              activeKey={consoleTab}
+              onChange={setConsoleTab}
+              classNames={{ content: 'agent-console-tab-content' }}
+              items={[
+                { key: 'config', label: '配置' },
+                { key: 'appearance', label: '对话外观' },
+                { key: 'permissions', label: '能力与权限' },
+                { key: 'versions', label: '版本与发布' }
+              ]}
+            />
+          ) : null}
           <div className="agent-conversation-primary">
             <div className="agent-studio-identity">
-              <div className="agent-studio-identity-avatar">
+              <div className="agent-studio-identity-avatar" hidden={hidePane('appearance')}>
                 <Upload
                   accept="image/*"
                   className="agent-studio-avatar-uploader"
@@ -396,135 +480,150 @@ export function ConversationalConfigPanel({
                 </Popover>
               </div>
 
-              <div className="agent-studio-identity-copy">
+              <div className="agent-studio-identity-copy" hidden={hidePane('config')}>
                 <AssetLocalizationFields
                   placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
                 />
               </div>
             </div>
-            <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
-              <LocalizedTextInput
-                field="greeting"
-                translationPath={['conversationI18n']}
-                label={interfaceCopy('欢迎语')}
-                maxLength={4000}
-                multiline
-              />
-            </Form.Item>
-            <Form.List name="suggestedQuestions">
-              {(fields, { add, remove }) => (
-                <div>
-                  {fields.map((field) => (
-                    <div key={field.key}>
-                      <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
-                        <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
-                      </Form.Item>
-                      <Button
-                        type="text"
-                        onClick={() => {
-                          const current = form.getFieldValue('conversationI18n') as
-                            import('@keeco/contracts').AssetI18n | undefined;
-                          if (current) {
-                            const translations = Object.fromEntries(
-                              Object.entries(current.translations).map(([locale, messages]) => [
-                                locale,
-                                Object.fromEntries(
-                                  Object.entries(messages).flatMap(([key, text]) => {
-                                    const match = /^suggestedQuestions\.(\d+)$/.exec(key);
-                                    if (!match) return [[key, text]];
-                                    const index = Number(match[1]);
-                                    return index === field.name
-                                      ? []
-                                      : [
-                                          [
-                                            `suggestedQuestions.${index > field.name ? index - 1 : index}`,
-                                            text
-                                          ]
-                                        ];
-                                  })
-                                )
-                              ])
-                            );
-                            form.setFieldValue('conversationI18n', { ...current, translations });
-                          }
-                          remove(field.name);
-                        }}
-                      >
-                        {interfaceCopy('移除')}
-                      </Button>
-                    </div>
-                  ))}
-                  <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
-                    {interfaceCopy('添加推荐问题')}
-                  </Button>
-                </div>
-              )}
-            </Form.List>
-            <Form.Item noStyle shouldUpdate>
-              {() =>
-                (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
-                  (_, index) => (
-                    <div key={index}>
-                      {(['zh-CN', 'en'] as const).map((locale) => (
-                        <Form.Item
-                          key={locale}
-                          name={[
-                            'conversationI18n',
-                            'translations',
-                            locale,
-                            `suggestedQuestions.${index}`
-                          ]}
-                          label={`${interfaceCopy('推荐问题')} ${index + 1} · ${locale}`}
-                        >
-                          <Input maxLength={200} />
+            <div hidden={hidePane('appearance')}>
+              <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
+                <LocalizedTextInput
+                  field="greeting"
+                  translationPath={['conversationI18n']}
+                  label={interfaceCopy('欢迎语')}
+                  maxLength={4000}
+                  multiline
+                />
+              </Form.Item>
+              <Form.List name="suggestedQuestions">
+                {(fields, { add, remove }) => (
+                  <div>
+                    {fields.map((field) => (
+                      <div key={field.key}>
+                        <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
+                          <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
                         </Form.Item>
-                      ))}
-                    </div>
+                        <Button
+                          type="text"
+                          onClick={() => {
+                            const current = form.getFieldValue('conversationI18n') as
+                              import('@keeco/contracts').AssetI18n | undefined;
+                            if (current) {
+                              const translations = Object.fromEntries(
+                                Object.entries(current.translations).map(([locale, messages]) => [
+                                  locale,
+                                  Object.fromEntries(
+                                    Object.entries(messages).flatMap(([key, text]) => {
+                                      const match = /^suggestedQuestions\.(\d+)$/.exec(key);
+                                      if (!match) return [[key, text]];
+                                      const index = Number(match[1]);
+                                      return index === field.name
+                                        ? []
+                                        : [
+                                            [
+                                              `suggestedQuestions.${index > field.name ? index - 1 : index}`,
+                                              text
+                                            ]
+                                          ];
+                                    })
+                                  )
+                                ])
+                              );
+                              form.setFieldValue('conversationI18n', { ...current, translations });
+                            }
+                            remove(field.name);
+                          }}
+                        >
+                          {interfaceCopy('移除')}
+                        </Button>
+                      </div>
+                    ))}
+                    <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
+                      {interfaceCopy('添加推荐问题')}
+                    </Button>
+                  </div>
+                )}
+              </Form.List>
+              <Form.Item noStyle shouldUpdate>
+                {() =>
+                  (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
+                    (_, index) => (
+                      <div key={index}>
+                        {(['zh-CN', 'en'] as const).map((locale) => (
+                          <Form.Item
+                            key={locale}
+                            name={[
+                              'conversationI18n',
+                              'translations',
+                              locale,
+                              `suggestedQuestions.${index}`
+                            ]}
+                            label={`${interfaceCopy('推荐问题')} ${index + 1} · ${locale}`}
+                          >
+                            <Input maxLength={200} />
+                          </Form.Item>
+                        ))}
+                      </div>
+                    )
                   )
-                )
-              }
-            </Form.Item>
-            {hideSystemPrompt ? null : (
-              <Form.Item
-                label={interfaceCopy('系统提示词')}
-                name="systemPrompt"
-                className="agent-conversation-prompt"
-              >
-                <TextArea
-                  autoSize={{ minRows: 5, maxRows: 14 }}
-                  maxLength={8_000}
-                  placeholder={interfaceCopy('定义角色、任务与回答方式')}
-                />
+                }
               </Form.Item>
-            )}
+            </div>
+            <div hidden={hidePane('config')}>
+              {hideSystemPrompt ? null : (
+                <Form.Item
+                  label={interfaceCopy('系统提示词')}
+                  name="systemPrompt"
+                  className="agent-conversation-prompt"
+                >
+                  <TextArea
+                    autoSize={{ minRows: 5, maxRows: 14 }}
+                    maxLength={8_000}
+                    placeholder={interfaceCopy('定义角色、任务与回答方式')}
+                  />
+                </Form.Item>
+              )}
 
-            {hideModel ? null : (
-              <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
-                <Select
-                  allowClear
-                  disabled={disabled || modelChanging}
-                  showSearch={{ optionFilterProp: 'searchLabel' }}
-                  loading={modelsLoading || modelChanging}
-                  placeholder={interfaceCopy('选择用于调试和运行的模型')}
-                  options={models.map((model) => ({
-                    value: model.modelCatalogId,
-                    label: (
-                      <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>
-                    ),
-                    searchLabel: model.displayName || model.modelId,
-                    disabled: !model.modelCatalogId
-                  }))}
-                />
-              </Form.Item>
-            )}
+              {hideModel ? null : (
+                <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
+                  <Select
+                    allowClear
+                    disabled={disabled || modelChanging}
+                    showSearch={{ optionFilterProp: 'searchLabel' }}
+                    loading={modelsLoading || modelChanging}
+                    placeholder={interfaceCopy('选择用于调试和运行的模型')}
+                    options={models.map((model) => ({
+                      value: model.modelCatalogId,
+                      label: (
+                        <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>
+                      ),
+                      searchLabel: model.displayName || model.modelId,
+                      disabled: !model.modelCatalogId
+                    }))}
+                  />
+                </Form.Item>
+              )}
+              {consoleMode && consoleTab === 'config'
+                ? typeof sideCard === 'function'
+                  ? sideCard(() => setConsoleTab('versions'))
+                  : sideCard
+                : null}
+            </div>
           </div>
 
           {!hidePlugins ? (
-            <section className="agent-studio-flat-section" aria-label={interfaceCopy('能力绑定')}>
-              <header className="agent-studio-flat-heading">
-                <strong>{interfaceCopy('能力')}</strong>
-                <span>{interfaceCopy('按需选择智能体可以使用的资源')}</span>
-              </header>
+            <section
+              className="agent-studio-flat-section"
+              aria-label={interfaceCopy('能力绑定')}
+              hidden={hidePane('permissions')}
+            >
+              {consoleMode ? null : (
+                <header className="agent-studio-flat-heading">
+                  <strong>{interfaceCopy('能力')}</strong>
+                  <span>{interfaceCopy('按需选择智能体可以使用的资源')}</span>
+                </header>
+              )}
               <PluginConfigSection
                 spec={spec}
                 tenantId={tenantId}
@@ -542,6 +641,7 @@ export function ConversationalConfigPanel({
                 hideWorkflow={hideWorkflow}
                 hideHeader
                 simple
+                layout={consoleMode ? 'declaration' : 'rows'}
                 onPluginCatalogRequest={onPluginCatalogRequest}
                 onChange={onChange}
               />
@@ -550,13 +650,25 @@ export function ConversationalConfigPanel({
           <section
             className="agent-studio-flat-section"
             aria-label={interfaceCopy('运行与智能体调用')}
+            hidden={hidePane('permissions')}
           >
             {beforeRuntime}
             <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
               {runtimeRows}
             </RuntimeConfigSection>
             {afterRuntime}
+            {consoleMode ? (
+              <>
+                <p className="agent-console-note">
+                  能力声明不等于资源授权。实际执行仍受发起人权限、应用授权和企业资源策略约束。
+                </p>
+                <p className="agent-console-note">
+                  更新版本或配置不能要求移除后重新选择。已开始的运行保留原版本绑定。
+                </p>
+              </>
+            ) : null}
           </section>
+          {consoleMode ? <div hidden={hidePane('versions')}>{releasePanel}</div> : null}
         </div>
         <footer className="agent-studio-actionbar">
           <span className="agent-studio-save-state" role="status">
@@ -568,7 +680,7 @@ export function ConversationalConfigPanel({
                   ? interfaceCopy('已保存')
                   : interfaceCopy('新建智能体')}
           </span>
-          <div className="agent-conversation-header-actions">
+          <div className="agent-conversation-header-actions" hidden={consoleMode}>
             {headerExtra}
             <Button
               type="text"
@@ -599,7 +711,7 @@ export function ConversationalConfigPanel({
                   .catch(() => undefined)
               }
             >
-              {interfaceCopy('保存')}
+              {saveText}
             </SaveButton>
           </div>
         </footer>

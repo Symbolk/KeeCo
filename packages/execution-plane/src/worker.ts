@@ -1,3 +1,8 @@
+import { webTodoRuntime } from './web-todos.js';
+import {
+  createPersonalTodosPlugin,
+  type PersonalTodos
+} from '@keeco/plugins/builtin/personal-todos';
 import { ConnectorToolPreparation } from './connector-preparation.js';
 import { PgAuthorizationAuditStore } from '@keeco/identity';
 import { PgEgressAuditStore } from '@keeco/connections';
@@ -660,6 +665,11 @@ async function composeExecutionWorkerWithPool(
       }
     : undefined;
   const runStore = new PgRunStore(pool, options.compositionAdmission);
+  let todoOwner: (() => PersonalTodos | undefined) | undefined;
+  const webTodos =
+    !options.trustedLocal && options.capabilityCatalog
+      ? webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
+      : null;
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
   // Model client: the SAME dispatch rule as the API — per-generate principal
@@ -1454,6 +1464,7 @@ async function composeExecutionWorkerWithPool(
         : null;
     agentSessionDebug = debugAuthority;
     const bindingDeps = {
+      ...(webTodos ? { applicationSources: webTodos.installations.bindings } : {}),
       ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity, pool),
       services: serviceAccountLivenessAuthorityOf(
@@ -1616,6 +1627,19 @@ async function composeExecutionWorkerWithPool(
   ownedReleases.push(releaseContributions);
   await contributions;
   const contextOwner = contributions.ctx;
+  if (webTodos) {
+    const todoScope = contextOwner.isolate('personalTodos');
+    const registration = {
+      name: '@keeco/plugins/builtin/personal-todos',
+      plugin: createPersonalTodosPlugin(webTodos.service)
+    };
+    const fiber = options.mountCapability
+      ? await options.mountCapability(todoScope, registration)
+      : todoScope.plugin(registration.plugin);
+    await fiber;
+    todoOwner = () => todoScope.get('personalTodos');
+    contextOwner.effect(() => () => fiber.dispose(), registration.name);
+  }
   const h2hProvider = contextOwner.plugin(createH2hPlugin(pool, scope.workspaceId));
   await h2hProvider;
   const h2h = h2hProvider.ctx.h2h;
@@ -1878,7 +1902,7 @@ async function composeExecutionWorkerWithPool(
   });
   ownedReleases.push({ name: 'business-modules', close: businessModules.close });
   const businessContributions = createBusinessToolContributions({
-    services: businessModules.tools,
+    services: [...businessModules.tools, ...(webTodos?.tools ?? [])],
     authoring: {
       pool,
       permissions: businessPermissions,
@@ -1962,7 +1986,9 @@ async function composeExecutionWorkerWithPool(
       bindPermissions?: (permissions: CapabilityPermissions) => void;
       bindBindingCommitGuard?: import('./native-agent-tools.js').NativeAgentTools['bindBindingCommitGuard'];
     };
-    if (resolver && owner.bindBindingCommitGuard) {
+    if (webTodos) {
+      if (!resolver || !owner.bindBindingCommitGuard)
+        throw new Error('application_source_commit_guard_unavailable');
       owner.bindBindingCommitGuard(resolver.withBindingCommitGuard.bind(resolver));
     }
     owner.bindPermissions?.(new CapabilityPermissions(pool, options.capabilityCatalog));

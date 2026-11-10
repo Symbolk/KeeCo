@@ -21,7 +21,14 @@ import { useSessionAttention } from './useSessionAttention';
 import { useHomeRefresh } from './useHomeRefresh';
 import { HomeAttentionCard } from './HomeAttentionCard';
 import { HomeTodos, useHomeTodos } from './HomeTodos';
-import { HomeCalendar, eventOnDate, dateKey, weekDates, weekStart } from './HomeCalendar';
+import {
+  HomeCalendar,
+  eventOnDate,
+  dateKey,
+  validHomeDate,
+  weekDates,
+  weekStart
+} from './HomeCalendar';
 import {
   MeetingAgendaCard,
   AgendaSourceStatus,
@@ -43,20 +50,26 @@ export function HomeOverview({
   const { user, status } = useAuth();
   const identity = `${authSubjectId(user)}:${user?.tenantId}:${user?.id}`;
   const [mode] = useHomeDisplayMode(authSubjectId(user));
+  const [params] = useSearchParams();
+  const todoPage = params.get('homeView') === 'todos';
   return (
     <section
       className={`workspace-home home-display-${mode}${compact ? ' workspace-home-compact' : ''}`}
       aria-label={interfaceCopy('首页')}
     >
       <div className="workspace-home-content">
-        <div className="home-dashboard-grid">
+        <div className={todoPage ? 'keeco-todo-page-container' : 'home-dashboard-grid'}>
           <HomeDashboard
             key={identity}
             identity={identity}
             enabled={status === 'authenticated' && active}
           />
         </div>
-        {composer && <div className="workspace-home-composer">{composer}</div>}
+        {composer && (
+          <div className="workspace-home-composer" hidden={todoPage}>
+            {composer}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -81,7 +94,10 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
       (previous) => {
         const next = new URLSearchParams(previous);
         if (open) next.set('homeView', 'todos');
-        else next.delete('homeView');
+        else {
+          next.delete('homeView');
+          next.delete('todoId');
+        }
         return next;
       },
       { replace: !open }
@@ -126,12 +142,8 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     };
   }, [identity, client]);
   const today = dateKey(now);
-  const validDate = (value: string | null) =>
-    value && /^\d{4}-\d{2}-\d{2}$/.test(value) && dateKey(new Date(`${value}T12:00:00`)) === value
-      ? value
-      : undefined;
-  const selectedDate = validDate(params.get('homeDay'));
-  const start = validDate(params.get('homeStart')) ?? weekStart(selectedDate ?? today);
+  const selectedDate = validHomeDate(params.get('homeDay'));
+  const start = validHomeDate(params.get('homeStart')) ?? weekStart(selectedDate ?? today);
   const days = weekDates(start);
   const change = (values: Record<string, string | undefined>) =>
     setParams(
@@ -207,11 +219,15 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     (pending.error instanceof ApiError && [401, 403, 404].includes(pending.error.status));
   const pendingRows = accessDenied ? [] : (pending.data?.pages.flatMap((page) => page.todos) ?? []);
   const todos =
-    manual.data?.pages.flatMap((page) => page.todos).filter((todo) => !todo.completed) ?? [];
+    manual.data?.pages
+      .flatMap((page) => page.todos)
+      .filter((todo) => !todo.completed && todo.details?.status !== 'cancelled') ?? [];
   const activeAgents = running.data?.agents ?? [];
   const incomplete = pending.data?.pages.some((page) => page.failed);
   const partialTodos = manual.hasNextPage || pending.hasNextPage || incomplete;
-  const todoCount = todos.filter((todo) => !todo.completed).length + pendingRows.length;
+  const todoCount =
+    todos.filter((todo) => !todo.completed && todo.details?.status !== 'cancelled').length +
+    pendingRows.length;
   const todosLoaded = manual.data && pending.data;
   const refreshAttention = async () => {
     await Promise.all(
@@ -519,6 +535,69 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
       )}
     </section>
   );
+  if (todosOpen)
+    return (
+      <section
+        className="keeco-todo-page"
+        aria-label="全部待办"
+        onKeyDown={(event) => {
+          if (
+            event.key === 'Escape' &&
+            !event.defaultPrevented &&
+            !event.nativeEvent.isComposing &&
+            event.target instanceof Element &&
+            event.currentTarget.contains(event.target) &&
+            !event.target.closest('[aria-haspopup], [aria-expanded="true"], input, textarea')
+          ) {
+            event.stopPropagation();
+            setTodosOpen(false);
+            requestAnimationFrame(() => todosTrigger.current?.focus());
+          }
+        }}
+      >
+        <HomeTodos
+          identity={identity}
+          enabled={enabled}
+          adding={false}
+          onClose={() => {}}
+          onBack={() => {
+            setTodosOpen(false);
+            requestAnimationFrame(() => todosTrigger.current?.focus());
+          }}
+        />
+        {error(pending, '待处理事项加载失败')}
+        {!!pendingRows.length && (
+          <ul className="home-list home-pending-list">
+            {pendingRows.map((todo) => (
+              <li key={todo.sessionId + ':' + todo.itemId}>
+                <HomeAttentionCard todo={todo} onChanged={refreshAttention} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {!accessDenied && incomplete && !pending.isError && (
+          <p role="alert" className="home-section-status">
+            {interfaceCopy('部分待处理事项未能加载')}
+            <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          </p>
+        )}
+
+        {pending.hasNextPage && (
+          <Button disabled={pending.isFetching} onClick={() => void pending.fetchNextPage()}>
+            {interfaceCopy('加载更多')}
+          </Button>
+        )}
+        {manual.isSuccess &&
+          pending.isSuccess &&
+          !partialTodos &&
+          !pendingRows.length &&
+          !manual.data.pages.some((page) => page.todos.length) && (
+            <p>{interfaceCopy('暂无待办')}</p>
+          )}
+      </section>
+    );
   return (
     <>
       <header className="home-focus-bar">
@@ -546,52 +625,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
         {error(running, '执行状态读取失败')}
         {!running.isError && <HomeRunningAgents agents={activeAgents} inline />}
       </Drawer>
-      <Drawer
-        title={interfaceCopy('全部待办')}
-        open={todosOpen}
-        overlaySize="standard"
-        onClose={() => setTodosOpen(false)}
-        afterOpenChange={(open) => {
-          if (!open) todosTrigger.current?.focus();
-        }}
-      >
-        {todosOpen && (
-          <>
-            <HomeTodos identity={identity} enabled={enabled} adding onClose={() => {}} />
-            {error(pending, '待处理事项加载失败')}
-            {!!pendingRows.length && (
-              <ul className="home-list home-pending-list">
-                {pendingRows.map((todo) => (
-                  <li key={todo.sessionId + ':' + todo.itemId}>
-                    <HomeAttentionCard todo={todo} onChanged={refreshAttention} />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!accessDenied && incomplete && !pending.isError && (
-              <p role="alert" className="home-section-status">
-                {interfaceCopy('部分待处理事项未能加载')}
-                <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
-                  {interfaceCopy('重试')}
-                </Button>
-              </p>
-            )}
 
-            {pending.hasNextPage && (
-              <Button disabled={pending.isFetching} onClick={() => void pending.fetchNextPage()}>
-                {interfaceCopy('加载更多')}
-              </Button>
-            )}
-            {manual.isSuccess &&
-              pending.isSuccess &&
-              !partialTodos &&
-              !pendingRows.length &&
-              !manual.data.pages.some((page) => page.todos.length) && (
-                <p>{interfaceCopy('暂无待办')}</p>
-              )}
-          </>
-        )}
-      </Drawer>
       {connecting && (
         <MeetingAgendaConnection
           open

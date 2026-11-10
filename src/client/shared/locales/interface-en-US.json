@@ -4525,10 +4525,10 @@
   "选择自然月": "Select month",
   "选择自然年": "Select year",
   "配置（JSON）": "Configuration (JSON)",
-  "确认注册": "Confirm registration",
   "技能来源市场": "Skill source store",
   "搜索公开技能": "Search public skills",
   "技能来源链接或标识": "Skill source link or identifier",
+  "确认导入": "Confirm import",
   "适配后的 SKILL.md": "Adapted SKILL.md",
   "会话插件组合": "Session plugin composition",
   "当前会话组合": "Current session composition",
@@ -8479,5 +8479,7 @@
   "请在语音设置中配置流式语音服务。": "Configure a streaming speech service in voice settings.",
   "所选模型暂不可用": "Selected model unavailable",
   "当前浏览器没有可用的语音识别服务，可在语音设置中选择流式识别。": "Browser speech recognition is unavailable. Choose streaming recognition in voice settings.",
-  "请在发起请求的会话中确认。": "Open the conversation that requested approval to respond."
+  "请在发起请求的会话中确认。": "Open the conversation that requested approval to respond.",
+  "此安装包未配置更新通道。": "No update channel is configured for this installation.",
+  "此服务未配置应用下载。": "App downloads are not configured for this service."
 }

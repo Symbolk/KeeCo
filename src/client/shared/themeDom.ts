@@ -1,6 +1,6 @@
 import type { ResolvedThemeMode, ThemeCssVars } from './theme';
 
-export const THEME_CHANGE_EVENT = 'tlaic:themechange';
+export const THEME_CHANGE_EVENT = 'keeco:themechange';
 
 export function applyThemeToDocument(
   cssVars: ThemeCssVars,

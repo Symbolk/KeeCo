@@ -1,5 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Select as AntSelect, ResizeHandle, Button as TextButton } from '@keeco/components/basic';
+import {
+  Select as AntSelect,
+  ResizeHandle,
+  Button as TextButton,
+  CanvasSelectionTarget
+} from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -1277,8 +1282,7 @@ export function OfficePptEditor({
                   />
                 ) : (
                   <>
-                    <button
-                      type="button"
+                    <CanvasSelectionTarget
                       className="office-ppt-hit-target"
                       data-office-element={item.elementId}
                       aria-label={interfaceCopy('选择 {{v0}}', {

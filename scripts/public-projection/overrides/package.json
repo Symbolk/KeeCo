@@ -86,7 +86,7 @@
     "test": "npm run build:test && vitest run",
     "test:client": "npm run test -w @keeco/client",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
-    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client",
+    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
@@ -94,10 +94,11 @@
     "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
     "infra:down": "docker compose -f deploy/compose.yaml down",
     "frontend:import": "node scripts/import-frontend.mjs",
-    "build:test": "npm run build:server",
+    "build:test": "npm run build:server && npm run build:trusted -w @keeco/mobile",
     "postinstall": "node scripts/prepare-terminal-runtime.mjs",
     "check:public-source": "node scripts/check-public-source.mjs",
-    "test:scanner:install": "tsx scripts/install-test-scanner.mjs"
+    "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
+    "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts shared/api/collaborationChannel.test.ts apiProxyTarget.test.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.0",

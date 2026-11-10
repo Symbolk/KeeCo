@@ -4,23 +4,20 @@ import {
   App,
   Button,
   Descriptions,
-  Dropdown,
   Form,
   GlobalTagList,
   Grid,
   Modal,
   Popover,
   Space,
-  Switch,
   Tag,
-  Tooltip,
   Typography,
   useHighImpactConfirm
 } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { MoreHorizontal, Plus, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildModelPriceTiersPayload,
   catalogPriceFormValues,
@@ -46,7 +43,7 @@ import {
   type ModelSpecView,
   type UpdateCatalogRequest
 } from '@keeco/shared/api';
-import { tenantRoute, useAdminRouteQuery } from '../../routing';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import { useAuth } from '@keeco/shared/auth';
 import {
   BrandLogoAvatar,
@@ -232,7 +229,7 @@ export default function ModelsPage() {
   if (detailModelId) {
     return (
       <Suspense fallback={null}>
-        <ModelDetailPage />
+        <ModelDetailPage key={detailModelId} />
       </Suspense>
     );
   }
@@ -242,14 +239,12 @@ export default function ModelsPage() {
 function ModelsCatalogPage() {
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
-  const isDesktop = Boolean(screens.lg);
   const isWide = Boolean(screens.xl);
-  /** Phone: edit only; tablet: edit + request drill-down; desktop: all actions inline. */
-  const actionMaxVisible = isNarrow ? 1 : isDesktop ? 3 : 2;
   const { message } = App.useApp();
   const highImpact = useHighImpactConfirm();
 
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
@@ -265,7 +260,7 @@ function ModelsCatalogPage() {
   const currentTenantId = user?.tenantId;
   const catalogDefault = useCatalogDefault();
   const setCatalogDefault = useSetCatalogDefault();
-  const grantsQuery = useGrants();
+  const grantsQuery = useGrants({ retry: false });
   const providersQuery = useProviders();
   useModelReferenceRevision();
   const modelSpecsQuery = useModelSpecs();
@@ -387,10 +382,13 @@ function ModelsCatalogPage() {
       params.set('provider', selectedProviderFilter);
     }
     navigate(
-      tenantRoute(
-        routeTenantId || currentTenantId || '',
-        'models/new',
-        Object.fromEntries(params.entries())
+      rebaseAdminHref(
+        tenantRoute(
+          routeTenantId || currentTenantId || '',
+          'models/new',
+          Object.fromEntries(params.entries())
+        ),
+        pathname
       )
     );
   };
@@ -420,10 +418,13 @@ function ModelsCatalogPage() {
     if (draft.upstreamModelName) params.set('upstreamModelName', draft.upstreamModelName);
     if (draft.contextLength != null) params.set('contextLength', String(draft.contextLength));
     navigate(
-      tenantRoute(
-        routeTenantId || currentTenantId || '',
-        'models/new',
-        Object.fromEntries(params.entries())
+      rebaseAdminHref(
+        tenantRoute(
+          routeTenantId || currentTenantId || '',
+          'models/new',
+          Object.fromEntries(params.entries())
+        ),
+        pathname
       ),
       {
         replace: true
@@ -433,6 +434,7 @@ function ModelsCatalogPage() {
     currentTenantId,
     message,
     navigate,
+    pathname,
     providersById,
     providersQuery.error,
     providersQuery.isLoading,
@@ -537,13 +539,13 @@ function ModelsCatalogPage() {
   ): UpdateCatalogRequest | null => {
     const tiersPayload = buildModelPriceTiersPayload(
       values.priceTiers,
-      values.priceUnit ?? DEFAULT_MODEL_PRICE_INPUT_UNIT
+      values.priceUnit ?? DEFAULT_MODEL_PRICE_INPUT_UNIT,
+      record
     );
     if (!tiersPayload) {
       message.error('请至少配置一档价格，且输入、输出分段区间均需连续');
       return null;
     }
-    const { priceTiers, flat } = tiersPayload;
     const baseModelName =
       values.baseModelName?.trim() || localizedAsset(values, 'zh-CN').name.trim() || '';
     const modelIdentifier = values.upstreamModelId?.trim() || baseModelName;
@@ -553,9 +555,13 @@ function ModelsCatalogPage() {
     return {
       ...assetLocalization(values),
       webSearchEnabled: values.webSearchEnabled ?? record.webSearchEnabled ?? true,
-      inferencePricing: normalizeInferencePricing(
-        values.inferencePricing ?? record.inferencePricing
-      ),
+      pricing: {
+        ...record.pricing,
+        ...tiersPayload,
+        inferencePricing: normalizeInferencePricing(
+          values.inferencePricing ?? record.inferencePricing
+        )
+      },
       providerId: values.providerId ?? '',
       modelSpecId: values.modelSpecId,
       upstreamModelId: modelIdentifier,
@@ -568,21 +574,8 @@ function ModelsCatalogPage() {
       protocolCapabilities: capabilitiesForDeclaredProtocols(
         values.protocolCapabilities ?? record.protocolCapabilities
       ),
-      contextLength: parseCatalogContextLength(values.contextLength),
+      contextLength: parseTokenWindow(values.contextLength) || undefined,
       modelSource: values.modelSource ?? 'unknown',
-      priceCurrency: flat.priceCurrency,
-      inputPriceCurrency: flat.inputPriceCurrency,
-      outputPriceCurrency: flat.outputPriceCurrency,
-      cachePriceCurrency: flat.cachePriceCurrency,
-      inputPricePer1k: flat.inputPricePer1k,
-      outputPricePer1k: flat.outputPricePer1k,
-      implicitCacheHitPricePer1k: flat.implicitCacheHitPricePer1k,
-      explicitCacheReadPricePer1k: flat.explicitCacheReadPricePer1k,
-      cacheCreationPricePer1k: flat.cacheCreationPricePer1k,
-      reasoningOutputPricePer1k: flat.reasoningOutputPricePer1k,
-      imageOutputPricePer1k: flat.imageOutputPricePer1k,
-      maxOutputTokens: flat.maxOutputTokens,
-      priceTiers: priceTiers,
       status: record.status
     };
   };
@@ -638,7 +631,7 @@ function ModelsCatalogPage() {
         try {
           await updateCatalog.mutateAsync({
             id: record.id,
-            body: catalogPayloadFromRecord(record, nextStatus)
+            body: { status: nextStatus }
           });
           message.success(nextStatus === 'enabled' ? '已启用' : '已停用');
         } catch (err) {
@@ -799,9 +792,21 @@ function ModelsCatalogPage() {
             {record.modelId}
           </Text>
           {isNarrow ? (
-            <Text type="secondary" ellipsis={{ tooltip: providerName(record.providerId) }}>
-              {providerName(record.providerId)}
-            </Text>
+            <div className="model-row-facts">
+              <Text type="secondary">{providerName(record.providerId)}</Text>
+              <Text type="secondary">{modelCapabilityText(record)}</Text>
+              <Text type="secondary">
+                上下文 {formatModelContextWindow(record.contextLength)} Token
+              </Text>
+              <Text type="secondary">
+                {tenantGrantLabel(record, {
+                  error: grantsQuery.error,
+                  loading: grantsQuery.isLoading,
+                  data: grantsQuery.data,
+                  open: tenantGrantsByCatalogId.has(record.id)
+                })}
+              </Text>
+            </div>
           ) : null}
         </Space>
       )
@@ -836,25 +841,34 @@ function ModelsCatalogPage() {
       )
     },
     {
-      title: '能力与上下文',
+      title: '能力',
+      dataIndex: 'modelFeatures',
+      key: 'capabilities',
+      search: false,
+      responsive: ['md'],
+      render: (_dom, record) => (
+        <GlobalTagList tags={modelDisplayTags(record)} max={4} size="small" />
+      )
+    },
+    {
+      title: '上下文',
       dataIndex: 'contextLength',
       key: 'contextLength',
       search: false,
       sorter: true,
-      ...(isNarrow ? {} : { width: '16%' }),
-      responsive: ['lg'],
+      responsive: ['md'],
       render: (_dom, record) => (
-        <Space orientation="vertical" size={4} className="model-plugin-cell">
-          <Text type="secondary">上下文 {formatModelContextWindow(record.contextLength)}</Text>
-          <GlobalTagList tags={modelDisplayTags(record)} max={isNarrow ? 2 : 5} size="small" />
-        </Space>
+        <Text>
+          {formatModelContextWindow(record.contextLength)
+            ? `${formatModelContextWindow(record.contextLength)} Token`
+            : '—'}
+        </Text>
       )
     },
     {
-      title: `定价 ${priceDisplayUnit === '1m' ? '/1M' : '/1K'}`,
+      title: 'Token 价格',
       key: 'pricing',
       search: false,
-      ...(isNarrow ? {} : { width: '13%' }),
       responsive: ['md'],
       render: (_dom, record) => (
         <ModelPriceCell record={record} priceDisplayUnit={priceDisplayUnit} />
@@ -876,17 +890,12 @@ function ModelsCatalogPage() {
       render: (_dom, record) => {
         const enabled = record.status === 'enabled';
         return (
-          <span onClick={stopRowNavigate}>
-            <Switch
-              size="small"
-              checked={enabled}
-              {...(isNarrow ? {} : { checkedChildren: '启用', unCheckedChildren: '停用' })}
-              loading={statusToggleModelId === record.id}
-              aria-label={`${record.displayName}，当前${enabled ? '已启用' : '已停用'}，点击${
-                enabled ? '停用' : '启用'
-              }`}
-              onChange={(checked) => handleToggleCatalogStatus(record, checked)}
-            />
+          <span
+            className={enabled ? 'model-status-text is-enabled' : 'model-status-text'}
+            aria-label={`${record.displayName} 状态`}
+            aria-busy={statusToggleModelId === record.id}
+          >
+            {enabled ? '启用' : '停用'}
           </span>
         );
       }
@@ -895,34 +904,36 @@ function ModelsCatalogPage() {
       title: '来源',
       dataIndex: 'modelSource',
       key: 'modelSource',
+      hideInTable: true,
       valueType: 'select',
       order: 1,
-      ...(isNarrow ? {} : { width: '6%' }),
       valueEnum: {
         all: { text: '全部来源' },
         open: { text: '开源' },
         closed: { text: '闭源' },
         unknown: { text: '未知' }
-      },
-      render: (_dom, record) => <ModelSourceTag source={record.modelSource} />
+      }
     },
     {
-      title: '全员可用',
+      title: '企业全员',
       key: 'tenantGrant',
       search: false,
-      ...(isNarrow ? {} : { width: '8%' }),
-      responsive: ['lg'],
+      responsive: ['md'],
       render: (_dom, record) => (
-        <span onClick={stopRowNavigate}>
-          <Switch
-            size="small"
-            checked={tenantGrantsByCatalogId.has(record.id)}
-            {...(isNarrow ? {} : { checkedChildren: '是', unCheckedChildren: '否' })}
-            loading={grantsQuery.isLoading || grantToggleModelId === record.id}
-            disabled={!currentTenantId}
-            aria-label={`${record.displayName} 全员可用`}
-            onChange={(checked) => handleToggleTenantGrant(record, checked)}
-          />
+        <span
+          className={
+            grantsQuery.error && grantsQuery.error.status !== 403
+              ? 'model-grant-text is-failed'
+              : 'model-grant-text'
+          }
+          aria-busy={grantToggleModelId === record.id}
+        >
+          {tenantGrantLabel(record, {
+            error: grantsQuery.error,
+            loading: grantsQuery.isLoading,
+            data: grantsQuery.data,
+            open: tenantGrantsByCatalogId.has(record.id)
+          })}
         </span>
       )
     },
@@ -937,13 +948,28 @@ function ModelsCatalogPage() {
         <span onClick={stopRowNavigate}>
           <TableActionGroup
             className="tenant-model-row-actions"
-            maxVisible={actionMaxVisible}
+            maxVisible={1}
+            moreLabel="更多"
             actions={[
               {
                 key: 'edit',
                 label: '编辑',
                 ariaLabel: '编辑',
                 onClick: () => openEditCatalogModal(record)
+              },
+              {
+                key: 'status',
+                label: record.status === 'enabled' ? '停用' : '启用',
+                ariaLabel: `${record.status === 'enabled' ? '停用' : '启用'} ${record.displayName}`,
+                onClick: () => handleToggleCatalogStatus(record, record.status !== 'enabled')
+              },
+              {
+                key: 'grant',
+                label: tenantGrantsByCatalogId.has(record.id) ? '改为按授权' : '开放企业全员',
+                ariaLabel: `${record.displayName} 企业全员`,
+                disabled: Boolean(grantsQuery.error) || grantsQuery.isLoading || !currentTenantId,
+                onClick: () =>
+                  handleToggleTenantGrant(record, !tenantGrantsByCatalogId.has(record.id))
               },
               {
                 key: 'view-requests',
@@ -956,12 +982,12 @@ function ModelsCatalogPage() {
                     message.warning('无法确定当前工作区');
                     return;
                   }
-                  const q = record.modelId?.trim() || record.upstreamModelId?.trim();
-                  if (!q) {
-                    message.warning('该模型缺少可筛选的调用标识');
-                    return;
-                  }
-                  navigate(gatewayRequestTracesPath(tenantId, { q }));
+                  navigate(
+                    rebaseAdminHref(
+                      gatewayRequestTracesPath(tenantId, { model: record.id }),
+                      pathname
+                    )
+                  );
                 }
               },
               {
@@ -1036,78 +1062,30 @@ function ModelsCatalogPage() {
         }}
         onSubmit={handleModelQuery}
         onReset={resetModelQuery}
-        options={{
-          reload: () => {
-            void catalogTableQuery.refetch();
-          }
-        }}
-        toolBarRender={() => {
-          const createButton = (
+        options={{ reload: false, density: false, setting: false }}
+        toolBarRender={() => [
+          <span key="price-unit" className="model-price-unit-toggle">
+            <Text>价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}</Text>
             <Button
-              key="create"
-              type="primary"
-              aria-label="添加模型"
-              icon={<Plus size={14} aria-hidden />}
-              onClick={openCreateCatalogModal}
+              type="text"
+              aria-label="价格单位"
+              onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
             >
-              {screens.sm ? '添加模型' : null}
+              {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
             </Button>
-          );
-
-          if (isNarrow) {
-            return [
-              <Dropdown
-                key="more"
-                trigger={['click']}
-                menu={{
-                  selectable: true,
-                  selectedKeys: [`price-${priceDisplayUnit}`],
-                  items: [
-                    { key: 'providers', label: '供应商配置' },
-                    { type: 'divider' },
-                    {
-                      type: 'group',
-                      label: '价格单位',
-                      children: [
-                        { key: 'price-1k', label: '每 1K tokens' },
-                        { key: 'price-1m', label: '每 1M tokens' }
-                      ]
-                    }
-                  ],
-                  onClick: ({ key }) => {
-                    if (key === 'providers') {
-                      navigate(tenantRoute(routeTenantId || currentTenantId || '', 'endpoints'));
-                    } else if (key === 'price-1k') {
-                      setPriceDisplayUnit('1k');
-                    } else if (key === 'price-1m') {
-                      setPriceDisplayUnit('1m');
-                    }
-                  }
-                }}
-              >
-                <Button aria-label="更多页面操作" icon={<MoreHorizontal size={16} aria-hidden />} />
-              </Dropdown>,
-              createButton
-            ];
-          }
-
-          return [
-            <ModelPriceUnitSwitch
-              key="price-unit"
-              value={priceDisplayUnit}
-              onChange={setPriceDisplayUnit}
-            />,
-            <Button
-              key="providers"
-              onClick={() =>
-                navigate(tenantRoute(routeTenantId || currentTenantId || '', 'endpoints'))
-              }
-            >
-              供应商配置
-            </Button>,
-            createButton
-          ];
-        }}
+          </span>,
+          <Button key="reload" onClick={() => void catalogTableQuery.refetch()}>
+            刷新
+          </Button>,
+          <Button
+            key="create"
+            type="primary"
+            aria-label="新增模型"
+            onClick={openCreateCatalogModal}
+          >
+            新增模型
+          </Button>
+        ]}
         pagination={{
           current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
           pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,
@@ -1157,8 +1135,9 @@ function ModelsCatalogPage() {
         <ModelCatalogForm<CatalogForm>
           form={catalogForm}
           priceMode="tiers"
+          pricingSource={catalogModal.record}
           providerOptions={catalogProviderOptions}
-          modelSpecs={modelSpecsQuery.data ?? []}
+          modelSpecsQuery={modelSpecsQuery}
           providerPlaceholder="先在「API 与供应商」接入"
           configSubtitle="选择供应商，并填写该渠道实际接受的模型 ID 与名称。"
           checkingModel={checkingUpstreamModel}
@@ -1202,57 +1181,18 @@ function discoveredModelID(model: DiscoveredProviderModel) {
   return (model.id || model.displayName || '').trim();
 }
 
-function parseCatalogContextLength(value?: string | number) {
-  return parseTokenWindow(value) ?? 0;
-}
-
-function catalogPayloadFromRecord(
-  record: CatalogView,
-  status: CatalogView['status'] = record.status
-): UpdateCatalogRequest {
-  return {
-    providerId: record.providerId,
-    modelSpecId: record.modelSpecId,
-    upstreamModelId: catalogVisibleModelID(record),
-    upstreamModelName: record.upstreamModelName,
-    baseModelName: record.baseModelName,
-    displayName: record.displayName,
-    modelVendor: record.modelVendor,
-    modelTypes: record.modelTypes ?? [],
-    modelFeatures: record.modelFeatures ?? [],
-    protocolCapabilities: record.protocolCapabilities,
-    webSearchEnabled: record.webSearchEnabled ?? true,
-    inferencePricing: record.inferencePricing ?? {},
-    contextLength: record.contextLength ?? 0,
-    modelSource: record.modelSource ?? 'unknown',
-    priceCurrency: record.priceCurrency,
-    inputPriceCurrency: record.inputPriceCurrency ?? record.priceCurrency,
-    outputPriceCurrency: record.outputPriceCurrency ?? record.priceCurrency,
-    cachePriceCurrency: record.cachePriceCurrency ?? record.priceCurrency,
-    inputPricePer1k: record.inputPricePer1k ?? record.inputPriceCentsPer1k / 100,
-    outputPricePer1k: record.outputPricePer1k ?? record.outputPriceCentsPer1k / 100,
-    implicitCacheHitPricePer1k:
-      record.implicitCacheHitPricePer1k ?? record.implicitCacheHitPriceCentsPer1k / 100,
-    explicitCacheReadPricePer1k:
-      record.explicitCacheReadPricePer1k ?? record.explicitCacheReadPriceCentsPer1k / 100,
-    cacheCreationPricePer1k:
-      record.cacheCreationPricePer1k ?? record.explicitCacheCreate5mPriceCentsPer1k / 100,
-    reasoningOutputPricePer1k: record.reasoningOutputPricePer1k ?? 0,
-    imageOutputPricePer1k: record.imageOutputPricePer1k ?? 0,
-    maxOutputTokens: record.maxOutputTokens ?? null,
-    priceTiers: record.priceTiers,
-    status
-  };
+function formatBoundRange(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  inclusive: boolean
+) {
+  const start = Number(min || 0).toLocaleString('zh-CN');
+  const end = max == null ? '不限' : Number(max).toLocaleString('zh-CN');
+  return inclusive ? `[${start}, ${end}]` : `[${start}, ${end})`;
 }
 
 function formatModelContextWindow(tokens?: string | number) {
   return formatTokenWindow(tokens);
-}
-
-function modelSourceLabel(source?: ModelSource) {
-  if (source === 'open') return '开源';
-  if (source === 'closed') return '闭源';
-  return '未知';
 }
 
 function modelDisplayTags(record: CatalogView) {
@@ -1264,27 +1204,6 @@ function modelDisplayTags(record: CatalogView) {
   }
   return [...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])].filter(
     (tag): tag is string => Boolean(tag)
-  );
-}
-
-function ModelPriceUnitSwitch({
-  value,
-  onChange
-}: {
-  value: ModelPriceDisplayUnit;
-  onChange: (value: ModelPriceDisplayUnit) => void;
-}) {
-  return (
-    <Tooltip title="切换定价列的 Token 计价单位">
-      <Switch
-        className="model-price-unit-switch"
-        checked={value === '1m'}
-        checkedChildren="1M"
-        unCheckedChildren="1K"
-        aria-label="价格单位"
-        onChange={(checked) => onChange(checked ? '1m' : '1k')}
-      />
-    </Tooltip>
   );
 }
 
@@ -1303,8 +1222,26 @@ function ProviderOptionLabel({ name, logo }: { name: string; logo?: BrandLogoRec
   );
 }
 
-function ModelSourceTag({ source }: { source?: ModelSource }) {
-  return <Tag>{modelSourceLabel(source)}</Tag>;
+function modelCapabilityText(record: CatalogView) {
+  return (
+    [...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])].filter(Boolean).join(' · ') ||
+    '—'
+  );
+}
+
+function tenantGrantLabel(
+  _record: CatalogView,
+  state: {
+    error?: { status?: number } | null;
+    loading: boolean;
+    data: unknown;
+    open: boolean;
+  }
+) {
+  if (state.error?.status === 403) return '无权查看';
+  if (state.error) return '读取失败';
+  if (state.loading || !state.data) return '读取中';
+  return state.open ? '开放' : '按授权';
 }
 
 function ModelPriceCell({
@@ -1314,85 +1251,118 @@ function ModelPriceCell({
   record: CatalogView;
   priceDisplayUnit: ModelPriceDisplayUnit;
 }) {
-  const tierCount = record.priceTiers?.length ?? 0;
-  const minorPer1k = (current: number | undefined, legacy: number) =>
-    current === undefined ? legacy : Number(current) * 100;
+  const tiers = record.priceTiers?.length
+    ? record.priceTiers
+    : [
+        {
+          minInputTokens: 0,
+          maxInputTokens: null,
+          minOutputTokens: 0,
+          maxOutputTokens: null,
+          inputPricePer1k: record.inputPricePer1k,
+          outputPricePer1k: record.outputPricePer1k,
+          reasoningOutputPricePer1k: record.reasoningOutputPricePer1k,
+          imageOutputPricePer1k: record.imageOutputPricePer1k,
+          implicitCacheHitPricePer1k: record.implicitCacheHitPricePer1k,
+          explicitCacheReadPricePer1k: record.explicitCacheReadPricePer1k,
+          cacheCreationPricePer1k: record.cacheCreationPricePer1k
+        }
+      ];
+  const minorPer1k = (current: number | undefined, legacy?: number) =>
+    current === undefined || current === null ? legacy : Number(current) * 100;
+  const money = (
+    current: number | undefined,
+    legacy: number | undefined,
+    currency: CatalogView['priceCurrency']
+  ) => formatModelTokenPrice(minorPer1k(current, legacy), currency, priceDisplayUnit);
+  const primary = tiers[0];
   const primaryRows = [
     {
       label: '输入',
-      value: formatModelTokenPrice(
-        minorPer1k(record.inputPricePer1k, record.inputPriceCentsPer1k),
-        record.inputPriceCurrency ?? record.priceCurrency,
-        priceDisplayUnit
-      )
+      value: `${money(
+        primary?.inputPricePer1k ?? record.inputPricePer1k,
+        record.inputPriceCentsPer1k,
+        record.inputPriceCurrency ?? record.priceCurrency
+      )}${tiers.length > 1 ? ' 起' : ''}`
     },
     {
       label: '输出',
-      value: formatModelTokenPrice(
-        minorPer1k(record.outputPricePer1k, record.outputPriceCentsPer1k),
-        record.outputPriceCurrency ?? record.priceCurrency,
-        priceDisplayUnit
+      value: money(
+        primary?.outputPricePer1k ?? record.outputPricePer1k,
+        record.outputPriceCentsPer1k,
+        record.outputPriceCurrency ?? record.priceCurrency
       )
     }
   ];
-  const detailRows = [
-    ...(tierCount > 1
-      ? [
-          {
-            label: '计价分段',
-            value: `${tierCount} 档`
-          }
-        ]
-      : []),
-    {
-      label: '隐式缓存命中',
-      value: formatModelTokenPrice(
-        minorPer1k(record.implicitCacheHitPricePer1k, record.implicitCacheHitPriceCentsPer1k),
-        record.cachePriceCurrency ?? record.priceCurrency,
-        priceDisplayUnit
-      )
-    },
-    {
-      label: '显式缓存读取',
-      value: formatModelTokenPrice(
-        minorPer1k(record.explicitCacheReadPricePer1k, record.explicitCacheReadPriceCentsPer1k),
-        record.cachePriceCurrency ?? record.priceCurrency,
-        priceDisplayUnit
-      )
-    },
-    {
-      label: '缓存创建',
-      value: formatModelTokenPrice(
-        minorPer1k(record.cacheCreationPricePer1k, record.explicitCacheCreate5mPriceCentsPer1k),
-        record.inputPriceCurrency ?? record.priceCurrency,
-        priceDisplayUnit
-      )
-    },
-    ...(Number(record.reasoningOutputPricePer1k ?? 0) > 0
-      ? [
-          {
-            label: '推理输出',
-            value: formatModelTokenPrice(
-              Number(record.reasoningOutputPricePer1k) * 100,
-              record.outputPriceCurrency ?? record.priceCurrency,
-              priceDisplayUnit
-            )
-          }
-        ]
-      : []),
-    ...(Number(record.imageOutputPricePer1k ?? 0) > 0
-      ? [
-          {
-            label: '图片输出',
-            value: formatModelTokenPrice(
-              Number(record.imageOutputPricePer1k) * 100,
-              record.outputPriceCurrency ?? record.priceCurrency,
-              priceDisplayUnit
-            )
-          }
-        ]
-      : [])
-  ];
+  const detailRows = tiers.flatMap((tier, index) => {
+    const prefix = tiers.length > 1 ? `第 ${index + 1} 档 ` : '';
+    return [
+      {
+        label: `${prefix}输入区间`,
+        value: formatBoundRange(tier.minInputTokens, tier.maxInputTokens, false)
+      },
+      {
+        label: `${prefix}输出区间`,
+        value: formatBoundRange(tier.minOutputTokens ?? 0, tier.maxOutputTokens, true)
+      },
+      {
+        label: `${prefix}输入`,
+        value: money(
+          tier.inputPricePer1k ?? record.inputPricePer1k,
+          record.inputPriceCentsPer1k,
+          record.inputPriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}输出`,
+        value: money(
+          tier.outputPricePer1k ?? record.outputPricePer1k,
+          record.outputPriceCentsPer1k,
+          record.outputPriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}推理输出`,
+        value: money(
+          tier.reasoningOutputPricePer1k ?? record.reasoningOutputPricePer1k,
+          undefined,
+          record.outputPriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}图片输出`,
+        value: money(
+          tier.imageOutputPricePer1k ?? record.imageOutputPricePer1k,
+          undefined,
+          record.outputPriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}隐式缓存命中`,
+        value: money(
+          tier.implicitCacheHitPricePer1k ?? record.implicitCacheHitPricePer1k,
+          record.implicitCacheHitPriceCentsPer1k,
+          record.cachePriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}显式缓存读取`,
+        value: money(
+          tier.explicitCacheReadPricePer1k ?? record.explicitCacheReadPricePer1k,
+          record.explicitCacheReadPriceCentsPer1k,
+          record.cachePriceCurrency ?? record.priceCurrency
+        )
+      },
+      {
+        label: `${prefix}缓存创建`,
+        value: money(
+          tier.cacheCreationPricePer1k ?? record.cacheCreationPricePer1k,
+          record.explicitCacheCreate5mPriceCentsPer1k,
+          record.cachePriceCurrency ?? record.priceCurrency
+        )
+      }
+    ];
+  });
   return (
     <div className="model-price-cell">
       {primaryRows.map((row) => (

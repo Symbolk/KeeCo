@@ -103,7 +103,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 18L
+    private const val PROTOCOL_MINOR = 20L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -127,6 +127,30 @@ object KeecoNativeBridge {
         "id", "providerId", "modelId", "upstreamModelId", "protocol", "displayName", "contextLength", "maxOutputTokens"
     )
     private val OPERATIONS = setOf(
+"agenda.due",
+"agenda.dismiss",
+
+ "account.todos",
+"todo.capabilities",
+"todo.reminders.request", "todo.reminders.open",
+"todo.links",
+
+        "todo.list",
+        "todo.get",
+        "todo.create",
+        "todo.update",
+        "todo.delete",
+        "contact.list",
+        "contact.create",
+        "contact.update",
+        "contact.delete",
+        "agenda.snapshot",
+        "agenda.capabilities",
+        "agenda.create",
+        "agenda.mutate",
+        "notification.list",
+        "notification.read",
+
         "peer.command",
         "host.describe",
         "host.events",
@@ -184,6 +208,31 @@ object KeecoNativeBridge {
         "navigation.back.consume"
     )
     private val TRUSTED_ENTRIES = mapOf(
+"agenda.due" to "agenda.due",
+"agenda.dismiss" to "agenda.dismiss",
+
+ "account.todos" to "account.todos",
+"todo.capabilities" to "todo.capabilities",
+"todo.reminders.request" to "todo.reminders.request",
+"todo.reminders.open" to "todo.reminders.open",
+"todo.links" to "todo.links",
+
+        "todo.list" to "todo.list",
+        "todo.get" to "todo.get",
+        "todo.create" to "todo.create",
+        "todo.update" to "todo.update",
+        "todo.delete" to "todo.delete",
+        "contact.list" to "contact.list",
+        "contact.create" to "contact.create",
+        "contact.update" to "contact.update",
+        "contact.delete" to "contact.delete",
+        "agenda.snapshot" to "agenda.snapshot",
+        "agenda.capabilities" to "agenda.capabilities",
+        "agenda.create" to "agenda.create",
+        "agenda.mutate" to "agenda.mutate",
+        "notification.list" to "notification.list",
+        "notification.read" to "notification.read",
+
         "peer.command" to "peer.command",
         "owner.bootstrap" to "owner.bootstrap",
         "owner.current" to "owner.current",
@@ -488,6 +537,10 @@ object KeecoNativeBridge {
     ) {
         val entry = TRUSTED_ENTRIES.getValue(operation)
         val payloadJson = when (operation) {
+"agenda.due", "agenda.dismiss", "account.todos", "todo.capabilities", "todo.reminders.request", "todo.reminders.open", "todo.links", "todo.list", "todo.get", "todo.create", "todo.update", "todo.delete", "contact.list", "contact.create", "contact.update", "contact.delete", "agenda.snapshot", "agenda.capabilities", "agenda.create", "agenda.mutate", "notification.list", "notification.read" -> {
+ if(payload == null || !validPersonalPayload(operation,payload)){reply(failureResponse(key,"mobile_bridge_malformed_envelope"));return}
+ TrustedWire.write(payload)
+ }
             "peer.command" -> {
                 val actions = setOf("interfaces", "sync-resources", "status", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request")
                 if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
@@ -832,6 +885,29 @@ object KeecoNativeBridge {
      * string of 8..4096 chars that the trusted engine seals in the OS
      * keystore before storage; it is never read back across this bridge.
      */
+    /** Transport shape only; the same domain Zod schema validates the complete payload in the trusted realm. */
+    private fun validPersonalPayload(operation:String,payload:Map<*,*>):Boolean {
+      val fields=when(operation){
+        "account.todos"->setOf("connectionId","input")
+        "todo.list"->setOf("cursor")
+        "todo.capabilities","todo.reminders.request","todo.reminders.open"->emptySet()
+        "todo.links"->setOf("kind","target")
+        "todo.get","notification.read"->setOf("id")
+        "todo.create"->setOf("title","commandKey","details")
+        "todo.update"->setOf("id","title","completed","expectedRevision","details","comment","repeatScope")
+        "todo.delete","contact.delete"->setOf("id","expectedRevision")
+        "contact.list"->setOf("query","cursor")
+        "contact.create"->setOf("name","email","phone","notes","commandKey")
+        "contact.update"->setOf("id","name","email","phone","notes","expectedRevision")
+        "agenda.snapshot","agenda.capabilities","agenda.due"->emptySet()
+        "agenda.dismiss"->setOf("eventId","until")
+        "agenda.create"->setOf("commandKey","event")
+        "agenda.mutate"->setOf("sourceId","eventId","mutation")
+        "notification.list"->setOf("limit")
+        else->return false
+      }
+      return payload.keys.all{it in fields}
+    }
     private fun validSpeechPayload(operation: String, payload: Map<*, *>): Boolean {
         val allowed = when(operation) {
             "speech.models", "speech.preference.get" -> emptySet()

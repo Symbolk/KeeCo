@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { App } from 'antd';
+import { App } from '@keeco/components/basic';
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import EnterpriseIntegrationPage from './EnterpriseIntegrationPage';
@@ -10,11 +11,9 @@ import EnterpriseIntegrationPage from './EnterpriseIntegrationPage';
 vi.mock('./EnterpriseAccessSettings', () => ({ default: () => null }));
 
 const enterpriseState = vi.hoisted(() => ({
-  settings: [] as Array<Record<string, unknown>>
-}));
-
-vi.mock('../../routing', () => ({
-  useAdminRouteQuery: () => ({ tid: 'tenant-a', section: '' })
+  settings: [] as Array<Record<string, unknown>>,
+  canManage: true,
+  domainError: null as { status: number; message: string } | null
 }));
 
 vi.mock('react-i18next', () => ({
@@ -22,7 +21,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@keeco/shared/auth', () => ({
-  useCan: () => true
+  useCan: (permission: string) => permission === 'user.create' && enterpriseState.canManage
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
@@ -35,7 +34,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useUpdateEnterpriseAuthSettings: vi.fn(() => ({ isPending: false, mutateAsync: vi.fn() })),
   useTenantEmailDomains: vi.fn(() => ({
     isLoading: false,
-    error: null,
+    error: enterpriseState.domainError,
     data: ['example.com'],
     refetch: vi.fn()
   })),
@@ -45,18 +44,20 @@ vi.mock('@keeco/shared/hooks', () => ({
 afterEach(() => {
   cleanup();
   enterpriseState.settings = [];
+  enterpriseState.canManage = true;
+  enterpriseState.domainError = null;
 });
 
 describe('EnterpriseIntegrationPage responsibilities', () => {
   it('renders each provider with its binding action', () => {
     renderPage();
 
-    for (const provider of ['feishu', 'dingtalk', 'wecom']) {
-      expect(screen.getByText(`settings.enterprise.providers.${provider}.short`)).toBeTruthy();
+    for (const provider of ['飞书', '钉钉', '企业微信']) {
+      expect(screen.getByRole('button', { name: provider })).toBeTruthy();
     }
-    expect(
-      screen.getAllByText('settings.enterprise.providerBindNow').length
-    ).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getByRole('button', { name: '飞书' }));
+    expect(screen.getByRole('button', { name: '保存绑定' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: '解除企业绑定' })).toBeNull();
   });
 
   it('shows the bound corp id with edit and unbind actions for a bound provider', () => {
@@ -79,27 +80,57 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
     renderPage();
 
     expect(screen.getByText('cli_a1b2c3')).toBeTruthy();
-    expect(screen.getByText('settings.enterprise.providerEdit')).toBeTruthy();
-    expect(screen.getAllByText('settings.enterprise.unbind').length).toBeGreaterThan(0);
-    // 钉钉 / 企业微信 仍未绑定，保持绑定表单。
-    expect(screen.getAllByText('settings.enterprise.providerBindNow').length).toBe(2);
+    expect(screen.getByText('可发起同步')).toBeTruthy();
+    expect(screen.getByText('不可用')).toBeTruthy();
+    expect(screen.getByText('当前不支持')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '飞书' }));
+    expect(screen.getByDisplayValue('cli_a1b2c3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '解除企业绑定' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('不会解除个人账号自己的飞书登录方式。')).toBeTruthy();
   });
 
   it('renders the email domains card with current domains', () => {
     renderPage();
 
-    expect(screen.getByText('settings.enterprise.emailDomainsTitle')).toBeTruthy();
-    expect(screen.getByText('settings.enterprise.emailDomainsIntro')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '允许登录邮箱域' })).toBeTruthy();
+    expect(screen.getByText(/不改变个人账号/)).toBeTruthy();
     expect(screen.getByText('example.com')).toBeTruthy();
   });
 });
 
+it('keeps disabled legacy provider identifiers unbound and conceals edit operations for read-only users', () => {
+  enterpriseState.settings = [
+    { tenantId: 'tenant-a', provider: 'feishu', enabled: false, corpId: 'old-corp' }
+  ];
+  enterpriseState.canManage = false;
+  renderPage();
+  expect(screen.queryByText('old-corp')).toBeNull();
+  expect(screen.queryByRole('button', { name: '飞书' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+});
+it.each([
+  [501, '当前服务尚不支持企业邮箱域规则。'],
+  [503, '邮箱域规则暂不可用']
+] as const)(
+  'isolates unavailable domain policy status %d from provider bindings',
+  (status, text) => {
+    enterpriseState.domainError = { status, message: 'unavailable' };
+    renderPage();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+    expect(screen.getByRole('button', { name: '飞书' })).toBeTruthy();
+  }
+);
+
 function renderPage() {
-  const view = render(
-    <App>
-      <EnterpriseIntegrationPage />
-    </App>
+  return render(
+    <MemoryRouter
+      initialEntries={['/console/enterprise-integration?tid=tenant-a&section=identity']}
+    >
+      <App>
+        <EnterpriseIntegrationPage />
+      </App>
+    </MemoryRouter>
   );
-  fireEvent.click(screen.getByRole('tab', { name: '登录与连接' }));
-  return view;
 }

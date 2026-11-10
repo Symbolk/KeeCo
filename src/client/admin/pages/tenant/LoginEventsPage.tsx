@@ -1,5 +1,6 @@
 import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { CopyableText, Descriptions, Drawer, Tag } from '@keeco/components/basic';
+import { Button, CopyableText, Descriptions, Drawer, Tag } from '@keeco/components/basic';
+import { useSearchParams } from 'react-router-dom';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
@@ -45,6 +46,8 @@ const DEFAULT_FILTER_STATE: LoginEventFilterState = {
 };
 
 export default function LoginEventsPage() {
+  const [routeParams, setRouteParams] = useSearchParams();
+  const memberId = routeParams.get('logins_member') || undefined;
   const queryFormRef = useRef<ProFormInstance<LoginEventQueryForm> | undefined>(undefined);
   const [selectedEvent, setSelectedEvent] = useState<LoginEventDTO>();
   const [filters, setFilters] = useState<LoginEventFilterState>(DEFAULT_FILTER_STATE);
@@ -55,13 +58,22 @@ export default function LoginEventsPage() {
   const params = useMemo<LoginEventQuery>(
     () => ({
       ...tableState,
+      userId: memberId,
       method: filters.method === 'all' ? undefined : filters.method,
       result: filters.result === 'all' ? undefined : filters.result,
       surface: filters.surface === 'all' ? undefined : filters.surface,
       from: filters.from,
       to: filters.to
     }),
-    [filters.from, filters.method, filters.result, filters.surface, filters.to, tableState]
+    [
+      filters.from,
+      filters.method,
+      filters.result,
+      filters.surface,
+      filters.to,
+      memberId,
+      tableState
+    ]
   );
   const query = useLoginEventsTable(params);
   const events = query.error ? [] : (query.data?.data ?? []);
@@ -210,6 +222,28 @@ export default function LoginEventsPage() {
 
   return (
     <ProPageContainer surface="admin" className="tenant-login-events-page tenant-access-list-page">
+      {memberId && (
+        <p>
+          成员：{routeParams.get('logins_member_label') || memberId}
+          <Button
+            type="link"
+            onClick={() =>
+              setRouteParams(
+                (previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete('logins_member');
+                  next.delete('logins_member_label');
+                  next.delete('logins_page');
+                  return next;
+                },
+                { replace: true }
+              )
+            }
+          >
+            查看全部登录记录
+          </Button>
+        </p>
+      )}
       <DataProTable<LoginEventDTO, LoginEventQueryForm>
         rowKey="id"
         className="tenant-login-events-table"

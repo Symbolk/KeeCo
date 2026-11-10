@@ -247,6 +247,14 @@ export class ComputerUseService {
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return { error: claimed.error };
     const capabilities = await this.deps.provider.describe();
+    if (!capabilities.available)
+      return {
+        error: {
+          code: 'capability_unavailable',
+          message: capabilities.availabilityReason ?? 'provider unavailable',
+          recovery: 'reconfigure'
+        }
+      };
     const admitted = await this.deps.authority.admit({
       runId: input.context.runId,
       provider: capabilities,
@@ -307,6 +315,14 @@ export class ComputerUseService {
     const claimed = await this.requireLease(input.resourceId, { input: true });
     if ('error' in claimed) return { error: claimed.error };
     const capabilities = await this.deps.provider.describe();
+    if (!capabilities.available)
+      return {
+        error: {
+          code: 'capability_unavailable',
+          message: capabilities.availabilityReason ?? 'provider unavailable',
+          recovery: 'reconfigure'
+        }
+      };
     const admitted = await this.deps.authority.admit({
       runId: input.context.runId,
       provider: capabilities,

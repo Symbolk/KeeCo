@@ -128,6 +128,7 @@ export class PgTagStore implements TagStore {
     const filters = `
       ($1 = '' OR t.type = $1)
       AND ($2 = '' OR t.status = $2)
+      AND ($4 = '' OR t.id::text = $4)
       AND (
         $3 = ''
         OR t.label::text ILIKE '%' || $3 || '%'
@@ -141,11 +142,12 @@ export class PgTagStore implements TagStore {
     const total = await this.pool.query<{ n: string }>(`SELECT count(*) AS n ${from}`, [
       query.type,
       query.status,
-      query.search
+      query.search,
+      query.id ?? ''
     ]);
     const rows = await this.pool.query<TagRow>(
-      `SELECT ${SELECT_COLUMNS}, ${usage} ${from} ORDER BY ${fragment} LIMIT $4 OFFSET $5`,
-      [query.type, query.status, query.search, query.pageSize, query.offset]
+      `SELECT ${SELECT_COLUMNS}, ${usage} ${from} ORDER BY ${fragment} LIMIT $5 OFFSET $6`,
+      [query.type, query.status, query.search, query.id ?? '', query.pageSize, query.offset]
     );
     return {
       items: rows.rows.map(toTag),

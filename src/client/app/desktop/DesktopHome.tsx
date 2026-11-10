@@ -1,6 +1,9 @@
+import { TodoHomeSection } from '../todos/TodoHomeSection';
+import { Button } from '@keeco/components/basic';
 import { sessionTitle } from '../session/sessionTitle';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
@@ -206,6 +209,7 @@ function DesktopHomeShell({
   surface
 }: DesktopHomeProps & { surface: SessionComposerSurface }) {
   useInterfaceLanguage();
+  const { profile: branding } = useBranding();
   const mobile = useCompactViewport();
   const overviewAvailable = useHostFeature('homeOverview');
   const sessionLayout = useSharedSessionLayout();
@@ -218,6 +222,7 @@ function DesktopHomeShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [homeParams, setHomeParams] = useSearchParams();
   const selectedDevice = homeParams.get('homeDevice') ?? '';
+  const todoPage = homeParams.get('homeView') === 'todos';
   const selectDevice = (id: string) => {
     setHomeParams(
       (previous) => {
@@ -503,15 +508,15 @@ function DesktopHomeShell({
   const homeMobileHeader = mobile && unified && (
     <header className="home-mobile-header">
       {sessionLayout && (
-        <button
-          type="button"
+        <Button
+          htmlType="button"
           className="home-mobile-header-button mobile-navigation-trigger"
           aria-label={interfaceCopy('展开导航')}
           aria-expanded={sessionLayout.historyOpen}
           onClick={() => sessionLayout.toggleHistory()}
         >
           <NavigationMenuIcon />
-        </button>
+        </Button>
       )}
       <h1 className="home-mobile-header-title">KeeCo</h1>
       <div className="home-mobile-header-actions">
@@ -523,12 +528,12 @@ function DesktopHomeShell({
   if (unified && mobile)
     return (
       <div className="mobile-session-home">
-        {!searchOpen && homeMobileHeader}
-        {!searchOpen && (
+        {!searchOpen && !todoPage && homeMobileHeader}
+        {!searchOpen && !todoPage && (
           <div className="mobile-home-search">
-            <button
+            <Button
               ref={searchButton}
-              type="button"
+              htmlType="button"
               aria-label={interfaceCopy('搜索会话')}
               aria-expanded={searchOpen}
               onClick={() => {
@@ -538,10 +543,10 @@ function DesktopHomeShell({
             >
               <Search size={19} aria-hidden />
               <span>{interfaceCopy('搜索')}</span>
-            </button>
+            </Button>
           </div>
         )}
-        <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />
+        {!todoPage && <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />}
         <div className="mobile-home-list">
           {searchOpen && !selectedDevice && searchPanel}
           {selectedDevice && (
@@ -553,11 +558,18 @@ function DesktopHomeShell({
             />
           )}
           <div className="mobile-home-overview" hidden={searchOpen || Boolean(selectedDevice)}>
-            {recentContent}
-            {overviewAvailable && <HomeOverview compact active={!searchOpen && !selectedDevice} />}
+            {!todoPage && recentContent}
+            {overviewAvailable ? (
+              <HomeOverview compact active={!searchOpen && !selectedDevice} />
+            ) : (
+              <TodoHomeSection active={!searchOpen && !selectedDevice} />
+            )}
           </div>
         </div>
-        <div className="mobile-home-composer" hidden={searchOpen || Boolean(selectedDevice)}>
+        <div
+          className="mobile-home-composer"
+          hidden={searchOpen || Boolean(selectedDevice) || todoPage}
+        >
           {sessionComposeCard}
         </div>
       </div>
@@ -572,7 +584,10 @@ function DesktopHomeShell({
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div className="workspace-home-content">
-              <div className="workspace-home-history">{recentContent}</div>
+              <div className="workspace-home-history">
+                {recentContent}
+                <TodoHomeSection active={!background} />
+              </div>
               <div className="workspace-home-composer">{sessionComposeCard}</div>
             </div>
           </section>
@@ -587,8 +602,19 @@ function DesktopHomeShell({
       aria-label={interfaceCopy('桌面')}
     >
       <header className="os-topbar" inert={background && mobile}>
-        <Link to="/" className="os-brand" aria-label={interfaceCopy('KeeCo 首页')}>
-          <img src="/logo.svg" alt="KeeCo" />
+        <Link to="/" className="os-brand" aria-label={branding.productName}>
+          <img
+            className="os-brand-logo-light"
+            src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+            alt=""
+            data-brand-asset={branding.assets.logo ? 'custom' : undefined}
+          />
+          <img
+            className="os-brand-logo-dark"
+            src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+            alt=""
+            data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}
+          />
         </Link>
         {!mobile && (
           <div className="os-desktop-header-widgets" inert={background} aria-hidden={background}>

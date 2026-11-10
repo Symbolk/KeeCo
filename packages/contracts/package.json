@@ -4,10 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./download-publisher": {
-      "types": "./dist/download-publisher.d.ts",
-      "import": "./dist/download-publisher.js"
-    },
     "./mobile-device": {
       "types": "./dist/mobile-device.d.ts",
       "import": "./dist/mobile-device.js"
@@ -107,6 +103,14 @@
     "./interaction-provider": {
       "types": "./dist/interaction-provider.d.ts",
       "import": "./dist/interaction-provider.js"
+    },
+    "./graph-definition-parser": {
+      "types": "./dist/graph-definition-parser.d.ts",
+      "import": "./dist/graph-definition-parser.js"
+    },
+    "./download-publisher": {
+      "types": "./dist/download-publisher.d.ts",
+      "import": "./dist/download-publisher.js"
     }
   },
   "files": [

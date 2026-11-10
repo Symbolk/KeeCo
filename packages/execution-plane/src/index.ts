@@ -203,3 +203,5 @@ export {
   type ApplicationHistoricalDependencyResolution,
   type ApplicationDependencyResolver
 } from './application-permission-port.js';
+
+export { webTodoRuntime } from './web-todos.js';

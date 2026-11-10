@@ -15,6 +15,7 @@ import {
   type RouteObject
 } from 'react-router-dom';
 import { adminRouteChildren } from '../admin/routes';
+import { canonicalAdminPathname } from '../admin/routing';
 import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
 import { ManagementSurfaceBoundary, useManagementSurface } from '../shared/auth/productSurface';
 import App from './App';
@@ -147,7 +148,14 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/maas/coding-agent', element: <CodingAgentPage /> },
   { path: '/plugins', element: <Navigate to={marketPluginsPath} replace /> },
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
-  { path: '/knowledge', element: <KnowledgeHubPage /> },
+  {
+    path: '/knowledge',
+    element: (
+      <ResourcesCenter>
+        <KnowledgeHubPage />
+      </ResourcesCenter>
+    )
+  },
   { path: '/whiteboards', element: <WhiteboardsPage /> },
   {
     path: '/files',
@@ -273,7 +281,6 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
           )
         },
         { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
-        { path: '/platform/*', element: <LegacyManagementSurfaceRedirect /> },
         ...(managementHost
           ? []
           : [
@@ -353,9 +360,10 @@ function ManagementLanding() {
 function WebConsoleCredentials({ children }: { children: React.ReactNode }) {
   const { pathname, search } = useLocation();
   // A platform operator may inspect a specific enterprise via a scoped deep link.
-  const scope = pathname.startsWith('/center')
+  const canonicalPath = canonicalAdminPathname(pathname);
+  const scope = canonicalPath.startsWith('/center')
     ? 'platform'
-    : pathname.startsWith('/tenant')
+    : canonicalPath.startsWith('/tenant')
       ? 'tenant'
       : undefined;
   const requestedTenant =

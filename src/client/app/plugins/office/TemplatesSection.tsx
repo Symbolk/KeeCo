@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Input, Modal, FilePicker, Radio } from '@keeco/components/basic';
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { uploadAgentAttachment } from '../../../shared/api/agentAttachments';
@@ -606,9 +606,9 @@ export function TemplatesSection() {
 
   const uploadControl = (
     <div className="office-template-actions">
-      <input
+      <FilePicker
         ref={fileRef}
-        type="file"
+
         hidden
         accept=".pptx,.docx,.xlsx"
         onChange={(event) => {
@@ -1038,9 +1038,9 @@ export function TemplatesSection() {
             </label>
             <label className="office-template-purpose">
               {interfaceCopy('标志')}
-              <input
+              <FilePicker
                 ref={brandFileRef}
-                type="file"
+
                 accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                 onChange={(event) => {
                   const file = logoFile(event.target.files?.[0]);
@@ -1200,24 +1200,23 @@ export function TemplatesSection() {
               aria-labelledby="office-template-variant-label"
             >
               {selected.variants.map((item) => (
-                <label key={item.id}>
-                  <input
-                    type="radio"
-                    name={`office-template-variant-${selected.templateId}`}
-                    checked={
-                      (variantChoice[selected.templateId] ??
-                        selected.variants.find((variant) => variant.id === 'default')?.id ??
-                        selected.variants[0]?.id) === item.id
-                    }
-                    onChange={() =>
-                      setVariantChoice((current) => ({
-                        ...current,
-                        [selected.templateId]: item.id
-                      }))
-                    }
-                  />
+                <Radio
+                  key={item.id}
+                  name={`office-template-variant-${selected.templateId}`}
+                  checked={
+                    (variantChoice[selected.templateId] ??
+                      selected.variants.find((variant) => variant.id === 'default')?.id ??
+                      selected.variants[0]?.id) === item.id
+                  }
+                  onChange={() =>
+                    setVariantChoice((current) => ({
+                      ...current,
+                      [selected.templateId]: item.id
+                    }))
+                  }
+                >
                   {item.name}
-                </label>
+                </Radio>
               ))}
             </div>
           </section>

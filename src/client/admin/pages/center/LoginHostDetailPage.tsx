@@ -1,3 +1,4 @@
+import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
@@ -112,6 +113,7 @@ export default function LoginHostDetailPage() {
 
   const hasPendingChanges = dirty || anyOauthDirty;
 
+  useManagementDraft(hasPendingChanges, savingAll || update.isPending);
   const saveAll = async () => {
     setSavingAll(true);
     try {

@@ -218,14 +218,14 @@
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  color: var(--tlaic-color-warning-on-soft, var(--app-warning));
+  color: var(--keeco-color-warning-on-soft, var(--app-warning));
   background: color-mix(
     in srgb,
-    var(--tlaic-color-warning, var(--app-warning)) 7%,
+    var(--keeco-color-warning, var(--app-warning)) 7%,
     var(--app-surface)
   );
   border: 1px solid
-    color-mix(in srgb, var(--tlaic-color-warning, var(--app-warning)) 20%, var(--app-border));
+    color-mix(in srgb, var(--keeco-color-warning, var(--app-warning)) 20%, var(--app-border));
   border-radius: 10px;
 }
 .plugin-combination-stale > svg {
@@ -370,10 +370,10 @@
   font-weight: 400;
 }
 .plugin-quiet-label.is-note {
-  color: var(--tlaic-color-warning, var(--app-warning));
+  color: var(--keeco-color-warning, var(--app-warning));
 }
 .plugin-quiet-label.is-note.is-configured {
-  color: var(--tlaic-color-success, var(--app-success));
+  color: var(--keeco-color-success, var(--app-success));
 }
 .plugin-quiet-label.is-selected {
   display: inline-flex;
@@ -615,8 +615,8 @@
   width: 48px;
   height: 48px;
   place-items: center;
-  color: var(--tlaic-color-success-on-soft, var(--app-success));
-  background: var(--tlaic-color-success-soft, var(--app-surface));
+  color: var(--keeco-color-success-on-soft, var(--app-success));
+  background: var(--keeco-color-success-soft, var(--app-surface));
   border-radius: 50%;
 }
 .plugin-detail-ready h3 {

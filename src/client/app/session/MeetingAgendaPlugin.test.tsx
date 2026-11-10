@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
   createMeetingAgendaUI,
   useMeetingAgendaProject,
@@ -141,4 +141,38 @@ it('preserves a real failure from an installed agenda owner', async () => {
   );
   expect((await screen.findByRole('alert')).textContent).toContain('日程来源访问被拒绝');
   expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/sessions/session-one');
+});
+
+it('preserves the selected range, calendar and event when opening the native agenda project', async () => {
+  state.get.mockResolvedValue({ meetingSession: true });
+  state.command.mockResolvedValue({ projectId: 'agenda-project' });
+  function ProjectLocation() {
+    return <output>{useLocation().search}</output>;
+  }
+  render(
+    <MemoryRouter
+      initialEntries={[
+        '/session/agenda?week=2026-11-02&day=2026-11-06&span=1&calendar=home&event=notice&tab=sources'
+      ]}
+    >
+      <Routes>
+        <Route path="/session/agenda" element={<MeetingAgendaSurface />} />
+        <Route path="/session" element={<ProjectLocation />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status').textContent).toContain('project=agenda-project')
+  );
+  expect(
+    Object.fromEntries(new URLSearchParams(screen.getByRole('status').textContent || ''))
+  ).toEqual({
+    project: 'agenda-project',
+    agendaEvent: 'notice',
+    week: '2026-11-02',
+    day: '2026-11-06',
+    span: '1',
+    calendar: 'home',
+    tab: 'sources'
+  });
 });

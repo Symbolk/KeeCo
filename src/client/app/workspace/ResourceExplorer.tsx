@@ -1,3 +1,4 @@
+import { useMaterialHistory } from './MaterialsNavigation';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { Select, Tabs } from '@keeco/components/basic';
 import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
@@ -48,7 +49,13 @@ export function ResourceExplorer<T extends string>({
   useInterfaceLanguage();
   const settings = useSettingsLayout();
   const compactViewport = useCompactViewport();
-  const sidebar = showNavigation && !settings;
+  const materials =
+    Boolean(useMaterialHistory()) &&
+    !compact &&
+    !settings &&
+    ['知识库', '收藏夹', '记忆'].some((label) => interfaceCopy(label) === title);
+  const inlineScopes = settings || materials;
+  const sidebar = showNavigation && !inlineScopes;
   const embedded = useDesktopWindow()?.embedded === true && !compact;
   const active = sections.find((item) => item.value === section);
   const Icon = active?.icon;
@@ -91,9 +98,9 @@ export function ResourceExplorer<T extends string>({
           <WindowToolbar
             as="header"
             className="resource-toolbar"
-            disabled={compact || presentation === 'catalog'}
+            disabled={compact || materials || presentation === 'catalog'}
           >
-            {(embedded || presentation === 'catalog') && !settings && !path && (
+            {(embedded || presentation === 'catalog') && !inlineScopes && !path && (
               <h1>{active?.label ?? title}</h1>
             )}
             {((!embedded && presentation !== 'catalog') || path) && (
@@ -120,7 +127,7 @@ export function ResourceExplorer<T extends string>({
             {actions && <div className="resource-actions">{actions}</div>}
           </WindowToolbar>
         )}
-        {settings && showNavigation && compactViewport && sections.length > 3 ? (
+        {inlineScopes && showNavigation && compactViewport && sections.length > 3 ? (
           <>
             <Select
               className="settings-resource-picker"
@@ -131,7 +138,7 @@ export function ResourceExplorer<T extends string>({
             />
             {content}
           </>
-        ) : settings && showNavigation ? (
+        ) : inlineScopes && showNavigation ? (
           <Tabs
             className="settings-resource-sections"
             activeKey={section}

@@ -1,6 +1,10 @@
-import { agentManagementOperation } from '@keeco/contracts';
+import { enterpriseAuthoringOperation } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { credentialAudienceFor, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
+import {
+  credentialAudienceFor,
+  managementRequestHeaders,
+  MANAGEMENT_SESSION_EXPIRED
+} from './credentialAudience';
 import { CLIENT_APP_HEADER, getClientApp, type ClientApp } from './clientApp';
 import { ApiError, readErrorMessage } from './errors';
 import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
@@ -208,10 +212,10 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   if (
     tenantScope &&
     typeof window !== 'undefined' &&
-    window.location.pathname.startsWith('/tenant/') &&
+    /^\/(?:console|tenant)(?:\/|$)/.test(window.location.pathname) &&
     query?.scope !== 'own' &&
     scopedQuery.enterpriseId == null &&
-    agentManagementOperation(path) &&
+    enterpriseAuthoringOperation(path) &&
     credentialAudienceFor(path, tenantScope) === 'management'
   ) {
     scopedQuery.enterpriseId = tenantScope;
@@ -235,6 +239,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   // unbacked path answers a typed 503 instead of a localhost fetch that has
   // no server. Without a carrier this returns null and the web/desktop path
   // below is byte-for-byte the previous behavior.
+  const headerOverrides = new Headers(headers);
+  const audience =
+    headerOverrides.get('X-KeeCo-Credential-Audience') ??
+    (query?.scope === 'own' ? 'use' : credentialAudienceFor(path, scopedQuery.enterpriseId));
+  const managementHeaders = managementRequestHeaders(path, audience, scopedQuery.enterpriseId);
   const nativeResponse = await handleMobileNativeApiRequest(
     method,
     requestURL,
@@ -273,10 +282,12 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       Accept: 'application/json',
       // Presentation label only; independent credentials establish authority.
       [CLIENT_APP_HEADER]: clientApp ?? getClientApp(),
-      'X-KeeCo-Credential-Audience':
-        query?.scope === 'own' ? 'use' : credentialAudienceFor(path, scopedQuery.enterpriseId),
+      'X-KeeCo-Credential-Audience': audience,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...headers
+      ...(headers instanceof Headers || Array.isArray(headers)
+        ? Object.fromEntries(headerOverrides)
+        : headers),
+      ...managementHeaders
     }
   };
 

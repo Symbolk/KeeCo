@@ -15,7 +15,7 @@ describe('global typography', () => {
     const cleanup = applyTypographyToDocument('songti', 4, doc);
     expect(doc.documentElement.style.fontFamily).toContain('Songti SC');
     expect(parseFloat(doc.documentElement.style.fontSize)).toBeCloseTo((16 * 18) / 14);
-    expect(doc.documentElement.style.getPropertyValue('--tlaic-font-size')).toBe('18px');
+    expect(doc.documentElement.style.getPropertyValue('--keeco-font-size')).toBe('18px');
     expect(
       createTypographyCssVars('songti', 4)[
         '--keeco-font-content' as keyof ReturnType<typeof createTypographyCssVars>
@@ -23,24 +23,24 @@ describe('global typography', () => {
     ).toBe('19px');
     cleanup();
     expect(doc.documentElement.style.fontSize).toBe('16px');
-    expect(doc.documentElement.style.getPropertyValue('--tlaic-font-size')).toBe('');
+    expect(doc.documentElement.style.getPropertyValue('--keeco-font-size')).toBe('');
   });
 
   it('scales legacy UI type and leading once while preserving layout and unitless leading', async () => {
     const css =
       '.label { font-size: 13px; line-height: 20px; width: 100px } .code { font: 12px/1.7 monospace }';
     const result = await compile(css);
-    expect(result).toContain('font-size: calc(13px * var(--tlaic-font-size-scale, 1))');
-    expect(result).toContain('line-height: calc(20px * var(--tlaic-font-size-scale, 1))');
+    expect(result).toContain('font-size: calc(13px * var(--keeco-font-size-scale, 1))');
+    expect(result).toContain('line-height: calc(20px * var(--keeco-font-size-scale, 1))');
     expect(result).toContain('width: 100px');
-    expect(result).toContain('font: calc(12px * var(--tlaic-font-size-scale, 1))/1.7 monospace');
+    expect(result).toContain('font: calc(12px * var(--keeco-font-size-scale, 1))/1.7 monospace');
     expect(await compile(result)).toBe(result);
   });
 
   it('scales responsive titles and built-in plugin panels without touching canvas document text', async () => {
     const title = '.title { font-size: clamp(22px, 3cqi, 26px) }';
     const result = await compile(title);
-    expect(result).toContain('calc(clamp(22px, 3cqi, 26px) * var(--tlaic-font-size-scale, 1))');
+    expect(result).toContain('calc(clamp(22px, 3cqi, 26px) * var(--keeco-font-size-scale, 1))');
     expect(await compile(result)).toBe(result);
     expect(
       await compile(

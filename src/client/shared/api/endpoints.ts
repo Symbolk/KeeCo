@@ -1,6 +1,6 @@
 /**
  * Typed endpoint functions — one per backend route (see
- * backend/internal/platform/httpserver/router.go). Grouped by domain so the
+ * apps/api route registrations). Grouped by domain so the
  * TanStack Query hooks (H2) read as a flat resource table.
  */
 import {
@@ -22,16 +22,12 @@ import type {
   AccountQuota,
   ActivateLoginRequest,
   AgentCatalogView,
-  AgentConversation,
-  AgentConversationDetail,
   AgentExecutionObservationView,
   AgentExecutionResultView,
   AgentExecutionView,
   AgentGrant,
   AgentLaunchResult,
-  AgentMessage,
   AgentReleaseProjection,
-  AgentRuntimeConfig,
   AnswerWorkflowQuestionRequest,
   APIKeyGovernanceView,
   AppNotificationsResponse,
@@ -59,9 +55,7 @@ import type {
   CollaborationUsageView,
   CollaborationView,
   CollaboratorView,
-  CreateAgentConversationRequest,
   CreateAgentGrantRequest,
-  CreateAgentMessageRequest,
   CreateCatalogRequest,
   CreateGatewayAPIKeyRequest,
   CreateGatewayAPIKeyResponse,
@@ -103,9 +97,9 @@ import type {
   GatewayRequestTraceQuery,
   GatewayRequestTraceStatistics,
   GatewaySecurityPolicyView,
-  GlobalTagStatus,
-  GlobalTagType,
   GlobalTagView,
+  GlobalTagQuery,
+  GlobalTagsResponse,
   GrantView,
   HostOAuthProvider,
   HostOAuthSettings,
@@ -206,7 +200,6 @@ import type {
   TriggerAgentExecutionRequest,
   TriggerWorkflowExecutionRequest,
   UnknownWorkflowEffectResolutionCandidate,
-  UpdateAgentConversationRequest,
   UpdateAgentGrantRequest,
   UpdateCatalogRequest,
   UpdateEnterpriseAuthSettingsRequest,
@@ -406,7 +399,7 @@ export const agentCenterApi = {
     }),
   listTenantGrants: (params?: { search?: string }) =>
     apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
-      query: asQuery(params)
+      query: { ...asQuery(params), view: 'releases' }
     }),
   listSelfGrants: (params?: { search?: string }) =>
     apiQuery<ListResponse<AvailableAgentGrant>>('/api/self/v1/agent-center/grants', {
@@ -427,7 +420,7 @@ export const agentCenterApi = {
   /** @deprecated Use listTenantGrants. */
   listTenantInstallations: (params?: { search?: string }) =>
     apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
-      query: asQuery(params)
+      query: { ...asQuery(params), view: 'releases' }
     }),
   /** @deprecated Use listSelfGrants. */
   listEmployeeInstallations: (params?: { search?: string }) =>
@@ -466,21 +459,45 @@ export const feedbackApi = {
 // ---- Employee notifications ----
 
 export const notificationsApi = {
-  list: (params?: { limit?: number }) =>
-    apiQuery<AppNotificationsResponse>('/api/v1/notifications', {
-      query: asQuery(params)
-    }),
-  markRead: (id: string) =>
-    apiCommand<AppNotificationReadReceipt>(
-      `/api/v1/notifications/${encodeURIComponent(id)}/read`,
-      {}
-    )
+  list: (params?: { limit?: number; connectionId?: string }) =>
+    params?.connectionId
+      ? apiCommand<AppNotificationsResponse>('/api/v1/account/resources/todos', {
+          connectionId: params.connectionId,
+          input: { action: 'notifications', limit: params.limit ?? 20 }
+        })
+      : apiQuery<AppNotificationsResponse>('/api/v1/notifications', { query: asQuery(params) }),
+  markRead: (id: string, connectionId?: string) =>
+    connectionId
+      ? apiCommand<AppNotificationReadReceipt>('/api/v1/account/resources/todos', {
+          connectionId,
+          input: { action: 'notification-read', id }
+        })
+      : apiCommand<AppNotificationReadReceipt>(
+          `/api/v1/notifications/${encodeURIComponent(id)}/read`,
+          {}
+        )
 };
 
 // ---- Identity: tenants (center) ----
 
+/** The platform wire preserves PostgreSQL bigint strings for older callers. */
+function centerQuotaNumbers(quota: TenantQuota): TenantQuota {
+  const result = { ...quota };
+  for (const key of [
+    'monthlyTokenLimit',
+    'monthlyCostLimitCents',
+    'memberMonthlyTokenLimit',
+    'memberMonthlyCostLimitCents'
+  ] as const) {
+    const value = Number(quota[key]);
+    if (!Number.isSafeInteger(value) || value < 0) throw new ApiError(503, '配额超出可编辑范围');
+    result[key] = value;
+  }
+  return result;
+}
+
 export const tenantsApi = {
-  list: (params?: TableQueryParams & { status?: string }) =>
+  list: (params?: TableQueryParams & { status?: string; id?: string }) =>
     apiQuery<ListResponse<TenantDTO>>('/api/center/v1/tenants', { query: asQuery(params) }),
   create: (body: CreateTenantRequest) => apiCommand<TenantDTO>('/api/center/v1/tenants', body),
   update: (id: string, body: UpdateTenantRequest) =>
@@ -494,13 +511,15 @@ export const tenantsApi = {
       query: { id: id }
     }),
   quota: (id: string) =>
-    apiQuery<TenantQuota>('/api/center/v1/tenants/quota', { query: { id: id } }),
+    apiQuery<TenantQuota>('/api/center/v1/tenants/quota', { query: { id: id } }).then(
+      centerQuotaNumbers
+    ),
   updateQuota: (id: string, body: UpdateTenantQuotaRequest) =>
-    apiUpdate<TenantQuota>('/api/center/v1/tenants/quota/update', body, { query: { id: id } }),
-  suspend: (id: string, body?: SuspendTenantRequest) =>
-    apiCommand<{ id: string; status: string }>('/api/center/v1/tenants/suspend', body, {
-      query: { id: id }
-    })
+    apiUpdate<TenantQuota>('/api/center/v1/tenants/quota/update', body, { query: { id: id } }).then(
+      centerQuotaNumbers
+    ),
+  suspend: (id: string, body: SuspendTenantRequest) =>
+    apiCommand<{ id: string; status: string }>('/api/center/v1/tenants/suspend', { ...body, id })
 };
 
 export const tenantSkillsApi = {
@@ -517,9 +536,18 @@ export const tenantSkillsApi = {
     apiRemove<void>('/api/v1/skill/delete', {
       query: { id }
     }),
-  createSkillRevision: (id: string, body: CreateTenantSkillRevisionRequest) =>
+  listSkillRevisions: (id: string) =>
+    apiQuery<ListResponse<Pick<TenantSkillRevisionView, 'id' | 'revisionNumber'>>>(
+      '/api/v1/skill/revisions',
+      { query: { id } }
+    ),
+  createSkillRevision: (
+    id: string,
+    body: CreateTenantSkillRevisionRequest,
+    enterpriseId?: string
+  ) =>
     apiCommand<TenantSkillRevisionView>('/api/v1/skill/revisions', body, {
-      query: { id }
+      query: { id, enterpriseId }
     }),
   getSkillRevision: (revisionId: string) =>
     apiQuery<TenantSkillRevisionView>('/api/v1/skill/revisions/detail', {
@@ -529,22 +557,25 @@ export const tenantSkillsApi = {
     apiCommand<TenantSkillRevisionRevocationView>('/api/v1/skill/revisions/revocations', body, {
       query: { id: revisionId }
     }),
-  /**
-   * Upload one content-addressed asset blob. The raw bytes are the body and
-   * the media type rides on Content-Type; identical content is idempotent.
-   */
-  uploadSkillAsset: (content: string, mediaType: string) =>
+  uploadSkillAsset: (
+    content: string | Blob,
+    mediaType: string,
+    options?: { expectedDigest?: string; enterpriseId?: string }
+  ) =>
     apiRequest<SkillAssetMetadataView>('/api/v1/skill/assets', {
-      rawBody: content,
-      headers: { 'Content-Type': mediaType }
+      rawBody: typeof content === 'string' ? new TextEncoder().encode(content) : content,
+      headers: { 'Content-Type': 'application/octet-stream' },
+      query: { mediaType, ...options }
     }),
-  /** Read one asset blob by digest. All whitelisted skill media types are textual. */
-  readSkillAsset: (digest: string) =>
-    apiRequest<string>('/api/v1/skill/assets/detail', {
-      method: 'GET',
-      headers: { Accept: 'text/plain, application/json, text/markdown' },
-      query: { digest: digest }
-    }),
+  readSkillAsset: (digest: string, revisionId?: string, editorScope?: string) =>
+    apiQuery<{ content: string }>('/api/v1/skill/assets/detail', {
+      query: {
+        digest,
+        revisionId,
+        enterpriseId: editorScope,
+        format: editorScope ? 'edit' : 'content'
+      }
+    }).then(({ content }) => content),
   searchSkillImports: (body: SearchSkillImportsRequest) =>
     apiCommand<{ data: SkillImportListingView[] }>('/api/v1/skill-imports/search', body),
   listSkillImportMarkets: () =>
@@ -568,11 +599,9 @@ export const selfSkillsApi = {
       query: { id: revisionId }
     }),
   readSkillAsset: (digest: string) =>
-    apiRequest<string>('/api/self/v1/skill/assets/detail', {
-      method: 'GET',
-      headers: { Accept: 'text/plain, application/json, text/markdown' },
-      query: { digest: digest }
-    })
+    apiQuery<{ content: string }>('/api/self/v1/skill/assets/detail', {
+      query: { digest, format: 'content' }
+    }).then(({ content }) => content)
 };
 
 // ---- Identity: users (tenant) ----
@@ -583,7 +612,7 @@ export const identityGovernanceApi = {
   sso: () => apiQuery<SSOGovernanceView>('/api/v1/identity/sso-governance'),
   teams: () => apiQuery<ListResponse<TeamGovernanceNode>>('/api/v1/teams'),
   createTeam: (body: TeamRequest) => apiCommand<TeamGovernanceNode>('/api/v1/teams', body),
-  updateTeam: (id: string, body: TeamRequest) =>
+  updateTeam: (id: string, body: Partial<TeamRequest>) =>
     apiUpdate<TeamGovernanceNode>('/api/v1/teams/update', body, { query: { teamId: id } }),
   deleteTeam: (id: string) =>
     apiRemove<{ id: string; status: string }>('/api/v1/teams/delete', {
@@ -727,7 +756,7 @@ export const usersApi = {
 export const loginEventsApi = {
   list: (params?: LoginEventQuery) =>
     apiQuery<ListResponse<LoginEventDTO>>('/api/v1/login-events', {
-      query: asTableQuery(params)
+      query: asQuery(params)
     })
 };
 
@@ -854,12 +883,22 @@ function platformModelSpecQuery(id: string): { vendor: string; model: string } {
 }
 
 export const catalogApi = {
+  grantedDetail: async (id: string) =>
+    (
+      await apiQuery<{ data: CatalogView & { ownerUserId: string | null } }>(
+        '/api/v1/models/detail',
+        {
+          query: { id }
+        }
+      )
+    ).data,
   list: (
     params?: TableQueryParams & { providerId?: string; status?: string; modelSource?: string }
   ) => apiQuery<ListResponse<CatalogView>>('/api/v1/models', { query: asQuery(params) }),
-  create: (body: CreateCatalogRequest) => apiCommand<CatalogView>('/api/v1/models', body),
-  update: (id: string, body: UpdateCatalogRequest) =>
-    apiUpdate<CatalogView>('/api/v1/models/update', body, { query: { id: id } }),
+  create: async (body: CreateCatalogRequest) =>
+    (await apiCommand<{ data: CatalogView }>('/api/v1/models', body)).data,
+  update: async (id: string, body: UpdateCatalogRequest) =>
+    (await apiUpdate<{ data: CatalogView }>('/api/v1/models/update', body, { query: { id } })).data,
   listRoutes: (id: string) =>
     apiQuery<ListResponse<ProviderRouteView>>('/api/v1/models/routes', {
       query: { id: id }
@@ -893,8 +932,8 @@ export const catalogApi = {
 // ---- Global tags ----
 
 export const tagsApi = {
-  list: (params?: TableQueryParams & { type?: GlobalTagType; status?: GlobalTagStatus }) =>
-    apiCommand<ListResponse<GlobalTagView>>('/api/v1/tags/list', undefined, {
+  list: (params?: GlobalTagQuery) =>
+    apiCommand<GlobalTagsResponse>('/api/v1/tags/list', undefined, {
       query: asQuery(params)
     }),
   create: (body: CreateGlobalTagRequest) => apiCommand<GlobalTagView>('/api/v1/tags', body),
@@ -920,11 +959,13 @@ export const grantsApi = {
     return { ...response, data: response.data.map(grantView) };
   },
   create: async (body: CreateGrantRequest) =>
-    grantView(await apiCommand<GrantResponse>('/api/v1/model-grants', body)),
-  delete: (id: string) =>
-    apiRemove<{ id: string; status: string }>('/api/v1/model-grants/delete', {
-      query: { id: id }
-    })
+    grantView((await apiCommand<{ data: GrantResponse }>('/api/v1/model-grants', body)).data),
+  delete: async (id: string) =>
+    (
+      await apiRemove<{ data: { id: string; status: string } }>('/api/v1/model-grants/delete', {
+        query: { id }
+      })
+    ).data
 };
 
 // ---- Modelhub: self authorized models ----
@@ -1070,45 +1111,6 @@ export const gatewayAPIKeysApi = {
     apiRemove<GatewayAPIKeyView>('/api/self/v1/gateway/api-keys/delete', { query: { id: id } })
 };
 
-// ---- Agent conversations ----
-
-export const agentApi = {
-  runtimeConfig: (params?: { id?: string }) =>
-    apiQuery<AgentRuntimeConfig>('/api/self/v1/agent/runtime-config', {
-      query: asQuery(params)
-    }),
-  listConversations: (params?: { agentId?: string; search?: string; limit?: number }) =>
-    apiCommand<ListResponse<AgentConversation>>(
-      '/api/self/v1/agent/conversations/list',
-      undefined,
-      {
-        query: asQuery(params)
-      }
-    ),
-  createConversation: (body: CreateAgentConversationRequest) =>
-    apiCommand<AgentConversationDetail>('/api/self/v1/agent/conversations', body),
-  getConversation: (id: string, params?: { agentId?: string }) =>
-    apiQuery<AgentConversationDetail>('/api/self/v1/agent/conversations/detail', {
-      query: { ...asQuery(params), id: id }
-    }),
-  updateConversation: (
-    id: string,
-    body: UpdateAgentConversationRequest,
-    params?: { agentId?: string }
-  ) =>
-    apiUpdate<AgentConversation>('/api/self/v1/agent/conversations/update', body, {
-      query: { ...asQuery(params), id: id }
-    }),
-  createMessage: (id: string, body: CreateAgentMessageRequest) =>
-    apiCommand<AgentMessage>('/api/self/v1/agent/conversations/messages', body, {
-      query: { id: id }
-    }),
-  deleteConversation: (id: string, params?: { agentId?: string }) =>
-    apiRemove<{ id: string; status: string }>('/api/self/v1/agent/conversations/delete', {
-      query: { ...asQuery(params), id: id }
-    })
-};
-
 export const runtimeModelPreferenceApi = {
   update: async (body: UpdateRuntimeModelPreferenceRequest) =>
     (
@@ -1213,6 +1215,13 @@ export const quotaApi = {
 };
 
 // ---- Observability ----
+
+/**
+ * Tenant and platform alert disposal still answer 501
+ * `business_operation_not_implemented`. The console offers a write only after
+ * that route performs the write; permission is checked separately.
+ */
+export const observabilityAlertDisposalImplemented = false;
 
 export const observabilityApi = {
   platformSummary: () => apiQuery<ObservabilitySummary>('/api/center/v1/observability/summary'),
@@ -1572,12 +1581,18 @@ export const mattersApi = {
 
 export const auditApi = {
   center: (params?: AuditQueryParams) =>
-    apiQuery<ListResponse<AuditEntry>>('/api/center/v1/audit', { query: asQuery(params) }),
+    apiQuery<ListResponse<AuditEntry> & { hasMore: boolean }>('/api/center/v1/audit', {
+      query: asQuery(params)
+    }),
   tenant: (params?: AuditQueryParams) =>
-    apiQuery<ListResponse<AuditEntry>>('/api/v1/audit', { query: asQuery(params) })
+    apiQuery<ListResponse<AuditEntry> & { hasMore: boolean }>('/api/v1/audit', {
+      query: asQuery(params)
+    })
 };
 
 export const websearchApi = {
+  audit: (offset: number) =>
+    apiQuery<ListResponse<AuditEntry>>('/api/v1/websearch/audit', { query: { offset, limit: 25 } }),
   getPolicy: () => apiQuery<WebSearchTenantPolicy>('/api/v1/websearch/policy'),
   updatePolicy: (body: UpdateWebSearchPolicyRequest) =>
     apiUpsert<WebSearchTenantPolicy>('/api/v1/websearch/policy/upsert', body),

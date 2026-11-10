@@ -186,6 +186,14 @@ const num = (value: string | number | null | undefined): number =>
 function mapSession(row: SessionRow): SessionRecord {
   return {
     id: row.id,
+    ...(row.authoring_agent_id
+      ? {
+          agentDraftTarget: {
+            agentId: String(row.authoring_agent_id),
+            version: num(row.authoring_draft_version)
+          }
+        }
+      : {}),
     conversationRecovery: row.conversation_recovery ?? { version: 1, ranges: [] },
     importOrigin: row.import_origin ?? null,
     forkOrigin: row.fork_origin
@@ -602,7 +610,17 @@ export class PgSessionStore
           throw new Error('session_management_identity_denied');
         managementDigest = createHash('sha256')
           .update(
-            JSON.stringify([input.title, input.workspaceId, input.management.projectId ?? null])
+            JSON.stringify([
+              input.title,
+              input.workspaceId,
+              input.management.projectId ?? null,
+              ...(input.management.agentDraftTarget
+                ? [
+                    input.management.agentDraftTarget.agentId,
+                    input.management.agentDraftTarget.version
+                  ]
+                : [])
+            ])
           )
           .digest('hex');
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -660,6 +678,17 @@ export class PgSessionStore
       }
       if (inserted.rowCount === 1) {
         if (input.management) {
+          const target = input.management.agentDraftTarget;
+          if (target) {
+            const bound = await client.query(
+              `UPDATE sessions SET authoring_agent_id=d.agent_id,authoring_draft_version=d.version
+               FROM agent_drafts d WHERE sessions.id=$1 AND d.agent_id=$2 AND d.tenant_id=sessions.tenant_id AND d.version=$3`,
+              [input.sessionId, target.agentId, target.version]
+            );
+            if (bound.rowCount !== 1) throw new Error('agent_draft_changed');
+            inserted.rows[0]!.authoring_agent_id = target.agentId;
+            inserted.rows[0]!.authoring_draft_version = target.version;
+          }
           if (
             !(
               await admitProject(client, {

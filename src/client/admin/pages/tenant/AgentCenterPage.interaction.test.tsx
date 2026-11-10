@@ -29,7 +29,8 @@ vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
-    useNavigate: () => navigate
+    useNavigate: () => navigate,
+    useSearchParams: () => [new URLSearchParams(), vi.fn()]
   };
 });
 
@@ -63,6 +64,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false,
     refetch: vi.fn()
   }),
+  useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
   useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
 }));
 
@@ -81,12 +83,15 @@ vi.mock('@keeco/components/advanced', async () => {
       const item = props.dataSource?.[0];
       if (!item) return null;
       const row = props.onRow?.(item);
+      const name = props.columns
+        ?.find((column) => column.key === 'name')
+        ?.render?.(undefined, item);
       const actions = props.columns
         ?.find((column) => column.key === 'actions')
         ?.render?.(undefined, item);
       return (
         <div data-testid="agent-row" onClick={row?.onClick}>
-          {item.name}
+          {name}
           {actions}
         </div>
       );
@@ -143,7 +148,7 @@ describe('AgentCenterPage interactions', () => {
         <AgentCenterPage />
       </App>
     );
-    fireEvent.click(screen.getByRole('button', { name: '授权' }));
+    fireEvent.click(screen.getByRole('button', { name: '使用范围' }));
     expect(await screen.findByText('首次授权表单')).toBeTruthy();
   });
 
@@ -159,10 +164,11 @@ describe('AgentCenterPage interactions', () => {
       disable: true,
       fixed: 'right'
     });
-    expect(screen.getByRole('button', { name: '编辑' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '使用范围' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '模型请求' })).toBeTruthy();
   });
 
-  it('从操作列进入对应来源的编辑页', () => {
+  it('从名称进入对应来源的编辑页', () => {
     navigate.mockClear();
     render(
       <App>
@@ -170,7 +176,7 @@ describe('AgentCenterPage interactions', () => {
       </App>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OpenClaw' }));
 
     expect(navigate).toHaveBeenCalledWith('/tenant/agent/git-studio?tid=tenant-1&id=agent-1');
   });

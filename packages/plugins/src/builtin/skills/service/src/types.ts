@@ -1,4 +1,5 @@
 import type { SkillExternalSource } from './external-source.js';
+import type { SkillImportedSource } from './imported-source.js';
 import type { SkillCreationEvidence, SkillNativeBuild } from './native-authoring.js';
 import type { AssetLocalization, AssetText } from '@keeco/contracts';
 /**
@@ -78,6 +79,7 @@ export interface SkillRecord extends Omit<AssetLocalization, 'name' | 'descripti
 
 export interface SkillRevisionRecord {
   externalSource?: SkillExternalSource | null;
+  importedSource?: SkillImportedSource | null;
   nativeBuild?: SkillNativeBuild | null;
   id: string;
   tenantId: string;

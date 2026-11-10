@@ -43,12 +43,10 @@ it.skipIf(!existsSync(filename))(
   async () => {
     const config = await loadConfig(filename);
     if (!config.database) throw new Error('Integration database is not configured');
-    const schema = config.database.schema;
-    const pool = createPool(config.database, () => {});
+    const schema = `migration_race_${randomBytes(5).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
     const directory = await mkdtemp(join(tmpdir(), 'keeco-migrations-'));
     try {
-      // Mirror the full migration set: the shared integration database may
-      // already record later migrations applied by other test files.
       const files = (await readdir('migrations')).filter((file) => file.endsWith('.sql')).sort();
       expect(files.length).toBeGreaterThan(0);
       for (const file of files) await copyFile(join('migrations', file), join(directory, file));
@@ -56,15 +54,16 @@ it.skipIf(!existsSync(filename))(
         migrate(pool, directory, schema),
         migrate(pool, directory, schema)
       ]);
-      expect(results.flat().filter((name) => name === files[0]).length).toBeLessThanOrEqual(1);
+      expect(results.flat().filter((name) => name === files[0]).length).toBe(1);
       expect(await databaseStatus(pool, schema)).toBe('ready');
       expect(await migrate(pool, directory, schema)).toEqual([]);
-      const failureName = `${String(files.length + 1).padStart(4, '0')}_failure.sql`;
+      const nextVersion = Number(files.at(-1)!.slice(0, 4)) + 1;
+      const failureName = `${String(nextVersion).padStart(4, '0')}_failure.sql`;
       await writeFile(
         join(directory, failureName),
         'CREATE TABLE keeco_should_rollback (id integer); SELECT missing_failure_column;'
       );
-      await expect(migrate(pool, directory, schema)).rejects.toThrow();
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('missing_failure_column');
       expect(
         (
           await pool.query('SELECT to_regclass($1) AS table_name', [
@@ -76,8 +75,12 @@ it.skipIf(!existsSync(filename))(
       await writeFile(join(directory, files[0]!), 'SELECT 1;');
       await expect(migrate(pool, directory, schema)).rejects.toThrow('differs');
     } finally {
-      await pool.end();
-      await rm(directory, { recursive: true });
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+        await rm(directory, { recursive: true });
+      }
     }
   }
 );

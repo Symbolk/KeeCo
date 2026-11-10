@@ -41,6 +41,12 @@ function Entry({
     />
   );
 }
+function pluginAction(home: boolean, count: number) {
+  const label = `插件，当前 ${count} 项`;
+  if (!home) return screen.getByRole('button', { name: label });
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  return screen.getByRole('option', { name: new RegExp(`插件.*已选择 ${count} 项`) });
+}
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -60,7 +66,7 @@ describe('shared Cordis composition entry', () => {
           <Entry home={home} onSubmit={submit} />
         </QueryClientProvider>
       );
-      fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+      fireEvent.click(pluginAction(home, 0));
       expect(await screen.findByText('会话插件组合')).toBeTruthy();
       fireEvent.click(await screen.findByRole('button', { name: '加入组合 报告' }));
       expect(screen.getByRole('heading', { name: '当前组合 · 2' })).toBeTruthy();
@@ -81,9 +87,12 @@ describe('shared Cordis composition entry', () => {
           ]
         })
       );
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: '插件，当前 2 项' })).toBeTruthy()
-      );
+      if (home) {
+        expect(pluginAction(true, 2)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+      } else {
+        await waitFor(() => expect(pluginAction(false, 2)).toBeTruthy());
+      }
       fireEvent.click(screen.getByRole('button', { name: /发送/ }));
       expect(submit.mock.calls[0]?.[0][0].config).toEqual({ language: '中文' });
     });
@@ -124,7 +133,7 @@ for (const home of [true, false])
         <Entry home={home} onSubmit={vi.fn()} />
       </QueryClientProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+    fireEvent.click(pluginAction(home, 0));
     fireEvent.click(await screen.findByRole('button', { name: '加入组合 运行监测' }));
     fireEvent.click(screen.getByText('会话配置'));
     fireEvent.click(screen.getByText('高级配置（JSON）'));

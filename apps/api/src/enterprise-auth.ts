@@ -1,6 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { SecretsBox } from '@keeco/secrets';
+import {
+  loginHostOAuthWire,
+  requireLoginHostManager,
+  type LoginHostRouteOptions
+} from './login-hosts.js';
 
 /**
  * Enterprise authentication settings — the unified /api/v1 convention.
@@ -16,6 +21,7 @@ import { SecretsBox } from '@keeco/secrets';
 export interface EnterpriseAuthRouteOptions {
   pool: Pool;
   secrets: SecretsBox;
+  authorizePlatform: LoginHostRouteOptions['authorizePlatform'];
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -23,7 +29,11 @@ export interface EnterpriseAuthRouteOptions {
 const PROVIDERS = new Set(['saml', 'oidc', 'ldap', 'wecom', 'feishu', 'dingtalk']);
 const DEFAULT_HOST = 'local';
 
-function settingsWire(row: QueryResultRow, box: SecretsBox): Record<string, unknown> {
+function settingsWire(
+  row: QueryResultRow,
+  box: SecretsBox,
+  revealSecret = true
+): Record<string, unknown> {
   const sealed = row['client_secret_sealed'];
   const hasSecret = sealed !== null && sealed !== undefined && sealed !== '';
   return {
@@ -40,7 +50,7 @@ function settingsWire(row: QueryResultRow, box: SecretsBox): Record<string, unkn
     userInfoUrl: row['user_info_url'],
     extraConfig: row['extra_config'],
     hasClientSecret: hasSecret,
-    ...(hasSecret
+    ...(hasSecret && revealSecret
       ? {
           clientSecretPreview: (() => {
             try {
@@ -55,39 +65,6 @@ function settingsWire(row: QueryResultRow, box: SecretsBox): Record<string, unkn
           })()
         }
       : {}),
-    createdAt: new Date(String(row['created_at'])).toISOString(),
-    updatedAt: new Date(String(row['updated_at'])).toISOString()
-  };
-}
-
-function platformWire(row: QueryResultRow, box: SecretsBox): Record<string, unknown> {
-  const preview = (sealed: unknown): string | undefined => {
-    if (sealed === null || sealed === undefined || sealed === '') return undefined;
-    try {
-      const plain = box.decrypt(String(sealed), new TextEncoder().encode('platform-oauth-secret'));
-      return plain.length > 8 ? `${plain.slice(0, 4)}…${plain.slice(-4)}` : '****';
-    } catch {
-      return '****';
-    }
-  };
-  return {
-    hostId: row['host_id'],
-    provider: row['provider'],
-    enabled: row['enabled'],
-    clientId: row['client_id'],
-    redirectUri: row['redirect_uri'],
-    scope: row['scope'],
-    authUrl: row['auth_url'],
-    tokenUrl: row['token_url'],
-    userInfoUrl: row['user_info_url'],
-    extraConfig: row['extra_config'],
-    hasClientSecret: Boolean(row['client_secret_sealed']),
-    clientSecretPreview: preview(row['client_secret_sealed']),
-    hasEventVerificationToken: Boolean(row['event_verification_token_sealed']),
-    eventVerificationTokenPreview: preview(row['event_verification_token_sealed']),
-    hasEventEncryptKey: Boolean(row['event_encrypt_key_sealed']),
-    eventEncryptKeyPreview: preview(row['event_encrypt_key_sealed']),
-    messagingEnabled: row['messaging_enabled'],
     createdAt: new Date(String(row['created_at'])).toISOString(),
     updatedAt: new Date(String(row['updated_at'])).toISOString()
   };
@@ -128,15 +105,18 @@ export function registerEnterpriseAuthRoutes(
   app.get('/api/v1/settings/enterprise-auth', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
+    const canManage = await authorize(actor, 'user.create');
     const rows = await pool.query<QueryResultRow>(
       `SELECT * FROM enterprise_auth_settings WHERE tenant_id = $1 ORDER BY provider`,
       [actor.tenantId]
     );
-    return reply.send({ data: rows.rows.map((row) => settingsWire(row, box)) });
+    return reply.send({
+      data: rows.rows.map((row) => settingsWire(row, box, canManage))
+    });
   });
 
   app.post('/api/v1/settings/enterprise-auth/update', async (request, reply) => {
-    const actor = await requirePermission(request, 'tenant.manage', reply);
+    const actor = await requirePermission(request, 'user.create', reply);
     if (!actor) return reply;
     const provider = providerOf(request);
     if (provider === '') {
@@ -148,12 +128,18 @@ export function registerEnterpriseAuthRoutes(
     const enabled = body['enabled'] === true;
     const str = (key: string): string | null =>
       typeof body[key] === 'string' ? (body[key] as string) : null;
+    const corpId = (str('corpId') ?? '').trim();
+    if (enabled && ['feishu', 'dingtalk', 'wecom'].includes(provider) && corpId === '') {
+      return reply
+        .code(400)
+        .send({ error: { code: 'corp_id_required', message: '企业标识不能为空。' } });
+    }
     const extraConfig =
       body['extraConfig'] !== null &&
       typeof body['extraConfig'] === 'object' &&
       !Array.isArray(body['extraConfig'])
         ? JSON.stringify(body['extraConfig'])
-        : '{}';
+        : null;
     const clientSecret = str('clientSecret');
     let sealedSecret: string | null = null;
     try {
@@ -172,7 +158,7 @@ export function registerEnterpriseAuthRoutes(
         `INSERT INTO enterprise_auth_settings
          (tenant_id, provider, enabled, corp_id, client_id, client_secret_sealed,
           redirect_uri, scope, auth_url, token_url, user_info_url, extra_config, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now())
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12::jsonb, '{}'::jsonb),now())
        ON CONFLICT (tenant_id, provider) DO UPDATE SET
          enabled = EXCLUDED.enabled,
          corp_id = COALESCE(NULLIF(EXCLUDED.corp_id, ''), enterprise_auth_settings.corp_id),
@@ -183,13 +169,13 @@ export function registerEnterpriseAuthRoutes(
          auth_url = COALESCE(NULLIF(EXCLUDED.auth_url, ''), enterprise_auth_settings.auth_url),
          token_url = COALESCE(NULLIF(EXCLUDED.token_url, ''), enterprise_auth_settings.token_url),
          user_info_url = COALESCE(NULLIF(EXCLUDED.user_info_url, ''), enterprise_auth_settings.user_info_url),
-         extra_config = COALESCE(EXCLUDED.extra_config, enterprise_auth_settings.extra_config),
+         extra_config = COALESCE($12::jsonb, enterprise_auth_settings.extra_config),
          updated_at = now()`,
         [
           actor.tenantId,
           provider,
           enabled,
-          str('corpId') ?? '',
+          corpId,
           str('clientId') ?? '',
           sealedSecret,
           str('redirectUri') ?? '',
@@ -215,7 +201,7 @@ export function registerEnterpriseAuthRoutes(
   });
 
   app.post('/api/v1/settings/enterprise-auth/disable', async (request, reply) => {
-    const actor = await requirePermission(request, 'tenant.manage', reply);
+    const actor = await requirePermission(request, 'user.create', reply);
     if (!actor) return reply;
     const provider = providerOf(request);
     if (provider === '') {
@@ -249,7 +235,7 @@ export function registerEnterpriseAuthRoutes(
     reply: FastifyReply,
     operation: string
   ): Promise<FastifyReply> => {
-    const actor = await requirePermission(request, 'tenant.manage', reply);
+    const actor = await requirePermission(request, 'user.create', reply);
     if (!actor) return reply;
     if (providerOf(request) === '') {
       return reply
@@ -275,7 +261,7 @@ export function registerEnterpriseAuthRoutes(
 
   // ---- platform (center) Feishu OAuth ----
   app.get('/api/center/v1/settings/enterprise-auth/feishu', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
+    const actor = await requireLoginHostManager(options, request, reply);
     if (!actor) return reply;
     const row = (
       await pool.query<QueryResultRow>(
@@ -302,11 +288,11 @@ export function registerEnterpriseAuthRoutes(
         messagingEnabled: false
       });
     }
-    return reply.send(platformWire(row, box));
+    return reply.send(loginHostOAuthWire(row, DEFAULT_HOST, 'feishu'));
   });
 
   app.post('/api/center/v1/settings/enterprise-auth/feishu/update', async (request, reply) => {
-    const actor = await requirePermission(request, 'tenant.manage', reply);
+    const actor = await requireLoginHostManager(options, request, reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
     const enabled = body['enabled'] === true;
@@ -362,6 +348,6 @@ export function registerEnterpriseAuthRoutes(
         [DEFAULT_HOST]
       )
     ).rows[0]!;
-    return reply.send(platformWire(row, box));
+    return reply.send(loginHostOAuthWire(row, DEFAULT_HOST, 'feishu'));
   });
 }

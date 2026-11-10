@@ -1,3 +1,4 @@
+import { registerRuntimePluginGovernance } from '../apps/api/src/runtime-plugin-governance.js';
 import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
 import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
@@ -253,6 +254,109 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       );
     }
   );
+
+  it('governs sealed entries within the selected enterprise and preserves unknown configuration', async () => {
+    const s = await setup();
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    let manage = false;
+    registerRuntimePluginGovernance(app, {
+      pool: s.pool,
+      snapshot: s.runtime.composition.snapshot,
+      documents: (tenantId) =>
+        cordisPluginCatalog({
+          tenantId,
+          processTenantId: 'local',
+          bootstrap: s.runtime.harness,
+          platform: [],
+          store: s.lifecycle.store,
+          pool: s.pool
+        }),
+      runtime: { pool: s.pool, bootstrap: s.runtime.harness, lifecycle: s.lifecycle },
+      actor: async () => ({ tenantId: 'local', userId: 'operator', canManage: manage })
+    });
+    const path = '/api/v1/runtime-plugins/governance';
+    const url = path + '?tenantId=local';
+    expect((await app.inject(path + '?tenantId=other')).statusCode).toBe(403);
+    const list = await app.inject(url);
+    expect(list.statusCode).toBe(200);
+    const rows = list.json().entries;
+    const key = 'native/' + s.installation.id + '/keeco-text-tools';
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key, status: '已加载', manageable: false })
+      ])
+    );
+    expect(JSON.stringify(rows)).not.toMatch(/plain-mcp|metadata-only/);
+    const detailUrl = path + '/detail?tenantId=local&key=' + encodeURIComponent(key);
+    await s.lifecycle.service.gate.recordCleanupTask({
+      tenantId: 'local',
+      installationId: s.installation.id,
+      ownerId: 'prior-owner',
+      resourceKey: 'prior-resource',
+      stage: 'release',
+      lastError: 'awaiting release'
+    });
+    expect((await app.inject(detailUrl)).json().entry).toMatchObject({
+      status: '已加载',
+      situation: '正常运行',
+      note: '仍有资源待释放'
+    });
+    await s.lifecycle.service.gate.completeCleanupTask('prior-resource', 'prior-owner');
+    const initial = (await app.inject(detailUrl)).json();
+    const command = {
+      key,
+      action: 'configure',
+      expectedControlVersion: initial.entry.controlVersion,
+      values: { form: 'NFKC', casing: 'lower' }
+    };
+    const post = (payload: unknown, token = 'governance-edit') =>
+      app.inject({
+        method: 'POST',
+        url,
+        headers: { 'idempotency-key': token },
+        payload: payload as Record<string, unknown>
+      });
+    expect((await post(command)).statusCode).toBe(403);
+    manage = true;
+    expect(
+      (
+        await post({
+          ...command,
+          key: rows.find((r: { enterprise: boolean }) => !r.enterprise).key
+        })
+      ).statusCode
+    ).toBe(403);
+    expect((await post({ ...command, values: { casing: 'upper' } })).statusCode).toBe(400);
+    expect((await post(command)).statusCode).toBe(200);
+    const updated = (await app.inject(detailUrl)).json();
+    expect(updated.history[0]).toMatchObject({ kind: 'configure', actor: 'operator' });
+    expect(updated.configuration).toMatchObject({
+      desired: command.values,
+      effective: command.values,
+      matchesEffective: true
+    });
+    expect((await post(command, 'stale')).statusCode).toBe(409);
+    const hidden = 'this-field-must-not-be-exposed';
+    await s.lifecycle.service.configure({
+      installationId: s.installation.id,
+      tenantId: 'local',
+      expectedControlVersion: updated.entry.controlVersion,
+      idempotencyKey: 'unrecognized-field',
+      configurationAsset: '- id: keeco-text-tools\n  config:\n    extra: ' + hidden
+    });
+    const unsupported = await app.inject(detailUrl);
+    expect(unsupported.json().configuration.desired).toBeNull();
+    expect(unsupported.body).not.toContain(hidden);
+    expect(
+      (
+        await post(
+          { ...command, expectedControlVersion: unsupported.json().entry.controlVersion },
+          'overwrite'
+        )
+      ).statusCode
+    ).toBe(400);
+  });
 
   it('lists actual core plugins and native entries; excludes protocol packages and metadata-only rows', async () => {
     const s = await setup();

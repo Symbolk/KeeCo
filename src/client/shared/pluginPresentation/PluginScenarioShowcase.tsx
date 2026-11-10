@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArrowUpRight } from 'lucide-react';
 import type { PluginDisplayDocument } from './display';
@@ -35,14 +36,14 @@ export function PluginScenarioShowcase({
             </>
           );
           return onTry ? (
-            <button
+            <Button
               key={prompt}
-              type="button"
+              htmlType="button"
               onClick={() => onTry(prompt)}
               aria-label={interfaceCopy('在会话中使用：{{v0}}', { v0: prompt })}
             >
               {content}
-            </button>
+            </Button>
           ) : (
             <div key={prompt} className="plugin-scenario-example">
               {content}

@@ -23,7 +23,7 @@
   width: 36px;
 }
 .os-topbar-actions > :is(a):hover {
-  background: var(--tlaic-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container, #fff);
 }
 .os-empty button {
   display: flex;

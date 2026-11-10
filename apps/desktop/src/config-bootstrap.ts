@@ -26,6 +26,8 @@ export interface DesktopArgs {
   startupTimeoutMs: number | null;
   drainTimeoutMs: number | null;
   noTray: boolean;
+  devBrowser?: 'open' | 'resume';
+  withDesktopWindow?: boolean;
   acceptance: boolean;
 }
 
@@ -78,6 +80,14 @@ export function parseDesktopArgs(argv: readonly string[]): DesktopArgs {
         break;
       case '--no-tray':
         parsed.noTray = true;
+        break;
+      case '--dev-browser':
+        if (inlineValue !== 'open' && inlineValue !== 'resume')
+          throw new DesktopBootstrapError('desktop_arg_invalid', 'Invalid browser launch option.');
+        parsed.devBrowser = inlineValue;
+        break;
+      case '--with-desktop-window':
+        parsed.withDesktopWindow = true;
         break;
       case '--acceptance':
         parsed.acceptance = true;

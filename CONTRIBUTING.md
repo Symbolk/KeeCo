@@ -40,7 +40,7 @@ CI runs a separate `local-sqlite` job with temporary SQLite stores for host iden
 
 Use the default SQLite desktop host when developing shared product behavior. The following setup exercises the account service and its PostgreSQL adapter from a browser on the development machine.
 
-The browser development server reads `server.host` and `server.port` from `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`. Keep the Web configuration untracked; it may link to the separately managed Web service configuration. This selects the browser API proxy only. The desktop host continues using its own configuration and local-owner storage.
+Run `npm run dev web` to open the local SQLite application in the default browser. Desktop and browser development use the same trusted host, local owner and data root. The host opens the browser on the port-specific browser origin. Vite and the backend use the same service configuration. To test a PostgreSQL deployment, explicitly pass `npm run dev web -- --config config/web.local.yaml`. A separately launched Vite instance reads `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`.
 
 Run the Web backend from the current workspace with `scripts/dev.ts --config <web-config>`, backed by an independent PostgreSQL database and attachment directory. When sharing an existing Vite instance, omit `dev.ui` from the additional Web backend configuration so it does not start a second frontend on the same port. Apply pending database migrations before restarting the backend; a rendered page does not prove the API is ready. Restart Vite after changing the selected YAML configuration.
 

@@ -101,6 +101,19 @@ describe('parseDesktopArgs', () => {
     expect(parsed.acceptance).toBe(false);
   });
 
+  it('opens the browser on launch and keeps the existing tab on a development restart', () => {
+    expect(parseDesktopArgs([]).devBrowser).toBeUndefined();
+    expect(parseDesktopArgs(['--dev-browser=open']).devBrowser).toBe('open');
+    expect(parseDesktopArgs(['--dev-browser=resume']).devBrowser).toBe('resume');
+    for (const launch of ['open', 'resume']) {
+      expect(parseDesktopArgs([`--dev-browser=${launch}`, '--with-desktop-window'])).toMatchObject({
+        devBrowser: launch,
+        withDesktopWindow: true
+      });
+    }
+    expect(() => parseDesktopArgs(['--dev-browser=unexpected'])).toThrow(DesktopBootstrapError);
+  });
+
   it('refuses a missing, empty or flag-shaped value', () => {
     expect(codeOf(() => parseDesktopArgs(['--data-root']))).toBe('desktop_arg_invalid');
     expect(codeOf(() => parseDesktopArgs(['--data-root=']))).toBe('desktop_arg_invalid');

@@ -116,6 +116,8 @@ const TRAY_ICON_PNG =
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
 const launchArgs = parseDesktopArgs(process.argv.slice(1));
+if (launchArgs.devBrowser && app.isPackaged)
+  throw new Error('Browser development requires a workspace host.');
 if (
   launchArgs.acceptance &&
   (!launchArgs.dataRoot || !app.commandLine.hasSwitch('user-data-dir'))
@@ -317,8 +319,20 @@ class DesktopHost {
     try {
       await this.prepareHost();
       await this.startBackend();
+      if (this.args.devBrowser) {
+        if (!this.args.withDesktopWindow) app.dock?.hide();
+        if (this.args.devBrowser === 'open') {
+          await this.applyBrowserAccess('authorize');
+          this.log('browser_opened');
+        }
+        if (!this.args.withDesktopWindow) {
+          this.publishStatus();
+          return;
+        }
+      }
       this.createWindow();
       await this.loadRenderer();
+      this.log('desktop_window_ready');
       this.companionWindow = new CompanionWindow(this.companionPreferences, {
         origin: this.origin!,
         preload: join(HERE, 'preload.cjs'),
@@ -592,6 +606,7 @@ class DesktopHost {
       args: [
         '--config',
         config.configPath,
+        ...(this.args.devBrowser ? ['--dev-browser'] : []),
         '--host-control',
         control.socketPath,
         '--host-control-handshake',
@@ -887,26 +902,8 @@ class DesktopHost {
         cancelId: 1
       });
       if (response !== 0 || this.quitting) return;
-      const origin = this.origin;
-      if (!origin || !this.supervisor) throw new Error('host_unavailable');
-      const proof = await this.supervisor.requestLocalBootstrapProof(
-        authorize ? 'authorize-browser' : 'revoke-browser'
-      );
-      const result = await fetch(origin + (authorize ? browserAuthorize : browserRevoke), {
-        method: 'POST',
-        headers: { origin, 'x-keeco-local-proof': proof },
-        redirect: 'error',
-        signal: AbortSignal.timeout(10000)
-      });
-      if (!result.ok) throw new Error('host_request_failed');
-      if (authorize) {
-        const { ticket } = (await result.json()) as { ticket?: unknown };
-        if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket))
-          throw new Error('invalid_ticket');
-        await shell.openExternal(
-          localBrowserOrigin(origin) + localBrowserAccessPage + '#' + ticket
-        );
-      } else {
+      await this.applyBrowserAccess(action);
+      if (!authorize) {
         await dialog.showMessageBox({ type: 'info', message: t('已撤销所有浏览器访问') });
       }
     } catch {
@@ -916,6 +913,28 @@ class DesktopHost {
       });
     } finally {
       this.changingBrowserAccess = false;
+    }
+  }
+
+  private async applyBrowserAccess(action: 'authorize' | 'revoke'): Promise<void> {
+    const authorize = action === 'authorize';
+    const origin = this.origin;
+    if (!origin || !this.supervisor) throw new Error('host_unavailable');
+    const proof = await this.supervisor.requestLocalBootstrapProof(
+      authorize ? 'authorize-browser' : 'revoke-browser'
+    );
+    const result = await fetch(origin + (authorize ? browserAuthorize : browserRevoke), {
+      method: 'POST',
+      headers: { origin, 'x-keeco-local-proof': proof },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!result.ok) throw new Error('host_request_failed');
+    if (authorize) {
+      const { ticket } = (await result.json()) as { ticket?: unknown };
+      if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket))
+        throw new Error('invalid_ticket');
+      await shell.openExternal(localBrowserOrigin(origin) + localBrowserAccessPage + '#' + ticket);
     }
   }
 
@@ -1089,7 +1108,10 @@ class DesktopHost {
     this.fatalError = { code: diagnostic.code, message };
     this.log('host_fatal', diagnostic.code);
     this.publishStatus();
-    this.createFatalWindow(diagnostic.code, message);
+    if (this.args.devBrowser && !this.args.withDesktopWindow) {
+      console.error(message);
+      this.requestQuit('browser-start-failed');
+    } else this.createFatalWindow(diagnostic.code, message);
   }
 
   /** Bootstrap failure surface: opaque origin, no preload, no bridge. */

@@ -44,17 +44,29 @@ const sharedAliases = [
 export default defineConfig(() => {
   // Direct browser development may use a separate Web backend while the
   // desktop host continues to own config/local.yaml and its personal data.
-  const configPath = [
-    path.join(repoRoot, 'config/web.local.yaml'),
-    path.join(repoRoot, 'config/local.yaml'),
-    path.join(repoRoot, 'config/example.yaml')
-  ].find((candidate) => existsSync(candidate));
-  let settings: { server?: { host?: string; port?: number } } = {};
+  const configPath =
+    process.env.KEECO_DEV_API_CONFIG ??
+    [
+      path.join(repoRoot, 'config/web.local.yaml'),
+      path.join(repoRoot, 'config/local.yaml'),
+      path.join(repoRoot, 'config/example.yaml')
+    ].find((candidate) => existsSync(candidate));
+  let settings: {
+    server?: { host?: string; port?: number };
+    dev?: { ui?: { upstream?: string } };
+  } = {};
+  let clientPort = 5173;
   try {
     if (configPath) settings = YAML.parse(readFileSync(configPath, 'utf8'));
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error();
     const host = settings.server?.host;
     const port = settings.server?.port;
+    const upstream = settings.dev?.ui?.upstream;
+    if (upstream !== undefined) {
+      const url = new URL(upstream);
+      if (url.protocol !== 'http:') throw new Error();
+      clientPort = Number(url.port || 80);
+    }
     if (host !== undefined && typeof host !== 'string') throw new Error();
     if (
       port !== undefined &&
@@ -63,7 +75,9 @@ export default defineConfig(() => {
       throw new Error();
   } catch {
     // YAML parser errors can include complete lines containing credentials.
-    throw new Error('Cannot read the KeeCo service YAML; check syntax and server.host/port.');
+    throw new Error(
+      'Cannot read the KeeCo service YAML; check server.host/port and dev.ui.upstream.'
+    );
   }
   const host = (settings.server?.host ?? '127.0.0.1').replace(/^0\.0\.0\.0$/, '127.0.0.1');
   const port = settings.server?.port ?? 4310;
@@ -144,7 +158,7 @@ export default defineConfig(() => {
       ]
     },
     server: {
-      port: 5173,
+      port: clientPort,
       strictPort: true,
       // Dev proxy: forward self-service + gateway API calls to the Node
       // gateway. The API address comes from the same service YAML the gateway

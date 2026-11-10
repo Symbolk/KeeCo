@@ -14,9 +14,17 @@ npm run setup
 npm run dev
 ```
 
-Develop shared Web and desktop features against SQLite first. The default setup prepares an ignored local configuration and preserves existing configuration. The trusted desktop host runs the shared UI, creates the local owner, manages SQLite and uses the operating system keychain. Native prerequisites depend on the platform; see [desktop development](apps/desktop/README.md).
+Develop shared Web and desktop features against SQLite first. The default setup prepares an ignored local desktop configuration with the application on `http://127.0.0.1:9900` and Vite on port `9901`. The trusted desktop host creates the local owner, manages SQLite and uses the operating system keychain. Existing configuration is preserved. Native prerequisites depend on the platform; see [desktop development](apps/desktop/README.md).
 
-To develop or test the account-backed Web server used for hosted deployments, run `npm run setup -- --web` in a fresh checkout, then configure an independent PostgreSQL database and a controlled credential source using [the generic template](config/example.yaml). This server requires persistent account storage. Setup preserves existing configuration and local owner data.
+To use the same local owner, files and SQLite database in your default browser, stop the desktop development process and run:
+
+```sh
+npm run dev web
+```
+
+Use `npm run dev both` to open the desktop window and browser together with one backend and one Vite server. All three commands read `config/local.yaml`. When a browser is requested, the trusted host opens and authorizes a tab on the browser origin reserved for this listener (by default `http://keeco-9900.localhost:9900`). If the browser session has expired, restart the same command to open a fresh authorized tab. Browser-enabled launches keep external agent execution disabled in the shared backend. Use the desktop-only command to develop that capability.
+
+For a PostgreSQL deployment, `npm run setup -- --postgres` prepares `config/web.local.yaml`. Configure its independent database, attachments and controlled credentials, apply the database migrations, then run `npm run dev web -- --config config/web.local.yaml`. This explicitly selected backend serves the browser client through Vite at `http://127.0.0.1:5173`.
 
 Configure real model access through the application's supported authorization and model gateway. Missing model access is an unavailable capability; no simulated model is provided by setup. Local content does not automatically become remote account content.
 

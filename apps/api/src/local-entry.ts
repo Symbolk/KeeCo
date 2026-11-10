@@ -848,6 +848,7 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
 };
 
 export interface PersonalLocalOptions {
+  readonly devBrowser?: boolean;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
@@ -3211,7 +3212,7 @@ export async function startPersonalLocal(
     discovery: null,
     resolveActor: (request) => request.localActor ?? null
   });
-  if (options.hostKey) {
+  if (options.hostKey && !options.devBrowser) {
     const catalogFiber = runtime.context.plugin(
       createNativeAgentCatalogPlugin({
         ...(options.nativeAgentLibrary ? { library: options.nativeAgentLibrary } : {}),
@@ -5955,7 +5956,7 @@ export async function startPersonalLocal(
           ].join(delimiter)
         : '';
     const externalTools: import('@keeco/plugins/builtin').BuiltinToolContribution[] = [];
-    if (options.hostKey && secrets) {
+    if (options.hostKey && secrets && !options.devBrowser) {
       externalDiscovery = new DesktopExternalAgentDiscovery(
         config.personal?.externalAgents ?? {},
         layout.root,
@@ -9304,12 +9305,17 @@ export async function startPersonalLocal(
  */
 export async function main(args: readonly string[] = process.argv.slice(2)): Promise<void> {
   const config = await loadConfig(configPath([...args]));
+  const devBrowser = args.includes('--dev-browser');
+  if (devBrowser) {
+    config.dev.ui ??= { upstream: 'http://127.0.0.1:5173', additionalOrigins: [] };
+  }
   const hostKey = createHostKeyProviderFromArgv([...args]);
   // A05 Finding F channel (2026-10-18): the product entry opts into the run
   // ledger through CONFIG, keeping the frozen argv untouched. Programmatic
   // callers stay on the explicit startPersonalLocal option as their own
   // authority and never read this field; absent keeps A1 exactly as before.
   const local = await startPersonalLocal(config, {
+    devBrowser,
     ...(hostKey === null ? {} : { hostKey }),
     admissionRuns: config.personal?.admissionRuns ?? false
   });

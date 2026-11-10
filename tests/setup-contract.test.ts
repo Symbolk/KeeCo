@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdtempSync,
   mkdirSync,
@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { configSchema, configurationDeprecations } from '../packages/config/src/index.js';
 import YAML from 'yaml';
+import { summarizeDesktopConfig } from '../apps/desktop/src/config-bootstrap.js';
 
 const roots: string[] = [];
 const setup = resolve('scripts/setup.mjs');
@@ -36,6 +37,10 @@ it('prepares an isolated desktop config with no remote database or secrets and p
     realpathSync(join(root, '.local/personal'))
   );
   expect(config.database).toBeNull();
+  expect(summarizeDesktopConfig(readFileSync(local, 'utf8')).localOrigin).toBe(
+    'http://127.0.0.1:9900'
+  );
+  expect(config.dev.ui?.upstream).toBe('http://127.0.0.1:9901');
   expect(config.secrets).toBeNull();
   expect(config.models).toBeNull();
   writeFileSync(hostConfig, '# retained owner configuration\n');
@@ -63,14 +68,44 @@ it('does not activate a preexisting non-desktop profile during default setup', (
   expect(() => realpathSync(join(root, 'config/local.yaml'))).toThrow();
 });
 
-it('creates the generic Web template only when explicitly selected', () => {
+it('prepares PostgreSQL separately and uses the desktop SQLite profile for local Web', () => {
   const root = workspace();
-  execFileSync(process.execPath, [setup, '--web'], { cwd: root });
-  const config = configSchema.parse(
-    YAML.parse(readFileSync(join(root, 'config/local.yaml'), 'utf8'))
-  );
+  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  const web = join(root, 'config/web.local.yaml');
+  const config = configSchema.parse(YAML.parse(readFileSync(web, 'utf8')));
   expect(config.personal).toBeNull();
   expect(config.database).toBeNull();
+  expect(() => realpathSync(join(root, 'config/local.yaml'))).toThrow();
+  writeFileSync(web, '# existing Web configuration\n');
+  execFileSync(process.execPath, [setup, '--web'], { cwd: root });
+  const desktop = realpathSync(join(root, 'config/local.yaml'));
+  expect(desktop).toBe(realpathSync(join(root, '.local/personal/config.yaml')));
+  execFileSync(process.execPath, [setup], { cwd: root });
+  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  expect(realpathSync(join(root, 'config/local.yaml'))).toBe(desktop);
+  expect(readFileSync(web, 'utf8')).toBe('# existing Web configuration\n');
+});
+
+it('selects the requested development profile before starting services', () => {
+  const root = workspace();
+  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  const run = (args: string[]) => {
+    const result = spawnSync(
+      process.execPath,
+      ['--import', import.meta.resolve('tsx'), resolve('scripts/dev.ts'), ...args],
+      { cwd: root, encoding: 'utf8', timeout: 5_000 }
+    );
+    expect(result.status).toBe(1);
+    return result.stderr;
+  };
+  expect(run(['web'])).toContain('Configuration unavailable');
+  expect(run(['web', '--config', 'config/web.local.yaml'])).toContain(
+    'Configure an independent PostgreSQL database'
+  );
+  expect(run(['desktop', '--config', 'config/web.local.yaml'])).toContain(
+    'Local development requires a personal SQLite data root'
+  );
+  expect(run(['weeb'])).toContain('Usage: npm run dev');
 });
 
 it('warns about ignored configuration without exposing or deleting recovery secrets', () => {

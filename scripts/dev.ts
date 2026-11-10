@@ -10,14 +10,31 @@ import {
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
+import { parseArgs } from 'node:util';
 import { configPath, loadConfig } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
 
-const filename = configPath(process.argv.slice(2));
+const { positionals, values } = parseArgs({
+  args: process.argv.slice(2),
+  allowPositionals: true,
+  options: { config: { type: 'string' } }
+});
+// An existing --config-only invocation keeps selecting its backend from the supplied profile.
+const mode = positionals[0] ?? (values.config === undefined ? 'desktop' : undefined);
+if (positionals.length > 1 || (mode !== undefined && !['desktop', 'web', 'both'].includes(mode)))
+  throw new Error('Usage: npm run dev [desktop|web|both] [-- --config <file>]');
+const browserRequested = mode === 'web' || mode === 'both';
+const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);
 const config = await loadConfig(filename);
 const desktopLocal = !!config.personal?.dataRoot;
+if (!desktopLocal && (!values.config || mode === 'desktop' || mode === 'both'))
+  throw new Error(
+    'Local development requires a personal SQLite data root. To use PostgreSQL, select its Web configuration explicitly with npm run dev web -- --config <file>.'
+  );
+if (!desktopLocal && !config.database)
+  throw new Error('Configure an independent PostgreSQL database before starting Web development.');
 if (desktopLocal && config.database)
   throw new Error('Local desktop development must not configure a cloud database');
 if (
@@ -50,8 +67,11 @@ const stop = (code: number) => {
   }, 10000);
   force.unref();
 };
-function runBinary(command: string, args: string[]) {
-  const child = spawn(command, args, { stdio: 'inherit' });
+function startClient() {
+  const child = spawn('npm', ['run', 'dev', '--workspace', '@keeco/client'], {
+    stdio: 'inherit',
+    env: { ...process.env, KEECO_DEV_API_CONFIG: filename }
+  });
   children.push(child);
   child.once('error', () => stop(1));
   child.once('exit', (code) => {
@@ -63,6 +83,7 @@ process.once('SIGTERM', () => stop(0));
 let api: ChildProcess | undefined;
 let restartingApi = false;
 let apiFailures = 0;
+let browserOpened = false;
 const buildGate = new DevelopmentBuildGate(() => {
   if (stopping || restartingApi) return;
   if (!api) {
@@ -81,12 +102,15 @@ function startApi() {
     prepareDevSystemCalendar();
     copyFileSync('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
   }
-  const protectStartup = desktopLocal && process.platform === 'darwin';
+  const localBrowser = desktopLocal && browserRequested;
+  const protectStartup = desktopLocal && (process.platform === 'darwin' || localBrowser);
   api = desktopLocal
     ? spawn(
         electronBinary!,
         [
           resolve('apps/desktop'),
+          ...(localBrowser ? [browserOpened ? '--dev-browser=resume' : '--dev-browser=open'] : []),
+          ...(mode === 'both' ? ['--with-desktop-window'] : []),
           `--user-data-dir=${join(config.personal!.dataRoot!, 'desktop-profile')}`,
           '--data-root',
           config.personal!.dataRoot!,
@@ -106,6 +130,7 @@ function startApi() {
     const lines = createInterface({ input: child.stdout });
     lines.on('line', (line) => {
       if (api !== child) return;
+      if (line === '[desktop-host] browser_opened') browserOpened = true;
       if (line === '[desktop-host] host_fatal host_key_unavailable') {
         keychainUnavailable = true;
         console.error('[dev] Keychain unavailable. Restart the development service to retry.');
@@ -206,8 +231,8 @@ for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
 // Single-port development: when dev.ui is configured the gateway proxies the
 // client dev server, so this script owns its lifecycle too. Do not also run
 // `npm run dev:client` separately in that mode — the port is already taken.
-if (config.dev?.ui) {
-  runBinary('npm', ['run', 'dev', '--workspace', '@keeco/client']);
+if (config.dev?.ui || browserRequested) {
+  startClient();
   // Serve the current workspace documentation through the authenticated API.
   // Serialize builds so rapid edits cannot race when writing the static bundle.
   let buildingDocs = false;

@@ -12,37 +12,42 @@ import { relative, resolve } from 'node:path';
 import YAML from 'yaml';
 
 const flags = process.argv.slice(2);
-if (flags.some((flag) => flag !== '--web')) throw new Error('Usage: npm run setup -- [--web]');
+if (flags.length > 1 || flags.some((flag) => flag !== '--web' && flag !== '--postgres'))
+  throw new Error('Usage: npm run setup -- [--web|--postgres]');
 await mkdir('config', { recursive: true });
+const postgres = flags.includes('--postgres');
+const localConfig = postgres ? 'config/web.local.yaml' : 'config/local.yaml';
 let existing = false;
 try {
-  await lstat('config/local.yaml');
+  await lstat(localConfig);
   existing = true;
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
-if (existing) console.log('Keeping existing config/local.yaml; no services or data were changed.');
-else if (flags.includes('--web')) {
+if (existing) console.log(`Keeping existing ${localConfig}; no services or data were changed.`);
+else if (postgres) {
   await copyFile(
     new URL('../config/example.yaml', import.meta.url),
-    'config/local.yaml',
+    localConfig,
     constants.COPYFILE_EXCL
   );
   console.log(
-    'Created the generic Web template. Configure an independent PostgreSQL database and controlled credentials before starting the API.'
+    'Created config/web.local.yaml for PostgreSQL. Configure the database and credentials, then run npm run dev web -- --config config/web.local.yaml.'
   );
 } else {
   const dataRoot = resolve('.local/personal');
   const filename = resolve(dataRoot, 'config.yaml');
   await mkdir(dataRoot, { recursive: true });
-  const config = YAML.parse(
-    await readFile(new URL('../config/example.yaml', import.meta.url), 'utf8')
+  const desktopTemplate = await readFile(
+    new URL('../apps/desktop/resources/config.desktop.yaml', import.meta.url),
+    'utf8'
   );
-  config.personal = { dataRoot };
-  config.database = null;
-  config.secrets = null;
-  config.models = null;
-  config.dev = { ui: { upstream: 'http://127.0.0.1:5173' } };
+  const config = YAML.parse(
+    desktopTemplate
+      .replaceAll('{{port}}', '9900')
+      .replaceAll('{{dataRoot}}', () => JSON.stringify(dataRoot))
+  );
+  config.dev = { ui: { upstream: 'http://127.0.0.1:9901' } };
   try {
     await writeFile(filename, YAML.stringify(config), { flag: 'wx', mode: 0o600 });
   } catch (error) {
@@ -63,13 +68,13 @@ else if (flags.includes('--web')) {
   try {
     await symlink(relative(resolve('config'), filename), 'config/local.yaml', 'file');
     console.log(
-      'Prepared local desktop development. Run npm run dev; the trusted desktop host manages the local owner, SQLite and OS keychain. Configure real models through the application.'
+      'Prepared local SQLite development. Run npm run dev for desktop or npm run dev web for the browser.'
     );
   } catch (error) {
     if (error.code === 'EEXIST') console.log('Keeping concurrently created config/local.yaml.');
     else if (process.platform === 'win32' && error.code === 'EPERM')
       console.log(
-        'Symlinks are unavailable. Run npm run dev -- --config .local/personal/config.yaml.'
+        `Symlinks are unavailable. Run npm run dev${flags.includes('--web') ? ' web' : ''} -- --config .local/personal/config.yaml.`
       );
     else throw error;
   }

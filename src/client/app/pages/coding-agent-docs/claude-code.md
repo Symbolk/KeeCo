@@ -45,9 +45,9 @@ Claude Code 会读取 Anthropic 相关环境变量。把平台 Key 同时写入 
 macOS / Linux：
 
 ```bash
-export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
-export ANTHROPIC_API_KEY="$TONGMING_MAAS_API_KEY"
-export ANTHROPIC_AUTH_TOKEN="$TONGMING_MAAS_API_KEY"
+export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"
+export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"
 export ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
 export ANTHROPIC_MODEL="<authorized-model-id>"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"
@@ -58,9 +58,9 @@ export ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 Windows PowerShell：
 
 ```powershell
-$env:TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
-$env:ANTHROPIC_API_KEY=$env:TONGMING_MAAS_API_KEY
-$env:ANTHROPIC_AUTH_TOKEN=$env:TONGMING_MAAS_API_KEY
+$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:ANTHROPIC_API_KEY=$env:KEECO_MAAS_API_KEY
+$env:ANTHROPIC_AUTH_TOKEN=$env:KEECO_MAAS_API_KEY
 $env:ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
 $env:ANTHROPIC_MODEL="<authorized-model-id>"
 $env:ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"
@@ -74,9 +74,9 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 
 ```bash
 mkdir -p ~/.config/tongming
-printf '%s\n' 'export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"' > ~/.config/tongming/claude-code.env
-printf '%s\n' 'export ANTHROPIC_API_KEY="$TONGMING_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
-printf '%s\n' 'export ANTHROPIC_AUTH_TOKEN="$TONGMING_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
+printf '%s\n' 'export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"' > ~/.config/tongming/claude-code.env
+printf '%s\n' 'export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
+printf '%s\n' 'export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
 chmod 600 ~/.config/tongming/claude-code.env
 printf '%s\n' 'source ~/.config/tongming/claude-code.env' >> ~/.zshrc
 source ~/.zshrc

@@ -213,6 +213,9 @@ describe('CodingAgentPage', () => {
     expect(screen.getByRole('heading', { name: '验证' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '常见问题' })).toBeTruthy();
     expect(screen.getByText('完整教程')).toBeTruthy();
+    expect(container.querySelector('.coding-agent-doc-markdown')?.textContent).toContain(
+      'env_key = "KEECO_MAAS_API_KEY"'
+    );
     expect(screen.getAllByText(/macOS \/ Linux/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Windows 推荐使用/)).toBeTruthy();
     expect(screen.getAllByText(/npm install --global @openai\/codex/).length).toBeGreaterThan(0);
@@ -228,7 +231,7 @@ describe('CodingAgentPage', () => {
       )
     );
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining('apiKeyEnv: TONGMING_MAAS_API_KEY')
+      expect.stringContaining('apiKeyEnv: KEECO_MAAS_API_KEY')
     );
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('# KeeCo / Codex'));
     expect(writeText).toHaveBeenCalledWith(
@@ -325,6 +328,9 @@ describe('CodingAgentPage', () => {
     expect(container.textContent).toContain('settings.json');
     expect(container.textContent).toContain('优先于当前终端临时设置的同名环境变量');
     expect(container.textContent).toContain('chmod 600');
+    expect(container.querySelector('.coding-agent-doc-markdown')?.textContent).toContain(
+      'export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"'
+    );
     expect(container.textContent).toContain('messages.1.tool_calls');
     expect(container.textContent).toContain('网关请求追踪');
     expect(container.textContent).toContain('只读分析');
@@ -340,7 +346,7 @@ describe('CodingAgentPage', () => {
       )
     );
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining('export ANTHROPIC_API_KEY="$TONGMING_MAAS_API_KEY"')
+      expect.stringContaining('export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"')
     );
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining('export ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"')

@@ -96,14 +96,14 @@ model = "<authorized-model-id>"
 [model_providers.tongming-maas]
 name = "{{PRODUCT_NAME}}"
 base_url = "{{PLATFORM_ORIGIN}}/api/gateway/v1"
-env_key = "TONGMING_MAAS_API_KEY"
+env_key = "KEECO_MAAS_API_KEY"
 wire_api = "responses"
 ```
 
 再把 Key 放进终端环境：
 
 ```bash
-export TONGMING_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
 ```
 
 `wire_api = "responses"` 时，Codex 会访问平台的 `/responses` 端点。平台会把请求归到 Coding Agent 用量中。

@@ -1,3 +1,4 @@
+import { localBrowserSocketProtocols } from '../auth/localBrowserSocket';
 import type { AssetText } from '@keeco/contracts';
 import type { AsrProviderKey } from './asrSettings';
 import { apiBaseUrl, apiQuery, apiUpdate } from './client';
@@ -51,7 +52,8 @@ export class ASRStreamClient {
       };
       let socket: WebSocket;
       try {
-        socket = new WebSocket(asrStreamURL(this.modelId), asrStreamProtocol);
+        const url = asrStreamURL(this.modelId);
+        socket = new WebSocket(url, localBrowserSocketProtocols(url, asrStreamProtocol));
       } catch {
         reject(new Error('无法建立语音识别连接'));
         return;

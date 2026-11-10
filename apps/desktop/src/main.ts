@@ -1,3 +1,9 @@
+import {
+  localBrowserOrigin,
+  localBrowserAccessPage,
+  browserAuthorize,
+  browserRevoke
+} from '@keeco/contracts/local-browser-access';
 import { CompanionWindow } from './companion-window.js';
 import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
 import { CompanionSystemNotifications } from './companion-notifications.js';
@@ -852,10 +858,65 @@ class DesktopHost {
           },
           show: () => this.show(),
           checkUpdate: () => void this.checkUpdateFromMenu(),
+          browserAccess: (action) => void this.changeBrowserAccess(action),
           quit: () => this.requestQuit('menu-quit')
         })
       )
     );
+  }
+
+  private changingBrowserAccess = false;
+
+  private async changeBrowserAccess(action: 'authorize' | 'revoke'): Promise<void> {
+    if (this.changingBrowserAccess || this.quitting) return;
+    this.changingBrowserAccess = true;
+    const t = (source: string) => desktopText(source, this.language);
+    const authorize = action === 'authorize';
+    const label = t(authorize ? '授权并在浏览器打开' : '撤销所有浏览器访问');
+    try {
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        message: label,
+        detail: t(
+          authorize
+            ? '默认浏览器将以本机所有者身份读取和修改 KeeCo 数据，直到授权到期或被撤销。'
+            : '所有已授权浏览器将失去本机访问权限。桌面应用和已保存的数据不受影响。'
+        ),
+        buttons: [label, t('取消')],
+        defaultId: 1,
+        cancelId: 1
+      });
+      if (response !== 0 || this.quitting) return;
+      const origin = this.origin;
+      if (!origin || !this.supervisor) throw new Error('host_unavailable');
+      const proof = await this.supervisor.requestLocalBootstrapProof(
+        authorize ? 'authorize-browser' : 'revoke-browser'
+      );
+      const result = await fetch(origin + (authorize ? browserAuthorize : browserRevoke), {
+        method: 'POST',
+        headers: { origin, 'x-keeco-local-proof': proof },
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!result.ok) throw new Error('host_request_failed');
+      if (authorize) {
+        const { ticket } = (await result.json()) as { ticket?: unknown };
+        if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket))
+          throw new Error('invalid_ticket');
+        await shell.openExternal(
+          localBrowserOrigin(origin) + localBrowserAccessPage + '#' + ticket
+        );
+      } else {
+        await dialog.showMessageBox({ type: 'info', message: t('已撤销所有浏览器访问') });
+      }
+    } catch {
+      await dialog.showMessageBox({
+        type: 'warning',
+        message: t('操作未完成，请确认本机服务可用后重试。')
+      });
+    } finally {
+      this.changingBrowserAccess = false;
+    }
   }
 
   private checkingUpdateFromMenu = false;

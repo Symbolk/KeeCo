@@ -149,6 +149,7 @@ describe('AuthProvider', () => {
   });
 
   it('bootstraps a local owner without exposing account fields or opening account presence', async () => {
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
     vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
     const view = {
       kind: 'local-owner' as const,

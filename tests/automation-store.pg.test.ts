@@ -417,7 +417,7 @@ describePg('automation durable owner-scoped work', () => {
     const root = new Context();
     const fiber = root.plugin(
       createAutomationPlugin({
-        pool,
+        store,
         now: () => now,
         tickMs: 60_000,
         execution: {

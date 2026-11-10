@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-10T07:14:02.224Z",
+  "updatedAt": "2026-11-10T08:38:27.526Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -3432,7 +3432,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-host-auth.ts:98",
+        "locator": "apps/api/src/local-host-auth.ts:104",
         "route": "GET /api/public/v1/auth-mode"
       },
       "evidence": [
@@ -5390,7 +5390,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/asrStream.ts",
-          "line": 243,
+          "line": 245,
           "group": "fetchSpeechModels",
           "anchor": "/api/self/v1/asr-models"
         }
@@ -5433,7 +5433,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/asrStream.ts",
-          "line": 178,
+          "line": 180,
           "group": "fetchAsrPreference",
           "anchor": "/api/self/v1/asr-preference"
         }
@@ -5531,7 +5531,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/asrStream.ts",
-          "line": 186,
+          "line": 188,
           "group": "preference",
           "anchor": "/api/self/v1/asr-preference/update"
         }
@@ -5586,7 +5586,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/asrStream.ts",
-          "line": 222,
+          "line": 224,
           "group": "literal:other"
         },
         {
@@ -13325,7 +13325,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11753",
+        "locator": "apps/api/src/app.ts:11754",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -16960,7 +16960,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-host-auth.ts:101",
+        "locator": "apps/api/src/local-host-auth.ts:107",
         "route": "POST /api/v1/auth/local-default"
       },
       "evidence": [
@@ -17073,7 +17073,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-host-auth.ts:101",
+        "locator": "apps/api/src/local-host-auth.ts:107",
         "route": "POST /api/v1/auth/local-host"
       },
       "evidence": [
@@ -21500,37 +21500,37 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 200,
+          "line": 201,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 242,
+          "line": 243,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 258,
+          "line": 259,
           "group": "raw",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 268,
+          "line": 269,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 331,
+          "line": 332,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 337,
+          "line": 338,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         }
@@ -21557,61 +21557,61 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 214,
+          "line": 215,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 219,
+          "line": 220,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 234,
+          "line": 235,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 285,
+          "line": 286,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 288,
+          "line": 289,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 291,
+          "line": 292,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 294,
+          "line": 295,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 297,
+          "line": 298,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 303,
+          "line": 304,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 317,
+          "line": 318,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         }
@@ -21638,7 +21638,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 206,
+          "line": 207,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/computer-use/apps"
         }
@@ -21668,7 +21668,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 723,
+          "line": 725,
           "group": "computerUseApi",
           "anchor": "/api/v1/interactions/computer-use/status"
         }
@@ -21703,7 +21703,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 341,
+          "line": 342,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/deliveries/"
         }
@@ -21742,7 +21742,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 744,
+          "line": 746,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -21777,7 +21777,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 748,
+          "line": 750,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -21812,7 +21812,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 753,
+          "line": 755,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints/"
         }
@@ -21859,7 +21859,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 779,
+          "line": 781,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -21894,7 +21894,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 783,
+          "line": 785,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -21929,7 +21929,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 788,
+          "line": 790,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices/"
         }
@@ -21972,7 +21972,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 812,
+          "line": 814,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/node-pairings"
         }
@@ -22011,7 +22011,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 813,
+          "line": 815,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes"
         }
@@ -22050,7 +22050,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 815,
+          "line": 817,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes/"
         }
@@ -22080,7 +22080,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 679,
+          "line": 681,
           "group": "interactionOpsApi",
           "anchor": "/api/v1/interactions/ops/status"
         }
@@ -22115,7 +22115,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 249,
+          "line": 250,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/resources"
         }
@@ -22150,7 +22150,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 204,
+          "line": 205,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/resources"
         }
@@ -22185,7 +22185,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 624,
+          "line": 626,
           "group": "literal:other"
         }
       ],
@@ -27722,7 +27722,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:291",
+        "locator": "apps/api/src/projects.ts:292",
         "route": "GET /api/v1/projects"
       },
       "evidence": [
@@ -27777,7 +27777,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:368",
+        "locator": "apps/api/src/projects.ts:369",
         "route": "POST /api/v1/projects"
       },
       "evidence": [
@@ -27832,7 +27832,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:374",
+        "locator": "apps/api/src/projects.ts:375",
         "route": "GET /api/v1/projects/:projectId"
       },
       "evidence": [
@@ -27887,7 +27887,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:473",
+        "locator": "apps/api/src/projects.ts:474",
         "route": "GET /api/v1/projects/:projectId/files/changes"
       },
       "evidence": [],
@@ -27917,7 +27917,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:506",
+        "locator": "apps/api/src/projects.ts:507",
         "route": "POST /api/v1/projects/:projectId/files/copy"
       },
       "evidence": [],
@@ -27947,7 +27947,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:512",
+        "locator": "apps/api/src/projects.ts:513",
         "route": "POST /api/v1/projects/:projectId/files/copy-to-project"
       },
       "evidence": [
@@ -27982,7 +27982,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:490",
+        "locator": "apps/api/src/projects.ts:491",
         "route": "POST /api/v1/projects/:projectId/files/directories"
       },
       "evidence": [],
@@ -28012,7 +28012,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:500",
+        "locator": "apps/api/src/projects.ts:501",
         "route": "POST /api/v1/projects/:projectId/files/move"
       },
       "evidence": [],
@@ -28042,7 +28042,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:483",
+        "locator": "apps/api/src/projects.ts:484",
         "route": "GET /api/v1/projects/:projectId/files/node"
       },
       "evidence": [
@@ -28081,7 +28081,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:572",
+        "locator": "apps/api/src/projects.ts:573",
         "route": "GET /api/v1/projects/:projectId/files/paths"
       },
       "evidence": [],
@@ -28111,7 +28111,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:603",
+        "locator": "apps/api/src/projects.ts:604",
         "route": "POST /api/v1/projects/:projectId/files/remove"
       },
       "evidence": [],
@@ -28141,7 +28141,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:526",
+        "locator": "apps/api/src/projects.ts:527",
         "route": "POST /api/v1/projects/:projectId/files/remove-node"
       },
       "evidence": [],
@@ -28171,7 +28171,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:587",
+        "locator": "apps/api/src/projects.ts:588",
         "route": "POST /api/v1/projects/:projectId/files/write"
       },
       "evidence": [
@@ -28261,7 +28261,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:337",
+        "locator": "apps/api/src/projects.ts:338",
         "route": "POST /api/v1/projects/:projectId/local-folder"
       },
       "evidence": [
@@ -28431,7 +28431,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:816",
+        "locator": "apps/api/src/projects.ts:817",
         "route": "GET /api/v1/projects/:projectId/workspace/branches"
       },
       "evidence": [],
@@ -28461,7 +28461,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:825",
+        "locator": "apps/api/src/projects.ts:826",
         "route": "POST /api/v1/projects/:projectId/workspace/branches"
       },
       "evidence": [],
@@ -28491,7 +28491,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:837",
+        "locator": "apps/api/src/projects.ts:838",
         "route": "GET /api/v1/projects/:projectId/workspace/commit-preview"
       },
       "evidence": [],
@@ -28521,7 +28521,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:847",
+        "locator": "apps/api/src/projects.ts:848",
         "route": "POST /api/v1/projects/:projectId/workspace/commit-staged"
       },
       "evidence": [],
@@ -28551,7 +28551,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:767",
+        "locator": "apps/api/src/projects.ts:768",
         "route": "GET /api/v1/projects/:projectId/workspace/conflict"
       },
       "evidence": [
@@ -28586,7 +28586,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:779",
+        "locator": "apps/api/src/projects.ts:780",
         "route": "POST /api/v1/projects/:projectId/workspace/conflict"
       },
       "evidence": [
@@ -28621,7 +28621,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:237",
+        "locator": "apps/api/src/projects.ts:238",
         "route": "GET /api/v1/projects/:projectId/workspace/environment"
       },
       "evidence": [
@@ -28656,7 +28656,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:247",
+        "locator": "apps/api/src/projects.ts:248",
         "route": "GET /api/v1/projects/:projectId/workspace/environment/cache"
       },
       "evidence": [],
@@ -28686,7 +28686,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:270",
+        "locator": "apps/api/src/projects.ts:271",
         "route": "POST /api/v1/projects/:projectId/workspace/environment/cancel"
       },
       "evidence": [],
@@ -28716,7 +28716,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:263",
+        "locator": "apps/api/src/projects.ts:264",
         "route": "POST /api/v1/projects/:projectId/workspace/environment/clear"
       },
       "evidence": [],
@@ -28746,7 +28746,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:253",
+        "locator": "apps/api/src/projects.ts:254",
         "route": "POST /api/v1/projects/:projectId/workspace/environment/prepare"
       },
       "evidence": [],
@@ -28776,7 +28776,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:277",
+        "locator": "apps/api/src/projects.ts:278",
         "route": "GET /api/v1/projects/:projectId/workspace/executions"
       },
       "evidence": [
@@ -28811,7 +28811,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:793",
+        "locator": "apps/api/src/projects.ts:794",
         "route": "GET /api/v1/projects/:projectId/workspace/index"
       },
       "evidence": [
@@ -28846,7 +28846,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:803",
+        "locator": "apps/api/src/projects.ts:804",
         "route": "POST /api/v1/projects/:projectId/workspace/index"
       },
       "evidence": [
@@ -28881,7 +28881,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:744",
+        "locator": "apps/api/src/projects.ts:745",
         "route": "GET /api/v1/projects/:projectId/workspace/operation"
       },
       "evidence": [
@@ -28916,7 +28916,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:755",
+        "locator": "apps/api/src/projects.ts:756",
         "route": "POST /api/v1/projects/:projectId/workspace/operation"
       },
       "evidence": [
@@ -28951,7 +28951,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:624",
+        "locator": "apps/api/src/projects.ts:625",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery"
       },
       "evidence": [
@@ -28986,7 +28986,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:633",
+        "locator": "apps/api/src/projects.ts:634",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery/download"
       },
       "evidence": [],
@@ -29016,7 +29016,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:656",
+        "locator": "apps/api/src/projects.ts:657",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery/entry"
       },
       "evidence": [],
@@ -29046,7 +29046,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:666",
+        "locator": "apps/api/src/projects.ts:667",
         "route": "POST /api/v1/projects/:projectId/workspace/recovery/resolve"
       },
       "evidence": [],
@@ -29082,7 +29082,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:329",
+        "locator": "apps/api/src/projects.ts:330",
         "route": "POST /api/v1/projects/local-folder/choose"
       },
       "evidence": [
@@ -29137,7 +29137,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:355",
+        "locator": "apps/api/src/projects.ts:356",
         "route": "POST /api/v1/projects/local-folder/create"
       },
       "evidence": [
@@ -29243,7 +29243,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:386",
+        "locator": "apps/api/src/projects.ts:387",
         "route": "POST /api/v1/projects/session-pages"
       },
       "evidence": [
@@ -36694,7 +36694,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:2735",
+        "locator": "apps/api/src/local-entry.ts:2736",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [],
@@ -36724,7 +36724,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app-core.ts:270",
+        "locator": "apps/api/src/app-core.ts:283",
         "route": "GET /api/v1/system/local-runtime"
       },
       "evidence": [
@@ -47557,19 +47557,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:6734"
+      "locator": "apps/api/src/app.ts:6735"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:6745"
+      "locator": "apps/api/src/app.ts:6746"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12142"
+      "locator": "apps/api/src/app.ts:12143"
     },
     {
       "method": "POST",
@@ -48643,85 +48643,85 @@
       "method": "POST",
       "path": "/api/v1/projects/:projectId/update",
       "matchPath": "/api/v1/projects/{}/update",
-      "locator": "apps/api/src/projects.ts:380"
+      "locator": "apps/api/src/projects.ts:381"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/sessions",
       "matchPath": "/api/v1/projects/{}/sessions",
-      "locator": "apps/api/src/projects.ts:413"
+      "locator": "apps/api/src/projects.ts:414"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/materials",
       "matchPath": "/api/v1/projects/{}/materials",
-      "locator": "apps/api/src/projects.ts:432"
+      "locator": "apps/api/src/projects.ts:433"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/materials",
       "matchPath": "/api/v1/projects/{}/materials",
-      "locator": "apps/api/src/projects.ts:438"
+      "locator": "apps/api/src/projects.ts:439"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/materials/:materialId/remove",
       "matchPath": "/api/v1/projects/{}/materials/{}/remove",
-      "locator": "apps/api/src/projects.ts:452"
+      "locator": "apps/api/src/projects.ts:453"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files",
       "matchPath": "/api/v1/projects/{}/files",
-      "locator": "apps/api/src/projects.ts:466"
+      "locator": "apps/api/src/projects.ts:467"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files/entry",
       "matchPath": "/api/v1/projects/{}/files/entry",
-      "locator": "apps/api/src/projects.ts:536"
+      "locator": "apps/api/src/projects.ts:537"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files/search",
       "matchPath": "/api/v1/projects/{}/files/search",
-      "locator": "apps/api/src/projects.ts:555"
+      "locator": "apps/api/src/projects.ts:556"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/files/edit",
       "matchPath": "/api/v1/projects/{}/files/edit",
-      "locator": "apps/api/src/projects.ts:597"
+      "locator": "apps/api/src/projects.ts:598"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace",
       "matchPath": "/api/v1/projects/{}/workspace",
-      "locator": "apps/api/src/projects.ts:676"
+      "locator": "apps/api/src/projects.ts:677"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace/diff",
       "matchPath": "/api/v1/projects/{}/workspace/diff",
-      "locator": "apps/api/src/projects.ts:690"
+      "locator": "apps/api/src/projects.ts:691"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace/log",
       "matchPath": "/api/v1/projects/{}/workspace/log",
-      "locator": "apps/api/src/projects.ts:719"
+      "locator": "apps/api/src/projects.ts:720"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/workspace/commit",
       "matchPath": "/api/v1/projects/{}/workspace/commit",
-      "locator": "apps/api/src/projects.ts:858"
+      "locator": "apps/api/src/projects.ts:859"
     },
     {
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/project",
       "matchPath": "/api/v1/sessions/{}/project",
-      "locator": "apps/api/src/projects.ts:879"
+      "locator": "apps/api/src/projects.ts:880"
     },
     {
       "method": "GET",
@@ -49484,7 +49484,7 @@
       },
       {
         "file": "src/client/shared/api/asrStream.ts",
-        "line": 54,
+        "line": 56,
         "group": "module",
         "kind": "WebSocket"
       },
@@ -49496,7 +49496,7 @@
       },
       {
         "file": "src/client/shared/api/interactions.ts",
-        "line": 444,
+        "line": 446,
         "group": "module",
         "kind": "WebSocket"
       },

@@ -7,7 +7,8 @@ import {
 } from './project-tree-transfer.js';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectFileEntry, ProjectFileMoveResult } from '@keeco/contracts';
-import { ProjectError, type ProjectActor } from './projects-pg.js';
+import { ProjectError } from './project-errors.js';
+import type { ProjectActor } from './project-store.js';
 import type { SessionSqliteDatabase, SessionSqlStatement } from './sqlite.js';
 import {
   observeProjectTreeNode,

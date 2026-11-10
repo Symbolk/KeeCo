@@ -1,4 +1,4 @@
-import type { AutomationStore } from './store.js';
+import type { AutomationStore } from './store-port.js';
 import type { AutomationRun, AutomationWork } from './types.js';
 
 /** A business refusal is terminal; transport/storage failures are recoverable. */

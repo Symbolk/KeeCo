@@ -2,7 +2,7 @@
 100644	47e633468512070ff5ad10e5c5b3f6782692529d	.editorconfig
 100644	17b1d4c0b59a28082609da9ede8ccbe7a764955f	.github/ISSUE_TEMPLATE/bug_report.md
 100644	0231c7cddce453b3f7f8c4b047e61b697d9c3060	.github/PULL_REQUEST_TEMPLATE.md
-100644	0d89d6667f525db65684f0a011fe8d20f927b05f	.github/workflows/check.yml
+100644	c34ba6129e9d793b65372c94820081a00d937b8a	.github/workflows/check.yml
 100644	e2e92646fedacfacacb8fe633e1aea3f0d10d090	.gitignore	scripts/public-projection/overrides/.gitignore
 100644	f716556339be6a3d58eb61cb45ab8706013a1ada	.ignore
 100644	d9ca8860b092f4d36ea10a4883343019566769fb	.npmrc
@@ -11,8 +11,8 @@
 100644	325dc062aac72d9afdda05ad551a56301d3cad14	.prettierrc.json
 100644	9ad3d71be1e23ec44eee9850961884f2126c3af6	AGENTS.md	scripts/public-projection/overrides/AGENTS.md
 100644	ec0004d9bd3ece4b67877a3bcff9fdd7da657a30	CLAUDE.md
-100644	aa2da0d3ee6d3f94926fec4eef54c55cc4cd7c91	CONTRIBUTING.md	scripts/public-projection/overrides/CONTRIBUTING.md
-100644	0d60b0fe0e0c23b28ae7ee4b8ea009b15b7e6ec5	README.md
+100644	29b96d07c585a38de47948f19493cd21e092c329	CONTRIBUTING.md	scripts/public-projection/overrides/CONTRIBUTING.md
+100644	158c3c859d0976cdd1653437c2a13fe0e065ab18	README.md
 100644	face66f76cbd2d6cae1403cce465a7e7f365f1f8	SECURITY.md
 100644	1e18b09f816d76c617d781bb573e4a42b5e4008e	apps/api/package.json
 100644	2be326b637afb3db5d58cce4f86909d2de0eb918	apps/api/src/a2a-peers.ts
@@ -40,7 +40,7 @@
 100644	90509a77e1785b259e2d03ff540c5d2b1c8bcadb	apps/api/src/agent-session-debug.ts
 100644	911e646c9150ad19b65ccd63909d8ff3840ad720	apps/api/src/agent-store-authority.ts
 100644	dd7a6c6eb2b0f4e0916abb59fd8ec3b56894593a	apps/api/src/agent-store-publication.ts
-100644	f6f4652b322450d71fbd1e4b3ce4f4d855ae7c37	apps/api/src/app-core.ts
+100644	b2f856b2931c4c6c2b3ee041629af80d5e5ea9b2	apps/api/src/app-core.ts
 100644	df7732d282d7dd36c6f3f6f9f79c5e5d18d1bf91	apps/api/src/app-store-agenda-calendars.ts
 100644	baf3f6c1ee4777f4b68e580461d9ca97113af272	apps/api/src/app-store-application-policy.ts
 100644	6b38e6ebd6e98245483512ec1f44287fd92f15b7	apps/api/src/app-store-credential-authority.ts
@@ -65,7 +65,7 @@
 100644	53b450a07543886088f7c900596be0474feb537c	apps/api/src/app-store-system-calendar.ts
 100644	26cb26145a87600aa9285a9e1c40fcc55117324e	apps/api/src/app-store-usage-navigation.ts
 100644	bad50f0950dc67b507c302ad6804be1fb7347527	apps/api/src/app-store.ts
-100644	3467bcfed24af9f6f4ecd3461dd6b289dbdd0813	apps/api/src/app.ts
+100644	2ab582c002566ea88150ead5f8ead5a745a2b881	apps/api/src/app.ts
 100644	5d84a9a06e7208632b1a22667072b5cd623cd18f	apps/api/src/application-permissions.ts
 100644	29f2f5304f48c492eb110d975cc441b088ebee31	apps/api/src/artifacts.ts
 100644	91d2920a40a66ce721fc1502e26f6a71662e3b1b	apps/api/src/asr.ts
@@ -201,6 +201,7 @@
 100644	d25e0420b6ae5c360354751565cc02e7b386f74a	apps/api/src/local-authoring-models.ts
 100644	32e9b3de0e1c1ff2b6b848280400d6d0165d0271	apps/api/src/local-authoring.ts
 100644	cc4f335b9a2dcd5b2e7ea4ec8f7d6f7c40ebf592	apps/api/src/local-automation.ts
+100644	96dd810585c075acc7c87e7e7416b7bdf5f30a44	apps/api/src/local-browser-access.ts
 100644	7fb475bfe4d5aab4a362d9c2c932b76f5f3bee1e	apps/api/src/local-builtin-tools.ts
 100644	caf86d7de89b2971d1fae77728be0b123c09cdd5	apps/api/src/local-connected-models.ts
 100644	d22847c3dd59130d12390714f534ae10067e0a38	apps/api/src/local-connector-migration.ts
@@ -226,7 +227,7 @@
 100644	a42893295c6d2964440d51ecc6ade9018db4d137	apps/api/src/local-document-handoff.ts
 100644	ab258614c922a0718d8e27dff1bb8614d3af0c3b	apps/api/src/local-documents-authority.ts
 100644	f13e4abe48c46df8e4182ed5e1a3889c284b7692	apps/api/src/local-domain-history-evidence.ts
-100644	5450a993a56e1f8167983d874fabf536debf11f2	apps/api/src/local-entry.ts
+100644	bf685660f3c7fde4947cbb4ecf8bd06f6bbbe97c	apps/api/src/local-entry.ts
 100644	aad258db07acfe95dd210388c030d4f4aa822cbf	apps/api/src/local-feishu-agenda.ts
 100644	1fdf07ffed1df853336d3822cf69e1de8961251b	apps/api/src/local-file-artifacts.ts
 100644	4503f0c6c11d2c8ef1c7c101654588211bfc648d	apps/api/src/local-file-legacy-media.ts
@@ -240,7 +241,7 @@
 100644	b287cebc9d06a001b59c2b31f02284de8b29df96	apps/api/src/local-goal-calendar.ts
 100644	bed76296de4f6327e79cbab7c7452564d490cb1a	apps/api/src/local-graph-waits.ts
 100644	b7e4d5963e949686e48175bb97f363b257563b9c	apps/api/src/local-graph.ts
-100644	1cc512b795a658226fd99d4a2b9590716273b9bd	apps/api/src/local-host-auth.ts
+100644	455261dc013cbf0c019119c2f645edcaa2bf78c5	apps/api/src/local-host-auth.ts
 100644	61139d92b31ea3badf50e4f2eadbe3e61f675278	apps/api/src/local-interaction.ts
 100644	3e38628c8260ea283d74c06a0097bead09ddf82c	apps/api/src/local-maintenance.ts
 100644	fa142bbb971924e8d69813c90a4c78dce57f8711	apps/api/src/local-meeting-audio.ts
@@ -339,7 +340,7 @@
 100644	1c3e835293c55e50addbebbb30e35fb253ddf2cc	apps/api/src/process-supervisor.ts
 100644	eaa9df1c940aa0ab8a2075e8ca93f26a2fc7c792	apps/api/src/project-application-policy.ts
 100644	58c15a02dd51d1187c7927065320f807f5ef2cda	apps/api/src/project-navigation.ts
-100644	dba2cdc6b340c250bd64ba66b8ebada58902fe5f	apps/api/src/projects.ts
+100644	8cf5d13f820010deb355a66f047b8709b028144c	apps/api/src/projects.ts
 100644	5e4ab745d0de2d8eb02ed053b9697fca9badeafd	apps/api/src/protocol-authentication.ts
 100644	a720f661f1990081b1bee176279acd2b5313dcde	apps/api/src/published-admission.ts
 100644	ad2ea8858fd6ad8bad58a09d23e2500954ce39d5	apps/api/src/remote-account-claim.ts
@@ -446,7 +447,7 @@
 100644	e251030d1bc864baa047d59952bf5bcf58822589	apps/cli/src/runs.ts
 100644	886d8fe336160a6e455ab3a180c417e3f3af0e42	apps/cli/src/trusted-worker-modules.ts
 100644	7449ab40f8967543a4633af1ed1fbea2c0bdefca	apps/cli/src/users.ts
-100644	4405adf816274c38e29ee1e68ce691e8c305f176	apps/cli/src/worker.ts
+100644	cdde873458817bbad10d1cdc52e96335dc8e0719	apps/cli/src/worker.ts
 100644	f360645a8cdbe47a9666a8f988e048f229068d04	apps/cli/tsconfig.json
 100644	c9df31d0809dfcd5cbcf45d91392ef13bdc6b9e2	apps/desktop/MANUAL-ACCEPTANCE.md
 100644	a73960e83a6811247d7db04c8c3ba66b39e85112	apps/desktop/README.md	scripts/public-projection/overrides/apps/desktop/README.md
@@ -461,8 +462,8 @@
 100644	218682a4d1c004af50a5cdee0463eaf99b63a6cd	apps/desktop/resources/config.desktop.yaml
 100644	64ed7bf59f628703bbaaa311e95a9f6c2cba50e0	apps/desktop/scripts/verify-package.mjs
 100644	d70ee62d87ba1cb9473acc1ccdaee7b221be11de	apps/desktop/src/agenda-notifications.ts
-100644	82caf0f36d0feb174aaf70f34a283574d780a2e7	apps/desktop/src/application-menu.ts
-100644	f9ac9f89f38d7ca3f61dd6685a2652e435544b4c	apps/desktop/src/backend-supervisor.ts
+100644	d2a81939cb4355ff7a02c7dc3d72478fa896b417	apps/desktop/src/application-menu.ts
+100644	9deebfa8c0daa6b27b2ee2ec1d1f0d25f16dca4b	apps/desktop/src/backend-supervisor.ts
 100644	f28c4f4b14fa351ecf80df186aa5f7612e3c67bc	apps/desktop/src/cache-maintenance.ts
 100644	95bd971bc1f4ebd41237ff8a39d60b72ce41416a	apps/desktop/src/capture-wake-lock.ts
 100644	9aa3275cb9b2e028e9f9116295bcdcb0d14b29c0	apps/desktop/src/companion-notifications.ts
@@ -471,8 +472,8 @@
 100644	3561b28af8c01fb8d1b3b83a9cf07470aef6fca3	apps/desktop/src/config-bootstrap.ts
 100644	319ce38b215b3c943fb2047f95c6f9d452e72c9b	apps/desktop/src/control-core.ts
 100644	e58a1b884fe0583fcc09a546e47445a92a5c9f9e	apps/desktop/src/host-control.ts
-100644	0a8a4bd09cfcda93ee75d0e017a87278653d4aeb	apps/desktop/src/localization.ts
-100644	fbcb20b619f8b1b679a33ae7d3e4fb25e0479088	apps/desktop/src/main.ts
+100644	161cb9f58d703097207ca824a86880e574ab477a	apps/desktop/src/localization.ts
+100644	31b38ed128790edf43b02184612db6e3f8a6fbb5	apps/desktop/src/main.ts
 100644	422e4b3557e097ecdf6f8d760ae88548bdf30d24	apps/desktop/src/manual-update.ts
 100644	ef49835aa5a0fffd25197206a4fc940bf5159eea	apps/desktop/src/meeting-launch.ts
 100644	fa998e07014d14412583f1db36eb76b39f64eff8	apps/desktop/src/preload.cjs
@@ -798,7 +799,7 @@
 100644	e9ded236972a4f85be26de0b7dfea1bd4fcb8f46	docs/market-detail-preview/package.json
 100644	bec033273616adad593fa5db36f1c7ce3bd29c4e	docs/market-detail-preview/sidebars.mjs
 100644	9c297ee8c88bb9a5576105cfdb67655374c49907	docs/market-detail-preview/src/components/ResourceActions.jsx
-100644	5cb8ac0ba6ab2693621d0216ed2d3c304ee398e6	docs/migration/api-coverage.json	scripts/public-projection/overrides/docs/migration/api-coverage.json
+100644	b3aa3910f4a7d4d23921f696ddae4e2218d49db4	docs/migration/api-coverage.json	scripts/public-projection/overrides/docs/migration/api-coverage.json
 100644	8ef374db936f4f9a23450e7917f216962c350657	docs/migration/retired-apis.md	scripts/public-projection/overrides/docs/migration/retired-apis.md
 100644	282519414edcbcd698033915db5e5d5bd060ff8f	docs/plans/2026-10-30-design-tokens-and-page-skeletons.md
 100644	868090187558ad3be24b048c2f14dd4821551ea0	docs/plans/2026-11-08-cordis-architecture-integration-plan.md	scripts/public-projection/overrides/docs/plans/2026-11-08-cordis-architecture-integration-plan.md
@@ -1450,15 +1451,16 @@
 100644	c0ed943dee09677e39cedf5d05b8e4388e687d32	packages/automation/src/contracts/index.ts
 100644	6dea695002482055a96d28338f1ccff2cba100c0	packages/automation/src/contracts/schedule.ts
 100644	0f51dae8b36c7c67dc5dd5b2595b445cb632bd93	packages/automation/src/creator.ts
-100644	1c5799821302f5e1c6c192c4f78ed05ebedad3a7	packages/automation/src/dispatcher.ts
+100644	07acc60fd07e86c45ea82ee3a5e5e83ba862ea0b	packages/automation/src/dispatcher.ts
 100644	2401c355c5f4cc8e0d0e4aaa22fdbf0433bba899	packages/automation/src/index.ts
 100644	b5928a4edf85f00d32756e0bb2886fd0a282bc09	packages/automation/src/management.ts
-100644	b3b909c0f2956c9a1535998df4bab5e974d726ce	packages/automation/src/plugin.ts
+100644	5682885be1d7fa86b22a04fbb147f0854516caa1	packages/automation/src/plugin.ts
 100644	79beef1e34f9a57dab1fd8cd7a66da580df6f9f1	packages/automation/src/server.ts
 100644	56a72a84df2d823bd9803c98cffc016c9437150d	packages/automation/src/session-tools.ts
 100644	418463c0d05c19f0f201b0626768ded082bf6a3d	packages/automation/src/skills.ts
-100644	01da3bddfe49412d1e219f8d88ebb6c1570d2be8	packages/automation/src/sqlite.ts
-100644	90ca9422633e2c43329696513bfc0817fd8a925e	packages/automation/src/store.ts
+100644	9ebb2410d3da9214974b9f953b07dba5e29fdbd1	packages/automation/src/sqlite.ts
+100644	f9c26249b301166f1429e40f6bb59ccf5ccad4fb	packages/automation/src/store-port.ts
+100644	784f045247f3cfef431f0daa4ce599708e8cf1f9	packages/automation/src/store.ts
 100644	976bb0f676f477016174ab5093a36581826fa7a2	packages/automation/src/tools.ts
 100644	302388706d760361738b6c9314d9df643d709b16	packages/automation/src/types.ts
 100644	498aef45f87addbbd2077168af8b8499b34fb01d	packages/automation/tsconfig.json
@@ -1500,7 +1502,7 @@
 100644	fdb695131bd1345661108460445aa480eff348c3	packages/config/src/index.ts
 100644	10f2377bba84ec832337f89618dd2d4dacbc4e16	packages/config/src/plugin-configuration.ts
 100644	6709ee5436f1d728e10319158f10709f7d62f83f	packages/config/tsconfig.json
-100644	7fda21d1e70773cf58c1a07df3116175ea212e3b	packages/contracts/package.json
+100644	6152abe6ca604ad11d6ef603653425779082ec74	packages/contracts/package.json
 100644	a0608610e63409f0ceb1ccd5fe54a00a193c790c	packages/contracts/src/agent-authoring-path.ts
 100644	0229d3c09ae87a5d350e20d1067624cff876dc4a	packages/contracts/src/app-store.ts
 100644	96165323f4c50acdb910185cf7f0d661a1cc3c8d	packages/contracts/src/application-invocation.ts
@@ -1552,6 +1554,7 @@
 100644	1f4c2bf1dfadbc4d112631a56ab3b7ebbe2bb31f	packages/contracts/src/interaction/receipts.ts
 100644	91c2c8f1289f1fb8c0fe4f4f2f3ff8019d91e4d1	packages/contracts/src/interaction/version.ts
 100644	64b30ec3773828f7ef227c0543be30ac600614ee	packages/contracts/src/json-domain.ts
+100644	8aeef291d4f83d855beb03148d5f23c9216e95bc	packages/contracts/src/local-browser-access.ts
 100644	4616925ce5980c12be9ae4b2c054459d60bf13cb	packages/contracts/src/local-runtime.ts
 100644	fe91486a05ae16c7fca0563aded4a9f77092a2ea	packages/contracts/src/meeting-agenda.ts
 100644	6c44ac9cf656f3125219c362868b47b21563f665	packages/contracts/src/meeting-links.ts
@@ -2043,7 +2046,8 @@
 100644	e91e251e71cbcd456a88fa75c4efb526b3342b10	packages/identity/src/local-owner-history.ts
 100644	325c88edde3be7a576317ebd29bd8ba75b9d935d	packages/identity/src/local-owner-migration.ts
 100644	eeb184c94699f625b83837977d9186a44bf3491b	packages/identity/src/local-owner-principal.ts
-100644	8f7f3141c36da42650e21bc890ba8e7eef5e333c	packages/identity/src/local-owner-store.ts
+100644	444ff578af4ab0b43dd337ec206f328f874bca12	packages/identity/src/local-owner-store.ts
+100644	ab5f6b87646051a13f3e81d71c7d4393a657fad5	packages/identity/src/local-session-token.ts
 100644	ab1dd595afaa46c4f87cb355641eae2ac8a5a51d	packages/identity/src/login-device-contract.ts
 100644	e4cd09368aa8c7e40312a38a8f9791a3465e1063	packages/identity/src/login-devices.ts
 100644	427f2413c919a6adcc92b048ca696ede8f837963	packages/identity/src/management-sessions.ts
@@ -2054,7 +2058,7 @@
 100644	c9cb6f74db354782392f1ace6cee6937058d8f20	packages/identity/src/password.ts
 100644	88098be9f2f636c864810e01a152aef7278cfee9	packages/identity/src/peer-authorization-pg.ts
 100644	cea8c7d20c371197612ec72e3e34b9941a6198e5	packages/identity/src/peer-authorization-sqlite.ts
-100644	82d68ebca29dd6dbc8104419c842e579b8954e3e	packages/identity/src/peer-trust-sqlite.ts
+100644	d3d158d1553d44d4291e33f240a2fa24c4b232b0	packages/identity/src/peer-trust-sqlite.ts
 100644	e216e35cd4640a62380e193e7b6a284d2fe4890d	packages/identity/src/peer-trust.ts
 100644	dc839ff97b3aafe00f0c6c7aff7c19efef4bf2b8	packages/identity/src/persistent-capability.ts
 100644	95ae7988e89abc284214dc82cca8f96103bb1353	packages/identity/src/personal-data-owner.ts
@@ -3441,21 +3445,22 @@
 100644	0221ea6440f402b79aa53da3eb0d986fa7de2c1d	packages/plugins/src/builtin/sessions/service/src/project-file-paths.ts
 100644	35bb2ccea887051eae12c2a7542ee05df3c939c6	packages/plugins/src/builtin/sessions/service/src/project-file-tree-migration.ts
 100644	c5ef9f7d67f3f760201d90f3729f0ce0fc82bedb	packages/plugins/src/builtin/sessions/service/src/project-file-tree-pg.ts
-100644	d30b88495def624c6efda7b196247243b889b314	packages/plugins/src/builtin/sessions/service/src/project-file-tree-sqlite.ts
-100644	890e1172c4701dfc4610649eb157260e89d30cee	packages/plugins/src/builtin/sessions/service/src/project-file-tree.ts
-100644	d68391a53b54a5f1e2dfbad348386dd814379f04	packages/plugins/src/builtin/sessions/service/src/project-files-sqlite.ts
+100644	388cf62c9af795798c12d3b3b3b7c6f740ea022e	packages/plugins/src/builtin/sessions/service/src/project-file-tree-sqlite.ts
+100644	24d80e792550fbc2b9b033bee777b4463d071b8b	packages/plugins/src/builtin/sessions/service/src/project-file-tree.ts
+100644	fbb82a25967230a6d65b5466808df4eb5774c8a6	packages/plugins/src/builtin/sessions/service/src/project-files-sqlite.ts
 100644	87524da8add8c258a21950c177460a964abe0269	packages/plugins/src/builtin/sessions/service/src/project-files.ts
 100644	7a0c974f89d363150ad8584d779e712ae8d52e8e	packages/plugins/src/builtin/sessions/service/src/project-git-branches.ts
 100644	52feb93824e347a0f8f1771d717015e303a4e56b	packages/plugins/src/builtin/sessions/service/src/project-git-files.ts
 100644	a37202db5f369d56ca98a8ccdb5e9b9a6369d9be	packages/plugins/src/builtin/sessions/service/src/project-git-index.ts
 100644	df0892e8d323b7571727b281df616c47e40d252a	packages/plugins/src/builtin/sessions/service/src/project-git-operation.ts
-100644	21b5bb5273bb6398e050a0b059e0047328aaad77	packages/plugins/src/builtin/sessions/service/src/project-materials-sqlite.ts
-100644	fa68a663b9b9a995128c4346c347545f1106dd11	packages/plugins/src/builtin/sessions/service/src/project-materials.ts
+100644	36a245f601c26639bcd8d08cc803881e242ddab3	packages/plugins/src/builtin/sessions/service/src/project-materials-sqlite.ts
+100644	7944a3bb05364457c9debb9bd66772666f94e092	packages/plugins/src/builtin/sessions/service/src/project-materials.ts
 100644	f5a4b999b8df9e2d3181dd7a0567761ef456df80	packages/plugins/src/builtin/sessions/service/src/project-session-pages.ts
+100644	d2cb0b88a68649bd7f4d90899788e0d7ce6dadf2	packages/plugins/src/builtin/sessions/service/src/project-store.ts
 100644	cb7811819ba97e2b2390b814f6590323655d4ff2	packages/plugins/src/builtin/sessions/service/src/project-tree-transfer.ts
 100644	e9969fef6c7ec047e2a43d8b80a94a82d37abcdf	packages/plugins/src/builtin/sessions/service/src/projection.ts
-100644	6ac82d5b30a9860942d2be81d551216756a08072	packages/plugins/src/builtin/sessions/service/src/projects-pg.ts
-100644	d16279b2ef749e36b76b95f39ab0aead1208da5f	packages/plugins/src/builtin/sessions/service/src/projects-sqlite.ts
+100644	a5781322c9655df87082f7d7ec054f7cca7f782d	packages/plugins/src/builtin/sessions/service/src/projects-pg.ts
+100644	17a22cbe1358d1eb9c5f778bd7de23a3e568de12	packages/plugins/src/builtin/sessions/service/src/projects-sqlite.ts
 100644	e6582b68bd5774913516cdb32bd88918039e62d4	packages/plugins/src/builtin/sessions/service/src/recovery/DESIGN.md
 100644	a9f04393b8923add2b28508a9053d75f73efb1e8	packages/plugins/src/builtin/sessions/service/src/recovery/memory.ts
 100644	153d10a4955454341569872a3e9152dcdedb8ef7	packages/plugins/src/builtin/sessions/service/src/recovery/model.ts
@@ -3580,7 +3585,7 @@
 100644	51b9eddaee98c8b6add4a01d33653eaf2d243036	packages/plugins/src/builtin/whiteboard/store.ts
 100644	d9dd94d72521e74f76becf1d74a5f374d34c2e61	packages/plugins/src/builtin/whiteboard/tools.ts
 100644	0713624f738fe7688dc453e03c251c17267c7a65	packages/plugins/src/builtin/work-management/index.ts
-100644	eff42fe7d500b4860d3f148527947171331b83dd	packages/plugins/src/builtin/work-management/service.ts
+100644	d39bf86b751feab217543aa9b2ec8589860c0e5a	packages/plugins/src/builtin/work-management/service.ts
 100644	9d42cea14cc37fa919dccd5cadbfaa1df12b370a	packages/plugins/src/builtin/work-management/specs.ts
 100644	5c917c18bb4afe0736a0bb9d2def9d24597325c4	packages/plugins/src/builtin/work-management/sqlite.ts
 100644	1ccc93900a76f5f222a8b01480bbc34a0c881703	packages/plugins/src/builtin/workflows/index.ts
@@ -3716,7 +3721,7 @@
 100644	7a465436ee7e88850b974f34b6a99d6b055d0323	packages/secrets/tsconfig.json
 100644	5cd11b7c0659c4236da3e1ec0a1098c632f302b6	packages/storage/package.json
 100644	fb33a1da5bfb97ba6e1fa1f2ad62a1152c118e82	packages/storage/src/dataroot.ts
-100644	e41b0b8fa1794003e574b71cb6d1da092a05ba33	packages/storage/src/domain-migrations.ts
+100644	4f6a588f941006e5176a793b800b260a6296aa84	packages/storage/src/domain-migrations.ts
 100644	31d7245a97029bc4904f3c3a41e1c9ab1418e176	packages/storage/src/driver-conformance.ts
 100644	abe71edd1c76f95528cad5940f4204092e8263e5	packages/storage/src/driver.ts
 100644	3cfcdf1c8cee7fc295569d09e7051c518f855c4d	packages/storage/src/fair-scheduler.ts
@@ -3824,7 +3829,8 @@
 100644	ee8687bee8581bf1b3df3b511a1cc2d69967203b	public/fonts/noto-sans-sc/NotoSansSC.woff2
 100644	79a917be1f4b42e688a75c35f372b83a0f4ba11c	public/fonts/noto-sans-sc/OFL.txt
 100644	5198c090accc71f377060abc49558bae61259f4b	public/keeco-large.png
-100644	6fe02bcee85987edf2e486236e3da2631ed84c9f	public/keeco-notifications-sw.js
+100644	d882cf6a8f7f64e8d46fdb3d731f9e2e3606eef5	public/keeco-local-browser-worker.js
+100644	423a9674daa6324e02c88d300fd0c3f45c49f0a9	public/keeco-notifications-sw.js
 100644	5873765dec72103f18e50b6cfba617d26aa8fbbb	public/keeco-round.png
 100644	e9369501a26af77dcb4896ea1af755c87a7d3487	public/keeco.png
 100644	8a844bc750a313db95d147bea9e4c9537b2cebc0	public/licenses/excalidraw-0.18.1.txt
@@ -3832,8 +3838,8 @@
 100644	e9369501a26af77dcb4896ea1af755c87a7d3487	public/logo-mark.png
 100644	b1671be5c8cb4ba898e902e59cdc18691c3cf8ea	public/logo-mark.svg
 100644	d5fd1623353258cb5d48984416d27ba09b25ece5	public/logo.svg
-100644	015d5bd9febd83ebad0a834bbbe986c797da2525	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
-100644	c507ef72d8733ed0d65faf615d4ca561b5f370d1	scripts/acceptance/README.md
+100644	5d5a3307375bab50cdd17764687f24309a66722a	release-manifest.json	scripts/public-projection/overrides/release-manifest.json
+100644	df041ebb8b2398008b2b2926238fb491b756d1e3	scripts/acceptance/README.md
 100644	f01f5d2ca67b8a09792b29ec71ff6bc4e5abf6d2	scripts/acceptance/acceptance-location.d.mts
 100644	66b3352ea3339563cac1fe72df76c06db89488a2	scripts/acceptance/acceptance-location.mjs
 100644	e586dc7481c7d569f08ad7f2a3216d7e0f2fad36	scripts/acceptance/account-auth-cutover.mjs
@@ -3845,7 +3851,7 @@
 100644	680ad507f64d6af239f2e6d5ff2463702c73d404	scripts/acceptance/agenda-native.mjs
 100644	dd377d0c95f40327e8cf28b53d9b8ab5dd49de25	scripts/acceptance/agenda-recording.mjs
 100644	67af3390ce72eca72c57e5ffedf147f85c912339	scripts/acceptance/agent-catalog-views.mjs
-100755	c8242946b4460f457c23770f87ad20695239067f	scripts/acceptance/agent-development-unified-verification.sh
+100755	f0664f582f27fc4b99a231684872b2db30c83553	scripts/acceptance/agent-development-unified-verification.sh
 100644	5ffff938693ca544e267a21725faaeba52404cb7	scripts/acceptance/agent-product-navigation.mjs
 100644	f8c18e89cfe2f5511e8035ea44e664c29b984d9b	scripts/acceptance/agent-studio-browser.mjs
 100644	5857b47761573affdb094e83e87375ec85a5807e	scripts/acceptance/android-device-execution-budgets.json
@@ -3855,7 +3861,7 @@
 100644	29a97fe978ce93968ec03ad2ec2751b8ae23ce2e	scripts/acceptance/app-store-sessions-real.ts
 100644	22b213f826f54af5036d348bcb0f40865ed33bc8	scripts/acceptance/app-store-track-a-enterprise-host.ts
 100644	12d495c53e98e99d4a2ca3d72d9aa34a0d4ab22f	scripts/acceptance/app-store-track-a-host.ts
-100644	76842a29545082fa910b47e1549b7d869bdd65f2	scripts/acceptance/appearance-pages-checks.mjs
+100644	8391517c2bee3c4215785f0f304ab1a94ca9ee09	scripts/acceptance/appearance-pages-checks.mjs
 100644	b17c1069f0016fcbcafa6f6f0f79fa196b540a7d	scripts/acceptance/appearance-pages.mjs
 100644	545e2552c684a58dcb411002a8367c78890c84ff	scripts/acceptance/application.mjs
 100644	2c4324f16db3a2b10b1b6eced4885785953dced9	scripts/acceptance/approval-card-layout.ts
@@ -3955,32 +3961,33 @@
 100644	d083f2bb26774507800a7ca5c4aef3afd1b48677	scripts/acceptance/feishu-web-authorization.mjs
 100644	93cf0d47767b77e496944c028f1cd503d51243a6	scripts/acceptance/file-explorer.mjs
 100644	b30ffbdc319b62373dcdf918edc599356d33035a	scripts/acceptance/file-system-browser.mjs
-100644	aee62b30b5c0b27d0daa90943e123c81ca039381	scripts/acceptance/first-use-model-real.mjs
+100644	3f48bd3d99afef91851b5b3a980e7a1e0e976d34	scripts/acceptance/first-use-model-real.mjs
 100644	a372d1959de1e00a551ce0a9d9039ef6dfc47bb0	scripts/acceptance/folder-project-real.mjs
 100644	a852aaa72eeba8f63075526049b1a09dc0ecbdb0	scripts/acceptance/frontend-i18n.mjs
 100644	130b19efbcb8bd1679605c69d990a9db01e65e32	scripts/acceptance/gateway-body-limit.mjs
-100644	0f12a0b3a9d416ce4a995b6a16b1b476da5f5204	scripts/acceptance/general-settings.mjs
+100644	cf0fb575e5cb12c0069b0d063a66eb5be4f48128	scripts/acceptance/general-settings.mjs
 100644	8b953a9b0f0cd88461932cb88955960d52943c55	scripts/acceptance/genui-controls-browser.mjs
 100644	da88838a34897937c33db0d689d4a9f32c251eb0	scripts/acceptance/genui-loop.mjs
 100644	eea18a513d1241872a78626ad6ecaaa89198003f	scripts/acceptance/git-conflicts.mjs
 100644	c9c257d40851265c9aefd71b3abd72f9fc8bb6f5	scripts/acceptance/governance-experience.mjs
 100644	c28dc962c4cdf36885731597ba2de53aafbffb94	scripts/acceptance/harness-local-gateway.ts
-100644	df24c3933e26cf9221ea43f11ea98c25dc7f55fc	scripts/acceptance/harness-real-model.ts
+100644	f024ba3b9292d978968b658a60fd2741bc90ae09	scripts/acceptance/harness-real-model.ts
 100644	1f812332cbeed2269daba417351e76b58494a743	scripts/acceptance/harness-real-worker.ts
 100644	4676895594d5ada27f1cb12fefdd047827ab8d3f	scripts/acceptance/highlights-browser.mjs
 100644	66eebb84d62804fe052feedcfbcc3d313e57ff07	scripts/acceptance/home-attention.mjs
-100644	e6ea41ec8babca2e6848e3bce734f7435a854fe1	scripts/acceptance/home-dashboard.mjs
+100644	780668dc7ef993f3c34679162adbfb3a5851d56b	scripts/acceptance/home-dashboard.mjs
 100644	e4f6c380002afc5750bd90f1dcbcf795fe12ce60	scripts/acceptance/home-interface-host.mjs
 100644	0651dc50340a1c81b01e67dfacc87fd104f0dbf4	scripts/acceptance/home-layout.mjs
 100644	a8af1e6407ca44467ef0f143fcba23ca0307147a	scripts/acceptance/home-overview-browser.mjs
 100644	4ff90b403ab806b097b5f91a431d9b8d5242ffd9	scripts/acceptance/home-week-preview.mjs
 100644	506a9f0af6a2421160e92b2ad8447817d7debf7b	scripts/acceptance/identity-mainline.mjs
 100644	9fe3177152d13dfa688d5add306625af8329762d	scripts/acceptance/intent-router.mjs
-100644	c3abd959d3d3d7694cacc22370601fa7b2add0e9	scripts/acceptance/interaction-controls.mjs
+100644	76b1af764aac8d484fe0177111f9d147bf414445	scripts/acceptance/interaction-controls.mjs
 100644	47cea32f9d5ca45a20aff2d3b5e6c3b9dff36708	scripts/acceptance/interaction-results.ts
 100644	21cd8bb16e31cb453e52faae1f068fcc38e6aa4a	scripts/acceptance/interaction-tabs-model.mjs
 100644	87938ffcd030bb151a7d32f20bb9e2b6b8a822b5	scripts/acceptance/interaction-tabs.mjs
 100644	ea4d2aad4c81caaefd0fdf18d1bb01d3283e8451	scripts/acceptance/legacy-app-store-removal.ts
+100644	c16239b340d8a2f56d0e06894b030bbbbc848887	scripts/acceptance/local-browser-access.mjs
 100644	0427d07bcd3985b8907e715a782948baee08fb8d	scripts/acceptance/local-execution-chains.mjs
 100644	f4fcec9d2a4bfec28b4b22a675dfacb44fa31779	scripts/acceptance/local-file-checks.mjs
 100644	156e5d6e2a959955d99605a2059bfcb1fda02635	scripts/acceptance/local-highlights.mjs
@@ -4003,7 +4010,7 @@
 100644	4e54cfa13a81dc20485d97b90e6bf37fb2d75353	scripts/acceptance/meeting-model.mjs
 100644	3aa9c2de6b9edea10eaf48287ebc1cd806742fa4	scripts/acceptance/meeting-quality-cases.ts
 100644	7fc96caa25e0544d8714b81bae592138aaebcffc	scripts/acceptance/meeting-quality.ts
-100644	effea027c2cbe996c09c9637c9ea0999f34928fd	scripts/acceptance/meeting-reading.mjs
+100644	f8d437ee24a8d41d102c096c306cb41332669922	scripts/acceptance/meeting-reading.mjs
 100644	c00ab2cedab8151b86020944bb6bf2f59bfb56a5	scripts/acceptance/meeting-real-desktop.mjs
 100644	e77d3fbdf6d85db2b7b40a8c57b0574936b06b93	scripts/acceptance/meeting-recorder-strip.mjs
 100644	013bec16360203d6de5e6d62f0df5520bf5979e7	scripts/acceptance/meeting-research.mjs
@@ -4022,9 +4029,9 @@
 100644	d615b150164c749a8c0991a120504fe75426b95f	scripts/acceptance/mobile-office-reader-real.mjs
 100644	47c5f1d9702cd9985c4d548faca910bb10ea7b0b	scripts/acceptance/mobile-office-real.mjs
 100644	0b792a7be3c55626c65a0b5cfccc72d1e2da9e9a	scripts/acceptance/mobile-office-ui.mjs
-100644	734d919ac0b6908596cdbbf38291ad3541cf555f	scripts/acceptance/mobile-session-detail-ui.mjs
+100644	e0a832dc307b4c429674ad8d5fe51cad7b5331f8	scripts/acceptance/mobile-session-detail-ui.mjs
 100644	c53fefdf3718062595bfcd1ae913d24a5af10bce	scripts/acceptance/mobile-settings-owner.mjs
-100644	77b8bef26542950044a6b7cf0e21acee78b7d62e	scripts/acceptance/mobile-settings-ui.mjs
+100644	874c06586f1634ec4a6ec97495b563455c10a5ba	scripts/acceptance/mobile-settings-ui.mjs
 100644	0e100fa4ec2a8b98ef554959a7b9a46ebca279ed	scripts/acceptance/model-defaults-browser.mjs
 100644	d6a0ae39866c3ae5252850c286dfc1e1573eb67b	scripts/acceptance/model-dispatch-unrestricted.mjs
 100644	07cc30458b8eb533601d2b4a286961c7f6cad8ce	scripts/acceptance/model-failure-ui.mjs
@@ -4136,7 +4143,7 @@
 100644	8d6e41660d3692a2c447f9f33091db4a1b1ee86f	scripts/acceptance/tencent-connector.mjs
 100644	f3b6170dd23afa2a098eac1786828964b70eb456	scripts/acceptance/tencent-meeting-cards-real.mjs
 100644	8ebd59d151cbebc0099c124d9a84583be0dbecc5	scripts/acceptance/tencent-meeting-cli-real.mjs
-100644	cb18251da604e0c1e61210ef684f418d4c306b6c	scripts/acceptance/theme-colors.mjs
+100644	fad1be5bdad25f6d7a500d7a452455fa4a781e85	scripts/acceptance/theme-colors.mjs
 100644	3855ba68277f1cb4adde3df76bc6d04c5d32eaa2	scripts/acceptance/ui-controls-browser.mjs
 100644	5a86ee6752e35145f7a89ded780836cdcef8fd10	scripts/acceptance/ui-page-inventory.mjs
 100644	28eccb980444e5e6ff61cc977e880992a77fdbf7	scripts/acceptance/ui-system-browser.mjs
@@ -4695,7 +4702,7 @@
 100644	1a554176da4c0d18aae04058d8f5146d8645c00f	src/client/app/hooks/useEntryDraft.test.tsx
 100644	a0f92be76147ef33bb857abfdb847f2e645b13d7	src/client/app/hooks/useEntryDraft.ts
 100644	3d572c3c9a655533dc2255f7c07406db9f9195a6	src/client/app/hooks/useEntryPreparation.ts
-100644	54473f322ef335b9c1d33f46d5983c2bd688ec81	src/client/app/main.tsx
+100644	2fb8cdc9be8838eef1350212ef890323851cc2ee	src/client/app/main.tsx
 100644	64341533699e3428a2b9619520fdccedfb379e7c	src/client/app/onboarding/DefaultModelSetup.test.tsx
 100644	10ba35ca3978a59137039eeb24209a82202f7d11	src/client/app/onboarding/DefaultModelSetup.tsx
 100644	b2c701ac4ec0278caad7768003753e7d98a8b9b2	src/client/app/onboarding/ModelConnectionForm.test.tsx
@@ -6289,7 +6296,7 @@
 100644	d85463873e277cb466c1bba43a7f3175363d218b	src/client/shared/api/appStoreManagement.ts
 100644	7c27dec43717071f1a0d9d1d3a292fd45f62253e	src/client/shared/api/asrSettings.ts
 100644	738864602dda54ca7708777429b374d45064f5c3	src/client/shared/api/asrStream.test.ts
-100644	f2eb630fe04fffe1af97999e0f9a990603fa0ddf	src/client/shared/api/asrStream.ts
+100644	ea8f5362303e208841c8513634556062ef153823	src/client/shared/api/asrStream.ts
 100644	444a7851e163891e6ea52debbea8389a96247c18	src/client/shared/api/automation.ts
 100644	7aa130d979ee10af7a16d132f4a91daf926278b3	src/client/shared/api/automationMcp.test.ts
 100644	fc6b2916c21859a7e6e75764341ab4f46ed3e26e	src/client/shared/api/automationMcp.ts
@@ -6325,7 +6332,7 @@
 100644	cc345d4ff57b523746dfdc9485a2dcf07e2335ea	src/client/shared/api/idempotency.ts
 100644	299d01047c4f8c275509a925779347cadd41c6fa	src/client/shared/api/index.ts
 100644	a186ac17cfa4d8f9f9b943565dbd5c8a8591df40	src/client/shared/api/interactions.test.ts
-100644	a201c865ef16bb9fcf87d114d35f5a6af31c3b07	src/client/shared/api/interactions.ts
+100644	e0c3cc59b8d7d0bea3df5c36ef2fe3a92c20a65f	src/client/shared/api/interactions.ts
 100644	5140efabcab8d6fb30c1431ada143ef42d38c26a	src/client/shared/api/knowledge.test.ts
 100644	794b14fb7558fddd73a9e262fb053c960c4d989e	src/client/shared/api/knowledge.ts
 100644	cc6f7d546fdbd8d79e1b71a7490d06df2256e641	src/client/shared/api/matters.test.ts
@@ -6489,8 +6496,8 @@
 100644	450ff31c13ce2a610cc09216507914de0bf48f88	src/client/shared/auth/AccountWorkContexts.tsx
 100644	611a55d9a78f463db712877895b3cf039df0a6d1	src/client/shared/auth/AuthChallenge.test.tsx
 100644	d9a000eb4f2ef0cd63385d80ce77e0cbd839a96a	src/client/shared/auth/AuthChallenge.tsx
-100644	0853226005b6975f94194514b5c04f0be3824338	src/client/shared/auth/AuthContext.test.tsx
-100644	15b87fb238b5ad8614c1663c5fe6c920ef1a16da	src/client/shared/auth/AuthContext.tsx
+100644	29c26aeb5ea064c18a2f3e8a459598a825debb58	src/client/shared/auth/AuthContext.test.tsx
+100644	bc8447132b6f2ac324a1f87f12b7c9a5c234ef17	src/client/shared/auth/AuthContext.tsx
 100644	cfbb63618d7a7ff4ec9080e134e16b55ef8a68ef	src/client/shared/auth/AuthProcessingPage.test.tsx
 100644	34fd1e3005c8e1bf448ba53461ac1fe3de5120cd	src/client/shared/auth/AuthProcessingPage.tsx
 100644	dc315b66969e6f3dd08ecd980cdc4b727ebcc5d7	src/client/shared/auth/ExternalRedirect.tsx
@@ -6510,6 +6517,7 @@
 100644	c6a34973ef094c79a4a93cc0528c9072c9efdaad	src/client/shared/auth/authProcessing.ts
 100644	4bebb3f9f122af1e8dd2743c58adfd4d87482c58	src/client/shared/auth/core/index.ts
 100644	9be5bb141d3e38311ba578a6be0da69ea372a24c	src/client/shared/auth/index.ts
+100644	306140980f132129b2fe48c64152c2f300d402cf	src/client/shared/auth/localBrowserSocket.ts
 100644	dd1d06a0e6e4c077ce4fa2724a7505ffc6e020b1	src/client/shared/auth/loginFlow.test.ts
 100644	57e0b399c38c2896ec5d7d60327c4643c9537ae5	src/client/shared/auth/loginFlow.ts
 100644	67b7f6fb0eaa6c43cca653eef888b24faf0dd671	src/client/shared/auth/managementDrafts.ts
@@ -6787,8 +6795,8 @@
 100644	e39cb046540c6635513c992e8e74a49bb1e86a0f	src/client/shared/interfaceCopy.ts
 100644	dbb277bb2ccccec75a0921328b0ab261cb8a3a39	src/client/shared/interfaceLocale.ts
 100644	435d0f9224a8ce840d6a1b82d6a82730f9b08fff	src/client/shared/locales/en-US.json
-100644	ddbefb75edc92a136ee87a8c2542812c6e1f2622	src/client/shared/locales/interface-en-US.json
-100644	5503c28103516d298257e28cf4d8d8acaac37242	src/client/shared/locales/interface-zh-CN.json
+100644	2bc0e3a8db89f1744d4da526b790f7d05bcdaff9	src/client/shared/locales/interface-en-US.json
+100644	7e058e8987ced6dc8a57f69e2109c94ce7defcd8	src/client/shared/locales/interface-zh-CN.json
 100644	252f6681bfc75107803fcaba8f19384f5aaa98ba	src/client/shared/locales/ja-JP.json
 100644	f06a4d1dfd104f6e4927a3490f1fb184ea35ed0c	src/client/shared/locales/ko-KR.json
 100644	bb80a25b2a479d5b31e59309e983a5ab825b0740	src/client/shared/locales/zh-CN.json
@@ -7324,11 +7332,11 @@
 100644	9792a1775f2d14b5f8a66e57af3aff08d9871136	tests/authorization-evidence.test.ts
 100644	ba679ff31b9be02ca5f42f601f176ecdf6f2188f	tests/authorization-port.test.ts
 100644	4f7ef8bb917220bf5062d8a369ab84777ca10abc	tests/automation-change-migration.test.ts
-100644	1c90e0f62e2ece9dcaabd3d376e71f92eae6623e	tests/automation-execution.pg.test.ts
+100644	60fdac4c74fd3b81790b3691d981f42c77ce71f7	tests/automation-execution.pg.test.ts
 100644	cec1e78c1b579e9a2b43bd6229574eab3ef6c87b	tests/automation-management.test.ts
 100644	871515e1df7155d5389396bdc410d680d0ae7d6d	tests/automation-schedule.test.ts
 100644	93b392ec52caa63725c6ead3e8cdce8eeef02d36	tests/automation-skills.test.ts
-100644	9d7fc64a32334108340169ebcabdda51fc76e98b	tests/automation-store.pg.test.ts
+100644	18e70589a61b42481b35ce477368cf5140654e66	tests/automation-store.pg.test.ts
 100644	5f4b4c27190d71b9d16c759ff305de657332b152	tests/benchmark-evaluation.test.ts
 100644	74fd1f0108f6ef8e891a03c5dbca080f48ad8a74	tests/benchmark-store-isolated.pg.test.ts
 100644	6925449eda058bb073be740f4ed21ee5b5574dc9	tests/bilingual-persistence.test.ts
@@ -7586,7 +7594,7 @@
 100644	27d7ee2bed84dc6af2f30b5a2d340792d1ab5342	tests/desktop-folder-grants.test.ts
 100644	ee91d77aa9a9d040dd553627d2bdfaa745650b31	tests/desktop-host-control-windows.test.ts
 100644	7ca96f1ca971641b168994dbf3e114869e875e72	tests/desktop-manual-updates.test.ts
-100644	43d83713b43b36a371d11138f03177e9b050c5d5	tests/desktop-menu.test.ts
+100644	06439b09fd46cd8631672b71a21f1658f93ba5ee	tests/desktop-menu.test.ts
 100644	5060f4b9c3d91973faceb08e29b6ab0ff547adb0	tests/desktop-model-relay.test.ts
 100644	950041e5f39b80ff2e3c4cd719bd60d58f2431b3	tests/desktop-release-manifest.test.ts
 100644	84909fbca2f31c5a051c4842c1fc636ad86741e1	tests/desktop-renderer-recovery.test.ts
@@ -8576,7 +8584,7 @@
 100644	c8390cdaa97c48700f4a5948b4ce115a3f542271	tests/p12-spend-cap.test.ts
 100644	1d089da82cdc89456373468dce846f77d2cf1347	tests/p12-tpm-quota.test.ts
 100644	4a8fe71bd62e83b2710bf75c96d0450087a5769c	tests/p12-websearch-authorization.test.ts
-100644	56c9ed78b1bba95204fa43dd2acebb402133ec20	tests/p13-automation-cancel-inflight.pg.test.ts
+100644	da0c861132135251f3a930dc1506f7a0fa54667f	tests/p13-automation-cancel-inflight.pg.test.ts
 100644	5d327f407a6055f96457f38f1aeca942ccbd38d0	tests/p13-channel-automation-dedup.test.ts
 100644	80448a9b9e00bdf499e881e0e3b4ac551b4e651e	tests/p13-mcp-process-host.test.ts
 100644	87a6fbc81a7249c3c52b453cefca21206bdd645d	tests/p13-mcp-stdio-approval.test.ts
@@ -8637,7 +8645,7 @@
 100644	0710086af8c811194d6ee22d16c26f2776da907f	tests/personal-local-a2-runs-ledger.test.ts
 100644	f28fb1f85795d4cadfae43fceb7d246f2d9e9fe1	tests/personal-local-account-merge.test.ts
 100644	88e1d49576185e3ec7ef47cb439d2b6214788c05	tests/personal-local-admission-run-port.test.ts
-100644	527e86c92cecc2c05db114c0d59a98df378e4187	tests/personal-local-api.test.ts
+100644	508c716f5936d80c07be16096b61f987c143a863	tests/personal-local-api.test.ts
 100644	db1f2bfa9eb050c5bfed57f1c6a892fa6053ba22	tests/personal-local-approval-projection.test.ts
 100644	d317347735fed5a47c3e97f9519527a9f9c98c40	tests/personal-local-asr.test.ts
 100644	b67a958301fa94ea31f7ad6f6aafbaa416354712	tests/personal-local-authority-ceiling.test.ts
@@ -8670,7 +8678,7 @@
 100644	bc9147668d36a7f60895f8204a3c23cff47146c6	tests/personal-local-delegation-usage-actual.test.ts
 100644	617b8d7b0791ec91426fa517da6b6d9ec82d7c88	tests/personal-local-delegation.test.ts
 100644	e8d9d50bd695d5cdc9367a1ee3742f9ac099bcbd	tests/personal-local-device-authorization.test.ts
-100644	7f133bd8d45804ac17827ef0d6a96cfb3040bed7	tests/personal-local-device-trust.test.ts
+100644	7453711c6ca89eef29742ec83fc4dd9151b527db	tests/personal-local-device-trust.test.ts
 100644	67329cda0837227f470081b2be35ceed4b4bc819	tests/personal-local-exit-facts.test.ts
 100644	91ddaa70f7feff85620fdc0262b16117d09fb753	tests/personal-local-harness.test.ts
 100644	6c58d124cc60841daf294b1c94edb06498f7e7a3	tests/personal-local-host-identity-composition.test.ts

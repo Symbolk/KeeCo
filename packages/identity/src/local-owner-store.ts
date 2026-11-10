@@ -1,3 +1,4 @@
+import { localSessionHash } from './local-session-token.js';
 import {
   insertOwnerAliases,
   localOwnerHistory,
@@ -212,7 +213,7 @@ export class SqliteLocalOwnerStore {
     const row = (
       await this.db.query(
         'SELECT id,owner_id,expires_at FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?',
-        [this.crypto.sha256Hex(token), this.now().toISOString()]
+        [localSessionHash(this.crypto, token), this.now().toISOString()]
       )
     ).rows[0];
     if (!row) return null;
@@ -241,7 +242,7 @@ export class SqliteLocalOwnerStore {
 
   /** Only known, non-revoked local cookies can resume; foreign cookies never switch ownership. */
   async canResume(token: string): Promise<boolean> {
-    const hash = this.crypto.sha256Hex(token);
+    const hash = localSessionHash(this.crypto, token);
     const local = (
       await this.db.query(
         `SELECT 1 FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
@@ -273,8 +274,32 @@ export class SqliteLocalOwnerStore {
     ip: string | null;
     userAgent: string | null;
   }): Promise<LocalOwnerSession & { token: string }> {
+    return this.createAccessSession(metadata, false);
+  }
+
+  issueBrowserSession(metadata: { ip: string | null; userAgent: string | null }) {
+    return this.db.coordinate('local-browser-access', () =>
+      this.createAccessSession(metadata, true)
+    );
+  }
+
+  revokeBrowserSessions() {
+    return this.db.coordinate('local-browser-access', async () => {
+      await this.db.query(
+        "UPDATE host_access_sessions SET revoked_at=? WHERE owner_id=(SELECT owner_id FROM host_owners WHERE singleton=1) AND token_hash GLOB 'browser:*' AND revoked_at IS NULL",
+        [this.now().toISOString()]
+      );
+    });
+  }
+
+  private async createAccessSession(
+    metadata: { ip: string | null; userAgent: string | null },
+    browser: boolean
+  ): Promise<LocalOwnerSession & { token: string }> {
     const owner = await this.ensure();
-    const token = this.crypto.randomUrlSafeToken();
+    const secret = this.crypto.randomUrlSafeToken();
+    // SQLite stores the hash of both halves. Neither the cookie nor the origin proof is a session.
+    const token = browser ? `browser.${secret}.${this.crypto.randomUrlSafeToken()}` : secret;
     const now = this.now();
     const session = {
       id: newEntityId(),
@@ -285,7 +310,7 @@ export class SqliteLocalOwnerStore {
       [
         session.id,
         owner.ownerId,
-        this.crypto.sha256Hex(token),
+        localSessionHash(this.crypto, token),
         now.toISOString(),
         session.expiresAt,
         metadata.ip,

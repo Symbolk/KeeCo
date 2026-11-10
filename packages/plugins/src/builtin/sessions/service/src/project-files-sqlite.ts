@@ -5,7 +5,8 @@ import type { ProjectFileSearchHit } from '@keeco/contracts';
 import { migrateProjectFileTree } from './project-file-tree-migration.js';
 import { SqliteProjectFileTree } from './project-file-tree-sqlite.js';
 import { SqliteProjects } from './projects-sqlite.js';
-import { ProjectError, type ProjectActor } from './projects-pg.js';
+import { ProjectError } from './project-errors.js';
+import type { ProjectActor } from './project-store.js';
 import {
   applyFileEdit,
   fileView,

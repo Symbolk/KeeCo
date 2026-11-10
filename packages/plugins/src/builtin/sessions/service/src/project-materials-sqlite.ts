@@ -3,8 +3,12 @@ import { newEntityId } from '@keeco/ids';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { SqliteProjects } from './projects-sqlite.js';
 import { SqliteProjectFiles } from './project-files-sqlite.js';
-import { ProjectError, type ProjectActor } from './projects-pg.js';
-import type { PgProjectMaterials, ProjectMaterialDocument } from './project-materials.js';
+import { ProjectError } from './project-errors.js';
+import type {
+  ProjectActor,
+  ProjectMaterialStore,
+  ProjectMaterialDocument
+} from './project-store.js';
 import { SQLITE_SESSION_RECOVERY_FILTER } from './sqlite.js';
 import type { SessionSqliteDatabase, SessionSqlValue } from './sqlite.js';
 
@@ -12,7 +16,7 @@ type Row = Record<string, SessionSqlValue>;
 export interface MaterialDocumentReader {
   readDocument(actor: ProjectActor, id: string, version: number): Promise<ProjectMaterialDocument>;
 }
-export class SqliteProjectMaterials implements Pick<PgProjectMaterials, 'list' | 'add' | 'remove'> {
+export class SqliteProjectMaterials implements ProjectMaterialStore {
   private readonly projects: SqliteProjects;
   private readonly files: SqliteProjectFiles;
   constructor(
@@ -103,8 +107,8 @@ export class SqliteProjectMaterials implements Pick<PgProjectMaterials, 'list' |
   async add(
     actor: ProjectActor,
     id: string,
-    input: Parameters<PgProjectMaterials['add']>[2],
-    resolve: Parameters<PgProjectMaterials['add']>[3]
+    input: Parameters<ProjectMaterialStore['add']>[2],
+    resolve: Parameters<ProjectMaterialStore['add']>[3]
   ) {
     return this.db.coordinate(`project-material:${actor.tenantId}:${actor.userId}`, async () => {
       const guard = await this.files.guard(actor, id, true);

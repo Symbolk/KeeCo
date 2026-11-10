@@ -14,9 +14,9 @@ npm run setup
 npm run dev
 ```
 
-The default setup prepares an ignored local desktop configuration. The trusted desktop host creates the local owner, manages SQLite and uses the operating system keychain. Existing configuration is preserved. Native prerequisites depend on the platform; see [desktop development](apps/desktop/README.md).
+Develop shared Web and desktop features against SQLite first. The default setup prepares an ignored local configuration and preserves existing configuration. The trusted desktop host runs the shared UI, creates the local owner, manages SQLite and uses the operating system keychain. Native prerequisites depend on the platform; see [desktop development](apps/desktop/README.md).
 
-For Web development, run `npm run setup -- --web` in a fresh checkout, then configure an independent PostgreSQL database and a controlled credential source using [the generic template](config/example.yaml). The Web API requires persistent identity storage. Setup does not overwrite an existing configuration or migrate a desktop profile into a Web account.
+To develop or test the account-backed Web server used for hosted deployments, run `npm run setup -- --web` in a fresh checkout, then configure an independent PostgreSQL database and a controlled credential source using [the generic template](config/example.yaml). This server requires persistent account storage. Setup preserves existing configuration and local owner data.
 
 Configure real model access through the application's supported authorization and model gateway. Missing model access is an unavailable capability; no simulated model is provided by setup. Local content does not automatically become remote account content.
 

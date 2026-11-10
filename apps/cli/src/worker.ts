@@ -19,6 +19,7 @@ import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { typ
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 import type { AppConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
+import { PgAutomationStore } from '@keeco/automation';
 import { composeExecutionWorker, runExecutionWorker } from '@keeco/execution-plane';
 import {
   AgentRunOrchestrator,
@@ -283,7 +284,9 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     pool
   ) => {
     automationFibers.push(
-      await composition.mount(automationRegistration({ pool, execution, autoPoll: false }))
+      await composition.mount(
+        automationRegistration({ store: new PgAutomationStore(pool), execution, autoPoll: false })
+      )
     );
     return context.automation;
   };

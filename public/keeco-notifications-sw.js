@@ -1,4 +1,7 @@
-/* Notification-only worker: deliberately no page, API, credential or resource cache. */
+// Hosted push notifications and authorized localhost requests share one root registration.
+if (self.location && self.location.hostname === 'keeco-' + (self.location.port || (self.location.protocol === 'https:' ? '443' : '80')) + '.localhost') {
+  importScripts('/keeco-local-browser-worker.js');
+}
 self.addEventListener('push', event => {
   let value;
   try { value = event.data?.json(); } catch { /* Show only a generic reminder. */ }

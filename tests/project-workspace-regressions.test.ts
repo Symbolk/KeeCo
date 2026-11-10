@@ -55,7 +55,7 @@ type Internals = {
   ): Promise<void>;
 };
 function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
-  const manager = new ProjectWorkspaceManager({} as Pool, { directory: tree });
+  const manager = ProjectWorkspaceManager.forPostgres({} as Pool, { directory: tree });
   const internal = manager as unknown as Internals;
   // Container visibility is covered by the real Git acceptance; these tests
   // isolate manifest/CAS semantics without needing a Docker-shared directory.
@@ -143,7 +143,7 @@ describe('workspace review regressions', () => {
     const { tree } = await temporary();
     await mkdir(path.join(tree, '.git'));
     await writeFile(path.join(tree, '.git', 'config'), '');
-    const manager = new ProjectWorkspaceManager({} as Pool, { directory: tree });
+    const manager = ProjectWorkspaceManager.forPostgres({} as Pool, { directory: tree });
     const runCommand = vi.fn<WorkspaceSession['runCommand']>().mockImplementation(async (argv) => ({
       argv,
       exitCode: 0,
@@ -352,7 +352,7 @@ describe('workspace review regressions', () => {
     for (const name of ['a.txt', 'b.txt', '*.txt'])
       await writeFile(path.join(tree, name), 'changed');
     await git('add', 'b.txt');
-    const manager = new ProjectWorkspaceManager(
+    const manager = ProjectWorkspaceManager.forPostgres(
       { query: async () => ({ rows: [] }) } as unknown as Pool,
       { directory: tree }
     );

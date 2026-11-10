@@ -989,7 +989,7 @@ describePg('project workspace: materialization, process sync-back, git and facts
       );
 
       // A thrown callback and an actual killed owner must both preserve outputs.
-      const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
+      const manager = ProjectWorkspaceManager.forPostgres(pool, { directory: workspaceRoot });
       await writeFile('interrupted.txt', 'baseline', 0);
       expect(
         (await access.review(call)).executions.find((row) => row.id === firstExecution.id)

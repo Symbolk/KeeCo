@@ -1,3 +1,10 @@
+import type {
+  ProjectFileStore,
+  FileWrite,
+  FileEdit,
+  FileRemove,
+  FileSearch
+} from '@keeco/session/project-files';
 import { z } from 'zod';
 import {
   projectFilePathSchema,
@@ -31,42 +38,32 @@ export interface ProjectFileCall {
 }
 
 export interface ProjectFileToolsPort {
-  list(input: ProjectFileCall & { prefix?: string }): Promise<Record<string, unknown>>;
+  list(
+    input: ProjectFileCall & { prefix?: string }
+  ): Promise<Awaited<ReturnType<ProjectFileStore['list']>> & { projectId: string; note: string }>;
   read(
     input: ProjectFileCall & { path: string; offset: number; expectedVersion?: number }
-  ): Promise<unknown>;
+  ): ReturnType<ProjectFileStore['read']>;
   search(
-    input: ProjectFileCall & { query: string; prefix?: string; limit: number }
-  ): Promise<Record<string, unknown>>;
+    input: ProjectFileCall & FileSearch & { limit: number }
+  ): Promise<Awaited<ReturnType<ProjectFileStore['search']>> & { projectId: string; note: string }>;
   write(
-    input: ProjectFileCall & {
-      path: string;
-      content: string;
-      expectedVersion: number;
-      native?: import('@keeco/contracts').NativeToolDispatchReference;
-    }
-  ): Promise<Record<string, unknown>>;
-  edit(
-    input: ProjectFileCall & {
-      path: string;
-      oldString: string;
-      newString: string;
-      expectedVersion: number;
-      replaceAll: boolean;
-    }
-  ): Promise<unknown>;
-  remove(input: ProjectFileCall & { path: string; expectedVersion: number }): Promise<unknown>;
-  observe(input: ProjectFileCall & { path: string }): Promise<unknown>;
-  mkdir(input: ProjectFileCall & { path: string }): Promise<unknown>;
+    input: ProjectFileCall &
+      FileWrite & { native?: import('@keeco/contracts').NativeToolDispatchReference }
+  ): Promise<{ file: Awaited<ReturnType<ProjectFileStore['write']>>; note: string }>;
+  edit(input: ProjectFileCall & FileEdit): ReturnType<ProjectFileStore['edit']>;
+  remove(input: ProjectFileCall & FileRemove): ReturnType<ProjectFileStore['remove']>;
+  observe(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['observeNode']>;
+  mkdir(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['createDirectory']>;
   move(
-    input: ProjectFileCall & { path: string; destination: string; expectedRevision: string }
-  ): Promise<unknown>;
+    input: ProjectFileCall & Parameters<ProjectFileStore['move']>[2]
+  ): ReturnType<ProjectFileStore['move']>;
   copy(
-    input: ProjectFileCall & { path: string; destination: string; expectedRevision: string }
-  ): Promise<unknown>;
+    input: ProjectFileCall & Parameters<ProjectFileStore['copy']>[2]
+  ): ReturnType<ProjectFileStore['copy']>;
   remove_node(
-    input: ProjectFileCall & { path: string; expectedRevision: string }
-  ): Promise<unknown>;
+    input: ProjectFileCall & Parameters<ProjectFileStore['removeNode']>[2]
+  ): ReturnType<ProjectFileStore['removeNode']>;
 }
 
 export interface ProjectFileToolHost {
@@ -146,7 +143,7 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.read({
+          ...(await files.read({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
@@ -155,7 +152,7 @@ export function projectFileNativeTools(
               ? { expectedVersion: input['expectedVersion'] as number }
               : {}),
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -214,7 +211,7 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.edit({
+          ...(await files.edit({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
@@ -223,7 +220,7 @@ export function projectFileNativeTools(
             expectedVersion: input['expectedVersion'] as number,
             replaceAll: (input['replaceAll'] as boolean | undefined) ?? false,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -239,13 +236,13 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.remove({
+          ...(await files.remove({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             expectedVersion: input['expectedVersion'] as number,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -258,12 +255,12 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.observe({
+          ...(await files.observe({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -276,12 +273,12 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.mkdir({
+          ...(await files.mkdir({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -294,14 +291,14 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.move({
+          ...(await files.move({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             destination: input['destination'] as string,
             expectedRevision: input['expectedRevision'] as string,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -314,14 +311,14 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.copy({
+          ...(await files.copy({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             destination: input['destination'] as string,
             expectedRevision: input['expectedRevision'] as string,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     },
@@ -334,13 +331,13 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         return {
-          ...((await files.remove_node({
+          ...(await files.remove_node({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             expectedRevision: input['expectedRevision'] as string,
             ...(signal ? { signal } : {})
-          })) as Record<string, unknown>)
+          }))
         };
       }
     }

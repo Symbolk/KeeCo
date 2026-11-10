@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./project-files": {
+      "types": "./dist/project-file-store.d.ts",
+      "import": "./dist/project-file-store.js"
+    },
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"

@@ -212,7 +212,7 @@ try {
     ])
   ).rows[0];
   const actor = { tenantId: user.tenant_id, userId: user.id };
-  const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
+  const manager = ProjectWorkspaceManager.forPostgres(pool, { directory: workspaceRoot });
   const initial = await manager.withGit(actor, projectId, (source) =>
     source.run(['rev-parse', 'HEAD'])
   );

@@ -299,7 +299,7 @@ testPg(
       expect('text' in main && main.text).toContain('answer = 42');
       expect((await files.read(actor, projectId, 'image.bin')).formatClass).toBe('binary');
       // First normal workspace access must preserve the downloaded history and a clean index.
-      await new ProjectWorkspaceManager(world.pool, { directory }).withWorkspace(
+      await ProjectWorkspaceManager.forPostgres(world.pool, { directory }).withWorkspace(
         actor,
         projectId,
         async () => {}
@@ -316,7 +316,7 @@ testPg(
         content: Buffer.from('{"editor":true}\n'),
         expectedVersion: 1
       });
-      const synchronized = await new ProjectWorkspaceManager(world.pool, {
+      const synchronized = await ProjectWorkspaceManager.forPostgres(world.pool, {
         directory
       }).withWorkspace(actor, projectId, async (session) => {
         const result = await session.runCommand([
@@ -340,7 +340,7 @@ testPg(
         .stdout;
       expect(gitChanges).toContain('.vscode/settings.json');
       expect(gitChanges).toContain('build/recipe.sh');
-      const newlyTracked = await new ProjectWorkspaceManager(world.pool, {
+      const newlyTracked = await ProjectWorkspaceManager.forPostgres(world.pool, {
         directory
       }).withWorkspace(actor, projectId, async (session) => {
         const result = await session.runCommand([
@@ -359,7 +359,7 @@ testPg(
       expect(
         (await files.list(actor, projectId, 'dist')).entries.map((entry) => entry.name)
       ).toEqual(['template.txt']);
-      const branchWorkspace = new ProjectWorkspaceManager(world.pool, { directory });
+      const branchWorkspace = ProjectWorkspaceManager.forPostgres(world.pool, { directory });
       const switched = await branchWorkspace.withWorkspace(actor, projectId, async (session) => {
         expect(
           (

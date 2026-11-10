@@ -60,7 +60,7 @@ export interface NativeSessionCapabilities {
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
   /** Project file workspace; absent = the file tools fail closed. */
-  projectFiles?: import('./project-file-tools.js').ProjectFileToolsAccess;
+  projectFiles?: import('@keeco/plugins/builtin/project-files').ProjectFileToolsPort;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {

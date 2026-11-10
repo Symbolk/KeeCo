@@ -1,3 +1,24 @@
+import type {
+  ProjectFileStore,
+  ProjectWorkspaceFileStore,
+  FileWrite,
+  FileSearch,
+  FileEdit,
+  SessionProjectFileTarget
+} from './project-file-store.js';
+import {
+  type ProjectFileRow as FileRow,
+  fileView,
+  requirePath,
+  readProjectFileContent,
+  normalizePrefix,
+  matchesIn,
+  isTextContent,
+  applyFileEdit,
+  PROJECT_FILE_MAX_BYTES,
+  PROJECT_FILE_MAX_FILES,
+  PROJECT_FILE_MAX_TOTAL_BYTES
+} from './project-file-content.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 import type { ProjectTreeDirectory } from './project-file-tree.js';
 import { PgProjectFileTree } from './project-file-tree-pg.js';
@@ -6,7 +27,6 @@ import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import {
-  projectFilePathSchema,
   type ProjectFileEntry,
   type ProjectFileRead,
   type ProjectFileSearchHit,
@@ -25,35 +45,8 @@ import {
 
 type Query = Pick<Pool, 'query'>;
 
-/** Bounded workspace: small text files, enforced per write inside one transaction. */
-export const PROJECT_FILE_MAX_BYTES = 1_048_576;
-export const PROJECT_FILE_MAX_FILES = 2_000;
-export const PROJECT_FILE_MAX_TOTAL_BYTES = 33_554_432;
-/** Reads page like material bodies: bounded text pages, never whole-file dumps. */
-const PAGE_CHARACTERS = 20_000;
 const SEARCH_FILE_CAP = 200;
 const SEARCH_FILE_BYTES = 2_097_152;
-const MATCHES_PER_FILE = 3;
-
-type FileRow = {
-  path: string;
-  version: number;
-  content_digest: string;
-  size_bytes: number;
-  updated_at: Date;
-  deleted_at: Date | null;
-};
-
-export function fileView(row: FileRow): ProjectFileView {
-  return {
-    path: row.path,
-    version: Number(row.version),
-    digest: row.content_digest,
-    sizeBytes: Number(row.size_bytes),
-    updatedAt: row.updated_at.toISOString(),
-    lifecycle: row.deleted_at ? 'deleted' : 'alive'
-  };
-}
 
 async function filesReady(db: Query): Promise<boolean> {
   const result = await db.query<{ ready: boolean }>(
@@ -66,84 +59,6 @@ const digestOf = (content: Buffer) => createHash('sha256').update(content).diges
 const likeEscaped = (value: string) =>
   value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
-/** True when the bytes are printable UTF-8 text — drives is_text and the read/search text path. */
-export function isTextContent(content: Buffer): boolean {
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(content);
-  } catch {
-    return false;
-  }
-  // eslint-disable-next-line no-control-regex -- binary sniffing is the point
-  return !/[\u0000-\u0008\u000e-\u001f]/u.test(text);
-}
-
-export function requirePath(path: string): void {
-  if (!projectFilePathSchema.safeParse(path).success)
-    throw new ProjectError('project_file_invalid_path', '无效的项目文件路径。');
-}
-
-/** Normalizes a directory prefix: '' = root, otherwise a valid path plus '/'. */
-export function normalizePrefix(prefix: string | undefined): string {
-  if (!prefix) return '';
-  let prefix_ = prefix.startsWith('/') ? prefix.slice(1) : prefix;
-  if (prefix_ && !prefix_.endsWith('/')) prefix_ += '/';
-  const base = prefix_.endsWith('/') ? prefix_.slice(0, -1) : prefix_;
-  if (base && !projectFilePathSchema.safeParse(base).success)
-    throw new ProjectError('project_file_invalid_path', '无效的目录前缀。');
-  return prefix_;
-}
-
-/** Pure edit semantics: a unique anchor, or every occurrence with replaceAll. */
-export function applyFileEdit(
-  text: string,
-  oldString: string,
-  newString: string,
-  replaceAll: boolean
-):
-  | { replacements: number; next: string }
-  | { error: 'no_match' | 'ambiguous'; occurrences: number } {
-  const occurrences = (() => {
-    let count = 0;
-    let at = text.indexOf(oldString);
-    while (at >= 0) {
-      count += 1;
-      at = text.indexOf(oldString, at + 1);
-    }
-    return count;
-  })();
-  if (occurrences === 0) return { error: 'no_match', occurrences };
-  if (!replaceAll) {
-    if (occurrences > 1) return { error: 'ambiguous', occurrences };
-    return { replacements: 1, next: text.replace(oldString, () => newString) };
-  }
-  // Non-overlapping scan: replaceAll reports the number actually replaced,
-  // not the overlapping occurrence count used for the ambiguity check.
-  const parts = text.split(oldString);
-  return { replacements: parts.length - 1, next: parts.join(newString) };
-}
-
-/** Case-insensitive occurrences with 1-based line/column, capped per file. */
-export function matchesIn(text: string, needle: string): ProjectFileSearchHit[] {
-  const found: ProjectFileSearchHit[] = [];
-  const lowered = text.toLowerCase();
-  let at = lowered.indexOf(needle);
-  while (at >= 0 && found.length < MATCHES_PER_FILE) {
-    const line = text.slice(0, at).split('\n').length;
-    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-    const lineEnd = text.indexOf('\n', at);
-    const lineText = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
-    found.push({
-      path: '',
-      line,
-      column: at - lineStart + 1,
-      excerpt: lineText.trim().slice(0, 300)
-    });
-    at = lowered.indexOf(needle, at + 1);
-  }
-  return found;
-}
-
 /**
  * Resolves the file workspace a run may touch: session → owned project. The
  * result is rechecked on every tool call; participants of a shared session
@@ -153,11 +68,7 @@ export async function ownedSessionProjectFile(
   db: Query,
   actor: ProjectActor,
   sessionId: string
-): Promise<
-  | { projectId: string; lifecycle: 'active' | 'archived' }
-  | { unavailable: 'projects_unavailable' }
-  | null
-> {
+): Promise<SessionProjectFileTarget> {
   if (!(await projectsReady(db)) || !(await filesReady(db)))
     return { unavailable: 'projects_unavailable' };
   const account = await projectOwnerAccount(db, actor);
@@ -177,7 +88,7 @@ export async function ownedSessionProjectFile(
     : null;
 }
 
-export class PgProjectFiles {
+export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileStore {
   constructor(private readonly pool: Pool) {}
 
   /** One-level directory listing; deeper structure arrives as directory entries. */
@@ -211,7 +122,7 @@ export class PgProjectFiles {
     actor: ProjectActor,
     id: string,
     path: string
-  ): ReturnType<PgProjectFileTree['observe']> {
+  ): ReturnType<ProjectFileStore['observeNode']> {
     return this.treeOperation(actor, id, false, (tree) => tree.observe(path));
   }
   copy(
@@ -231,14 +142,14 @@ export class PgProjectFiles {
     actor: ProjectActor,
     id: string,
     input: { path: string }
-  ): ReturnType<PgProjectFileTree['createDirectory']> {
+  ): ReturnType<ProjectFileStore['createDirectory']> {
     return this.treeOperation(actor, id, true, (tree) => tree.createDirectory(input));
   }
   move(
     actor: ProjectActor,
     id: string,
     input: { path: string; destination: string; expectedRevision: string }
-  ): ReturnType<PgProjectFileTree['move']> {
+  ): ReturnType<ProjectFileStore['move']> {
     return this.treeOperation(actor, id, true, (tree) => tree.move(input));
   }
   removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
@@ -267,40 +178,13 @@ export class PgProjectFiles {
         `文件已是版本 ${row.version}，请重新读取后再修改。`
       );
     const file = fileView(row);
-    let text: string;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(row.content);
-    } catch {
-      return {
-        file,
-        formatClass: 'binary',
-        contentLength: row.content.length,
-        note: '内容不是有效 UTF-8 文本，无法分页读取。'
-      };
-    }
-    // eslint-disable-next-line no-control-regex -- binary sniffing is the point
-    if (/[\u0000-\u0008\u000e-\u001f]/u.test(text))
-      return {
-        file,
-        formatClass: 'binary',
-        contentLength: row.content.length,
-        note: '内容包含二进制字节，无法分页读取。'
-      };
-    const at = Math.max(0, Math.min(offset, text.length));
-    return {
-      file,
-      formatClass: 'text',
-      offset: at,
-      text: text.slice(at, at + PAGE_CHARACTERS),
-      totalCharacters: text.length,
-      nextOffset: at + PAGE_CHARACTERS < text.length ? at + PAGE_CHARACTERS : null
-    };
+    return readProjectFileContent(file, row.content, offset);
   }
 
   async search(
     actor: ProjectActor,
     projectId: string,
-    input: { query: string; prefix?: string; limit?: number }
+    input: FileSearch
   ): Promise<{ hits: ProjectFileSearchHit[]; scannedFiles: number; truncated: boolean }> {
     await this.requireFiles(pgExecutor(this.pool));
     await this.requireProject(pgExecutor(this.pool), actor, projectId);
@@ -338,11 +222,7 @@ export class PgProjectFiles {
   }
 
   /** Conditional create/overwrite for model-facing string writes: expectedVersion 0 = new file, N = replace version N. */
-  async write(
-    actor: ProjectActor,
-    projectId: string,
-    input: { path: string; content: string; expectedVersion: number }
-  ): Promise<ProjectFileView> {
+  async write(actor: ProjectActor, projectId: string, input: FileWrite): Promise<ProjectFileView> {
     return this.store(actor, projectId, {
       path: input.path,
       content: Buffer.from(input.content, 'utf8'),
@@ -457,13 +337,7 @@ export class PgProjectFiles {
   async edit(
     actor: ProjectActor,
     projectId: string,
-    input: {
-      path: string;
-      oldString: string;
-      newString: string;
-      expectedVersion: number;
-      replaceAll: boolean;
-    }
+    input: FileEdit
   ): Promise<{ file: ProjectFileView; replacements: number }> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
@@ -654,7 +528,7 @@ export class PgProjectFiles {
   syncWorkspaceDirectory(
     actor: ProjectActor,
     projectId: string,
-    input: Parameters<PgProjectFileTree['syncWorkspaceDirectory']>[0]
+    input: Parameters<ProjectWorkspaceFileStore['syncWorkspaceDirectory']>[2]
   ) {
     return this.treeOperation(actor, projectId, true, (tree) => tree.syncWorkspaceDirectory(input));
   }

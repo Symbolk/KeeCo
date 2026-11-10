@@ -1,3 +1,6 @@
+import { PgProjectFiles } from '@keeco/session';
+import { checkProjectFileStore } from './helpers/project-file-store-contract.js';
+import { checkSharedProjectFile } from '../scripts/acceptance/project-file-contract.mjs';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -5,7 +8,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { createProjectFileToolsAccess } from '@keeco/execution-plane';
+import { createProjectFileToolsAccess, pgProjectFileToolStorage } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -419,7 +422,14 @@ describePg('project file workspace: conditional writes, search and tool access',
       expect(recreated.json().file).toMatchObject({ version: 4, lifecycle: 'alive' });
 
       // Tools: session-scoped access, honest conflicts, no cross-identity reach.
-      const tools = createProjectFileToolsAccess(pool);
+      const tools = createProjectFileToolsAccess(pgProjectFileToolStorage(pool));
+      await checkProjectFileStore(
+        new PgProjectFiles(pool),
+        tools,
+        owner.actor,
+        project.id,
+        currentSession
+      );
       const toolContext = { actor: owner.actor, sessionId: currentSession };
       await tools.mkdir({ ...toolContext, path: 'tool-tree/empty' });
       await tools.write({
@@ -607,6 +617,16 @@ describePg('project file workspace: conditional writes, search and tool access',
           .json()
           .entries.map((entry: { name: string }) => entry.name)
       ).toEqual(['copied']);
+
+      const client = async (url: string, body?: Record<string, unknown>) => {
+        const response = await app.inject(
+          body === undefined
+            ? { url, headers: owner.headers }
+            : { method: 'POST', url, headers: owner.headers, payload: body }
+        );
+        return { status: response.statusCode, data: response.json() };
+      };
+      await checkSharedProjectFile(project.id, client, client);
 
       // Archived projects refuse writes but keep reads.
       const archived = await app.inject({

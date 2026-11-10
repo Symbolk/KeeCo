@@ -12,7 +12,6 @@ import {
 } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { groupLocalProjectNavigation } from './project-navigation.js';
-import type { Pool } from 'pg';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -42,12 +41,9 @@ import {
   projectFolderUpdateSchema
 } from '@keeco/contracts';
 import {
-  PgProjectFiles,
-  PgProjectMaterials,
+  type ProjectFileStore,
   type ProjectMaterialStore,
-  PgProjects,
   ProjectError,
-  readProjectWorkspaceState,
   listProjectFilePaths,
   type ProjectRepository,
   type ProjectActor,
@@ -68,36 +64,23 @@ export type ProjectDocumentSource = (
 
 export function registerProjectRoutes(
   app: FastifyInstance,
-  storage:
-    | Pool
-    | {
-        projects: ProjectRepository;
-        sessionApplication?: SessionApplicationGuard;
-        projectApplication?: ProjectApplicationGuard;
-        localFolders?: LocalProjectFolders;
-        localCoding?: LocalCodingService;
-        nativeSources?: Pick<
-          import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
-          'sources'
-        >;
-        materials?: ProjectMaterialStore;
-        files?: Pick<
-          PgProjectFiles,
-          | 'list'
-          | 'read'
-          | 'search'
-          | 'write'
-          | 'edit'
-          | 'remove'
-          | 'observeNode'
-          | 'createDirectory'
-          | 'move'
-          | 'copy'
-          | 'exportTree'
-          | 'importTree'
-          | 'removeNode'
-        >;
-      },
+  storage: {
+    projects: ProjectRepository;
+    sessionApplication?: SessionApplicationGuard;
+    projectApplication?: ProjectApplicationGuard;
+    localFolders?: LocalProjectFolders;
+    localCoding?: LocalCodingService;
+    nativeSources?: Pick<
+      import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+      'sources'
+    >;
+    materials?: ProjectMaterialStore;
+    files?: ProjectFileStore;
+    workspaceState?: (
+      actor: ProjectActor,
+      projectId: string
+    ) => Promise<import('@keeco/contracts').ProjectWorkspaceStateView | null>;
+  },
   workspace?: ProjectWorkspaceManager,
   documents?: ProjectDocumentSource,
   applications?: {
@@ -113,17 +96,12 @@ export function registerProjectRoutes(
     sessionApplication?: SessionApplicationGuard;
   }
 ): ProjectRepository {
-  const pool = 'projects' in storage ? undefined : storage;
-  const projects = 'projects' in storage ? storage.projects : new PgProjects(storage);
-  const localFolders = 'projects' in storage ? storage.localFolders : undefined;
-  const localCoding = 'projects' in storage ? storage.localCoding : undefined;
-  const nativeSources = 'projects' in storage ? storage.nativeSources : undefined;
-  const projectApplication =
-    ('projects' in storage ? storage.projectApplication : undefined) ??
-    applications?.projectApplication;
+  const { projects, localFolders, localCoding, nativeSources, materials, files, workspaceState } =
+    storage;
+  const projectApplication = storage.projectApplication ?? applications?.projectApplication;
   const sessionPolicy = (request: FastifyRequest) =>
     applications?.sessionApplicationForRequest?.(request) ??
-    ('projects' in storage ? storage.sessionApplication : undefined) ??
+    storage.sessionApplication ??
     applications?.sessionApplication;
   const readSessions = async <T>(
     request: FastifyRequest,
@@ -145,8 +123,6 @@ export function registerProjectRoutes(
     const sources = await nativeSources?.sources(actor, 'project', [project.id]);
     return { ...project, ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {}) };
   };
-  const materials = 'projects' in storage ? storage.materials : new PgProjectMaterials(storage);
-  const files = 'projects' in storage ? storage.files : new PgProjectFiles(storage);
   const requireMaterials = () => {
     if (!materials) throw new ProjectError('project_unavailable', '本地项目资料服务尚未启用。');
     return materials;
@@ -679,10 +655,10 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       if (localFolders && (await localFolders.has(actor, idOf(request))))
         return localFolders.status(actor, idOf(request));
-      if (!workspace || !pool) return workspaceUnavailable(reply);
+      if (!workspace || !workspaceState) return workspaceUnavailable(reply);
       const projectId = idOf(request);
       const [state, status] = await Promise.all([
-        readProjectWorkspaceState(pool, actor, projectId),
+        workspaceState(actor, projectId),
         workspace.gitStatus(actor, projectId)
       ]);
       return { state, status };

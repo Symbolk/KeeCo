@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { ProjectError } from './projects-pg.js';
+import { ProjectError } from './project-errors.js';
 import {
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_MAX_FILES,
   PROJECT_FILE_MAX_TOTAL_BYTES
-} from './project-files.js';
+} from './project-file-content.js';
 import {
   projectPathContains,
   projectPathParents,

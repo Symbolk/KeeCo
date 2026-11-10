@@ -1,3 +1,4 @@
+import { checkSharedProjectFile } from './project-file-contract.mjs';
 // Redirect only the OS browser launch into a disposable Chromium profile. Authorization,
 // both app processes, SQLite, cookies, and every business request run normally.
 /* global location, caches, WebSocket */
@@ -83,8 +84,8 @@ async function menu(action, response = 0) {
   }
   throw new Error('native menu action timed out');
 }
-async function request(path, body) {
-  return page.evaluate(
+async function request(path, body, client = page) {
+  return client.evaluate(
     async ({ path, body }) => {
       const response = await fetch(
         path,
@@ -229,12 +230,55 @@ try {
   assert.equal(matches.length, 1);
   const id = matches[0].id;
   assert.ok(id);
+  const shared = await checkSharedProjectFile(id, request, (path, body) =>
+    request(path, body, hostPage)
+  );
+  console.log(
+    'Browser created and desktop edited the same file; a stale browser write was refused.'
+  );
+  for (const [editorPage, next] of [
+    [hostPage, 'saved-from-desktop'],
+    [page, 'saved-from-browser']
+  ]) {
+    await editorPage.goto(new URL('/session?project=' + id + '&tab=files', editorPage.url()).href);
+    const name = shared.file.path;
+    await editorPage
+      .getByRole('tree', { name: '项目文件' })
+      .getByText(name, { exact: true })
+      .click({ timeout: 15000 });
+    const editor = editorPage.locator('.workspace-file-editor:visible .monaco-editor');
+    await editor
+      .getByText(shared.text.trim(), { exact: false })
+      .first()
+      .waitFor({ timeout: 15000 });
+    await editor.click();
+    await editorPage.keyboard.press('ControlOrMeta+A');
+    await editorPage.keyboard.type(next);
+    const [saved] = await Promise.all([
+      editorPage.waitForResponse(
+        (r) => new URL(r.url()).pathname === projects + '/' + id + '/files/write'
+      ),
+      editorPage.getByRole('button', { name: '保存', exact: true }).click()
+    ]);
+    assert.equal(saved.status(), 200);
+    const { file } = await saved.json();
+    assert.equal(file.version, shared.file.version + 1);
+    shared.file = file;
+    shared.text = next;
+    const other = await request(shared.entry, undefined, editorPage === page ? hostPage : page);
+    assert.deepEqual(other.data.file, file);
+    assert.equal(other.data.text, next);
+  }
+  console.log('Both editors opened and saved the same SQLite file in turn.');
   console.log('First authorization, owner, project creation, origin and replay checks passed.');
   await close();
   assert.equal(await launch(), owner);
   const path = projects + '/' + id;
   await page.goto(origin + '/session?navigation=projects');
   await page.getByText(record.name, { exact: true }).first().waitFor();
+  const reopened = await request(shared.entry);
+  assert.deepEqual(reopened.data.file, shared.file);
+  assert.equal(reopened.data.text, shared.text);
   const restored = await request(path);
   assert.equal(restored.status, 200);
   assert.equal(restored.data.project.id, id);
@@ -244,6 +288,7 @@ try {
   assert.equal(await exchange(pending), 403);
   for (const result of [
     await request('/api/v1/me'),
+    await request(shared.entry),
     await request(path),
     await request(projects, record)
   ])

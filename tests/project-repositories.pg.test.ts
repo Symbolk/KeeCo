@@ -201,7 +201,7 @@ testPg(
           })
         ).statusCode
       ).toBe(200);
-      const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
+      const manager = ProjectWorkspaceManager.forPostgres(pool, { directory: workspaceRoot });
       const seed = await manager.withWorkspace(owner.actor, projectId, async (session) => {
         for (const argv of [
           ['git', 'config', 'user.name', 'Test'],

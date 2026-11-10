@@ -1,3 +1,4 @@
+import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
 import { webTodoRuntime } from './web-todos.js';
 import {
   createPersonalTodosPlugin,
@@ -1025,7 +1026,7 @@ async function composeExecutionWorkerWithPool(
     secretsBox && options.config.projects
       ? new ProjectRepositories(
           pool,
-          new ProjectWorkspaceManager(pool, {
+          ProjectWorkspaceManager.forPostgres(pool, {
             directory: options.config.projects.workspacesDirectory,
             commandTimeoutMs: options.config.projects.commandTimeoutMs,
             sandboxImage: options.config.projects.sandboxImage,
@@ -2359,7 +2360,7 @@ async function composeExecutionWorkerWithPool(
     intentRouter,
     // Phase 3 file workspace: same store, same per-call ownership rechecks as
     // the API process.
-    projectFiles: createProjectFileToolsAccess(pool),
+    projectFiles: createProjectFileToolsAccess(pgProjectFileToolStorage(pool)),
     // Phase 3 process/git tools: only when the operator configured a local
     // workspaces directory; otherwise they fail closed per call.
     ...(options.config.projects

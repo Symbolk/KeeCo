@@ -1,3 +1,10 @@
+import type {
+  ProjectFileStore,
+  FileSearch,
+  FileWrite,
+  FileEdit,
+  FileRemove
+} from './project-file-store.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -17,8 +24,8 @@ import {
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_MAX_FILES,
   PROJECT_FILE_MAX_TOTAL_BYTES,
-  type PgProjectFiles
-} from './project-files.js';
+  readProjectFileContent
+} from './project-file-content.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
 type Row = Record<string, SessionSqlValue>;
@@ -32,10 +39,7 @@ const view = (r: Row) =>
     deleted_at: r.deleted_at === null ? null : new Date(Number(r.deleted_at))
   });
 /** SQLite persistence for the existing project-file plugin. No host filesystem paths. */
-export class SqliteProjectFiles implements Pick<
-  PgProjectFiles,
-  'list' | 'read' | 'search' | 'write' | 'edit' | 'remove'
-> {
+export class SqliteProjectFiles implements ProjectFileStore {
   private readonly projects: SqliteProjects;
   private readonly tree: SqliteProjectFileTree;
   constructor(private readonly db: SessionSqliteDatabase) {
@@ -134,7 +138,7 @@ export class SqliteProjectFiles implements Pick<
     path: string,
     offset = 0,
     expectedVersion?: number
-  ): ReturnType<PgProjectFiles['read']> {
+  ): Promise<import('@keeco/contracts').ProjectFileRead> {
     await this.guard(actor, id, false);
     const r = await this.row(actor, id, path);
     if (!r || r.deleted_at !== null)
@@ -143,25 +147,9 @@ export class SqliteProjectFiles implements Pick<
       throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
     const content = Buffer.from(r.content as Uint8Array);
     const file = view(r);
-    if (!isTextContent(content))
-      return {
-        file,
-        formatClass: 'binary',
-        contentLength: content.length,
-        note: '内容不是可读取的 UTF-8 文本。'
-      };
-    const text = content.toString('utf8');
-    const at = Math.max(0, Math.min(offset, text.length));
-    return {
-      file,
-      formatClass: 'text',
-      offset: at,
-      text: text.slice(at, at + 20000),
-      totalCharacters: text.length,
-      nextOffset: at + 20000 < text.length ? at + 20000 : null
-    };
+    return readProjectFileContent(file, content, offset);
   }
-  async search(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['search']>[2]) {
+  async search(actor: ProjectActor, id: string, input: FileSearch) {
     await this.guard(actor, id, false);
     const prefix = normalizePrefix(input.prefix);
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
@@ -186,7 +174,7 @@ export class SqliteProjectFiles implements Pick<
       }
     return { hits, scannedFiles: rows.length, truncated };
   }
-  async write(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['write']>[2]) {
+  async write(actor: ProjectActor, id: string, input: FileWrite) {
     return this.mutate(actor, id, input.path, async (r) => {
       if (!r && input.expectedVersion !== 0)
         throw new ProjectError('project_file_not_found', '创建文件请传 expectedVersion 0。');
@@ -197,7 +185,7 @@ export class SqliteProjectFiles implements Pick<
       return { content: Buffer.from(input.content, 'utf8') };
     });
   }
-  async edit(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['edit']>[2]) {
+  async edit(actor: ProjectActor, id: string, input: FileEdit) {
     let replacements = 0;
     const file = await this.mutate(actor, id, input.path, async (r) => {
       if (!r || r.deleted_at !== null)
@@ -224,7 +212,7 @@ export class SqliteProjectFiles implements Pick<
     });
     return { file, replacements };
   }
-  async remove(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['remove']>[2]) {
+  async remove(actor: ProjectActor, id: string, input: FileRemove) {
     return this.mutate(actor, id, input.path, async (r) => {
       if (!r) throw new ProjectError('project_file_not_found', '文件不存在。');
       if (r.deleted_at !== null) return { unchanged: true };

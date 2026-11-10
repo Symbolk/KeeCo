@@ -15,7 +15,7 @@ import { SqliteDocumentStore, createDocumentPlugin } from '@keeco/document';
 import {
   SqliteProjectFiles,
   SqliteProjectMaterials,
-  type PgProjectFiles
+  type ProjectFileStore
 } from '@keeco/plugins/builtin/sessions';
 import {
   projectFileNativeTools,
@@ -145,28 +145,12 @@ export async function mountLocalBuiltinTools(input: {
         }
       }))
     : [];
-  type FileRepository = Pick<
-    PgProjectFiles,
-    | 'list'
-    | 'read'
-    | 'search'
-    | 'write'
-    | 'edit'
-    | 'remove'
-    | 'observeNode'
-    | 'createDirectory'
-    | 'move'
-    | 'copy'
-    | 'exportTree'
-    | 'importTree'
-    | 'removeNode'
-  >;
   const source = async (
     actor: { tenantId: string; userId: string },
     id: string
-  ): Promise<FileRepository> =>
+  ): Promise<ProjectFileStore> =>
     localFolders && (await localFolders.has(actor, id)) ? localCoding.files : files;
-  const routedFiles: FileRepository = {
+  const routedFiles: ProjectFileStore = {
     observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
     createDirectory: async (actor, id, input) =>
       (await source(actor, id)).createDirectory(actor, id, input),
@@ -187,7 +171,8 @@ export async function mountLocalBuiltinTools(input: {
   const projectFiles = createProjectFileToolsAccess(
     {
       files: routedFiles,
-      async writeBound(input, projectId) {
+      async writeBound(input, resolveProject) {
+        const projectId = await resolveProject();
         const { native, actor, sessionId, path, content, expectedVersion } = input;
         const args = { path, content, expectedVersion };
         const validate = async () => {

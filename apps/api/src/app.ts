@@ -184,7 +184,12 @@ import {
   type OfficePluginOptions
 } from '@keeco/plugins/builtin/office';
 import { createPersonalTodosPlugin } from '@keeco/plugins/builtin/personal-todos';
-import { PgProjects } from '@keeco/plugins/builtin/sessions';
+import {
+  PgProjects,
+  PgProjectFiles,
+  PgProjectMaterials,
+  readProjectWorkspaceState
+} from '@keeco/plugins/builtin/sessions';
 import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/builtin/skills';
 import {
   AgentAppStoreSource,
@@ -433,6 +438,7 @@ import {
   createPgOfficeWorkingResourceContributor,
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
+  pgProjectFileToolStorage,
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
@@ -4838,7 +4844,7 @@ async function buildAppCore(
     });
   const projectWorkspace =
     config.projects && pool
-      ? new ProjectWorkspaceManager(pool, {
+      ? ProjectWorkspaceManager.forPostgres(pool, {
           directory: config.projects.workspacesDirectory,
           commandTimeoutMs: config.projects.commandTimeoutMs,
           sandboxImage: config.projects.sandboxImage,
@@ -7652,7 +7658,12 @@ async function buildAppCore(
         // authority; without it the material routes honestly report 503.
         projects: registerProjectRoutes(
           app,
-          pool,
+          {
+            projects: new PgProjects(pool),
+            materials: new PgProjectMaterials(pool),
+            files: new PgProjectFiles(pool),
+            workspaceState: (actor, id) => readProjectWorkspaceState(pool, actor, id)
+          },
           projectWorkspace ?? undefined,
           documentStore
             ? (actor, documentId) =>
@@ -8545,7 +8556,9 @@ async function buildAppCore(
         ...(documentStore ? { projects: createProjectToolsAccess(pool, documentStore) } : {}),
         // Phase 3 file workspace: listing/read/search plus versioned
         // conditional writes, resolved per call from the session's project.
-        ...(pool ? { projectFiles: createProjectFileToolsAccess(pool) } : {}),
+        ...(pool
+          ? { projectFiles: createProjectFileToolsAccess(pgProjectFileToolStorage(pool)) }
+          : {}),
         // Phase 3 process/git tools: only when the operator configured a
         // workspaces directory; otherwise they fail closed per call.
         ...(projectWorkspace

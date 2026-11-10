@@ -5,6 +5,7 @@ export * from './connector-target.js';
 export * from './connector-run-authority.js';
 export * from './project-context.js';
 export * from './project-file-tools.js';
+export * from './project-file-tools-pg.js';
 export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';

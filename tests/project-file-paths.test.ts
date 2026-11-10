@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { listProjectFilePaths } from '../packages/plugins/src/builtin/sessions/service/src/project-file-paths.js';
-import type { PgProjectFiles } from '@keeco/plugins/builtin/sessions';
+import type { ProjectFileStore } from '@keeco/plugins/builtin/sessions';
 const actor = { tenantId: 'tenant', userId: 'user' };
 const file = (name: string) => ({ name, kind: 'file' as const, version: null, sizeBytes: null });
 const folder = (name: string) => ({ ...file(name), kind: 'directory' as const });
 it('indexes unopened nested directories using only authorized listings, then rechecks access', async () => {
-  const list = vi.fn<PgProjectFiles['list']>(async (_actor, _project, prefix = '') => ({
+  const list = vi.fn<ProjectFileStore['list']>(async (_actor, _project, prefix = '') => ({
     prefix,
     entries:
       prefix === ''
@@ -23,14 +23,14 @@ it('indexes unopened nested directories using only authorized listings, then rec
 });
 it('does not publish names after access is revoked or a descendant listing fails', async () => {
   const list = vi
-    .fn<PgProjectFiles['list']>()
+    .fn<ProjectFileStore['list']>()
     .mockResolvedValueOnce({ prefix: '', entries: [file('private.ts')], truncated: false })
     .mockRejectedValueOnce(new Error('access revoked'));
   await expect(listProjectFilePaths({ list }, actor, 'project')).rejects.toThrow('access revoked');
 });
 it('stops canceled scans before listing descendants', async () => {
   const controller = new AbortController();
-  const list = vi.fn<PgProjectFiles['list']>(async () => {
+  const list = vi.fn<ProjectFileStore['list']>(async () => {
     controller.abort();
     return { prefix: '', entries: [folder('src')], truncated: false };
   });
@@ -40,7 +40,7 @@ it('stops canceled scans before listing descendants', async () => {
   expect(list).toHaveBeenCalledTimes(1);
 });
 it('reports directory and traversal bounds instead of claiming a complete index', async () => {
-  const list = vi.fn<PgProjectFiles['list']>(async (_actor, _project, prefix = '') => ({
+  const list = vi.fn<ProjectFileStore['list']>(async (_actor, _project, prefix = '') => ({
     prefix,
     entries: prefix
       ? [file('one.ts')]

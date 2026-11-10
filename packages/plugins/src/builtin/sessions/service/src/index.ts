@@ -104,6 +104,8 @@ export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';
 export * from './project-files.js';
+export * from './project-file-store.js';
+export * from './project-file-content.js';
 export * from './project-file-paths.js';
 export * from './personal-companion.js';
 export * from './personal-companion-sqlite.js';
@@ -137,3 +139,5 @@ export {
 export * from './peer-access-sqlite.js';
 
 export { PgSessionHandoff } from './authority-handoff-pg.js';
+
+export type { ProjectTreeDirectory } from './project-file-tree.js';

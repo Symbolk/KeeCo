@@ -158,7 +158,7 @@ try {
       await catalog.operate(actor, { action: 'create-file', parentId: null, name });
   }
   if (git && project) {
-    const manager = new ProjectWorkspaceManager(pool, {
+    const manager = ProjectWorkspaceManager.forPostgres(pool, {
       directory: config.projects.workspacesDirectory,
       sandboxImage: config.projects.sandboxImage
     });

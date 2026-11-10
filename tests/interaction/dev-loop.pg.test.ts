@@ -11,6 +11,7 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   createProjectFileToolsAccess,
+  pgProjectFileToolStorage,
   projectWorkspaceDirectory,
   ProjectWorkspaceManager
 } from '@keeco/execution-plane';
@@ -183,7 +184,7 @@ describePg('A22 development loop: bug page → project code fix → same-conditi
 
       // First workspace span: materialize + git baseline. The baseline is
       // clean, so any later diff is attributable to the fix alone.
-      const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
+      const manager = ProjectWorkspaceManager.forPostgres(pool, { directory: workspaceRoot });
       const tree = projectWorkspaceDirectory(workspaceRoot, actor.tenantId, projectId);
       const baseline = await manager.gitStatus(actor, projectId);
       expect(baseline.exitCode).toBe(0);
@@ -274,7 +275,7 @@ describePg('A22 development loop: bug page → project code fix → same-conditi
 
       // The fix goes through the session-domain project code tools (per-path
       // CAS; a targeted edit, not a blind overwrite).
-      const tools = createProjectFileToolsAccess(pool);
+      const tools = createProjectFileToolsAccess(pgProjectFileToolStorage(pool));
       const fixed = await tools.edit({
         actor,
         sessionId,

@@ -20,7 +20,11 @@ import type { SqliteDatabase } from '@keeco/storage/local';
 import {
   ProjectError,
   type ProjectActor,
-  type PgProjectFiles,
+  type ProjectFileStore,
+  type FileSearch,
+  type FileWrite,
+  type FileEdit,
+  type FileRemove,
   type ProjectTreeTransfer
 } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
@@ -56,7 +60,7 @@ export type CodeSnapshot = {
 };
 
 /** The local filesystem is the content owner; SQLite only records monotonic revisions. */
-export class LocalCodeFiles {
+export class LocalCodeFiles implements ProjectFileStore {
   private active = true;
   dispose() {
     this.active = false;
@@ -463,7 +467,7 @@ export class LocalCodeFiles {
       };
     });
   }
-  async search(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['search']>[2]) {
+  async search(actor: ProjectActor, id: string, input: FileSearch) {
     const snapshot = await this.snapshot(actor, id);
     const hits: ProjectFileSearchHit[] = [];
     const limit = Math.min(input.limit ?? 20, 50);
@@ -564,7 +568,7 @@ export class LocalCodeFiles {
   async writeBound(
     actor: ProjectActor,
     id: string,
-    input: Parameters<PgProjectFiles['write']>[2],
+    input: FileWrite,
     dispatch: LocalWriteDispatch
   ) {
     if (Buffer.byteLength(input.content) > MAX_FILE)
@@ -598,10 +602,10 @@ export class LocalCodeFiles {
       })
     );
   }
-  write(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['write']>[2]) {
+  write(actor: ProjectActor, id: string, input: FileWrite) {
     return this.mutate(actor, id, input.path, input.expectedVersion, () => input.content);
   }
-  async edit(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['edit']>[2]) {
+  async edit(actor: ProjectActor, id: string, input: FileEdit) {
     let replacements = 0;
     const file = await this.mutate(actor, id, input.path, input.expectedVersion, (text) => {
       if (text === null) throw new ProjectError('project_file_not_found', '本地文件不存在。');
@@ -618,7 +622,7 @@ export class LocalCodeFiles {
     });
     return { file, replacements };
   }
-  remove(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['remove']>[2]) {
+  remove(actor: ProjectActor, id: string, input: FileRemove) {
     return this.mutate(actor, id, input.path, input.expectedVersion, (text) => {
       if (text === null) throw new ProjectError('project_file_not_found', '本地文件不存在。');
       return null;

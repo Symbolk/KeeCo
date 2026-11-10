@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isTextContent } from './project-files.js';
+import { isTextContent } from './project-file-content.js';
 import {
   buildProjectTreeTransfer,
   planProjectTreeImport,

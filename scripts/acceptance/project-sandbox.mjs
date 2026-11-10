@@ -17,7 +17,7 @@ const root = await mkdtemp(path.join(tmpdir(), 'keeco-sandbox-acceptance-'));
 const tree = path.join(root, 'project');
 const outside = path.join(root, 'outside.txt');
 const sandboxImage = process.env.KEECO_PROJECT_SANDBOX_IMAGE || 'keeco-project-runtime:local';
-const manager = new ProjectWorkspaceManager({}, { directory: root, sandboxImage });
+const manager = ProjectWorkspaceManager.forPostgres({}, { directory: root, sandboxImage });
 const run = (argv, options = {}) =>
   manager.runCommand(tree, argv, { timeoutMs: 10_000, outputBytes: 4096, ...options });
 try {
@@ -101,7 +101,7 @@ try {
     const result = await run(argv, { env: identity });
     assert.equal(result.exitCode, 0, result.stderr.text);
   }
-  const bad = new ProjectWorkspaceManager(
+  const bad = ProjectWorkspaceManager.forPostgres(
     {},
     { directory: root, sandboxImage: 'keeco-intentionally-missing:local' }
   );

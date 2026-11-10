@@ -1,3 +1,4 @@
+import { checkProjectFileStore } from './helpers/project-file-store-contract.js';
 import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
@@ -119,6 +120,8 @@ it('uses session-owned real and persisted trees through native tools with confli
         files: owner,
         target: (who, id) => files.target(who, id)
       });
+      if (project.id === persisted.id)
+        await checkProjectFileStore(files, access, actor, project.id, session.id);
       const tools = projectFileNativeTools(() => ({ projectFiles: access }));
       const run = {
         id: newEntityId(),

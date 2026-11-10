@@ -90,7 +90,7 @@ export function createProjectProcessToolsAccess(
   pool: Pool,
   options: ProjectWorkspaceManagerOptions
 ): ProjectProcessToolsAccess {
-  const manager = new ProjectWorkspaceManager(pool, options);
+  const manager = ProjectWorkspaceManager.forPostgres(pool, options);
   return {
     async review(input) {
       const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);

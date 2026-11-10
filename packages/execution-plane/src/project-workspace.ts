@@ -25,6 +25,7 @@ import type { Pool } from 'pg';
 import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
 import {
   PgProjectFiles,
+  type ProjectWorkspaceFileStore,
   PgProjectExecutions,
   isTextContent,
   ProjectGitIndex,
@@ -232,9 +233,7 @@ interface ManifestEntry {
   version: number;
   digest: string;
 }
-type WorkspaceDirectory = Awaited<
-  ReturnType<PgProjectFiles['snapshotForWorkspace']>
->['directories'][number];
+type WorkspaceDirectory = import('@keeco/session').ProjectTreeDirectory;
 type DirectoryManifestEntry = WorkspaceDirectory & { kind: 'directory' };
 type Manifest = Record<string, ManifestEntry | DirectoryManifestEntry>;
 const isDirectoryEntry = (entry: Manifest[string] | undefined): entry is DirectoryManifestEntry =>
@@ -339,16 +338,18 @@ export function workspaceGitAvailable(): boolean {
 }
 
 export class ProjectWorkspaceManager {
-  private readonly files: PgProjectFiles;
+  static forPostgres(pool: Pool, options: ProjectWorkspaceManagerOptions) {
+    return new ProjectWorkspaceManager(pool, options, new PgProjectFiles(pool));
+  }
   private readonly executions: PgProjectExecutions;
   private readonly timeoutMs: number;
   private readonly outputBytes: number;
 
   constructor(
     private readonly pool: Pool,
-    private readonly options: ProjectWorkspaceManagerOptions
+    private readonly options: ProjectWorkspaceManagerOptions,
+    private readonly files: ProjectWorkspaceFileStore
   ) {
-    this.files = new PgProjectFiles(pool);
     this.executions = new PgProjectExecutions(pool);
     this.timeoutMs = options.commandTimeoutMs ?? 180_000;
     this.outputBytes = options.commandOutputBytes ?? 65_536;

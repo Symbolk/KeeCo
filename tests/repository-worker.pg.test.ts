@@ -132,7 +132,7 @@ testPg.each(
         name: 'app',
         fullName: 'owner/app'
       } as RemoteRepositoryView;
-      const manager = new ProjectWorkspaceManager(world.pool, {
+      const manager = ProjectWorkspaceManager.forPostgres(world.pool, {
         directory: join(root, 'workspaces')
       });
       // Seed a fetched observation using actual container Git. Network fetch is

@@ -1,10 +1,10 @@
 import { projectFilePathSchema, type ProjectFilePathIndex } from '@keeco/contracts';
-import type { PgProjectFiles } from './project-files.js';
-import type { ProjectActor } from './projects-pg.js';
+import type { ProjectFileStore } from './project-file-store.js';
+import type { ProjectActor } from './project-store.js';
 
 /** Enumerate names through the same authorized directory port as the tree, without reading bodies. */
 export async function listProjectFilePaths(
-  files: Pick<PgProjectFiles, 'list'>,
+  files: Pick<ProjectFileStore, 'list'>,
   actor: ProjectActor,
   projectId: string,
   signal?: AbortSignal

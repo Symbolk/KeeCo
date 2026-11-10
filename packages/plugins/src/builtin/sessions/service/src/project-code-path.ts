@@ -22,7 +22,7 @@ export function allowedCodePath(path: string) {
     .every(
       (part) =>
         !ignored.has(part.toLowerCase()) &&
-        !part.startsWith('.keeco-write-') &&
+        !part.toLowerCase().startsWith('.keeco-write-') &&
         !/^(?:\.env(?:\.|$)|\.npmrc$|\.pypirc$|\.netrc$|credentials(?:\.|$)|id_rsa(?:\.|$)|id_ed25519(?:\.|$))/i.test(
           part
         ) &&

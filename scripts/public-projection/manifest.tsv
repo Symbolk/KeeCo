@@ -7241,13 +7241,13 @@
 100644	bea901d36019732af1f0793da232c0da0da901f3	tests/app-store-external-encryption.test.ts
 100644	7acb620746aac103b00c668a5e45a1564e478fac	tests/app-store-external-pagination.test.ts
 100644	53fc9c1495e398e530093a69e97da31125a41823	tests/app-store-external-publication.test.ts
-100644	9c3b79af7a1318bec3bb074146c78c7cd6f6e072	tests/app-store-external-root.local.test.ts
+100644	8c5cf78e3c9f968d6d9f89b2bf1ec578c7a94e27	tests/app-store-external-root.local.test.ts
 100644	ee2112f629e1ed03cd03ac925a6b5b7dca32b59d	tests/app-store-external-root.pg.test.ts
 100644	1f2efdceeb9469dd51f0cd5e54892f1884aa29ff	tests/app-store-external-scan-process.test.ts
 100644	7f0eef1c8e5ba135121bec8c5e78ee7bc84ccd88	tests/app-store-external-scan-results.test.ts
 100644	2a044f9afde4c1e32209c34a0f555d32201c1e45	tests/app-store-external-scan.test.ts
 100644	d0aba5b1c41bdfca4aeead84caa36b8306887650	tests/app-store-external-skill-preparation.test.ts
-100644	dae8a9650578cc3d5f43430155e72fda1a97d51d	tests/app-store-external-skill-root.local.test.ts
+100644	bf5e4a1674b0c3c318148931525870a6934e7128	tests/app-store-external-skill-root.local.test.ts
 100644	b2a83d65183696f4ff725898adc9de6e4def6df6	tests/app-store-external-workflow.pg.test.ts
 100644	3d977c25e9c91055b3490db972c9507c31089ed6	tests/app-store-feishu-calendar-description.test.ts
 100644	6402663bdca64572ed2268072286e974ba0d1291	tests/app-store-feishu-reference.local.test.ts

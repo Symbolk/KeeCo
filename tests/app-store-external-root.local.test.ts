@@ -45,7 +45,11 @@ it('retains private bytes, scans real engines and publishes a skill through the 
     const boot = await host.app.inject({
       method: 'POST',
       url: '/api/v1/auth/local-host',
-      headers: { ...headers, 'x-keeco-local-bootstrap': '1' }
+      headers: {
+        ...headers,
+        'x-keeco-local-bootstrap': '1',
+        'x-keeco-local-proof': host.issueLocalBootstrapProof()
+      }
     });
     expect(boot.statusCode, boot.body).toBe(200);
     const authorized = { ...headers, cookie: String(boot.headers['set-cookie']).split(';')[0]! };

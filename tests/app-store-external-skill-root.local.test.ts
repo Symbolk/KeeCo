@@ -44,7 +44,11 @@ it('scans, installs, selects and restores an external skill through the actual i
     const boot = await host.app.inject({
       method: 'POST',
       url: '/api/v1/auth/local-host',
-      headers: { ...origin, 'x-keeco-local-bootstrap': '1' }
+      headers: {
+        ...origin,
+        'x-keeco-local-bootstrap': '1',
+        'x-keeco-local-proof': host.issueLocalBootstrapProof()
+      }
     });
     expect(boot.statusCode, boot.body).toBe(200);
     const headers = { ...origin, cookie: String(boot.headers['set-cookie']).split(';')[0]! };

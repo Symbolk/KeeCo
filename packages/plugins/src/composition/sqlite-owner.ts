@@ -21,7 +21,10 @@ export const sqliteOwnerProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 /** The owner module as a registration, for composition into larger local profiles. */
-export function sqliteOwnerRegistration(filename: string): PluginRegistration {
+export function sqliteOwnerRegistration(
+  filename: string,
+  beforePublish?: (database: SqliteDatabase) => Promise<void>
+): PluginRegistration {
   return {
     name: '@keeco/storage-sqlite',
     plugin: {
@@ -30,6 +33,7 @@ export function sqliteOwnerRegistration(filename: string): PluginRegistration {
       async apply(ctx) {
         const db = await SqliteDatabase.open(filename);
         ctx.effect(() => () => db.close(), 'sqlite-owner');
+        await beforePublish?.(db);
         ctx.provide('sqliteDatabase', db);
       }
     }

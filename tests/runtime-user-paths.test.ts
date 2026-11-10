@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/builtin/memory';
-import { modelSelectionPlugin } from '@keeco/harness';
+import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
 import { SqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
 import { modelRoutingStore } from '../apps/api/src/model-routing.js';
@@ -74,7 +74,7 @@ it('reviews organization without writing; CAS protects drafts and history surviv
 it('persists model routing, honors observation/explicit modes, deduplicates and rechecks revocation', async () => {
   const db = await fixture();
   const store = await modelRoutingStore({ sqlite: db });
-  const accountId = newEntityId();
+  const accountId = (await ensureTestLocalOwner(db)).ownerId;
   const ctx = new Context();
   const core = ctx.plugin(modelSelectionPlugin);
   await core;
@@ -158,8 +158,40 @@ it('persists model routing, honors observation/explicit modes, deduplicates and 
   await expect(service.select({ ...next, prompt: 'different' }, signal())).rejects.toThrow(
     'idempotency'
   );
+  // A migrated row keeps its original receipt bytes, including the digest under its historical account.
+  const legacy = newEntityId();
+  await db.query('INSERT INTO identity_accounts(id,created_at) VALUES(?,?)', [
+    legacy,
+    new Date().toISOString()
+  ]);
+  await db.query(
+    'INSERT INTO host_owner_legacy_accounts(account_id,owner_id,migrated_at) VALUES(?,?,?)',
+    [legacy, accountId, new Date().toISOString()]
+  );
+  const prior = (await store.find(accountId, next.idempotencyKey))!;
+  const oldReceipt = {
+    ...prior,
+    digest: sealModelDispatchInput({
+      strategyInput: {
+        account: legacy,
+        tenant: next.principal.tenantId,
+        subject: next.principal.subject,
+        prompt: next.prompt,
+        session: next.sessionId ?? null,
+        role: next.role
+      }
+    }).requestDigest
+  };
+  await store.retain(accountId, 'historical', oldReceipt);
+  const replay = { ...next, idempotencyKey: 'historical' };
+  expect(await service.select(replay, signal())).toEqual(prior.applied);
+  expect(await store.find(accountId, 'historical')).toEqual(oldReceipt);
+  await expect(service.select({ ...replay, prompt: 'different' }, signal())).rejects.toThrow(
+    'idempotency'
+  );
   available = false;
   await expect(service.select(next, signal())).rejects.toThrow();
+  await expect(service.select(replay, signal())).rejects.toThrow();
   const reopened = await modelRoutingStore({ sqlite: db });
   expect((await reopened.read(accountId)).mode).toBe('auto');
   expect(await reopened.recent(newEntityId())).toEqual([]);

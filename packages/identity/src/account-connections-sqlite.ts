@@ -13,6 +13,21 @@ export interface AccountConnection {
   state: 'connecting' | 'connected' | 'revocation_pending' | 'revoked';
 }
 
+// Match the reference that authorized both the link operation and its credential scope.
+const linkBinding =
+  'id=? AND owner_id=? AND remote_account_id=? AND device_id IS ? AND base_url=? AND target_scope=? AND instance_id IS ?';
+function bindingValues(connection: AccountConnection) {
+  return [
+    connection.id,
+    connection.ownerId,
+    connection.accountId,
+    connection.deviceId,
+    connection.baseUrl,
+    connection.targetScope,
+    connection.instanceId ?? null
+  ];
+}
+
 /** The link is a reference, never a merge, membership or new local login authority. */
 export class SqliteAccountConnections {
   constructor(
@@ -118,8 +133,8 @@ export class SqliteAccountConnections {
     const now = new Date().toISOString();
     await this.db.transaction([
       {
-        sql: "UPDATE identity_account_connections SET state='connected',revocation_secret=NULL,updated_at=? WHERE id=? AND device_id IS ? AND state='revocation_pending'",
-        params: [now, connection.id, connection.deviceId],
+        sql: `UPDATE identity_account_connections SET state='connected',revocation_secret=NULL,updated_at=? WHERE ${linkBinding} AND state='revocation_pending'`,
+        params: [now, ...bindingValues(connection)],
         expectRows: 1
       },
       this.audit(connection, 'account.connection.activate', now)
@@ -129,8 +144,8 @@ export class SqliteAccountConnections {
   async recordDevice(connection: AccountConnection, deviceId: string): Promise<AccountConnection> {
     await this.db.transaction([
       {
-        sql: "UPDATE identity_account_connections SET device_id=? WHERE id=? AND device_id IS NULL AND state='revocation_pending'",
-        params: [deviceId, connection.id],
+        sql: `UPDATE identity_account_connections SET device_id=? WHERE ${linkBinding} AND device_id IS NULL AND state='revocation_pending'`,
+        params: [deviceId, ...bindingValues(connection)],
         expectRows: 1
       }
     ]);
@@ -144,8 +159,8 @@ export class SqliteAccountConnections {
     // The retry proof is sealed for revocation only. Normal outbound access ends atomically.
     await this.db.transaction([
       {
-        sql: "UPDATE identity_account_connections SET state='revocation_pending',revocation_secret=?,updated_at=? WHERE id=? AND device_id IS ?",
-        params: [sealed, now, connection.id, connection.deviceId],
+        sql: `UPDATE identity_account_connections SET state='revocation_pending',revocation_secret=?,updated_at=? WHERE ${linkBinding} AND state<>'revoked'`,
+        params: [sealed, now, ...bindingValues(connection)],
         expectRows: 1
       },
       {
@@ -159,8 +174,8 @@ export class SqliteAccountConnections {
   async revocationKey(connection: AccountConnection): Promise<string | null> {
     const row = (
       await this.db.query(
-        'SELECT revocation_secret FROM identity_account_connections WHERE id=? AND owner_id=?',
-        [connection.id, connection.ownerId]
+        `SELECT revocation_secret FROM identity_account_connections WHERE ${linkBinding} AND state='revocation_pending'`,
+        bindingValues(connection)
       )
     ).rows[0];
     if (!row?.revocation_secret) return null;
@@ -175,13 +190,15 @@ export class SqliteAccountConnections {
     const now = new Date().toISOString();
     await this.db.transaction([
       {
-        sql: "UPDATE identity_account_connections SET state='revoked',revocation_secret=NULL,updated_at=? WHERE id=? AND device_id IS ?",
-        params: [now, connection.id, connection.deviceId],
-        expectRows: 1
+        sql: `DELETE FROM identity_outbound_target_credentials WHERE target_scope=? AND EXISTS (
+          SELECT 1 FROM identity_account_connections WHERE ${linkBinding} AND state<>'revoked'
+        )`,
+        params: [connection.targetScope, ...bindingValues(connection)]
       },
       {
-        sql: 'DELETE FROM identity_outbound_target_credentials WHERE target_scope=?',
-        params: [connection.targetScope]
+        sql: `UPDATE identity_account_connections SET state='revoked',revocation_secret=NULL,updated_at=? WHERE ${linkBinding}`,
+        params: [now, ...bindingValues(connection)],
+        expectRows: 1
       },
       this.audit(connection, 'account.connection.revoke', now)
     ]);

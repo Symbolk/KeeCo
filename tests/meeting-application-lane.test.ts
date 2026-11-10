@@ -102,6 +102,57 @@ it('proves original accepted meeting token and permits its digest writes and lat
   });
   expect(await meetingApplicationLaneGuards(w.db, w.run, 'session.meeting.update')).not.toBeNull();
 });
+it('checks the historic research account mapping again in the commit guard', async () => {
+  const w = await world();
+  const accountId = newEntityId();
+  const fields = { meetingId: w.body.id, epoch: 1, revision: 1, through: 1 };
+  const research = {
+    enabled: true,
+    epoch: 1,
+    task: {
+      submissionToken: w.body.task.submissionToken,
+      basis: { ...fields, ownerId: w.ownerId }
+    }
+  };
+  await w.db.query('CREATE TABLE host_owner_legacy_accounts(owner_id TEXT,account_id TEXT)');
+  await w.db.query('INSERT INTO host_owner_legacy_accounts VALUES(?,?)', [w.ownerId, accountId]);
+  await w.db.query('INSERT INTO session_meeting_sources VALUES(?,1)', [w.sessionId]);
+  await w.db.query('UPDATE session_meetings SET body=?', [
+    JSON.stringify({
+      ...w.body,
+      research,
+      revision: 1,
+      finalized: true,
+      processedThrough: 1,
+      status: 'ended'
+    })
+  ]);
+  await w.db.query(
+    `UPDATE session_inputs SET actor_id='meeting-research',
+    authority_ceiling=json_set(authority_ceiling,'$.meetingResearch',json(?))`,
+    [JSON.stringify({ ...fields, accountId })]
+  );
+  await w.db.query("UPDATE session_submissions SET actor_id='meeting-research'");
+  const context = w.run.input.sessionContext!;
+  const run: RunRecord = {
+    ...w.run,
+    input: {
+      ...w.run.input,
+      sessionContext: {
+        ...context,
+        executionOptions: { ...context.executionOptions, taskMode: 'ask' }
+      }
+    }
+  };
+  const guards = await meetingApplicationLaneGuards(w.db, run, 'session.meeting.read');
+  expect(guards).not.toBeNull();
+  await w.db.withCommitGuard(guards!, () => w.db.query('SELECT 1'));
+  await w.db.query('DELETE FROM host_owner_legacy_accounts');
+  await expect(
+    w.db.withCommitGuard(guards!, () => w.db.query('UPDATE session_meeting_sources SET position=2'))
+  ).rejects.toThrow();
+  expect(await meetingApplicationLaneGuards(w.db, run, 'session.meeting.read')).toBeNull();
+});
 it.each(['token', 'owner', 'input', 'sequence', 'service', 'mode', 'capability'] as const)(
   'refuses changed original %s proof',
   async (change) => {

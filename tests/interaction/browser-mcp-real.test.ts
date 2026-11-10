@@ -15,7 +15,7 @@ import {
   McpClientRuntime,
   type ApprovedMcpConnection
 } from '@keeco/protocol-mcp';
-import { FakeAuthoritySource, startSite } from './helpers/browser-site.js';
+import { FAKE_AUTHORITY_ACCOUNT, FakeAuthoritySource, startSite } from './helpers/browser-site.js';
 import { describeRealMcp, readRealMcpConfig } from '../helpers/real-playwright-mcp.js';
 
 /**
@@ -146,7 +146,7 @@ describeRealMcp('Browser Use ④-3 — real @playwright/mcp compatibility', () =
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a82',
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       policyRevision: 'policy-wp05',
       grantRef: 'grant-wp05'
     };

@@ -36,6 +36,12 @@ export interface CredentialCommitCheck {
   readonly expectRows: number;
 }
 
+export function snapshotCredentialCommitCheck(check: CredentialCommitCheck) {
+  if (!Number.isSafeInteger(check.expectRows) || check.expectRows < 0 || !check.sql.trim())
+    throw new Error('credential_commit_guard_invalid');
+  return { sql: check.sql, params: [...check.params], expectRows: check.expectRows };
+}
+
 /** Host-only database reader, valid only while a credential mutation callback runs.
  * Domain owners can recheck their own rows without borrowing another connection.
  * SQL and parameters must come from the trusted store implementation. */

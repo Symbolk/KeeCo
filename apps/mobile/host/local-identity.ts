@@ -15,6 +15,7 @@ export interface MobileLocalIdentitySettings {
 export interface MobileLocalIdentityOptions extends MobileLocalIdentitySettings {
   readonly crypto: IdentityCryptoPort;
   readonly sealer: OutboundCredentialSealer;
+  readonly openLegacyProviderSecret?: (reference: string) => string | null;
   readonly deviceName: string;
 }
 export async function openMobileLocalIdentity(
@@ -26,6 +27,9 @@ export async function openMobileLocalIdentity(
     sessionTtlMs: options.sessionTtlMs,
     crypto: options.crypto,
     sealer: options.sealer,
+    ...(options.openLegacyProviderSecret
+      ? { openLegacyProviderSecret: options.openLegacyProviderSecret }
+      : {}),
     deviceName: options.deviceName,
     ...(options.now === undefined ? {} : { now: options.now })
   });

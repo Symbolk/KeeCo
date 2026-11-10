@@ -558,7 +558,7 @@ import {
 import { registerDelegationViewRoutes } from './delegation-view.js';
 import { readSessionToken } from './session-auth.js';
 import { createHostKeyProviderFromArgv } from './host-key-provider.js';
-import { LocalMaintenanceSweep } from './local-maintenance.js';
+import { LocalMaintenanceSweep, pinLegacyOwnerDatabase } from './local-maintenance.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -1852,6 +1852,7 @@ export async function startPersonalLocal(
   const submissionWake: { wake?: (runId: string) => void } = {};
   const runtime = await createLocalPlatformRuntime({
     sqliteFilename: layout.databaseFile,
+    beforeDatabaseMigrations: (db) => pinLegacyOwnerDatabase(db, layout.backupsDir),
     localOwner: {
       sessionTtlMs: config.identity.sessionTtlMs,
       deviceName: hostname(),
@@ -2226,6 +2227,7 @@ export async function startPersonalLocal(
   // §5 核心存储：每安装 SQLite；schema 随域迁移（工厂内建表）。
   const connectionCoreStore = new SqliteConnectionCoreStore(database);
   await connectionCoreStore.migrate();
+  await connectionCoreStore.migrateLocalProviderAppOwners();
   // §7.5 设备端远端调用面：已关联（connected）云端账号给出目标；凭据逐次
   // 取自出站登记（轮换/撤销即时生效）。无关联或无登记时通道如实拒绝，
   // 按固定linkId核验归属与登记来源，绝不取首条链接或回退到其他账号。
@@ -2252,15 +2254,36 @@ export async function startPersonalLocal(
       evaluatorPort: runtime.context.authorization,
       remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
       remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
-      legacyOwner: (accountId) => legacyConnectionOwners.get(accountId) ?? null,
+      legacyOwner: async (accountId, reader) => {
+        const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
+        const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
+        if (!row) return null;
+        const ownerId = String(row.owner_id);
+        reader?.beforeCommit?.([
+          {
+            sql: sql + ' AND owner_id=?',
+            params: [accountId, ownerId],
+            expectRows: 1
+          }
+        ]);
+        return ownerId;
+      },
       resolveOwnerId: async (tenantId, userId, reader) => {
-        const result = await (reader ?? database).query(
-          `SELECT h.owner_id AS id FROM host_owners h
-          JOIN identity_users u ON u.id=h.owner_user_id
-          WHERE h.singleton=1 AND u.status='active' AND u.id=? AND u.tenant_id=?`,
-          [userId, tenantId]
-        );
-        return result.rows.length === 1 ? String(result.rows[0]!['id']) : null;
+        const sql = `SELECT h.owner_id FROM host_owners h
+          JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
+          JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+          WHERE h.singleton=1 AND u.status='active' AND h.tenant_id=? AND u.id=?`;
+        const row = (await (reader ?? database).query(sql, [tenantId, userId])).rows[0];
+        if (!row) return null;
+        const ownerId = String(row.owner_id);
+        reader?.beforeCommit?.([
+          {
+            sql: sql + ' AND h.owner_id=?',
+            params: [tenantId, userId, ownerId],
+            expectRows: 1
+          }
+        ]);
+        return ownerId;
       }
     })
   });

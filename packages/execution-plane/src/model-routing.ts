@@ -20,6 +20,8 @@ export interface ModelRoutingStore {
   find(accountId: string, key: string): Promise<RetainedModelRoute | null>;
   retain(accountId: string, key: string, value: RetainedModelRoute): Promise<RetainedModelRoute>;
   recent(accountId: string): Promise<RetainedModelRoute[]>;
+  /** Verified historical accounts of this installation owner, for checking an immutable receipt. */
+  legacyDigestSubjects?(ownerId: string): Promise<readonly string[]>;
 }
 export interface ModelRoutingOptions {
   store: ModelRoutingStore;
@@ -54,19 +56,24 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
     if (request.explicitKey && request.explicitKey !== 'auto') return null;
     const account = await this.options.account(request);
     const settings = modelRoutingSettingsSchema.parse(await this.options.store.read(account));
-    const digest = sealModelDispatchInput({
-      strategyInput: {
-        account,
-        tenant: request.principal.tenantId,
-        subject: request.principal.subject,
-        prompt: request.prompt,
-        session: request.sessionId ?? null,
-        role: request.role
-      }
-    }).requestDigest;
+    const digestFor = (subjectId: string) =>
+      sealModelDispatchInput({
+        strategyInput: {
+          account: subjectId,
+          tenant: request.principal.tenantId,
+          subject: request.principal.subject,
+          prompt: request.prompt,
+          session: request.sessionId ?? null,
+          role: request.role
+        }
+      }).requestDigest;
+    const digest = digestFor(account);
     const previous = await this.options.store.find(account, request.idempotencyKey);
-    if (previous && previous.digest !== digest)
-      throw new Error('model_routing_idempotency_conflict');
+    if (previous && previous.digest !== digest) {
+      const aliases = await this.options.store.legacyDigestSubjects?.(account);
+      if (!aliases?.some((alias) => digestFor(alias) === previous.digest))
+        throw new Error('model_routing_idempotency_conflict');
+    }
     if (!previous && settings.mode === 'off') return null;
     const input = await this.options.candidates(
       previous ? { ...request, explicitKey: previous.applied.key } : request,

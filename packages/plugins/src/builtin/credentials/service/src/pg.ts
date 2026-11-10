@@ -9,6 +9,7 @@ import {
 } from './key.js';
 import {
   assertGrantPayload,
+  snapshotCredentialCommitCheck,
   type CredentialRecordEntry,
   type CredentialRecordInfo,
   type CredentialStore,
@@ -123,19 +124,7 @@ export class PgCredentialStore implements CredentialStore {
           next = await mutate(current, {
             beforeCommit: (checks) => {
               if (!active) throw new Error('credential_mutation_reader_closed');
-              for (const check of checks) {
-                if (
-                  !Number.isSafeInteger(check.expectRows) ||
-                  check.expectRows < 0 ||
-                  !check.sql.trim()
-                )
-                  throw new Error('credential_commit_guard_invalid');
-                finalChecks.push({
-                  sql: check.sql,
-                  params: [...check.params],
-                  expectRows: check.expectRows
-                });
-              }
+              finalChecks.push(...checks.map(snapshotCredentialCommitCheck));
             },
             query: async (sql, params) => {
               if (!active) throw new Error('credential_mutation_reader_closed');

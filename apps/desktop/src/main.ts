@@ -1335,7 +1335,7 @@ class DesktopHost {
         reason: status.reason
       };
       if (status.state === 'available' && !(await vault.list()).includes('master')) {
-        await vault.put('master', randomBytes(32).toString('base64'));
+        await vault.get('master', true);
         const refreshed = await vault.status();
         snapshot = {
           state: refreshed.state,

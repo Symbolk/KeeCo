@@ -581,7 +581,9 @@ export class ConnectorToolTarget implements ExecutionTarget {
       const pin = sealed.connector;
       if (
         pin.connectionId === null ||
-        (pin.ownerAccountId === null && !pin.ownerId) ||
+        (pin.ownerId !== undefined
+          ? !pin.ownerId || pin.ownerAccountId !== null
+          : !pin.ownerAccountId) ||
         pin.accountLabel === null
       )
         throw new ConnectorToolError(
@@ -594,7 +596,8 @@ export class ConnectorToolTarget implements ExecutionTarget {
         {
           connectorId: pin.connectorId,
           connectionId: pin.connectionId,
-          operations: pin.grantedOperations
+          operations: pin.grantedOperations,
+          expectedOwner: pin.ownerId ? { ownerId: pin.ownerId } : { accountId: pin.ownerAccountId! }
         },
         parsed.operationId,
         arguments_,

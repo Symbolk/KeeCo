@@ -405,6 +405,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               );
             owners = await openMobileLocalIdentity(opened, {
               sealer: new MobileSecretsOutboundSealer(facilities.secrets),
+              openLegacyProviderSecret: (reference) => facilities.secrets!.open(reference),
               deviceName: 'KeeCo mobile',
               sessionTtlMs: payload.settings.sessionTtlMs,
               rememberMeTtlMs: payload.settings.rememberMeTtlMs,

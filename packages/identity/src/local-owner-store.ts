@@ -1,3 +1,9 @@
+import {
+  insertOwnerAliases,
+  localOwnerHistory,
+  restoreTruncatedOwnerHistory
+} from './local-owner-history.js';
+import { verifyLegacyOwnerCustody } from './local-owner-custody.js';
 import { SqliteAccountConnections } from './account-connections-sqlite.js';
 import { newEntityId } from '@keeco/ids';
 import type { PrincipalView } from '@keeco/contracts';
@@ -30,6 +36,18 @@ export interface LocalOwnerStoreOptions {
   readonly crypto?: IdentityCryptoPort;
   readonly sealer: OutboundCredentialSealer;
   readonly now?: () => Date;
+  /** Native mobile catalog's historical keychain reference reader. */
+  readonly openLegacyProviderSecret?: (reference: string) => string | null;
+}
+
+// 32 bytes, unpadded base64url. The final sextet has two zero padding bits.
+function assertDeviceKey(key: string): void {
+  if (
+    typeof key !== 'string' ||
+    key.length !== 43 ||
+    !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(key)
+  )
+    throw new Error('local_owner_device_key_invalid');
 }
 
 /** Device-host authority. It neither creates nor authenticates an account. */
@@ -79,13 +97,16 @@ export class SqliteLocalOwnerStore {
 
   /** One atomic ownership decision; no resource key, password or old session is rewritten. */
   async ensure(): Promise<LocalOwner> {
+    let sawEmptyOwner = false;
     return this.db
       .coordinate<LocalOwner>('host-owner-bootstrap', async () => {
         const existing = await this.current();
         if (existing) {
           await this.verifyDevice(existing);
+          await restoreTruncatedOwnerHistory(this.db, existing.ownerId, existing.deviceId);
           return existing;
         }
+        sawEmptyOwner = true;
         const legacy = (
           await this.db.query(`SELECT d.account_id,a.owner_user_id,u.tenant_id,
         a.status AS account_status,u.status AS user_status,t.status AS tenant_status
@@ -110,34 +131,27 @@ export class SqliteLocalOwnerStore {
           ).rows.length
         )
           throw new Error('local_owner_legacy_identity_ambiguous');
+        if (legacy)
+          await verifyLegacyOwnerCustody(
+            this.db,
+            this.options.sealer,
+            this.options.openLegacyProviderSecret
+          );
         const ownerId = newEntityId();
         const tenantId = legacy ? String(legacy.tenant_id) : newEntityId();
         const userId = legacy ? String(legacy.owner_user_id) : newEntityId();
-        const hasPeerDevices =
-          (
-            await this.db.query(
-              "SELECT 1 FROM sqlite_master WHERE type='table' AND name='identity_peer_devices'"
-            )
-          ).rows.length > 0;
-        const peerDevices =
-          legacy && hasPeerDevices
-            ? (
-                await this.db.query(
-                  `WITH RECURSIVE prior(id,depth) AS (
-                SELECT ?,0 UNION ALL SELECT h.old_account_id,p.depth+1
-                FROM identity_account_id_history h JOIN prior p ON h.new_account_id=p.id WHERE p.depth<16
-              ) SELECT id FROM identity_peer_devices WHERE account_id IN (SELECT id FROM prior)`,
-                  [String(legacy.account_id)]
-                )
-              ).rows
-            : [];
-        if (peerDevices.length > 1) throw new Error('local_owner_device_identity_ambiguous');
-        const peerDevice = peerDevices[0];
-        const deviceId = peerDevice ? String(peerDevice.id) : newEntityId();
+        const history = legacy
+          ? await localOwnerHistory(this.db, String(legacy.account_id), null)
+          : null;
+        const deviceId = history?.peerDeviceId ?? newEntityId();
         const now = this.now().toISOString();
         const key = this.crypto.randomUrlSafeToken();
+        assertDeviceKey(key);
         await this.options.sealer.activeKeyId();
-        const sealed = await this.options.sealer.seal(key, new TextEncoder().encode(deviceId));
+        const aad = new TextEncoder().encode(deviceId);
+        const sealed = await this.options.sealer.seal(key, aad);
+        if ((await this.options.sealer.unseal(sealed, aad)) !== key)
+          throw new Error('local_owner_device_key_invalid');
         const writes: SqliteOwnerStatement[] = [];
         if (!legacy)
           writes.push(
@@ -160,22 +174,7 @@ export class SqliteLocalOwnerStore {
             params: [deviceId, this.crypto.sha256Hex(key), sealed, now]
           }
         );
-        if (legacy) {
-          writes.push({
-            sql: 'INSERT INTO host_owner_legacy_accounts(account_id,owner_id,migrated_at) VALUES(?,?,?)',
-            params: [String(legacy.account_id), ownerId, now]
-          });
-          // Only identity's completed merge history establishes older aliases.
-          writes.push({
-            sql: `WITH RECURSIVE prior(id,depth) AS (
-          SELECT ?,0 UNION ALL SELECT h.old_account_id,p.depth+1 FROM identity_account_id_history h
-          JOIN prior p ON h.new_account_id=p.id WHERE p.depth<16
-        ) INSERT INTO host_owner_legacy_accounts(account_id,owner_id,migrated_at)
-          SELECT DISTINCT a.id,?,? FROM prior p JOIN identity_accounts a ON a.id=p.id
-          WHERE p.depth>0 ON CONFLICT(account_id) DO NOTHING`,
-            params: [String(legacy.account_id), ownerId, now]
-          });
-        }
+        if (history) writes.push(insertOwnerAliases(history.accounts, ownerId, now));
         writes.push({
           sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES (?,?,'local-owner',?,'host.owner.initialize','local-owner',?,?,?)",
           params: [
@@ -200,9 +199,11 @@ export class SqliteLocalOwnerStore {
       .catch(async (error: unknown) => {
         // Another process may have won after our first read. Recheck outside
         // the coordination scope, without recursing into its non-reentrant lock.
+        if (!sawEmptyOwner) throw error;
         const winner = await this.current();
         if (!winner) throw error;
         await this.verifyDevice(winner);
+        await restoreTruncatedOwnerHistory(this.db, winner.ownerId, winner.deviceId);
         return winner;
       });
   }
@@ -233,6 +234,7 @@ export class SqliteLocalOwnerStore {
       String(row.sealed_key),
       new TextEncoder().encode(owner.deviceId)
     );
+    assertDeviceKey(key);
     if (this.crypto.sha256Hex(key) !== row.key_hash)
       throw new Error('local_owner_device_key_invalid');
   }

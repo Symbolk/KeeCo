@@ -1,4 +1,5 @@
 import type { LocalOwnerStoreOptions } from '@keeco/identity';
+import type { SqliteDatabase } from '@keeco/storage/local';
 import { appStoreRegistration } from './app-store.js';
 import { deviceOwnerRegistration } from './device-owner.js';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -176,6 +177,8 @@ export interface PersonalLocalRunPorts {
 
 export interface PersonalLocalPluginOptions {
   readonly localOwner?: LocalOwnerStoreOptions;
+  /** Runs under the SQLite owner lock before any domain can change its schema. */
+  readonly beforeDatabaseMigrations?: (db: SqliteDatabase) => Promise<void>;
   /** A1 default: honest no-ledger ports. A2: ports over the SQLite run ledger. */
   readonly runPorts?: PersonalLocalRunPorts;
   /**
@@ -264,7 +267,10 @@ export function personalLocalRegistrations(
   options: PersonalLocalPluginOptions = {}
 ): (PluginRegistration & { readonly id: string })[] {
   const registrations: (PluginRegistration & { readonly id: string })[] = [
-    { ...sqliteOwnerRegistration(filename), id: 'personal-local-storage' },
+    {
+      ...sqliteOwnerRegistration(filename, options.beforeDatabaseMigrations),
+      id: 'personal-local-storage'
+    },
     { ...appStoreRegistration({ sqlite: true }), id: 'keeco-app-store' },
     ...(options.localOwner
       ? [{ ...deviceOwnerRegistration(options.localOwner), id: 'keeco-identity-device' }]

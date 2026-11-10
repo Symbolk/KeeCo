@@ -32,13 +32,13 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
           ])
         ).rows[0]?.version ?? 0
       );
-      if (version <= 1)
+      if (version === 1)
         await this.db.migrate('companion-owner-alias', 1, [
           {
             sql: `UPDATE session_aliases SET source_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=source_id) WHERE source_kind='personal-companion' AND source_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
           }
         ]);
-      await this.db.migrate('companion-owner-alias', 2, [
+      const goals = [
         {
           sql: `CREATE TABLE companion_goal_owner_backup (
         goal_id TEXT PRIMARY KEY, authorization TEXT NOT NULL, revision INTEGER NOT NULL)`
@@ -62,6 +62,27 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
           WHERE account_id=json_extract(session_goals.authorization,'$.companionPolicy.accountId'))),
         revision=revision+1 WHERE id IN (SELECT goal_id FROM companion_goal_owner_backup)`
         }
+      ];
+      if (version > 0) {
+        // Keep the recorded checksums of installations already on the original migrations.
+        await this.db.migrate('companion-owner-alias', 2, goals);
+        return;
+      }
+      // New upgrades retain every historical alias. A canonical alias may be added
+      // only for a session belonging to the same tenant and human. Distinct sessions
+      // claiming one canonical key collide and roll back the whole migration.
+      await this.db.migrate('companion-owner-history', 1, [
+        {
+          sql: `INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id,created_at)
+            SELECT h.tenant_id,'personal-companion',h.owner_id,s.id,MIN(a.created_at)
+            FROM host_owners h JOIN host_owner_legacy_accounts l ON l.owner_id=h.owner_id
+            JOIN session_aliases a ON a.tenant_id=h.tenant_id AND a.source_kind='personal-companion' AND a.source_id=l.account_id
+            JOIN sessions s ON s.tenant_id=h.tenant_id AND s.id=a.session_id AND s.owner_type='human' AND s.owner_id=h.owner_user_id
+            WHERE NOT EXISTS (SELECT 1 FROM session_aliases canonical WHERE canonical.tenant_id=h.tenant_id
+              AND canonical.source_kind='personal-companion' AND canonical.source_id=h.owner_id AND canonical.session_id=s.id)
+            GROUP BY h.tenant_id,h.owner_id,s.id`
+        },
+        ...goals
       ]);
     });
   }

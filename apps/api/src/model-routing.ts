@@ -62,6 +62,18 @@ export async function modelRoutingStore(
   return {
     read,
     find,
+    ...('sqlite' in db
+      ? {
+          async legacyDigestSubjects(ownerId: string) {
+            return (
+              await db.sqlite.query(
+                'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=?',
+                [ownerId]
+              )
+            ).rows.map((row) => String(row.account_id));
+          }
+        }
+      : {}),
     async save(account, input) {
       const next = { ...modelRoutingSettingsSchema.parse(input), revision: input.revision + 1 };
       const result =

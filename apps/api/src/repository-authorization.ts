@@ -20,7 +20,7 @@ export type RepositoryOAuthOptions = {
 };
 type Attempt = {
   actor: Actor;
-  accountId: string;
+  owner: Awaited<ReturnType<ConnectionsService['authorizationOwner']>>;
   provider: Provider;
   state: string;
   verifier: string;
@@ -159,6 +159,15 @@ export function registerRepositoryAuthorization(
   const states = new Map<string, Attempt>();
   const key = (actor: Actor, provider: Provider) =>
     JSON.stringify([actor.tenantId, actor.userId, provider]);
+  const stillOwned = async (attempt: Attempt) => {
+    const current = await connections.authorizationOwner(
+      attempt.actor.tenantId,
+      attempt.actor.userId
+    );
+    return (
+      current.ownerId === attempt.owner.ownerId && current.accountId === attempt.owner.accountId
+    );
+  };
   const remove = (attempt: Attempt) => {
     states.delete(attempt.state);
     delete attempt.token;
@@ -195,7 +204,11 @@ export function registerRepositoryAuthorization(
       reply.header('cache-control', 'no-store');
       const actor = actorFor(request);
       expire();
-      const attempt = attempts.get(key(actor, provider));
+      const saved = attempts.get(key(actor, provider));
+      const attempt =
+        saved && (await stillOwned(saved)) && attempts.get(key(actor, provider)) === saved
+          ? saved
+          : undefined;
       return {
         available:
           validConfig(configs[provider], provider) &&
@@ -234,16 +247,14 @@ export function registerRepositoryAuthorization(
         return { cancelled: true };
       }
       if (input.data.action === 'complete') {
+        if (previous && !(await stillOwned(previous))) {
+          if (attempts.get(id) === previous) remove(previous);
+          throw failure(409, '授权账号已变化，请重新授权。');
+        }
+        if (attempts.get(id) !== previous) throw failure(409, '授权请求已变化，请重新授权。');
         if (previous?.phase === 'connected') return { connection: previous.connection };
         if (!previous || previous.phase !== 'ready' || !previous.token)
           throw failure(409, '授权已失效，请重新授权。');
-        if (
-          (await connections.authorizationAccount(actor.tenantId, actor.userId)) !==
-          previous.accountId
-        ) {
-          remove(previous);
-          throw failure(409, '授权账号已变化，请重新授权。');
-        }
         previous.phase = 'saving';
         try {
           const connection = previous.connectionId
@@ -252,12 +263,15 @@ export function registerRepositoryAuthorization(
                 actor.userId,
                 previous.connectionId,
                 { accessToken: previous.token },
-                'oauth'
+                'oauth',
+                previous.owner
               )
             : await connections.connect({
                 ...actor,
                 connectorId: provider,
-                expectedAccountId: previous.accountId,
+                ...(previous.owner.ownerId !== undefined
+                  ? { expectedOwnerId: previous.owner.ownerId }
+                  : { expectedAccountId: previous.owner.accountId }),
                 authorizationMethod: 'oauth',
                 visibility: 'personal',
                 account: {
@@ -318,10 +332,10 @@ export function registerRepositoryAuthorization(
         url.searchParams.set('code_challenge_method', 'S256');
         url.searchParams.set('prompt', 'select_account');
       }
-      const accountId = await connections.authorizationAccount(actor.tenantId, actor.userId);
+      const owner = await connections.authorizationOwner(actor.tenantId, actor.userId);
       const attempt: Attempt = {
         actor,
-        accountId,
+        owner,
         provider,
         state,
         verifier,

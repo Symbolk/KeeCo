@@ -825,6 +825,27 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     ]);
   }
 
+  /** Called only after the trusted local identity store has completed owner bootstrap. */
+  async migrateLocalProviderAppOwners(): Promise<void> {
+    await this.db.migrate('connection-provider-app-local-owner', 1, [
+      { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+      {
+        // The personal unique index rejects collisions and rolls back the whole migration.
+        // Sealed credential references and their original tenant partition remain valid.
+        sql: `UPDATE connection_provider_apps
+          SET owner_kind='local-owner',owner_id=(SELECT owner_id FROM host_owners WHERE singleton=1)
+          WHERE app_type='personal' AND (
+            (owner_kind='account' AND owner_id IN (SELECT account_id FROM host_owner_legacy_accounts))
+            OR (owner_kind='local-owner' AND owner_id IN (
+              SELECT owner_user_id FROM host_owners WHERE singleton=1
+              UNION SELECT a.owner_user_id FROM identity_accounts a
+                JOIN host_owner_legacy_accounts m ON m.account_id=a.id
+            ))
+          )`
+      }
+    ]);
+  }
+
   async saveApp(
     input: ProviderAppInput & { tenantId: string | null; owner?: ProviderAppOwner | null }
   ): Promise<ProviderAppRecord> {

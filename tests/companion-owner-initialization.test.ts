@@ -40,9 +40,9 @@ it('shares migration initialization across concurrent reads without caching live
   ]);
   const current = await companion.ensure(owner);
   expect(await companion.read(owner, current.sessionId)).toEqual(current);
-  expect(migrate.mock.calls.filter(([domain]) => domain === 'companion-owner-alias')).toHaveLength(
-    2
-  );
+  expect(
+    migrate.mock.calls.filter(([domain]) => domain === 'companion-owner-history')
+  ).toHaveLength(1);
   await db.query("UPDATE identity_users SET status='suspended' WHERE id=?", [owner.userId]);
   expect(await companion.ownerOf(owner)).toBeNull();
   expect(await companion.read(owner)).toBeNull();
@@ -58,7 +58,7 @@ it('retries initialization after a storage failure without exposing a partially 
   const original = db.migrate.bind(db);
   let failed = false;
   vi.spyOn(db, 'migrate').mockImplementation(async (domain, version, statements) => {
-    if (domain === 'companion-owner-alias' && version === 2 && !failed) {
+    if (domain === 'companion-owner-history' && version === 1 && !failed) {
       failed = true;
       throw Error('isolated_storage_failure');
     }
@@ -70,10 +70,23 @@ it('retries initialization after a storage failure without exposing a partially 
   expect((await db.query('SELECT * FROM companion_goal_owner_backup')).rows).toEqual([]);
 });
 
-it('verifies persisted migration checksums again for a new repository', async () => {
-  await companion.ownerOf(owner);
-  await db.query(
-    "UPDATE keeco_domain_migrations SET checksum='damaged' WHERE domain='companion-owner-alias' AND version=2"
-  );
-  await expect(repository().ownerOf(owner)).rejects.toThrow('sqlite_migration_checksum_mismatch');
-});
+it.each([false, true])(
+  'verifies persisted migration checksums after reopening (legacy=%s)',
+  async (legacy) => {
+    if (legacy) {
+      // The previously shipped v1 statement and checksum belong to the existing database.
+      await db.migrate('companion-owner-alias', 1, [
+        {
+          sql: `UPDATE session_aliases SET source_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=source_id) WHERE source_kind='personal-companion' AND source_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
+        }
+      ]);
+    }
+    await companion.ownerOf(owner);
+    expect(await repository().ownerOf(owner)).toEqual({ ownerId: owner.ownerId });
+    await db.query(
+      "UPDATE keeco_domain_migrations SET checksum='damaged' WHERE domain=? AND version=?",
+      legacy ? ['companion-owner-alias', 2] : ['companion-owner-history', 1]
+    );
+    await expect(repository().ownerOf(owner)).rejects.toThrow('sqlite_migration_checksum_mismatch');
+  }
+);

@@ -40,7 +40,7 @@ export interface ControlVaultStatus {
 export interface ControlVaultPort {
   status(): Promise<ControlVaultStatus>;
   list(): Promise<string[]>;
-  get(keyId: string): Promise<string>;
+  get(keyId: string, createIfMissing?: boolean): Promise<string>;
   put(keyId: string, masterKey: string): Promise<void>;
   remove(keyId: string): Promise<void>;
 }
@@ -362,7 +362,10 @@ export class HostControlSession {
     const keyId = this.readKeyId(envelope);
     if (typeof keyId !== 'string')
       return this.rejectMalformed(envelope.id, keyId.code, keyId.message);
-    const masterKey = await this.options.vault.get(keyId);
+    const createIfMissing = envelope.body['createIfMissing'];
+    if (createIfMissing !== undefined && typeof createIfMissing !== 'boolean')
+      return this.rejectMalformed(envelope.id, 'bad_request', 'createIfMissing must be a boolean.');
+    const masterKey = await this.options.vault.get(keyId, createIfMissing === true);
     return this.ok(envelope.id, { keyId, masterKey });
   }
 

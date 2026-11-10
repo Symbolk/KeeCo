@@ -107,9 +107,22 @@ export class TestKeyVault implements ControlVaultPort {
       .sort();
   }
 
-  async get(keyId: string): Promise<string> {
+  async get(keyId: string, createIfMissing = false): Promise<string> {
     this.assertAvailable();
     const text = await readFile(this.pathFor(keyId), 'utf8').catch(() => null);
+    if (text === null && createIfMissing) {
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      try {
+        await writeFile(
+          this.pathFor(keyId),
+          TEST_VAULT_PREFIX + randomBytes(32).toString('base64'),
+          { flag: 'wx', mode: 0o600 }
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      return this.get(keyId);
+    }
     if (text === null || !text.startsWith(TEST_VAULT_PREFIX)) {
       const error = new Error('host_key_not_found');
       (error as Error & { code: string }).code = 'host_key_not_found';

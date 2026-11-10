@@ -76,6 +76,7 @@ export async function meetingApplicationLaneGuards(
     return null;
   const task = organizer ? meeting.task : meeting.research?.task;
   if (!task || (task.inputId !== undefined && task.inputId !== input.id)) return null;
+  const guards: SqliteStatement[] = [];
   if (organizer) {
     const request = meetingOrganizationRequestSchema.safeParse(content);
     if (
@@ -89,16 +90,28 @@ export async function meetingApplicationLaneGuards(
     )
       return null;
   } else {
-    const basis = meetingResearchBasisSchema.safeParse(ceiling.meetingResearch);
+    const parsed = meetingResearchBasisSchema.safeParse(ceiling.meetingResearch);
+    if (!parsed.success) return null;
+    let basis = parsed.data;
+    if ('accountId' in basis) {
+      const alias = {
+        sql: 'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? AND account_id=?',
+        params: [String(row.owner_id), basis.accountId],
+        expectRows: 1
+      };
+      if (!(await db.query(alias.sql, alias.params)).rows.length) return null;
+      guards.push(alias);
+      const { meetingId, revision, through, epoch } = basis;
+      basis = { ownerId: String(row.owner_id), meetingId, revision, through, epoch };
+    }
     const count = (
       await db.query('SELECT count(*) AS count FROM session_meeting_sources WHERE session_id=?', [
         context.sessionId
       ])
     ).rows[0]?.count;
     if (
-      !basis.success ||
-      !jsonDomainDeepEqual(basis.data, meeting.research?.task?.basis) ||
-      !meetingResearchCurrent(basis.data, String(row.owner_id), meeting, Number(count))
+      !jsonDomainDeepEqual(basis, meeting.research?.task?.basis) ||
+      !meetingResearchCurrent(basis, String(row.owner_id), meeting, Number(count))
     )
       return null;
   }
@@ -116,7 +129,7 @@ export async function meetingApplicationLaneGuards(
   ).rows[0];
   if (!submission) return null;
   const taskPath = organizer ? '$.task' : '$.research.task';
-  const guards: SqliteStatement[] = [
+  guards.push(
     {
       sql: "SELECT 1 FROM session_inputs WHERE id=? AND tenant_id=? AND session_id=? AND input_seq=? AND actor_type='service' AND actor_id=? AND authority_ceiling=? AND content=? AND status IN ('accepted','queued','attached','runtime_received','applied')",
       params: [
@@ -152,7 +165,7 @@ export async function meetingApplicationLaneGuards(
       ],
       expectRows: 1
     }
-  ];
+  );
   if (organizer)
     guards.push({
       sql: "SELECT 1 FROM session_meetings WHERE session_id=? AND json_extract(body,'$.task.request')=?",

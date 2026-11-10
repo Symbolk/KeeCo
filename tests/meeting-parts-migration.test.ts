@@ -1,4 +1,4 @@
-import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { ensureTestLocalOwner, seedLegacyLocalAccount } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +78,7 @@ it('appends sources without rewriting earlier evidence and restores them after r
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-append-'));
   const db = await SqliteDatabase.open(join(root, 'parts.sqlite'));
   try {
+    const accountId = await seedLegacyLocalAccount(db);
     const { ownerId } = await ensureTestLocalOwner(db);
     const store = await createSqliteMeetingStore(db);
     await db.query(
@@ -174,6 +175,21 @@ it('appends sources without rewriting earlier evidence and restores them after r
     const query = async (sql: string, params: (string | number)[]) =>
       (await db.query(sql, params)).rows;
     expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(true);
+    const { ownerId: currentOwner, ...fields } = basis;
+    const historical = JSON.stringify({ meetingResearch: { ...fields, accountId } });
+    await db.query('UPDATE session_inputs SET authority_ceiling=?', [historical]);
+    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(true);
+    expect((await db.query('SELECT authority_ceiling FROM session_inputs')).rows).toEqual([
+      { authority_ceiling: historical }
+    ]);
+    await db.query('DELETE FROM host_owner_legacy_accounts WHERE owner_id=? AND account_id=?', [
+      currentOwner,
+      accountId
+    ]);
+    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(false);
+    await db.query('UPDATE session_inputs SET authority_ceiling=?', [
+      JSON.stringify({ meetingResearch: basis })
+    ]);
     record.research.epoch = 2;
     await store.save(ownerId, record);
     expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(false);

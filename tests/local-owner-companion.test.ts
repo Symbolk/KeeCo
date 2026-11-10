@@ -55,8 +55,56 @@ it('migrates companion goals once, preserves input evidence and resolves only ve
       [newEntityId(), sessionId, login.tenantId, user.userId, ceiling]
     );
     const owner = await ensureTestLocalOwner(db);
+    const secondAccount = newEntityId();
+    await db.query('INSERT INTO identity_accounts(id,owner_user_id,created_at) VALUES(?,?,?)', [
+      secondAccount,
+      user.userId,
+      new Date().toISOString()
+    ]);
+    await db.query(
+      'INSERT INTO host_owner_legacy_accounts(account_id,owner_id,migrated_at) VALUES(?,?,?)',
+      [secondAccount, owner.ownerId, new Date().toISOString()]
+    );
+    await db.query(
+      "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id,created_at) VALUES(?,'personal-companion',?,?,1)",
+      [owner.tenantId, secondAccount, sessionId]
+    );
     const companion = new SqlitePersonalCompanion(db, sessions, newEntityId());
+    const conflictingSession = newEntityId();
+    await sessions.createSession({
+      sessionId: conflictingSession,
+      tenantId: owner.tenantId,
+      workspaceId: newEntityId(),
+      ownerType: 'human',
+      ownerId: owner.userId,
+      title: '已有会话',
+      now: new Date(),
+      aliases: [{ sourceKind: 'personal-companion', sourceId: owner.ownerId }]
+    });
+    await expect(companion.read(owner)).rejects.toThrow(/UNIQUE/);
+    expect(
+      (await db.query('SELECT revision,authorization FROM session_goals WHERE id=?', [goalId])).rows
+    ).toEqual([{ revision: 7, authorization }]);
+    expect(
+      (
+        await db.query(
+          "SELECT session_id FROM session_aliases WHERE source_kind='personal-companion' AND source_id=?",
+          [owner.ownerId]
+        )
+      ).rows
+    ).toEqual([{ session_id: conflictingSession }]);
+    await db.query(
+      "DELETE FROM session_aliases WHERE source_kind='personal-companion' AND source_id=? AND session_id=?",
+      [owner.ownerId, conflictingSession]
+    );
     expect(await companion.read(owner)).toEqual({ sessionId });
+    const aliases = await db.query(
+      "SELECT source_id FROM session_aliases WHERE tenant_id=? AND source_kind='personal-companion' AND session_id=?",
+      [owner.tenantId, sessionId]
+    );
+    expect(aliases.rows.map((row) => row.source_id).sort()).toEqual(
+      [accountId, secondAccount, owner.ownerId].sort()
+    );
     const goal = (await db.query('SELECT * FROM session_goals WHERE id=?', [goalId])).rows[0]!;
     expect(JSON.parse(String(goal.authorization))).toEqual({
       principalId: owner.userId,

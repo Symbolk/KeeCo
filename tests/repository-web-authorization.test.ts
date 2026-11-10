@@ -40,13 +40,14 @@ afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
   vi.unstubAllGlobals();
 });
-async function fixture(configured = true, realExchange = false) {
+async function fixture(configured = true, realExchange = false, localOwner = false) {
   const tenantId = newEntityId(),
     other = newEntityId();
   let owner = newEntityId();
   const connections = new ConnectionsService({
     store: new InMemoryCredentialStore(),
-    resolveAccountId: async (_tenant, user) => (user === 'owner' ? owner : other)
+    [localOwner ? 'resolveOwnerId' : 'resolveAccountId']: async (_tenant: string, user: string) =>
+      user === 'owner' ? owner : other
   });
   for (const provider of ['github', 'gitee'] as const)
     connections.registerAdapter(
@@ -169,6 +170,19 @@ it.each(['github', 'gitee'] as const)(
     expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(1);
   }
 );
+it('completes desktop repository consent against the local owner that started the attempt', async () => {
+  const f = await fixture(true, false, true);
+  const started = await f.command('github', { action: 'start' });
+  expect((await f.callback('github', started.json().authorizeUrl)).statusCode).toBe(200);
+  const completed = await f.command('github', { action: 'complete' });
+  expect(completed.statusCode).toBe(200);
+  const subject = await f.connections.authorizationOwner(f.tenantId, 'owner');
+  expect(subject.ownerId).toBeTruthy();
+  expect(completed.json().connection).toMatchObject(subject);
+  f.changeOwner();
+  expect(await f.status('github')).toMatchObject({ phase: 'idle' });
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(409);
+});
 it('rejects missing app registration, cross-origin starts and anonymous actors', async () => {
   const f = await fixture(false);
   expect((await f.status('github')).available).toBe(false);

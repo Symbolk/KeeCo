@@ -35,10 +35,17 @@ export async function authorizeMeetingResearch(
       sessionId
     ])
   )[0];
-  return meetingResearchCurrent(
-    basis.data,
-    String('ownerId' in basis.data ? row['owner_id'] : row['account_id']),
-    meeting,
-    Number(count?.['source_count'] ?? 0)
+  let subject = 'ownerId' in basis.data ? row['owner_id'] : row['account_id'];
+  if ('accountId' in basis.data && typeof row['owner_id'] === 'string') {
+    // Local migration rekeys the meeting. The accepted input keeps its original scope.
+    const mapped = await query(
+      'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? AND account_id=?',
+      [row['owner_id'], basis.data.accountId]
+    );
+    subject = mapped[0]?.account_id;
+  }
+  return (
+    typeof subject === 'string' &&
+    meetingResearchCurrent(basis.data, subject, meeting, Number(count?.['source_count'] ?? 0))
   );
 }

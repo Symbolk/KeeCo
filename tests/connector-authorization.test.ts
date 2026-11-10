@@ -36,7 +36,7 @@ import {
   TEST_CONNECTOR_ID,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { InMemoryCredentialStore } from '@keeco/credentials';
+import { credentialKey, InMemoryCredentialStore } from '@keeco/credentials';
 import { AuthorizationPortService, DELEGATION_RESOURCE_TYPE } from '@keeco/identity';
 import {
   ConnectorToolTarget,
@@ -140,6 +140,62 @@ describe('connector authorization domain (T6)', () => {
     ).rejects.toMatchObject({ code: 'connector_operation_updated' });
     expect(f.handle.controller.invokeCount()).toBe(0);
     f.service.close();
+  });
+
+  it('rechecks the sealed organization owner inside the credential refresh lock', async () => {
+    const f = domainFixture();
+    const auth = await f.connect({ visibility: 'organization' });
+    f.handle.controller.rotateTokens();
+    const modify = f.store.modifyRecord.bind(f.store);
+    f.store.modifyRecord = async (tenant, key, mutate) => {
+      await modify(tenant, key, (current) => ({
+        ...(current as Record<string, unknown>),
+        ownerAccountId: newEntityId()
+      }));
+      return modify(tenant, key, mutate);
+    };
+    await expect(
+      f.service.invoke(
+        TENANT,
+        USER,
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          connectionId: auth.connectionId,
+          operations: ['echo'],
+          expectedOwner: { accountId: ACCOUNT }
+        },
+        'echo',
+        {}
+      )
+    ).rejects.toMatchObject({ code: 'connector_unauthorized' });
+    expect(f.handle.controller.refreshCount()).toBe(0);
+    expect(f.handle.controller.invokeCount()).toBe(1);
+  });
+
+  it('accepts only a verified local owner mapping for a pre-migration account pin', async () => {
+    const f = domainFixture();
+    const auth = await f.connect({ visibility: 'organization' });
+    const ownerId = newEntityId();
+    const device = new ConnectionsService({
+      store: f.store,
+      adapters: [f.handle.adapter],
+      resolveOwnerId: async () => ownerId,
+      legacyOwner: (id) => (id === ACCOUNT ? ownerId : null)
+    });
+    const selection = {
+      connectorId: TEST_CONNECTOR_ID,
+      connectionId: auth.connectionId,
+      operations: ['echo']
+    };
+    await expect(
+      device.authorizeUse(TENANT, USER, { ...selection, expectedOwner: { accountId: ACCOUNT } })
+    ).resolves.toMatchObject({ ownerId });
+    await expect(
+      device.authorizeUse(TENANT, USER, { ...selection, expectedOwner: { accountId: ownerId } })
+    ).rejects.toMatchObject({ code: 'connector_unauthorized' });
+    await expect(
+      f.service.authorizeUse(TENANT, USER, { ...selection, expectedOwner: { ownerId: ACCOUNT } })
+    ).rejects.toMatchObject({ code: 'connector_unauthorized' });
   });
 
   it('rejects nonstandard prefixed connection IDs', async () => {
@@ -1116,6 +1172,33 @@ describe('connector dispatch E2E (T6)', () => {
       await f.target.close();
     }
   }, 20_000);
+
+  it('refuses a sealed organization connection after its credential moves to another owner', async () => {
+    const f = e2eFixture();
+    try {
+      const auth = await f.f.connect({
+        visibility: 'organization',
+        account: { operations: ['echo'] }
+      });
+      const submitted = await f.submit(f.key('sealed-owner'), auth.connectionId);
+      if (submitted.outcome !== 'created') throw new Error('run expected');
+      await f.f.store.modifyRecord(
+        TENANT,
+        credentialKey('connection', auth.connectionId),
+        (current) => ({
+          ...(current as Record<string, unknown>),
+          ownerAccountId: newEntityId()
+        })
+      );
+      await f.service.dispatchAll();
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
+      expect(tool).toMatchObject({ status: 'failed', error: { code: 'connector_unauthorized' } });
+      expect(f.f.handle.controller.invokeCount()).toBe(0);
+    } finally {
+      await f.service.quiesce();
+      await f.target.close();
+    }
+  });
 
   it('a rotated token retries exactly once through the store-locked refresh', async () => {
     const f = e2eFixture();

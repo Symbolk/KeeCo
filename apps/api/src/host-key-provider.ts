@@ -32,7 +32,6 @@ import type {
  * Electron or desktop workspace code.
  */
 
-import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
 
@@ -438,8 +437,7 @@ export interface HostKeyProviderOptions {
 
 /**
  * Reads the active key from the host vault. A missing entry is created once:
- * the host is the only writer, and the key is generated in this process and
- * immediately stored in the OS keychain. A failed store aborts startup.
+ * the host atomically provisions and reads its OS-keychain-protected entry. A failed store aborts startup.
  */
 export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider {
   private readonly transport: HostControlTransport;
@@ -614,12 +612,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   }
 
   async resolveMasterKey(): Promise<string> {
-    try {
-      return await this.read(this.keyId);
-    } catch (error) {
-      if (!(error instanceof HostKeyError) || error.code !== 'host_key_not_found') throw error;
-      return this.create();
-    }
+    return this.read(this.keyId, true);
   }
 
   /**
@@ -713,8 +706,12 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     await this.transport.close();
   }
 
-  private async read(keyId: string): Promise<string> {
-    const result = await this.transport.request('vault.get', { keyId }, this.timeoutMs);
+  private async read(keyId: string, createIfMissing = false): Promise<string> {
+    const result = await this.transport.request(
+      'vault.get',
+      createIfMissing ? { keyId, createIfMissing } : { keyId },
+      this.timeoutMs
+    );
     if (result === null || typeof result !== 'object') {
       throw new HostKeyError(
         'host_control_protocol_error',
@@ -728,12 +725,6 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         'The host returned invalid key material.'
       );
     }
-    return masterKey;
-  }
-
-  private async create(): Promise<string> {
-    const masterKey = randomBytes(32).toString('base64');
-    await this.transport.request('vault.put', { keyId: this.keyId, masterKey }, this.timeoutMs);
     return masterKey;
   }
 }

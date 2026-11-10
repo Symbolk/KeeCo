@@ -153,6 +153,25 @@ describe('OsKeyVault entries', () => {
     });
   }
 
+  it('publishes one master across racing vault instances and preserves it on a failed keychain open', async () => {
+    const keys = await Promise.all(Array.from({ length: 20 }, () => vault().get('master', true)));
+    expect(new Set(keys).size).toBe(1);
+    expect(isCanonicalMasterKey(keys[0])).toBe(true);
+    const path = join(directory, 'master.key');
+    const before = await readFile(path);
+    const foreign = vault({
+      decrypt: () => {
+        throw new Error('wrong test keychain');
+      }
+    });
+    expect(await errorCode(foreign.get('master', true))).toBe('host_key_decrypt_failed');
+    expect(await readFile(path)).toEqual(before);
+    expect(await vault().get('master')).toBe(keys[0]);
+    await writeFile(path, '{broken');
+    expect(await errorCode(vault().get('master', true))).toBe('host_key_storage_failed');
+    expect(await readFile(path, 'utf8')).toBe('{broken');
+  });
+
   it('round-trips a canonical key through the ciphertext envelope', async () => {
     const store = vault();
     await store.put('main', MASTER_KEY);

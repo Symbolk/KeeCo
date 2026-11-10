@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
 import type { RepositoryCloneView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 const execute = promisify(execFile);
@@ -162,6 +163,43 @@ afterAll(async () => {
   await host?.close();
   if (root) await rm(root, { recursive: true, force: true });
 });
+it('rechecks the legacy repository owner and tenant in the running host', async () => {
+  const owner = (await host.owners.current())!;
+  const db = host.runtime.context.sqliteDatabase;
+  const service = host.runtime.context.connections.service;
+  const accountId = newEntityId();
+  const lookup = () =>
+    service.authorizeUse(owner.tenantId, owner.userId, {
+      connectorId: 'github',
+      connectionId,
+      operations: ['repositories'],
+      expectedOwner: { accountId }
+    });
+  await expect(lookup()).rejects.toThrow();
+  await db.transaction([
+    {
+      sql: 'INSERT INTO identity_accounts(id,owner_user_id,created_at) VALUES(?,?,?)',
+      params: [accountId, owner.userId, new Date().toISOString()]
+    },
+    {
+      sql: 'INSERT INTO host_owner_legacy_accounts(account_id,owner_id,migrated_at) VALUES(?,?,?)',
+      params: [accountId, owner.ownerId, new Date().toISOString()]
+    }
+  ]);
+  try {
+    expect(await lookup()).toMatchObject({ ownerId: owner.ownerId, connectionId });
+    await db.query("UPDATE identity_tenants SET status='inactive' WHERE id=?", [owner.tenantId]);
+    await expect(lookup()).rejects.toThrow();
+    await db.query("UPDATE identity_tenants SET status='active' WHERE id=?", [owner.tenantId]);
+    await db.query('DELETE FROM host_owner_legacy_accounts WHERE account_id=?', [accountId]);
+    await expect(lookup()).rejects.toThrow();
+  } finally {
+    await db.query("UPDATE identity_tenants SET status='active' WHERE id=?", [owner.tenantId]);
+    await db.query('DELETE FROM host_owner_legacy_accounts WHERE account_id=?', [accountId]);
+    await db.query('DELETE FROM identity_accounts WHERE id=?', [accountId]);
+  }
+});
+
 it('requires explicit clone grants and local-origin folder consent before any clone starts', async () => {
   const input = await request('complete');
   expect((await post('/api/v1/repository-clones', input)).statusCode).toBe(403);

@@ -13,7 +13,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ControlVaultStatus } from './control-core.js';
 import { CONTROL_KEY_ID_PATTERN } from './protocol.js';
@@ -110,7 +110,7 @@ export class OsKeyVault {
       .sort();
   }
 
-  async get(keyId: string): Promise<string> {
+  async get(keyId: string, createIfMissing = false): Promise<string> {
     this.assertKeyId(keyId);
     this.assertAvailable();
     const path = this.pathFor(keyId);
@@ -119,6 +119,11 @@ export class OsKeyVault {
       raw = await readFile(path, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (createIfMissing) {
+          const key = randomBytes(32).toString('base64');
+          await this.writeAtomically(keyId, this.encryptEnvelope(keyId, key), true);
+          return this.get(keyId);
+        }
         throw new VaultError('host_key_not_found', 'No key is stored under that key id.');
       }
       throw new VaultError('host_key_storage_failed', 'Vault entry could not be read.');
@@ -150,6 +155,10 @@ export class OsKeyVault {
         'masterKey must be canonical base64 of exactly 32 bytes.'
       );
     }
+    await this.writeAtomically(keyId, this.encryptEnvelope(keyId, masterKey));
+  }
+
+  private encryptEnvelope(keyId: string, masterKey: string): string {
     this.assertAvailable();
     let ciphertext: Buffer;
     try {
@@ -166,7 +175,7 @@ export class OsKeyVault {
       cipher: 'safeStorage',
       data: ciphertext.toString('base64')
     };
-    await this.writeAtomically(keyId, JSON.stringify(envelope));
+    return JSON.stringify(envelope);
   }
 
   async remove(keyId: string): Promise<void> {
@@ -211,7 +220,11 @@ export class OsKeyVault {
     return join(this.directory, `${keyId}.key`);
   }
 
-  private async writeAtomically(keyId: string, contents: string): Promise<void> {
+  private async writeAtomically(
+    keyId: string,
+    contents: string,
+    createOnly = false
+  ): Promise<void> {
     const target = this.pathFor(keyId);
     const temporary = join(this.directory, `.${keyId}.${randomBytes(6).toString('hex')}.tmp`);
     try {
@@ -219,10 +232,20 @@ export class OsKeyVault {
       await chmod(this.directory, 0o700).catch(() => undefined);
       await writeFile(temporary, contents, { mode: 0o600, flag: 'wx' });
       await chmod(temporary, 0o600).catch(() => undefined);
-      await rename(temporary, target);
+      if (createOnly) {
+        // A racing process may already have published its fully written envelope.
+        try {
+          await link(temporary, target);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+      } else {
+        await rename(temporary, target);
+      }
     } catch {
-      await rm(temporary, { force: true }).catch(() => undefined);
       throw new VaultError('host_key_storage_failed', 'The vault entry could not be written.');
+    } finally {
+      await rm(temporary, { force: true }).catch(() => undefined);
     }
   }
 }

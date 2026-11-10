@@ -1,6 +1,133 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import type { LocalMaintenanceStatus } from '@keeco/contracts';
+import type { SqliteDatabase } from '@keeco/storage/local';
+
+async function snapshotDigest(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+}
+
+function readOptionalFile(path: string): Promise<string | null> {
+  return readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+}
+
+async function removeUnpublishedSnapshot(path: string): Promise<void> {
+  for (const suffix of ['', '-shm', '-wal']) await rm(path + suffix, { force: true });
+}
+
+/** One whole-database rollback point for old installations, outside both rolling retention sets. */
+export async function pinLegacyOwnerDatabase(
+  db: SqliteDatabase,
+  backupsDir: string
+): Promise<void> {
+  const tables = (
+    await db.query(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT IN ('keeco_schema_versions','keeco_domain_migrations')"
+    )
+  ).rows;
+  if (!tables.length) return;
+  if (
+    tables.some((table) => table.name === 'host_owners') &&
+    (await db.query('SELECT 1 FROM host_owners WHERE singleton=1')).rows.length
+  )
+    return;
+
+  const directory = join(backupsDir, 'device-owner-prebatch');
+  const snapshot = join(directory, 'prebatch.sqlite');
+  const marker = join(directory, 'pin.json');
+  const existing = await readOptionalFile(marker);
+  if (existing !== null) {
+    const record = JSON.parse(existing);
+    if (
+      (record?.version !== 1 && record?.version !== 2) ||
+      record.batch !== 'device-owner-migration' ||
+      record.integrity !== 'ok' ||
+      !(record.bytes > 0) ||
+      record.bytes !== (await stat(snapshot)).size
+    )
+      throw new Error('local_owner_migration_backup_invalid');
+    const actual = await snapshotDigest(snapshot);
+    const legacyDigest = join(directory, 'pin.v1.sha256');
+    const expected = record.version === 1 ? await readOptionalFile(legacyDigest) : record.sha256;
+    if (expected !== null || record.version === 2) {
+      if (actual !== expected) throw new Error('local_owner_migration_backup_invalid');
+      return;
+    }
+
+    // V1 records schema and integrity evidence but no digest. Read only the
+    // published artifact; the source may already contain later migrations.
+    // Keep both originals. The sidecar witnesses these bytes from this
+    // first verified observation onward, never retrospectively.
+    if (
+      typeof record.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(record.createdAt)) ||
+      typeof record.database !== 'string' ||
+      !isAbsolute(record.database) ||
+      basename(record.database) !== basename(db.path) ||
+      typeof record.backup !== 'string' ||
+      !isAbsolute(record.backup) ||
+      basename(record.backup) !== basename(snapshot)
+    )
+      throw new Error('local_owner_migration_backup_invalid');
+    const uri = pathToFileURL(snapshot);
+    uri.searchParams.set('mode', 'ro');
+    uri.searchParams.set('immutable', '1');
+    await db.query('ATTACH DATABASE ? AS owner_upgrade_backup', [uri.href]);
+    try {
+      const integrity = await db.query('PRAGMA owner_upgrade_backup.integrity_check');
+      const version = await db.query('PRAGMA owner_upgrade_backup.user_version');
+      const domains = await db.query(
+        'SELECT domain, version FROM owner_upgrade_backup.keeco_schema_versions'
+      );
+      if (
+        integrity.rows.length !== 1 ||
+        integrity.rows[0]?.integrity_check !== 'ok' ||
+        version.rows[0]?.user_version !== record.userVersion ||
+        !isDeepStrictEqual(
+          record.schemaVersions,
+          Object.fromEntries(domains.rows.map((r) => [String(r.domain), r.version]))
+        )
+      )
+        throw new Error('local_owner_migration_backup_invalid');
+    } finally {
+      await db.query('DETACH DATABASE owner_upgrade_backup');
+    }
+    await writeFile(legacyDigest + '.tmp', actual, { mode: 0o600, flush: true });
+    await rename(legacyDigest + '.tmp', legacyDigest);
+    return;
+  }
+
+  // An unmarked copy can only precede publication. The single owner still
+  // has the pre-migration state, so a retry can safely re-create that copy.
+  await removeUnpublishedSnapshot(snapshot);
+  const manifest = await db.verifiedBackup(snapshot);
+  await writeFile(
+    marker + '.tmp',
+    JSON.stringify({
+      version: 2,
+      batch: 'device-owner-migration',
+      database: db.path,
+      backup: snapshot,
+      bytes: manifest.bytes,
+      sha256: await snapshotDigest(snapshot),
+      integrity: manifest.integrity,
+      userVersion: manifest.userVersion,
+      schemaVersions: manifest.schemaVersions,
+      createdAt: manifest.createdAt
+    }),
+    { mode: 0o600, flush: true }
+  );
+  await rename(marker + '.tmp', marker);
+}
 
 /**
  * S23 backup sweep for the personal-local host (A01 composition, 2026-10-18).

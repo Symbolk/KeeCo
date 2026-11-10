@@ -8,6 +8,7 @@ import {
 } from './key.js';
 import {
   assertGrantPayload,
+  snapshotCredentialCommitCheck,
   type CredentialStore,
   type CredentialMutationReader
 } from './store.js';
@@ -18,7 +19,9 @@ export interface CredentialOwnerDatabase {
     sql: string,
     params: (string | number | null)[]
   ): Promise<{ rows: Record<string, unknown>[] }>;
-  transaction(statements: { sql: string; params?: (string | number | null)[] }[]): Promise<unknown>;
+  transaction(
+    statements: { sql: string; params?: (string | number | null)[]; expectRows?: number }[]
+  ): Promise<unknown>;
   coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
   migrate(
     domain: string,
@@ -185,8 +188,13 @@ export class SqliteCredentialStore implements CredentialStore {
       const current = await this.readRecord(tenantId, key);
       let active = true;
       let next: unknown;
+      const finalChecks: ReturnType<typeof snapshotCredentialCommitCheck>[] = [];
       try {
         next = await mutate(current, {
+          beforeCommit: (checks) => {
+            if (!active) throw new Error('credential_mutation_reader_closed');
+            finalChecks.push(...checks.map(snapshotCredentialCommitCheck));
+          },
           query: async (sql, params) => {
             if (!active) throw new Error('credential_mutation_reader_closed');
             return this.db.query(sql, [...params]);
@@ -196,7 +204,10 @@ export class SqliteCredentialStore implements CredentialStore {
         active = false;
       }
       const box = await this.currentBox();
-      if (next === undefined) return current;
+      if (next === undefined) {
+        if (finalChecks.length) await this.db.transaction(finalChecks);
+        return current;
+      }
       const payload = assertGrantPayload(next);
       const sealed = box.encrypt(JSON.stringify(payload), this.aad(tenantId, key));
       await this.db.transaction([
@@ -210,7 +221,8 @@ export class SqliteCredentialStore implements CredentialStore {
             sealed,
             new Date().toISOString()
           ]
-        }
+        },
+        ...finalChecks
       ]);
       return payload;
     });

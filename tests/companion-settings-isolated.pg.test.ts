@@ -22,7 +22,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!config.database) throw new Error('Independent test database required');
     const schema = 'companion_settings_' + randomBytes(8).toString('hex');
     const database = boundedTestDatabase(config.database, schema);
-    const pool = createPool(database, () => {});
+    const pool = createPool(database, () => {}, schema);
     const directory = await mkdtemp(join(tmpdir(), 'keeco-companion-pg-'));
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -61,6 +61,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       api = await buildApp(
         configSchema.parse({
           database,
+          runtime: { authority: schema },
           artifacts: { directory },
           identity: { cookieName: 'isolated_' + schema },
           secrets: { masterKey: randomBytes(32).toString('base64') },

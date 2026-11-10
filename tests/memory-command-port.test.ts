@@ -67,7 +67,11 @@ it('keeps the PG memory implementation behind the neutral read and write ports',
 });
 
 it('does not overwrite disabled Markdown that was withheld from model context', async () => {
-  const provider = new PgCoreMemoryProvider({} as Pool);
+  const query = vi.fn(async (_statement: string) => ({ rows: [] }));
+  const release = vi.fn();
+  const client = { query, release } as unknown as PoolClient;
+  const pool = { connect: async () => client } as unknown as Pool;
+  const provider = new PgCoreMemoryProvider(pool);
   vi.spyOn(provider, 'writePolicy').mockResolvedValue({
     scopes: [{ kind: 'personal', id: 'account', enabled: false }]
   });
@@ -87,6 +91,8 @@ it('does not overwrite disabled Markdown that was withheld from model context', 
     )
   ).rejects.toThrow('memory_document_disabled');
   expect(save).not.toHaveBeenCalled();
+  expect(query.mock.calls.map(([statement]) => statement)).toEqual(['BEGIN', 'ROLLBACK']);
+  expect(release).toHaveBeenCalledOnce();
   provider.close();
   await provider.drain();
 });

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-78f2dac7416a",
-  "sourceDigest": "78f2dac7416ae4caea58883d262069949807571f070e6e68c45f5e44e8a77be4",
+  "release": "keeco-366c01ba749f",
+  "sourceDigest": "366c01ba749fce1f6e5a90b6feea7c7c314068b596551bd249a8c3a7e9fae972",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -14148,11 +14148,11 @@
     },
     {
       "file": "src/client/admin/docsNavigation.test.ts",
-      "sha256": "2020fea527f97d211499487265fc07632f9d987dd2f726be3962a65a6d63ab5a"
+      "sha256": "90344af59624ba5dc9dded956ca9a8b78b342e231395661c90f552d3cb61dc35"
     },
     {
       "file": "src/client/admin/docsNavigation.ts",
-      "sha256": "7d942f5651088b52c5e2b8f56dc9a837f375be71755b46cdf77044d399016e9f"
+      "sha256": "4dbd137f443a65a63e69c334a6271ffa64eadad638ad9a33a7423abcf5b7f952"
     },
     {
       "file": "src/client/admin/navigation.tsx",
@@ -14160,7 +14160,7 @@
     },
     {
       "file": "src/client/admin/navigationAvailability.test.tsx",
-      "sha256": "67f164c8b9c9d37488fb65ae4db1156d3262df0fc2f9ba5f2456b077c294d1f8"
+      "sha256": "43e8ba4de205f87e3932ba3480838520c170f44cb81e2b6ad89fb44c65cc7008"
     },
     {
       "file": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",

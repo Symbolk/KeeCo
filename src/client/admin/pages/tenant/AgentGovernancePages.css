@@ -97,4 +97,6 @@
   white-space: nowrap;
 }
 
-.agent-directory-actions button { white-space: nowrap; }
+.agent-directory-actions button {
+  white-space: nowrap;
+}

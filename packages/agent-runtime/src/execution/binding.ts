@@ -1098,7 +1098,7 @@ export function invocationOf(
     ...(model?.generationParameters
       ? { modelGenerationParameters: model.generationParameters }
       : {}),
-    ...(binding?.agent?.agentId ? {agentId:binding.agent.agentId} : {}),
+    ...(binding?.agent?.agentId ? { agentId: binding.agent.agentId } : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
     // B03: the sealed epoch rides at invocation top level so the pinned
     // dispatch in PluginExecutionTarget resolves it without re-reading the

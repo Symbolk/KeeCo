@@ -206,7 +206,9 @@ export default function GatewayRequestTracesPage() {
   };
 
   const openTraceDetail = (requestId: string) => {
-    navigate(traceDetailPath(tenantId, requestId), {state:{traceListSearch:searchParams.toString()}});
+    navigate(traceDetailPath(tenantId, requestId), {
+      state: { traceListSearch: searchParams.toString() }
+    });
   };
 
   const handleTraceQuery = (values: GatewayTraceQueryFormValues) => {
@@ -485,7 +487,6 @@ export default function GatewayRequestTracesPage() {
         loading={statisticsQuery.isLoading}
         error={Boolean(statisticsQuery.error)}
       />
-
     </ProPageContainer>
   );
 }
@@ -3338,7 +3339,8 @@ const callerTypeOptions = [
 
 function callerTypeLabel(value?: string) {
   switch (normalizeCallerType(value)) {
-    case 'platform': return 'KeeCo 原生智能体';
+    case 'platform':
+      return 'KeeCo 原生智能体';
     case 'tl_agent':
       return 'TL-Agent';
     case 'coding_agent':

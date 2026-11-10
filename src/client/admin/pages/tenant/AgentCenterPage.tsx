@@ -235,7 +235,13 @@ export default function AgentCenterPage() {
               onClick: () => openPublish(agent)
             });
           }
-          return <TableActionGroup className="agent-directory-actions" actions={actions} maxVisible={3} />;
+          return (
+            <TableActionGroup
+              className="agent-directory-actions"
+              actions={actions}
+              maxVisible={3}
+            />
+          );
         }
       }
     ],

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-d5e358586190",
-  "sourceDigest": "d5e3585861901de0efe4cde79d20609258f0a8f436d65298401766f00cf0165d",
+  "release": "keeco-452fc03f3b63",
+  "sourceDigest": "452fc03f3b63269718bde9224572afa34901406336d82823c64886f0ff049444",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -14960,7 +14960,7 @@
     },
     {
       "file": "src/client/admin/pages/tenant/ModelDetailPage.test.tsx",
-      "sha256": "56ee92cd86227f080202e8e566154b0d4d5f6f0aae2311f7773dd18786599e80"
+      "sha256": "b558cec8bd49753de2fbf6140bf7b1d32852e1024faeeadfed6782a564fb99ef"
     },
     {
       "file": "src/client/admin/pages/tenant/ModelDetailPage.tsx",
@@ -14976,7 +14976,7 @@
     },
     {
       "file": "src/client/admin/pages/tenant/ModelsPage.layout.test.tsx",
-      "sha256": "fee360b5b24f86c79e07aad193e40e55e223ea9eac9a0e6072ca297de27a4fe0"
+      "sha256": "e191ac5fe6dfc3d9c67624df7b1732012efde23ed84d23976bd9d11b64de4168"
     },
     {
       "file": "src/client/admin/pages/tenant/ModelsPage.test.ts",
@@ -24761,6 +24761,10 @@
     {
       "file": "src/client/shared/test/readStyles.ts",
       "sha256": "af35370ee5cb4e5d46e2b4d06fe17823488e59bf0dad9a00dd6e9db54aef0a55"
+    },
+    {
+      "file": "src/client/shared/test/renderWithQueryClient.tsx",
+      "sha256": "1901e65298c7d9865d9be1878f461f8c2c0b1b8897aa7b0f824962fa2b7921b2"
     },
     {
       "file": "src/client/shared/test/selectOption.ts",

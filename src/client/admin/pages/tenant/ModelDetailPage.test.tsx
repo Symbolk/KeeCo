@@ -1,3 +1,4 @@
+import { renderWithQueryClient } from '../../../shared/test/renderWithQueryClient';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, Form } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -196,7 +197,7 @@ describe('ModelDetailPage', () => {
   });
 
   it('renders three tabs and shows basic-info content by default', () => {
-    render(
+    renderWithQueryClient(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
           <Routes>
@@ -233,7 +234,7 @@ describe('ModelDetailPage', () => {
   });
 
   it('shows protocol-route section when protocol tab is active via URL', () => {
-    render(
+    renderWithQueryClient(
       <AntdApp>
         <MemoryRouter
           initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=protocol']}
@@ -270,7 +271,7 @@ describe('ModelDetailPage', () => {
         }
       ]
     });
-    const { container } = render(
+    const { container } = renderWithQueryClient(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=price']}>
           <ModelDetailPage />
@@ -290,7 +291,7 @@ describe('ModelDetailPage', () => {
   });
 
   it('shows price section when price tab is active via URL', () => {
-    render(
+    renderWithQueryClient(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=price']}>
           <Routes>
@@ -314,7 +315,7 @@ describe('ModelDetailPage', () => {
   });
 
   it('defaults to info tab for unknown section param values', () => {
-    render(
+    renderWithQueryClient(
       <AntdApp>
         <MemoryRouter
           initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=unknown']}
@@ -332,7 +333,7 @@ describe('ModelDetailPage', () => {
   });
 
   it('does not show 候选路由 anywhere', () => {
-    render(
+    renderWithQueryClient(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
           <Routes>

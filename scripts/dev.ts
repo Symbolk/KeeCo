@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -27,8 +27,10 @@ if (positionals.length > 1 || !['desktop', 'web', 'both'].includes(mode))
 const browserRequested = mode === 'web' || mode === 'both';
 const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);
 const config = await loadConfig(filename);
-const storage = selectApplicationStorage(config);
-const desktopLocal = storage.engine === 'sqlite';
+// Profile guidance precedes the unified storage gate: a freshly prepared Web
+// template has neither a database nor a data root yet, and the operator must
+// be told to configure PostgreSQL instead of hitting engine inference.
+const desktopLocal = !!config.personal?.dataRoot;
 if (!desktopLocal && (!values.config || mode === 'desktop' || mode === 'both'))
   throw new Error(
     'Local development requires a personal SQLite data root. To use PostgreSQL, select its Web configuration explicitly with npm run dev web -- --config <file>.'
@@ -37,6 +39,8 @@ if (!desktopLocal && !config.database)
   throw new Error('Configure an independent PostgreSQL database before starting Web development.');
 if (desktopLocal && config.database)
   throw new Error('Local desktop development must not configure a cloud database');
+// Fail fast on engine/location mismatches before any child process starts.
+selectApplicationStorage(config);
 if (
   desktopLocal &&
   realpathSync(filename) !== realpathSync(join(config.personal!.dataRoot!, 'config.yaml'))
@@ -61,15 +65,28 @@ const stop = (code: number) => {
   clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
-  for (const child of children) child.kill('SIGTERM');
-  const force = setTimeout(() => {
-    for (const child of children) child.kill('SIGKILL');
-  }, 10000);
+  killAll('SIGTERM');
+  const force = setTimeout(() => killAll('SIGKILL'), 10000);
   force.unref();
 };
+// A Windows child spawned through a shell is only the cmd.exe wrapper; kill()
+// would orphan its grandchildren (the actual dev server) and leak the port.
+const killTree = (child: ChildProcess, signal: NodeJS.Signals): void => {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  child.kill(signal);
+};
+const killAll = (signal: NodeJS.Signals): void => {
+  for (const child of children) killTree(child, signal);
+};
+// Windows resolves `npm` to npm.cmd, which Node only spawns through a shell.
+const windowsShell = process.platform === 'win32';
 function startClient() {
   const child = spawn('npm', ['run', 'dev', '--workspace', '@keeco/client'], {
     stdio: 'inherit',
+    shell: windowsShell,
     env: { ...process.env, KEECO_DEV_API_CONFIG: filename }
   });
   children.push(child);
@@ -104,6 +121,13 @@ function startApi() {
   }
   const localBrowser = desktopLocal && browserRequested;
   const protectStartup = desktopLocal && (process.platform === 'darwin' || localBrowser);
+  // The desktop host runs sandboxed renderers by design. Stray user-level
+  // ELECTRON_DISABLE_SANDBOX together with ELECTRON_GET_USE_PROXY makes the
+  // Electron binary crash with an access violation at startup on Windows, and
+  // the sandbox override contradicts the host either way — never pass them on.
+  const hostEnv = { ...process.env };
+  delete hostEnv.ELECTRON_DISABLE_SANDBOX;
+  delete hostEnv.ELECTRON_GET_USE_PROXY;
   api = desktopLocal
     ? spawn(
         electronBinary!,
@@ -117,7 +141,7 @@ function startApi() {
           '--node-binary',
           process.execPath
         ],
-        { stdio: ['inherit', protectStartup ? 'pipe' : 'inherit', 'inherit'] }
+        { stdio: ['inherit', protectStartup ? 'pipe' : 'inherit', 'inherit'], env: hostEnv }
       )
     : spawn(process.execPath, ['apps/api/dist/index.js', '--config', filename], {
         stdio: 'inherit'
@@ -245,7 +269,10 @@ if (config.dev?.ui || browserRequested) {
     }
     buildingDocs = true;
     docsDirty = false;
-    const child = spawn('npm', ['run', 'build:docs'], { stdio: 'inherit' });
+    const child = spawn('npm', ['run', 'build:docs'], {
+      stdio: 'inherit',
+      shell: windowsShell
+    });
     children.push(child);
     child.once('error', () => stop(1));
     child.once('exit', (code) => {

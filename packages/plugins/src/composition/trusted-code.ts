@@ -68,11 +68,19 @@ async function packageAssets(root: string, packagePath: string): Promise<string[
  * forward-slash-normalized paths relative to the repo root.
  */
 export async function buildCodeArchive(root: string, paths: readonly string[]): Promise<Buffer> {
+  // Normalize BEFORE sorting: inputs collected on Windows carry OS separators,
+  // whose code units order differently from the archive's forward-slash form,
+  // so the decoder's strict record order would reject the stream. Normalizing
+  // first keeps one byte-identical archive across platforms (the stager and a
+  // recovery Worker must derive the same digest). Equal inputs collapse — two
+  // identical records could never decode.
+  const records = [
+    ...new Set(paths.map((path) => relative(root, join(root, path)).split(sep).join('/')))
+  ].sort();
   const chunks: Buffer[] = [Buffer.from(ARCHIVE_HEADER)];
-  for (const path of [...paths].sort()) {
+  for (const path of records) {
     const bytes = await readFile(join(root, path));
-    const normalized = relative(root, join(root, path)).split(sep).join('/');
-    chunks.push(Buffer.from(`${normalized}\0${bytes.byteLength}\0`), bytes);
+    chunks.push(Buffer.from(`${path}\0${bytes.byteLength}\0`), bytes);
   }
   return Buffer.concat(chunks);
 }

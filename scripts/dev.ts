@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -61,15 +61,28 @@ const stop = (code: number) => {
   clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
-  for (const child of children) child.kill('SIGTERM');
-  const force = setTimeout(() => {
-    for (const child of children) child.kill('SIGKILL');
-  }, 10000);
+  killAll('SIGTERM');
+  const force = setTimeout(() => killAll('SIGKILL'), 10000);
   force.unref();
 };
+// A Windows child spawned through a shell is only the cmd.exe wrapper; kill()
+// would orphan its grandchildren (the actual dev server) and leak the port.
+const killTree = (child: ChildProcess, signal: NodeJS.Signals): void => {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  child.kill(signal);
+};
+const killAll = (signal: NodeJS.Signals): void => {
+  for (const child of children) killTree(child, signal);
+};
+// Windows resolves `npm` to npm.cmd, which Node only spawns through a shell.
+const windowsShell = process.platform === 'win32';
 function startClient() {
   const child = spawn('npm', ['run', 'dev', '--workspace', '@keeco/client'], {
     stdio: 'inherit',
+    shell: windowsShell,
     env: { ...process.env, KEECO_DEV_API_CONFIG: filename }
   });
   children.push(child);
@@ -104,6 +117,13 @@ function startApi() {
   }
   const localBrowser = desktopLocal && browserRequested;
   const protectStartup = desktopLocal && (process.platform === 'darwin' || localBrowser);
+  // The desktop host runs sandboxed renderers by design. Stray user-level
+  // ELECTRON_DISABLE_SANDBOX together with ELECTRON_GET_USE_PROXY makes the
+  // Electron binary crash with an access violation at startup on Windows, and
+  // the sandbox override contradicts the host either way — never pass them on.
+  const hostEnv = { ...process.env };
+  delete hostEnv.ELECTRON_DISABLE_SANDBOX;
+  delete hostEnv.ELECTRON_GET_USE_PROXY;
   api = desktopLocal
     ? spawn(
         electronBinary!,
@@ -117,7 +137,7 @@ function startApi() {
           '--node-binary',
           process.execPath
         ],
-        { stdio: ['inherit', protectStartup ? 'pipe' : 'inherit', 'inherit'] }
+        { stdio: ['inherit', protectStartup ? 'pipe' : 'inherit', 'inherit'], env: hostEnv }
       )
     : spawn(process.execPath, ['apps/api/dist/index.js', '--config', filename], {
         stdio: 'inherit'
@@ -245,7 +265,10 @@ if (config.dev?.ui || browserRequested) {
     }
     buildingDocs = true;
     docsDirty = false;
-    const child = spawn('npm', ['run', 'build:docs'], { stdio: 'inherit' });
+    const child = spawn('npm', ['run', 'build:docs'], {
+      stdio: 'inherit',
+      shell: windowsShell
+    });
     children.push(child);
     child.once('error', () => stop(1));
     child.once('exit', (code) => {
